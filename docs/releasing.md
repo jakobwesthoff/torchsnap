@@ -81,12 +81,13 @@ Each step checks what the earlier ones left, so run them in this order.
    `just release-check-version <version>` checks both.
 2. **Point gadget authors at the new tag.** The template, the SDK README,
    the gadget tool's README and the gadget guides name the release tag
-   that authors build against, such as `tag = "v0.17.0"` or
-   `--tag v0.17.0`. With torchsnap-docs checked out next to this
-   repository, this search finds every place in both:
+   that authors build against, such as `tag = "v0.17.0"`,
+   `--tag v0.17.0` or a link to `tree/v0.17.0`. With torchsnap-docs
+   checked out next to this repository, this search finds every place in
+   both:
 
    ```sh
-   rg -n 'tag = "v[0-9]|--tag v[0-9]' --glob '!CHANGELOG.md' --glob '!todos/**' . ../torchsnap-docs/src
+   rg -n 'tag = "v[0-9]|--tag v[0-9]|tree/v[0-9]' --glob '!CHANGELOG.md' --glob '!todos/**' . ../torchsnap-docs/src
    ```
 
    Set each one to `v<version>`. The torchsnap-docs change goes to its
