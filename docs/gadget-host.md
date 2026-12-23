@@ -442,6 +442,17 @@ gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.
 
+### Opening and copying
+
+The call carries the stamp of the key press or click that caused it, and so
+do the results of the requests it starts. A WASM gadget can open a URL or a
+path, reveal a path or write to the clipboard only while that stamp is at
+most 30 seconds old (`UserStamp::ACTIVATION_WINDOW`). `GadgetState::require_user_action`
+checks this in the host imports of the opener and the clipboard. Without a
+recent stamp the call fails with `denied`, and the gadget's console gets a
+warning. A timer, a sleep and a setting change have no stamp, so a gadget
+can't open browser tabs while nobody uses it (ADR 77).
+
 ## Setting changes
 
 A setting change reaches a gadget only after the settings store announces
@@ -550,7 +561,7 @@ calls on the lane. The host checks every stats tree as a display-only tree
 before Settings sees it, from a WASM and a built-in gadget alike.
 
 A settings action reaches a WASM gadget as a `settings-action` event on
-its lane, in a call of its own. The bridge takes the gadget's first
+its lane, in a call of its own that carries the stamp of the click. The bridge takes the gadget's first
 `show-message` effect as the failure text. A built-in gadget answers both
 calls in its own `Gadget::stats` and `Gadget::settings_action`. Only a
 built-in gadget can also report what an action that worked did, such as

@@ -160,7 +160,7 @@ impl Work {
 pub(crate) struct Completion {
     pub(crate) id: RequestId,
     pub(crate) owner: RequestOwner,
-    /// The inherited stamp, still within its ten seconds.
+    /// The inherited stamp, if it was still alive.
     pub(crate) stamp: Option<Stamp>,
 }
 

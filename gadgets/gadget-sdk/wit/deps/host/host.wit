@@ -72,8 +72,8 @@ interface logging {
 interface clipboard {
   /// Error type for clipboard operations.
   variant clipboard-error {
-    /// Reserved for the user-activation rule: a write outside the window
-    /// after a key press. This host does not give it yet.
+    /// The write did not follow a user action within 30 seconds. The
+    /// string says so.
     denied(string),
     /// The host clipboard backend reported a failure, or the host refused
     /// the content, such as an image that is no PNG. The string says why.
@@ -357,12 +357,12 @@ interface opener {
   /// Error variants shared by every `opener` operation: one variant per
   /// semantic category, and `other` for what no category names.
   variant opener-error {
-    /// The gadget's manifest does not grant the required capability:
+    /// The call did not follow a user action within 30 seconds, or the
+    /// gadget's manifest does not grant the required capability:
     /// the URL's scheme is not in `[permissions.opener] schemes` for
     /// `open-url`, `open-path = false` for `open-path`, or
-    /// `reveal-path = false` for `reveal-path`. The string describes
-    /// the missing capability so gadget authors can fix their
-    /// manifest.
+    /// `reveal-path = false` for `reveal-path`. The string says which,
+    /// so gadget authors can fix their gadget or its manifest.
     denied(string),
     /// The URL passed to `open-url` failed to parse. Only emitted by
     /// `open-url`. The string is the offending URL.
@@ -378,22 +378,24 @@ interface opener {
   }
 
   /// Open `url` in the OS default handler. Returns
-  /// `denied` if the scheme is not in the gadget's
-  /// declared allowlist, `invalid-url` if `url` is not parseable,
-  /// or `other` if the OS-level opener call fails.
+  /// `denied` without a user action in the last 30 seconds or if the
+  /// scheme is not in the gadget's declared allowlist, `invalid-url` if
+  /// `url` is not parseable, or `other` if the OS-level opener call fails.
   open-url: func(url: string) -> result<_, opener-error>;
 
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
   /// Windows). Requires `open-path = true` in the gadget's
-  /// `[permissions.opener]` block. `path` must be absolute; any other
-  /// string, including a URL, fails with `invalid-path`.
+  /// `[permissions.opener]` block and a user action in the last 30
+  /// seconds. `path` must be absolute; any other string, including a URL,
+  /// fails with `invalid-path`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in
   /// Files, Show in Explorer). Requires `reveal-path = true` in the
-  /// gadget's `[permissions.opener]` block. `path` must be absolute; any
-  /// other string, including a URL, fails with `invalid-path`.
+  /// gadget's `[permissions.opener]` block and a user action in the last
+  /// 30 seconds. `path` must be absolute; any other string, including a
+  /// URL, fails with `invalid-path`.
   reveal-path: func(path: string) -> result<_, opener-error>;
 }
 

@@ -24,9 +24,14 @@ const NOWHERE: &str = "http://127.0.0.1:1/";
 enum Msg {
     Fetch(String),
     Done(String),
+    Tick,
 }
 
-struct SdkRequests;
+#[derive(Default)]
+struct SdkRequests {
+    /// Whether the timer runs.
+    ticking: bool,
+}
 
 /// A task that fetches `url` and answers `Done("fetched ...")`.
 fn fetch(key: &str, url: String) -> Cmd<Msg> {
@@ -43,7 +48,7 @@ impl Gadget for SdkRequests {
 
     fn start(_context: StartContext) -> Result<(Self, Cmd<Msg>), String> {
         Ok((
-            Self,
+            Self::default(),
             Cmd::task("sleep", async {
                 let _ = time::sleep(Duration::from_secs(3600)).await;
                 Msg::Done("slept".into())
@@ -55,9 +60,32 @@ impl Gadget for SdkRequests {
         match event {
             GadgetEvent::Msg(Msg::Fetch(url)) => fetch("fetch", url),
             GadgetEvent::Shortcut(_) => fetch("shortcut", NOWHERE.to_owned()),
+            GadgetEvent::SettingsAction(item) if item == "timer" => {
+                self.ticking = true;
+                Cmd::none()
+            }
             GadgetEvent::SettingsAction(_) => fetch("settings", NOWHERE.to_owned()),
-            GadgetEvent::Msg(Msg::Done(text)) if text.starts_with("fetched") => Cmd::dismiss(),
+            GadgetEvent::Msg(Msg::Tick) => {
+                self.ticking = false;
+                match clipboard::write_text("ticked") {
+                    Ok(()) => Cmd::none(),
+                    Err(error) => Cmd::report_problem(error.to_string()),
+                }
+            }
+            GadgetEvent::Msg(Msg::Done(text)) if text.starts_with("fetched") => {
+                // The tests look at the clipboard for the outcome.
+                let _ = clipboard::write_text("fetched");
+                Cmd::dismiss()
+            }
             _ => Cmd::none(),
+        }
+    }
+
+    fn subscriptions(&self) -> Vec<Sub<Msg>> {
+        if self.ticking {
+            vec![Sub::every("tick", Duration::from_millis(100), Msg::Tick)]
+        } else {
+            Vec::new()
         }
     }
 }

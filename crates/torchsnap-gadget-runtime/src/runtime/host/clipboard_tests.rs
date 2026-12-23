@@ -2,9 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+use super::super::test_support::{
+    OP, assert_needs_a_recent_user_action, edit_caps, failures, stamp_aged, state_with_console,
+};
 use super::*;
 use crate::bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
+use std::time::Duration;
 use torchsnap_base::console::Collector;
 use torchsnap_base::console::testing::quiet_console;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -25,6 +28,7 @@ fn a_text() -> Vec<wit::ClipContent> {
 
 fn state_whose_clipboard_fails(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);
+    state.call_stamp = Some(stamp_aged(Duration::ZERO));
     edit_caps(&mut state, |caps| {
         caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_, _| {
             Err(HostError::Clipboard(Box::new(std::io::Error::other(
@@ -62,6 +66,7 @@ fn a_failed_write_reaches_the_gadget_as_before_and_the_host_keeps_the_chain() {
 fn a_write_that_succeeds_leaves_no_failure_record() {
     let collector = Collector::new(true);
     let mut state = state_with_console(&collector);
+    state.call_stamp = Some(stamp_aged(Duration::ZERO));
     edit_caps(&mut state, |caps| {
         caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_, _| {
             Ok(())
@@ -71,6 +76,36 @@ fn a_write_that_succeeds_leaves_no_failure_record() {
     state.write(a_text(), NO_MARKS).expect("the write works");
 
     assert!(failures(&collector, "gadget.cap.clipboard").is_empty());
+}
+
+#[test]
+fn a_write_without_a_recent_user_action_is_denied_and_writes_nothing() {
+    let collector = Collector::new(true);
+    let mut state = state_with_console(&collector);
+    let writes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let written = std::sync::Arc::clone(&writes);
+    edit_caps(&mut state, |caps| {
+        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(
+            move |_, _| {
+                written.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+        ))));
+    });
+
+    assert_needs_a_recent_user_action(state, |state| match state.write(a_text(), NO_MARKS) {
+        Ok(()) => false,
+        Err(Wit::Denied(why)) if why == "needs a user action" => true,
+        Err(error) => panic!("{error:?}"),
+    });
+
+    assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let records = failures(&collector, "gadget.cap.clipboard");
+    assert_eq!(records.len(), 2);
+    assert_eq!(
+        records[0].message,
+        "write failed: permission denied: needs a user action"
+    );
 }
 
 #[test]

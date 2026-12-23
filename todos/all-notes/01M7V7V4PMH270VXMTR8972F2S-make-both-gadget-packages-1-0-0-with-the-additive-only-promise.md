@@ -49,6 +49,5 @@ All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published
 ## Relations
 
 - Part of: [Finish the declarative gadget API and gadget UI rebuild](01M7V7NPYBDJYBJDA0HGQHS6R5-finish-the-declarative-gadget-api-and-gadget-ui-rebuild.md)
-- Depends on: [Ask for a user action before a gadget opens a link or writes the clipboard](01M85WC9TS49CWANJ3KVGMXJYB-ask-for-a-user-action-before-a-gadget-opens-a-link-or-writes-the.md)
 - Depends on: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
 - Depends on: [Gate insecure_tls behind a manifest grant for HTTP gadget requests](01M4HJW32ME6CWYC1QPX7YJ5NR-gate-insecure-tls-behind-a-manifest-grant-for-http-gadget-requests.md)

@@ -12,6 +12,8 @@ Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as
 
 Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
+Amended by [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

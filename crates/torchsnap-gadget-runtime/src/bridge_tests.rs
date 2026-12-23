@@ -18,6 +18,7 @@ use crate::runtime::requests::Stamp;
 use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_ui::Effect;
 
 /// The probe of a bridge in a test: a start that reaches a window runs
@@ -663,7 +664,23 @@ fn requests_bridge(
     dir: &std::path::Path,
     context: Log,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+    requests_bridge_with_clipboard(fixture, dir, context, |_| {})
+}
+
+/// [`requests_bridge`] with a clipboard that hands each write to `written`.
+fn requests_bridge_with_clipboard(
+    fixture: &str,
+    dir: &std::path::Path,
+    context: Log,
+    written: impl Fn(Vec<ClipContent>) + Send + Sync + 'static,
+) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        clipboard: Some(Arc::new(
+            torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(move |contents, _| {
+                written(contents);
+                Ok(())
+            })),
+        )),
         http: Some(Arc::new(
             torchsnap_gadget_services::caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
         )),
@@ -726,6 +743,69 @@ fn a_stamped_settings_action_lends_its_stamp_to_the_request_it_starts() {
         .expect("the dismiss of the finished request arrives");
     assert_eq!(applied, Some(stamp));
     assert_eq!(effects, vec![Effect::Dismiss]);
+}
+
+/// The fixture whose finished fetch and whose timer each write to the
+/// clipboard, with the writes the host let through.
+fn writing_bridge(
+    dir: &std::path::Path,
+) -> (
+    WasmGadgetBridge,
+    std::sync::mpsc::Receiver<Applied>,
+    std::sync::mpsc::Receiver<Vec<ClipContent>>,
+) {
+    let (sender, writes) = std::sync::mpsc::channel();
+    let sender = Mutex::new(sender);
+    let (bridge, receiver) = requests_bridge_with_clipboard(
+        "sdk-requests-gadget",
+        dir,
+        quiet_console(),
+        move |contents| {
+            torchsnap_base::best_effort::discard(
+                sender.lock().expect("not poisoned").send(contents),
+                "the test may be over",
+            );
+        },
+    );
+    (bridge, receiver, writes)
+}
+
+#[test]
+fn the_result_of_a_request_may_write_to_the_clipboard_for_the_shortcut_that_started_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, receiver, writes) = writing_bridge(tmp.path());
+
+    let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
+    Gadget::handle_shortcut_stamped(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
+
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the finished request is handled");
+    assert_eq!(
+        writes.try_recv(),
+        Ok(vec![ClipContent::Text("fetched".to_owned())])
+    );
+}
+
+#[test]
+fn a_timer_a_user_action_started_may_not_write_to_the_clipboard() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, receiver, writes) = writing_bridge(tmp.path());
+
+    let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
+    Gadget::settings_action_stamped(&bridge, "timer", Some(stamp)).expect("the action runs");
+
+    let (_, applied, effects) = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the timer fires");
+    assert_eq!(applied, None);
+    assert_eq!(
+        effects,
+        vec![Effect::ReportProblem(
+            "the clipboard write is not permitted: needs a user action".to_owned()
+        )]
+    );
+    assert!(writes.try_recv().is_err(), "nothing reached the clipboard");
 }
 
 /// The warnings the console holds about effects.

@@ -3,11 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use torchsnap_base::console::{Collector, Level, Record};
 use torchsnap_gadget_services::caps::ProvisionedCaps;
 
 use super::GadgetState;
+use crate::runtime::requests::Stamp;
 
 /// The operation id the records of `state_with_console` carry.
 pub(crate) const OP: u64 = 41;
@@ -19,6 +21,34 @@ pub(crate) fn state_with_console(collector: &Collector) -> GadgetState {
         console: collector.log().for_gadget("test-gadget"),
         current_op: Some(OP),
         ..GadgetState::default_for_test()
+    }
+}
+
+/// The stamp of a user interaction that happened `age` ago.
+pub(crate) fn stamp_aged(age: Duration) -> Stamp {
+    Stamp {
+        value: 1,
+        user_event_at: Instant::now()
+            .checked_sub(age)
+            .expect("the clock has run for longer than the age"),
+    }
+}
+
+/// Runs `call` without a user interaction and with ones of several ages,
+/// and expects only the ones of the last 30 s to pass. `call` answers
+/// whether the host refused it with "needs a user action".
+pub(crate) fn assert_needs_a_recent_user_action(
+    mut state: GadgetState,
+    mut refused: impl FnMut(&mut GadgetState) -> bool,
+) {
+    for (age, expected) in [
+        (None, true),
+        (Some(Duration::ZERO), false),
+        (Some(Duration::from_secs(29)), false),
+        (Some(Duration::from_secs(31)), true),
+    ] {
+        state.call_stamp = age.map(stamp_aged);
+        assert_eq!(refused(&mut state), expected, "an action {age:?} ago");
     }
 }
 

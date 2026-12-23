@@ -16,6 +16,9 @@ use crate::host_api::host::HostError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClipboardCapError {
+    /// A rule of the host forbids the write.
+    #[error("permission denied: {0}")]
+    Denied(String),
     /// The gadget passed content the clipboard does not take. The text
     /// says what is wrong with it.
     #[error("{0}")]
@@ -29,7 +32,7 @@ impl ClipboardCapError {
     /// of it, so a gadget sees what the clipboard backend reported.
     pub fn guest_message(&self) -> String {
         match self {
-            Self::Refused(reason) => reason.clone(),
+            Self::Denied(reason) | Self::Refused(reason) => reason.clone(),
             Self::BackendFailure(error) => format!("write to clipboard: {}", error.reported()),
         }
     }

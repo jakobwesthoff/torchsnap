@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 
-use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+use super::super::test_support::{
+    OP, assert_needs_a_recent_user_action, edit_caps, failures, stamp_aged, state_with_console,
+};
 use super::*;
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
@@ -15,6 +17,7 @@ use torchsnap_gadget_services::host_api::host::HostError;
 
 fn state_with_opener(collector: &Collector, schemes: &[&str]) -> GadgetState {
     let mut state = state_with_console(collector);
+    state.call_stamp = Some(stamp_aged(Duration::ZERO));
     edit_caps(&mut state, |caps| {
         caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
             OpenerPermissionsDef {
@@ -174,6 +177,7 @@ fn state_with_recording_opener(
     outcome: fn() -> Result<(), HostError>,
 ) -> (GadgetState, Seen) {
     let mut state = state_with_console(collector);
+    state.call_stamp = Some(stamp_aged(Duration::ZERO));
     let seen = Seen::default();
     let recording = |seen: &Seen| -> Backend {
         let seen = std::sync::Arc::clone(seen);
@@ -224,6 +228,43 @@ fn call(state: &mut GadgetState, which: Call) -> wasmtime::Result<Result<(), Wit
 
 fn is_interrupt(error: &wasmtime::Error) -> bool {
     error.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::Interrupt)
+}
+
+#[test]
+fn an_open_without_a_recent_user_action_is_denied_and_opens_nothing() {
+    for which in CALLS {
+        let collector = Collector::new(true);
+        let (state, seen) = state_with_recording_opener(&collector, || Ok(()));
+
+        assert_needs_a_recent_user_action(state, |state| {
+            match call(state, which).expect("the call goes on") {
+                Ok(()) => false,
+                Err(Wit::Denied(why)) if why == "needs a user action" => true,
+                Err(error) => panic!("{which:?}: {error:?}"),
+            }
+        });
+
+        let opened = seen.lock().expect("the backend has returned").len();
+        assert_eq!(opened, 2, "{which:?}: only the two that passed");
+        assert_eq!(failures(&collector, "gadget.cap.opener").len(), 2);
+    }
+}
+
+#[test]
+fn a_refused_open_is_recorded_with_its_reason() {
+    let collector = Collector::new(true);
+    let mut state = state_with_opener(&collector, &["https"]);
+    state.call_stamp = None;
+
+    state
+        .open_url("https://example.com".into())
+        .expect("the call goes on")
+        .expect_err("no user action");
+
+    assert_eq!(
+        failures(&collector, "gadget.cap.opener")[0].message,
+        "open_url failed: permission denied: needs a user action"
+    );
 }
 
 #[test]

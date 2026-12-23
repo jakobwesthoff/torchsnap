@@ -827,7 +827,8 @@ impl WasmGadgetInstance {
     /// Ask a test fixture to run one of its probes: `method` and `payload`
     /// travel as the action `<method>\n<payload>` in an `update` call, and
     /// the fixture answers `Ok` as one `show-message` effect and `Err` as
-    /// the update's error arm. The outer `Result` is for traps.
+    /// the update's error arm. The action carries a fresh stamp, as a user's
+    /// does. The outer `Result` is for traps.
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) fn probe(
@@ -838,7 +839,7 @@ impl WasmGadgetInstance {
         use crate::bindings::torchsnap::gadget::ui_types::Effect;
         let action = Queued {
             event: Event::Action(format!("{method}\n{payload}")),
-            stamp: None,
+            stamp: Some(super::host::test_support::stamp_aged(Duration::ZERO)),
         };
         Ok(self
             .update(&[action])?

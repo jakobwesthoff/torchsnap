@@ -309,17 +309,15 @@ fn running_for_counts_while_a_call_holds_the_store() {
     let instance = Arc::new(instance);
     assert_eq!(instance.running_for(), None, "no call runs");
 
-    // `clip2` writes to the clipboard twice.
     let writing = Arc::clone(&instance);
-    let call = std::thread::spawn(move || search(&writing, "clip2"));
+    let call = std::thread::spawn(move || writing.probe("clip-write", "/a.txt"));
     gate.wait_for_a_write();
     assert!(instance.running_for().is_some(), "the call holds the store");
     gate.let_one_through();
-    gate.wait_for_a_write();
-    gate.let_one_through();
     call.join()
         .expect("the call does not panic")
-        .expect("the call answers");
+        .expect("the call answers")
+        .expect("the write passes");
 
     assert_eq!(instance.running_for(), None, "the call is over");
 }
@@ -672,8 +670,7 @@ fn slow_search_limits() -> GuestLimits {
 
 #[test]
 fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
-    let (caps, gate) = ClipboardGate::caps();
-    let (_runtime, instance, collector) = instance_recorded_with(slow_search_limits(), caps);
+    let (_runtime, instance, collector) = instance_recorded_under(slow_search_limits());
     // The reports reach the card through the host's notes, whose changes
     // the test hears, so it waits for the report instead of for time.
     let notes =
@@ -695,15 +692,11 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
     );
     let instance = Arc::new(instance);
 
-    let writing = Arc::clone(&instance);
-    let call = std::thread::spawn(move || search(&writing, "clip2"));
-    gate.wait_for_a_write();
+    let sleeping = Arc::clone(&instance);
+    let call = std::thread::spawn(move || search(&sleeping, "sleep-300ms"));
     changes
         .recv_timeout(Duration::from_secs(10))
-        .expect("the slow call is reported while it is held");
-    gate.let_one_through();
-    gate.wait_for_a_write();
-    gate.let_one_through();
+        .expect("the slow call is reported while it runs");
     call.join()
         .expect("the call does not panic")
         .expect("the search ends by itself");

@@ -35,12 +35,25 @@ pub mod ui_host;
 pub mod website_metadata;
 
 use std::fmt::Display;
+use std::time::Instant;
 
 use torchsnap_base::error::Chain;
 
 use super::GadgetState;
 
 impl GadgetState {
+    /// Refuses a call that does not answer a recent user interaction, which
+    /// an open and a clipboard write need (ADR 77). The error is the reason
+    /// the gadget reads.
+    pub(crate) fn require_user_action(&self) -> Result<(), String> {
+        let now = Instant::now();
+        if self.call_stamp.is_some_and(|stamp| stamp.is_recent(now)) {
+            Ok(())
+        } else {
+            Err("needs a user action".to_owned())
+        }
+    }
+
     /// Writes the host's record of a capability error that the gadget
     /// is about to receive. The WIT variant carries only the outer
     /// message, so the cause chain exists nowhere else. The record

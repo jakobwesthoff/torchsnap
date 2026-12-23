@@ -18,3 +18,16 @@ fn a_stamp_lives_30_minutes() {
     assert!(stamp.is_alive(pressed + Duration::from_secs(30 * 60)));
     assert!(!stamp.is_alive(pressed + Duration::from_secs(30 * 60) + Duration::from_millis(1)));
 }
+
+#[test]
+fn a_stamp_is_recent_for_30_seconds() {
+    let pressed = Instant::now();
+    let stamp = UserStamp {
+        value: 1,
+        user_event_at: pressed,
+    };
+
+    assert!(stamp.is_recent(pressed));
+    assert!(stamp.is_recent(pressed + Duration::from_secs(30)));
+    assert!(!stamp.is_recent(pressed + Duration::from_secs(30) + Duration::from_millis(1)));
+}

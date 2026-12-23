@@ -5,6 +5,8 @@
 //! Opening URLs and paths with the system's default application.
 //!
 //! The manifest's `[permissions.opener]` section grants each of the calls.
+//! Each also needs a user action in the last 30 seconds. A task counts from
+//! the action that started it, and a sleep or a timer has none.
 
 use crate::torchsnap::host::opener as wit;
 
@@ -14,7 +16,8 @@ wit_error! {
     #[non_exhaustive]
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum OpenerError {
-        /// The manifest does not grant the call; the text says which grant.
+        /// The manifest does not grant the call, or the call did not follow
+        /// a user action within 30 seconds. The text says which.
         Denied(why: String) => "not permitted: {why}",
         /// The URL does not parse.
         InvalidUrl(why: String) => "invalid URL: {why}",

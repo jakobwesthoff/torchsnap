@@ -18,7 +18,12 @@ use super::super::GadgetState;
 
 impl From<ClipboardCapError> for wit::ClipboardError {
     fn from(e: ClipboardCapError) -> Self {
-        Self::Other(e.guest_message())
+        match e {
+            ClipboardCapError::Denied(_) => Self::Denied(e.guest_message()),
+            ClipboardCapError::Refused(_) | ClipboardCapError::BackendFailure(_) => {
+                Self::Other(e.guest_message())
+            }
+        }
     }
 }
 
@@ -52,7 +57,10 @@ impl wit::Host for GadgetState {
         marks: wit::WriteMarks,
     ) -> Result<(), wit::ClipboardError> {
         let contents = contents.into_iter().map(Into::into).collect();
-        let written = self.caps().clipboard().write(contents, &marks.into());
+        let written = self
+            .require_user_action()
+            .map_err(ClipboardCapError::Denied)
+            .and_then(|()| self.caps().clipboard().write(contents, &marks.into()));
         self.logged("gadget.cap.clipboard", "write", written)
             .map_err(Into::into)
     }

@@ -5,8 +5,8 @@
 // =========================================================
 // Clock
 //
-// The request table and the lane judge ages (a stamp's ten
-// seconds, the wait before a self-wake, how long a call has run).
+// The request table and the lane judge ages (that of a stamp, the
+// wait before a self-wake, how long a call has run).
 // They read the time through this trait so a test moves it by
 // hand instead of sleeping.
 // =========================================================

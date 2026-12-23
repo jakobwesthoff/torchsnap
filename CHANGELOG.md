@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- For gadget authors: `open_url`, `open_path`, `reveal_path` and writing to
+  the clipboard need a user action in the last 30 seconds, such as an action
+  on a row, a shortcut, a click in a view or a button on the gadget's settings
+  page. The time counts from the action also in a task it started. Without
+  one, such as in a timer or after a sleep, the call fails with `Denied` and
+  the text "needs a user action".
+
 ### Fixed
 
 - A text that a gadget's view writes into the search field no longer counts as

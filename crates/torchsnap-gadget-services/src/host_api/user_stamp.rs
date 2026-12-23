@@ -21,13 +21,21 @@ impl UserStamp {
     /// the longest a gadget's command may run, so any request's result can
     /// still `show-message` or `dismiss`. The launcher acts on those only
     /// while it is shown and no later interaction happened, which keeps a
-    /// late one from reaching a launcher the user went on in. The window is
-    /// for those two effects only; a check that an opener or clipboard call
-    /// answers a user action needs a short window of its own.
+    /// late one from reaching a launcher the user went on in. An open or a
+    /// clipboard write reaches the user wherever they are by then, so those
+    /// have the shorter [`UserStamp::ACTIVATION_WINDOW`].
     pub const TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+    /// How long after an interaction a gadget may open a URL or a path,
+    /// reveal a path or write to the clipboard (ADR 77).
+    pub const ACTIVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
 
     pub fn is_alive(&self, now: std::time::Instant) -> bool {
         now.saturating_duration_since(self.user_event_at) <= Self::TTL
+    }
+
+    pub fn is_recent(&self, now: std::time::Instant) -> bool {
+        now.saturating_duration_since(self.user_event_at) <= Self::ACTIVATION_WINDOW
     }
 }
 
