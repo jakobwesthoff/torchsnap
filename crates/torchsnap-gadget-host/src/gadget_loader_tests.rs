@@ -1112,7 +1112,12 @@ fn a_user_gadget_under_the_old_id_of_a_renamed_gadget_is_refused() {
 
     load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
 
-    assert_eq!(fixture.host.gadget_sources().get("hello-world"), None);
+    // The loader also reads the checkout's `gadgets/`, where a package built
+    // under the old id may still lie.
+    assert_ne!(
+        fixture.host.gadget_sources().get("hello-world"),
+        Some(&GadgetSourceKind::User)
+    );
     let refused = failure_at(&fixture, "hello-world").expect("the user gadget is refused");
     assert!(
         refused.reason().contains("app-torchsnap-hello-world"),
