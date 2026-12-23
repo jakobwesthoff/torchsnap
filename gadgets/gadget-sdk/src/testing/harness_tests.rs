@@ -95,8 +95,12 @@ impl Gadget for Net {
     }
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
-        let GadgetEvent::Msg(message) = event else {
-            return Cmd::none();
+        let message = match event {
+            GadgetEvent::Msg(message) => message,
+            GadgetEvent::SettingsAction(_) => {
+                return Cmd::task("settings", async { Msg::Report("done".to_owned()) });
+            }
+            _ => return Cmd::none(),
         };
         match message {
             Msg::Get(url) => Cmd::task("get", async move {
@@ -444,6 +448,15 @@ fn a_message_a_sleep_ends_cannot_show_a_message_because_the_host_drops_it() {
     send(&mut gadget, Msg::NapThenSay);
 
     let _ = elapse(&mut gadget, Duration::from_secs(1));
+}
+
+#[test]
+fn a_task_of_a_settings_action_may_show_a_message() {
+    let mut gadget = started();
+
+    let cmd = update(&mut gadget, GadgetEvent::SettingsAction("go".to_owned()));
+
+    assert_eq!(shown(&cmd), ["done"]);
 }
 
 #[test]

@@ -67,6 +67,8 @@ struct State {
     stats: BTreeMap<String, VecDeque<Reply<StatsTree>>>,
     /// What `settings_action` answers per `<id> <item>`, first scripted first.
     actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
+    /// The number of the user's interaction each `settings_action` came with.
+    action_stamps: Vec<u64>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
     /// The settings view sessions that are open, with the sink each sends
     /// its messages to.
@@ -318,6 +320,12 @@ impl FakeGadgets {
             .push_back(Reply::Ready(answer));
     }
 
+    /// The number of the user's interaction each `settings_action` came
+    /// with, in the order of the calls.
+    pub fn action_stamps(&self) -> Vec<u64> {
+        self.lock().action_stamps.clone()
+    }
+
     /// The next `settings_action` of `item` of `id` waits for the returned
     /// sender.
     pub fn hold_action(
@@ -519,9 +527,11 @@ impl GadgetsPort for FakeGadgets {
         &self,
         id: &GadgetId,
         item: &str,
+        activation: UserActivation,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let mut state = self.lock();
         state.calls.push(format!("settings_action {id} {item}"));
+        state.action_stamps.push(activation.stamp().value);
         let reply = state
             .actions
             .get_mut(&format!("{id} {item}"))

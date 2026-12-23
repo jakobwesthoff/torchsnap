@@ -1493,19 +1493,28 @@ impl Gadget for WasmGadgetBridge {
         Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
     }
 
-    /// The text of the first `show-message` is the failure the action
-    /// reports. A problem report and a request to search again go to the
-    /// host as the effects of a call with no user stamp. The other effects
-    /// have no place on a settings page.
     fn settings_action(
         &self,
         item: &str,
     ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
     {
+        self.settings_action_stamped(item, None)
+    }
+
+    /// The text of the first `show-message` is the failure the action
+    /// reports. A problem report and a request to search again need no user
+    /// stamp and go to the host without one. The other effects have no
+    /// place on a settings page.
+    fn settings_action_stamped(
+        &self,
+        item: &str,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
+    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
+    {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
-            None,
+            stamp,
         )?;
         let outcome = outcome_of(update.update.effects, &self.console, update.op);
         let judged = judge_settings_action(outcome.effects);

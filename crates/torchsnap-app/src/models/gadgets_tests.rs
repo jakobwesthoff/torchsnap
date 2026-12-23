@@ -16,6 +16,15 @@ use crate::ports::settings::SettingsPort;
 use crate::test_support::gadgets::{FakeGadgets, load_failure, native};
 use crate::test_support::settings::FakeSettings;
 
+/// The click on an action's button.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test stands in for the user's click"
+)]
+fn click() -> UserActivation {
+    UserActivation::from_user_input(crate::test_support::interaction::stamp())
+}
+
 struct Rig {
     gadgets: Arc<FakeGadgets>,
     settings: Entity<SettingsModel>,
@@ -466,7 +475,12 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
         Ok(reply.clone()),
     );
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
+        model.settings_action(
+            &gid("app-torchsnap-launcher"),
+            "settings_refresh",
+            click(),
+            cx,
+        )
     });
     cx.run_until_parked();
     assert_eq!(task.await, Ok(reply));
@@ -486,7 +500,12 @@ async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
         Err(failure.clone()),
     );
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
+        model.settings_action(
+            &gid("app-torchsnap-launcher"),
+            "settings_refresh",
+            click(),
+            cx,
+        )
     });
     assert_eq!(task.await, Err(failure));
 }
@@ -498,7 +517,12 @@ async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContex
         .gadgets
         .hold_action("app-torchsnap-launcher", "settings_refresh");
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
+        model.settings_action(
+            &gid("app-torchsnap-launcher"),
+            "settings_refresh",
+            click(),
+            cx,
+        )
     });
     cx.executor()
         .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));

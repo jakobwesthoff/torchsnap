@@ -293,6 +293,18 @@ pub trait Gadget: ErasedSearch {
         anyhow::bail!("the gadget has no action \"{item}\"")
     }
 
+    /// [`Gadget::settings_action`] for the click `stamp` stands for. Only a
+    /// gadget whose calls need the stamp (a WASM gadget) reads it; the
+    /// default ignores it.
+    fn settings_action_stamped(
+        &self,
+        item: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
+        let _ = stamp;
+        self.settings_action(item)
+    }
+
     /// The page Settings draw for this gadget (ADR 15). Without one
     /// the gadget gets the generic header with its enable switch.
     fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {

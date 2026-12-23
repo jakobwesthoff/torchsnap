@@ -20,10 +20,12 @@ use torchsnap_builtin_gadgets::SettingsActionReply;
 use torchsnap_gadget_runtime::manifest::GadgetId;
 
 use crate::app_state;
+use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
+use crate::views::activation::UserActivation;
 use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 
 pub struct GadgetSource {
@@ -69,7 +71,16 @@ impl PageSource for GadgetSource {
     }
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
-        let answer = self.gadgets.read(cx).settings_action(&self.id, action, cx);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the click on the button is the user's input that runs the action"
+        )]
+        let activation =
+            UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
+        let answer = self
+            .gadgets
+            .read(cx)
+            .settings_action(&self.id, action, activation, cx);
         cx.spawn(async move |_| outcome_of_settings_action(answer.await?))
     }
 

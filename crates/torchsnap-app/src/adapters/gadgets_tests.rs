@@ -256,7 +256,7 @@ use std::sync::Mutex;
 
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
+use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink, UserStamp};
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
@@ -329,6 +329,21 @@ impl Gadget for ProbeGadget {
                 notice: None,
             }),
         }
+    }
+
+    /// The item `stamp` answers the number of the click's stamp.
+    fn settings_action_stamped(
+        &self,
+        item: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
+        if item == "stamp" {
+            return Ok(SettingsActionReply {
+                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
+                notice: None,
+            });
+        }
+        self.settings_action(item)
     }
 }
 
@@ -530,22 +545,51 @@ fn a_statistics_item_whose_gadget_panics_is_a_lost_answer() {
     assert!(shown.contains("panic"), "{shown}");
 }
 
+/// The click on an action's button.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test stands in for the user's click"
+)]
+fn click() -> UserActivation {
+    UserActivation::from_user_input(crate::test_support::interaction::stamp())
+}
+
 #[test]
 fn a_settings_action_gives_the_gadgets_reply() {
     let fixture = host_fixture();
 
-    let reply = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "clear"))
-        .expect("the gadget answers");
+    let reply = futures::executor::block_on(fixture.port.settings_action(
+        &gid("probe"),
+        "clear",
+        click(),
+    ))
+    .expect("the gadget answers");
 
     assert_eq!(reply.message.as_deref(), Some("clear done"));
+}
+
+#[test]
+fn a_settings_action_takes_the_stamp_of_its_click_to_the_gadget() {
+    let fixture = host_fixture();
+    let click = click();
+
+    let reply =
+        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "stamp", click))
+            .expect("the gadget answers");
+
+    assert_eq!(
+        reply.message,
+        Some(format!("{:?}", Some(click.stamp().value)))
+    );
 }
 
 #[test]
 fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "fail"))
-        .expect_err("the gadget fails");
+    let error =
+        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "fail", click()))
+            .expect_err("the gadget fails");
 
     assert_eq!(
         error.to_string(),
@@ -557,8 +601,12 @@ fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
 fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "panic"))
-        .expect_err("the job panicked");
+    let error = futures::executor::block_on(fixture.port.settings_action(
+        &gid("probe"),
+        "panic",
+        click(),
+    ))
+    .expect_err("the job panicked");
 
     let shown = error.to_string();
     assert!(shown.starts_with("The gadget did not answer: "), "{shown}");

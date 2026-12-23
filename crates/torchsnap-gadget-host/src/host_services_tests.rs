@@ -877,6 +877,19 @@ impl Gadget for StampGadget {
         Ok(NativeOutcome::none())
     }
 
+    fn settings_action_stamped(
+        &self,
+        item: &str,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
+    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
+    {
+        self.seen.lock().expect("not poisoned").push(format!(
+            "settings action {item} {:?}",
+            stamp.map(|s| s.value)
+        ));
+        Ok(Default::default())
+    }
+
     fn set_effect_sink(
         &self,
         sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
@@ -956,6 +969,25 @@ fn a_shortcut_press_asks_the_host_for_its_stamp_and_hands_it_to_the_gadget() {
     assert_eq!(
         *seen.lock().expect("not poisoned"),
         ["shortcut open Some(9)"]
+    );
+}
+
+#[test]
+fn a_settings_action_hands_the_stamp_of_its_click_to_the_gadget() {
+    let (fixture, seen, _sink) = stamp_fixture();
+
+    fixture
+        .host
+        .settings_action(
+            &gid("stamper"),
+            "sign-in",
+            Some(stamp_of(7, std::time::Duration::ZERO)),
+        )
+        .expect("answers");
+
+    assert_eq!(
+        *seen.lock().expect("not poisoned"),
+        ["settings action sign-in Some(7)"]
     );
 }
 
@@ -2203,11 +2235,11 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
     );
 
     let reply = host
-        .settings_action(&gid("pager"), "clear")
+        .settings_action(&gid("pager"), "clear", None)
         .expect("answers");
     assert_eq!(reply.message.as_deref(), Some("the cache is locked"));
     let error = host
-        .settings_action(&gid("pager"), "other")
+        .settings_action(&gid("pager"), "other", None)
         .expect_err("no such item");
     assert_eq!(format!("{error:#}"), "no action \"other\"");
 }
@@ -2220,7 +2252,7 @@ fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
     let unknown = host.stats(&gid("ghost"), "totals").expect_err("unknown");
     assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
     let unknown = host
-        .settings_action(&gid("ghost"), "clear")
+        .settings_action(&gid("ghost"), "clear", None)
         .expect_err("unknown");
     assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
 
@@ -2228,7 +2260,7 @@ fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
     let off = host.stats(&gid("pager"), "totals").expect_err("off");
     assert_eq!(off.to_string(), "gadget `pager` is disabled");
     let off = host
-        .settings_action(&gid("pager"), "clear")
+        .settings_action(&gid("pager"), "clear", None)
         .expect_err("off");
     assert_eq!(off.to_string(), "gadget `pager` is disabled");
 }

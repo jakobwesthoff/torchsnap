@@ -221,10 +221,13 @@ impl GadgetsPort for CoreGadgets {
         &self,
         id: &GadgetId,
         item: &str,
+        activation: UserActivation,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
-        let job = torchsnap_base::runtime::spawn_blocking(move || host.settings_action(&id, &item));
+        let job = torchsnap_base::runtime::spawn_blocking(move || {
+            host.settings_action(&id, &item, Some(activation.stamp()))
+        });
         answer_of(job).boxed()
     }
 

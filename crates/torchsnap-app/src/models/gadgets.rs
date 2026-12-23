@@ -28,6 +28,7 @@ use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, StatsTree};
 use crate::shared::gadget_icon;
+use crate::views::activation::UserActivation;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
@@ -179,9 +180,10 @@ impl GadgetsModel {
         &self,
         id: &GadgetId,
         item: &str,
+        activation: UserActivation,
         cx: &App,
     ) -> Task<Result<SettingsActionReply, PortError>> {
-        within_the_timeout(self.port.settings_action(id, item), cx)
+        within_the_timeout(self.port.settings_action(id, item, activation), cx)
     }
 
     /// The image file of the gadget's icon, decoded at `pixel_size`

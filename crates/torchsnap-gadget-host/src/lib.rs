@@ -2715,16 +2715,18 @@ impl GadgetHost {
         })
     }
 
-    /// Runs an action item of `source`'s settings page.
+    /// Runs an action item of `source`'s settings page. `stamp` is that of
+    /// the click on its button.
     pub fn settings_action(
         &self,
         source: &GadgetId,
         item: &str,
+        stamp: Option<UserStamp>,
     ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
     {
         find_dispatch_target(&self.slots, source)?
             .gadget
-            .settings_action(item)
+            .settings_action_stamped(item, stamp)
     }
 
     // =========================================================

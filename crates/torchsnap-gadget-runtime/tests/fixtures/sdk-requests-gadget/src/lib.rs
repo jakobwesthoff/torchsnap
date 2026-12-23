@@ -55,6 +55,7 @@ impl Gadget for SdkRequests {
         match event {
             GadgetEvent::Msg(Msg::Fetch(url)) => fetch("fetch", url),
             GadgetEvent::Shortcut(_) => fetch("shortcut", NOWHERE.to_owned()),
+            GadgetEvent::SettingsAction(_) => fetch("settings", NOWHERE.to_owned()),
             GadgetEvent::Msg(Msg::Done(text)) if text.starts_with("fetched") => Cmd::dismiss(),
             _ => Cmd::none(),
         }

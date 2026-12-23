@@ -260,6 +260,22 @@ fn an_action_press_runs_the_item_of_its_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_action_press_is_an_interaction_whose_stamp_goes_with_the_action(cx: &mut TestAppContext) {
+    let mut rig = open_page(&[], |_| {}, cx);
+    let before = rig
+        .cx
+        .update(|_, cx| cx.default_global::<InteractionCounter>().current());
+
+    rig.click("control-0-2");
+
+    let after = rig
+        .cx
+        .update(|_, cx| cx.default_global::<InteractionCounter>().current());
+    assert_eq!(after, before + 1, "the click counts once");
+    assert_eq!(rig.gadgets.action_stamps(), [after]);
+}
+
+#[gpui::test]
 fn a_gadget_error_is_the_rows_inline_error(cx: &mut TestAppContext) {
     let mut rig = open_page(
         &[],

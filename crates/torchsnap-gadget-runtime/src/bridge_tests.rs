@@ -710,6 +710,24 @@ fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
     assert_eq!(effects, vec![Effect::Dismiss]);
 }
 
+#[test]
+fn a_stamped_settings_action_lends_its_stamp_to_the_request_it_starts() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+        value: 9,
+        user_event_at: std::time::Instant::now(),
+    };
+
+    Gadget::settings_action_stamped(&bridge, "fetch", Some(stamp)).expect("the action runs");
+
+    let (_, applied, effects) = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the dismiss of the finished request arrives");
+    assert_eq!(applied, Some(stamp));
+    assert_eq!(effects, vec![Effect::Dismiss]);
+}
+
 /// The warnings the console holds about effects.
 fn effect_warnings(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector

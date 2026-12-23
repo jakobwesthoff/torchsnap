@@ -31,4 +31,8 @@ fn a_gadget_without_page_items_answers_each_item_with_an_error_naming_it() {
     );
     let action = PlainGadget.settings_action("clear").expect_err("no action");
     assert_eq!(format!("{action:#}"), "the gadget has no action \"clear\"");
+    let action = PlainGadget
+        .settings_action_stamped("clear", None)
+        .expect_err("no action");
+    assert_eq!(format!("{action:#}"), "the gadget has no action \"clear\"");
 }

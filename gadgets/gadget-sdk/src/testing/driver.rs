@@ -313,10 +313,10 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         );
     }
     // A task that a user event started inherits its stamp, so its message
-    // may dismiss the launcher or show a line. A task a setting change or a
-    // settings action started has none to inherit.
+    // may dismiss the launcher or show a line. A task a setting change
+    // started has none to inherit.
     let tasks_entry = match entry {
-        Entry::Result | Entry::Shortcut => Entry::Task,
+        Entry::Result | Entry::Shortcut | Entry::SettingsAction => Entry::Task,
         _ => Entry::Unstamped,
     };
     let driven = drive::<G>(tasks_entry);

@@ -112,11 +112,13 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// the host's check took it: display only.
     fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
 
-    /// Runs the action item `item` of a gadget's settings page.
+    /// Runs the action item `item` of a gadget's settings page for the
+    /// user's click on its button.
     fn settings_action(
         &self,
         id: &GadgetId,
         item: &str,
+        activation: UserActivation,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
 
     // The calls of a `view` item of a gadget's settings page. Each changes
