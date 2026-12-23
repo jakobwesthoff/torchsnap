@@ -1,11 +1,11 @@
 [gadget]
-id = "dictionary"
+id = "app-torchsnap-dictionary"
 name = "Dictionary"
 description = "Look up German and English words in the Ding word list"
 version = "0.1.0"
 wasm = "dictionary_gadget.wasm"
 icon = "heroicons:book-open"
-api = "0.16"
+api = "0.17"
 
 [permissions]
 clipboard = true

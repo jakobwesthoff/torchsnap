@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0-beta.3] - 2026-12-23
+
 ### Added
 
 - The Developer page of Settings has a Control API section that holds the
@@ -58,11 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again.
 - For gadget authors: the template gadget is
   `gadgets/com-example-template/`, with the id `com-example-template`.
-
 - The Control API answers `window.open` of the developer console while
   the console is off with error `-1` instead of `-3`, the same code
   `view.trace` answers while View trace is off.
-
 - For gadget authors: `cargo torchsnap build` builds the gadget's
   component and stamps its manifest without packing an archive.
   `cargo torchsnap bundle` builds the gadget and packs it into
@@ -2935,6 +2935,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.18.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.3
 [0.18.0-beta.2]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.2
 [0.18.0-beta.1]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.1
 [0.17.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0

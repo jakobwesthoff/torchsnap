@@ -35,7 +35,7 @@ the host uses.
 2. Outside this repository, install it and run it in a gadget directory.
 
    ```sh
-   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.17.0 torchsnap-gadget-tool
+   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.18.0-beta.3 torchsnap-gadget-tool
    cargo torchsnap bundle
    ```
 

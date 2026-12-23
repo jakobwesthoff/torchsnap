@@ -14,7 +14,7 @@ crate-type = ["cdylib"]
 # Torchsnap release the gadget is built for; replace `path = ...` in
 # both SDK lines with:
 #
-#     git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.17.0"
+#     git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.18.0-beta.3"
 [dependencies]
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1", features = ["derive"] }

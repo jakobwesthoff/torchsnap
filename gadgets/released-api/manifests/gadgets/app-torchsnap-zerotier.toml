@@ -1,5 +1,5 @@
 [gadget]
-id = "zerotier"
+id = "app-torchsnap-zerotier"
 name = "ZeroTier"
 description = "Manage ZeroTier networks from the launcher."
 version = "0.2.0"
@@ -7,7 +7,7 @@ wasm = "zerotier_gadget.wasm"
 # Bundled brand icon — see `assets/ATTRIBUTIONS.md` for the
 # CC0 source and modification notes.
 icon = "assets/icon.svg"
-api = "0.16"
+api = "0.17"
 
 [settings]
 # Manual auth-token override. Used when auto-detection across

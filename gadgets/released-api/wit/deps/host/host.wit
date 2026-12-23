@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.16.0;
+package torchsnap:host@0.17.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -55,7 +55,7 @@ interface logging {
 ///
 /// WASM gadgets have no direct access to host APIs, so the
 /// host exposes the clipboard through this interface. It has a single
-/// write-text operation so gadgets can copy results to the
+/// `write` operation so gadgets can copy results to the
 /// clipboard from inside `gadget-events.update` or any other
 /// guest entry point.
 ///
@@ -66,19 +66,44 @@ interface logging {
 /// Gadgets that need clipboard read should stay native or
 /// wait for an explicit, audited extension of this
 /// interface.
+///
+/// A gadget that imports it declares `clipboard = true` under
+/// `[permissions]`; without it the gadget is refused at load.
 interface clipboard {
   /// Error type for clipboard operations.
   variant clipboard-error {
     /// Reserved for the user-activation rule: a write outside the window
     /// after a key press. This host does not give it yet.
     denied(string),
-    /// The host clipboard backend reported a failure; the string is its
-    /// diagnostic.
+    /// The host clipboard backend reported a failure, or the host refused
+    /// the content, such as an image that is no PNG. The string says why.
     other(string),
   }
 
-  /// Write `text` to the system clipboard.
-  write-text: func(text: string) -> result<_, clipboard-error>;
+  /// One format of a write with its content.
+  variant clip-content {
+    /// Plain text.
+    text(string),
+    html(string),
+    rtf(string),
+    /// Absolute paths. The host refuses a relative one.
+    files(list<string>),
+    /// The bytes of a PNG. The host refuses any other image.
+    image(list<u8>),
+  }
+
+  /// What a write tells clipboard managers about its content.
+  record write-marks {
+    /// Torchsnap's clipboard history leaves this write out.
+    own-write: bool,
+    /// The content is secret, such as a password. Torchsnap's clipboard
+    /// history and other managers that respect the mark leave it out.
+    concealed: bool,
+  }
+
+  /// Write `contents` to the system clipboard as one copy, each format
+  /// at most once.
+  write: func(contents: list<clip-content>, marks: write-marks) -> result<_, clipboard-error>;
 }
 
 /// Per-gadget SQLite storage.

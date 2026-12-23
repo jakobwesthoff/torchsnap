@@ -1,11 +1,11 @@
 [gadget]
-id = "template"
+id = "com-example-template"
 name = "Template Gadget"
 description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
-api = "0.16"
+api = "0.17"
 
 # `Command::OpenUrl` calls `opener::open_url` with an https URL.
 [permissions.opener]
