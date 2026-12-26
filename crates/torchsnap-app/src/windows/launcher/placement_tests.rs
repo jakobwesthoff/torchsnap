@@ -5,7 +5,7 @@
 use super::super::results;
 use super::*;
 
-const HEADROOM: f64 = 181.9;
+const HEADROOM: f64 = 197.9;
 /// A card with the search row, a divider, five rows and the footer.
 const CARD: f64 = 60.0 + 1.0 + 5.0 * 56.0 + 41.0;
 
@@ -25,7 +25,7 @@ fn centres_horizontally_and_puts_the_card_at_a_quarter() {
     let area = Rect::new(1512.0, 70.0, 2560.0, 1345.0);
     let frame = launcher_frame(area, 808.0, 400.0, HEADROOM, 100.0);
     assert_eq!(frame.x, 1512.0 + (2560.0 - 808.0) / 2.0);
-    // Card top = work top - 0.25 * 1345; the window starts 181.9 above.
+    // Card top = work top - 0.25 * 1345; the window starts 197.9 above.
     let card_top = area.top() - 0.25 * 1345.0;
     assert!((frame.top() - (card_top + HEADROOM)).abs() < 1e-9);
     assert_eq!(frame.height, 400.0);
@@ -33,7 +33,7 @@ fn centres_horizontally_and_puts_the_card_at_a_quarter() {
 
 #[test]
 fn the_window_never_starts_above_the_work_area_while_the_card_fits() {
-    // 0.25 * 600 = 150 is less than the 181.9 headroom.
+    // 0.25 * 600 = 150 is less than the 197.9 headroom.
     let area = Rect::new(0.0, 0.0, 1000.0, 600.0);
     let frame = frame_of(area, 100.0);
     assert_eq!(frame.top(), area.top());

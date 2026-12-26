@@ -110,8 +110,8 @@ pub const CARD_WIDTH: f32 = 680.0;
 const SHADOW_PADDING: f32 = 64.0;
 pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// Headroom above the card for the 192 px mascot whose feet reach 10.1 px
-/// into the card.
-pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
+/// into the card, and 16 px of air above it for the snow on its head.
+pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1 + 16.0;
 
 /// A card with `rows` result rows, a footer and a notice of `notice`
 /// points. The footer is one line high whatever its hints.

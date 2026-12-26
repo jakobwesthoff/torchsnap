@@ -1946,7 +1946,7 @@ fn the_card_draws_at_the_top_of_the_window_whatever_its_height(cx: &mut TestAppC
         type_query(&launcher, query, cx);
         assert_height(drawn_card_height(cx), height);
         let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
-        // Layout rounds the 181.9 point offset to a whole pixel.
+        // Layout rounds the 197.9 point offset to a whole pixel.
         assert_eq!(f32::from(card.origin.y), CARD_TOP_OFFSET.round());
     }
 }
@@ -1963,8 +1963,8 @@ fn a_footer_with_many_hints_stays_inside_the_window(cx: &mut TestAppContext) {
         HEADROOM_AND_PAD + tallest_card,
     );
 
-    // 580 points leave room for 5 rows beside a footer of one line.
-    let frame = place_on(&launcher, 580.0, cx);
+    // 596 points leave room for 5 rows beside a footer of one line.
+    let frame = place_on(&launcher, 596.0, cx);
     let rows = SEARCH + DIVIDER + 5.0 * ROW + LauncherFooter::HEIGHT;
     assert_height(frame.height as f32, HEADROOM_AND_PAD + rows);
 }
@@ -2042,7 +2042,7 @@ fn a_small_work_area_caps_the_rows_and_the_rest_scrolls(cx: &mut TestAppContext)
         .collect();
     let (launcher, cx) = launcher(backend(entries(&list)), cx);
 
-    // 620 points: 181.9 headroom and 16 margin leave room for 5 rows
+    // 620 points: 197.9 headroom and 16 margin leave room for 5 rows
     // next to the search row, the divider and a reserved footer.
     let frame = place_on(&launcher, 620.0, cx);
     type_query(&launcher, "many", cx);
