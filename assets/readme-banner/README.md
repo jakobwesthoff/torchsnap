@@ -23,14 +23,8 @@ stands on its feet.
 
 ## Rebuilding
 
-From the repository's root, with a Chromium-based browser and ImageMagick:
+    just readme-banner
 
-    chromium --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1.28 \
-        --default-background-color=00000000 --window-size=1600,900 --virtual-time-budget=5000 \
-        --allow-file-access-from-files --screenshot=/tmp/readme-banner.png \
-        "file://$PWD/assets/readme-banner/readme-banner.html"
-    magick /tmp/readme-banner.png -crop 2048x870+0+0 +repage -quality 92 \
-        -define webp:method=6 -define webp:alpha-quality=100 assets/readme-banner/readme-banner.webp
-
-Leave `--disable-gpu` in place. Without it, Chromium left out parts of the
-picture in our tries.
+The recipe needs ImageMagick and a Chromium-based browser. It looks for
+Chromium and Google Chrome; set `CHROMIUM` to use another one. Look at
+the new picture and commit it together with your change.

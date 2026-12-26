@@ -152,6 +152,9 @@ config.
   changing its picture or scene, run `just dmg-background` and commit
   the files it writes. The repository has no script that calls an image
   model.
+- The README banner is `assets/readme-banner/` (README there). After
+  changing its layout or a picture it uses, run `just readme-banner` and
+  commit the result.
 - Provenance in tracked files carries dates only, no times of day.
 
 ## Dependencies

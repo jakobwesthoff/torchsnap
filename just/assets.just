@@ -137,6 +137,43 @@ dmg-background:
     tools/build-dmg-background scene
     tools/build-dmg-background tiff
 
+# The README banner in `assets/readme-banner/` (see its README) is
+# tracked and not part of `assets`: a browser and ImageMagick render it,
+# in whatever version is installed (ADR 30). `CHROMIUM` names another
+# Chromium-based browser.
+
+# Render the README banner in assets/readme-banner/ from its HTML (needs a Chromium-based browser)
+readme-banner:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    browser="${CHROMIUM:-}"
+    for candidate in chromium chromium-browser google-chrome \
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
+        if [ -z "$browser" ] && command -v "$candidate" >/dev/null; then
+            browser="$candidate"
+        fi
+    done
+    if [ -z "$browser" ]; then
+        echo "Error: no Chromium-based browser found. Name one in CHROMIUM." >&2
+        exit 1
+    fi
+    banner="assets/readme-banner/readme-banner"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+
+    # The layout is 1600x680. The scale makes the picture 2048 pixels
+    # wide, twice the width GitHub shows a README at. The window is taller
+    # than the banner and the picture is cropped to it. With the GPU,
+    # Chromium left out parts of the picture.
+    "$browser" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1.28 \
+        --default-background-color=00000000 --window-size=1600,900 --virtual-time-budget=5000 \
+        --allow-file-access-from-files --user-data-dir="$work/profile" \
+        --screenshot="$work/banner.png" "file://$PWD/$banner.html"
+    magick "$work/banner.png" -crop 2048x870+0+0 +repage -quality 92 \
+        -define webp:method=6 -define webp:alpha-quality=100 "$work/banner.webp"
+    mv "$work/banner.webp" "$banner.webp"
+    echo "Rendered $banner.webp."
+
 # Used by the nighttime detection code to compute sunset/sunrise times
 # for the user's timezone.
 
