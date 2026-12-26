@@ -1,10 +1,6 @@
-# Torchsnap
-
-<p align="center">
-  <img src="assets/snappy-emblem-feathered.svg" width="220" alt="Snappy, the owl of Torchsnap">
-</p>
-
-<p align="center"><strong>Light. Find. Launch.</strong></p>
+<h1 align="center">
+  <img src="assets/readme-banner/readme-banner.webp" alt="Torchsnap. Strike a key, light the way.">
+</h1>
 
 Torchsnap is a launcher you drive with the keyboard. You press a shortcut,
 type a few letters, and Torchsnap finds apps, commands and whatever its
@@ -140,3 +136,8 @@ other projects is listed in `THIRD-PARTY-NOTICES`.
 
 The Snappy mascot illustrations were created with the help of AI image
 generation.
+
+<p align="center">
+  <img src="assets/snappy-emblem-feathered.svg" width="110" alt="Snappy, the owl of Torchsnap"><br>
+  <strong>Light. Find. Launch.</strong>
+</p>

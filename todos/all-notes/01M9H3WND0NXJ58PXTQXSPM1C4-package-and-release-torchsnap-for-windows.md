@@ -16,7 +16,7 @@ Torchsnap is packaged for macOS (`packaging/macos/`, `just/macos.just`, `tools/b
 - A package format and its build recipe. The update todo for Windows names MSI and NSIS as installer formats with install modes; nothing is chosen.
 - A layout for the executable, the helpers and the resources that the Windows install layout todo can find.
 - Code signing for Windows, and a decision whether Windows releases are built on a developer machine like the macOS ones or in CI.
-- The icon and tray assets of [Add the missing visual assets for Windows and the README](01KMH1H2B95JVTFK76HWYD80KE-add-the-missing-visual-assets-for-windows-and-the-readme.md).
+- The tray icon of [Draw the tray icon for Windows](01KMH1H2B95JVTFK76HWYD80KE-draw-the-tray-icon-for-windows.md).
 - A Windows archive and feed entry in `tools/release-feed`.
 
 ## Revisit when

@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* The banner of the repository's README, 1600 x 680. The campfire is the
+     only light: the snow, the Snappys and the name are lit by it and fade
+     into the night towards the edges. */
+  @font-face { font-family: "Inter"; src: url("../showcase/Inter-Variable.woff2") format("woff2"); font-weight: 100 900; }
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 1600px; overflow: hidden; background: transparent; }
+  .banner { --fire-x: 800px; --fire-y: 480px;
+    position: relative; width: 1600px; height: 680px; overflow: hidden; border-radius: 28px;
+    background: #05060f; font-family: "Inter", sans-serif; text-align: center; }
+  .banner > * { position: absolute; }
+  .light { inset: 0; }
+
+  /* The DMG window's picture, placed so that its fire burns at
+     `--fire-x`, `--fire-y`. */
+  .scene { left: 0; top: -290px; width: 1600px; }
+  .shadow { border-radius: 50%; background: rgb(24 26 74 / .62); filter: blur(6px); }
+
+  /* The night multiplies the scene and the Snappys with one glow, which
+     keeps the colours by the fire and ends in deep blue. The two layers
+     above it add the fire's warmth. */
+  .night { mix-blend-mode: multiply; background: radial-gradient(ellipse 940px 600px at var(--fire-x) var(--fire-y),
+    #fff 0 13%, #ffdcb0 25%, #b98263 42%, #54466b 62%, #1d1e42 82%, #0e1029 100%); }
+  .warmth { mix-blend-mode: soft-light; background: radial-gradient(ellipse 720px 460px at var(--fire-x) var(--fire-y),
+    rgb(255 130 20 / .75), transparent 100%); }
+  .halo { mix-blend-mode: screen; background: radial-gradient(circle 520px at var(--fire-x) calc(var(--fire-y) - 40px),
+    rgb(255 120 20 / .34), rgb(255 90 0 / .10) 55%, transparent 100%); }
+
+  .spark { border-radius: 50%; box-shadow: 0 0 10px 3px rgb(255 130 20 / .55); }
+
+  /* The gradient's centre lies below the letters, where the fire is. */
+  h1 { left: 0; right: 0; top: 44px; font-size: 156px; font-weight: 660; line-height: 1.12; letter-spacing: -.045em;
+    color: transparent; background: radial-gradient(ellipse 620px 330px at 50% 190%, #fff3d6 0, #ffc879 45%, #ff9a3c 75%, #d9691a 100%);
+    background-clip: text; -webkit-background-clip: text; }
+  p { left: 0; right: 0; top: 214px; font-size: 36px; font-weight: 480; letter-spacing: -.015em; color: #f0c08c; }
+</style>
+</head>
+<body>
+<div class="banner">
+  <img class="scene" src="../dmg-background/model-output.png" alt="">
+  <div class="light night"></div>
+  <div class="light warmth"></div>
+  <div class="light halo"></div>
+  <h1>Torchsnap</h1>
+  <p>Strike a key, light the way.</p>
+</div>
+<script>
+  // Each Snappy stands with its feet at `x` and `up` pixels above the lower
+  // edge. `anchor` is its `ground_anchor` from `assets/mascot/mascots.json`,
+  // the place of the feet as a share of the picture's `size`.
+  const crowd = [
+    { name: "cape-and-fangs", x: 118, up: 118, size: 218, anchor: [.5257, .8916] },
+    { name: "loudest-knitted-jumper", x: 330, up: 82, size: 221, anchor: [.5310, .9600] },
+    { name: "original", x: 528, up: 44, size: 302, anchor: [.5131, .8438] },
+    { name: "torchbearer", x: 1070, up: 44, size: 290, anchor: [.4713, .9012] },
+    { name: "dino-kigurumi", x: 1300, up: 82, size: 241, anchor: [.5664, .9404] },
+    { name: "werewolf", x: 1490, up: 118, size: 207, anchor: [.5619, .9495] },
+  ];
+  const night = document.querySelector(".night");
+  for (const { name, x, up, size, anchor } of crowd) {
+    // The shadow falls away from the fire in the middle.
+    const away = Math.sign(x - 800);
+    const shadow = document.createElement("div");
+    shadow.className = "shadow";
+    shadow.style.cssText = `width:${size * .74}px; height:${size * .1}px;
+      left:${x - size * .37 + away * size * .16}px; bottom:${up - 5}px`;
+    const snappy = new Image();
+    snappy.src = `../mascot/snappy-${name}-384.webp`;
+    snappy.style.cssText = `width:${size}px; left:${x - anchor[0] * size}px; top:${680 - up - anchor[1] * size}px`;
+    night.before(shadow, snappy);
+  }
+
+  // Sparks rise from the fire past the name, spread out and fade on the
+  // way. The generator starts from a fixed seed, so every render draws the
+  // same sparks.
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+  const between = (from, to) => from + random() * (to - from);
+  const colours = ["#ffe08a", "#ffd062", "#ffb347", "#ff8a1f"];
+  const name = document.querySelector("h1");
+  for (let i = 0; i < 125; i++) {
+    const rise = random() ** .8;
+    const spread = 34 + rise * 330;
+    // The sum of two draws keeps most sparks above the fire.
+    const x = 800 + (random() + random() - 1) * spread;
+    const y = 400 - rise * 400;
+    const width = between(2.2, 6.4) * (1.1 - .55 * rise);
+    const opacity = between(.5, 1) * (1 - .6 * rise);
+    const colour = colours[Math.floor(random() * colours.length)];
+    const [stretch, tilt] = [between(1, 1.9), between(-40, 40)];
+    // The slogan's line stays free of sparks.
+    if (y > 206 && y < 268 && Math.abs(x - 800) < 215) continue;
+    const spark = document.createElement("div");
+    spark.className = "spark";
+    spark.style.cssText = `left:${x}px; top:${y}px; width:${width}px; height:${width * stretch}px;
+      opacity:${opacity}; background:${colour}; transform:rotate(${tilt}deg)`;
+    name.before(spark);
+  }
+</script>
+</body>
+</html>
