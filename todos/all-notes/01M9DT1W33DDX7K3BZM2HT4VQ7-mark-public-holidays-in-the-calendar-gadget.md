@@ -42,7 +42,7 @@ Code licence / data licence, checked for the exact version on
 
 | Source | Kind | Licence | Coverage | Upkeep | Size in the gadget |
 |---|---|---|---|---|---|
-| `holiday_de` 0.1.2 | Rust rules | Apache-2.0 AND MIT | DE, 16 Länder from 1995, rule changes by year (Frauentag Berlin from 2019, MV from 2023), German names only | one author, last release 2024-12, 497 lines | +29 KB incl. chrono |
+| `holiday_de` 0.1.2 | Rust rules | Apache-2.0 AND MIT | DE, 16 Länder from 1995, rule changes by year (Frauentag Berlin from 2019, MV from 2023), German names only | one author, last release 2024-12, 497 lines | +29 KB incl. chrono, which the gadget itself does not use: it counts with jiff |
 | `feiertage` 0.2.0 | Rust rules | MPL-2.0 | DE without year rules | 2 releases | +17 KB |
 | `holidays-rs` 0.8.1 | Rust rules | Apache-2.0 | about 100 countries, national only | new in 2026-10 | not measured |
 | Python `holidays` 0.110 | table we would generate | MIT / MIT | 250 countries with subdivisions, DE Länder, school holidays | very active, release 2026-12-01 | DE 2000 to 2050: 70 KB (Länder as diff) to 328 KB raw |

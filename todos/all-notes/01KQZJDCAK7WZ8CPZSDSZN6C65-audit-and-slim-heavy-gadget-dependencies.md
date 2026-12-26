@@ -27,7 +27,7 @@ with the sizes of 2026-11-20 for comparison:
 | hello-world    |  730 KB    | 400 KB     | serde                                |
 | zerotier       |  696 KB    | 672 KB     | serde, serde_json, thiserror         |
 | template       |  618 KB    | 299 KB     | serde, serde_json                    |
-| calendar       |  498 KB    |            | chrono                               |
+| calendar       |  498 KB    |            | jiff (500 KB with it on 2026-12-26)  |
 | bangs          |  489 KB    |            | serde, serde_json, urlencoding       |
 | awake          |  406 KB    |            | serde, serde_json                    |
 
