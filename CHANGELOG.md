@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher without the `=` in front, like the calculator's other functions.
 - A dictionary imported while the old one was still being removed is no longer
   deleted along with it.
+- The Dictionary no longer shows "Downloading" after a download has ended when
+  its database could not be written.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

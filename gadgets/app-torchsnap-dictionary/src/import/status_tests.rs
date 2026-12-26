@@ -126,12 +126,12 @@ fn the_failure_of_the_last_import_is_part_of_the_status() {
 fn a_download_is_an_activity_of_its_own() {
     let db = database();
     assert_eq!(read_status(&db).expect("reads").activity, Activity::Idle);
-    set_downloading(&db, true).expect("writes");
+    set_downloading(true);
     assert_eq!(
         read_status(&db).expect("reads").activity,
         Activity::Downloading
     );
-    set_downloading(&db, false).expect("writes");
+    set_downloading(false);
     assert_eq!(read_status(&db).expect("reads").activity, Activity::Idle);
 }
 

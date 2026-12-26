@@ -72,7 +72,7 @@ fn a_running_import_shows_the_progress_and_the_count() {
 #[test]
 fn a_download_shows_the_progress_without_a_count() {
     let gadget = started();
-    set_downloading(&sql_storage::connection(), true).expect("writes");
+    set_downloading(true);
     let session = open(&gadget);
     let texts = texts_of(&session);
     assert!(texts.contains("Downloading the word list…"), "{texts}");

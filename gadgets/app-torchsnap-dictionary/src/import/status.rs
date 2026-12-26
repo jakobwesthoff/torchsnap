@@ -6,8 +6,10 @@
 //!
 //! The facts live in the `meta` table, and the progress of an import in
 //! the status row of its job (`jobs::status`), so every view reads the same
-//! record when it is told to look again.
+//! record when it is told to look again. Whether a download runs is kept in
+//! memory, as the download itself is.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -23,9 +25,11 @@ use crate::sql::{Sql, SqlError, SqlValue};
 /// Where the last import took its text from, for a retry.
 pub const META_SOURCE: &str = "import_source";
 
-/// Set while the word list downloads, which is the part of an import that
-/// no job covers.
-pub const META_DOWNLOADING: &str = "downloading";
+thread_local! {
+    /// Set while the word list downloads, which is the part of an import
+    /// that no job covers.
+    static DOWNLOADING: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Where an import takes its text from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,7 +148,7 @@ pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
     });
-    let activity = if facts.contains_key(META_DOWNLOADING) {
+    let activity = if DOWNLOADING.get() {
         Activity::Downloading
     } else {
         match jobs::status::<ImportJob>() {
@@ -167,19 +171,8 @@ pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
 }
 
 /// Marks the download as running or over.
-pub fn set_downloading(db: &impl Sql, downloading: bool) -> Result<(), SqlError> {
-    if downloading {
-        db.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, 'yes')",
-            &[SqlValue::Text(META_DOWNLOADING.to_owned())],
-        )
-    } else {
-        db.execute(
-            "DELETE FROM meta WHERE key = ?",
-            &[SqlValue::Text(META_DOWNLOADING.to_owned())],
-        )
-    }
-    .map(drop)
+pub fn set_downloading(downloading: bool) {
+    DOWNLOADING.set(downloading);
 }
 
 /// Records why an import ended without data.
@@ -210,9 +203,8 @@ pub fn write_source(db: &impl Sql, source: ImportSource) -> Result<(), SqlError>
     .map(drop)
 }
 
-/// Logs a status write that failed. The user cannot act on it and the next
-/// write corrects the flag, so the gadget goes on, but a stale flag has a
-/// cause somebody may look for.
+/// Logs a status write that failed. The user cannot act on it, so the
+/// gadget goes on, but a stale status has a cause somebody may look for.
 pub fn log_failure(what: &str, result: Result<(), SqlError>) {
     if let Err(error) = result {
         torchsnap_gadget_sdk::warn!("The dictionary could not {what}: {error:?}");

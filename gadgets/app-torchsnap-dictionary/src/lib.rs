@@ -76,10 +76,7 @@ impl Gadget for Dictionary {
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
         // A download that was cut by the stop of the gadget has no task any
         // more. An import that was cut goes on from its last chunk, once.
-        log_failure(
-            "clear the download flag",
-            set_downloading(&sql_storage::connection(), false),
-        );
+        set_downloading(false);
         let resumed = jobs::resume::<ImportJob, Msg>(Resume::retry_once(), options());
         Ok((Dictionary { picking: false }, resumed))
     }
@@ -119,8 +116,7 @@ impl Gadget for Dictionary {
                 }
             }
             GadgetEvent::Msg(Msg::Downloaded(Ok(size))) => {
-                let db = sql_storage::connection();
-                log_failure("clear the download flag", set_downloading(&db, false));
+                set_downloading(false);
                 let info = SourceInfo {
                     name: "de-en.txt.gz".to_owned(),
                     size,
@@ -130,11 +126,10 @@ impl Gadget for Dictionary {
             }
             GadgetEvent::Msg(Msg::Downloaded(Err(reason))) => {
                 warn!("The dictionary download failed: {reason}");
-                let db = sql_storage::connection();
-                log_failure("clear the download flag", set_downloading(&db, false));
+                set_downloading(false);
                 log_failure(
                     "record why the download failed",
-                    record_failure(&db, &reason),
+                    record_failure(&sql_storage::connection(), &reason),
                 );
                 tell_views();
                 Cmd::none()
@@ -190,12 +185,11 @@ impl Dictionary {
 /// starts from the gadget, not from a view, since a view's tasks end with
 /// its session.
 fn start_file_import(info: SourceInfo) -> Cmd<Msg> {
-    let db = sql_storage::connection();
     // A pick replaces a download that still runs.
-    log_failure("clear the download flag", set_downloading(&db, false));
+    set_downloading(false);
     log_failure(
         "record where the import takes its text from",
-        write_source(&db, ImportSource::File),
+        write_source(&sql_storage::connection(), ImportSource::File),
     );
     Cmd::batch([
         Cmd::cancel(DOWNLOAD_TASK),
@@ -215,12 +209,11 @@ fn start_import(source: ImportSource, info: SourceInfo) -> Cmd<Msg> {
 
 /// Downloads the word list. The import job starts when the archive is here.
 fn start_download() -> Cmd<Msg> {
-    let db = sql_storage::connection();
     log_failure(
         "record where the import takes its text from",
-        write_source(&db, ImportSource::Download),
+        write_source(&sql_storage::connection(), ImportSource::Download),
     );
-    log_failure("set the download flag", set_downloading(&db, true));
+    set_downloading(true);
     tell_views();
     Cmd::task(DOWNLOAD_TASK, async {
         Msg::Downloaded(download_task().await)
@@ -231,12 +224,11 @@ fn start_download() -> Cmd<Msg> {
 /// dictionary stops answering here and not in the task, so it stays removed
 /// when an import replaces the task.
 fn remove() -> Cmd<Msg> {
-    let db = sql_storage::connection();
-    if let Err(error) = import::deactivate(&db) {
+    if let Err(error) = import::deactivate(&sql_storage::connection()) {
         warn!("Removing the dictionary data failed: {error}");
         return Cmd::none();
     }
-    log_failure("clear the download flag", set_downloading(&db, false));
+    set_downloading(false);
     tell_views();
     Cmd::batch([
         jobs::cancel::<ImportJob, Msg>(),

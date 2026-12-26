@@ -73,7 +73,7 @@ fn a_running_import_shows_its_progress_and_no_results() {
 #[test]
 fn a_download_shows_the_title_without_a_count() {
     let gadget = started();
-    set_downloading(&sql_storage::connection(), true).expect("writes");
+    set_downloading(true);
     let session = open(&gadget, "");
     let texts = texts_of(&session);
     assert!(texts.contains("Downloading the word list"), "{texts}");
@@ -201,7 +201,7 @@ fn the_missing_word_list_fits_its_content() {
 #[test]
 fn a_download_fits_its_content() {
     let gadget = started();
-    set_downloading(&sql_storage::connection(), true).expect("writes");
+    set_downloading(true);
     let session = open(&gadget, "");
     assert!(texts_of(&session).contains("Downloading the word list"));
     assert!(!asks_for_the_whole_area(&session));

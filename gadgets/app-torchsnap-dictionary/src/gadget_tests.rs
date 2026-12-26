@@ -506,6 +506,19 @@ fn a_connection_that_fails_fails_the_download_with_the_reason() {
 }
 
 #[test]
+fn a_download_ends_although_the_database_refuses_a_write() {
+    let mut gadget = started();
+    settings_action(&mut gadget, "download");
+    testing::Fakes::current().fail_next_sql(SqlError::Other("disk on fire".to_owned()));
+    drop(testing::answer_http(
+        &mut gadget,
+        DOWNLOAD_URL,
+        Err(http::HttpError::TimedOut),
+    ));
+    assert_eq!(status().activity, Activity::Idle);
+}
+
+#[test]
 fn a_download_that_is_no_word_list_keeps_the_old_data() {
     let mut gadget = started();
     pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes());
