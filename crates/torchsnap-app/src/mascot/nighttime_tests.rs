@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::location::{TimezoneCoordinates, location_of};
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::offset;
 
 const TABLE_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -16,14 +17,14 @@ fn table() -> TimezoneCoordinates {
 }
 
 /// A local wall-clock time in a zone of the given UTC offset in hours.
-fn at(offset_hours: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(offset_hours * 3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(2026, month, day, hour, minute, 0)
-        .unwrap()
+fn at(offset_hours: i8, month: i8, day: i8, hour: i8, minute: i8) -> ZonedDateTime {
+    date(2026, month, day)
+        .at(hour, minute, 0, 0)
+        .to_zoned_datetime(offset(offset_hours).to_time_zone())
+        .expect("a fixed offset has every time")
 }
 
-fn state(now: &DateTime<FixedOffset>, zone: &str) -> (bool, bool) {
+fn state(now: &ZonedDateTime, zone: &str) -> (bool, bool) {
     let location = location_of(&table(), Some(zone));
     assert!(location.is_some(), "{zone} is in the table");
     (is_nighttime(now, location), is_twilight(now, location))

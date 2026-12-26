@@ -17,8 +17,10 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use anyhow::Context;
+use jiff::civil;
 use serde_json::Value;
 use tokio::sync::broadcast;
 
@@ -160,7 +162,11 @@ impl FileSettingsStore {
         path: impl Into<PathBuf>,
         durability: Durability,
     ) -> anyhow::Result<(Self, Option<Recovered>)> {
-        recover_at(&path.into(), durability, chrono::Local::now())
+        recover_at(
+            &path.into(),
+            durability,
+            crate::time::local_time(SystemTime::now()).datetime(),
+        )
     }
 
     /// What a save of this store waits for.
@@ -305,12 +311,12 @@ pub struct Recovered {
     pub error: String,
 }
 
-/// [`FileSettingsStore::open_or_recover`] at a given time, which names the
-/// moved file.
+/// [`FileSettingsStore::open_or_recover`] at a given local time, which
+/// names the moved file.
 fn recover_at(
     path: &std::path::Path,
     durability: Durability,
-    now: chrono::DateTime<chrono::Local>,
+    now: civil::DateTime,
 ) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)> {
     match read_entries(path) {
         Ok(entries) => Ok((
@@ -340,11 +346,11 @@ fn recover_at(
 
 /// `<file name>.broken-<YYYYMMDD-HHMMSS>` beside `path`, with `-1`, `-2`
 /// appended while that name is taken.
-fn free_broken_name(path: &std::path::Path, now: chrono::DateTime<chrono::Local>) -> PathBuf {
+fn free_broken_name(path: &std::path::Path, now: civil::DateTime) -> PathBuf {
     let name = path
         .file_name()
         .map_or_else(|| "settings.json".into(), |name| name.to_string_lossy());
-    let stamp = now.format("%Y%m%d-%H%M%S");
+    let stamp = now.strftime("%Y%m%d-%H%M%S");
     let first = path.with_file_name(format!("{name}.broken-{stamp}"));
     if !first.exists() {
         return first;

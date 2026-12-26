@@ -2127,7 +2127,11 @@ fn launcher_in_snow(
                 )
                 .on_test_executor(),
             );
-            let january = || "2027-01-10T20:00:00+01:00".parse().expect("a valid time");
+            let january = || {
+                "2027-01-10T20:00:00+01:00[+01:00]"
+                    .parse()
+                    .expect("a valid time")
+            };
             super::snow::init(settings, Arc::default(), january, cx);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),

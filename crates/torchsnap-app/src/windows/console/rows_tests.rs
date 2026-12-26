@@ -28,12 +28,12 @@ fn a_row_is_an_option_that_reads_the_whole_line() {
     record.op = Some(7);
     record.duration = Some(Duration::from_millis(38));
     assert_eq!(
-        row_accessible(&record, ClockZone::Local),
+        row_accessible(&record, &local_zone()),
         Accessible::labelled(
             Role::ListBoxOption,
             format!(
                 "Info, {}, Torchsnap, Loaded, 38.0 ms, version=0.2.0 compile=38.0 ms, operation 7",
-                clock(&record, ClockZone::Local)
+                clock(&record, &local_zone())
             )
         )
     );
@@ -43,13 +43,10 @@ fn a_row_is_an_option_that_reads_the_whole_line() {
 fn a_minimal_row_leaves_out_what_the_record_lacks() {
     let record = Record::new(Level::Warn, Origin::Host, "gadget.load", "Slow");
     assert_eq!(
-        row_accessible(&record, ClockZone::Local),
+        row_accessible(&record, &local_zone()),
         Accessible::labelled(
             Role::ListBoxOption,
-            format!(
-                "Warn, {}, Torchsnap, Slow",
-                clock(&record, ClockZone::Local)
-            )
+            format!("Warn, {}, Torchsnap, Slow", clock(&record, &local_zone()))
         )
     );
 }
@@ -164,10 +161,10 @@ fn a_row_reads_its_threads_after_the_operation() {
     ];
 
     assert_eq!(
-        row_label(&record, ClockZone::Local),
+        row_label(&record, &local_zone()),
         format!(
             "Info, {}, Torchsnap, Loaded, version=0.2.0 compile=38.0 ms, operation 7, thread request:12, thread session:3",
-            clock(&record, ClockZone::Local)
+            clock(&record, &local_zone())
         )
     );
 }

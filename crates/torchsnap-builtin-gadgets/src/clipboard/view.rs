@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use anyhow::{Context as _, Result};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::ui::{self, Fact, FactValue, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
@@ -762,9 +763,7 @@ fn format_label(format: ClipFormat) -> &'static str {
 /// The capture time the database stores (`2026-11-01T10:00:00.000Z`) in
 /// seconds since the epoch; `None` for a stamp that does not parse.
 pub(super) fn unix_seconds(captured_at: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(captured_at)
-        .ok()
-        .map(|time| time.timestamp())
+    captured_at.parse().ok().map(Timestamp::as_second)
 }
 
 #[cfg(test)]

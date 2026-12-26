@@ -30,11 +30,11 @@ mod slide;
 use std::sync::Arc;
 use std::time::Instant;
 
-use chrono::{DateTime, FixedOffset};
 use gpui::{
     AnyElement, App, Entity, Global, ImageSource, IntoElement, ObjectFit, ParentElement as _,
     RenderImage, Styled as _, StyledImage as _, Window, div, img, px,
 };
+use jiff::ZonedDateTime;
 use torchsnap_base::settings::keys::LauncherSnow;
 use torchsnap_ui::image::{render_image_from_rgba, rgba_from_render_image};
 use torchsnap_ui::layout::Card;
@@ -68,7 +68,7 @@ const PIECE_SECONDS: f32 = 5.0;
 struct WinterSnow {
     settings: Entity<SettingsModel>,
     time_zones: Arc<TimezoneCoordinates>,
-    clock: fn() -> DateTime<FixedOffset>,
+    clock: fn() -> ZonedDateTime,
     /// `None` while the card is bare.
     cover: Option<SnowCover>,
     /// Counts the snowfalls, so that no two are the same.
@@ -81,7 +81,7 @@ impl Global for WinterSnow {}
 pub fn init(
     settings: Entity<SettingsModel>,
     time_zones: Arc<TimezoneCoordinates>,
-    clock: fn() -> DateTime<FixedOffset>,
+    clock: fn() -> ZonedDateTime,
     cx: &mut App,
 ) {
     cx.set_global(WinterSnow {

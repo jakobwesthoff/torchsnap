@@ -19,7 +19,7 @@ use crate::mascot::pools::{
 };
 use crate::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
 use anyhow::{Context as _, Result};
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 use torchsnap_platform::MascotStore;
 
 use crate::shared::launcher_parts::mascot::MascotInfo;
@@ -118,13 +118,16 @@ impl MascotData {
     /// `random` returns numbers in `[0, 1)`.
     pub fn draw(
         &self,
-        now: DateTime<FixedOffset>,
+        now: ZonedDateTime,
         location: Option<Coordinates>,
         allow_nsfw: bool,
         recent: &[String],
         random: &mut dyn FnMut() -> f64,
     ) -> MascotDraw {
-        let context = ConditionContext { now, location };
+        let context = ConditionContext {
+            now: now.clone(),
+            location,
+        };
         crate::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
@@ -146,9 +149,10 @@ pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode_ms: f64) {
         .iter()
         .find(|share| share.pool == draw.pool)
         .map_or(0.0, |share| share.share);
+    let time = draw.now.strftime("%Y-%m-%dT%H:%M:%S%.f%:z").to_string();
     log::debug!(
         target: "torchsnap_app::mascot",
-        time = draw.now.to_rfc3339().as_str(),
+        time = time.as_str(),
         pool = draw.pool.as_str(),
         share = share,
         character = draw.character.as_str(),

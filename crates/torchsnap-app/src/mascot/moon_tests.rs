@@ -12,19 +12,13 @@ const DAY: i64 = 86_400_000;
 
 #[test]
 fn reference_instants_are_the_dates_named() {
-    use chrono::{TimeZone, Utc};
-    assert_eq!(
-        Utc.with_ymd_and_hms(2026, 3, 3, 11, 33, 0)
-            .unwrap()
-            .timestamp_millis(),
-        FULL_MOON
-    );
-    assert_eq!(
-        Utc.with_ymd_and_hms(2026, 8, 12, 17, 37, 0)
-            .unwrap()
-            .timestamp_millis(),
-        NEW_MOON
-    );
+    for (written, unix_ms) in [
+        ("2026-03-03T11:33:00Z", FULL_MOON),
+        ("2026-08-12T17:37:00Z", NEW_MOON),
+    ] {
+        let instant: jiff::Timestamp = written.parse().expect("a timestamp");
+        assert_eq!(instant.as_millisecond(), unix_ms);
+    }
 }
 
 #[test]

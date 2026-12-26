@@ -169,7 +169,7 @@ fn install_with_mascots(cx: &mut App) {
         session,
         Box::new(|| 0.5),
         || {
-            "2026-07-10T13:00:00+00:00"
+            "2026-07-10T13:00:00+00:00[UTC]"
                 .parse()
                 .expect("a valid timestamp")
         },
@@ -182,7 +182,11 @@ fn install_with_mascots(cx: &mut App) {
 fn install_with_snow(cx: &mut App) {
     install_with_mascots(cx);
     let settings = cx.global::<LauncherWindow>().settings.clone();
-    let january = || "2027-01-10T20:00:00+01:00".parse().expect("a valid time");
+    let january = || {
+        "2027-01-10T20:00:00+01:00[+01:00]"
+            .parse()
+            .expect("a valid time")
+    };
     crate::windows::launcher::snow::init(settings, Arc::default(), january, cx);
 }
 

@@ -25,30 +25,29 @@ fn store() -> Arc<MascotStore> {
     dir_store()
 }
 
-fn noon() -> DateTime<FixedOffset> {
-    "2026-07-10T13:00:00+00:00"
+fn noon() -> ZonedDateTime {
+    "2026-07-10T13:00:00+00:00[UTC]"
         .parse()
         .expect("a valid timestamp")
 }
 
-fn christmas_eve() -> DateTime<FixedOffset> {
-    "2026-12-24T12:00:00+00:00"
+fn christmas_eve() -> ZonedDateTime {
+    "2026-12-24T12:00:00+00:00[UTC]"
         .parse()
         .expect("a valid timestamp")
 }
 
 thread_local! {
-    static CLOCK: std::cell::Cell<Option<DateTime<FixedOffset>>> =
-        const { std::cell::Cell::new(None) };
+    static CLOCK: RefCell<Option<ZonedDateTime>> = const { RefCell::new(None) };
 }
 
 /// The time the lifecycle sees: `noon` unless a test moved it.
-fn clock() -> DateTime<FixedOffset> {
-    CLOCK.with(|clock| clock.get()).unwrap_or_else(noon)
+fn clock() -> ZonedDateTime {
+    CLOCK.with_borrow(Clone::clone).unwrap_or_else(noon)
 }
 
-fn set_clock(now: DateTime<FixedOffset>) {
-    CLOCK.with(|clock| clock.set(Some(now)));
+fn set_clock(now: ZonedDateTime) {
+    CLOCK.set(Some(now));
 }
 
 /// The lifecycle over a settings model holding `initial` and a
@@ -81,7 +80,7 @@ fn rig_with_random(
     random: Box<dyn FnMut() -> f64>,
     cx: &mut TestAppContext,
 ) -> Rig {
-    CLOCK.with(|clock| clock.set(None));
+    CLOCK.with(|clock| clock.replace(None));
     let rig = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new(initial.iter().cloned()), cx);
         let session = cx.new(|_| LauncherSession::default());

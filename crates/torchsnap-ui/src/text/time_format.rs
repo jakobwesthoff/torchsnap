@@ -10,6 +10,8 @@
 
 use std::time::Duration;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use torchsnap_ui_kit::tokens::TimeStyle;
 
 /// The present, with the offset from UTC that decides which calendar day
@@ -32,11 +34,14 @@ pub struct SystemClock;
 
 impl TimeSource for SystemClock {
     fn now(&self) -> Now {
-        use chrono::Offset;
-        let now = chrono::Local::now();
+        // jiff remembers the system's zone for five minutes. Without that
+        // memory a change of the zone shows at the next redraw.
+        jiff::tz::reset_system_time_zone_cache();
+        let zone = TimeZone::try_system().unwrap_or(TimeZone::UTC);
+        let now = Timestamp::now();
         Now {
-            unix_seconds: now.timestamp(),
-            utc_offset_seconds: now.offset().fix().local_minus_utc(),
+            unix_seconds: now.as_second(),
+            utc_offset_seconds: zone.to_offset(now).seconds(),
         }
     }
 }

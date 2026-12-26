@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::Offset;
 use std::collections::HashMap;
 
 // =========================================================
@@ -65,11 +66,11 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
-fn now() -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(2026, 12, 24, 22, 14, 0)
-        .unwrap()
+fn now() -> ZonedDateTime {
+    date(2026, 12, 24)
+        .at(22, 14, 0, 0)
+        .to_zoned_datetime(Offset::constant(1).to_time_zone())
+        .expect("the date is within jiff's years")
 }
 
 fn occasion(group: &str, condition: &str, share: u32, variants: &[&str]) -> OccasionPool {

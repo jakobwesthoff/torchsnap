@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::SystemTime;
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
@@ -30,6 +31,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 
 use self::root::LauncherRoot;
 use torchsnap_base::settings::keys;
+use torchsnap_base::time::local_time;
 use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
@@ -1938,7 +1940,7 @@ pub fn init(
     snow::init(
         settings,
         time_zones.clone(),
-        || chrono::Local::now().fixed_offset(),
+        || local_time(SystemTime::now()),
         cx,
     );
     mascot_lifecycle::init(mascots, time_zones, cx);

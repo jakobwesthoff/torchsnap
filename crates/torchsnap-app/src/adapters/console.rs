@@ -12,6 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
+use jiff::civil::DateTime;
 use torchsnap_base::console::{Batch, Collector, Level, Stack, Value};
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::settings::keys::{self, SettingKey as _};
@@ -199,8 +200,8 @@ fn note_text(report: &str, crash_file: &Path) -> (String, String) {
             .find_map(|line| line.strip_prefix(key)?.strip_prefix(": "))
     };
     let when = value("time")
-        .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
-        .map(|time| format!(" on {}", time.format("%Y-%m-%d at %H:%M")))
+        .and_then(|time| DateTime::strptime("%Y-%m-%dT%H:%M:%S%:z", time).ok())
+        .map(|time| format!(" on {}", time.strftime("%Y-%m-%d at %H:%M")))
         .unwrap_or_default();
     let message = format!(
         "Torchsnap crashed{when}. The report is in {}",

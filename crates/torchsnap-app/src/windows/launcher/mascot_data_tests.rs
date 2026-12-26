@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
 
 use super::*;
 use crate::shared::launcher_parts::mascot::{MascotMode, place};
@@ -72,12 +73,11 @@ fn a_store_without_the_data_files_fails_to_load_and_names_the_file() {
     assert!(format!("{error:#}").contains("mascots.json"), "{error:#}");
 }
 
-fn at(month: u32, day: u32, hour: u32) -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(0)
-        .expect("a zero offset is valid")
-        .with_ymd_and_hms(2026, month, day, hour, 0, 0)
-        .single()
-        .expect("the date exists")
+fn at(month: i8, day: i8, hour: i8) -> ZonedDateTime {
+    date(2026, month, day)
+        .at(hour, 0, 0, 0)
+        .to_zoned_datetime(TimeZone::UTC)
+        .expect("a fixed offset has every time")
 }
 
 #[test]

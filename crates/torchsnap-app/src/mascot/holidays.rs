@@ -4,11 +4,12 @@
 
 //! Holiday windows, read from the local wall clock of the instant.
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Timelike};
+use jiff::ZonedDateTime;
+use jiff::civil::Date;
 
 /// Easter Sunday of `year` by the Anonymous Gregorian algorithm
-/// (Meeus/Jones/Butcher). Returns `None` for a year chrono cannot hold.
-pub fn easter_date(year: i32) -> Option<NaiveDate> {
+/// (Meeus/Jones/Butcher). Returns `None` for a year jiff cannot hold.
+pub fn easter_date(year: i16) -> Option<Date> {
     let a = year % 19;
     let b = year / 100;
     let c = year % 100;
@@ -23,28 +24,28 @@ pub fn easter_date(year: i32) -> Option<NaiveDate> {
     let m = (a + 11 * h + 22 * l) / 451;
     let month = (h + l - 7 * m + 114) / 31;
     let day = (h + l - 7 * m + 114) % 31 + 1;
-    NaiveDate::from_ymd_opt(year, month as u32, day as u32)
+    Date::new(year, month as i8, day as i8).ok()
 }
 
 /// October 24 to 31.
-pub fn is_halloween(now: &DateTime<FixedOffset>) -> bool {
-    now.month0() == 9 && now.day() >= 24
+pub fn is_halloween(now: &ZonedDateTime) -> bool {
+    now.month() == 10 && now.day() >= 24
 }
 
 /// December 20 to 26.
-pub fn is_christmas(now: &DateTime<FixedOffset>) -> bool {
-    now.month0() == 11 && (20..=26).contains(&now.day())
+pub fn is_christmas(now: &ZonedDateTime) -> bool {
+    now.month() == 12 && (20..=26).contains(&now.day())
 }
 
 /// December 31 from 20:00 until January 1 before 12:00.
-pub fn is_new_year(now: &DateTime<FixedOffset>) -> bool {
-    let (month, day, hour) = (now.month0(), now.day(), now.hour());
-    (month == 11 && day == 31 && hour >= 20) || (month == 0 && day == 1 && hour < 12)
+pub fn is_new_year(now: &ZonedDateTime) -> bool {
+    let (month, day, hour) = (now.month(), now.day(), now.hour());
+    (month == 12 && day == 31 && hour >= 20) || (month == 1 && day == 1 && hour < 12)
 }
 
 /// Good Friday (two days before Easter Sunday) through Easter Monday.
-pub fn is_easter(now: &DateTime<FixedOffset>) -> bool {
-    let today = now.date_naive();
+pub fn is_easter(now: &ZonedDateTime) -> bool {
+    let today = now.date();
     let year = now.year();
 
     // The neighbouring years are checked as well, so the window needs no
@@ -53,8 +54,8 @@ pub fn is_easter(now: &DateTime<FixedOffset>) -> bool {
         .into_iter()
         .filter_map(easter_date)
         .any(|easter| {
-            let diff = today.signed_duration_since(easter).num_days();
-            (-2..=1).contains(&diff)
+            let days_after = (today - easter).get_days();
+            (-2..=1).contains(&days_after)
         })
 }
 
@@ -68,7 +69,7 @@ pub enum Holiday {
 
 /// Every holiday active at `now`, in the order Halloween, Christmas,
 /// New Year, Easter.
-pub fn active_holidays(now: &DateTime<FixedOffset>) -> Vec<Holiday> {
+pub fn active_holidays(now: &ZonedDateTime) -> Vec<Holiday> {
     let mut active = Vec::new();
     if is_halloween(now) {
         active.push(Holiday::Halloween);

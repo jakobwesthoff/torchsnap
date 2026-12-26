@@ -6,15 +6,16 @@
 //! were dropped. A record with details expands under its line to show
 //! their text.
 
-use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
 };
+use jiff::tz::{Offset, TimeZone};
 use torchsnap_base::console::{
     Level, Origin, Record, Row, Source, ThreadKey, Value, View, format_duration,
 };
+use torchsnap_base::time::{local_zone, time_in};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
@@ -55,10 +56,11 @@ pub(super) fn row(
         Some(Row::Record(record)) => {
             let hovered = hovered == Some(record.seq);
             let selected = selected == Some(record.seq);
+            let zone = zone.time_zone();
             let element = record_row(
                 model,
                 columns,
-                zone,
+                &zone,
                 &record,
                 RowState { hovered, selected },
                 ring_group,
@@ -67,9 +69,9 @@ pub(super) fn row(
             // The divider is part of the record's list item, so the row
             // indices that selection and scrolling use stay those of the
             // records and gap markers.
-            let day = zone.day(record.time);
+            let day = day(&record, &zone);
             match previous {
-                Some(previous) if zone.day(previous.time) != day => div()
+                Some(previous) if self::day(&previous, &zone) != day => div()
                     .w_full()
                     .flex()
                     .flex_col()
@@ -137,32 +139,26 @@ pub(super) fn row_background(
 pub enum ClockZone {
     #[default]
     Local,
-    Fixed(FixedOffset),
+    Fixed(Offset),
 }
 
 impl gpui::Global for ClockZone {}
 
 impl ClockZone {
-    fn format_with(self, time: std::time::SystemTime, pattern: &str) -> String {
+    fn time_zone(self) -> TimeZone {
         match self {
-            ClockZone::Local => DateTime::<Local>::from(time).format(pattern).to_string(),
-            ClockZone::Fixed(offset) => DateTime::<chrono::Utc>::from(time)
-                .with_timezone(&offset)
-                .format(pattern)
-                .to_string(),
+            ClockZone::Local => local_zone(),
+            ClockZone::Fixed(offset) => offset.to_time_zone(),
         }
     }
+}
 
-    /// `HH:MM:SS.mmm` of `time` in this zone.
-    fn format(self, time: std::time::SystemTime) -> String {
-        self.format_with(time, "%H:%M:%S%.3f")
-    }
-
-    /// `YYYY-MM-DD` of `time` in this zone, the date form of a copied line.
-    /// It names the divider and tells whether two records share a day.
-    fn day(self, time: std::time::SystemTime) -> String {
-        self.format_with(time, "%Y-%m-%d")
-    }
+/// `YYYY-MM-DD` of the record in `zone`, the date form of a copied line. It
+/// names the divider and tells whether two records share a day.
+fn day(record: &Record, zone: &TimeZone) -> String {
+    time_in(record.time, zone.clone())
+        .strftime("%Y-%m-%d")
+        .to_string()
 }
 
 /// What the divider says, and what its node is named. The text is a string
@@ -178,8 +174,10 @@ fn day_accessible(day: &str) -> Accessible {
 }
 
 /// `HH:MM:SS.mmm` of the record in `zone`.
-fn clock(record: &Record, zone: ClockZone) -> String {
-    zone.format(record.time)
+fn clock(record: &Record, zone: &TimeZone) -> String {
+    time_in(record.time, zone.clone())
+        .strftime("%H:%M:%S%.3f")
+        .to_string()
 }
 
 /// The fields of a record as `key=value`, in the order they were written.
@@ -245,12 +243,12 @@ fn level_word(level: Level) -> String {
 /// One record as a list option. The cells are drawn text no reader sees,
 /// so the label spells out the whole line: level, time, source, message,
 /// duration, fields, operation and the names of the details.
-fn row_accessible(record: &Record, zone: ClockZone) -> Accessible {
+fn row_accessible(record: &Record, zone: &TimeZone) -> Accessible {
     Accessible::labelled(Role::ListBoxOption, row_label(record, zone))
 }
 
 /// The text of [`row_accessible`].
-pub(super) fn row_label(record: &Record, zone: ClockZone) -> String {
+pub(super) fn row_label(record: &Record, zone: &TimeZone) -> String {
     let mut parts = vec![
         level_word(record.level),
         clock(record, zone),
@@ -550,7 +548,7 @@ struct RowState {
 fn record_row(
     model: &Entity<ConsoleModel>,
     columns: &Entity<ColumnLayout>,
-    zone: ClockZone,
+    zone: &TimeZone,
     record: &Record,
     RowState { hovered, selected }: RowState,
     ring_group: &RingGroup,

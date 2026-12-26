@@ -3,15 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::offset;
 
 /// A wall-clock time; the checks read local fields, so the offset
 /// does not matter and any one will do.
-fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(year, month, day, hour, minute, 0)
-        .unwrap()
+fn at(year: i16, month: i8, day: i8, hour: i8, minute: i8) -> ZonedDateTime {
+    date(year, month, day)
+        .at(hour, minute, 0, 0)
+        .to_zoned_datetime(offset(1).to_time_zone())
+        .expect("a fixed offset has every time")
 }
 
 #[test]
@@ -24,11 +25,7 @@ fn easter_sunday_falls_on_the_known_dates() {
         (2038, 4, 25),
         (2285, 3, 22),
     ] {
-        assert_eq!(
-            easter_date(year),
-            NaiveDate::from_ymd_opt(year, month, day),
-            "{year}"
-        );
+        assert_eq!(easter_date(year), Some(date(year, month, day)), "{year}");
     }
 }
 

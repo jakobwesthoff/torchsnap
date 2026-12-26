@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::mascot::pools::{parse_groups, parse_occasions};
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::offset;
 
 const GROUPS_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -19,14 +20,11 @@ const TABLE_JSON: &str = include_str!(concat!(
     "/../../assets/mascot/timezone-coordinates.json"
 ));
 
-fn at(
-    offset_hours: i32,
-    (year, month, day, hour, minute): (i32, u32, u32, u32, u32),
-) -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(offset_hours * 3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(year, month, day, hour, minute, 0)
-        .unwrap()
+fn at(offset_hours: i8, (year, month, day, hour, minute): (i16, i8, i8, i8, i8)) -> ZonedDateTime {
+    date(year, month, day)
+        .at(hour, minute, 0, 0)
+        .to_zoned_datetime(offset(offset_hours).to_time_zone())
+        .expect("a fixed offset has every time")
 }
 
 // =========================================================

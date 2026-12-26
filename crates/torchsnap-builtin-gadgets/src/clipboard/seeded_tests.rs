@@ -16,7 +16,7 @@ fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
 }
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    torchsnap_base::time::now_unix_seconds()
 }
 
 #[test]

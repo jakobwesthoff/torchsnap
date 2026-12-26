@@ -10,8 +10,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+
 use crate::search::{CaselessNeedle, Narrowing};
-use chrono::TimeZone;
+use crate::time::{local_zone, time_in};
 
 use super::collector::{Batch, MAX_RECORDS};
 use super::record::{Level, OpId, Origin, Record, format_duration};
@@ -378,20 +380,15 @@ impl View {
 
     /// One line for one record, in the local time zone.
     pub fn copy_line(record: &Record) -> String {
-        Self::copy_line_in(record, &chrono::Local)
+        Self::copy_line_in(record, &local_zone())
     }
 
     /// [`copy_line`](Self::copy_line) in a given time zone.
-    pub fn copy_line_in<Tz>(record: &Record, zone: &Tz) -> String
-    where
-        Tz: TimeZone,
-        Tz::Offset: std::fmt::Display,
-    {
-        let time =
-            zone.from_utc_datetime(&chrono::DateTime::<chrono::Utc>::from(record.time).naive_utc());
+    pub fn copy_line_in(record: &Record, zone: &TimeZone) -> String {
+        let time = time_in(record.time, zone.clone());
         let mut line = format!(
             "{} {} {}",
-            time.format("%Y-%m-%d %H:%M:%S%.3f"),
+            time.strftime("%Y-%m-%d %H:%M:%S%.3f"),
             record.level.label(),
             Source::of(record).label(),
         );
@@ -440,9 +437,10 @@ impl View {
     /// included, whether or not the rows are on screen.
     pub fn copy_all(&self) -> String {
         let mut text = String::new();
+        let zone = local_zone();
         for row in self.visible_rows() {
             match row {
-                Row::Record(record) => text.push_str(&Self::copy_line(record)),
+                Row::Record(record) => text.push_str(&Self::copy_line_in(record, &zone)),
                 Row::Gap { missed } => {
                     write!(
                         text,

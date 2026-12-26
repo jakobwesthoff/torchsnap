@@ -209,9 +209,7 @@ fn console_picture(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.set_global(ClockZone::Fixed(
-                chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
-            ));
+            cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {

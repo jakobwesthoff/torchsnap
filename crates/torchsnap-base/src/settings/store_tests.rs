@@ -306,7 +306,7 @@ fn an_unparsable_file_is_moved_aside_and_the_store_starts_empty() {
 fn two_recoveries_in_one_second_keep_both_files() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
-    let now = chrono::Local::now();
+    let now = civil::date(2026, 1, 2).at(3, 4, 5, 0);
 
     std::fs::write(&path, "first {").expect("write");
     let first = recover_at(&path, Durability::Synced, now)
@@ -332,7 +332,7 @@ fn two_recoveries_in_one_second_keep_both_files() {
         second
             .moved_to
             .to_string_lossy()
-            .ends_with(&format!("{}-1", now.format("%Y%m%d-%H%M%S"))),
+            .ends_with("20260102-030405-1"),
         "{}",
         second.moved_to.display()
     );
@@ -340,15 +340,10 @@ fn two_recoveries_in_one_second_keep_both_files() {
 
 #[test]
 fn a_damaged_file_is_named_after_the_local_time_to_the_second() {
-    use chrono::TimeZone as _;
-
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
     std::fs::write(&path, "{").expect("write");
-    let now = chrono::Local
-        .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
-        .single()
-        .expect("no zone changes its clock then");
+    let now = civil::date(2026, 1, 2).at(3, 4, 5, 999_999_999);
 
     let recovered = recover_at(&path, Durability::Synced, now)
         .expect("recovers")

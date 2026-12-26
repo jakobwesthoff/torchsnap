@@ -710,7 +710,7 @@ fn full_record() -> Record {
 
 #[test]
 fn a_copy_line_has_time_level_source_host_target_message_duration_fields_and_op() {
-    let line = View::copy_line_in(&full_record(), &chrono::Utc);
+    let line = View::copy_line_in(&full_record(), &TimeZone::UTC);
     assert_eq!(
         line,
         "2025-11-15 20:01:02.131 INFO hello-world host gadget.enable Enabled hello-world (12.4 ms) permissions=clipboard tasks=1 op=17"
@@ -773,10 +773,10 @@ fn a_copy_line_names_the_wall_clock_on_both_sides_of_a_clock_change() {
 fn a_guest_record_has_no_host_tag_and_a_record_without_a_gadget_says_torchsnap() {
     let mut guest = full_record();
     guest.origin = Origin::Guest;
-    assert!(!View::copy_line_in(&guest, &chrono::Utc).contains(" host "));
+    assert!(!View::copy_line_in(&guest, &TimeZone::UTC).contains(" host "));
     let mut own = full_record();
     own.gadget = None;
-    let line = View::copy_line_in(&own, &chrono::Utc);
+    let line = View::copy_line_in(&own, &TimeZone::UTC);
     assert!(line.contains("INFO Torchsnap gadget.enable"), "{line}");
     assert!(!line.contains(" host "));
 }
@@ -1018,14 +1018,14 @@ fn a_copy_line_ends_with_the_threads_after_the_operation() {
     record.threads = vec![request(12), session(3)];
 
     assert_eq!(
-        View::copy_line_in(&record, &chrono::Utc),
+        View::copy_line_in(&record, &TimeZone::UTC),
         "2025-11-15 20:01:02.131 INFO hello-world host gadget.enable Enabled hello-world (12.4 ms) permissions=clipboard tasks=1 op=17 thread=request:12,session:3"
     );
 }
 
 #[test]
 fn a_copy_line_of_a_record_in_no_thread_has_no_thread_field() {
-    assert!(!View::copy_line_in(&full_record(), &chrono::Utc).contains("thread="));
+    assert!(!View::copy_line_in(&full_record(), &TimeZone::UTC).contains("thread="));
 }
 
 // ---- the next thread of a record ------------------------------

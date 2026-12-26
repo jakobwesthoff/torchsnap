@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use chrono::TimeZone;
+use jiff::civil::date;
+use jiff::tz::offset;
 
 use super::*;
 
@@ -15,11 +16,11 @@ const SOUTH: Coordinates = Coordinates {
     lon: 151.2,
 };
 
-fn at(month: u32, day: u32, hour: u32) -> DateTime<FixedOffset> {
-    FixedOffset::east_opt(3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(2027, month, day, hour, 59, 59)
-        .unwrap()
+fn at(month: i8, day: i8, hour: i8) -> ZonedDateTime {
+    date(2027, month, day)
+        .at(hour, 59, 59, 0)
+        .to_zoned_datetime(offset(1).to_time_zone())
+        .expect("a fixed offset has every time")
 }
 
 #[test]

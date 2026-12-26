@@ -17,8 +17,8 @@ test-support = []
 
 [dependencies]
 anyhow = "1"
-chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
 dirs = "7.0.0"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 log = { version = "0.4.35", features = ["kv"] }
 memchr = "2.8.3"
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }

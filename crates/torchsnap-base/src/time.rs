@@ -11,6 +11,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
+
 /// `time` in milliseconds since the Unix epoch, cut down to a whole
 /// millisecond. A time before the epoch is 0 and one beyond `i64::MAX`
 /// milliseconds is `i64::MAX`.
@@ -38,16 +41,44 @@ pub struct LocalNow {
     pub utc_offset_seconds: i32,
 }
 
-/// The system clock and the local time zone, read through chrono's
-/// `Local` like the launcher's `time` primitive, so a gadget's date and
-/// the launcher's agree.
+/// The system clock and the local time zone. The launcher's `time`
+/// primitive reads both the same way, so a gadget's date and the
+/// launcher's agree.
 pub fn local_now() -> LocalNow {
-    use chrono::Offset;
-    let now = chrono::Local::now();
+    let now = local_time(SystemTime::now());
     LocalNow {
-        unix_seconds: now.timestamp(),
-        utc_offset_seconds: now.offset().fix().local_minus_utc(),
+        unix_seconds: now.timestamp().as_second(),
+        utc_offset_seconds: now.offset().seconds(),
     }
+}
+
+/// The time zone the system is set to, UTC when it names none.
+///
+/// jiff remembers the answer for five minutes, in which a user who changed
+/// the zone would still see times of the old one. Dropping that memory costs
+/// a look at `TZ` and `/etc/localtime`; the rules of the zone stay cached.
+pub fn local_zone() -> TimeZone {
+    jiff::tz::reset_system_time_zone_cache();
+    TimeZone::try_system().unwrap_or(TimeZone::UTC)
+}
+
+/// `time` on the wall clock of [`local_zone`].
+pub fn local_time(time: SystemTime) -> ZonedDateTime {
+    time_in(time, local_zone())
+}
+
+/// `time` on the wall clock of `zone`. The panic hook reads the clock, so
+/// this never panics: a time outside the years -9999 to 9999 becomes the
+/// first or the last one jiff holds.
+pub fn time_in(time: SystemTime, zone: TimeZone) -> ZonedDateTime {
+    let nearest = if time < UNIX_EPOCH {
+        Timestamp::MIN
+    } else {
+        Timestamp::MAX
+    };
+    Timestamp::try_from(time)
+        .unwrap_or(nearest)
+        .to_zoned_datetime(zone)
 }
 
 #[cfg(test)]

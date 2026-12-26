@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 
 // =========================================================
 // Types
@@ -59,7 +59,7 @@ pub struct DrawInput<'a> {
     /// Whether the named condition holds now; a name it does not know
     /// does not hold.
     pub holds: &'a dyn Fn(&str) -> bool,
-    pub now: DateTime<FixedOffset>,
+    pub now: ZonedDateTime,
     pub allow_nsfw: bool,
     /// Recently shown characters, most recent first.
     pub recent: &'a [String],
@@ -90,7 +90,7 @@ pub struct MascotDraw {
     pub excluded: usize,
     /// Length of the recent list the draw saw.
     pub remembered: usize,
-    pub now: DateTime<FixedOffset>,
+    pub now: ZonedDateTime,
 }
 
 /// The name the all-year pool goes by in a draw.

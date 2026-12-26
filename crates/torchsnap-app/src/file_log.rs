@@ -31,11 +31,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TryRecvError, TrySendError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use torchsnap_base::console::Stack;
+use torchsnap_base::time::local_time;
 
 /// The size at which the file is rotated.
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
@@ -425,9 +426,12 @@ pub fn stderr_report() -> ErrorReport {
     })
 }
 
-/// The time of a line, RFC 3339 to the second.
+/// The local time as the log file and `crash.log` write it: RFC 3339 to the
+/// second, with a numeric offset also in UTC.
 pub fn timestamp() -> String {
-    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+    local_time(SystemTime::now())
+        .strftime("%Y-%m-%dT%H:%M:%S%:z")
+        .to_string()
 }
 
 /// The stack text of errors the file takes per window.

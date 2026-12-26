@@ -22,12 +22,16 @@ impl Render for Blank {
     }
 }
 
-fn january() -> DateTime<FixedOffset> {
-    "2027-01-10T20:00:00+01:00".parse().expect("a valid time")
+fn january() -> ZonedDateTime {
+    "2027-01-10T20:00:00+01:00[+01:00]"
+        .parse()
+        .expect("a valid time")
 }
 
-fn may() -> DateTime<FixedOffset> {
-    "2027-05-10T20:00:00+02:00".parse().expect("a valid time")
+fn may() -> ZonedDateTime {
+    "2027-05-10T20:00:00+02:00[+02:00]"
+        .parse()
+        .expect("a valid time")
 }
 
 struct Rig {
@@ -37,7 +41,7 @@ struct Rig {
 
 /// A window beside a snowfall under `clock`, without a time zone table, so
 /// the place is unknown.
-fn rig(clock: fn() -> DateTime<FixedOffset>, cx: &mut TestAppContext) -> Rig {
+fn rig(clock: fn() -> ZonedDateTime, cx: &mut TestAppContext) -> Rig {
     let settings = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
         init(settings.clone(), Arc::default(), clock, cx);

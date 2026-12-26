@@ -911,10 +911,8 @@ fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
     for ((expression, minutes_ago), (_, _, computed_at)) in
         views::CALCULATOR_HISTORY.iter().zip(&records)
     {
-        let at = chrono::DateTime::parse_from_rfc3339(computed_at)
-            .expect("the gadget stores RFC 3339")
-            .timestamp();
-        let age = chrono::Utc::now().timestamp() - at;
+        let at: jiff::Timestamp = computed_at.parse().expect("the gadget stores RFC 3339");
+        let age = jiff::Timestamp::now().as_second() - at.as_second();
         let wanted = i64::from(*minutes_ago) * 60;
         assert!(
             (wanted..wanted + 120).contains(&age),

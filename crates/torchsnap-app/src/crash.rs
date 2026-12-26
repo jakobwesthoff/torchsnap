@@ -278,7 +278,7 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
         let inside_backtrace = panics::in_backtrace();
         let stack = (!inside_backtrace).then(Stack::capture_unbudgeted);
         let entry = PanicEntry {
-            time: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            time: crate::file_log::timestamp(),
             thread: thread.name().unwrap_or("unnamed").to_owned(),
             location: info
                 .location()

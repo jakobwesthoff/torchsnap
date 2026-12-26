@@ -9,7 +9,8 @@
 //! 0.16.x apps run against the same feed:
 //!
 //! - `version` (alias `name`, a leading `v` trimmed) must be semver;
-//!   `pub_date` must be RFC 3339 when present; other fields are ignored.
+//!   `pub_date` must be RFC 3339 when present, where jiff also takes the
+//!   shorter forms of ISO 8601; other fields are ignored.
 //! - The static form lists `platforms.<key>.{url,signature}`; without
 //!   `platforms`, the dynamic form's top-level `url` and `signature`
 //!   serve every platform.
@@ -23,6 +24,7 @@
 
 use std::collections::HashMap;
 
+use jiff::Timestamp;
 use semver::Version;
 use serde::Deserialize;
 use url::Url;
@@ -149,7 +151,7 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, FeedError> {
     })?;
 
     if let Some(date) = &fields.pub_date {
-        chrono::DateTime::parse_from_rfc3339(date).map_err(|error| {
+        date.parse::<Timestamp>().map_err(|error| {
             FeedError::caused(format!("pub_date {date:?} is not RFC 3339"), error)
         })?;
     }

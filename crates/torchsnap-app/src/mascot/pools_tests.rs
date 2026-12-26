@@ -243,16 +243,17 @@ fn every_characters_id_is_one_of_its_variants() {
 fn a_christmas_draw_on_the_shipped_data_can_pick_a_christmas_costume() {
     use crate::mascot::conditions::{ConditionContext, holds};
     use crate::mascot::selection::{DrawInput, draw_mascot};
-    use chrono::{FixedOffset, TimeZone};
+    use jiff::civil::date;
+    use jiff::tz::Offset;
 
     let shipped = shipped();
     let mascots = facts_of(&shipped.data);
-    let now = FixedOffset::east_opt(3600)
-        .expect("the offset is within a day")
-        .with_ymd_and_hms(2026, 12, 24, 12, 0, 0)
-        .unwrap();
+    let now = date(2026, 12, 24)
+        .at(12, 0, 0, 0)
+        .to_zoned_datetime(Offset::constant(1).to_time_zone())
+        .expect("the date is within jiff's years");
     let ctx = ConditionContext {
-        now,
+        now: now.clone(),
         location: None,
     };
     // A roll of 0 is below every share, so the first occasion that

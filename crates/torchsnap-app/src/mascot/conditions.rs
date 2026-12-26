@@ -10,7 +10,7 @@
 //! code because the draw records which conditions held and the debug
 //! output shows their descriptions.
 
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 
 use super::holidays::{is_christmas, is_easter, is_halloween, is_new_year};
 use super::moon::full_moon_distance;
@@ -20,9 +20,9 @@ use crate::location::Coordinates;
 /// What a condition may look at: the instant with its local wall clock,
 /// and the location the night checks use (`None` selects the fixed
 /// night windows).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ConditionContext {
-    pub now: DateTime<FixedOffset>,
+    pub now: ZonedDateTime,
     pub location: Option<Coordinates>,
 }
 
@@ -42,7 +42,7 @@ pub const CONDITIONS: &[Condition] = &[
         // days on either side. It only counts after dark, so the
         // werewolf does not show up at noon.
         is_active: |ctx| {
-            full_moon_distance(ctx.now.timestamp_millis()) <= 1
+            full_moon_distance(ctx.now.timestamp().as_millisecond()) <= 1
                 && (is_nighttime(&ctx.now, ctx.location) || is_twilight(&ctx.now, ctx.location))
         },
     },

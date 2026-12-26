@@ -23,13 +23,14 @@
 //!   the next show draws with the new settings.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
-use chrono::{DateTime, FixedOffset, Local};
 use gpui::{App, Global, RenderImage, Subscription};
+use jiff::ZonedDateTime;
 use torchsnap_base::settings::keys::{
     MascotMode as MascotModeKey, RandomMascots, SettingKey as _, ShowNsfwMascots,
 };
+use torchsnap_base::time::local_time;
 use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::Launcher;
@@ -136,7 +137,7 @@ pub struct MascotLifecycle {
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
-    now: fn() -> DateTime<FixedOffset>,
+    now: fn() -> ZonedDateTime,
     _settings_changed: Subscription,
 }
 
@@ -156,7 +157,7 @@ pub fn init(store: Option<Arc<MascotStore>>, time_zones: Arc<TimezoneCoordinates
         models.settings,
         models.launcher_session,
         Box::new(rand::random),
-        || Local::now().fixed_offset(),
+        || local_time(SystemTime::now()),
         cx,
     );
 }
@@ -167,7 +168,7 @@ pub(super) fn start(
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
-    now: fn() -> DateTime<FixedOffset>,
+    now: fn() -> ZonedDateTime,
     cx: &mut App,
 ) {
     let data = match MascotData::load(&store) {

@@ -81,20 +81,70 @@ fn the_local_time_lies_between_two_readings_of_the_system_clock() {
     );
 }
 
-/// The offset is the one chrono's `Local` names for that instant, as for
-/// the launcher's `time` primitive.
 #[test]
 fn the_local_offset_is_the_time_zones_offset_at_that_instant() {
-    use chrono::{Offset, TimeZone};
-
     let read = local_now();
-    let zone = chrono::Local
-        .timestamp_opt(read.unix_seconds, 0)
-        .single()
-        .expect("a Unix time has one local time");
+    let instant = Timestamp::from_second(read.unix_seconds).expect("the present is a timestamp");
 
     assert_eq!(
         read.utc_offset_seconds,
-        zone.offset().fix().local_minus_utc()
+        TimeZone::system().to_offset(instant).seconds()
     );
+}
+
+#[test]
+fn a_time_beyond_the_years_jiff_holds_is_the_nearest_it_does() {
+    let far = Duration::from_secs(400_000_000_000);
+
+    assert_eq!(
+        time_in(UNIX_EPOCH + far, TimeZone::UTC).timestamp(),
+        Timestamp::MAX
+    );
+    assert_eq!(
+        time_in(UNIX_EPOCH - far, TimeZone::UTC).timestamp(),
+        Timestamp::MIN
+    );
+}
+
+/// Set in the child process of
+/// [`a_changed_time_zone_counts_at_the_next_reading`].
+const ZONE_CHANGE_CHILD: &str = "TORCHSNAP_ZONE_CHANGE_CHILD";
+
+/// The test runs itself again as the only test of a process, where it may
+/// change the environment.
+#[test]
+fn a_changed_time_zone_counts_at_the_next_reading() {
+    if std::env::var_os(ZONE_CHANGE_CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args([
+                "--exact",
+                "time::tests::a_changed_time_zone_counts_at_the_next_reading",
+                "--test-threads=1",
+            ])
+            .env(ZONE_CHANGE_CHILD, "1")
+            .output()
+            .expect("the child runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}
+{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    for (zone, offset) in [
+        ("Asia/Tokyo", 9 * 3600),
+        ("America/Phoenix", -7 * 3600),
+        ("UTC", 0),
+        ("Asia/Kathmandu", 5 * 3600 + 45 * 60),
+        ("no zone at all", 0),
+        ("", 0),
+    ] {
+        // SAFETY: this process runs one test, and nothing else in it reads
+        // the environment meanwhile.
+        unsafe { std::env::set_var("TZ", zone) };
+        assert_eq!(local_now().utc_offset_seconds, offset, "{zone:?}");
+    }
 }

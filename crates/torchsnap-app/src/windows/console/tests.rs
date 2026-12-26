@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{ClipboardItem, TestAppContext, VisualTestContext, WindowHandle};
+use jiff::tz::TimeZone;
 use torchsnap_base::console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
@@ -1631,7 +1632,7 @@ fn last_millisecond_of_the_day() -> std::time::SystemTime {
 }
 
 fn utc() -> ClockZone {
-    ClockZone::Fixed(chrono::FixedOffset::east_opt(0).expect("zero is an offset"))
+    ClockZone::Fixed(jiff::tz::Offset::UTC)
 }
 
 fn open_in_utc(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) {
@@ -2524,12 +2525,9 @@ fn a_row_with_details_says_so_in_its_label() {
         torchsnap_base::console::Detail::text_named("request", "x"),
         torchsnap_base::console::Detail::text_named("stack", "y"),
     ];
-    let label = rows::row_label(
-        &record,
-        ClockZone::Fixed(chrono::FixedOffset::east_opt(0).expect("zero is an offset")),
-    );
+    let label = rows::row_label(&record, &TimeZone::UTC);
     assert!(label.ends_with(", includes request and stack"), "{label}");
-    assert!(!rows::row_label(&numbered(1, "boom"), ClockZone::default()).contains("includes"));
+    assert!(!rows::row_label(&numbered(1, "boom"), &TimeZone::UTC).contains("includes"));
 }
 
 #[gpui::test]
