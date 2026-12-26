@@ -17,7 +17,7 @@ use gpui::{App, Entity, SharedString, Task, Window};
 use serde_json::{Value, json};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::keys::{
-    FrecencyEnabled, MascotMode, RandomMascots, SettingKey, ShowNsfwMascots,
+    FrecencyEnabled, LauncherSnow, MascotMode, RandomMascots, SettingKey, ShowNsfwMascots,
     WebsiteMetadataCacheTtlDays, to_stored,
 };
 use torchsnap_base::settings::page::{
@@ -173,6 +173,7 @@ pub fn defaults() -> HashMap<String, Value> {
         default_of::<MascotMode>(),
         default_of::<RandomMascots>(),
         default_of::<ShowNsfwMascots>(),
+        default_of::<LauncherSnow>(),
         default_of::<FrecencyEnabled>(),
         default_of::<WebsiteMetadataCacheTtlDays>(),
     ])
@@ -255,6 +256,19 @@ fn appearance() -> SettingsPage {
                         ],
                     },
                 ],
+            },
+            Section {
+                title: Some("Winter".to_owned()),
+                items: vec![Item::Toggle {
+                    key: LauncherSnow::KEY.to_owned(),
+                    label: "Let it snow in the launcher".to_owned(),
+                    description: Some(
+                        "From December to February, or from June to August in the southern \
+                         hemisphere. Never while the system reduces motion."
+                            .to_owned(),
+                    ),
+                    enabled_when: Vec::new(),
+                }],
             },
         ],
     }

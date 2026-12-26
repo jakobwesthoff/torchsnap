@@ -78,6 +78,13 @@ setting_key!(
     true
 );
 setting_key!(ShowNsfwMascots, "show_nsfw_mascots", bool, true);
+setting_key!(
+    /// Whether it snows in the launcher during winter.
+    LauncherSnow,
+    "launcher_snow",
+    bool,
+    true
+);
 setting_key!(FrecencyEnabled, "frecency.enabled", bool, true);
 setting_key!(
     /// Days a fetched website title or favicon is kept, 1 to 90.
