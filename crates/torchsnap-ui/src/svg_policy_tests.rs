@@ -109,6 +109,8 @@ fn every_attribute_that_changes_the_picture_and_is_not_listed_is_refused() {
         "systemLanguage",
         "requiredFeatures",
         "transform-origin",
+        // resvg scales a dash pattern by it, which can multiply the dashes.
+        "pathLength",
     ] {
         assert_eq!(
             refusal(&format!(r#"<rect {name}="x"/>"#)),

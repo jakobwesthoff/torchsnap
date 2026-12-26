@@ -312,18 +312,17 @@ fn clamped_side(pixel_size: u32, max_side: u32) -> u32 {
     pixel_size.min(max_side)
 }
 
-/// The usvg options of the app: no `<image href>` resolves, whatever it
+/// The usvg resolvers of the app: no `<image href>` resolves, whatever it
 /// names. The allowlist leaves no `<image>` in a document from outside, so
 /// this is a second guard there and the only one for the app's own SVG.
-fn svg_options() -> resvg::usvg::Options<'static> {
+fn svg_resolvers() -> resvg::usvg::Resolvers<'static> {
     use resvg::usvg;
 
-    usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
+    usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..usvg::Options::default()
     }
 }
 
@@ -352,7 +351,7 @@ fn parse_untrusted_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
     )
     .map_err(|error| Refusal::Unparsable(error.to_string()))?;
     let clean = svg_policy::sanitize(&document)?;
-    usvg::Tree::from_str(&clean, &svg_options())
+    usvg::Tree::from_str(&clean, &usvg::Options::default(), &svg_resolvers())
         .map_err(|error| Refusal::Unparsable(error.to_string()))
 }
 
@@ -364,7 +363,8 @@ fn rasterise_untrusted_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage>
 }
 
 fn rasterise_trusted_svg(bytes: &'static [u8], pixel_size: u32) -> Option<RenderImage> {
-    let tree = resvg::usvg::Tree::from_data(bytes, &svg_options())
+    let options = resvg::usvg::Options::default();
+    let tree = resvg::usvg::Tree::from_data(bytes, &options, &svg_resolvers())
         .inspect_err(|error| log::warn!("an SVG of the app does not parse: {error}"))
         .ok()?;
     render_tree(&tree, pixel_size, MAX_RASTER_SIDE)

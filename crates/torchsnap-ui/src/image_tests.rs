@@ -756,7 +756,8 @@ fn a_zero_pixel_size_gives_none() {
 
 #[test]
 fn the_resolver_for_strings_resolves_nothing() {
-    let options = svg_options();
+    let options = resvg::usvg::Options::default();
+    let resolvers = svg_resolvers();
     for href in [
         "icon.png",
         "../icon.png",
@@ -765,10 +766,56 @@ fn the_resolver_for_strings_resolves_nothing() {
         "https://example.org/a.png",
     ] {
         assert!(
-            (options.image_href_resolver.resolve_string)(href, &options).is_none(),
+            (resolvers.image_href.resolve_string)(href, &options, &resolvers).is_none(),
             "{href}"
         );
     }
+}
+
+#[test]
+fn the_resolver_for_data_urls_resolves_nothing() {
+    let options = resvg::usvg::Options::default();
+    let resolvers = svg_resolvers();
+    for (mime, data) in [
+        ("image/png", png(8, 8)),
+        ("image/svg+xml", SQUARE.as_bytes().to_vec()),
+        ("text/plain", SQUARE.as_bytes().to_vec()),
+    ] {
+        let data = std::sync::Arc::new(data);
+        assert!(
+            (resolvers.image_href.resolve_data)(mime, data, &options, &resolvers).is_none(),
+            "{mime}"
+        );
+    }
+}
+
+/// The trusted path renders a document as it is, so the resolvers are all
+/// that keeps an `<image>` in it from drawing.
+#[test]
+fn an_image_in_a_shipped_svg_draws_nothing() {
+    const WITH_IMAGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image width="16" height="16" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='16'%3E%3Crect%20width='16'%20height='16'/%3E%3C/svg%3E"/></svg>"##;
+
+    let image = decode_trusted_square(ImageFormat::Svg, WITH_IMAGE.as_bytes(), 16)
+        .expect("the document parses");
+
+    assert!(!has_ink(&rgba_from_render_image(&image).expect("a frame")));
+}
+
+/// resvg interpolates gradient stops in linear RGB when a document asks
+/// for it, at the cost of many more stops than the policy counts. The
+/// policy drops the property.
+#[test]
+fn a_gradient_asking_for_linear_rgb_renders_in_srgb() {
+    let svg = |property: &str| {
+        svg16(&format!(
+            r##"<linearGradient id="g" {property}><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="16" height="16" fill="url(#g)"/>"##
+        ))
+    };
+
+    let plain = render_svg(&svg(""), 16).expect("drawn");
+    let linear = render_svg(&svg(r#"color-interpolation="linearRGB""#), 16).expect("drawn");
+
+    assert_eq!(linear, plain);
 }
 
 #[test]

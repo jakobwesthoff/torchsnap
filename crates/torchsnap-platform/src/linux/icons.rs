@@ -107,7 +107,8 @@ fn is_symbolic(file: &Path) -> bool {
 fn draw_svg(svg: &[u8], size: u32) -> anyhow::Result<IconImage> {
     use resvg::{tiny_skia, usvg};
 
-    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).context("parse the SVG")?;
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .context("parse the SVG")?;
     let mut pixmap = tiny_skia::Pixmap::new(size, size).context("make a canvas of that size")?;
     let drawn = tree.size();
     let scale = size as f32 / drawn.width().max(drawn.height());

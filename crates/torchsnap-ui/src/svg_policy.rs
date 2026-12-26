@@ -48,7 +48,7 @@ const MAX_HREF_LINKS: usize = 8;
 const MAX_PAINT_COST: u64 = 65_536;
 
 /// The most elements with an `opacity` other than 1. resvg draws each into
-/// a layer of up to (5 x side)^2 x 4 bytes.
+/// a layer of up to side^2 x 4 bytes.
 const MAX_OPACITY_ELEMENTS: u64 = 256;
 
 /// The most elements with an `opacity` other than 1 on one chain of
