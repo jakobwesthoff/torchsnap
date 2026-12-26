@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a URL cannot be opened, the launcher shows the reason in plain words.
 - When a gadget is turned off and on in Settings and fails again, the launcher
   shows its notice again, also after the last one was dismissed.
+- The launcher's busy bar also shows when a gadget's view is slow to answer a
+  search it set itself, or a search typed while it still works on something
+  else.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

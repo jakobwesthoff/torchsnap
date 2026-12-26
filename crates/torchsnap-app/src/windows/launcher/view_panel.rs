@@ -64,6 +64,7 @@ impl RenderOnce for ViewPanel {
                     .children(self.tree)
                     .children(self.busy.map(|bar| {
                         div()
+                            .debug_selector(|| "view-busy-bar".into())
                             .absolute()
                             .top(px(0.))
                             .left(px(0.))

@@ -118,6 +118,13 @@ impl Outstanding {
         self.waiting_since()
             .is_some_and(|since| now.saturating_duration_since(since) >= BUSY_DELAY)
     }
+
+    /// How long from `now` until the view shows as busy if it answers
+    /// nothing, `None` while it owes no answer.
+    fn busy_in(&self, now: Instant) -> Option<Duration> {
+        self.waiting_since()
+            .map(|since| BUSY_DELAY.saturating_sub(now.saturating_duration_since(since)))
+    }
 }
 
 // =========================================================
@@ -820,19 +827,27 @@ impl Launcher {
             last_change: None,
             input_at: None,
             host_moved: false,
-            busy_timer: Some(self.busy_timer(cx)),
+            busy_timer: None,
             _pump: pump,
         });
+        self.arm_busy_timer(cx);
         cx.notify();
     }
 
-    /// A task that redraws once the view has worked for [`BUSY_DELAY`],
-    /// so the busy indicator shows.
-    fn busy_timer(&self, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(BUSY_DELAY).await;
-            torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-        })
+    /// Redraws once the oldest input the view has not answered is
+    /// [`BUSY_DELAY`] old, so the busy indicator shows. Whatever sends the
+    /// view an input or takes an answer calls this.
+    fn arm_busy_timer(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let Some(open) = self.view.as_mut() else {
+            return;
+        };
+        open.busy_timer = open.outstanding.busy_in(now).map(|delay| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
+            })
+        });
     }
 
     fn send_view_query(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
@@ -863,15 +878,9 @@ impl Launcher {
         );
         if let Some(seq) = sent {
             let now = cx.background_executor().now();
-            let idle = open.outstanding.waiting_since().is_none();
             open.outstanding.sent(seq, now, Some(query));
             open.initial_for = Some(seq);
-            if idle {
-                let timer = self.busy_timer(cx);
-                if let Some(open) = &mut self.view {
-                    open.busy_timer = Some(timer);
-                }
-            }
+            self.arm_busy_timer(cx);
         }
         self.tell_view_selection(None, Some(window), cx);
         cx.notify();
@@ -933,6 +942,7 @@ impl Launcher {
         if let Some(seq) = sent {
             let now = cx.background_executor().now();
             open.outstanding.sent(seq, now, None);
+            self.arm_busy_timer(cx);
         }
     }
 
@@ -1243,6 +1253,7 @@ impl Launcher {
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
                 }
+                self.arm_busy_timer(cx);
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
@@ -1460,6 +1471,7 @@ impl Launcher {
             let now = cx.background_executor().now();
             open.outstanding.sent(seq, now, Some(text));
             open.initial_for = Some(seq);
+            self.arm_busy_timer(cx);
         }
         self.write_field(&field, window, cx);
         self.tell_view_selection(None, Some(&*window), cx);

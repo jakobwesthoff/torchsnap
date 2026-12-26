@@ -670,6 +670,63 @@ fn the_busy_indicator_shows_once_the_open_waited_150_ms(cx: &mut TestAppContext)
     assert!(!launcher.update(cx, |launcher, cx| launcher.view_busy(cx)));
 }
 
+/// Lets `time` pass and says whether the window draws the busy bar. The
+/// window draws again only when something asked it to.
+fn busy_bar_after(time: Duration, cx: &mut VisualTestContext) -> bool {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+    cx.debug_bounds("view-busy-bar").is_some()
+}
+
+#[gpui::test]
+fn the_busy_bar_is_drawn_for_a_query_the_view_set_itself(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            None,
+            vec![torchsnap_gadget_ui::Effect::SetQuery("2+".into())],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(sends(&port.calls()), [ViewInput::Query("2+".into())]);
+
+    assert!(!busy_bar_after(Duration::from_millis(149), cx));
+    assert!(busy_bar_after(Duration::from_millis(1), cx));
+}
+
+#[gpui::test]
+fn the_busy_bar_is_drawn_when_a_query_follows_an_unanswered_selection(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, true, cx);
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+    assert_eq!(told_selections(&port).len(), 1, "the view heard of it");
+
+    assert!(!busy_bar_after(Duration::from_millis(100), cx));
+    type_query(&launcher, "=a", cx);
+    assert!(!busy_bar_after(Duration::from_millis(49), cx));
+    assert!(busy_bar_after(Duration::from_millis(1), cx));
+}
+
+#[gpui::test]
+fn the_busy_bar_is_drawn_for_a_query_that_followed_an_answered_one(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    type_query(&launcher, "=1", cx);
+    assert!(!busy_bar_after(Duration::from_millis(100), cx));
+    type_query(&launcher, "=12", cx);
+    port.deliver(1, update(1, 2, None, None, None, 1));
+
+    assert!(!busy_bar_after(Duration::from_millis(149), cx));
+    assert!(busy_bar_after(Duration::from_millis(1), cx));
+}
+
 // =========================================================
 // Refused trees, failed calls, ended sessions (A14, A17)
 // =========================================================
