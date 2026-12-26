@@ -10,11 +10,13 @@ export and restore their entire torchsnap configuration.
 
 ## What needs to be exportable
 
-Where the data lives today (checked 2026-11-20; `app_data_dir` is
-`~/Library/Application Support/app.torchsnap`, `AppDirs` in
-`crates/torchsnap-base/src/app_dirs.rs`):
+Where the data lives today (`AppDirs` in
+`crates/torchsnap-base/src/app_dirs.rs`, checked 2026-12-26). On macOS
+`app_data_dir` and `app_config_dir` are the same directory,
+`~/Library/Application Support/app.torchsnap`. On Linux they are two, both
+under the XDG directories, so an export has to read both:
 
-- **Settings**: `settings.json`, every user preference including the
+- **Settings**: `settings.json` in `app_config_dir`, every user preference including the
   global shortcut, the gadget shortcuts and the gadgets' own settings
   under `gadgets.<id>.*` and `enabled.<id>`.
 - **Frecency data**: `frecency.sqlite3` in `app_data_dir`

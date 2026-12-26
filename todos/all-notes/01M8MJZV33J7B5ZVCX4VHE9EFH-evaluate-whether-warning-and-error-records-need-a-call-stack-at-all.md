@@ -37,12 +37,12 @@ What would be lost: for an error with a poor message, the function names of its 
 
 ## Effort if they go
 
-Medium, removal only. the `console` module of `torchsnap-base` (stack, detail, collector, log), the app's `log.rs` and `file_log.rs`, the console window's detail chips if no other detail remains, ADR 0040 (amendment), the tests named above. No behaviour a user of the launcher sees.
+Medium, removal only. the `console` module of `torchsnap-base` (stack, detail, collector, log), the app's `log.rs` and `file_log.rs`, the console window's detail chips and expanding rows, ADR 0040 (amendment), the tests named above. No behaviour a user of the launcher sees.
 
 ## Open questions
 
 - Has a stack in the console or the log file helped find a bug so far? If so, which kind of record was it, and would the middle way have covered it?
-- What other details than the stack do records carry (the todo `Show the attached details of console records in the console` suggests some)? If none, the whole detail list goes with it.
+- The stack is the only detail a record carries in production (`Detail::text_named` is used by tests only, read 2026-12-26). If stacks go, does the whole detail list go with them, including the console rows that expand to show it (`fafcba3ef`), or does the list stay for details to come?
 
 ## Decisions
 

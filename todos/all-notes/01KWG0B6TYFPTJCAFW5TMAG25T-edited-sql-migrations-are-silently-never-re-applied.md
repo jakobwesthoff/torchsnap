@@ -5,13 +5,13 @@ component: backend
 ---
 # Edited SQL migrations are silently never re-applied
 
-Editing an already-applied migration file changes nothing for existing databases, and no error or warning surfaces. `SqlStorage::open` in `crates/torchsnap-storage/src/sql_storage.rs` tracks progress only through SQLite's `user_version`, so the edited SQL never runs. This hits gadget authors hardest, whose `[storage.sql]` migrations are plain files, and it can leave existing and fresh databases with different schemas. Read in the code, not reproduced.
+Editing an already-applied migration file changes nothing for existing databases, and no error or warning surfaces. `crates/torchsnap-storage` tracks progress only through SQLite's `user_version`, so the edited SQL never runs. This hits gadget authors hardest, whose `[storage.sql]` migrations are plain files, and it can leave existing and fresh databases with different schemas. Read in the code, not reproduced.
 
 ## Problem
-`SqlStorage::open` applies migrations via `rusqlite_migration`
-(`SqlStorage::open_with` in `crates/torchsnap-storage/src/sql_storage.rs`,
-the `Migrations::new` and `to_latest` calls; checked 2026-11-20), which tracks
-progress solely through SQLite's `user_version` counter. It
+The host's own stores run their migrations through `rusqlite_migration`
+(`run_migrations` in `crates/torchsnap-storage/src/sql_storage.rs`), a
+gadget's database runs them in `crates/torchsnap-storage/src/guest_sql/mod.rs`
+(checked 2026-12-26). Both track progress solely through SQLite's `user_version` counter. It
 stores no checksum of applied migration text. Consequently,
 editing an already-applied migration file changes nothing for
 existing databases: the migration index is unchanged, so the
@@ -26,6 +26,12 @@ mistake is to edit `001_init.sql` instead of adding
 while a fresh install gets the new one, producing
 works-on-fresh-install-only bugs with no diagnostic.
 
+Fewer migrations than the database has applied are caught: such a
+database does not open, and the install refuses the version
+(`crates/torchsnap-install/src/decision.rs`). The gadget manual on the
+docs site states the append-only rule. Only the edited migration stays
+silent.
+
 ## Impact
 Silent schema divergence between existing and fresh databases,
 for both host-internal stores and gadget databases. Debugging
@@ -37,5 +43,4 @@ Store a hash of each applied migration (a tiny
 `_migrations(hash)` side table or a blake3 of the concatenated
 prefix kept in gadget-home) and, on mismatch, fail gadget enable
 with "migration N changed after being applied, add a new
-migration instead". At minimum, document the append-only rule
-prominently in the gadget SDK storage docs.
+migration instead".
