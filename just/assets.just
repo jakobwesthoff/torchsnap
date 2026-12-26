@@ -165,9 +165,10 @@ readme-banner:
     # wide, twice the width GitHub shows a README at. The window is taller
     # than the banner and the picture is cropped to it. With the GPU,
     # Chromium left out parts of the picture.
+    # The mock keychain keeps Chrome away from the user's on macOS.
     "$browser" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1.28 \
         --default-background-color=00000000 --window-size=1600,900 --virtual-time-budget=5000 \
-        --allow-file-access-from-files --user-data-dir="$work/profile" \
+        --allow-file-access-from-files --user-data-dir="$work/profile" --use-mock-keychain \
         --screenshot="$work/banner.png" "file://$PWD/$banner.html"
     magick "$work/banner.png" -crop 2048x870+0+0 +repage -quality 92 \
         -define webp:method=6 -define webp:alpha-quality=100 "$work/banner.webp"
