@@ -21,7 +21,7 @@ caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 63). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
 only the component model, `Strategy::Cranelift` (ADR 17),
 `wasm_wide_arithmetic(true)`, `epoch_interruption(true)` and
-`wasm_backtrace_details(Disable)`; wasmtime is 51 with
+`wasm_backtrace_details(Disable)`; wasmtime is 52 with
 `default-features = false` and the features `async`, `component-model` and
 `cranelift`. Since step U2 each store has a memory budget of its own
 (`GuestLimiter` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, 256 MiB by default), which
@@ -147,7 +147,7 @@ the default ever drifts.
 false`, which drops wasmtime's `gc`, `gc-copying`, `gc-drc` and
 `gc-null` features. No collector is compiled in and
 `Config::collector` does not exist in this build, so the change of
-default collector in wasmtime 46 does not apply to the wasmtime 51 in use. Gadget state lives in
+default collector in wasmtime 46 does not apply to the wasmtime 52 in use. Gadget state lives in
 linear memory: rustc has no wasm-gc target, and all gadgets are Rust
 on `wasm32-wasip2`.
 

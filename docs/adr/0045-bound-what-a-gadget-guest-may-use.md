@@ -179,9 +179,10 @@ and every function a later SQLite adds are refused until listed, and so
 is the `dbstat` table.
 
 SQLite asks the authorizer about a function only while it resolves the
-expression that calls it. It never resolves a column's default, and it
-resolves a CHECK constraint, an index expression or a generated column of
-a database it loads without asking. So when it opens a gadget's
+expression that calls it. It resolves a column's default when the table is
+created and when the default is used, and it resolves a CHECK constraint,
+an index expression or a generated column of a database it loads without
+asking. So when it opens a gadget's
 connection, the host replaces every function the allowlist does not name,
 as `pragma_function_list` lists them, by one that fails with "<name>() is
 not allowed in a gadget's SQL"; SQLite looks a function up on the

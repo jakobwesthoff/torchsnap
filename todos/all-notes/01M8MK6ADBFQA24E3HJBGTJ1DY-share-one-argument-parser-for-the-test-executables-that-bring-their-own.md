@@ -50,4 +50,4 @@ Found by Opus in the review of 2026-11-29 (tests).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
-- Fable's view is stronger: `trap_handler_signals` guards a wasmtime bug fixed in 50 while the lock holds 51. Replace it by a comment at the wasmtime requirement (not below 50, issue 14393); the parser then has its two users in one crate and stays where it is. If Jakob wants the regression guard kept, move the parser to `torchsnap-test-support` instead.
+- Fable's view is stronger: `trap_handler_signals` guards a wasmtime bug fixed in 50 while the lock holds 52. Replace it by a comment at the wasmtime requirement (not below 50, issue 14393); the parser then has its two users in one crate and stays where it is. If Jakob wants the regression guard kept, move the parser to `torchsnap-test-support` instead.

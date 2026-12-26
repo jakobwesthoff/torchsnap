@@ -86,7 +86,7 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 - `crates/torchsnap-helper-compile/src/lib.rs`: `engine_config()`, and
   `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`: `WasmRuntime::with_limits`,
   which builds the app's engine from it.
-- `crates/torchsnap-gadget-runtime/Cargo.toml`: wasmtime 51 is built with
+- `crates/torchsnap-gadget-runtime/Cargo.toml`: wasmtime 52 is built with
   `default-features = false` and only `async`, `component-model` and `cranelift`, so the
   `pooling-allocator` feature (a default feature of wasmtime) is off and has to
   be added; checked on 2026-12-26.

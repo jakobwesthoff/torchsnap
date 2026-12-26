@@ -21,7 +21,7 @@ gadget's lane, and a gadget view must keep answering events meanwhile.
 The component model's own async is not used. Wasmtime 49.0.5 had it
 behind the `component-model-async` feature, called its support "very
 incomplete" and needed concurrency support compiled in. The runtime builds
-wasmtime 51 with `async`, `component-model` and `cranelift` and without that
+wasmtime 52 with `async`, `component-model` and `cranelift` and without that
 feature.
 
 A gadget's instance and store live as long as the gadget is enabled, so

@@ -50,9 +50,9 @@ rather than being a strict improvement.
 ## Option: trigram tokenizer
 
 FTS5's `trigram` tokenizer supports substring matching. Confirmed
-available in the SQLite this project actually ships: rusqlite 0.40
-with the `bundled` feature (the `rusqlite` dependency in `crates/torchsnap-storage/Cargo.toml`), SQLite 3.53.2.
-This was checked by probing through `SqlStorage` rather than the system
+available in the SQLite this project actually ships: rusqlite 0.43
+with the `bundled` feature (the `rusqlite` dependency in `crates/torchsnap-storage/Cargo.toml`), SQLite 3.54.1,
+whose source holds it (`fts5TriCreate`). It was checked in SQLite 3.53.2 by probing through `SqlStorage` rather than the system
 `sqlite3` CLI, which is a different build. `MATCH 'board'` against
 `ClipboardManager` returned a hit.
 

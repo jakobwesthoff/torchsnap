@@ -63,8 +63,8 @@ For a test that only needs a schema and a few rows, SQLite's
 `:memory:` database is the natural fit: no filesystem, no cleanup, no
 possibility of two tests colliding on a path, and faster.
 
-Verified against the SQLite this project actually ships (rusqlite 0.40
-with `bundled`, `crates/torchsnap-storage/Cargo.toml`, SQLite 3.53.2), by probing
+Verified against SQLite 3.53.2, which the project shipped then (rusqlite 0.40
+with `bundled`; it is 0.43 with SQLite 3.54.1 since 2026-12-26), by probing
 through the real code rather than the system `sqlite3` CLI, which is a
 different build:
 
