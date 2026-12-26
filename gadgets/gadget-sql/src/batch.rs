@@ -236,7 +236,9 @@ pub fn execute_batch<P: Params>(
 ) -> Result<u64, BatchFailure> {
     let before_any_row = |error: anyhow::Error| BatchFailure { row: None, error };
     refuse_unless_batchable(sql).map_err(|e| before_any_row(e.into()))?;
-    let mut statement = prepare_one(conn, sql).map_err(|e| before_any_row(e.into()))?;
+    let mut statement = prepare_one(conn, sql)
+        .map_err(|e| before_any_row(e.into()))?
+        .expect("`refuse_unless_batchable` refused a text without a statement");
 
     let own_transaction = conn.is_autocommit();
     if own_transaction {

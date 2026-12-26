@@ -30,7 +30,9 @@ use rusqlite::{Batch, Connection, Statement, ffi};
 
 use crate::overrides::ALTER_FUNCTIONS;
 
-/// Prepares `sql` as one statement on `conn`, or fails with rusqlite's
+/// Prepares `sql` as one statement on `conn`. `None` for a text without a
+/// statement, only whitespace, comments and semicolons, whose run fails as
+/// [`no_statement`] says. Fails with rusqlite's
 /// `MultipleStatement` when a second statement follows it, with its
 /// `NulError` when `sql` holds a NUL byte, where SQLite would end the text
 /// and drop the rest unseen, and with an authorization failure when `sql`
@@ -38,7 +40,7 @@ use crate::overrides::ALTER_FUNCTIONS;
 pub fn prepare_one<'conn>(
     conn: &'conn Connection,
     sql: &str,
-) -> rusqlite::Result<Statement<'conn>> {
+) -> rusqlite::Result<Option<Statement<'conn>>> {
     if let Some(at) = sql.find('\0') {
         // Only the text up to the NUL is copied to name its position.
         let nul = CString::new(&sql[..=at]).expect_err("the text ends in a NUL byte");
@@ -55,9 +57,7 @@ pub fn prepare_one<'conn>(
     crate::internal_index::forget_recorded();
     let mut batch = Batch::new(conn, sql);
     let Some(first) = batch.next()? else {
-        // Whitespace and comments only: no statement, as rusqlite prepares
-        // an empty text.
-        return conn.prepare("");
+        return Ok(None);
     };
     let second = batch.next()?;
     // An index on an internal table of a full-text table, in either of the
@@ -71,7 +71,36 @@ pub fn prepare_one<'conn>(
     if second.is_some() {
         return Err(rusqlite::Error::MultipleStatement);
     }
-    Ok(first)
+    Ok(Some(first))
+}
+
+/// How a call fails whose text holds no statement.
+pub struct NoStatement {
+    /// The step at which a query fails: it takes its parameters when it
+    /// executes and finds no statement to run when it reads the first row.
+    /// A call that only executes has one step.
+    pub query_step: &'static str,
+    pub error: rusqlite::Error,
+}
+
+/// The failure of a call that sends `parameters` parameters with a text
+/// without a statement: the parameters are counted first, against none, and
+/// without any, running no statement is a misuse of SQLite's API.
+pub fn no_statement(parameters: usize) -> NoStatement {
+    if parameters > 0 {
+        NoStatement {
+            query_step: "execute SQL query",
+            error: rusqlite::Error::InvalidParameterCount(parameters, 0),
+        }
+    } else {
+        NoStatement {
+            query_step: "read result row",
+            error: rusqlite::Error::SqliteFailure(
+                ffi::Error::new(ffi::SQLITE_MISUSE),
+                Some("bad parameter or other API misuse".to_owned()),
+            ),
+        }
+    }
 }
 
 /// The first of SQLite's internal functions for `ALTER TABLE` that `sql`

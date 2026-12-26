@@ -1143,6 +1143,11 @@ pub mod sql_storage {
             let in_transaction = !self.connection.is_autocommit();
             let executed = sized(&self.connection, || {
                 torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
+                    .and_then(|statement| {
+                        statement.ok_or_else(|| {
+                            torchsnap_gadget_sql::statement::no_statement(params.len()).error
+                        })
+                    })
                     .and_then(|mut statement| {
                         statement.execute(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
                     })
@@ -1263,8 +1268,13 @@ pub mod sql_storage {
         }
 
         fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
-            let mut statement = torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
-                .map_err(|e| failed("query", "prepare SQL query", &e))?;
+            let Some(mut statement) =
+                torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
+                    .map_err(|e| failed("query", "prepare SQL query", &e))?
+            else {
+                let failure = torchsnap_gadget_sql::statement::no_statement(params.len());
+                return Err(failed("query", failure.query_step, &failure.error));
+            };
             let columns = statement.column_count();
             let mut rows = statement
                 .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))

@@ -12,6 +12,7 @@ use crate::limits;
 use crate::opener::OpenerError;
 use crate::path_resolver::ResolveError;
 use crate::platform::{Arch, Os};
+use crate::sql_storage::SqlError;
 use crate::torchsnap::host::command::CommandOptions;
 use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpRequest, HttpResponse};
 use crate::torchsnap::host::requests::StartError;
@@ -1842,4 +1843,40 @@ fn a_declared_shortcut_starts_with_its_default_combo() {
         settings::get::<String>("shortcut.open-history").as_deref(),
         Some("CmdOrCtrl+Shift+H")
     );
+}
+
+// ---- text without a statement -----------------------------
+
+/// The fake fails such a text with the case and the text of the host.
+#[test]
+fn a_text_without_a_statement_fails_as_on_the_host() {
+    fakes();
+    let db = sql_storage::connection();
+    let wrong = "Wrong number of parameters passed to query. Got 1, needed 0";
+    let misuse = "bad parameter or other API misuse";
+
+    for sql in ["", "   ", "-- nothing\n", "/* nothing */", ";;;"] {
+        let cases = [
+            (
+                db.execute(sql, &[]).map(drop),
+                SqlError::Other(format!("execute: execute SQL statement: {misuse}")),
+            ),
+            (
+                db.query(sql, &[]).map(drop),
+                SqlError::Other(format!("query: read result row: {misuse}")),
+            ),
+            (
+                db.execute(sql, &["x".into()]).map(drop),
+                SqlError::InvalidStatement(format!("execute: execute SQL statement: {wrong}")),
+            ),
+            (
+                db.query(sql, &["x".into()]).map(drop),
+                SqlError::InvalidStatement(format!("query: execute SQL query: {wrong}")),
+            ),
+        ];
+        for (result, expected) in cases {
+            let error = result.expect_err(sql);
+            assert_eq!(format!("{error:?}"), format!("{expected:?}"), "{sql:?}");
+        }
+    }
 }

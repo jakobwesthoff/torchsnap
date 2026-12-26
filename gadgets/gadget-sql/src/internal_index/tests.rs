@@ -411,7 +411,9 @@ fn an_index_on_a_dropped_internal_table_has_no_table_to_stand_on() {
 /// Runs `sql` the way the host does, `prepare_one` and a step, and asks
 /// what the host asks after it.
 fn ran(conn: &Connection, sql: &str) -> Result<(), String> {
-    let mut statement = prepare_one(conn, sql).map_err(|error| error.to_string())?;
+    let mut statement = prepare_one(conn, sql)
+        .map_err(|error| error.to_string())?
+        .expect("the text holds a statement");
     statement
         .raw_query()
         .next()

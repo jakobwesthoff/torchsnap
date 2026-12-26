@@ -4,7 +4,7 @@
 
 use rusqlite::Connection;
 
-use super::prepare_one;
+use super::{no_statement, prepare_one};
 
 fn conn() -> Connection {
     Connection::open_in_memory().expect("an in-memory database opens")
@@ -19,7 +19,9 @@ fn one_statement_prepares_with_or_without_a_trailing_semicolon_and_comment() {
         "SELECT 1; -- done\n",
         "  SELECT 1 ;  ;  ",
     ] {
-        let mut statement = prepare_one(&conn, sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let mut statement = prepare_one(&conn, sql)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+            .unwrap_or_else(|| panic!("{sql}: no statement"));
         let one: i64 = statement
             .query_row([], |row| row.get(0))
             .unwrap_or_else(|e| panic!("{sql}: {e}"));
@@ -39,14 +41,36 @@ fn a_second_statement_is_refused() {
     );
 }
 
-/// A text without a statement prepares as rusqlite prepares an empty text.
 #[test]
 fn whitespace_and_comments_prepare_to_no_statement() {
     let conn = conn();
-    for sql in ["", "   ", "-- nothing\n", ";;;"] {
+    for sql in ["", "   ", "-- nothing\n", "/* nothing */", ";;;"] {
         let statement = prepare_one(&conn, sql).unwrap_or_else(|e| panic!("{sql:?}: {e}"));
-        assert_eq!(statement.column_count(), 0, "{sql:?}");
+        assert!(statement.is_none(), "{sql:?}");
     }
+}
+
+#[test]
+fn a_text_without_a_statement_and_without_parameters_is_a_misuse() {
+    let failure = no_statement(0);
+
+    assert_eq!(failure.query_step, "read result row");
+    assert_eq!(
+        failure.error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ApiMisuse)
+    );
+    assert_eq!(
+        failure.error.to_string(),
+        "bad parameter or other API misuse"
+    );
+}
+
+#[test]
+fn a_text_without_a_statement_counts_its_parameters_against_none() {
+    let failure = no_statement(2);
+
+    assert_eq!(failure.query_step, "execute SQL query");
+    assert_eq!(failure.error, rusqlite::Error::InvalidParameterCount(2, 0));
 }
 
 /// 100 000 statements on a thread with 64 KiB of stack: the check of the

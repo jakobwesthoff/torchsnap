@@ -745,6 +745,11 @@ pub(super) fn execute_looking(
         .map(|v| v as &dyn rusqlite::types::ToSql)
         .collect();
     let changed = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
+        .and_then(|statement| {
+            statement.ok_or_else(|| {
+                torchsnap_gadget_sql::statement::no_statement(param_refs.len()).error
+            })
+        })
         .and_then(|mut statement| statement.execute(param_refs.as_slice()))
         .context("execute SQL statement")?;
     refuse_a_schema_with_an_internal_index(conn, look)?;
@@ -808,8 +813,12 @@ pub(super) fn query_map_looking<T>(
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
         .collect();
-    let mut stmt = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
-        .context("prepare SQL query")?;
+    let Some(mut stmt) = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
+        .context("prepare SQL query")?
+    else {
+        let failure = torchsnap_gadget_sql::statement::no_statement(param_refs.len());
+        return Err(anyhow::Error::new(failure.error).context(failure.query_step));
+    };
 
     // The mapper runs as the loop below pulls each row, so it sees what the
     // rows before it have already taken.

@@ -2494,3 +2494,68 @@ fn a_statement_stopped_by_a_turn_off_does_not_mention_the_migration() {
 
     assert!(!text.contains("migration"), "{text}");
 }
+
+// =========================================================
+// Text without a statement
+// =========================================================
+
+/// The texts that hold no statement.
+const BLANK: [&str; 5] = ["", "   ", "-- nothing\n", "/* nothing */", ";;;"];
+
+/// The whole chain of a failed call, as the gadget's error carries it.
+#[track_caller]
+fn failure_text<T: std::fmt::Debug>(result: Result<T, GuestSqlError>) -> String {
+    match result {
+        Err(GuestSqlError::Failed(error)) => format!("{error:#}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn running_a_text_without_a_statement_is_a_misuse() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let database = open_in(&dir);
+    let misuse =
+        "bad parameter or other API misuse: Error code 21: bad parameter or other API misuse";
+
+    for sql in BLANK {
+        let executed = database.execute(sql.to_owned(), vec![], bounds_in(Duration::from_secs(10)));
+        let queried = database.query(sql.to_owned(), vec![], bounds_in(Duration::from_secs(10)));
+
+        assert_eq!(
+            failure_text(executed),
+            format!("execute SQL statement: {misuse}"),
+            "{sql:?}"
+        );
+        assert_eq!(
+            failure_text(queried),
+            format!("read result row: {misuse}"),
+            "{sql:?}"
+        );
+    }
+}
+
+#[test]
+fn a_text_without_a_statement_refuses_parameters() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let database = open_in(&dir);
+    let params = vec![SqlValue::from("x")];
+    let wrong = "Wrong number of parameters passed to query. Got 1, needed 0";
+
+    for sql in BLANK {
+        let bounds = bounds_in(Duration::from_secs(10));
+        let executed = database.execute(sql.to_owned(), params.clone(), bounds.clone());
+        let queried = database.query(sql.to_owned(), params.clone(), bounds);
+
+        assert_eq!(
+            failure_text(executed),
+            format!("execute SQL statement: {wrong}"),
+            "{sql:?}"
+        );
+        assert_eq!(
+            failure_text(queried),
+            format!("execute SQL query: {wrong}"),
+            "{sql:?}"
+        );
+    }
+}
