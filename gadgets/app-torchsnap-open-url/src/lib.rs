@@ -277,7 +277,7 @@ impl Gadget for OpenUrlPlugin {
         match event {
             GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::show_message(format!("open URL: {error:?}")),
+                Err(error) => Cmd::show_message(format!("open URL: {error}")),
             },
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
                 Ok(()) => Cmd::dismiss(),

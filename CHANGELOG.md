@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deleted along with it.
 - The Dictionary no longer shows "Downloading" after a download has ended when
   its database could not be written.
+- When a URL cannot be opened, the launcher shows the reason in plain words.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

@@ -433,7 +433,9 @@ fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
         GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
     );
     match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
+        [Effect::ShowMessage(text)] => {
+            assert_eq!(text, "open URL: the test switched the opener to fail");
+        }
         other => panic!("expected the failure message, got {other:?}"),
     }
     assert_eq!(error_records(), 0);
