@@ -32,7 +32,7 @@ What it loses: nothing that works today. An author who wrote `animate(spin, icon
 
 ## Effort and risk
 
-Small. A wire change of 0.12 before its release snapshot. Check `wire_tests.rs`, the spinner's pixels (unchanged), the spec's primitives table and https://docs.torchsnap.app/development/ui-kit/icons-and-images/.
+Small in code. The gadget API is released (0.17.0, `gadgets/released-api/`), so this changes the tree of a released API: decide whether it needs a new minor version (`gadgets/released-api/README.md`, "Changing the gadget API"). Check `wire_tests.rs`, the spinner's pixels (unchanged), the spec's primitives table and https://docs.torchsnap.app/development/ui-kit/icons-and-images/.
 
 ## To assess
 
@@ -43,5 +43,5 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 ## Lead's pre-assessment (2026-11-30)
 
-- Verdict: do. Effort: small. Wire change of 0.12.
+- Verdict: do. Effort: small.
 - Leave `animate` for pulse and slide as the todo says. Do with 01M8MKKEHN, which needs the same decision about a spinning icon's pressed colour.
