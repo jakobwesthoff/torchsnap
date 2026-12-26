@@ -298,6 +298,26 @@ fn a_failed_gadget_shows_its_reason_and_retry_starts_it_again(cx: &mut TestAppCo
     assert!(cx.debug_bounds("banner-action").is_some());
 }
 
+#[gpui::test]
+fn the_page_of_a_failed_gadget_removed_on_restart_offers_no_retry(cx: &mut TestAppContext) {
+    use crate::test_support::install::{FakeInstall, install_model, pending_gadget};
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_failures([("calculator", "no memory")]);
+    cx.update(|cx| {
+        let removal = pending_gadget(torchsnap_install::pending::PendingKind::Uninstalled);
+        let installs = FakeInstall::new(Vec::new(), vec![("calculator", removal)]);
+        crate::install::provide(install_model(installs, cx), cx);
+    });
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("gadget-banner").is_some(),
+        "the page still says why it failed"
+    );
+    assert!(cx.debug_bounds("banner-action").is_none(), "no Retry");
+}
+
 /// A key down and its release: a focused button runs its handler on the
 /// release, which `simulate_keystrokes` does not send.
 fn press_and_release(cx: &mut VisualTestContext, key: &str) {

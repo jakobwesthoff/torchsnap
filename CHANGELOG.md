@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The launcher's busy bar also shows when a gadget's view is slow to answer a
   search it set itself, or a search typed while it still works on something
   else.
+- The page of a gadget that is removed on restart no longer offers Retry when
+  the gadget failed to start.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

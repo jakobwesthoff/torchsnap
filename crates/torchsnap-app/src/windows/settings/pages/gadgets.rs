@@ -180,7 +180,10 @@ fn is_switch_disabled(row: &GadgetRow) -> bool {
 /// The rule behind [`is_switch_disabled`], shared with the page of a
 /// single gadget: the switch is off limits while the gadget is not
 /// loaded or is removed on restart.
-pub(super) fn switch_disabled(loaded: bool, change: Option<&PendingGadget>) -> bool {
+pub(in crate::windows::settings) fn switch_disabled(
+    loaded: bool,
+    change: Option<&PendingGadget>,
+) -> bool {
     !loaded || change.is_some_and(|change| change.kind == PendingKind::Uninstalled)
 }
 

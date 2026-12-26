@@ -230,18 +230,23 @@ impl Settings {
                 format!("Retrying {name}..."),
             ));
         }
+        let banner = Banner::new(
+            "start-failure",
+            BannerKind::Error,
+            format!("{name} failed to start: {reason}"),
+        );
+        let loaded = model.gadgets().iter().any(|gadget| gadget.id == *id);
+        let change = crate::install::try_model(cx)
+            .and_then(|installs| installs.read(cx).pending().get(id).cloned());
+        if pages::gadgets::switch_disabled(loaded, change.as_ref()) {
+            // A gadget that cannot be switched has no start to retry.
+            return Some(banner);
+        }
         let gadgets = self.gadgets.clone();
         let id = id.clone();
-        Some(
-            Banner::new(
-                "start-failure",
-                BannerKind::Error,
-                format!("{name} failed to start: {reason}"),
-            )
-            .action("Retry", move |_, cx| {
-                gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
-            }),
-        )
+        Some(banner.action("Retry", move |_, cx| {
+            gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
+        }))
     }
 
     /// What the bar for a settings file that cannot be written says.
