@@ -55,6 +55,39 @@ fn a_successful_save_makes_a_dismissed_save_failure_show_again(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_gadget_that_no_longer_fails_leaves_the_dismissed_ones_without_a_launcher(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeGadgets::new(Vec::new());
+    fake.set_failures([("calculator", "boom"), ("bangs", "boom")]);
+    fake.set_crashes([("weather", "wasm trap")]);
+    let handle = fake.clone();
+    cx.update(|cx| {
+        cx.set_global(AppState::new(Platform::unsupported()));
+        init(FakeSettings::new([]), handle, cx);
+        let session = crate::app_state::models(cx).launcher_session;
+        session.update(cx, |session, cx| {
+            let keys = ["calculator", "bangs", "crash:weather"];
+            session.set_dismissed_gadgets(keys.map(str::to_owned).to_vec(), cx);
+        });
+    });
+
+    fake.set_failures([("bangs", "boom")]);
+    cx.run_until_parked();
+    let dismissed = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let session = crate::app_state::models(cx).launcher_session;
+            session.read(cx).dismissed_gadgets().to_vec()
+        })
+    };
+    assert_eq!(dismissed(cx), ["bangs", "crash:weather"]);
+
+    fake.set_crashes([]);
+    cx.run_until_parked();
+    assert_eq!(dismissed(cx), ["bangs"]);
+}
+
+#[gpui::test]
 fn without_a_recovery_the_session_has_none(cx: &mut TestAppContext) {
     assert_eq!(init_models(cx), None);
 }

@@ -1009,6 +1009,7 @@ fn launcher_with_store<'a>(
         let settings = make_settings(store, cx);
         crate::models::reset_dismissal_on_save(&settings, &launcher_session, cx);
         let gadgets = gadgets_model(handle, settings.clone(), cx);
+        crate::models::forget_solved_problems(&gadgets, &launcher_session, cx);
         cx.set_global(
             LauncherWindow::new(
                 backend,

@@ -37,6 +37,7 @@ pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: 
         });
     }
     reset_dismissal_on_save(&settings, &launcher_session, cx);
+    forget_solved_problems(&gadgets, &launcher_session, cx);
     cx.global_mut::<AppState>().models = Some(Models {
         settings,
         gadgets,
@@ -55,6 +56,24 @@ pub fn reset_dismissal_on_save(
     cx.subscribe(settings, move |_, _: &settings::SettingsSaved, cx| {
         session.update(cx, |session, cx| {
             session.set_save_failure_dismissed(false, cx);
+        });
+    })
+    .detach();
+}
+
+/// A gadget that starts again leaves the dismissed problems, so a later
+/// failure of it shows anew. This runs without a launcher window: opening
+/// Settings, where a gadget is turned off and on, hides the launcher.
+pub fn forget_solved_problems(
+    gadgets: &gpui::Entity<gadgets::GadgetsModel>,
+    session: &gpui::Entity<launcher_session::LauncherSession>,
+    cx: &mut App,
+) {
+    let session = session.clone();
+    cx.observe(gadgets, move |gadgets, cx| {
+        let present = gadgets.read(cx).problem_keys();
+        session.update(cx, |session, cx| {
+            session.forget_solved_problems(&present, cx);
         });
     })
     .detach();

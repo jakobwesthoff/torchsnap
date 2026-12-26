@@ -340,6 +340,15 @@ impl GadgetsModel {
         &self.load_failures
     }
 
+    /// The keys of every problem the launcher notice reports now, under
+    /// which a dismissal is remembered.
+    pub fn problem_keys(&self) -> Vec<String> {
+        let failed = self.failures.keys().map(start_failure_key);
+        let crashed = self.crashes.keys().map(crash_key);
+        let skipped = self.load_failures.iter().map(load_failure_key);
+        failed.chain(crashed).chain(skipped).collect()
+    }
+
     pub fn is_retrying(&self, id: &GadgetId) -> bool {
         self.retrying.contains_key(id)
     }
@@ -397,6 +406,25 @@ impl GadgetsModel {
         self.problems = self.port.problems();
         self.host_notes = self.port.host_notes();
         cx.notify();
+    }
+}
+
+/// The key of a failed start in the dismissed problems.
+pub fn start_failure_key(id: &GadgetId) -> String {
+    id.to_string()
+}
+
+/// The key of a crash in the dismissed problems.
+pub fn crash_key(id: &GadgetId) -> String {
+    format!("crash:{id}")
+}
+
+/// The key of a gadget the loader skipped in the dismissed problems. Such a
+/// gadget has no id, so its path stands in.
+pub fn load_failure_key(failure: &LoadFailure) -> String {
+    match &failure.path {
+        Some(path) => format!("load:{}", path.display()),
+        None => format!("load:{}", failure.name),
     }
 }
 

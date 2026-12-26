@@ -38,7 +38,8 @@ use torchsnap_ui::motion;
 use crate::app_state::AppState;
 use crate::location::TimezoneCoordinates;
 use crate::models::gadgets::{
-    GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
+    GadgetsModel, crash_key, crash_notice_plural_text, crash_notice_text, load_failure_key,
+    load_failure_text, start_failure_key,
 };
 use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
@@ -1277,7 +1278,7 @@ impl Launcher {
     // ---- gadget notice ----
 
     /// The gadgets that failed to start, those that crashed and those the
-    /// loader skipped. A skipped gadget has no id, so its key is its path.
+    /// loader skipped.
     fn gadget_problems(&self, cx: &Context<Self>) -> Vec<GadgetProblem> {
         let Some(model) = &self.gadgets else {
             return Vec::new();
@@ -1287,7 +1288,7 @@ impl Launcher {
             .failed_gadgets()
             .into_iter()
             .map(|(id, name)| GadgetProblem {
-                key: id.to_string(),
+                key: start_failure_key(&id),
                 line: format!("{name} failed to start"),
                 kind: ProblemKind::Start,
             });
@@ -1295,15 +1296,12 @@ impl Launcher {
             .crashed_gadgets()
             .into_iter()
             .map(|(id, name)| GadgetProblem {
-                key: format!("crash:{id}"),
+                key: crash_key(&id),
                 line: crash_notice_text(&name),
                 kind: ProblemKind::Crash,
             });
         let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
-            key: match &failure.path {
-                Some(path) => format!("load:{}", path.display()),
-                None => format!("load:{}", failure.name),
-            },
+            key: load_failure_key(failure),
             line: load_failure_text(failure),
             kind: ProblemKind::Load,
         });
@@ -1318,26 +1316,12 @@ impl Launcher {
             return;
         }
         let problems = self.gadget_problems(cx);
-        // A gadget that starts again leaves the dismissed set, so a later
-        // failure of it shows anew.
         let dismissed: Vec<String> = self.session.as_ref().map_or_else(Vec::new, |session| {
             session.read(cx).dismissed_gadgets().to_vec()
         });
-        let still_failing: Vec<String> = dismissed
-            .iter()
-            .filter(|key| problems.iter().any(|problem| &problem.key == *key))
-            .cloned()
-            .collect();
-        if still_failing != dismissed
-            && let Some(session) = &self.session
-        {
-            session.update(cx, |session, cx| {
-                session.set_dismissed_gadgets(still_failing.clone(), cx);
-            });
-        }
         let undismissed: Vec<&GadgetProblem> = problems
             .iter()
-            .filter(|problem| !still_failing.contains(&problem.key))
+            .filter(|problem| !dismissed.contains(&problem.key))
             .collect();
         let notice = match undismissed.as_slice() {
             [] => None,

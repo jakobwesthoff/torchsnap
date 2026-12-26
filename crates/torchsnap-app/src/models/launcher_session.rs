@@ -98,6 +98,13 @@ impl LauncherSession {
         }
     }
 
+    /// Forgets the dismissal of every problem that is not among `present`.
+    pub fn forget_solved_problems(&mut self, present: &[String], cx: &mut Context<Self>) {
+        let mut kept = self.dismissed_gadgets.clone();
+        kept.retain(|key| present.contains(key));
+        self.set_dismissed_gadgets(kept, cx);
+    }
+
     pub fn save_failure_dismissed(&self) -> bool {
         self.save_failure_dismissed
     }
