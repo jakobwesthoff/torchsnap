@@ -9,13 +9,13 @@ tags: [windows]
 ---
 # Install updates in place on Windows
 
-Torchsnap updates itself on macOS through an own client of the feed at `https://torchsnap.app/updates/latest.json` (ADR 0025). The feed carries one platform entry, `darwin-aarch64`, and the engine is macOS only: it tries darwin keys in `crates/torchsnap-updates/src/feed.rs`, and `crates/torchsnap-platform/src/unsupported/bundle.rs` refuses the install. This todo was split from the Linux one on 2026-12-11 and holds what was found about Windows while building the macOS updater.
+Torchsnap updates itself on macOS through an own client of the feed at `https://torchsnap.app/updates/latest.json` (ADR 0025). The feed carries the entries `darwin-aarch64` and `linux-x86_64`. The client differs per system in `UpdateTarget` (`crates/torchsnap-updates/src/target.rs`), which is `Mac` or `Linux`: only `Mac` installs, and any other system counts as `Linux`, so Windows would look for a `linux-<arch>` entry and link to a release page. `crates/torchsnap-platform/src/unsupported/bundle.rs` refuses the install. This todo was split from the Linux one on 2026-12-11 and holds what was found about Windows while building the macOS updater.
 
 ## What Windows lacks
 
 - A `BundleInstaller` (`crates/torchsnap-platform/src/lib.rs`) for Windows, and a package format first. MSI and NSIS installers offer install modes (`passive`, `basicUi`, `quiet`) that a Windows installer would have to choose from.
-- Feed keys for Windows in `feed.rs`, and a Windows entry in `release.json`, which `tools/release-feed` writes and which takes more `platforms` entries.
-- A Windows archive name in `tools/release-feed`, and a Windows build in `just release-build`, which builds and checks the macOS archive only.
+- A Windows variant of `UpdateTarget` with its feed key and its download address, and a Windows entry in `release.json`, which `tools/release-feed` writes and which takes more `platforms` entries.
+- A Windows archive name in `tools/release-feed`, and a Windows build in the release recipes. `just release-build` builds the macOS archive and `just release-build-linux` the Linux files.
 - `updates::location` knows only macOS places that cannot be updated (a mounted DMG, App Translocation).
 
 ## Open questions

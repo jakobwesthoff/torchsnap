@@ -26,7 +26,7 @@ Reproduced on 2026-12-12 in an XFCE 4.20 VM (Fedora 45) with a test owner that r
 
 Tested on XFCE on 2026-12-13 (`take-over-check hello --hand-off 5` of the crate's example `clipboard_check`): the text survived the quit, and a later copy-and-quit in Mousepad still survived, so xfsettingsd kept working. Not tried on Xwayland, where X-Resource is not verified.
 
-The code was removed from the crate on 2026-12-14. The attached `restore-gpui-takeover.diff` is the reverse of the removal, with the x11rb `res` feature, the example command and the tests. It applied cleanly on 2026-12-14 to the crate as it was then.
+The code was removed from the crate on 2026-12-14. The attached `restore-gpui-takeover.diff` is the reverse of the removal, with the x11rb `res` feature, the example command and the tests. It applied cleanly on 2026-12-14 to the crate as it was then. The crate's `src/linux/x11/` has changed since and the patch no longer applies (`git apply --check`, 2026-12-26), so port it by hand along the steps above.
 
 ## Other fixes, tested the same day
 

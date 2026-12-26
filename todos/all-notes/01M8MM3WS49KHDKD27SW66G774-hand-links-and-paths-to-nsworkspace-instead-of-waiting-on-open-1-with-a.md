@@ -12,8 +12,8 @@ Found in the simplification review of 2026-11-29. Every open of a URL or a path,
 
 ## Finding
 
-- `crates/torchsnap-platform/src/macos/opener.rs` (235 lines, tests 558): `open_with`, `wait_within` (poll every `POLL_INTERVAL` = 10 ms), `stop_open` (`killpg(SIGKILL)` with a `SAFETY` block), `reap_in_background`, `Stop::{Cancelled, OutOfTime}`, the `--` end-of-options guard.
-- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs:133` and `crates/torchsnap-gadget-services/src/host_api/host.rs`, with `OPEN_TIMEOUT` (30 s) at `host.rs`; passed through `HostServices::open_*`, `crates/torchsnap-gadget-services/src/caps/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host_api/host_testing.rs` of `torchsnap-gadget-services`), the headless example, `builtin-gadgets/src/app_launcher.rs:527`, `system_preferences.rs:292`.
+- `crates/torchsnap-platform/src/unix/open_runner.rs` (277 lines, tests 649 on 2026-12-26) starts the program, polls it every 10 ms, kills its process group at the limit and reaps it. macOS and Linux share it: `macos/opener.rs` (70 lines) runs `open(1)` through it, `linux/opener.rs` the desktop's opener.
+- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs` and `crates/torchsnap-gadget-services/src/host_api/host.rs`, with `OPEN_TIMEOUT` (30 s) at `host.rs`; passed through `HostServices::open_*`, `crates/torchsnap-gadget-services/src/caps/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host_api/host_testing.rs` of `torchsnap-gadget-services`), the headless example, `builtin-gadgets/src/app_launcher.rs`, `system_preferences.rs` and the ports they use. The link opener of the guest lane has a limit of its own, `LINK_OPEN_TIMEOUT` (10 s, `crates/torchsnap-gadget-runtime/src/guest_lane.rs`).
 - The guest side: `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` builds the limit from the call's deadline (its start plus its limit) and the abort flag, and turns a cut or a passed deadline into a trap (`opened`). The wait counts as wall time like any other time in the call.
 - The app side: `crates/torchsnap-app/src/models/opener_jobs.rs` (135 lines, tests 371) runs every opener call of a window on the blocking pool so the wait holds no GPUI thread (ADR 0039, run gadget, untrusted-input and opener calls of windows on core's blocking pools).
 
@@ -23,11 +23,11 @@ The case it serves: `open(1)` that does not return, for a path on a hard-mounted
 
 ## Proposal
 
-Implement the macOS `Opener` with `NSWorkspace`: `openURL:configuration:completionHandler:` for URLs and paths (as file URLs), `activateFileViewerSelectingURLs:` for reveal. Wait for the completion handler up to a fixed host constant (a few seconds) and report "the system did not answer" after it; a late answer is dropped. Remove `OpenLimit` (both copies) and the limit parameter from `Opener`, `HostServices` and the caps, the process-group kill and the polling, and the guest-side deadline handling for opener calls; a gadget's open then waits for the handler like any other host call, inside the call's wall-time limit (ADR 0045). Decide separately whether `OpenerJobs` still needs the blocking pool (a wait of a few seconds on a channel can be an async await instead).
+Implement the macOS `Opener` with `NSWorkspace`: `openURL:configuration:completionHandler:` for URLs and paths (as file URLs), `activateFileViewerSelectingURLs:` for reveal. Wait for the completion handler up to a fixed host constant (a few seconds) and report "the system did not answer" after it; a late answer is dropped. `open_runner.rs`, its process-group kill and its polling stay for Linux, which starts a program for every open, so `OpenLimit` stays in the shared signature and macOS takes it as the longest wait for the handler. What goes is macOS's use of the runner. Decide separately whether `OpenerJobs` still needs the blocking pool (a wait of a few seconds on a channel can be an async await instead).
 
 What is lost: the guarantee that a hung open ends a process (no process exists), and the exact error text "open exited with <status>"; a failure comes back as the `NSError` of the completion handler. `open(1)`'s `--` guard is not needed, since no arguments are parsed.
 
-Platform: the Linux and Windows backends (`unsupported/opener.rs`, and the Linux port todo) keep a process-based opener of their own; this changes the macOS backend and the shared signature.
+This is a smaller gain than when the review found it, since the kill and poll code now serves Linux as well.
 
 ## Effort and risk
 
@@ -35,14 +35,15 @@ Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency o
 
 ## To assess
 
+- Is the change still worth it, as the runner and `OpenLimit` stay for Linux?
 - Does `NSWorkspace` ever block the calling thread for a path on an unresponsive network volume (the case that motivated the bound)? Try it once with an unmounted SMB share before deciding.
 - Should a gadget's open report success when LaunchServices accepted the request, without waiting for the completion handler at all?
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium. Mac-only.
-- Holds against the code (opener.rs 235 lines, `OpenLimit` twice, 10 ms poll, process-group kill, the guest opener's use of the call's deadline). `objc2-app-kit` with `NSWorkspace` is already a dependency.
-- What needs work first: the todo's own check (an unresponsive SMB share) must run on the Mac before any code changes, and the Linux port keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
+- Held against the code of that day, before Linux shared the runner. `objc2-app-kit` with `NSWorkspace` is already a dependency.
+- What needs work first: the todo's own check (an unresponsive SMB share) must run on the Mac before any code changes, and Linux keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
 - Depends on: Mac access (todo 01M8EG6PGT). The call's time limit is wall time since ADR 0045, so this work touches no compute clock and no ceiling.
 
 ## Relations

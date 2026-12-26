@@ -95,9 +95,10 @@ Verified present in the 0.3.2 bindings
 Two app discovery traits are pull-based. The platform crate's
 (`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
 PlatformResult<Vec<DiscoveredApp>>`. Core's
-`InstalledApps` (`crates/torchsnap-builtin-gadgets/src/platform/installed_apps.rs`) has `fn
+`InstalledApps` (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`) has `fn
 discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError>` plus `fn
-icon(...) -> Result<Option<SystemIcon>, InstalledAppsError>`, and the app
+icon(...) -> Result<Option<SystemIcon>, InstalledAppsError>`, `launch` and
+`icon_theme`, which this change leaves alone, and the app
 adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps the first
 onto the second and draws icons through the platform's
 `Icons::file_icon`. A live query is push-based, so the platform API
@@ -208,8 +209,10 @@ New file replacing the mdfind backend in
 - Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`,
   `last_refresh_unix_seconds`, `retry_not_before_unix_seconds`, the
   `discovering` gate and `maybe_trigger_background_refresh`. Polling is gone.
+  Decide what the settings page's "Rescan now" button does then.
 - `enable()` calls `discovery.start(listener)`. The listener updates
-  `cache: Arc<RwLock<Vec<DiscoveredApp>>>`:
+  `cache: Arc<RwLock<Listing>>` (the applications and the catalog built
+  from them):
   - `SnapshotComplete`: replace the cache, then run icon extraction and
     `icon_cache.cleanup` (the existing `extract_icons` helper) on the
     complete set.
@@ -223,15 +226,19 @@ New file replacing the mdfind backend in
   today's `enable()` already establishes this pattern.
 - `entries()` just reads the cache, as today.
 
-### 4. Fallback platforms (`crates/torchsnap-platform/src/unsupported/app_discovery.rs`, `crates/torchsnap-platform/src/fake/app_discovery.rs`)
+### 4. The other implementations (`linux/entries/apps.rs`, `unsupported/app_discovery.rs` and `fake/app_discovery.rs` in `crates/torchsnap-platform/src/`)
 
-Implement the new trait: emit `SnapshotComplete` of whatever the current
+Linux reads the desktop files (`DesktopApps`) and can emit one
+`SnapshotComplete` per scan. How it learns of later changes without the
+gadget's polling, which this plan deletes, is open.
+
+The unsupported one emits `SnapshotComplete` of whatever the current
 `applications()` stub returns (an empty list), and never emit again. The fake
 for tests should emit the list it was given and let a test push `Changed` events.
 
 ### 5. Out of scope
 
-The settings-discovery path (`crates/torchsnap-builtin-gadgets/src/platform/settings_discovery.rs`
+The settings-discovery path (`crates/torchsnap-builtin-gadgets/src/ports/settings_discovery.rs`
 and `crates/torchsnap-platform/src/macos/system_settings.rs`) is a separate trait and keeps its current
 mechanism.
 
@@ -266,7 +273,7 @@ mechanism.
 - Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
   (it currently describes mdfind) and the trait docs in
   `crates/torchsnap-platform/src/lib.rs` and
-  `crates/torchsnap-builtin-gadgets/src/platform/installed_apps.rs` (they document the pull
+  `crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs` (they document the pull
   contract).
 - Update the app-launcher module header (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`,
   which currently documents the 5-minute refresh).
@@ -303,7 +310,8 @@ four options. Only the third is this todo's proposal.
 
 The app uses `mdfind` behind the `AppDiscovery` trait, so the backend can
 be swapped without touching gadget logic. The trait is also the platform
-abstraction point (Linux: `.desktop` files, Windows: Start Menu).
+abstraction point (Linux reads `.desktop` files, Windows would read the
+Start Menu).
 
 ## Open questions
 
@@ -318,6 +326,8 @@ abstraction point (Linux: `.desktop` files, Windows: Start Menu).
 - Use `NSMetadataQueryGatheringProgressNotification` to publish partial
   results during the initial gathering (faster first paint, but it
   reintroduces partial-state handling), or wait for DidFinishGathering?
+- What replaces the 5-minute polling on Linux: a watch on the application
+  directories, or a timer inside `DesktopApps`?
 - Interaction with the persistent-cache todo: if a persisted list is
   adopted, it is served until the first `SnapshotComplete` replaces it.
 

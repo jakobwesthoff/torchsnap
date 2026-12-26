@@ -21,8 +21,8 @@ nothing and comes and goes each time the launcher opens. Jakob asked on
   `DialogOverlay` on Wayland (`crates/torchsnap-platform/src/linux/overlay.rs`,
   ADR 0068) and `X11Overlay` on X11
   (`crates/torchsnap-platform/src/linux/x11_overlay.rs`, ADR 0068). On
-  X11, gpui_linux sets `_NET_WM_WINDOW_TYPE_DIALOG` for it
-  (`gpui_linux/src/linux/x11/window.rs`), and the window managers tried
+  X11, `gpui_platform_linux` 0.3.0 sets `_NET_WM_WINDOW_TYPE_DIALOG` for
+  it (`src/linux/x11/window.rs`), and the window managers tried
   give such a dialog a taskbar entry. The VM checks of ADR 0068 still saw
   the entry with client decorations.
 - Not checked on GNOME: GNOME has no taskbar by default, but the dash
