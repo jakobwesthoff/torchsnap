@@ -32,8 +32,8 @@ jobs:
     # silicon. `portable` checks the crates without a UI toolkit elsewhere.
     runs-on: macos-latest
     # A hanging job would otherwise run for GitHub's six hours. This one takes
-    # about 36 minutes.
-    timeout-minutes: 75
+    # about 36 minutes, and up to 67 when the cache restores little.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
 
@@ -86,7 +86,7 @@ jobs:
   visual:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
 
@@ -134,7 +134,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       RUSTFLAGS: -D warnings
     steps:
