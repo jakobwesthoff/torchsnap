@@ -21,7 +21,9 @@
 // The `language` setting picks German or English names.
 // =========================================================
 
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Weekday};
+use jiff::civil::{Date, Weekday, date};
+use jiff::tz::Offset;
+use jiff::{Span, Timestamp};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
 use torchsnap_gadget_sdk::ui::tokens::{
@@ -46,42 +48,55 @@ impl Gadget for Calendar {
 // The month a query names
 // =========================================================
 
-/// The first day of the month `query` names. Years outside 1 to 9999
-/// count as not named, which keeps the arithmetic on the days around the
-/// month far inside chrono's range of years.
-fn month_of(query: &str, today: NaiveDate) -> NaiveDate {
+/// The first and the last month the calendar shows. The grid of December
+/// 9999 would end in the year 10000, which `Date` does not reach.
+const FIRST_MONTH: Date = date(1, 1, 1);
+const LAST_MONTH: Date = date(9999, 11, 1);
+
+/// The first day of the month `query` names. A month before
+/// [`FIRST_MONTH`] or after [`LAST_MONTH`] counts as not named.
+fn month_of(query: &str, today: Date) -> Date {
     let query = query.trim();
-    let this_month = today.with_day(1).expect("every month has a first day");
+    let this_month = today.first_of_month();
+    let months = |count: &str| Span::new().try_months(count.parse::<u32>().ok()?).ok();
     let named = if let Some(count) = query.strip_prefix('+') {
-        let count = count.parse().ok().map(Months::new);
-        count.and_then(|count| this_month.checked_add_months(count))
+        months(count).and_then(|count| this_month.checked_add(count).ok())
     } else if let Some(count) = query.strip_prefix('-') {
-        let count = count.parse().ok().map(Months::new);
-        count.and_then(|count| this_month.checked_sub_months(count))
+        months(count).and_then(|count| this_month.checked_sub(count).ok())
     } else if let Some((year, month)) = query.split_once('-') {
         year.parse()
             .ok()
             .zip(month.parse().ok())
-            .and_then(|(year, month)| NaiveDate::from_ymd_opt(year, month, 1))
+            .and_then(|(year, month)| Date::new(year, month, 1).ok())
     } else {
         let month = query.parse().ok();
-        month.and_then(|month| NaiveDate::from_ymd_opt(today.year(), month, 1))
+        month.and_then(|month| Date::new(today.year(), month, 1).ok())
     };
     named
-        .filter(|first| (1..=9999).contains(&first.year()))
+        .filter(|first| (FIRST_MONTH..=LAST_MONTH).contains(first))
         .unwrap_or(this_month)
 }
 
 /// The weeks that hold a day of the month starting at `first`, Monday
 /// first, filled up with the days of the neighbouring months. A month
 /// takes four to six of them.
-fn weeks_of(first: NaiveDate) -> Vec<[NaiveDate; 7]> {
-    let lead = first.weekday().num_days_from_monday();
-    let monday = first - Days::new(u64::from(lead));
-    let weeks = (lead + u32::from(first.num_days_in_month())).div_ceil(7);
-    (0..u64::from(weeks))
-        .map(|week| std::array::from_fn(|day| monday + Days::new(week * 7 + day as u64)))
+fn weeks_of(first: Date) -> Vec<[Date; 7]> {
+    let lead = column_of(first);
+    let weeks = (lead + usize::from(first.days_in_month().unsigned_abs())).div_ceil(7);
+    let monday = (0..lead).try_fold(first, |day, _| day.yesterday().ok());
+    let mut days = std::iter::successors(monday, |day| day.tomorrow().ok());
+    let mut next_day = || {
+        days.next()
+            .expect("the weeks up to LAST_MONTH end before the year 10000")
+    };
+    (0..weeks)
+        .map(|_| std::array::from_fn(|_| next_day()))
         .collect()
+}
+
+/// The place of `date` in a week that starts on Monday.
+fn column_of(date: Date) -> usize {
+    usize::from(date.weekday().to_monday_zero_offset().unsigned_abs())
 }
 
 // =========================================================
@@ -161,15 +176,15 @@ const ENGLISH: Texts = Texts {
 };
 
 impl Texts {
-    fn month(&self, date: NaiveDate) -> &'static str {
-        self.months[date.month0() as usize]
+    fn month(&self, date: Date) -> &'static str {
+        self.months[usize::from(date.month().unsigned_abs()) - 1]
     }
 
     /// "Mittwoch, 9. Dezember 2026" or "Wednesday, 9 December 2026".
-    fn written(&self, date: NaiveDate) -> String {
+    fn written(&self, date: Date) -> String {
         format!(
             "{}, {}{} {} {}",
-            self.weekdays[date.weekday().num_days_from_monday() as usize],
+            self.weekdays[column_of(date)],
             date.day(),
             self.day_suffix,
             self.month(date),
@@ -185,8 +200,8 @@ impl Texts {
 /// One session: the day that counts as today, the first day of the
 /// month the grid shows, and the texts.
 struct MonthView {
-    today: NaiveDate,
-    month: NaiveDate,
+    today: Date,
+    month: Date,
     texts: &'static Texts,
 }
 
@@ -200,10 +215,15 @@ impl View for MonthView {
 
     fn open(_: &Calendar, request: OpenRequest) -> Result<(Self, Cmd<Never>), String> {
         let now = time::local_now();
-        let local = now.unix_seconds + i64::from(now.utc_offset_seconds);
-        let today = DateTime::from_timestamp_secs(local)
-            .expect("the host's clock lies within chrono's years")
-            .date_naive();
+        // `expect` on one of jiff's results, and its `+` and `-`, would link
+        // the text of every jiff error, a third of this gadget's WASM file.
+        let (Ok(instant), Ok(offset)) = (
+            Timestamp::from_second(now.unix_seconds),
+            Offset::from_seconds(now.utc_offset_seconds),
+        ) else {
+            panic!("the host's clock lies within jiff's years and offsets");
+        };
+        let today = offset.to_datetime(instant).date();
         let texts = match settings::get_or("language", String::new()).as_str() {
             "de" => &GERMAN,
             _ => &ENGLISH,
@@ -348,10 +368,13 @@ impl MonthView {
                 ),
                 ui::spacer(),
                 ui::badge(
-                    format!("{} {}", texts.week, today.iso_week().week()),
+                    format!("{} {}", texts.week, today.iso_week_date().week()),
                     Scale::Accent,
                 ),
-                ui::badge(format!("{} {}", texts.day, today.ordinal()), Scale::Neutral),
+                ui::badge(
+                    format!("{} {}", texts.day, today.day_of_year()),
+                    Scale::Neutral,
+                ),
             ],
         );
         band.layout.padding = padding(16.0, 0.0);
@@ -399,7 +422,7 @@ impl MonthView {
         let todays_column = weeks
             .iter()
             .any(|week| week.contains(&self.today))
-            .then(|| self.today.weekday().num_days_from_monday() as usize);
+            .then(|| column_of(self.today));
         let mut header = vec![header_label(
             WEEK_WIDTH,
             self.texts.week,
@@ -432,14 +455,14 @@ impl MonthView {
 
     /// A week: its number and its days. The week that holds today is a
     /// band in the selection fill with its number in the accent.
-    fn week(&self, week: [NaiveDate; 7]) -> Node {
+    fn week(&self, week: [Date; 7]) -> Node {
         let current = week.contains(&self.today);
         let (weight, color) = if current {
             (Weight::Semibold, Color::Accent(Step::of(11)))
         } else {
             (Weight::Regular, Color::TextMuted)
         };
-        let number = week[0].iso_week().week().to_string();
+        let number = week[0].iso_week_date().week().to_string();
         let mut cells = vec![Node::from(centred(
             WEEK_WIDTH,
             CELL,
@@ -460,10 +483,10 @@ impl MonthView {
     /// A day's square cell. Today is an accent ring on a faint accent
     /// fill, a Sunday red, and a day of a neighbouring month so faint
     /// that the month's own days stand out as a shape.
-    fn day(&self, day: NaiveDate) -> Node {
+    fn day(&self, day: Date) -> Node {
         let today = day == self.today;
         let in_month = day.month() == self.month.month();
-        let color = match (today, in_month, day.weekday() == Weekday::Sun) {
+        let color = match (today, in_month, day.weekday() == Weekday::Sunday) {
             (true, ..) => Color::Accent(Step::of(11)),
             (_, false, _) => Color::Neutral(Step::of(6)),
             (_, _, true) => Color::Danger(Step::of(11)),

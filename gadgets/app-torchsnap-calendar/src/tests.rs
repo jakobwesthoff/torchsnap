@@ -4,13 +4,9 @@
 
 use super::*;
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 
 use torchsnap_gadget_sdk::testing::{self, TestSession};
-
-fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).expect("the tests name real days")
-}
 
 // =========================================================
 // The query
@@ -49,6 +45,7 @@ fn a_query_that_names_no_month_shows_todays() {
         "+-1",
         "1.5",
         "0-06",
+        "9999-12",
         "10000-01",
         "+99999999999",
         "-24400",
@@ -58,16 +55,16 @@ fn a_query_that_names_no_month_shows_todays() {
 }
 
 #[test]
-fn the_years_one_and_9999_are_the_ends() {
+fn january_of_the_year_one_and_november_9999_are_the_ends() {
     assert_eq!(month_of("1-01", date(2026, 12, 9)), date(1, 1, 1));
-    assert_eq!(month_of("9999-12", date(2026, 12, 9)), date(9999, 12, 1));
-    // 1 January of the year 1 is a Monday, and 31 December 9999 a Friday.
+    assert_eq!(month_of("9999-11", date(2026, 12, 9)), date(9999, 11, 1));
+    // 1 January of the year 1 is a Monday, and 30 November 9999 a Tuesday.
     assert_eq!(weeks_of(date(1, 1, 1))[0][0], date(1, 1, 1));
     assert_eq!(
-        weeks_of(date(9999, 12, 1))
+        weeks_of(date(9999, 11, 1))
             .last()
             .expect("a month has weeks")[6],
-        date(10000, 1, 2)
+        date(9999, 12, 5)
     );
 }
 
@@ -79,7 +76,7 @@ fn the_years_one_and_9999_are_the_ends() {
 fn a_month_takes_the_weeks_its_days_fall_in() {
     let weeks = |year, month| weeks_of(date(year, month, 1)).len();
     // March and November 2026 start on a Sunday, August on a Saturday.
-    let six: Vec<u32> = (1..=12).filter(|&month| weeks(2026, month) == 6).collect();
+    let six: Vec<i8> = (1..=12).filter(|&month| weeks(2026, month) == 6).collect();
     assert_eq!(six, [3, 8, 11]);
     assert_eq!(weeks(2026, 12), 5);
     // February 2027 starts on a Monday and has 28 days.
@@ -92,8 +89,8 @@ fn the_weeks_run_from_the_monday_before_the_first_to_the_sunday_after_the_last()
     assert_eq!(weeks[0][0], date(2026, 11, 30));
     assert_eq!(weeks[4][6], date(2027, 1, 3));
     for week in &weeks {
-        assert_eq!(week[0].weekday(), Weekday::Mon);
-        assert_eq!(week[6].weekday(), Weekday::Sun);
+        assert_eq!(week[0].weekday(), Weekday::Monday);
+        assert_eq!(week[6].weekday(), Weekday::Sunday);
     }
 }
 
@@ -121,8 +118,12 @@ const BERLIN: i32 = 3600;
 
 /// The view in `language` on the day whose local clock reads `local`,
 /// with `query` typed after the prefix.
-fn opened_at(local: NaiveDateTime, language: &str, query: &str) -> TestSession<MonthView> {
-    let unix_seconds = local.and_utc().timestamp() - i64::from(BERLIN);
+fn opened_at(local: DateTime, language: &str, query: &str) -> TestSession<MonthView> {
+    let berlin = Offset::from_seconds(BERLIN).expect("an hour is an offset");
+    let unix_seconds = berlin
+        .to_timestamp(local)
+        .expect("the tests name times of this century")
+        .as_second();
     let gadget = testing::start_with::<Calendar>(|fakes| {
         fakes.set_setting("language", &format!("\"{language}\""));
         fakes.set_local_now(unix_seconds, BERLIN);
@@ -132,9 +133,8 @@ fn opened_at(local: NaiveDateTime, language: &str, query: &str) -> TestSession<M
 }
 
 /// The view on `day` at noon.
-fn opened_on(day: NaiveDate, language: &str, query: &str) -> TestSession<MonthView> {
-    let noon = day.and_hms_opt(12, 0, 0).expect("noon is a time");
-    opened_at(noon, language, query)
+fn opened_on(day: Date, language: &str, query: &str) -> TestSession<MonthView> {
+    opened_at(day.at(12, 0, 0, 0), language, query)
 }
 
 fn shows(session: &TestSession<MonthView>, expected: &str) -> bool {
@@ -250,7 +250,7 @@ fn an_unknown_language_writes_english() {
 #[test]
 fn today_is_the_local_date_not_the_utc_one() {
     // 00:30 in Berlin is still the 8th in UTC.
-    let half_past_midnight = date(2026, 12, 9).and_hms_opt(0, 30, 0).expect("a time");
+    let half_past_midnight = date(2026, 12, 9).at(0, 30, 0, 0);
     let session = opened_at(half_past_midnight, "en", "");
     assert!(shows(&session, "Wednesday, 9 December 2026"));
 }
