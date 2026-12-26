@@ -12,8 +12,9 @@ The roughly two dozen tests that load the gadgets as built pass with a note on s
 
 ## Finding
 
-- `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs`: `builds_required()` (line 133) reads the variable, `skip_unbuilt(id, required)` (139) asserts or prints "skipping", and the tests `a_gadget_without_a_build_fails_when_builds_are_required` and `a_gadget_without_a_build_skips_when_builds_are_not_required` (150 to 158) test that helper. The gadget tests of the file go through it.
-- `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`, `every_built_workspace_gadget_loads_on_the_hosts_track` (line 676): reads the variable again and `continue`s over a gadget without a build.
+- `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs`: `builds_required()` reads the variable, `skip_unbuilt(id, required)` asserts or prints "skipping", and the tests `a_gadget_without_a_build_fails_when_builds_are_required` and `a_gadget_without_a_build_skips_when_builds_are_not_required` test that helper. The gadget tests of the file go through it.
+- `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`, `every_built_workspace_gadget_loads_on_the_hosts_track`: reads the variable again and `continue`s over a gadget without a build.
+- `crates/torchsnap-app/src/test_support/wasm_gadgets.rs`, `build_for_test` and `build_or_skip`: the app's tests that run a built gadget read the variable a third time and skip with a warning in the log.
 - `just/workspace.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`; the lead's gate script exports it.
 - `tools/tests/test_cutover_recipes.py`, `GadgetBuildGateTest` (about 60 lines): a stub cargo records the variable to prove the recipes set it.
 - `docs/development.md`: a row of the environment table and the section "Gadget builds in the tests".
@@ -24,9 +25,9 @@ The skip serves someone who runs plain `cargo test --workspace` on a checkout th
 
 ## Proposal
 
-Remove the variable. `skip_unbuilt` becomes a panic with today's message, `every_built_workspace_gadget_loads_on_the_hosts_track` asserts that each build exists. Delete the two tests of the helper, `GadgetBuildGateTest.test_the_tests_require_the_gadget_builds`, the table row and the paragraph in `docs/development.md`, and the prefix on three recipe lines.
+Remove the variable. `skip_unbuilt` becomes a panic with today's message, `every_built_workspace_gadget_loads_on_the_hosts_track` asserts that each build exists, and `build_for_test` panics with the reason it logs today. Delete the two tests of the helper, `GadgetBuildGateTest.test_the_tests_require_the_gadget_builds`, the table row and the paragraph in `docs/development.md`, and the prefix on three recipe lines.
 
-Keep the skip for `bang.json` (line 1140), which needs a download and is a different case, or make that one `#[ignore]` so the runner reports it as not run.
+Keep the skip for `bang.json` (the bang list test in `bundled_gadget_wasm.rs`), which needs a download and is a different case, or make that one `#[ignore]` so the runner reports it as not run.
 
 Alternative: mark these tests `#[ignore = "needs just build-gadgets"]` and let `test-workspace` pass `--run-ignored all`. Plain `cargo test` stays green and says "ignored" instead of "ok". That keeps a second mode, though one the runner shows.
 

@@ -29,15 +29,10 @@ What is lost: nothing the app uses. A future caller that wants the installed ver
 
 ## Effort and risk
 
-Small. Check `crates/torchsnap-install` tests, the app's install model and port fakes (`crates/torchsnap-app/src/test_support/install.rs`), and that the Serialize removal (naming step N9-0, 2026-12-01) covered the same types.
+Small. Check `crates/torchsnap-install` tests, the app's install model and port fakes (`crates/torchsnap-app/src/test_support/install.rs`).
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Before naming step N9b (same types).
 
 Found by Opus in the review of 2026-11-29 (simplification).
-
-## Found in the check of 2026-11-29 (verify batch 02)
-
-`manifest_on_disk` cannot go: the `PendingChange::Installed` arm of `undo` uses it for `pending.record_install`. Only `restored_version` can. The "undo fails after success" hazard is real: `restored_version(..)?` runs after the files have moved.

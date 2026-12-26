@@ -12,12 +12,12 @@ Idea from the netredir work (2026-11-21, a redirect todo that was deleted when i
 
 ## Goal
 
-The HTTP grant refuses an `http://` URL unless the host is `localhost` or a loopback or private address, at the same places the grant already decides: the request URL and every redirect hop (`crates/torchsnap-gadget-services/src/caps/http.rs`, the origin check and the redirect check, which already treat private destinations and the `localhost` entry). The install review flags an `http://` origin that the rule would refuse, and the manifest rules (`gadgets/gadget-manifest`) could refuse it at parse time so the SDK harness fails the author's test, too.
+The HTTP grant refuses an `http://` URL unless the host is `localhost`, a loopback or private address, or a name the grant lists in `local-network` (such as `nas.local`, which resolves privately), at the same places the grant already decides: the request URL and every redirect hop (`crates/torchsnap-gadget-services/src/caps/http.rs`, the origin check and the redirect check, which already treat private destinations and the `localhost` entry). The install review flags an `http://` origin that the rule would refuse, and the manifest rules (`gadgets/gadget-manifest`) could refuse it at parse time so the SDK harness fails the author's test, too.
 
 ## Open questions
 
 - Whether any gadget has a real need for plain http to a public host (a device on the LAN is private and stays allowed; a public IoT endpoint or a test server is not).
-- Whether the refusal is a manifest rule, a runtime refusal as `http-error.permission-denied`, or both. A runtime refusal needs the doc sentence of that error in `host.wit` and in the author docs.
+- Whether the refusal is a manifest rule, a runtime refusal as `http-error.denied` (`start-error.denied` at the first hop), or both. A runtime refusal needs the doc sentence of that error in `host.wit` and in the author docs.
 - How an upgrade-to-https redirect (an `http://` URL answered with a redirect to `https://`) is treated: the first hop is the plain one.
 
 ## Revisit when

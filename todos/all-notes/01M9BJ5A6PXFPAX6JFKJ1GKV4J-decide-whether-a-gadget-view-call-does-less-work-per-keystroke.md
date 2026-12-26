@@ -56,6 +56,10 @@ wall time), thread QoS (user-interactive changed nothing) and App Nap.
 Since each pause slows all of a call's work, only less work per call
 helps.
 
+All figures above are from the Winch engine. Gadgets compile with
+Cranelift since `9e63b0184` (ADR 0017), which took `:k` in the view bench
+on the Mac from 4.5 to 3.0 ms. The isolated call was not measured again.
+
 ## Options
 
 1. **A smaller first excerpt**, about 100 cells instead of 333. Building,
@@ -69,25 +73,6 @@ helps.
    14.3 ms at `:e` and 16.8 ms at `:`), or narrowing from the previous
    key's hits while the query only grows. Size: small to medium for the
    narrowing, medium for the index.
-3. **Compile with Cranelift** instead of Winch: back to back 2.1 to 2.4
-   times faster for this call on the Mac; the cold gain is not measured.
-   ADR 0017 chose Winch for memory, so this needs a memory measurement
-   with all gadgets and an ADR. Size: small in code.
-
-   Measured on 2026-12-08 with all bundled gadgets (core headless and the
-   view bench, no app; five runs each). Mac, `phys_footprint`, Winch
-   against Cranelift: warm idle 22.0 against 21.8 MB; cold start peak 114
-   against 201 MB, cold idle afterwards 75 against 86 MB, held until
-   restart with either compiler; compile 0.23 against 1.05 s; `:k` 4.5
-   against 3.0 ms; `.cwasm` total 26 against 16 MB. Linux RSS warm idle 61
-   against 59 MB, cold 198 against 224 MB, compile 0.5 against 2.8 s, `:k`
-   1.27 times faster with Cranelift.
-
-   Decided by Jakob on 2026-12-08 (asqr rounds 277 and 279): switch to
-   Cranelift right after 0.17.0, together with compiling in a short-lived
-   helper process so the cold compile heap and Cranelift's peak leave the
-   app; each gets its own ADR. The plan is in the todo on running gadget
-   compiles in helper processes.
 
 ## Sources
 
@@ -95,10 +80,10 @@ Attached to this todo: `rank-redesign-mac-results.md` (the Mac tables), `rank-re
 
 ## Revisit when
 
-A gadget view feels sluggish while typing, a view with heavier cells or a
-larger list arrives, or the Cranelift switch of option 3 lands and the
-view call is measured again.
+A gadget view feels sluggish while typing, or a view with heavier cells or
+a larger list arrives. Then measure the isolated call with Cranelift
+first.
 
 ## Relations
 
-- Relates to: [Decide whether the Emoji Picker searches a word index instead of fuzzy](01M9B4XHRREHR4XTMN5NS7M2DQ-decide-whether-the-emoji-picker-searches-a-word-index-instead-of-fuzzy.md), option 2
+- Relates to: [Decide whether the Emoji Picker searches a word index instead of fuzzy matching](01M9B4XHRREHR4XTMN5NS7M2DQ-decide-whether-the-emoji-picker-searches-a-word-index-instead-of-fuzzy.md), option 2

@@ -18,7 +18,7 @@ While a given-up worker runs it holds one core, up to the 128 MiB of its connect
 
 ## Today's seam
 
-Everything outside `crates/torchsnap-storage/src/guest_sql` reaches a gadget's database through `GuestDatabase` and six methods (code at HEAD in `crates/torchsnap-storage/src/guest_sql`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`crates/torchsnap-gadget-runtime/src/bridge.rs`); `execute`, `query`, `vacuum` from the WIT `sql-handle` (`crates/torchsnap-gadget-runtime/src/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`crates/torchsnap-storage/src/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
+Everything outside `crates/torchsnap-storage/src/guest_sql` reaches a gadget's database through `GuestDatabase` and its methods (`crates/torchsnap-storage/src/guest_sql`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`crates/torchsnap-gadget-runtime/src/bridge.rs`); `execute`, `execute_batch`, `query`, `begin`, `commit`, `rollback`, `end_dropped` and `vacuum` from the WIT `sql-handle` and its transactions (ADR 0059) (`crates/torchsnap-gadget-runtime/src/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`crates/torchsnap-storage/src/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
 
 ## Designs
 
@@ -97,7 +97,7 @@ kind"). For SQL that means:
 
 **Tests without sleeps.** `SqlServer::handle` called directly for the SQL behaviour; the process path through `Program::test_binary` and `serve_test_entry` (the compile tests in `crates/torchsnap-gadget-runtime/src/runtime/cached_component_tests.rs` show the pattern); a test-only `Hang` request with an injected `GRACE` makes the kill deterministic, then checks `Abandoned`, the reaped child, reopening at once, committed rows present, uncommitted rows gone and `PRAGMA integrity_check`; a test-only `Abort` for the crash path; a fake helper with another protocol version for the handshake. Test-only kinds sit behind a cargo feature release builds do not enable. `bundle-smoke` in `just fullcycle` checks the helper in the bundle.
 
-**Portability.** `just check-portable` and CI check the 17 portable crates (`torchsnap-base` through `torchsnap-platform`) on Linux and Windows. The client is `cfg(unix)`; on other targets `GuestDatabase::open` returns "gadget SQL needs a Unix host". The helper crate must compile on both, and the recipe gets `-p torchsnap-helper-sql`.
+**Portability.** `just check-portable` and CI check the portable crates (11 on 2026-12-26, `check-portable` in `just/quality.just`) on Linux and Windows. The client is `cfg(unix)`; on other targets `GuestDatabase::open` returns "gadget SQL needs a Unix host". The helper crate must compile on both, and the recipe gets `-p torchsnap-helper-sql`.
 
 **WIT and SDK.** No change. `sql-handle.execute`, `query` and `vacuum` keep their signatures and error texts. The SDK's SQL fake stays in-process.
 
@@ -115,7 +115,7 @@ The generic mechanism took over the framing and codec, the start, handshake, kil
 
 ## Risks
 
-The update swap under a running app (handshake, needs a test); notarizing the nested helpers, which the compile helper meets first at its first notarized release; process spawning in tests under load; a helper crash becomes a trap instead of today's `Unusable` text, which authors may notice; moving code between crates while other branches touch `guest_sql`; a few MiB per SQL gadget (two bundled SQL gadgets: calculator and bangs); a kill during VACUUM's copy-back or a checkpoint is safe by SQLite's design but cannot be placed exactly in a test.
+The update swap under a running app (handshake, needs a test); notarizing the nested helpers, which the compile helper meets first at its first notarized release; process spawning in tests under load; a helper crash becomes a trap instead of today's `Unusable` text, which authors may notice; moving code between crates while other branches touch `guest_sql`; a few MiB per SQL gadget (three bundled SQL gadgets: calculator, bangs and dictionary); a kill during VACUUM's copy-back or a checkpoint is safe by SQLite's design but cannot be placed exactly in a test.
 
 ## Follow-ups the helper makes possible
 

@@ -8,13 +8,13 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
 ---
 # Fold the one-line variants of the minimal test gadget into one fixture that takes its behaviour from the test
 
-The runtime's tests load 35 committed wasm fixtures, 34 of them crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
+The runtime's tests load 38 committed wasm fixtures, 37 of them crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
 
 ## Finding
 
-`crates/torchsnap-gadget-runtime/tests/fixtures/` (211 tracked files, 4384 lines of Rust in `*/src/`, 11 MB on 2026-12-05):
+`crates/torchsnap-gadget-runtime/tests/fixtures/` (230 tracked files on 2026-12-26; 4384 lines of Rust in `*/src/` and 11 MB on 2026-12-05):
 
-- 24 fixtures call `wit_bindgen::generate!` directly and repeat the same skeleton: the lifecycle, query, gadget-events and `ui::Guest` impls with no-op bodies. 16 of them carry the same "the fixture has no views" block of `ui::Guest`.
+- 25 fixtures call `wit_bindgen::generate!` directly and repeat the same skeleton: the lifecycle, query, gadget-events and `ui::Guest` impls with no-op bodies. 17 of them carry the same "the fixture has no views" block of `ui::Guest`.
 - The header of these seven says "Variant of `minimal-gadget`", and a diff against `minimal-gadget/src/lib.rs` (135 lines) shows only the renamed struct, the header comment and one body:
   - `failing-enable-gadget` (133 lines): `enable()` returns `Err`. 5 mentions in the tests.
   - `trapping-execute-gadget` (127): `execute()` panics. 4 mentions.
@@ -31,7 +31,7 @@ The runtime's tests load 35 committed wasm fixtures, 34 of them crates of their 
 
 ## Why it is worth less than it costs
 
-Each copy serves one host path: "enable failed", "describe trapped", "first update failed". The path matters and the test stays. What does not pay is one crate per path. A WIT change costs an edit in up to 24 copies of the same skeleton (the `update` loop, the `QueryResponse` literal, the `ui::Guest` stub), 34 cargo builds, and a commit of dozens of binaries. A new host path that needs a misbehaving guest costs a new crate of about 130 lines plus manifest, README and lock file, where one `match` arm would do.
+Each copy serves one host path: "enable failed", "describe trapped", "first update failed". The path matters and the test stays. What does not pay is one crate per path. A WIT change costs an edit in up to 25 copies of the same skeleton (the `update` loop, the `QueryResponse` literal, the `ui::Guest` stub), 37 cargo builds, and a commit of dozens of binaries. A new host path that needs a misbehaving guest costs a new crate of about 130 lines plus manifest, README and lock file, where one `match` arm would do.
 
 ## Proposal
 
@@ -48,7 +48,7 @@ What would be lost: the guarantee that a fault fixture contains nothing but the 
 
 ## Effort and risk
 
-Medium. No product code. About 20 test sites change the fixture name and add the line that sets the fault. Check: the runtime's tests still pass, `interface_gate_tests::every_committed_fixture_but_the_frozen_ones_imports_only_the_hosts_track` still walks the right files, the API corpus step in `just/gadgets.just` (it copies every fixture manifest into `gadgets/released-api/`) and the READMEs.
+Medium. No product code. About 20 test sites change the fixture name and add the line that sets the fault. Check: the runtime's tests still pass, `interface_gate_tests::every_committed_fixture_imports_only_the_hosts_track` still walks the right files, the API corpus step in `just/gadgets.just` (it copies every fixture manifest into `gadgets/released-api/`) and the READMEs.
 
 ## To assess
 

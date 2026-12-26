@@ -10,14 +10,11 @@ tags: [capabilities]
 The filesystem allowlist substitutes `${...}` variables into a manifest pattern and then compiles the whole result as a glob, so glob metacharacters in the substituted values are read as glob syntax. A home directory with `?[]{}` makes the gadget fail to enable with an error that blames the manifest, and a `*` widens the allowlist silently.
 
 ## Problem
-Read in the code, not reproduced; still so at HEAD (2026-12-05). Line
-hints below are from 2026-07-02 and have drifted; the symbols are
-current (`compile_fs_patterns` is at `crates/torchsnap-gadget-services/src/caps/filesystem.rs`
-around line 287, and the `?[]{}` check around line 309).
+Read in the code, not reproduced; still so on 2026-12-26. Everything named
+below is in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`.
 
 `compile_fs_patterns` substitutes `${...}` variables into the
-pattern string and then compiles the *whole* result as a glob
-(`compile_fs_patterns` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`). The values that
+pattern string and then compiles the *whole* result as a glob. The values that
 substitution inserts (home directory, xdg dirs, gadget-data path
 all deriving from user-account/OS-level paths) are spliced in
 verbatim, so any glob metacharacter that happens to occur in a
@@ -25,7 +22,7 @@ real directory name is interpreted as glob *syntax*, not as a
 literal character:
 
 - `?`, `[`, `]`, `{`, `}` in a substituted value trip the
-  unsupported-metacharacter check at `filesystem.rs:201-210` and
+  unsupported-metacharacter check of `compile_fs_patterns` and
   make the gadget fail to enable with an error blaming the
   *manifest pattern*, even though the pattern itself is fine.
 - `*` in a substituted value is NOT caught by that check (only
@@ -36,7 +33,7 @@ literal character:
   `/Users/we-anything-rd/...`, etc.
 
 The same applies to `canonicalize_pattern`'s output: the
-canonicalized static prefix (`filesystem.rs:246-295`) is
+canonicalized static prefix is
 re-joined with the glob suffix and compiled without escaping.
 
 Directory names with glob metacharacters are rare on the
@@ -54,12 +51,22 @@ folder names, and users do put app data in odd paths).
 
 ## Suggested fix
 Escape glob metacharacters in everything that is *data* rather
-than pattern syntax: apply `globset::escape` to each substituted
-variable value at substitution time (requires substituting via a
-callback or marker rather than plain string replace), or escape
-the canonicalized static prefix before re-joining it with the
-glob suffix. Add tests with metacharacter-bearing directory
-names.
+than pattern syntax: the substituted variable values and the
+canonicalized static prefix. `globset::escape` does that by wrapping a
+character in brackets (`*` becomes `[*]`). Backslash escapes are no
+way out, as `compile_fs_patterns` switches them off on purpose
+(`backslash_escape(false)`: the install review reads a backslash as an
+ordinary character).
+
+Escaping alone would not work, because the check for `?[]{}` runs on
+the pattern after substitution and would refuse the brackets the
+escape adds. So the order has to change: check the manifest's own
+pattern text for `?[]{}` before the substitution, with the `${...}`
+tokens left out, then substitute and escape the values (through a
+callback or marker rather than a plain string replace), and find the
+static prefix in `canonicalize_pattern` without taking an escaped
+character for a wildcard. Add tests with metacharacter-bearing
+directory names.
 
 ## Security-pass exploitability assessment (2026-07-02)
 Not gadget-exploitable. Security severity: nil / informational.
@@ -95,7 +102,7 @@ consents to at install (`gadgets/gadget-manifest/src/permissions/filesystem.rs`)
 the declared grant surface by design, not injection. Traversal in patterns
 is rejected at parse (`gadgets/gadget-manifest/src/permissions/filesystem.rs`), and request
 paths reject `..`/`.`/`//`/NUL/relative paths and are canonicalized before
-glob matching (`filesystem.rs:300-349`, which also closes symlink
+glob matching (`resolve_request`, which also closes symlink
 escape).
 
 Residual angles all fail closed or are host-side only. The
@@ -117,8 +124,7 @@ moot, and even then the widening is capped to sibling files in that one
 directory. Negligible.
 
 Two small robustness notes for this functional todo, surfaced by the
-assessment: (1) the `compile_fs_patterns` doc comment
-(`filesystem.rs:181-184`) claims the validator rejects `.` segments,
+assessment: (1) the `compile_fs_patterns` doc comment claims the validator rejects `.` segments,
 but `validate_fs_pattern` only rejects `..`. This is harmless: a `.` is
 normalized away by `canonicalize_pattern`, and canonicalized request
 paths never contain `.`, so the worst case is a fail-closed non-matching

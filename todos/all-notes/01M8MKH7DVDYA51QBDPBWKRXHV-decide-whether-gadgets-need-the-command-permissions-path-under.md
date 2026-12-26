@@ -40,7 +40,7 @@ So a rule's limits are written by the gadget's author to bound the same author's
 ## Open questions
 
 - Is a third-party gadget with commands expected soon (a git or Homebrew gadget, the "gadget-bundled executables" todo)? Would it need a path argument bound to a root, or would a fixed directory in `cwd` do?
-- Is a path argument checked against a root worth the writable-area rules it drags in, or should a gadget that needs it ask for the feature when it exists? Nothing is released (ADR 0026), so the feature can come back with its own decision.
+- Is a path argument checked against a root worth the writable-area rules it drags in, or should a gadget that needs it ask for the feature when it exists? Torchsnap 0.17.0 released the gadget API with it. Before 1.0 a new minor of the API is a clean cut (`gadgets/released-api/README.md`), so removing it takes such a minor, and the feature can come back later with its own decision.
 - Do the per-rule limits earn their review lines, or are the host's caps and the call's own options enough?
 - If `path-under` goes, the WIT's `path-resolver` interface (made to build argv strings that satisfy it) needs a second look.
 

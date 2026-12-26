@@ -44,9 +44,12 @@ double-click steps.
 - **macOS.** The scheme is registered by `CFBundleURLTypes` in
   `packaging/macos/Info.plist.in` (today the file only declares
   `CFBundleDocumentTypes`, ADR 0018). Registration cannot happen at
-  runtime, so a link works only for the bundled app in `/Applications`. How
-  the URL reaches a GPUI app (an open-URL event of the application
-  delegate, as the open-file event does for archives) is not checked yet.
+  runtime, so a link works only for the bundled app in `/Applications`. The
+  URL reaches the app the way an opened archive does: `register` in
+  `crates/torchsnap-app/src/bridge/open_intake.rs` hands the URLs of
+  `Application::on_open_urls` to `paths_from_urls`, which takes `file://`
+  and logs and drops every other scheme. A `torchsnap://` branch goes
+  there.
 - **Linux and Windows.** `x-scheme-handler/<scheme>` in the `.desktop`
   file, and runtime registration for dev builds and AppImage (moving an
   AppImage invalidates the registration). The URL arrives in argv, and on a
@@ -56,7 +59,8 @@ The bulk of this work (URL parsing, download, trust) is
 platform-independent. That is why this is one todo with platform notes
 rather than a macOS/Linux split.
 
-Every path and symbol above was checked on 2026-11-20.
+The macOS route was read on 2026-12-26, every other path and symbol
+above on 2026-11-20.
 
 ## Decisions (2026-09-24)
 
@@ -121,7 +125,7 @@ Every path and symbol above was checked on 2026-11-20.
 - A link on a test page installs a gadget from a GitHub release on
   macOS through the review dialog, with the app running and not
   running.
-- The same works on Linux once Linux ships.
+- The same works on Linux.
 - A page firing the link repeatedly causes no dialog pile-up or
   unbounded downloads.
 

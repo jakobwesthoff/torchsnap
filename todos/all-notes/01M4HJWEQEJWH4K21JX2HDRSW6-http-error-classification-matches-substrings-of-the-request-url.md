@@ -10,7 +10,7 @@ tags: [error-handling, capabilities]
 The HTTP capability picks the `HttpError` variant a gadget receives by substring-matching the error text, which embeds the request URL, so a URL can steer the classification. Found in a review of the HTTP capability (`HttpCap`); the review's date is not recorded in the original todo.
 
 ## Problem
-`HttpCapError::from_request_error` (`crates/torchsnap-gadget-services/src/caps/http.rs`; unchanged on 2026-11-20, and at HEAD, 2026-12-05) does the right thing
+`HttpCapError::from_request_error` (`crates/torchsnap-gadget-services/src/caps/http.rs`; unchanged on 2026-12-26) does the right thing
 first (a typed `re.is_timeout()`), then falls back to lowercasing the
 entire error chain, which embeds the request URL, and substring-
 matching `"tls"`, `"dns"`, `"ssl"`, `"handshake"`, `"certificate"`,
@@ -45,5 +45,5 @@ the DNS and TLS ambiguity into a generic transport error. Stop matching over
 strings that embed the URL. A redirect hop the grant refuses and a name
 the guarded resolver refuses are already found by type
 (`find_source::<Refusal>`, `find_source::<PrivateAddressRefused>`) before
-the string match, and reach the guest as `permission-denied`; keep them
+the string match, and reach the guest as `denied`; keep them
 first when the rest changes.

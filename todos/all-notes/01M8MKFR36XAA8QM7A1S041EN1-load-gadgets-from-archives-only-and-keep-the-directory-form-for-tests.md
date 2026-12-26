@@ -17,7 +17,7 @@ A gadget can be loaded from a `.torchsnap` archive or from a plain directory wit
 - `crates/torchsnap-gadget-host/src/gadget_loader.rs` picks the source "by directory-ness".
 - `crates/torchsnap-install/src/lib.rs` (module doc, uninstall step 2) removes "any archive installed since and the directory form".
 - Two open todos are about this reader alone: `01KWFZ4KKAQ7SPWNM2NCKET1G1-directorysource-reads-residual-check-then-read-race-and-per-read-root.md` (a race between the guard and the read, and a canonicalization per read) and `01KWFZ4KKAQ7SPWNM2NCKET1FY-system-gadget-root-shadows-dev-root-in-a-debug-binary-that-has-a.md`.
-- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/app-torchsnap-calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). Since 2026-12-15 the directory is the one that loads there.
+- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/app-torchsnap-calculator/` and `gadgets/app-torchsnap-calculator.torchsnap`. Since 2026-12-15 the directory is the one that loads there.
 - Tests use the directory form widely: the fixture gadgets under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `tests/bundled_gadget_wasm.rs` open directories.
 
 ## Why it is worth less than it costs
@@ -47,4 +47,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 
 - Verdict: refine. Effort: small to medium.
 - Holds (line numbers drifted). I would take the alternative: the directory form only in the Dev root of debug builds, never in the System or User root. That removes the untrusted case and its two open todos' urgency, and keeps the repository's own unpacked gadgets loading.
-- The loader fix 01M8MKZHK7 has since left the vault (no todo of that ULID exists on 2026-12-05). Check the open watch-loop todo before removing the directory reader entirely.
+- Check the open watch-loop todo before removing the directory reader entirely.

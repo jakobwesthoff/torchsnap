@@ -21,9 +21,9 @@ This todo covers the `assets` side only:
 
 - **Assets**: reads files from the gadget archive via `GadgetSource`.
   Has its own `assets-error` in the WIT (`invalid-path`, `not-found`,
-  `io-error`, in the `torchsnap:host` package,
+  `io` and `other`, in the `torchsnap:host` package,
   `gadgets/gadget-sdk/wit/deps/host/host.wit`) with no native Rust
-  equivalent. Unchanged on 2026-11-20. If `GadgetSource` becomes
+  equivalent. Unchanged on 2026-12-26. If `GadgetSource` becomes
   a cap (see Relations), this bridge host import would delegate to it.
 
 ## TODO

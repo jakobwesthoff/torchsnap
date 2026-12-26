@@ -9,9 +9,9 @@ tags: [security, capabilities, windows]
 ---
 # Decide how command confinement works on Windows
 
-The confinement of gadget command grants (ADR 0021, implemented on macOS) is built from macOS-specific values. Windows needs its own, or a decision that the `command` capability is not offered there until they exist. The maintainer split this from the Linux todo on 2026-12-11 and parked it until Windows support starts. Code comments at the macOS-specific places cite the Linux todo: `crates/torchsnap-gadget-services/src/caps/command.rs`, `crates/torchsnap-gadget-services/src/gadget_source/path_safety.rs` and `gadgets/gadget-manifest/src/permissions/command.rs`. Read in the code on 2026-12-11.
+The confinement of gadget command grants (ADR 0021, implemented on macOS and Linux) is built from Unix-specific values. Windows needs its own, or a decision that the `command` capability is not offered there until they exist. The maintainer split this from the Linux work on 2026-12-11 and parked it until Windows support starts. Read in the code on 2026-12-11, in `crates/torchsnap-gadget-services/src/caps/command.rs`, `crates/torchsnap-gadget-services/src/gadget_source/path_safety.rs` and `gadgets/gadget-manifest/src/permissions/command.rs`.
 
-## What is macOS-specific, for Windows
+## What is Unix-specific, for Windows
 
 - The hard-rejected env keys: `DYLD_*` and `LD_*` mean nothing on Windows, which has its own hijack paths (`PATHEXT`, DLL search order, `COMSPEC`).
 - The per-spawn `HOME`, `TMPDIR` and cwd directory: the 0700 permissions and the chmod-then-remove cleanup are POSIX. Windows uses ACLs, and `USERPROFILE`, `TEMP` and `TMP` instead of `HOME` and `TMPDIR`.
@@ -27,7 +27,7 @@ The confinement of gadget command grants (ADR 0021, implemented on macOS) is bui
 
 ## Open questions
 
-- Port the confinement, or leave the command capability unavailable on Windows until a port exists. The Linux todo records the first Linux release's choice.
+- Port the confinement, or leave the command capability unavailable on Windows until a port exists. Linux got its port with 0.18.0-beta.2.
 - If ported: one platform module per OS behind a trait, or per-platform constants in the existing code.
 - Which tests can run on Windows in CI.
 
