@@ -18,7 +18,7 @@ Of the 28 tests in the `visual` target of `torchsnap-ui`, two compare pictures. 
 - "Is drawn", four times: `stories::tests::every_registered_story_is_drawn_with_a_height` opens every story once more to assert a height above zero; `stories::shortcut_recorder::tests::every_recorder_story_is_drawn`, `stories::select::tests::every_story_is_drawn_and_the_open_ones_show_their_list` and `stories::modal::tests::every_modal_story_draws_its_card_inside_the_story` do it per module. An empty story shows as an empty reference PNG, which the author looks at before committing (`docs/development.md`, "look at the changed PNGs").
 - Lists that mirror the registry: `stories::tests::the_registry_lists_every_component_group` names 23 groups by hand; `stories::shortcut_recorder::tests::the_selectors_name_the_stories` compares the module's five stories with a literal list of the same five. A story that disappears already fails the run as "reference without a story".
 - Stale references, twice per run: `check_stories` pushes a failure for each stale reference, and `no_reference_is_left_without_a_story` (`main.rs` line 71) asserts the same list is empty.
-- "A changed pixel fails", three places: `test_support::screenshot::tests::a_changed_colour_fails_and_leaves_a_difference_image` and `a_tolerated_change_passes` on 4 by 4 images (`crates/torchsnap-ui/src/test_support/screenshot_tests.rs`); `a_planted_colour_change_fails` in `main.rs`, which renders the theme palette story to plant one pixel; and in the app `windows::launcher::screenshots::a_changed_rendering_fails_against_its_reference` and `the_tolerance_admits_a_changed_pixel`, which render the whole launcher twice more. `just test-visual-update` has to `--skip` the app's two so they do not store the planted pixel.
+- "A changed pixel fails", three places: `test_support::screenshot::tests::a_changed_colour_fails_and_leaves_a_difference_image` and `a_tolerated_change_passes` on 4 by 4 images (`crates/torchsnap-ui/src/test_support/screenshot_tests.rs`); `a_planted_colour_change_fails` in `main.rs`, which renders the theme palette story to plant one pixel; and in the app `windows::launcher::screenshots::a_changed_rendering_fails_against_its_reference` and `the_tolerance_admits_a_changed_pixel`, which render the whole launcher twice more. `just test-visual-update` has to filter out the app's two so they do not store the planted pixel.
 - `Tolerance::pixel_fraction` is set to something other than zero only by those tolerance tests. Every real comparison passes `Tolerance::EXACT`, and the decided rule of todo `01M7MPP9AJ3SEHZ2WE4M3T4RNR` is a channel step of 1 with a fraction of 0.
 
 ## Why it is worth less than it costs
@@ -29,7 +29,7 @@ These tests guard the test suite against its author. The mistakes they catch (tw
 
 Keep: `every_story_matches_its_references`, the comparer's unit tests in `screenshot_tests.rs`, the two alignment tests, and the harness tests that pin behaviour a story author relies on (window size and padding, the focus ring of a tab stop, the appearance installed).
 
-Remove: `first_duplicate` and its three tests; the four "is drawn" tests (keep the two assertions that say more than "drawn": the open select shows its list, the recording recorder is taller, if they are not already unit tests of the components); the two mirrored lists; `no_reference_is_left_without_a_story`; `a_planted_colour_change_fails` and the app's two planted tests, with the `--skip` flags in `test-visual-update`.
+Remove: `first_duplicate` and its three tests; the four "is drawn" tests (keep the two assertions that say more than "drawn": the open select shows its list, the recording recorder is taller, if they are not already unit tests of the components); the two mirrored lists; `no_reference_is_left_without_a_story`; `a_planted_colour_change_fails` and the app's two planted tests, with their exclusion in the filter of `test-visual-update`.
 
 Drop `pixel_fraction` from `Tolerance` when the one-step channel rule lands, with `a_tolerated_change_passes`.
 
@@ -47,6 +47,6 @@ Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. The target has 30 tests, not 28; the rest holds.
-- Keep one planted-pixel canary in `torchsnap-ui` for both crates. Do after the running fix of 01M8MJMFJN (same `check_stories`).
+- Keep one planted-pixel canary in `torchsnap-ui` for both crates.
 
 Found by Fable in the review of 2026-11-29 (tests).

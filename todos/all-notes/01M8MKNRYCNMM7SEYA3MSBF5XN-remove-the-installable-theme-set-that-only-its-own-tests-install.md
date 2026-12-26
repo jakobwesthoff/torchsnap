@@ -20,7 +20,7 @@ The case is a second colour set: a user theme or a high-contrast set. Neither ex
 
 ## Proposal
 
-`Theme::new(appearance, reduce_motion)` reads `Colors::light()` or `Colors::dark()` directly. `ThemeSet`, `Theme::install`, `installed_set` and `ThemeState::set` go, with their tests. The naming refactor already drops the `Palette` alias in the same file.
+`Theme::new(appearance, reduce_motion)` reads `Colors::light()` or `Colors::dark()` directly. `ThemeSet`, `Theme::install`, `installed_set` and `ThemeState::set` go, with their tests.
 
 What it loses: the hook for a second set. If a high-contrast theme comes, it is a third arm in `Theme::new` keyed by a setting, which needs no install API either.
 
@@ -37,4 +37,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds; two places rebuild from the installed set (`sync`, `force`), not three. Do with naming step N2a, which edits the same file.
+- Holds; two places rebuild from the installed set (`sync`, `force`), not three.

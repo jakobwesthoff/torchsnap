@@ -19,7 +19,7 @@ Real sources that would show it: any raster smaller than its box, for example a 
 ## Cause (confirmed 2026-12-02 by a probe)
 
 - The app does not scale up: `decode_box` in `crates/torchsnap-ui/src/image.rs` decodes with `Scaling::DownOnly`, so a small source reaches GPUI at its own size and GPUI's `img()` magnifies it.
-- In the GPUI of the probe (rev faf8f0b, `gpui_wgpu`) atlas tiles have no padding and the sampler filters linearly, so a sample at the tile edge mixes with the texels next to the tile. Read again in Zed `2ef6b6b4` (2026-12-04, the pin now): the atlas was reworked (`wgpu_atlas.rs` gives a tile larger than 512 pixels on a side a texture of its own, where every edge is a texture border), but `padding` is still 0 for the packed tiles, the sampler is still linear and the shader (`shaders.wgsl`, the tile uv) does not clamp to the tile. Small pictures, the ones that show the rim, are still packed. Read in the source, not run again.
+- In the GPUI of the probe (rev faf8f0b, `gpui_wgpu`) atlas tiles have no padding and the sampler filters linearly, so a sample at the tile edge mixes with the texels next to the tile. Read again in Zed `2ef6b6b4` (2026-12-04) and in `gpui_renderer_wgpu` 0.3.0, the version the app uses (2026-12-26): the atlas was reworked (`wgpu_atlas.rs` gives a tile larger than 512 pixels on a side a texture of its own, where every edge is a texture border), but `padding` is still 0 for the packed tiles, the sampler is still linear and the shader (`shaders.wgsl`, the tile uv) does not clamp to the tile. Small pictures, the ones that show the rim, are still packed. Read in the source, not run again.
 - Probe, Linux, 2x device scale, in a throwaway story: a solid 16x12 picture drawn at 12x has a band about 12 device pixels wide (half a source texel) on its right and bottom edges; the last pixel is (145,167,186) in light and (36,58,77) in dark against an interior of (90,170,240), so it fades toward black, not toward the background. The same picture scaled on the CPU to the drawn size first, and a 768x576 picture decoded through `decode_box` to the box, are exact up to the last pixel on all four edges.
 - Which edges show it depends on where the tile sits in the atlas: edges at the texture border are clamped and stay clean (the first tile's left and top edges), every other edge can bleed. A second small picture placed beside the first bled on its left edge with the first tile's colour.
 - Not checked: Metal on macOS (presumably the same, as the atlas layout is GPUI's), and a gradient fixture.
@@ -27,7 +27,7 @@ Real sources that would show it: any raster smaller than its box, for example a 
 ## Options
 
 1. **Scale up in our own decoder.** `decode_box` scales rasters smaller than the box up to the box on the CPU, so GPUI never magnifies. We own the code and the change is small; it changes the decode rule (today "only scale down"), costs memory for the larger bitmap, and turns the rim into a soft but clean edge. Needs tests for the new rule and a line in the ADR or docs that describe the decode policy.
-2. **Fix it in GPUI.** Pad atlas tiles by a texel (or clamp sampling to the tile). The clean fix for every GPUI user; needs a fork or an upstream change and a pin bump.
+2. **Fix it in GPUI.** Pad atlas tiles by a texel (or clamp sampling to the tile). The clean fix for every GPUI user; needs a fork or an upstream change and a new GPUI release.
 3. **Only change the test fixture** to a picture large enough not to be magnified. The reference becomes clean, the behaviour stays hidden for real small sources.
 
 Agent's recommendation on 2026-12-02 was 3 now and 2 later; the lead's was 1 now and an upstream report later, as 3 alone hides a real behaviour.
@@ -45,4 +45,4 @@ Agent's recommendation on 2026-12-02 was 3 now and 2 later; the lead's was 1 now
 
 ## Revisit when
 
-A real picture in the app (a favicon, an icon or a gadget picture shown in a detail pane) shows the rim, or GPUI is bumped again and its atlas may have changed (it did change in the bump to `2ef6b6b4`, without a fix for this).
+A real picture in the app (a favicon, an icon or a gadget picture shown in a detail pane) shows the rim, or a GPUI release after 0.3.0 changes the atlas (0.3.0 has no fix for this).

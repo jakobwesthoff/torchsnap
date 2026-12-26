@@ -30,7 +30,7 @@ Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`
 line 610 and `layout/permission_list.rs` line 188; `ProgressBar` in
 `windows/update/body.rs` lines 100 to 115 and
 `windows/launcher/view_panel.rs` line 151 (the view's busy bar);
-`Button` in the welcome and update windows; `Modal` in
+`Button` in the welcome, update, settings and console windows and the launcher's notice; `Modal` in
 `windows/settings/install/modal.rs` line 98.
 
 The naming survey (finding 3) already
@@ -102,4 +102,4 @@ What my variant loses against Opus's step 1: two implementations of the element 
 
 - Verdict: refine. Effort: medium.
 - Holds (button has 16 references, not 18). The views: Opus draws badges and bars through `TreeElement`; Fable keeps single controls as GPUI elements that take the kit's numbers and colour resolution, and uses trees for whole regions. Fable's is stronger: a tree per badge repeats the eight-trees-per-page cost of the result list, and the renderer gives texts no accessibility node.
-- Do now (done, slide `697bd6a2f`, 2 pt `9523f4c8d`): the launcher's busy bar takes the kit's look. Order after naming steps N2 and N1c, which move the colour roles and button kinds these controls use.
+- Do now (done, slide `697bd6a2f`, 2 pt `9523f4c8d`): the launcher's busy bar takes the kit's look.

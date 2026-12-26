@@ -9,7 +9,7 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Walk Torchsnap with VoiceOver and fix what it reads wrong
 
-No VoiceOver pass has been made. The accessibility work so far is based on the code and on tests of what each component hands to GPUI, not of what macOS then reads from the AccessKit tree. Until a person has walked every window, the docs must not claim screen reader support.
+No full VoiceOver pass has been made. Jakob's hand check of VoiceOver on the launcher's text field passed with GPUI 0.3.0 (2026-12-10); which of the points below it covered is not recorded. The accessibility work so far is based on the code and on tests of what each component hands to GPUI, not of what macOS then reads from the AccessKit tree. Until a person has walked every window, the docs must not claim screen reader support.
 
 ## What to check
 

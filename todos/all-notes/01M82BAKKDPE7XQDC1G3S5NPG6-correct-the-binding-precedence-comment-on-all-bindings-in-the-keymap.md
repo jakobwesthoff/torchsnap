@@ -8,15 +8,16 @@ tags: [gpui-rewrite]
 ---
 # Correct the binding precedence comment on all_bindings in the keymap
 
-Found on 2026-11-22 while comparing the rewrite with GPUI in a GPUI
-learning session. The doc comment on `all_bindings`
-(`crates/torchsnap-app/src/keymap.rs`, lines 99-102 at `4cc445f1`) says: "A binding installed
-later wins over an earlier one with the same keystroke, so window keys
-come after the global ones." That holds only between bindings at the
-same context depth. Nothing misbehaves today, but the comment invites a
-window binding that would silently lose.
+The doc comment on `all_bindings` (`crates/torchsnap-app/src/keymap.rs`)
+says: "Of two bindings with the same keystroke at the same context depth,
+the one installed later wins, so window keys come after the global ones."
+The first half is GPUI's rule. The second half suggests that a window key
+can override a global one by coming later, which it cannot, because GPUI
+treats a binding without a context as the deepest. Nothing misbehaves
+today, but the comment invites a window binding that would silently lose.
+Found on 2026-11-22 in a GPUI learning session.
 
-## What GPUI does at the pin (zed `2ef6b6b4`, the same rule at `faf8f0b6`)
+## What GPUI does (read in zed `2ef6b6b4`)
 
 - `crates/gpui/src/keymap.rs:147-157` (doc comment of `bindings_for_input`): bindings are ordered by the depth
   of the context they match first; "Bindings with no context are
@@ -24,7 +25,7 @@ window binding that would silently lose.
   the later binding win.
 - `binding_enabled` (`keymap.rs:274-280`) returns `contexts.len()`, the
   deepest depth, for a binding without a context.
-- The app's global keys (`app_bindings`, `keymap.rs:32-41`: Quit,
+- The app's global keys (`app_keys()`: Quit,
   CloseWindow, Minimize, OpenSettings, HideApp, HideOthers) are bound
   with `None`. A later window binding for the same keystroke with a
   context such as `"Launcher"` therefore loses to the earlier global
@@ -37,12 +38,10 @@ there is no bug to fix, only the comment.
 
 ## Scope
 
-Rewrite the comment to say what the order buys: among bindings that
-match at the same depth, the later one wins; a binding without a
-context counts as the deepest, so window keys cannot override a global
-key by coming later. If a window ever needs to override a global key,
-the global binding needs a context or the window binding must be
-reached at the deepest depth.
+Say in the comment that a binding without a context counts as the
+deepest, so window keys cannot override a global key by coming later. If
+a window ever needs to override a global key, the global binding needs a
+context or the window binding must be reached at the deepest depth.
 
 ## Done when
 

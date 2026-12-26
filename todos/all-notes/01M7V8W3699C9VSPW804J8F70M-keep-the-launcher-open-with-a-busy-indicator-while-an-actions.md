@@ -34,7 +34,9 @@ Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
   already shows in the footer with the gadget's name. Once the action
   has dismissed, the effects of the finished task are dropped.
 - A stamp lends itself to the requests it caused for
-  `UserStamp::LIFETIME`, 30 minutes (`crates/torchsnap-builtin-gadgets/src/lib.rs`).
+  `UserStamp::TTL`, 30 minutes
+  (`crates/torchsnap-gadget-services/src/host_api/user_stamp.rs`); an open or
+  a clipboard write only for 30 s (`ACTIVATION_WINDOW`, ADR 77).
 
 ## Goal
 
@@ -47,8 +49,10 @@ is the behaviour before R3 without the freeze.
 From the architecture review (finding F14): while a gadget-scope request
 that inherited the stamp of a result's action is pending, the launcher
 shows the busy indicator on the result list after 150 ms, with the
-gadget named in the footer. It ends with the task's effects, the
-stamp's expiry (10 s) or the user's next input. If the user types
+gadget named in the footer. It ends with the task's effects or the user's
+next input. The review also named the stamp's expiry, 10 s then and 30
+minutes now, which is too long to end an indicator, so the time limit is
+to be chosen anew. If the user types
 meanwhile, the launcher stays open, the work still finishes, and a
 failure shows in the footer line. It needs host state for "a stamped
 gadget-scope request is running", which R3 does not keep, and a rule

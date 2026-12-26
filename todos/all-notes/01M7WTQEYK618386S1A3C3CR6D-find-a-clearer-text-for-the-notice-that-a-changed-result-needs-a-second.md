@@ -16,7 +16,7 @@ The user pressed Enter or a slot key, but the entry under the selection changed 
 
 ## Where it lives
 
-- Rows and the inline view: the text is the constant `CHANGED_NOTICE` and the 400 ms the constant `CHANGE_DWELL`, both in `crates/torchsnap-app/src/windows/launcher/mod.rs`; `run` checks `changed_just_now` (rows by `rows_changed_at`, the inline view by `inline_changed_at`) and puts the text into `footer_line` as a warning. Tests in `mod.rs` and `inline_tests.rs` assert the literal text, and the screenshot references `launcher-changed-row-notice-light` and `-dark` show it, so a new wording changes the constant, those tests and the references.
+- Rows and the inline view: the text is the constant `CHANGED_NOTICE` and the 400 ms the constant `CHANGE_DELAY`, both in `crates/torchsnap-app/src/windows/launcher/mod.rs`; `run` checks `changed_just_now` (rows by `rows_changed_at`, the inline view by `inline_changed_at`) and puts the text into `footer_line` as a warning. Tests in `mod.rs` and `inline_tests.rs` assert the literal text, and the screenshot references `launcher-changed-row-notice-light` and `-dark` show it, so a new wording changes the constant, those tests and the references.
 - Views: step U4's dwell rule (architecture 9.6) shows the same footer line.
 
 ## Decisions

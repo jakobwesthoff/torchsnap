@@ -21,9 +21,9 @@ harder than baking in the infrastructure from the start.
 
 ## Library candidates
 
-All strings of the GPUI build are Rust strings: window text in
-`crates/torchsnap-app`, component text in `crates/torchsnap-ui`, tray
-labels in `crates/torchsnap-platform` and error messages in
+All strings of the GPUI build are Rust strings: window text and
+tray labels in `crates/torchsnap-app`, component text in `crates/torchsnap-ui`
+and error messages in
 `crates/torchsnap-gadget-host`. There is no i18n code anywhere yet.
 
 - **`rust-i18n`**: key lookup from YAML or JSON files, compile-time embedding.

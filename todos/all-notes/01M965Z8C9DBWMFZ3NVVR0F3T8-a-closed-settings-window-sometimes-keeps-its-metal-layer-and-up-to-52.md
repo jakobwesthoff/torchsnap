@@ -8,7 +8,7 @@ tags: [memory, rendering, macos]
 ---
 # A closed settings window sometimes keeps its Metal layer and up to 52 MB of graphics memory
 
-After the settings window closes, the app often keeps one `CAMetalLayer` alive with 1 to 3 of its IOSurfaces (17.5, 35 or 52 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it. Found and investigated on 2026-12-06 on the Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix.
+After the settings window closes, the app often keeps one `CAMetalLayer` alive with 1 to 3 of its IOSurfaces (17.5, 35 or 52 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it. Found and investigated on 2026-12-06 on the Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix. The measurements were made with GPUI from zed 2ef6b6b and not repeated on GPUI 0.3.0, whose code for this reads the same.
 
 ## Measurement
 
@@ -26,7 +26,7 @@ Test instance on a throw-away profile, warm start, `window.open {"id":"settings"
 - In a clean close the layer is freed by `-[CAMetalLayer dealloc]` from `CA::Transaction::commit()` in the main-thread run loop observer (`CA::Transaction::flush_as_runloop_observer`, AppKit `stepTransactionFlush`), found with a hardware watchpoint on the isa word.
 - It is a race on the main thread between the removal of the view (`-[NSView _finalize]` from GPUI `dealloc_view`, `CA::Layer::remove_from_superlayer`) and that commit: any slowdown of the close path hides it. A retain/release interposer (even without output) gave 0 stuck in 65 closes, lldb breakpoints on the removal functions and `CA::Transaction::commit` 0 in 40. Breakpoints off the close path (dealloc, `nextDrawable`, image queue callbacks) do not hide it.
 - A stuck layer is freed by opening a new window (the update window: within 4 s), and in 5 of 8 tries by an lldb attach with any expression on the main thread. It is not freed by showing the launcher, control calls, mouse moves, SIGSTOP/SIGCONT, or a dirty `CATransaction` begin/commit/flush evaluated from lldb.
-- All windows, the launcher included, leave through the same `remove_window` (`crates/torchsnap-app/src/windows/registry.rs:559` at 84e764b6). GPUI's `MacWindow::drop` (zed 2ef6b6b, `crates/gpui_macos/src/window.rs:1465`) calls `renderer.destroy()` (a no-op in `crates/gpui_apple/src/metal_renderer.rs:453`) and then `[window close]; [window autorelease]` in a foreground task.
+- All windows, the launcher included, leave through the same `remove_window` (`crates/torchsnap-app/src/shell/registry.rs`). GPUI's `MacWindow::drop` (`gpui_platform_macos` 0.3.0, `src/window.rs:1465`) calls `renderer.destroy()` (a no-op in `gpui_platform_apple` 0.3.0, `src/metal_renderer.rs:457`) and then `[window close]; [window autorelease]` in a foreground task.
 
 ## Tried, without effect
 

@@ -9,7 +9,7 @@ Extend the in-app key bindings into a general-purpose keybind system that suppor
 
 ## What exists
 
-- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding from `bindings()` functions, the shared `app` keys and one function per window module (ADR 0034). A key the UI shows is drawn from the same constants.
+- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding (`all_bindings`). The fixed keys are `KeyTable`s with one column per system: `app_keys()`, `text_field_keys()` and one `keys()` per window (ADR 0034). Only the launcher and the console add bindings made at run time. A key the UI shows is drawn from the same constants.
 - The shortcut recorder (`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) and the shortcut sections of the settings pages: the global launcher shortcut on General, and the shortcut items a gadget declares on its own page (`crates/torchsnap-app/src/windows/settings/pages/gadget.rs`).
 - Global OS shortcuts in `crates/torchsnap-gadget-services/src/host_api/shortcuts.rs` and `crates/torchsnap-app/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
 
@@ -35,7 +35,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
 ## Design questions
 
 - Where do user overrides live, and how do they reach `keymap.rs`, which
-  installs its bindings once at start from constants?
+  installs its bindings once at start from the constant tables?
 - Are keybinds stored in the settings store alongside other
   settings, or a separate config file?
 - How do gadgets declare their default keybinds in their manifest?
@@ -43,19 +43,20 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
   action model? ADR 0006 fixes them per action slot (`primary` Enter,
   `secondary` Cmd+Enter, `copy` Cmd+C, `reveal` Cmd+Shift+R, `delete`
   Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
-  window (`bindings()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
+  window (`keys()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
   one `slot_*` key context per slot, with the keys in
   `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`). User
   rebinding would change that table.
 
 ## Gadget-defined actions with their own bindings
 
-ADR 0006 defers these. The gadget UI design decided one part for
-gadget views: shortcuts on a view's gadget actions come only from an
-allowlist (Cmd, Ctrl or Alt held, not a host key, at most 16 per
-surface; Q18, section 9.8 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild"), built in step U4 (the todo "Add launcher views
-with lists driven by gadget sessions"). A rule for user rebinding of
-those keys should match it. Points raised so far for result rows, none
+ADR 0006 defers these. In gadget views, actions run by the slot keys
+only. If a view's actions get shortcuts one day, they come from an
+allowlist: Cmd, Ctrl or Alt held, not a host key, at most 16 per
+surface (ADR 0005, "No per-action shortcut"). Neither is built; the todo
+"Check shortcuts on gadget actions against the allowlist once actions can
+carry one" holds the rule. A rule for user rebinding of those keys should
+match it. Points raised so far for result rows, none
 decided:
 
 - They would sit next to the fixed slots of a row, which since the new
