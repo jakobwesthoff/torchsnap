@@ -818,6 +818,24 @@ fn heuristic_math_fn() {
 }
 
 #[test]
+fn the_heuristic_knows_every_function_the_evaluator_takes() {
+    let two_arguments = ["atan2", "log", "pow", "hypot", "min", "max"];
+    let missed: Vec<String> = MATH_PREFIX_FUNCTIONS
+        .iter()
+        .chain(PLAIN_FUNCTIONS)
+        .map(|name| {
+            if two_arguments.contains(name) {
+                format!("{name}(3,4)")
+            } else {
+                format!("{name}(1)")
+            }
+        })
+        .filter(|query| evaluate(query).is_err() || try_extract_math(query).is_none())
+        .collect();
+    assert_eq!(missed, Vec::<String>::new());
+}
+
+#[test]
 fn heuristic_paren_expr() {
     assert!(try_extract_math("(3+4)*2").is_some());
 }

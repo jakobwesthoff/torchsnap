@@ -57,13 +57,14 @@ const INLINE_SCORE: u32 = 1_000;
 /// Math functions that evalexpr requires a `math::` prefix
 /// for. The preprocessor below adds the prefix automatically
 /// so users can write `sqrt(144)` instead of
-/// `math::sqrt(144)`. Functions like `floor`, `ceil`, `round`,
-/// `min`, `max` work without the prefix and are not listed
-/// here.
+/// `math::sqrt(144)`.
 const MATH_PREFIX_FUNCTIONS: &[&str] = &[
     "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh",
     "atanh", "sqrt", "cbrt", "ln", "log", "log2", "log10", "exp", "exp2", "pow", "abs", "hypot",
 ];
+
+/// Math functions that evalexpr knows without a prefix.
+const PLAIN_FUNCTIONS: &[&str] = &["floor", "ceil", "round", "min", "max"];
 
 // =========================================================
 // The gadget
@@ -1002,10 +1003,8 @@ fn try_extract_math(query: &str) -> Option<&str> {
 
     // Known math function followed by opening paren.
     static MATH_FN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)\b(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|sqrt|cbrt|ln|log|log2|log10|exp|abs|floor|ceil|round|pow|min|max)\s*\(",
-        )
-        .expect("math function regex")
+        let names = [MATH_PREFIX_FUNCTIONS, PLAIN_FUNCTIONS].concat().join("|");
+        Regex::new(&format!(r"(?i)\b({names})\s*\(")).expect("math function regex")
     });
 
     // Parenthesized expression containing an operator.
