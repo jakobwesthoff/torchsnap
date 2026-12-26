@@ -10,9 +10,9 @@ fn parses_the_hosts_accelerator_syntax() {
     let default = parse_accelerator("CmdOrCtrl+Shift+Space").expect("default parses");
     assert_eq!(
         default,
-        HotKey::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space)
+        HotKey::new(Some(Modifiers::META | Modifiers::SHIFT), Code::Space)
     );
     let setting = parse_accelerator("CommandOrControl+Space").expect("setting parses");
-    assert_eq!(setting, HotKey::new(Some(Modifiers::SUPER), Code::Space));
+    assert_eq!(setting, HotKey::new(Some(Modifiers::META), Code::Space));
     assert!(parse_accelerator("Nonsense+++").is_none());
 }

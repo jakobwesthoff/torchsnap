@@ -13,7 +13,7 @@ description = "Torchsnap's operating system services behind traits, with macOS a
 test-update-trust = []
 
 [dependencies]
-global-hotkey = "0.8"
+global-hotkey = "0.11"
 log = { version = "0.4", features = ["kv"] }
 memmap2 = "0.9"
 raw-window-handle = "0.6"
@@ -33,7 +33,7 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSAlert", "NSWindow", "NSView", "NSResponder", "NSButton", "NSControl", "NSApplication", "NSRunningApplication", "NSScreen", "NSEvent", "NSGraphics", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSAccessibility"] }
 objc2-foundation = "0.3"
 plist = "1.8.0"
-tray-icon = "0.28.0"
+tray-icon = "0.29.0"
 
 # The single-instance service and the open runner macOS and Linux share
 # (`unix`), the macOS bundle code, and the swap probe, whose tests run on

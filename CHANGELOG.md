@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The launcher's window has 16 points more room above Snappy. On a small
   screen the search field sits a little lower.
+- On macOS a global shortcut now belongs to one app. While Torchsnap holds
+  one, other apps that registered the same combination no longer get the key
+  press. A combination another app holds for itself alone is now reported in
+  Settings, where before it did nothing.
 - For gadget authors: `open_url`, `open_path`, `reveal_path` and writing to
   the clipboard need a user action in the last 30 seconds, such as an action
   on a row, a shortcut, a click in a view or a button on the gadget's settings

@@ -94,7 +94,7 @@ fn accelerator(letter: char) -> HotKey {
         'c' => Code::KeyC,
         other => panic!("no test key for {other}"),
     };
-    HotKey::new(Some(Modifiers::SUPER), code)
+    HotKey::new(Some(Modifiers::META), code)
 }
 
 fn name(hotkey: HotKey) -> char {
@@ -445,23 +445,40 @@ fn a_replace_while_paused_leaves_a_changed_shortcut_to_the_resume() {
 #[test]
 fn super_and_meta_are_one_combination() {
     let (mut ledger, recorder) = ledger();
-    // `HotKey::new` turns META into SUPER, but the fields are public.
-    let meta = HotKey {
-        mods: Modifiers::META,
+    // `HotKey::new` turns the legacy SUPER modifier into META, but the
+    // fields are public.
+    let legacy = HotKey {
+        mods: Modifiers::from_name("SUPER").expect("keyboard-types names the modifier"),
         key: Code::KeyA,
+        repeat: false,
         id: 0,
     };
 
     let refused = ledger.replace(vec![
-        binding("super", 'a'),
+        binding("meta", 'a'),
         HotkeyBinding {
-            key: "meta".to_string(),
-            accelerator: meta,
+            key: "super".to_string(),
+            accelerator: legacy,
         },
     ]);
 
-    assert_eq!(refused.keys().collect::<Vec<_>>(), ["meta"]);
+    assert_eq!(refused.keys().collect::<Vec<_>>(), ["super"]);
     assert_eq!(calls(&recorder), ["register a"]);
+}
+
+/// The text ends the line Settings shows for a refused shortcut, so it
+/// holds no debug form of the shortcut.
+#[test]
+fn a_shortcut_the_system_holds_already_is_refused_in_plain_words() {
+    let (mut ledger, recorder) = ledger();
+    recorder.live.borrow_mut().push(accelerator('a'));
+
+    let refused = ledger.replace(vec![binding("one", 'a')]);
+
+    assert_eq!(
+        chain(&refused["one"]),
+        "Hotkeys::replace failed: the shortcut is already registered"
+    );
 }
 
 #[test]

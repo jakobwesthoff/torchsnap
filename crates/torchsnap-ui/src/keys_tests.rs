@@ -252,7 +252,7 @@ fn every_captured_key_name_round_trips_through_hotkey_from_str() {
             HotKeyModifiers::CONTROL
                 | HotKeyModifiers::ALT
                 | HotKeyModifiers::SHIFT
-                | HotKeyModifiers::SUPER,
+                | HotKeyModifiers::META,
             "{accelerator}"
         );
     }
@@ -264,7 +264,7 @@ fn each_modifier_round_trips_alone() {
         (Modifiers::CONTROL, HotKeyModifiers::CONTROL),
         (Modifiers::ALT, HotKeyModifiers::ALT),
         (Modifiers::SHIFT, HotKeyModifiers::SHIFT),
-        (Modifiers::COMMAND, HotKeyModifiers::SUPER),
+        (Modifiers::COMMAND, HotKeyModifiers::META),
     ];
     for (modifiers, expected) in cases {
         let hotkey = HotKey::from_str(&Combo::new(modifiers, key("K")).accelerator())

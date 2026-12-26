@@ -63,15 +63,17 @@ fn report(refusals: &[Refusal]) -> BTreeMap<String, PlatformError> {
 }
 
 /// Whether the OS manager registers both as the same combination. It
-/// reads SUPER and META as one modifier.
+/// reads the legacy SUPER modifier and META as one.
 fn same_combination(a: HotKey, b: HotKey) -> bool {
-    let command = Modifiers::SUPER | Modifiers::META;
     let modifiers = |hotkey: HotKey| {
+        // `HotKey::new` writes SUPER as META; a value built field by field
+        // may still carry it.
+        let mods = HotKey::new(Some(hotkey.mods), hotkey.key).mods;
         (
-            hotkey.mods.contains(Modifiers::SHIFT),
-            hotkey.mods.intersects(command),
-            hotkey.mods.contains(Modifiers::ALT),
-            hotkey.mods.contains(Modifiers::CONTROL),
+            mods.contains(Modifiers::SHIFT),
+            mods.contains(Modifiers::META),
+            mods.contains(Modifiers::ALT),
+            mods.contains(Modifiers::CONTROL),
         )
     };
     a.key == b.key && modifiers(a) == modifiers(b)
@@ -206,7 +208,13 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
                     if let Err(unregister) = self.registrar.unregister(binding.accelerator) {
                         log::debug!("cannot unregister a refused global shortcut: {unregister}");
                     }
-                    refused.push(refuse(binding, Box::new(error)));
+                    let cause: crate::Cause = match error {
+                        // The crate's text holds the debug form of the
+                        // shortcut, and Settings shows the cause to the user.
+                        global_hotkey::Error::AlreadyRegistered(_) => Box::new(AlreadyHeld),
+                        other => Box::new(other),
+                    };
+                    refused.push(refuse(binding, cause));
                 }
             }
         }
@@ -223,6 +231,11 @@ struct StillRegistered(global_hotkey::Error);
 #[derive(Debug, thiserror::Error)]
 #[error("the combination is repeated in this registration")]
 struct RepeatedInRegistration;
+
+/// The system answered that the combination is registered already.
+#[derive(Debug, thiserror::Error)]
+#[error("the shortcut is already registered")]
+struct AlreadyHeld;
 
 /// A cause that several errors hold. A `Box<dyn Error>` is not `Clone`, so
 /// the keys share it behind an `Arc`. `Display` and `source` forward to

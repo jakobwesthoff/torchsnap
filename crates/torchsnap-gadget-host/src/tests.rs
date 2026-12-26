@@ -1417,7 +1417,7 @@ fn recorder_modifiers() -> [(&'static str, global_hotkey::hotkey::Modifiers); 4]
         ("Control", Modifiers::CONTROL),
         ("Alt", Modifiers::ALT),
         ("Shift", Modifiers::SHIFT),
-        ("Super", Modifiers::SUPER),
+        ("Super", Modifiers::META),
     ]
 }
 
