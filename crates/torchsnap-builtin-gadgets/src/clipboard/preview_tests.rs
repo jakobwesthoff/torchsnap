@@ -331,3 +331,49 @@ fn a_dropped_job_that_waited_for_its_turn_never_runs_and_reports_nothing() {
     );
     drop(blocker);
 }
+
+#[test]
+fn a_job_dropped_while_its_waiter_looks_for_an_answer_reports_nothing() {
+    let (release, held) = mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    // The waiter asks for the deadline last, after it looked for a stop and
+    // for an answer. Dropping the job there and ending the deadline at once
+    // is the drop that a waiter in the middle of its look sees.
+    let (hand_over, handed) = mpsc::channel::<PreviewJob>();
+    let handed = Arc::new(std::sync::Mutex::new(handed));
+    let deadline: Deadline = Arc::new(move || {
+        let handed = Arc::clone(&handed);
+        Box::pin(async move {
+            drop(
+                handed
+                    .lock()
+                    .unwrap()
+                    .recv()
+                    .expect("the test hands it over"),
+            );
+        })
+    });
+    let previews = Previews::new(
+        pool(),
+        Arc::new(move |_| {
+            torchsnap_base::best_effort::discard(
+                held.lock().unwrap().recv(),
+                "the test ends the hold",
+            );
+            Ok(small_preview())
+        }),
+        deadline,
+    );
+    let (job, outcomes) = start(&previews);
+
+    hand_over
+        .send(job.expect("the pool takes the job"))
+        .expect("the deadline waits for it");
+
+    assert_eq!(
+        outcomes.recv_timeout(JOB_TIMEOUT).err(),
+        Some(mpsc::RecvTimeoutError::Disconnected),
+        "nobody hears of a dropped job"
+    );
+    drop(release);
+}

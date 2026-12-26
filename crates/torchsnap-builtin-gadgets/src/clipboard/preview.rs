@@ -28,6 +28,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use tokio::sync::oneshot::error::TryRecvError;
 use torchsnap_gadget_ui::limits::MAX_IMAGE_BYTES;
 
 use torchsnap_gadget_services::images::image_pool::{DecodeSource, ImagePool, PoolJob};
@@ -181,8 +182,9 @@ impl Previews {
     /// Decode the preview of `path` on the pool and hand it to `done`, or
     /// `None` when the decode fails, panics, is dropped by the pool or
     /// outlasts the deadline. `None` when the pool refuses the job; `done`
-    /// is then never called. Dropping the returned job cancels it, and
-    /// `done` is not called after that.
+    /// is then never called. Dropping the returned job cancels it: `done`
+    /// does not hear of the cancelled decode, and only a call already on its
+    /// way still arrives.
     pub(super) fn start(
         &self,
         path: PathBuf,
@@ -202,16 +204,13 @@ impl Previews {
                 );
             })
             .ok()?;
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
         let deadline = (self.deadline)();
         let pool = self.pool;
         torchsnap_base::runtime::spawn(async move {
             let preview = tokio::select! {
-                // A dropped job also drops its closure, which ends the
-                // answer's channel; the stop comes first so the waiter
-                // does not report that as a failed decode.
                 biased;
-                _ = stopped => return,
+                _ = &mut stopped => return,
                 answer = answered => match answer {
                     Ok(Ok(preview)) => Some(preview),
                     Ok(Err(error)) => {
@@ -227,6 +226,13 @@ impl Previews {
                     None
                 }
             };
+            // A dropped job also drops its closure, which ends the answer's
+            // channel. That can happen between the look at `stopped` and the
+            // one at `answered`, and it is no failed decode. The job drops
+            // `stop` before it cancels, so the stop is visible here.
+            if matches!(stopped.try_recv(), Err(TryRecvError::Closed)) {
+                return;
+            }
             done(preview);
         });
         Some(PreviewJob {
