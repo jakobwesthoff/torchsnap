@@ -32,7 +32,7 @@ The trait costs the 21 signatures three times (trait, real, fake), the `Option` 
 
 ## Proposal
 
-`pub fn run(cx: &mut App) -> Result<(), StartFailure>`: the steps as statements in order, `let core = adapters::core::start(..)?;`, the ports moved out of `core` into the calls that need them. `main.rs` reports the failure (`spawn_failed_start_report`, which stays as it is with its own tests). `StartSteps`, `AppStart`'s fields, `Recording` and the two order tests go. The order is documented where it is written; the architecture document's step numbers can stay as comments.
+`pub fn run(cx: &mut App) -> Result<(), StartFailure>`: the steps as statements in order, `let core = adapters::core::start(..)?;`, the ports moved out of `core` into the calls that need them. `main.rs` reports the failure (`spawn_failed_start_report`, which stays as it is with its own tests). `StartSteps`, `AppStart`'s fields, `Recording` and the two order tests go. The order is documented where it is written; the step numbers in comments go, since `start.rs` numbers no steps and no document in the repository does. Comments elsewhere that say 'start step 14' name the function instead (`rg -n 'start step' crates`).
 
 What it loses: the order is no longer pinned by a test. A reordering that compiles and breaks at run time (the tray before the keymap, say) would be caught by the app tests that start the whole app (`crates/torchsnap-app/tests/`), not by a unit test. I think that is the right place for it.
 
@@ -47,6 +47,7 @@ Because a step is a method with only `cx` to carry data, several steps pass thei
 - `adapters/core.rs`: `OpenedStore(Option<anyhow::Result<(AppDirs, Arc<dyn SettingsStore>)>>)` set by the open-store step (line 170) and taken by the core step (269 to 270); `EarlyRuntime(Option<tokio::runtime::Runtime>)` (241 to 258, taken at 278); `StartedStore` (215 to 232, 291); `SettingsRecovery` (196 to 202), read once by `models::init`.
 - `adapters/console.rs`: `EarlyConsole { collector, notifier }` (201 to 243) and `ConsoleHandle` (249), read back by the core step (`core.rs:285, 407`).
 - `install.rs`: `ReopenSettings(bool)` (32 to 45), read by a later step (125 to 131).
+- `models::init` calls `crate::adapters::core::recovered_settings(cx)`, so a model module names an adapter only because of the `SettingsRecovery` global. With one start function the path is an argument.
 
 Each is an `Option` in a global with `try_global` and a fallback for "the earlier step did not run", a state only a test that calls steps out of order can reach. With the start as one function these are local variables.
 

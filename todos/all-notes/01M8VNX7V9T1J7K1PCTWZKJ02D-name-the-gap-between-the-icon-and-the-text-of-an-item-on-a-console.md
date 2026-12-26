@@ -25,7 +25,7 @@ Jakob, 2026-12-02 (chat): a todo for it; `icon_gap` seems the wrong name, "weil 
 ## To decide
 
 - **The name**, for this specific gap: the space between the marker icon and the text of an inline item on the console's field line, not the gap of every icon.
-- **Where it lives.** It is specific to the console rows, which suggests a constant in `rows.rs` rather than a `Metrics` token. A constant that holds a number needs an entry with its reason in `ALLOWED_SIZE_CONSTANTS` in `sizes.rs`; a `Metrics` token would be for a gap other windows share, and none does today (inferred from a search on 2026-12-02; `filter_pill` puts 6 px between a dot and a label, a different element).
+- **Where it lives.** It is specific to the console rows, which suggests a constant in `rows.rs` rather than a `Metrics` token. A constant for a gap needs no entry in `ALLOWED_SIZE_CONSTANTS`, since that rule looks only at names ending in `RADIUS`, `HEIGHT` or `SIZE` (checked on 2026-12-26). A `Metrics` token would be for a gap other windows share, and none does today (inferred from a search on 2026-12-02; `filter_pill` puts 6 px between a dot and a label, a different element).
 
 ## Done when
 

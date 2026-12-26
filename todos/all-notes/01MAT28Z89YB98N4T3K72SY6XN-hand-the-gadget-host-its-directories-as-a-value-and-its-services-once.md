@@ -59,4 +59,4 @@ Effort: medium.
 ## Relations
 
 - Relates to: [Move the service traits the built-in gadgets and the platform crate share into a small trait crate](01M8MJN4F1P8QYT5VGHECMVA8G-move-the-service-traits-the-built-in-gadgets-and-the-platform-crate.md), which shrinks the same trait from the other side
-- Relates to: [Split the GadgetHost god object into its five responsibilities](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadgethost-god-object-into-its-five-responsibilities.md), which decides how the host is constructed
+- Relates to: [Split the gadget host's lib.rs into one file per responsibility](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadget-hosts-lib-rs-into-one-file-per-responsibility.md), which decides how the host is constructed

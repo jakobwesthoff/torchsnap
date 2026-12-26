@@ -20,6 +20,8 @@ The pairs as of 2026-12-22 (first the consumer's port, then the platform side in
 - `SystemActions` with `SystemAction` (`ports/system_actions.rs`) and the five services `UserSession`, `DarkMode`, `Trash`, `ScreenSaver` and `DiscDrive`, with `Features` saying which exist.
 - `AppLookup` (`crates/torchsnap-gadget-services/src/images/icons/app_icon.rs`) and `ApplicationLookup` plus `Icons`.
 - `ProvenanceSource` with `Provenance` (`crates/torchsnap-install/src/provenance.rs`) and `Downloads` with `DownloadOrigin`. `torchsnap-install` is a core crate too.
+- `BundleSwap` with `SignaturePolicy` (`crates/torchsnap-updates/src/backend.rs`) and `BundleInstaller` with `SignaturePolicy` (`crates/torchsnap-platform/src/lib.rs`): the same nine methods with the same arguments (`locate`, `staging_root`, `volume_is_read_only`, `volume_is_disk_image`, `verify_staged`, `bundle_is_writable`, `volume_can_swap`, `install`, `relaunch`). Only the error type differs. The adapter `PlatformBundleSwap` (`crates/torchsnap-app/src/adapters/bundle_swap.rs`, 134 lines) says so itself ("The two traits have the same operations") and does one real thing: it maps a platform failure onto the update engine's `SwapError` and `LocationProblem`. That mapping has to stay somewhere when the traits merge. `torchsnap-updates` is a crate of the core family too, so the pair exists for the same rule as the others. Unlike the gadget pairs, this one stays when the native gadgets become WASM gadgets.
+- `OpenLimit`: `torchsnap_gadget_services::host_api::host::OpenLimit` and `torchsnap_platform::OpenLimit` are the same two fields (`deadline`, `cancel`), converted by `platform_limit` in `crates/torchsnap-app/src/adapters/host_services.rs`. `torchsnap-platform` depends on no `torchsnap-*` crate except `torchsnap-clipboard`, so the struct cannot simply move to `torchsnap-base` today; it belongs in the trait crate.
 
 The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (`PlatformApps`, `PlatformPanes`), `adapters/clipboard.rs` (`PlatformClipboard` and the type conversions), `adapters/system.rs` (`PlatformAppLookup`, `PlatformSystemActions`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `PlatformApps` keeps a `Mutex<HashMap<String, PathBuf>>` of app paths only because the gadget launches an app by its id and the platform's `AppLauncher` takes the path. `crates/torchsnap-gadget-host/examples/headless.rs` implements the gadget traits a third time as `NoDesktop`.
 
@@ -45,6 +47,7 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 
 - Which traits of `torchsnap-platform` belong in the small crate: only the pairs above, or every service trait? Only what the gadgets and the icon cache name is the smaller cut.
 - The crate restructure (decided 2026-12-09) keeps `torchsnap-builtin-gadgets` until the WASM move; this crate is the one new crate and is decided here.
+- The bundle pair, `OpenLimit`, `AppLookup` and `ProvenanceSource` are not used by a built-in gadget and do not go away if the native gadgets become WASM gadgets (found in the cleanup review of 2026-12-26). Does the trait crate get built for these alone, or do they stay twins? The decision of 2026-12-01 to wait covers only the gadgets' traits.
 
 ## Decisions
 

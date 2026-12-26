@@ -10,6 +10,16 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 
 The launcher holds two implementations of "a list of entries the user selects, scrolls and runs": one for the search results, ported from the React launcher, and one for a gadget's view, built on the primitive renderer. Each has its own selection state, wheel handling, scrollbar source, pointer rule, paging, dwell and confirmation target, and nearly every handler of the launcher starts with `if self.view.is_some()`. The two already behave differently under the pointer. Drawing the results as a host tree with a `virtual_list` would leave one implementation.
 
+## Changes a decision
+
+Only the whole proposal does. The smaller step (one tree per page) changes none.
+
+- ADR 35 (Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results) puts the inline view "in its own frame above the result list and not part of it", and lets the page's rows give room to the frame's measured height. That kept a gadget's frame apart from the rows. It costs the measuring, a page size that changes with it and a selection that walks over two things.
+- ADR 49 (Let the layout engine size everything drawn inside the window) names the result list's page size as one of the numbers that stay computed in code, and `page_rows` is on the allowlist of `crates/torchsnap-architecture/tests/architecture/geometry.rs` for it.
+- An amending ADR would say that the results take the room the inline view leaves, as a view's list does, and whether the inline view is a header of the list or a stop before it. Lost would be a page of rows known before layout, so the first frame needs a check for flicker. The rules on score, permission, serial and the 400 ms stay.
+
+I would change these decisions only for the whole. The smaller step brings part of the gain without them.
+
 ## Finding
 
 The result list's own machinery, in `crates/torchsnap-app/src/windows/launcher/` unless noted:
@@ -97,3 +107,7 @@ well:
 - Do now: the smaller step (draw a page as one tree with one owner instead of eight) and the pointer rule. The view ignores the pointer position (`Launcher::point_view` takes `_position`), so a key press in a view is undone by a tiny mouse move; file that as a bug of its own and fix it with the shared `HoverGate`.
 - Later, as a design question: whether the inline view becomes a list header or stays its own stop. Opus's addendum shows that a list sized by the layout (not by row arithmetic) would also remove the inline view's measuring. Collections with a selection keep scrolling by whole rows (Jakob, asqr round 95, 2026-11-30; only `reading` lists scroll by pixels).
 - The missing pointer gate of a view was fixed in the commit that adds this line (2026-11-29); the refactor stays open.
+
+## If the whole is rejected (2026-12-26)
+
+Then give the results a type of their own beside `OpenedView`. These fields of `Launcher` mean something only while no view shows: `results`, `list`, `row_steps`, `inline`, `stop`, `user_moved`, `hover`, `search`, `searching`, `rows_changed_at`, `inline_changed_at`, `remembered_row`, `search_activation`, `inline_measure`, `inline_report` and `inline_drawn_images`. `open_view_with` resets only `search`, `searching`, `results` and `inline` of them. A `SearchResults` struct makes it plain what belongs together. Do not do it before this todo is decided, since the whole proposal removes about half of these fields. A move of `page_rows` out of `mod.rs` also needs its entry in the allowlist changed.

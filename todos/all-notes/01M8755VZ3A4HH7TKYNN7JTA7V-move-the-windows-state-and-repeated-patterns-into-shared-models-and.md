@@ -50,21 +50,30 @@ done yet.
 - A timed "Copied" feedback helper (about 100 lines, S): console
   `mod.rs` hand-rolls what `CopyButton` does, and the launcher, the mascot
   overlay and `page_view` repeat the "show for N ms then hide" timer.
+  The console has two such timers, `copy_all` and `confirm_record_copy` in `windows/console/mod.rs`. `CopyButton::new` takes its text when it is built, so "Copy all" can only use it once it takes a function that makes the text on the click.
 - Smaller items (about 150 lines together, S): one `Services` build for
   the settings pages, the login item read and its error wording on
   `LoginItemModel` (welcome and General say the same thing in different
   words), the `install_fixture` and `AppState` setup that the welcome
   and settings screenshot tests repeat (about 40 test lines).
-- The launcher: a window-scoped model (`session.rs` F6). A `NoticesModel`
-  (3 fields, about 110 lines, M) and a `ViewSessionModel` for
-  `OpenedView` (41 fields, L). It saves no lines and gains headless tests.
-  Do it after the layout chain fixes (V6, V10).
+  `PlatformKeySource::new` is built from the same three parts in `windows/welcome/mod.rs`, `windows/settings/pages/general.rs` and `windows/settings/pages/gadget.rs`. A constructor `PlatformKeySource::from_app(cx)` in `shell/key_source.rs` covers all three.
+- The launcher: `Launcher` in `windows/launcher/mod.rs` has about 50 fields. No window-scoped model is needed for them. The cuts below each land alone, and in this order no code moves twice (cleanup review of 2026-12-26, read in the code and not tried):
+  1. [Give the launcher its services without options and drop the fields nothing reads](01MAT293FWJG0AA8F3GWAGBZWQ-give-the-launcher-its-services-without-options-and-drop-the-fields.md)
+  2. [Show the launcher's notice from one value computed from the models](01MAT293K3GRSAJGTXJF4EGQC2-show-the-launchers-notice-from-one-value-computed-from-the-models.md). It replaces the `NoticesModel` planned here.
+  3. [Set the launcher's footer line through functions that know when a key clears it](01MAT293Y0CDZX58JJRQ3KZBTX-set-the-launchers-footer-line-through-functions-that-know-when-a-key.md), together with [Let the launcher hand its footer to the hint bar without the wrapper types in between](01M8MKVKPB3BWZ7MTC74X5MQA7-let-the-launcher-hand-its-footer-to-the-hint-bar-without-the-wrapper.md)
+  4. [Keep a waiting confirmation and its keyboard in one value](01MAT294187SRKFJF6F5GHQD55-keep-a-waiting-confirmation-and-its-keyboard-in-one-value.md)
+  5. [Send every input to a view through one function and move its selection through one method](01MAT293TP3STVHXEYR4TKNTBS-send-every-input-to-a-view-through-one-function-and-move-its-selection.md)
+  6. [Record the pictures a frame drew in one function](01MAT294AHV3M8M93WTYZ3DN4H-record-the-pictures-a-frame-drew-in-one-function.md), then [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md), whose first step moves the row icons out of `Launcher`
+  7. Decide [Draw the search results with the list a view uses instead of a second list in the launcher](01M8MJRXH62MK9KF5P6TZDMYJQ-draw-the-search-results-with-the-list-a-view-uses-instead-of-a-second.md), then [Fit the launcher's page and ask for its icons where the content changes instead of in an observer of itself](01M8MKNRQ2A08BPF4Z5XPCK7E8-fit-the-launchers-page-and-ask-for-its-icons-where-the-content-changes.md)
+  8. [Hold a view's actions back by the actionable's table entry instead of comparing subtrees of painted trees](01M8MK4PNC3MDWQMW46D0EGZ29-hold-a-views-actions-back-by-the-actionables-table-entry-instead-of.md)
+  9. The open view, described next. It comes after the view session of the launcher and of the settings page has one port, if that is decided.
+- The open view as a type of its own (large, last). Its state is in `OpenedView` already, but its methods are on `Launcher`, since they also touch the footer, the field and the confirmation. Move them to `OpenedView` and let them return what the launcher has to do, about `enum ViewOutcome { Footer(FooterLine), GoBack, SetField(String), Ask(Confirmation), EndConfirmation, Close }`, which one function of `Launcher` applies. This needs no entity of its own and gives tests without a window. Judge it again after steps 1 to 8, which take much of the mixing away.
 
 ## Decisions
 
 - 2026-11-24, Jakob: make welcome and update lean in the next round.
   Done on 2026-11-25.
-- 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain.
+- 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain. No such model is planned any more (2026-12-26, see "Remaining").
 - 2026-11-24, Jakob: split `shared/gadget_view` (done, see above) into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
 - 2026-11-25, lead: take the shared `Section` and `SwitchRow` look in the
   welcome choices card instead of bending the shared component to the old

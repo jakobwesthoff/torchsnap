@@ -42,5 +42,5 @@ Effort: small.
 
 ## Relations
 
-- Relates to: [Split the GadgetHost god object into its five responsibilities](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadgethost-god-object-into-its-five-responsibilities.md), the place for the large shape
+- Relates to: [Split the gadget host's lib.rs into one file per responsibility](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadget-hosts-lib-rs-into-one-file-per-responsibility.md), the place for the large shape
 - Relates to: [Work out what each native gadget needs to become a WASM gadget](01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md), which removes built-in gadgets from these lists

@@ -24,6 +24,8 @@ A panic inside any single gadget's `search()` / `entries()` (a native gadget bug
 
 The comment on the test `MockGadget` in `crates/torchsnap-gadget-host/src/lib.rs` shows the trait contract assumes well-behaved gadgets. For third-party WASM gadgets that assumption doesn't hold, and the bridge itself has known panic paths.
 
+The four places use `tokio::task::spawn_blocking` or `JoinSet::spawn_blocking` directly (checked on 2026-12-26). Other places in the same file use `torchsnap_base::runtime::spawn_blocking`, which runs the work inside `panics::recovering`. The panic still comes back as a `JoinError`, so the wrapper is no fix by itself, but the fix should use it at the three places that start a single task.
+
 ## Already fixed
 
 - Execute: `GadgetHost::execute` is a plain synchronous call now, with no `JoinHandle` to unwrap.

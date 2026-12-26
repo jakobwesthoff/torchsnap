@@ -44,3 +44,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 - Verdict: do. Effort: small.
 - The two matches differ: `view_panel.rs` also falls back to `open.trouble_line()` and gives Warning priority. The shared `footer()` must keep that branch.
+- 2026-12-26: how the footer line is set has its own todo, [Set the launcher's footer line through functions that know when a key clears it](01MAT293Y0CDZX58JJRQ3KZBTX-set-the-launchers-footer-line-through-functions-that-know-when-a-key.md). Do both in one go.

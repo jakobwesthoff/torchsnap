@@ -14,7 +14,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-desi
 
 - `gadgets/gadget-sdk/src/cache.rs` (105 lines) with `cache_tests.rs`: its module doc explains itself by "the launcher invokes a gadget's `query()` synchronously on every keystroke. Repeating an expensive fetch on each call is wasteful".
 - Users among the gadgets (`rg 'RateLimitCache|cache::' gadgets/<each gadget>`): only `gadgets/app-torchsnap-zerotier/src/lib.rs:37`, which imports the constant `DEFAULT_TTL` and compares an age against it (line 104). Nobody uses the type.
-- No author doc names the module: the docs site's gadget pages do not mention it.
+- One author doc names the module: torchsnap-docs `src/content/docs/development/interfaces/imports.mdx`, a paragraph near the start ("The prelude also has `cache`"). It goes with the module, on the branch `next`.
 - The same old wording survives in `gadgets/gadget-sdk/src/website_metadata.rs:164` ("per-keystroke `query()`, where a network round-trip is unacceptable").
 
 ## Why it is worth less than it costs
@@ -26,6 +26,12 @@ Nothing is released that authors build on, and the one in-repo user needs a one-
 Delete the module, its tests and its paragraph in the guide. ZeroTier gets a constant of its own for the age after which it refreshes its networks. Reword the comment in `website_metadata.rs`.
 
 What would be lost: a helper an author could write in fifteen lines.
+
+## The alternative: replace it instead of deleting it
+
+Checked on 2026-12-26: two gadgets hand-write what took the cache's place, a value with its age and the fact that a refresh is running. They are awake (`Probe`, `store_probe`) and ZeroTier (`NetworkList`, `store_poll`). A type such as `Refreshed<T>` could serve both. They differ in one point: after an action awake drops the value, while ZeroTier keeps it and marks it as expired.
+
+Recommendation: delete, and add no replacement. Two users with different rules are too few for a public type. [Give `Gadget::query` a mutable receiver](01MAT292KBSJ2NM1ZGCX4XVP73-give-gadget-query-a-mutable-receiver.md), if it lands, removes the `RefCell` that makes both copies look heavier than they are.
 
 ## Effort and risk
 
@@ -40,8 +46,8 @@ Found by Fable in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. zerotier's tests use `DEFAULT_TTL` in six places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type; adjust those.
+- Holds. zerotier's tests use `DEFAULT_TTL` in six places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type; adjust those.
 
 ## Found in the check of 2026-11-29 (verify batch 02)
 
-`gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type too.
+`gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type too.

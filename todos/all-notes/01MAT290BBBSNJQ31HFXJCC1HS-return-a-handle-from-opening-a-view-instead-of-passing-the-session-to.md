@@ -103,4 +103,4 @@ Effort: large.
 
 - Relates to: [Use the host's view message, excerpt, open request and session id in the app's ports instead of copies of them](01MAT29046SB67EH54J0QYRYW6-use-the-hosts-view-message-excerpt-open-request-and-session-id-in-the.md), the first step; do it before or in the same series
 - Relates to: [Give the launcher port one scripted fake instead of fifteen hand-written ones and the demo backend](01M8MJYPJG7TX3RC12X34V00ZQ-give-the-launcher-port-one-scripted-fake-instead-of-fifteen-hand.md), whose fake then covers views through one handle
-- Relates to: [Split the GadgetHost god object into its five responsibilities](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadgethost-god-object-into-its-five-responsibilities.md), which owns the question of the host's own eight forwards (shape D)
+- Relates to: [Split the gadget host's lib.rs into one file per responsibility](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadget-hosts-lib-rs-into-one-file-per-responsibility.md), which owns the question of the host's own eight forwards (shape D)

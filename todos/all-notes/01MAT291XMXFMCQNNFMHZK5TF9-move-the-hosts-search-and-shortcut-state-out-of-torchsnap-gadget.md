@@ -38,4 +38,4 @@ Effort: small.
 
 ## Relations
 
-- Relates to: [Split the GadgetHost god object into its five responsibilities](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadgethost-god-object-into-its-five-responsibilities.md)
+- Relates to: [Split the gadget host's lib.rs into one file per responsibility](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadget-hosts-lib-rs-into-one-file-per-responsibility.md)

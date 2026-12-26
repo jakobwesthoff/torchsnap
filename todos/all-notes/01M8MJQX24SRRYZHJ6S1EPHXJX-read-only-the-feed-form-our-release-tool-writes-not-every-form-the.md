@@ -10,6 +10,15 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security
 
 The update feed parser of `torchsnap-updates` was ported from `tauri-plugin-updater` and accepts every spelling that plugin accepted. Torchsnap's feed is written by one tool of this repository, `tools/release-feed`, in one form. The other forms are dead input: nothing produces them, and a feed that used them would be a mistake worth an error.
 
+## Changes a decision
+
+ADR 0025 (Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux) lists the checks of the client. Step 2 begins "The feed parses as the plugin parses it" and allows a leading `v` and "the static `platforms` form or the dynamic top-level one". Step 5 verifies the signature "as the plugin does it".
+
+- What it wanted: the new client should accept every feed an installed 0.16 accepts, while the client was ported.
+- What it costs today: see "Why it is worth less than it costs".
+- What would be lost: a change of the feed's form would need a new client first.
+- The amending ADR would say: "The client reads the one form that `tools/release-feed` writes: `version` as semver without a `v`, and `platforms` with `darwin-<arch>` and `linux-<arch>`. What the release tools write stays readable for the installed releases that update through the Tauri plugin."
+
 ## Finding
 
 `crates/torchsnap-updates/src/feed.rs` (module doc lines 7-16, code lines 79-258):
@@ -39,11 +48,10 @@ Small. `feed.rs`, `verify.rs`, their tests, the README of the crate. Check the r
 ## To assess
 
 - The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29), and `linux-x86_64` is the only other key our feeds carry. Is there any other feed in use?
-- Is "accept what the plugin accepts" a recorded decision (ADR 0025)? If so the ADR needs an amendment.
 
 Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. The 0.16.0 fixture and the rehearsal feed must still parse. No ADR records "accept what the plugin accepts" as far as the todo found; check ADR 0025 when amending docs.
+- Holds. The 0.16.0 fixture and the rehearsal feed must still parse.

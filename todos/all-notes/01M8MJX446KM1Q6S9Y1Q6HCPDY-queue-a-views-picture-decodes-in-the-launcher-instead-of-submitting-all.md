@@ -37,6 +37,15 @@ The refusal loop serves "the pool is full", which for any picture grid is every 
 
 What it loses: the explicit per-second ceiling. A gadget that changes thirty pictures on every tick keeps two pool threads busy for as long as it does so, which the pool's design already allows. If a CPU ceiling per gadget is wanted, it belongs in the pool, where it would also cover icons, not in one of its callers.
 
+## First step: the row icons in a type of their own
+
+Two reviewers proposed this independently on 2026-12-26. `ContentImages` already keeps the state of content pictures. The row icons have no such type: `icons`, `icon_tasks` and `icons_to_ask_again` are fields of `Launcher`, and `request_visible_icons`, `load_icon` and `start_icon_task` are about 135 lines of `windows/launcher/mod.rs`. Move them into `RowIcons` in `windows/launcher/row_icons.rs`, with `request(visible)` and `picture(icon, pixels)`. The queue then replaces the inside of two types of the same shape.
+
+- `row_icon` in `results_panel.rs` draws the fallback for an icon that waits to be asked again. `icon_pictures` in `view_panel.rs` does not look at that set. Choose one rule and test it.
+- The tasks run with the window (`spawn_in`), so `RowIcons` becomes an entity or takes a callback.
+- About eight places in `tests.rs` and ten in `jobs_tests.rs` read the fields.
+- `IconLoad` and `ContentLoad` in `models/launcher_jobs.rs` say nearly the same. Look at them once both types exist.
+
 ## Effort and risk
 
 Medium. `content_images_tests.rs` (529 lines) pins the refusal and the pixel second and needs rewriting. Check the visual tests of image grids for the order pictures appear in (frame order must stay), and that a view that scrolls fast drops decodes for pictures no longer drawn (the queue is the last frame's requests, so it does).

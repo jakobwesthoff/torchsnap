@@ -26,6 +26,8 @@ The hand-written page exists because it was built before, or beside, the data fo
 
 The General page is the same question at a larger size: four of its rows are plain toggles and a choice, while the shortcut recorder, launch at login (a platform model, not a setting), Show in Dock (a setting with a side effect) and the emblem are not. `PageView` already takes a shortcut renderer and a link opener. Whether General becomes data with two custom items, or stays hand-written as the one page that is special, is the second decision; I would do Developer first and judge by how it reads.
 
+General has the same test seam as Developer, whichever form its page takes (2026-12-26): the trait `GeneralHost` (`build_info`, `check_for_updates`, `show_welcome`), `AppHost`, the global `Wiring` and `install_host` in `pages/general.rs`. Its comment gives as the reason that the welcome and update windows could land later. They have landed. Only `screenshots.rs` and `docs_gallery.rs` call `install_host`, to show a fixed version and commit. The tests of `AppHost` already observe the update model and the window registry directly. A `BuildInfo` value in the page's `Services`, which the screenshots can replace, is enough, and the two calls become direct calls. Decide `DeveloperHost` and `GeneralHost` together.
+
 What it loses: the Developer page's exact layout (the select's fixed width of 160 points, the path under the button) becomes whatever `PageView` gives a choice and a note. Reference pictures of the page change.
 
 ## Effort and risk

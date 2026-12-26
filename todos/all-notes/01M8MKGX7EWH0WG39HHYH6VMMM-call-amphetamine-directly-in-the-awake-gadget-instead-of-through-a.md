@@ -27,6 +27,13 @@ Fold `amphetamine.rs` into plain functions (`status`, `start`, `stop`, `icon`) t
 
 What would be lost: nothing a user sees. A second backend later needs the boundary drawn again.
 
+## On the way
+
+Found in the cleanup review of 2026-12-26, both in `gadgets/app-torchsnap-awake/src/lib.rs`, and independent of the decision about the trait:
+
+- `build_spec` has an `unreachable!` for `Query::NoMatch`, which `query` filters out before. If `query::parse` returned `Option<Query>`, the variant and the panic would go.
+- `active_descriptor` and `replaces_descriptor` differ only in their first word. One function with that word as an argument is enough.
+
 ## Effort and risk
 
 Small. `gadgets/app-torchsnap-awake/src/` only; its tests keep driving the gadget through the fake host.

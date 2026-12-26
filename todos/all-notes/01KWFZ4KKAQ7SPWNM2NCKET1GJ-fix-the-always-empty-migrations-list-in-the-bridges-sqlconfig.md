@@ -45,7 +45,7 @@ Misleading structure for future readers; a test-only shadow of
 production config that can silently diverge from the real one.
 
 ## Proposal
-Either populate `SqlConfig` from the same data the cap request
-uses (single source of truth, tests then assert reality) or
-shrink it to what the tests actually need (`db_path` presence)
-and drop the `migrations` field.
+
+Delete `SqlConfig`, the bridge's `sql_config` and `sql_config_for_tests`. No production code reads them (checked on 2026-12-26). The parameter `app_data_dir` of `WasmGadgetBridge::new` is used only to build this value and goes with it.
+
+The tests that read it, such as `sql_config_path_isolated_by_gadget_id` in `bridge_tests.rs`, check a path that production does not use. `GadgetHost::build_provisioned_caps` in `crates/torchsnap-gadget-host/src/lib.rs` builds the real one. If no test there checks that two gadgets get two paths, add one.

@@ -10,6 +10,10 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 
 The theme of `torchsnap-ui` is built for an exchangeable set of colours: `ThemeSet { light, dark }`, `Theme::install(set, cx)`, a stored set in the global theme state and `installed_set`, which every change of appearance or of Reduce Motion reads back so a custom set survives it. The app never installs a set. The only caller of `Theme::install` and the only `ThemeSet` other than `ThemeSet::standard()` are in the theme's own tests.
 
+## Changes a decision
+
+ADR 0033 (Build the UI in GPUI and split the host into crates with a fixed layering), "The ui crate": "`Theme::install(ThemeSet, cx)` replaces the colours of both appearances. `ThemeSet` holds colours only; metrics and fonts stay the standard ones." The todo [Decide that `torchsnap-ui` is Torchsnap's own component crate and not a library for others](01MAT296YVWVSTG103V0Y22GYG-decide-that-torchsnap-ui-is-torchsnaps-own-component-crate-and-not-a.md) has the text of the amending ADR for this and two related points.
+
 ## Finding
 
 `crates/torchsnap-ui/src/theme/mod.rs`: `ThemeSet` and `ThemeSet::standard` (from line 51), `Theme::install` (line 136), `installed_set` (153), `ThemeState::set` (201), and the places that rebuild the theme from the installed set (`sync` at 112, `set_reduce_motion` at 162, `force` at 184). The module doc (line 12) says an app "installs its own `ThemeSet` with `Theme::install`". `rg 'Theme::install|ThemeSet' crates` outside this file finds `theme/tests.rs` only (10 lines).

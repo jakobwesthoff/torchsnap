@@ -27,6 +27,14 @@ Alternative: keep the architecture rule and drop the four `clippy.toml` entries.
 
 What would be lost: the rule over `gadgets/gadget-sql` and `gadgets/gadget-manifest`, which are members of the gadget workspace, not the root one; their `Cargo.toml` would need the same lint table, since the gadget workspace's clippy runs separately.
 
+The five own tables (app, ui, platform, clipboard, markdown) exist for one lint, `unwrap_used` (checked on 2026-12-26). Cargo lets a crate inherit the workspace table or write its own, not both, so each repeats the whole table, and the copies differ: platform and clipboard lack `return_self_not_must_use`. Put `unwrap_used = "deny"` into the workspace table as well and give all five `[lints] workspace = true`. A search found no `.unwrap()` in production code of any crate under `crates/`. The other crates use it in tests, so a root `clippy.toml` needs `allow-unwrap-in-tests = true`. The five have eight in tests today and could keep the ban by leaving the key out of their own `clippy.toml`; markdown has none and would take the root one. Test helpers outside a `cfg(test)` module need `expect()`. To confirm with one run: that clippy finds the root file for crates without their own, and what it means for the `gadgets/` workspace below the same root.
+
+The reasons in the four `clippy.toml` files cite "ADR 0033, D19". ADR 0033 has no D19. The entries go with this todo; whatever stays should drop it.
+
+## Changes a rule
+
+`docs/development.md`, "Lints", says "`unwrap_used` is denied in platform, clipboard, markdown, ui and app. Use `expect()` with the reason it cannot fail." New text: "`unwrap_used` is denied in the production code of every crate. Use `expect()` with the reason it cannot fail." Nothing is lost, as no production code uses it.
+
 ## Effort and risk
 
 Small to medium: a lint table in two workspace manifests, `[lints] workspace = true` in each member (some already have `[lints]` sections of their own to merge), allows in the build scripts and examples that print, then the deletions. `just lint` shows every site at once.

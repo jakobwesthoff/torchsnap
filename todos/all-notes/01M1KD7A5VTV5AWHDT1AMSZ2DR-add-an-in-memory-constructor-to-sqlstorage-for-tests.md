@@ -34,6 +34,8 @@ private `open_with`:
 pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 ```
 
+[A cleanup planned on 2026-12-26](01MAT2912N88W7VTMB9AQB4PQ1-remove-the-bounded-half-of-sqlstorage-and-keep-the-statement-bounds.md) removes `open_bounded`, which only tests call, and folds `open_with` into `open`. If it has landed, split the body of `open` instead: one function that takes a connection and applies the settings, the confinement and the migrations, called by `open` and `open_in_memory`.
+
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
 keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs` and
