@@ -1,0 +1,210 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::time::Duration;
+
+use gpui::{Context, Empty, Render, TestAppContext, WindowHandle};
+use serde_json::json;
+
+use super::*;
+use crate::test_support::settings::{FakeSettings, settings_model};
+
+#[derive(Default)]
+struct Blank {
+    drawn: usize,
+}
+
+impl Render for Blank {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.drawn += 1;
+        Empty
+    }
+}
+
+fn january() -> DateTime<FixedOffset> {
+    "2027-01-10T20:00:00+01:00".parse().expect("a valid time")
+}
+
+fn may() -> DateTime<FixedOffset> {
+    "2027-05-10T20:00:00+02:00".parse().expect("a valid time")
+}
+
+struct Rig {
+    settings: Entity<SettingsModel>,
+    window: WindowHandle<Blank>,
+}
+
+/// A window beside a snowfall under `clock`, without a time zone table, so
+/// the place is unknown.
+fn rig(clock: fn() -> DateTime<FixedOffset>, cx: &mut TestAppContext) -> Rig {
+    let settings = cx.update(|cx| {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        init(settings.clone(), Arc::default(), clock, cx);
+        settings
+    });
+    let window = cx.add_window(|_, _| Blank::default());
+    Rig { settings, window }
+}
+
+fn figure() -> StandingFigure {
+    let pixels = image::RgbaImage::from_fn(96, 96, |x, y| {
+        let inside = (24..72).contains(&x) && y >= 24;
+        image::Rgba([120, 80, 40, if inside { 255 } else { 0 }])
+    });
+    StandingFigure {
+        image: Arc::new(render_image_from_rgba(pixels)),
+        stand: Stand {
+            left: 292.0,
+            top: -86.0,
+            size: 96.0,
+            ground: 10.0,
+        },
+    }
+}
+
+impl Rig {
+    fn open_with(&self, figure: Option<StandingFigure>, cx: &mut TestAppContext) -> Option<Snow> {
+        self.window
+            .update(cx, |_, window, cx| begin(figure, 1.0, window, cx))
+            .expect("the window is open")
+    }
+
+    fn open(&self, cx: &mut TestAppContext) -> Option<Snow> {
+        self.open_with(None, cx)
+    }
+
+    fn open_times(&self, times: u32, cx: &mut TestAppContext) -> Snow {
+        for _ in 1..times {
+            self.open(cx).expect("it snows");
+        }
+        self.open(cx).expect("it snows")
+    }
+}
+
+/// How many pictures lie on the card and on the figure `after` the opening.
+fn lying(snow: &Snow, after: f32, cx: &mut TestAppContext) -> (usize, usize) {
+    let passed = cx.update(|cx| cx.background_executor().now() - snow.opened);
+    cx.executor()
+        .advance_clock(Duration::from_secs_f32(after).saturating_sub(passed));
+    let layers = cx.update(|cx| snow.layers(cx));
+    assert!(layers.behind.is_some() && layers.in_front.is_some());
+    (layers.on_card.len(), layers.on_figure.len())
+}
+
+// ---- when it snows ----
+
+#[gpui::test]
+fn without_a_start_it_never_snows(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Blank::default());
+    let snow = window
+        .update(cx, |_, window, cx| begin(None, 1.0, window, cx))
+        .expect("the window is open");
+    assert!(snow.is_none());
+}
+
+#[gpui::test]
+fn it_snows_in_winter_and_not_in_spring(cx: &mut TestAppContext) {
+    assert!(rig(january, cx).open(cx).is_some());
+    assert!(rig(may, cx).open(cx).is_none());
+}
+
+#[gpui::test]
+fn the_setting_ends_the_snow_and_clears_the_card(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    rig.open_times(5, cx);
+    let set = |on: bool, cx: &mut TestAppContext| {
+        rig.settings.update(cx, |settings, cx| {
+            settings.set_raw("launcher_snow", json!(on), cx);
+        });
+        cx.run_until_parked();
+    };
+    set(false, cx);
+    assert!(rig.open(cx).is_none());
+    set(true, cx);
+    let snow = rig.open(cx).expect("it snows again");
+    assert!(matches!(snow.before, Before::Bare));
+}
+
+#[gpui::test]
+fn with_reduced_motion_it_does_not_snow(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    cx.update(|cx| torchsnap_ui::theme::Theme::set_reduce_motion(true, cx));
+    assert!(rig.open(cx).is_none());
+}
+
+// ---- across openings ----
+
+#[gpui::test]
+fn snow_stays_from_opening_to_opening_until_it_slides_and_starts_anew(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    assert!(matches!(rig.open_times(1, cx).before, Before::Bare));
+    for opening in 2..=12 {
+        let before = rig.open_times(1, cx).before;
+        assert!(matches!(before, Before::Stays(_)), "opening {opening}");
+    }
+    assert!(matches!(rig.open_times(1, cx).before, Before::Slides(_)));
+    assert!(matches!(rig.open_times(1, cx).before, Before::Stays(_)));
+}
+
+#[gpui::test]
+fn every_opening_has_its_own_snowfall(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    let (first, second) = (rig.open_times(1, cx), rig.open_times(1, cx));
+    assert_ne!(first.flakes.random(1), second.flakes.random(1));
+}
+
+// ---- in one window ----
+
+#[gpui::test]
+fn a_window_with_snow_draws_by_itself(cx: &mut TestAppContext) {
+    for (clock, moves) in [(january as fn() -> _, true), (may, false)] {
+        let rig = rig(clock, cx);
+        rig.open(cx);
+        cx.run_until_parked();
+        let drawn = |cx: &mut TestAppContext| {
+            rig.window
+                .read_with(cx, |view, _| view.drawn)
+                .expect("the window is open")
+        };
+        let before = drawn(cx);
+        for _ in 0..5 {
+            cx.executor().advance_clock(Duration::from_millis(40));
+            rig.window
+                .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+                .expect("the window is open");
+            cx.run_until_parked();
+        }
+        assert_eq!(drawn(cx) - before, if moves { 5 } else { 0 });
+    }
+}
+
+#[gpui::test]
+fn new_snow_fades_in_over_what_lay_there(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    let first = rig.open_times(1, cx);
+    assert_eq!(lying(&first, 0.0, cx), (1, 0));
+    assert_eq!(first.grown(0.0), 0.0);
+    assert!(first.grown(1.0) > first.grown(0.5));
+    assert_eq!(first.grown(GROW_AFTER + GROW_SECONDS + 0.01), 1.0);
+
+    let second = rig.open_times(1, cx);
+    assert_eq!(lying(&second, 3.0, cx), (2, 0));
+}
+
+#[gpui::test]
+fn full_snow_is_gone_after_the_slide_and_the_new_waits_for_it(cx: &mut TestAppContext) {
+    let snow = rig(january, cx).open_times(13, cx);
+    assert!(lying(&snow, 0.3, cx).0 > 1);
+    assert_eq!(snow.grown(0.7), 0.0);
+    assert_eq!(lying(&snow, slide::SECONDS + 0.01, cx), (1, 0));
+}
+
+#[gpui::test]
+fn a_figure_carries_snow_of_its_own(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    let first = rig.open_with(Some(figure()), cx).expect("it snows");
+    assert_eq!(lying(&first, 0.0, cx), (1, 1));
+    let second = rig.open_with(Some(figure()), cx).expect("it snows");
+    assert_eq!(lying(&second, 0.0, cx), (2, 2));
+}

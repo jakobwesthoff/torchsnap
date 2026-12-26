@@ -54,8 +54,13 @@ PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_APP = os.path.join(PROJECT_DIR, "target/bundle/Torchsnap.app")
 SOCKET_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-instance-socket")
 
-# Keeps the instance quiet: no welcome window, no update check.
-PROFILE_SETTINGS = {"welcome.seen_revision": 999, "updates.automatic_checks": False}
+# Keeps the instance quiet: no welcome window, no update check. Without the
+# winter's snow the numbers compare all year.
+PROFILE_SETTINGS = {
+    "welcome.seen_revision": 999,
+    "updates.automatic_checks": False,
+    "launcher_snow": False,
+}
 
 DEFAULT_QUERIES = ["Safari", "Terminal", "term", "set"]
 

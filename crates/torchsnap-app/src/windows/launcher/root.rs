@@ -13,6 +13,7 @@ use torchsnap_ui::motion;
 use torchsnap_ui::overlay::focus_trap::FocusTrap;
 use torchsnap_ui::overlay::modal::BehindModal;
 
+use super::snow::SnowLayers;
 use super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 use crate::shared::launcher_parts::LauncherMascot;
 
@@ -32,24 +33,32 @@ pub(super) struct LauncherRoot {
     pub(super) confirmation: Option<AnyElement>,
     pub(super) announcement: Option<AnyElement>,
     pub(super) mascot: Option<LauncherMascot>,
+    pub(super) snow: SnowLayers,
 }
 
 impl RenderOnce for LauncherRoot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let root = self.root.child(
-            self.trap
-                .contain(div())
-                .absolute()
-                .top(px(CARD_TOP_OFFSET))
-                .left(px(SHADOW_PADDING))
-                .w(px(CARD_WIDTH))
-                // A screen reader stays in the overlay's dialog while it
-                // shows, as Tab does.
-                .child(BehindModal::new("launcher-behind", self.behind_overlay).child(self.card))
-                .children(self.confirmation)
-                .children(self.announcement)
-                .children(self.mascot),
-        );
+        let snow = self.snow;
+        let card = self
+            .trap
+            .contain(div())
+            .absolute()
+            .top(px(CARD_TOP_OFFSET))
+            .left(px(SHADOW_PADDING))
+            .w(px(CARD_WIDTH))
+            // A screen reader stays in the overlay's dialog while it
+            // shows, as Tab does.
+            .child(BehindModal::new("launcher-behind", self.behind_overlay).child(self.card))
+            .children(snow.on_card)
+            .children(self.confirmation)
+            .children(self.announcement)
+            .children(self.mascot)
+            .children(snow.on_figure);
+        let root = self
+            .root
+            .children(snow.behind)
+            .child(card)
+            .children(snow.in_front);
         motion::window_fade(root, window, cx)
     }
 }

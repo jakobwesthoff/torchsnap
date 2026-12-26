@@ -219,7 +219,7 @@ fn appearance() -> SettingsPage {
             Section {
                 title: None,
                 items: vec![note(
-                    "Configure the Snappy mascot of the launcher to your liking.",
+                    "Configure Snappy and the snow of the launcher to your liking.",
                 )],
             },
             Section {

@@ -87,6 +87,7 @@ mod row_confirm_tests;
 #[cfg(test)]
 mod screenshots;
 pub mod session;
+mod snow;
 mod view;
 mod view_excerpts;
 mod view_handler;
@@ -421,6 +422,8 @@ pub struct Launcher {
     /// The mascot this window shows. The window owns the decoded image, so
     /// it is dropped with the window, however the window goes away.
     mascot: Option<PreparedMascot>,
+    /// What this opening shows of the winter's snow.
+    snow: Option<snow::Snow>,
     /// The alt text of the mascot, shown over the card after a double
     /// click on it.
     mascot_info: Entity<MascotInfoOverlay>,
@@ -648,6 +651,7 @@ impl Launcher {
             icons_to_ask_again: HashSet::new(),
             rendered_since_show: false,
             mascot: None,
+            snow: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             card_bounds: Rc::default(),
             _subscriptions: vec![
@@ -728,6 +732,8 @@ impl Launcher {
                 .is_none_or(|current| !Arc::ptr_eq(&current.image, &previous.image))
         {
             cx.drop_image(previous.image, Some(window));
+            // It lay on the figure that left. The next opening snows again.
+            self.snow = None;
         }
         cx.notify();
     }
@@ -1688,6 +1694,11 @@ impl Render for Launcher {
                 .as_deref()
                 .map(|text| announce::status_node(text).into_any_element()),
             mascot: mascot_element,
+            snow: self
+                .snow
+                .as_ref()
+                .map(|snow| snow.layers(cx))
+                .unwrap_or_default(),
         }
     }
 }
@@ -1929,7 +1940,7 @@ pub fn init(
             port,
             Arc::new(HeroIconAssets::new()),
             launcher_session,
-            settings,
+            settings.clone(),
         )
         .with_gadgets(gadgets),
     );
@@ -1939,6 +1950,12 @@ pub fn init(
             .as_deref()
             .map(TimezoneCoordinates::of)
             .unwrap_or_default(),
+    );
+    snow::init(
+        settings,
+        time_zones.clone(),
+        || chrono::Local::now().fixed_offset(),
+        cx,
     );
     mascot_lifecycle::init(mascots, time_zones, cx);
     registry::register::<Launcher>(cx);

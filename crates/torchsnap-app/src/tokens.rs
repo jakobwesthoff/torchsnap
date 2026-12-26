@@ -4,9 +4,10 @@
 
 //! The colours only Torchsnap's windows use, beside the general tokens of
 //! `torchsnap_ui::theme`: the console's log levels and the dots that tell
-//! gadgets apart. They follow the appearance of the installed theme.
+//! gadgets apart. They follow the appearance of the installed theme. The
+//! snow's colours are the exception, as the desktop lies behind them.
 
-use gpui::{App, Hsla, rgb};
+use gpui::{App, Hsla, hsla, rgb};
 use torchsnap_ui::primitive::style::tint;
 use torchsnap_ui::theme::radix::{DANGER, INFO, NEUTRAL, WARNING};
 use torchsnap_ui::theme::{Appearance, Colors, Theme};
@@ -44,12 +45,21 @@ pub struct AppColors {
     /// list's surface and from the divider's own border, and the
     /// theme's `text_secondary` reads on it at 4.5:1 or more.
     pub console_day_divider: Hsla,
+
+    /// A falling flake, and the halo that keeps it visible on a light
+    /// desktop. The desktop does not follow the theme, so both are the same
+    /// in either appearance.
+    pub snow_flake: Hsla,
+    pub snow_halo: Hsla,
 }
 
 /// The alpha of the dark debug and trace colours, the text role at 0x66 and
 /// 0x40 of 0xff.
 const DARK_DEBUG_ALPHA: f32 = 0x66 as f32 / 255.0;
 const DARK_TRACE_ALPHA: f32 = 0x40 as f32 / 255.0;
+
+const SNOW_FLAKE: Hsla = hsla(0.0, 0.0, 1.0, 1.0);
+const SNOW_HALO: Hsla = hsla(0.59, 0.45, 0.55, 0.38);
 
 /// The error, warn and info colours of the appearance.
 fn solid_levels(dark: bool) -> (Hsla, Hsla, Hsla) {
@@ -96,6 +106,9 @@ impl AppColors {
             emblem_rim: gpui::transparent_black(),
 
             console_day_divider: rgb(0xe5e7eb).into(),
+
+            snow_flake: SNOW_FLAKE,
+            snow_halo: SNOW_HALO,
         }
     }
 
@@ -132,6 +145,9 @@ impl AppColors {
             emblem_rim: Hsla::from(rgb(0xf3efe2)).alpha(0.75),
 
             console_day_divider: rgb(0x262628).into(),
+
+            snow_flake: SNOW_FLAKE,
+            snow_halo: SNOW_HALO,
         }
     }
 

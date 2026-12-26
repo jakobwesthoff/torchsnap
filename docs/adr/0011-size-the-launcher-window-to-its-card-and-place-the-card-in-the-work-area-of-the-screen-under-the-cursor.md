@@ -8,6 +8,8 @@ Accepted
 
 Amended by [2. Open windows through a registry that presents, fades and closes them by kind](0002-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md)
 
+Amended by [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md)
+
 ## Context
 
 The launcher window is transparent and holds the card, the card's shadow

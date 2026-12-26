@@ -43,6 +43,14 @@ impl MascotMode {
         }
     }
 
+    /// The line the mascot's feet stand on, below the card's top edge.
+    pub fn feet_y(self) -> f32 {
+        match self {
+            Self::Center | Self::Off => CENTER_FEET_Y,
+            Self::Sidekick => SIDEKICK_FEET_Y,
+        }
+    }
+
     /// Displayed size in points.
     pub fn size(self) -> f32 {
         match self {
@@ -119,7 +127,7 @@ pub fn place(mode: MascotMode, info: Option<&MascotInfo>, card_width: f32) -> Ma
     match mode {
         MascotMode::Center | MascotMode::Off => MascotPlacement {
             left: card_width / 2.0 - size * anchor.x,
-            top: CENTER_FEET_Y - size * anchor.y,
+            top: mode.feet_y() - size * anchor.y,
             size,
             anchor_from_right: None,
         },
@@ -131,7 +139,7 @@ pub fn place(mode: MascotMode, info: Option<&MascotInfo>, card_width: f32) -> Ma
             let right = (SIDEKICK_ANCHOR_INSET - size * anchor.x).max(-size * box_left);
             MascotPlacement {
                 left: card_width - right - size,
-                top: SIDEKICK_FEET_Y - size * anchor.y,
+                top: mode.feet_y() - size * anchor.y,
                 size,
                 anchor_from_right: Some(right + size * anchor.x),
             }

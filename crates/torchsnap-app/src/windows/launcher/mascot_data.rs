@@ -5,8 +5,8 @@
 //! The mascot export read into memory, and the draw over it.
 //!
 //! The export is `mascots.json` and `mascot-groups.json` in the mascot
-//! store, plus `occasions.json`, which ships inside the binary because it is code-side
-//! configuration of the draw (it names the conditions of
+//! store, plus `occasions.json`, which ships inside the binary because it
+//! is code-side configuration of the draw (it names the conditions of
 //! `crate::mascot::conditions`). The draw itself is
 //! `crate::mascot::selection::draw_mascot`: this module supplies its data.
 

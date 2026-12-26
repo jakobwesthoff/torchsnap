@@ -13,16 +13,33 @@ use gpui::{
 };
 use torchsnap_platform::Rect;
 
+use super::mascot_lifecycle::PreparedMascot;
+use super::snow::{Stand, StandingFigure};
 use super::{
-    CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
-    unplaced_window_height,
+    CARD_TOP_OFFSET, CARD_WIDTH, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
+    snow, unplaced_window_height,
 };
+use crate::shared::launcher_parts::mascot;
 use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// How long the launcher takes to fade in when it opens.
 pub(super) const FADE_IN_DURATION: Duration = Duration::from_millis(80);
 /// How long it takes to fade out before it closes.
 pub(super) const FADE_OUT_DURATION: Duration = Duration::from_millis(100);
+
+/// The mascot as the snow needs it: its picture and where it stands.
+pub(super) fn standing(mascot: &PreparedMascot) -> StandingFigure {
+    let placement = mascot::place(mascot.mode, mascot.info.as_ref(), CARD_WIDTH);
+    StandingFigure {
+        image: mascot.image.clone(),
+        stand: Stand {
+            left: placement.left,
+            top: placement.top,
+            size: placement.size,
+            ground: mascot.mode.feet_y(),
+        },
+    }
+}
 
 impl WindowSpec for Launcher {
     const ID: WindowId = WindowId::Launcher;
@@ -86,7 +103,10 @@ impl WindowSpec for Launcher {
         let mut launcher = Launcher::new(window, cx);
         // The mascot is drawn for the moment the window opens, at the scale
         // of the screen it opens on.
-        launcher.mascot = mascot_lifecycle::pick(mascot_lifecycle::launch_scale(), cx);
+        let scale = mascot_lifecycle::launch_scale();
+        launcher.mascot = mascot_lifecycle::pick(scale, cx);
+        let figure = launcher.mascot.as_ref().map(standing);
+        launcher.snow = snow::begin(figure, scale as f32, window, cx);
         if let Some(query) = session::take_pending_query(cx) {
             launcher.set_query(&query, window, cx);
         }

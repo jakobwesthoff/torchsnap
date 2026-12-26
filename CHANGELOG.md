@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- In winter it snows in the launcher, from December to February and in the
+  southern hemisphere from June to August. Snow settles on the card and on
+  Snappy, grows with every opening and slides off when there is too much of
+  it. The switch "Let it snow in the launcher" on the Appearance page of
+  Settings turns it off. It never snows while the system reduces motion.
+
 ### Changed
 
+- The launcher's window has 16 points more room above Snappy. On a small
+  screen the search field sits a little lower.
 - For gadget authors: `open_url`, `open_path`, `reveal_path` and writing to
   the clipboard need a user action in the last 30 seconds, such as an action
   on a row, a shortcut, a click in a view or a button on the gadget's settings

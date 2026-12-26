@@ -285,8 +285,9 @@ fi
 
 PROFILE="$(mktemp -d /tmp/ts-bench.XXXXXX)"
 mkdir -p "$PROFILE/config/app.torchsnap"
-# Keeps the instance quiet: no welcome window, no update check.
-echo '{"welcome.seen_revision": 999, "updates.automatic_checks": false}' \
+# Keeps the instance quiet: no welcome window, no update check. Without the
+# winter's snow the numbers compare all year.
+echo '{"welcome.seen_revision": 999, "updates.automatic_checks": false, "launcher_snow": false}' \
     >"$PROFILE/config/app.torchsnap/settings.json"
 SOCK="$("$SCRIPT_DIR/test-instance-socket" "$PROFILE")"
 

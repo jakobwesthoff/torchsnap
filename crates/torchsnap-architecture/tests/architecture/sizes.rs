@@ -385,6 +385,26 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "the section header height a docs scene gives its own virtual list",
     ),
     (
+        "torchsnap-app/src/windows/launcher/snow/figure.rs",
+        "TUNED_SIZE",
+        "the picture size the outline's distances are tuned at",
+    ),
+    (
+        "torchsnap-app/src/windows/launcher/snow/profile.rs",
+        "CARD_SNOW_HEIGHT",
+        "the height of drawn snow, not a size of the interface",
+    ),
+    (
+        "torchsnap-app/src/windows/launcher/snow/profile.rs",
+        "CAP_HEIGHT",
+        "the height of drawn snow, not a size of the interface",
+    ),
+    (
+        "torchsnap-app/src/windows/launcher/snow/profile.rs",
+        "FEET_HEIGHT",
+        "the height of drawn snow, not a size of the interface",
+    ),
+    (
         "torchsnap-app/src/windows/settings/mod.rs",
         "WINDOW_SIZE",
         "a window's size in points",

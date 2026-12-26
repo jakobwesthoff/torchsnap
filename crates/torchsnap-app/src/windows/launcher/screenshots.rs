@@ -43,6 +43,8 @@ use torchsnap_ui_kit::{
     Action as KitAction, Actions, Dimensions, Edges, Icon, Primitive, Size, Space,
 };
 
+use super::mascot_data::{MascotData, ORIGINAL};
+use super::mascot_lifecycle::PreparedMascot;
 use super::session::LauncherWindow;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
@@ -50,6 +52,7 @@ use crate::ports::launcher::{
     Action, IconBytes, InlineView, LauncherPort, SearchHandle, SearchMessage, SearchSink,
     SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
 };
+use crate::shared::launcher_parts::mascot::{self, MascotMode};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
@@ -2062,8 +2065,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
 
 /// A flat disc standing in for a mascot, drawn in a colour that tells it
 /// from the card.
-fn fixture_mascot() -> super::mascot_lifecycle::PreparedMascot {
-    use crate::shared::launcher_parts::mascot::MascotMode;
+fn fixture_mascot() -> PreparedMascot {
     const EDGE: u32 = 192;
     let centre = f64::from(EDGE) / 2.0;
     let pixels = RgbaImage::from_fn(EDGE, EDGE, |x, y| {
@@ -2074,7 +2076,7 @@ fn fixture_mascot() -> super::mascot_lifecycle::PreparedMascot {
             image::Rgba([0, 0, 0, 0])
         }
     });
-    super::mascot_lifecycle::PreparedMascot {
+    PreparedMascot {
         mode: MascotMode::Sidekick,
         variant: "fixture".into(),
         info: None,
@@ -2082,6 +2084,92 @@ fn fixture_mascot() -> super::mascot_lifecycle::PreparedMascot {
         file_size: EDGE,
         random: false,
     }
+}
+
+/// The plain Snappy at `scale`, as the launcher decodes it.
+fn snappy(mode: MascotMode, scale: f32) -> PreparedMascot {
+    let store = crate::test_support::mascot_set::dir_store();
+    let data = MascotData::load(&store).expect("the checkout has the export");
+    let file_size = mascot::file_size_for(mode.size(), scale);
+    let name = mascot::image_name(ORIGINAL, file_size);
+    PreparedMascot {
+        mode,
+        variant: ORIGINAL.into(),
+        info: data.info(ORIGINAL).cloned(),
+        image: mascot::decode(&store, &name, mode == MascotMode::Sidekick)
+            .expect("the export has the file"),
+        file_size,
+        random: false,
+    }
+}
+
+/// The empty launcher `seconds` after its opening number `openings` of a
+/// winter.
+fn launcher_in_snow(
+    appearance: WindowAppearance,
+    mode: MascotMode,
+    openings: u32,
+    seconds: f32,
+) -> RgbaImage {
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        |cx: &mut App| {
+            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings.clone(),
+                )
+                .on_test_executor(),
+            );
+            let january = || "2027-01-10T20:00:00+01:00".parse().expect("a valid time");
+            super::snow::init(settings, Arc::default(), january, cx);
+        },
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    let scale = window.scale_factor();
+                    launcher.mascot = Some(snappy(mode, scale));
+                    for _ in 0..openings {
+                        let figure = launcher.mascot.as_ref().map(super::window::standing);
+                        launcher.snow = super::snow::begin(figure, scale, window, cx);
+                    }
+                })
+                .expect("the window is open");
+            cx.advance_clock(std::time::Duration::from_secs_f32(seconds));
+            handle
+                .update(cx, |_, _, cx| cx.notify())
+                .expect("the window is open");
+        },
+    ))
+}
+
+#[test]
+fn launcher_snow() {
+    check_both("launcher-snow", |appearance| {
+        launcher_in_snow(appearance, MascotMode::Center, 9, 6.0)
+    });
+}
+
+#[test]
+fn launcher_snow_sidekick() {
+    check_both("launcher-snow-sidekick", |appearance| {
+        launcher_in_snow(appearance, MascotMode::Sidekick, 12, 6.0)
+    });
+}
+
+/// Full snow on its way over the card's sides.
+#[test]
+fn launcher_snow_slides() {
+    check_both("launcher-snow-slides", |appearance| {
+        launcher_in_snow(appearance, MascotMode::Center, 13, 0.6)
+    });
 }
 
 /// GPUI draws a frame as BGRA, so the disc must reach the renderer the way

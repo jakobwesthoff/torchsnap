@@ -178,6 +178,52 @@ fn install_with_mascots(cx: &mut App) {
     registry::register::<Launcher>(cx);
 }
 
+/// Snow in a launcher with mascots, in the middle of winter.
+fn install_with_snow(cx: &mut App) {
+    install_with_mascots(cx);
+    let settings = cx.global::<LauncherWindow>().settings.clone();
+    let january = || "2027-01-10T20:00:00+01:00".parse().expect("a valid time");
+    crate::windows::launcher::snow::init(settings, Arc::default(), january, cx);
+}
+
+fn it_snows(cx: &App) -> bool {
+    let handle = launcher_window(cx).expect("the launcher is open");
+    handle.read(cx).expect("the window is open").snow.is_some()
+}
+
+#[gpui::test]
+fn a_launcher_that_opens_in_winter_shows_snow(cx: &mut TestAppContext) {
+    torchsnap_platform::fake::Fake::new()
+        .main_thread()
+        .install();
+    cx.update(|cx| {
+        install_with_snow(cx);
+        show(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|cx| it_snows(cx)));
+
+    cx.update(hide);
+    finish_fade(cx);
+    cx.update(show);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| it_snows(cx)), "and at the next opening");
+}
+
+#[gpui::test]
+fn the_snow_leaves_with_the_mascot_it_lay_on(cx: &mut TestAppContext) {
+    torchsnap_platform::fake::Fake::new()
+        .main_thread()
+        .install();
+    cx.update(|cx| {
+        install_with_snow(cx);
+        show(cx);
+    });
+    cx.run_until_parked();
+    set_mascot_setting("mascot_mode", serde_json::json!("off"), cx);
+    assert!(!cx.update(|cx| it_snows(cx)));
+}
+
 /// Lets a window that fades out finish and be removed.
 fn finish_fade(cx: &mut TestAppContext) {
     cx.executor()

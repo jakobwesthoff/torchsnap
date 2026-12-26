@@ -1,0 +1,56 @@
+# 78. Let it snow in the launcher as an ornament of its own
+
+Date: 2026-12-26
+
+## Status
+
+Accepted
+
+Amends [11. Size the launcher window to its card and place the card in the work area of the screen under the cursor](0011-size-the-launcher-window-to-its-card-and-place-the-card-in-the-work-area-of-the-screen-under-the-cursor.md)
+
+## Context
+
+During winter it shall snow in the launcher: flakes around the card, and snow
+that settles on the card and on Snappy. The snow is an ornament. It must
+not get in the way of the launcher's own code, and it needs the window drawn
+many times a second.
+
+## Decision
+
+The snow lives in one folder, `windows/launcher/snow/`. The launcher calls
+`begin` when its window opens and paints the layers it gets back between its
+own elements. The snow knows Snappy only as a picture with a place to stand,
+so any figure works, and the card by its width and corner radius.
+
+It snows from December to February, in the southern hemisphere from June to
+August. The time zone tells the hemisphere, by the table in `crate::location`
+that the seasonal mascots use as well. An unknown place counts as north. A
+switch in Settings under Appearance, on by default, turns it off. With Reduce
+Motion it never snows.
+
+Each opening adds one of twelve pieces. The next opening after the twelfth
+shows the snow slide off and starts anew. The count is kept in memory only.
+
+Lying snow is painted into pictures once, on the main thread before the
+window opens, from the outline in Snappy's pixels and Perlin noise. Where a
+flake or a piece of sliding snow is follows from the time since the opening
+and, for flakes, a seed of that opening. `pace.rs` draws the window again 30 times a second on the display's
+own frames. It is the only place that knows a frame rate.
+
+The window has 16 points more room above the mascot, all year, so that snow
+fits on a figure that fills its picture.
+
+## Consequences
+
+- While it snows, an open launcher draws all the time, not only when
+  something changes.
+- An opening in winter takes longer by the time the pictures need, a few
+  milliseconds each.
+- The switch and a change of season show at the next opening, not in an open
+  launcher.
+- A mascot replaced while the launcher is open takes the snow with it until
+  the next opening.
+- On a screen of another scale the lying snow is a little blurred until the
+  next opening.
+- On a work area lower than about 792 points the card sits up to 16 points
+  lower, and a small screen may show one row less.
