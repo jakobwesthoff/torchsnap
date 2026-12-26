@@ -88,8 +88,34 @@ fn rejects_a_version_that_is_not_semver() {
 #[test]
 fn rejects_a_pub_date_that_is_not_rfc3339() {
     let mut json = static_feed("0.17.0", &["darwin-aarch64"]);
-    json["pub_date"] = "6 November 2026".into();
-    assert!(feed(json).is_err());
+    for date in [
+        "6 November 2026",
+        "",
+        "2026-11-06",
+        "2026-11-06T13:59:33",
+        "2026-02-30T00:00:00Z",
+        "2026-11-06T13:59:33Z and more",
+    ] {
+        json["pub_date"] = date.into();
+        assert!(feed(json.clone()).is_err(), "{date:?}");
+    }
+}
+
+#[test]
+fn a_pub_date_in_any_form_of_rfc3339_is_kept_as_written() {
+    let mut json = static_feed("0.17.0", &["darwin-aarch64"]);
+    for date in [
+        "2026-11-06T13:59:33Z",
+        "2026-11-06T13:59:33.123Z",
+        "2026-11-06T13:59:33.123456789Z",
+        "2026-11-06T13:59:33+00:00",
+        "2026-11-06T14:59:33+01:00",
+        "2026-11-06T08:29:33-05:30",
+    ] {
+        json["pub_date"] = date.into();
+        let feed = feed(json.clone()).expect("the feed parses");
+        assert_eq!(feed.pub_date.as_deref(), Some(date));
+    }
 }
 
 #[test]

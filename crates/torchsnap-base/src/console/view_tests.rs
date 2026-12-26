@@ -717,6 +717,58 @@ fn a_copy_line_has_time_level_source_host_target_message_duration_fields_and_op(
     );
 }
 
+/// Set in the child process of
+/// [`a_copy_line_names_the_wall_clock_on_both_sides_of_a_clock_change`].
+const CLOCK_CHANGE_CHILD: &str = "TORCHSNAP_CLOCK_CHANGE_CHILD";
+
+/// A process reads its time zone from `TZ`, so the test runs itself again
+/// in Berlin's.
+#[test]
+fn a_copy_line_names_the_wall_clock_on_both_sides_of_a_clock_change() {
+    if std::env::var_os(CLOCK_CHANGE_CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args([
+                "--exact",
+                "console::view::tests::a_copy_line_names_the_wall_clock_on_both_sides_of_a_clock_change",
+                "--test-threads=1",
+            ])
+            .env(CLOCK_CHANGE_CHILD, "1")
+            .env("TZ", "Europe/Berlin")
+            .output()
+            .expect("the child runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let hour = Duration::from_secs(3600);
+    // 2026-03-29 01:00 UTC, when Berlin's clocks skip 02:00 to 03:00, and
+    // 2026-10-25 01:00 UTC, when they repeat it.
+    let gap = SystemTime::UNIX_EPOCH + Duration::from_secs(1_774_746_000);
+    let fold = SystemTime::UNIX_EPOCH + Duration::from_secs(1_792_890_000);
+    let millisecond = Duration::from_millis(1);
+    for (time, expected) in [
+        (gap - millisecond, "2026-03-29 01:59:59.999"),
+        (gap, "2026-03-29 03:00:00.000"),
+        (fold - hour, "2026-10-25 02:00:00.000"),
+        (fold - millisecond, "2026-10-25 02:59:59.999"),
+        (fold, "2026-10-25 02:00:00.000"),
+        (fold + hour, "2026-10-25 03:00:00.000"),
+        // Midnight in Berlin is 23:00 UTC of the day before.
+        (gap - 2 * hour, "2026-03-29 00:00:00.000"),
+        (gap - 2 * hour - millisecond, "2026-03-28 23:59:59.999"),
+    ] {
+        let mut record = full_record();
+        record.time = time;
+        let line = View::copy_line(&record);
+        assert!(line.starts_with(&format!("{expected} INFO")), "{line}");
+    }
+}
+
 #[test]
 fn a_guest_record_has_no_host_tag_and_a_record_without_a_gadget_says_torchsnap() {
     let mut guest = full_record();

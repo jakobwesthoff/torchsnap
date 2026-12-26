@@ -339,6 +339,29 @@ fn two_recoveries_in_one_second_keep_both_files() {
 }
 
 #[test]
+fn a_damaged_file_is_named_after_the_local_time_to_the_second() {
+    use chrono::TimeZone as _;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "{").expect("write");
+    let now = chrono::Local
+        .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
+        .single()
+        .expect("no zone changes its clock then");
+
+    let recovered = recover_at(&path, Durability::Synced, now)
+        .expect("recovers")
+        .1
+        .expect("moved");
+
+    assert_eq!(
+        recovered.moved_to,
+        dir.path().join("settings.json.broken-20260102-030405")
+    );
+}
+
+#[test]
 fn a_file_that_cannot_be_read_is_an_error_and_stays_where_it_is() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");

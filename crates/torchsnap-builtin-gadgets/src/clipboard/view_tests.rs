@@ -1689,7 +1689,14 @@ fn a_capture_time_reads_as_unix_seconds_and_a_bad_one_as_none() {
         unix_seconds("2026-11-01T10:00:00.123Z"),
         Some(1_793_527_200)
     );
+    assert_eq!(
+        unix_seconds("2026-11-01T10:00:00.999Z"),
+        unix_seconds("2026-11-01T10:00:00.000Z"),
+        "a fraction is cut, not rounded"
+    );
     assert_eq!(unix_seconds("yesterday"), None);
+    assert_eq!(unix_seconds("2026-11-01T10:00:00.000"), None);
+    assert_eq!(unix_seconds(""), None);
 }
 
 #[test]

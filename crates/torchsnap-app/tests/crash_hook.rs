@@ -174,6 +174,11 @@ fn in_scope(message: &'static str) {
 }
 
 fn run_child(dir: &Path, mode: &str) -> Output {
+    run_child_with(dir, mode, &[])
+}
+
+/// [`run_child`] with `variables` set in the child's environment.
+fn run_child_with(dir: &Path, mode: &str, variables: &[(&str, &str)]) -> Output {
     #[expect(
         clippy::disallowed_methods,
         reason = "the test starts its own binary once to observe a panic hook"
@@ -187,6 +192,7 @@ fn run_child(dir: &Path, mode: &str) -> Output {
         ])
         .env(DIR_VAR, dir)
         .env(MODE_VAR, mode)
+        .envs(variables.iter().copied())
         .output()
         .expect("the test binary starts");
     output
@@ -221,6 +227,37 @@ fn a_panic_leaves_a_crash_report_and_still_prints_the_default_message() {
         stderr.contains("the first line"),
         "the default hook still runs: {stderr}"
     );
+}
+
+/// The console reads the `time:` line back, also in a report an older
+/// release wrote, so its form is fixed: local time to the second with a
+/// numeric offset, `+00:00` in UTC.
+#[test]
+fn a_crash_report_names_the_local_time_to_the_second_with_its_offset() {
+    for (zone, offset) in [
+        ("UTC", "+00:00"),
+        ("Asia/Kathmandu", "+05:45"),
+        ("America/Phoenix", "-07:00"),
+    ] {
+        let scratch = tempfile::tempdir().expect("the temp directory is writable");
+        run_child_with(scratch.path(), "worker", &[("TZ", zone)]);
+
+        let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
+            .expect("the hook wrote crash.log");
+        let time = report
+            .lines()
+            .find_map(|line| line.strip_prefix("time: "))
+            .expect("the report names a time");
+        let shape: String = time
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '0' } else { c })
+            .collect();
+        assert!(
+            shape == "0000-00-00T00:00:00+00:00" || shape == "0000-00-00T00:00:00-00:00",
+            "{zone}: {time}"
+        );
+        assert!(time.ends_with(offset), "{zone}: {time}");
+    }
 }
 
 #[test]

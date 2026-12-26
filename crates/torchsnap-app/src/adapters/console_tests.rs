@@ -94,6 +94,35 @@ fn the_note_names_the_crash_time_and_the_report() {
 }
 
 #[test]
+fn the_note_keeps_the_wall_clock_of_the_crash_in_any_offset() {
+    for (time, when) in [
+        ("2026-11-14T23:10:04+00:00", "2026-11-14 at 23:10"),
+        ("2026-01-01T00:00:59-05:00", "2026-01-01 at 00:00"),
+        ("2026-06-30T23:59:59+05:45", "2026-06-30 at 23:59"),
+    ] {
+        let (message, _) = note_text(
+            &format!("Torchsnap 0.17.0 crashed\ntime: {time}\n"),
+            Path::new("/data/crash.log"),
+        );
+        assert_eq!(
+            message,
+            format!("Torchsnap crashed on {when}. The report is in /data/crash.log")
+        );
+    }
+}
+
+#[test]
+fn a_time_that_does_not_parse_is_left_out_of_the_note() {
+    for time in ["yesterday", "2026-11-14T23:10:04", "2026-13-14T23:10:04Z"] {
+        let (message, _) = note_text(&format!("time: {time}\n"), Path::new("/data/crash.log"));
+        assert_eq!(
+            message, "Torchsnap crashed. The report is in /data/crash.log",
+            "{time}"
+        );
+    }
+}
+
+#[test]
 fn a_report_without_a_time_gives_a_note_without_one() {
     let (message, first_line) = note_text("garbage", Path::new("/data/crash.log"));
     assert_eq!(
