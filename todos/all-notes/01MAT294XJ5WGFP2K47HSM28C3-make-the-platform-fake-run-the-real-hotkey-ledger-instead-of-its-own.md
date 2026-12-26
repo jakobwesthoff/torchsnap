@@ -40,4 +40,3 @@ Effort: small.
 ## Relations
 
 - Relates to: [Compile the platform fake only where tests use it](01M8MKGTYHZCZV7D5DYNGD2VAS-compile-the-platform-fake-only-where-tests-use-it.md), same files
-- Relates to: [Update global-hotkey to 0.11 and check its new modifier and registration rules on the Mac](01M90NZHVPFF2QR1WQ8DT283BR-update-global-hotkey-to-0-11-and-check-its-new-modifier-and.md), which changes the ledger's modifier rule

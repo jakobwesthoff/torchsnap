@@ -18,6 +18,7 @@ What the code and the tests of the packages already cover is merged. These check
   - After Cmd+W on the only open window, typing goes to the previously frontmost app (Cmd+W closes Settings since 8a7c90f8).
   - A titled window from the Accessory app: typing into a text field, Cmd+W, Cmd+C/V/X/A. The Settings window has no text field to try this in today; a gadget settings page with a text item or the install review would do.
   - Shortcut recorder on two keyboard layouts.
+  - A shortcut with a real media key. With global-hotkey 0.11 a function-key shortcut, changing it in Settings and one another app already holds were tried on macOS 27 (2026-12-26); media keys take another path in the crate.
   - Launch at login: switch it on, log out and in; the plist is the same `Torchsnap.plist` the Tauri build wrote.
   - Install: "Open With" of a `.torchsnap` file and a second launch with an archive argument. On Jakob's machine `.torchsnap` files belong to his installed 0.16 Torchsnap, so this needs the association changed for the test or a throwaway account.
   - Reduce Motion while the app runs (the app follows the OS setting live since ad28cde1): flip it in System Settings with the Settings window open and toggle a switch (the slide stops or starts without reopening the window); flip it with the launcher open and close the launcher (the fade follows); open the launcher from the tray after a flip; quit and start again with the setting on. With `RUST_LOG=debug` the log shows "accessibility display options changed" at each flip.

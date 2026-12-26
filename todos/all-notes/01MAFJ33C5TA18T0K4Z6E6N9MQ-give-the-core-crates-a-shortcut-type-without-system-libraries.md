@@ -57,7 +57,3 @@ On macOS `security-framework` and `core-foundation` stay in core through
 A clean solution with little code turns up, or
 `01KPV9HWX9RS2HRDBJCVH1YPWP` (shortcuts through the Wayland portal) changes
 this code anyway.
-
-## Relations
-
-- Relates to: [Update global-hotkey to 0.11 and check its new modifier and registration rules on the Mac](01M90NZHVPFF2QR1WQ8DT283BR-update-global-hotkey-to-0-11-and-check-its-new-modifier-and.md)
