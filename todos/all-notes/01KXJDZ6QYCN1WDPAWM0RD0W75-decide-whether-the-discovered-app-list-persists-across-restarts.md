@@ -17,7 +17,8 @@ trustworthy discovery from a partial one, is still to be decided.
 ## Problem
 
 The app-launcher gadget holds the discovered application list only in
-memory (`cache: Arc<RwLock<Vec<DiscoveredApp>>>` on `AppLauncherGadget`,
+memory (`cache: Arc<RwLock<Listing>>` on `AppLauncherGadget`, the
+applications and the catalog built from them,
 `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`). Every app start re-runs
 Spotlight discovery from scratch via
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`

@@ -21,7 +21,7 @@ The prefix rules (`prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs`) 
 
 ## Impact
 
-- Release bundles are unaffected: `gadgets/bundled.toml` ships calculator, emoji-picker, bangs, open-url and awake, not hello-world.
+- Release bundles are unaffected: `gadgets/bundled.toml` lists the gadgets that ship, and hello-world is not among them.
 - Every debug build is affected: the dev discovery root loads every directory under `gadgets/` (ADR 0018), so hello-world is present, and if enabled it starves bangs of its primary syntax.
 - A user who installs hello-world as a `.torchsnap` archive gets the conflict in a release build.
 

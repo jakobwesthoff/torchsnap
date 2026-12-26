@@ -11,7 +11,7 @@ A successful refresh replaces the app launcher's in-memory app list wholesale wi
 
 ## Proposal
 
-Discussed 2026-07-15. A cheap filesystem check can tell a genuine uninstall from an index dropout, because `DiscoveredApp` carries the bundle path in its `path` field (`crates/torchsnap-builtin-gadgets/src/platform/app_discovery.rs`).
+Discussed 2026-07-15. A cheap filesystem check can tell a genuine uninstall from an index dropout, because `DiscoveredApp` carries the bundle path in its `path` field (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`).
 
 1. Diff the current list against the fresh discovery result.
 2. For every entry that disappeared, check that its `path` still exists.
@@ -22,7 +22,7 @@ An app that was moved or renamed loses its old path and is correctly dropped. It
 
 ## Where
 
-Both `Ok` paths of `crates/torchsnap-builtin-gadgets/src/app_launcher.rs` replace the list: the refresh thread in `maybe_trigger_background_refresh` and `enable`. Each runs `extract_icons` and then `icon_cache.cleanup("app-launcher", &valid_keys)`, so a kept entry has to be in the list `extract_icons` sees, or cleanup deletes its icon. `enable` replaces an empty list, so the check matters only for the refresh thread, unless a persisted list is served at start (see the persistence todo).
+Two functions of `crates/torchsnap-builtin-gadgets/src/app_launcher.rs` replace the list: `replace_apps`, which the refresh thread and the settings page's "Rescan now" button use, and `enable`. Each runs `extract_icons` and then `icon_cache.cleanup(&ID, &valid_keys)`, so a kept entry has to be in the list `extract_icons` sees, or cleanup deletes its icon. The check belongs in `replace_apps`, between the discovery and `extract_icons`. `enable` replaces an empty list, so it needs the check only if a persisted list is served at start (see the persistence todo).
 
 ## Tests
 

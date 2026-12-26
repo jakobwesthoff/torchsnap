@@ -56,7 +56,7 @@ Two properties of the current code amplified the partial result:
    not find third-party apps. (A hard `Err` behaves better: the old
    cache is kept, the `Err` arm of the same thread.)
 2. Every successful discovery runs `icon_cache.cleanup` against its
-   result set (in the refresh thread and in `enable()`), so the 94 icons of the
+   result set (`replace_apps` and `enable()`), so the 94 icons of the
    "vanished" apps were deleted as orphans and had to be re-extracted
    when the full result arrived.
 
@@ -150,12 +150,15 @@ question on a warm-up timer thread.
 
 ### 4. Result handling (both `enable()` and the refresh thread)
 
-Unify the two `Ok(apps)` paths (the refresh thread in
-`maybe_trigger_background_refresh` and `enable()`) into one handler:
+Unify the two `Ok(apps)` paths into one handler: `replace_apps`, which
+serves the refresh thread and the settings page's "Rescan now" button
+(`rescan`), and `enable()`, which has its own. A rescan during warm-up
+needs a rule of its own, see the open questions.
 
 - Compute the fingerprint and call `Stability::observe`.
 - **Stable** (threshold reached): today's behavior. Wholesale-replace the
-  cache, `extract_icons` over the full set, and `icon_cache.cleanup` with
+  cached `Listing` (the applications and the catalog built from them),
+  `extract_icons` over the full set, and `icon_cache.cleanup` with
   the full key set.
 - **Warm-up** (not yet stable): merge additively into the cache. Insert new
   entries and replace existing ones by `id`, and never remove. Run
@@ -171,8 +174,11 @@ Extract the merge as a pure function:
 ```rust
 /// Merge a discovery result into the cached list without removing
 /// entries; returns the ids that were added or replaced.
-fn merge_additive(cache: &mut Vec<DiscoveredApp>, new: Vec<DiscoveredApp>) -> Vec<String> { ... }
+fn merge_additive(apps: &mut Vec<DiscoveredApp>, new: Vec<DiscoveredApp>) -> Vec<String> { ... }
 ```
+
+The cache is a `Listing`, so its catalog is built again from the merged
+applications (`Listing::new`).
 
 The initial `enable()` discovery is warm-up round 1 by definition
 (`consecutive == 1 < STABILITY_THRESHOLD`). Startup therefore never runs
@@ -241,6 +247,9 @@ the stability check; the fallback's empty `Ok` is the only empty case.
 
 - `REFRESH_INTERVAL_WARMUP_SECS` value (15 s proposed; anything in the
   5-30 s range is defensible given the 0.6 s pipeline cost).
+- What does "Rescan now" do during warm-up: replace the list, since the
+  user asked for it, or merge like a refresh? Either way its result counts
+  as an observation for the stability state.
 - Include `name` and `bundle_id` in the fingerprint, or ids only?
 - Add a dedicated timer thread during warm-up so convergence does not
   depend on the user searching? The trade-off: it fixes the "search once,

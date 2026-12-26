@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
 ---
 # Call Amphetamine directly in the awake gadget instead of through a backend trait with one implementation
 
-The awake gadget reaches its only keep-awake mechanism, Amphetamine, through a trait object: `KeepAwakeBackend` with boxed futures, a selection function and backend-neutral request and status types. There is one implementation and no fake of the trait in the tests. The abstraction was written for backends that do not exist.
+The awake gadget reaches its only keep-awake mechanism, Amphetamine, through a trait object: `KeepAwakeBackend` with boxed futures, a selection function and backend-neutral request and status types. There is one implementation and no fake of the trait in the tests. The abstraction was written for backends that do not exist yet.
 
 ## Finding
 
@@ -33,11 +33,11 @@ Small. `gadgets/app-torchsnap-awake/src/` only; its tests keep driving the gadge
 
 ## To assess
 
-- Is a native backend planned for the next release? If it is already designed, the trait may be about to earn its place, and this todo is dropped.
+- A second backend is wanted: `01M9FYQ1RDCQDH2Q8JNNBHEEZ4` (Add a keep-awake backend for the Awake gadget on Linux) plans one for Linux behind this boundary. It is not designed yet. If it comes, the trait earns its place and this todo is dropped, so decide the Linux backend first.
 
 Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. Drop it unless a native keep-awake backend is designed for the next release (none is in the todos).
+- Holds. Drop it if a second keep-awake backend is designed. When this was written none was planned; the Linux backend was filed on 2026-12-10.

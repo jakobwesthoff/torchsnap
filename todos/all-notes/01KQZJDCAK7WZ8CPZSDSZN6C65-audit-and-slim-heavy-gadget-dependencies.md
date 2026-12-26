@@ -7,7 +7,7 @@ tags: [memory, performance]
 ---
 # Audit and slim heavy gadget dependencies
 
-The three largest gadgets are dominated by dependency code rather than their own logic. Cargo profile tuning and `wasm-opt` scale whatever code is present, but they cannot remove unused tables such as a regex Unicode table, so the biggest absolute wins are in dependency choice. The target is to bring calculator, emoji-picker and open-url under about 600 KB each.
+The three largest gadgets are dominated by dependency code rather than their own logic. Cargo profile tuning and `wasm-opt` scale whatever code is present, but they cannot remove unused tables such as a regex Unicode table, so the biggest absolute wins are in dependency choice. The target is to bring calculator, emoji-picker and open-url under about 600 KB each. The dictionary, added later, is above that size too.
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
@@ -15,31 +15,31 @@ The three largest gadgets are dominated by dependency code rather than their own
 
 The three largest gadgets in the workspace are dominated by
 dependency code, not their own logic. Release `.wasm` sizes as
-`just build-gadget` copied them into each gadget directory, measured
-on 2026-12-05; the measurements of
-2026-11-20 and 2026-10-21 are in brackets, in that order:
+`just build-gadget` left them in each gadget directory on 2026-12-23,
+with the sizes of 2026-11-20 for comparison:
 
-| gadget         | size               | own dependencies besides the SDK     |
-|----------------|--------------------|--------------------------------------|
-| calculator     | 2.31 MB (1.77 MB, 1.73 MB) | regex, evalexpr, blake3, serde_json, ulid |
-| emoji-picker   | 1.77 MB (1.51 MB, 1.40 MB) | nucleo-matcher, serde, serde_json    |
-| open-url       | 1.64 MB (1.55 MB, 1.38 MB) | url, addr, serde                     |
-| hello-world    |  733 KB (400 KB, 309 KB)   | nucleo-matcher, serde                |
-| zerotier       |  713 KB (672 KB)           | (audit)                              |
-| template       |  630 KB (299 KB)           | serde, serde_json                    |
-| bangs          |  492 KB                    | (audit)                              |
-| awake          |  407 KB                    | (audit)                              |
+| gadget         | 2026-12-23 | 2026-11-20 | own dependencies besides the SDK     |
+|----------------|------------|------------|--------------------------------------|
+| calculator     | 2.31 MB    | 1.77 MB    | regex, evalexpr, blake3, serde, serde_json, ulid |
+| emoji-picker   | 1.74 MB    | 1.51 MB    | serde, serde_json                    |
+| open-url       | 1.64 MB    | 1.55 MB    | url, addr, serde                     |
+| dictionary     | 1.06 MB    |            | flate2, serde, serde_json            |
+| hello-world    |  730 KB    | 400 KB     | serde                                |
+| zerotier       |  696 KB    | 672 KB     | serde, serde_json, thiserror         |
+| template       |  618 KB    | 299 KB     | serde, serde_json                    |
+| calendar       |  498 KB    |            | chrono                               |
+| bangs          |  489 KB    |            | serde, serde_json, urlencoding       |
+| awake          |  406 KB    |            | serde, serde_json                    |
 
-`awake` is now the smallest gadget and the practical floor imposed
-by `wit-bindgen` and the SDK (with the model crate `gadget-ui`);
-`template` sits above it with `serde_json`, and hello-world with
-`nucleo-matcher` and its petname generator. Every gadget grew since
-2026-11-20, which the todo has not looked into (the gadget API rebuild
-added the SDK executor and the model crate to each of them). Above the
-floor it is mostly dependency choice, and the calculator alone is
-about 6x the floor. The emoji-picker embeds about 1 MB of
-emojibase JSON (`include_str!` in `gadgets/app-torchsnap-emoji-picker/src/lib.rs`),
-so separate that data from code in its `cargo bloat` output.
+`awake` is the smallest gadget and the practical floor imposed by
+`wit-bindgen` and the SDK with the model crate `gadget-ui`, which brings
+`nucleo-matcher` for the gadgets that match. Every gadget grew since
+2026-11-20, which nobody has looked into (the gadget API rebuild added
+the SDK executor and the model crate to each of them). Above the floor
+it is mostly dependency choice, and the calculator alone is about 6x the
+floor. The emoji-picker embeds about 1 MB of emojibase JSON
+(`include_str!` in `gadgets/app-torchsnap-emoji-picker/src/lib.rs`), so
+separate that data from code in its `cargo bloat` output.
 
 Cargo profile tweaks and `wasm-opt` get us a multiplier on whatever
 code is present, but they cannot remove a regex Unicode table that
