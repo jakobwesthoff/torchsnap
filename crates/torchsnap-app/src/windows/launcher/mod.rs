@@ -1696,7 +1696,7 @@ impl Render for Launcher {
             mascot: mascot_element,
             snow: self
                 .snow
-                .as_ref()
+                .as_mut()
                 .map(|snow| snow.layers(cx))
                 .unwrap_or_default(),
         }

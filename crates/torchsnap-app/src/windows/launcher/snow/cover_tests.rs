@@ -16,6 +16,7 @@ fn each_opening_adds_a_piece_until_the_cover_is_full() {
     }
     assert!(cover.is_full());
     assert_eq!(growth, 1.0);
+    assert_eq!(cover.with_another_piece(), None);
 }
 
 #[test]

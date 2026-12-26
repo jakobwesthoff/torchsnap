@@ -29,6 +29,7 @@ impl Edges {
     };
 }
 
+#[derive(Debug, Clone, Copy)]
 pub struct Card {
     pub width: f32,
     pub corner_radius: f32,

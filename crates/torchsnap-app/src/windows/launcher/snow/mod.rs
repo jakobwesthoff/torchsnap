@@ -3,17 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Snow in the launcher during winter. Flakes fall around the card, and with
-//! every opening more snow lies on it and on the figure, until it slides off
-//! and starts anew.
+//! every opening, and for as long as the launcher stays open, more snow lies
+//! on it and on the figure. Full snow slides off at the next opening.
 //!
 //! An ornament of its own: the launcher asks [`begin`] for the snow of a
 //! window that opens and paints the [`SnowLayers`] among its own elements.
 //! The snow knows a figure only as a picture and a place to stand.
 //!
-//! - [`cover`] counts the snow across openings, [`season`] knows the winter.
+//! - [`cover`] counts the snow, [`season`] knows the winter.
 //! - [`figure`] reads an outline, [`profile`] computes from it how high the
-//!   snow lies, [`paint`] turns that into a picture. This happens once, when
-//!   the window opens.
+//!   snow lies, [`paint`] turns that into a picture. This happens when the
+//!   window opens and for each further piece.
 //! - [`falling`] and [`slide`] say where flakes and sliding snow are at a
 //!   time, and [`pace`] when the window is drawn again.
 
@@ -56,6 +56,9 @@ const LYING_SEED: u32 = 7;
 /// How long one opening's piece takes to grow, and when it starts.
 const GROW_SECONDS: f32 = 2.5;
 const GROW_AFTER: f32 = 0.1;
+/// How long each further piece takes that settles while the launcher stays
+/// open. One follows the other, so the snow rises steadily.
+const PIECE_SECONDS: f32 = 5.0;
 
 // =========================================================
 // Across openings
@@ -133,30 +136,35 @@ pub fn begin(
         let pixels = rgba_from_render_image(&figure.image)?;
         Some(Figure::read(&pixels, figure.stand))
     });
-    let mut snow = CardSnow {
+    let place = Place {
         card,
-        growth: cover_now.growth(),
-        noise: Noise::new(LYING_SEED),
-        figure: figure.as_ref(),
-        parted: false,
+        figure,
+        scale,
     };
-    let lying = Settled::paint(&snow, scale);
     let before = cover_before.map_or(Before::Bare, |cover| {
-        snow.growth = cover.growth();
-        snow.parted = cover.is_full();
-        let settled = Settled::paint(&snow, scale);
         if cover.is_full() {
-            Before::Slides(settled)
+            Before::Slides(place.settled(cover, true))
         } else {
-            Before::Stays(settled)
+            Before::Stays(place.settled(cover, false))
         }
     });
+    let after = match before {
+        Before::Slides(_) => slide::NEXT_SNOW_AFTER,
+        Before::Bare | Before::Stays(_) => GROW_AFTER,
+    };
     pace::keep_drawing(window, cx);
     Some(Snow {
         opened,
         flakes: Noise::new(snowfall),
         before,
-        lying,
+        lying: place.settled(cover_now, false),
+        cover: cover_now,
+        rise: Rise {
+            after,
+            seconds: GROW_SECONDS,
+            slows_down: true,
+        },
+        place,
     })
 }
 
@@ -171,6 +179,54 @@ pub struct Snow {
     flakes: Noise,
     before: Before,
     lying: Settled,
+    /// What `lying` shows, and how it fades in.
+    cover: SnowCover,
+    rise: Rise,
+    place: Place,
+}
+
+/// What the snow settles on, kept to paint further pieces.
+struct Place {
+    card: profile::Card,
+    figure: Option<Figure>,
+    scale: f32,
+}
+
+impl Place {
+    fn settled(&self, cover: SnowCover, parted: bool) -> Settled {
+        let snow = CardSnow {
+            card: self.card,
+            growth: cover.growth(),
+            noise: Noise::new(LYING_SEED),
+            figure: self.figure.as_ref(),
+            parted,
+        };
+        Settled::paint(&snow, self.scale)
+    }
+}
+
+/// How the newest piece fades in, in seconds since the opening.
+struct Rise {
+    after: f32,
+    seconds: f32,
+    /// The opening's piece starts fast, the later ones rise evenly.
+    slows_down: bool,
+}
+
+impl Rise {
+    /// From 0 to 1.
+    fn at(&self, seconds: f32) -> f32 {
+        let risen = ((seconds - self.after) / self.seconds).clamp(0.0, 1.0);
+        if self.slows_down {
+            1.0 - (1.0 - risen).powi(3)
+        } else {
+            risen
+        }
+    }
+
+    fn end(&self) -> f32 {
+        self.after + self.seconds
+    }
 }
 
 /// What lay there when the launcher opened.
@@ -243,12 +299,13 @@ pub struct SnowLayers {
 
 impl Snow {
     /// The snow as it is now.
-    pub fn layers(&self, cx: &App) -> SnowLayers {
+    pub fn layers(&mut self, cx: &mut App) -> SnowLayers {
         let seconds = (cx.background_executor().now() - self.opened).as_secs_f32();
+        self.settle_further(seconds, cx);
         let front = Layer::Front {
             card_top: px(CARD_TOP_OFFSET),
         };
-        let grown = self.grown(seconds);
+        let grown = self.rise.at(seconds);
         let mut layers = SnowLayers {
             behind: Some(falling::flakes(Layer::Back, seconds, self.flakes).into_any_element()),
             in_front: Some(falling::flakes(front, seconds, self.flakes).into_any_element()),
@@ -278,14 +335,26 @@ impl Snow {
         layers
     }
 
-    /// How far this opening's snow has faded in, from 0 to 1.
-    fn grown(&self, seconds: f32) -> f32 {
-        let after = match self.before {
-            Before::Slides(_) => slide::NEXT_SNOW_AFTER,
-            Before::Bare | Before::Stays(_) => GROW_AFTER,
+    /// Starts the next piece once the newest has faded in. Full snow stays
+    /// as it is until the next opening. A piece counts from its start, so
+    /// the next opening never shows less than lay there.
+    fn settle_further(&mut self, seconds: f32, cx: &mut App) {
+        let after = self.rise.end();
+        if seconds < after {
+            return;
+        }
+        let Some(cover) = self.cover.with_another_piece() else {
+            return;
         };
-        let rest = 1.0 - ((seconds - after) / GROW_SECONDS).clamp(0.0, 1.0);
-        1.0 - rest.powi(3)
+        let lying = self.place.settled(cover, false);
+        self.before = Before::Stays(std::mem::replace(&mut self.lying, lying));
+        self.cover = cover;
+        self.rise = Rise {
+            after,
+            seconds: PIECE_SECONDS,
+            slows_down: false,
+        };
+        cx.global_mut::<WinterSnow>().cover = Some(cover);
     }
 }
 

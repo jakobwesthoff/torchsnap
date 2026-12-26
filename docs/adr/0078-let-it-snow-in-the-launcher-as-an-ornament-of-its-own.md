@@ -28,14 +28,16 @@ that the seasonal mascots use as well. An unknown place counts as north. A
 switch in Settings under Appearance, on by default, turns it off. With Reduce
 Motion it never snows.
 
-Each opening adds one of twelve pieces. The next opening after the twelfth
-shows the snow slide off and starts anew. The count is kept in memory only.
+Each opening adds one of twelve pieces, and so do every five seconds the
+launcher stays open. Full snow stays as it is while the launcher is open. The
+next opening shows it slide off and starts anew. The count is kept in memory
+only.
 
-Lying snow is painted into pictures once, on the main thread before the
-window opens, from the outline in Snappy's pixels and Perlin noise. Where a
+Lying snow is painted into pictures on the main thread, before the window
+opens and once for each further piece, from the outline in Snappy's pixels and Perlin noise. Where a
 flake or a piece of sliding snow is follows from the time since the opening
-and, for flakes, a seed of that opening. `pace.rs` draws the window again 30 times a second on the display's
-own frames. It is the only place that knows a frame rate.
+and, for flakes, a seed of that opening. `pace.rs` draws the window again 30
+times a second on the display's own frames. It is the only place that knows a frame rate.
 
 The window has 16 points more room above the mascot, all year, so that snow
 fits on a figure that fills its picture.
@@ -46,6 +48,8 @@ fits on a figure that fills its picture.
   something changes.
 - An opening in winter takes longer by the time the pictures need, a few
   milliseconds each.
+- In an open launcher the frame that starts a further piece takes a few
+  milliseconds longer.
 - The switch and a change of season show at the next opening, not in an open
   launcher.
 - A mascot replaced while the launcher is open takes the snow with it until

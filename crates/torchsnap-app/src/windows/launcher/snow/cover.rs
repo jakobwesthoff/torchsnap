@@ -10,7 +10,7 @@ const FULL: u32 = 12;
 /// The snow that lies on the card. A bare card has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SnowCover {
-    /// One piece per opening, from 1 to `FULL`.
+    /// From 1 to `FULL`.
     pieces: u32,
 }
 
@@ -18,12 +18,16 @@ impl SnowCover {
     /// The cover after one more opening. Full snow slides off, and the
     /// opening leaves the first piece of the next cover.
     pub fn after(lying: Option<Self>) -> Self {
-        match lying {
-            Some(cover) if !cover.is_full() => Self {
-                pieces: cover.pieces + 1,
-            },
-            _ => Self { pieces: 1 },
-        }
+        lying
+            .and_then(Self::with_another_piece)
+            .unwrap_or(Self { pieces: 1 })
+    }
+
+    /// `None` when it is full.
+    pub fn with_another_piece(self) -> Option<Self> {
+        (!self.is_full()).then_some(Self {
+            pieces: self.pieces + 1,
+        })
     }
 
     pub fn is_full(self) -> bool {

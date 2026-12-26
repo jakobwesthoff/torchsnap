@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In winter it snows in the launcher, from December to February and in the
   southern hemisphere from June to August. Snow settles on the card and on
-  Snappy, grows with every opening and slides off when there is too much of
-  it. The switch "Let it snow in the launcher" on the Appearance page of
+  Snappy, grows with every opening and while the launcher stays open, and
+  slides off at the next opening when there is too much of it. The switch "Let it snow in the launcher" on the Appearance page of
   Settings turns it off. It never snows while the system reduces motion.
 
 ### Changed
