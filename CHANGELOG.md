@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A text that a gadget's view writes into the search field no longer counts as
   the user's typing when it holds a line break or another control character.
 - On Linux, archive programs no longer offer to open `.torchsnap` gadget files.
+- The sandbox that runs gadgets is on wasmtime 51.0.2, which fixes a security
+  issue where a gadget could crash Torchsnap. Each gadget compiles once more
+  after the update.
 
 ## [0.18.0-beta.3] - 2026-12-23
 
