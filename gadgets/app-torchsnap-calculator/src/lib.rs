@@ -956,10 +956,12 @@ fn format_float(f: f64) -> String {
 
     // Scientific notation for extremes.
     if abs != 0.0 && !(1e-6..=1e15).contains(&abs) {
-        return format!("{f:.6e}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string();
+        let scientific = format!("{f:.6e}");
+        let (mantissa, exponent) = scientific
+            .split_once('e')
+            .expect("the `e` format writes an exponent");
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        return format!("{mantissa}e{exponent}");
     }
 
     // Integer display when there's no fractional part.

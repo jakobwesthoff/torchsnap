@@ -776,6 +776,20 @@ fn parse_error() {
 }
 
 #[test]
+fn scientific_notation_keeps_the_whole_exponent() {
+    for (value, shown) in [
+        (1e20, "1e20"),
+        (-1e20, "-1e20"),
+        (1.5e100, "1.5e100"),
+        (1e-10, "1e-10"),
+        (2.25e-20, "2.25e-20"),
+        (1.234_567_8e18, "1.234568e18"),
+    ] {
+        assert_eq!(format_float(value), shown);
+    }
+}
+
+#[test]
 fn scientific_notation_large() {
     let r = evaluate("10^16").unwrap();
     assert!(

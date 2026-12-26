@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sandbox that runs gadgets is on wasmtime 52.0.1, which fixes a security
   issue where a gadget could crash Torchsnap. Each gadget compiles once more
   after the update.
+- The calculator shows very large and very small results with their whole
+  exponent. `10^20` read `1.000000e2` instead of `1e20`.
 
 ## [0.18.0-beta.3] - 2026-12-23
 
