@@ -151,6 +151,11 @@ again before acting on one.
 - `simplification`: less complexity: unify what is described twice,
   remove what serves an unlikely case, report an error instead of
   handling a case nobody needs.
+- `cleanup`: tidier code, tests, rules or documents without a new
+  feature, found by looking for it, such as in the architecture and
+  refactoring reviews of 2026-12-26. A todo that would change an ADR or a
+  rule of AGENTS.md says so in a section "Changes a decision" or "Changes
+  a rule".
 - `rendering`: everything the app renders (the gadget UI primitives and
   their renderer, the windows, the components) and how it uses GPUI,
   its setup and its state management.
