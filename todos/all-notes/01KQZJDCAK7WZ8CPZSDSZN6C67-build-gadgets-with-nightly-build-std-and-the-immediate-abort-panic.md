@@ -1,13 +1,13 @@
 ---
-title: "Nightly `build-std` + `panic_immediate_abort` for gadget builds"
+title: "Build gadgets with nightly `build-std` and the immediate-abort panic strategy"
 kind: improvement
 component: project
 status: needs-discussion
 tags: [memory, performance]
 ---
-# Nightly `build-std` + `panic_immediate_abort` for gadget builds
+# Build gadgets with nightly `build-std` and the immediate-abort panic strategy
 
-Even with `panic = "abort"`, every `unwrap`, `expect`, slice index and overflow check pulls in panic formatting code that runs once, right before abort. Building `std` on nightly with `panic_immediate_abort` removes that code. It is the largest size lever left after `wasm-opt`, profile tuning and dependency slimming, but it needs a pinned nightly toolchain, so it stays last.
+Even with `panic = "abort"`, every `unwrap`, `expect`, slice index and overflow check pulls in panic formatting code that runs once, right before abort. Building `std` on nightly with the panic strategy `immediate-abort` removes that code. It is the largest size lever left after `wasm-opt`, profile tuning and dependency slimming, but it needs a pinned nightly toolchain, so it stays last.
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
@@ -31,16 +31,21 @@ discipline around toolchain pinning.
 Build the gadget workspace with:
 
 ```
-cargo +nightly build --release \
-  -Z build-std=std,panic_abort \
-  -Z build-std-features=panic_immediate_abort
+RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort" \
+  cargo +nightly build --release -Z build-std
 ```
 
-This rebuilds `std` (and `panic_abort`) for `wasm32-wasip2` with the
-`panic_immediate_abort` feature, which replaces every panic-formatting
-path with a direct `core::intrinsics::abort()` (a bare wasm
+This rebuilds `std` for `wasm32-wasip2` with a panic strategy that
+replaces every panic-formatting path with a direct abort (a bare wasm
 `unreachable`). The strings, the formatter, the panic handler: all
 gone.
+
+`immediate-abort` used to be a feature of `std`
+(`-Z build-std-features=panic_immediate_abort`). Current Rust refuses
+that feature with a compile error that names the strategy instead: set
+`panic = "immediate-abort"` in `Cargo.toml` or pass the flags above, and
+build `core` too (`library/core/src/panicking.rs` on Rust's `main`
+branch, read on 2026-12-26). Neither form was tried here.
 
 ## Implementation
 
@@ -69,9 +74,12 @@ Extend `gadgets/.cargo/config.toml`, which sets only `[build] target = "wasm32-w
 
 ```toml
 [unstable]
-build-std = ["std", "panic_abort"]
-build-std-features = ["panic_immediate_abort"]
+build-std = ["std"]
 ```
+
+and set `panic = "immediate-abort"` in the release profile of
+`gadgets/Cargo.toml` in place of `"abort"`. Check which unstable cargo
+feature the profile setting needs on the pinned nightly.
 
 This makes a plain `cargo build --release` inside `gadgets/` apply the flags (the project rule is to build gadgets with plain `cargo build --release` there). A host-target run, as the gadget tests and lint do, would also see `[unstable]`, so check that `--target <host>` runs still work.
 
@@ -86,7 +94,7 @@ This makes a plain `cargo build --release` inside `gadgets/` apply the flags (th
 - Trigger a deliberate panic in a test fixture (e.g. an integer
   overflow in debug, a slice-out-of-bounds) and confirm wasmtime
   surfaces it as a generic trap (not a formatted panic message).
-  This is the *expected* behaviour, since `panic_immediate_abort`
+  This is the *expected* behaviour, since `immediate-abort`
   removes the message.
 - Check that error paths in production gadget code don't rely on
   panic-message inspection. Any host log scraping for panic strings
@@ -95,8 +103,8 @@ This makes a plain `cargo build --release` inside `gadgets/` apply the flags (th
 ## Acceptance criteria
 
 - `gadgets/rust-toolchain.toml` pins a specific nightly date.
-- `gadgets/.cargo/config.toml` enables `build-std` +
-  `panic_immediate_abort`.
+- `gadgets/.cargo/config.toml` enables `build-std`, and the release
+  profile sets `panic = "immediate-abort"`.
 - All gadgets build with `just build-gadgets` without explicit
   flags.
 - The host crates are unaffected and keep building with the toolchain of the root `rust-toolchain.toml`.
@@ -114,10 +122,8 @@ This makes a plain `cargo build --release` inside `gadgets/` apply the flags (th
 - **Lossy panic info.** Aborts in gadgets become opaque: no message,
   no file/line, only a wasmtime trap. This is acceptable in
   production but can hurt debugging. Mitigation: provide a
-  `dev-trap-info` Cargo feature in the SDK that *disables*
-  `panic_immediate_abort` for local debugging by overriding the
-  `[unstable]` config for that build (manual `cargo +nightly build`
-  with explicit flags).
+  documented command that builds one gadget with `panic = "abort"` for
+  local debugging.
 - **Toolchain churn.** Nightly bumps occasionally break
   `build-std`; pin a date and bump deliberately every few months
   rather than tracking `nightly`.
@@ -125,8 +131,7 @@ This makes a plain `cargo build --release` inside `gadgets/` apply the flags (th
   toolchain dependency), so verify the cheaper options first
   (`wasm-opt`, profile, deps) and reach for this only if the
   remaining gap is worth the operational cost. The decision can be
-  re-evaluated when `panic_immediate_abort` stabilises (no current
-  ETA upstream).
+  re-evaluated when the strategy and `build-std` are stable.
 
 ## Relations
 

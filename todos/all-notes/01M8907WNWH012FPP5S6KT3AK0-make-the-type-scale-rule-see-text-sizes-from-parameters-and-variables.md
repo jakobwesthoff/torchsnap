@@ -1,11 +1,11 @@
 ---
-title: "Make the type-scale rule see sizes from named constants"
+title: "Make the type-scale rule see text sizes from parameters and variables"
 kind: improvement
 component: ui
 origin: review
 tags: [gpui-rewrite, testing]
 ---
-# Make the type-scale rule see sizes from named constants
+# Make the type-scale rule see text sizes from parameters and variables
 
 The type-scale rule in `crates/torchsnap-architecture/tests/architecture/sizes.rs`
 (added with the ui middle layer, 2026-11-25) allows no raw
@@ -17,10 +17,10 @@ hold a number, with planted tests (`sizes.rs`, module `planted`, around line 487
 that arrives through a parameter or a variable still passes unseen:
 
 - `identity_block` in `crates/torchsnap-app/src/windows/settings/install/modal.rs`
-  (around lines 228-229): `text_size(size)` and `line_height(size + px(4.))`,
+  : `text_size(size)` and `line_height(size + px(4.))`,
   where `size` comes from `metrics.text(step).size`.
-- `crates/torchsnap-ui/src/icon.rs` (around line 115, `emoji_font_size`) and
-  `crates/torchsnap-ui/src/primitive/icon.rs` (around line 81):
+- `crates/torchsnap-ui/src/icon.rs` (`emoji_font`) and
+  `crates/torchsnap-ui/src/primitive/icon.rs`:
   `text_size(px(emoji_font))` and `text_size(px(style::emoji_size(..)))`.
 
 Check each again before work.

@@ -50,4 +50,4 @@ host-run jobs of the related todo are taken up.
 
 ## Relations
 
-- Relates to: [Let the host run a gadget's long work as jobs with progress, cancel and resume](01M984RPGPM0NN47H6SWPKHFAW-let-the-host-run-a-gadgets-long-work-as-jobs-with-progress-cancel-and.md)
+- Relates to: [Let the host run a gadget's long work as jobs with progress, cancel and resume in Settings](01M984RPGPM0NN47H6SWPKHFAW-let-the-host-run-a-gadgets-long-work-as-jobs-with-progress-cancel-and.md)

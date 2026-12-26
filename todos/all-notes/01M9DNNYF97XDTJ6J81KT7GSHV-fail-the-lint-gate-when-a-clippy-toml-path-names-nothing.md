@@ -9,8 +9,9 @@ tags: [tooling, testing]
 
 The `disallowed-methods`, `disallowed-macros` and `disallowed-types`
 entries in `crates/torchsnap-app/clippy.toml`,
-`crates/torchsnap-ui/clippy.toml` and
-`crates/torchsnap-platform/clippy.toml` name items by path. When a path
+`crates/torchsnap-ui/clippy.toml`,
+`crates/torchsnap-platform/clippy.toml` and
+`crates/torchsnap-clipboard/clippy.toml` name items by path. When a path
 no longer resolves, clippy (0.1.100 here) ignores the entry without a
 warning, and the ban is off. Seen during the crate merges of 2026-12-09:
 after `torchsnap-core` and the merged crates went away, the old paths
@@ -37,9 +38,9 @@ or its module silently drops that rule.
    themselves, since the uses would fail `just lint`; it needs its own
    clippy run over a planted file or a small fixture per crate, in
    `test-tools` or a lint recipe. Keep it to one script that reads the
-   three `clippy.toml` files, so a new entry is covered without
+   four `clippy.toml` files, so a new entry is covered without
    touching the check.
 
 ## Relations
 
-- Relates to: [Ban terminal prints in one place instead of three clippy.toml files and an architecture rule](01M8MKS3TWYGM2CDMKFM6EE1RV-ban-terminal-prints-in-one-place-instead-of-three-clippy-toml-files-and.md)
+- Relates to: [Ban terminal prints in one place instead of four clippy.toml files and an architecture rule](01M8MKS3TWYGM2CDMKFM6EE1RV-ban-terminal-prints-in-one-place-instead-of-four-clippy-toml-files-and.md)
