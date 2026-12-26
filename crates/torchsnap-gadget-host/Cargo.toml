@@ -36,7 +36,7 @@ image = { version = "0.25.10", default-features = false, features = ["webp", "ic
 tempfile = "3.27.0"
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
-wit-parser = "=0.263.0"
+wit-parser = "=0.264.0"
 
 [lints]
 workspace = true

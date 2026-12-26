@@ -29,9 +29,9 @@ serde_json = "1.0.149"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 unicode-segmentation = "1.13"
-wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "cranelift"] }
-wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] }
-wasmtime-wasi-io = "51"
+wasmtime = { version = "52.0.1", default-features = false, features = ["async", "component-model", "cranelift"] }
+wasmtime-wasi = { version = "52.0.1", default-features = false, features = ["p2"] }
+wasmtime-wasi-io = "52.0.1"
 tempfile = "3.27.0"
 torchsnap-ui-kit = { version = "0.17.0", path = "../../gadgets/ui-kit" }
 
@@ -53,8 +53,8 @@ image = { version = "0.25.10", default-features = false, features = ["webp", "ic
 rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
 toml = "1.1.2"
 url = "2"
-wit-parser = "=0.263.0"
-wasmparser = { version = "=0.263.0", default-features = false, features = ["component-model", "std"] }
+wit-parser = "=0.264.0"
+wasmparser = { version = "=0.264.0", default-features = false, features = ["component-model", "std"] }
 
 # Sets the signal mask of every thread in its process, which the libtest
 # harness's own threads would get in the way of, so it brings its own `main`.
