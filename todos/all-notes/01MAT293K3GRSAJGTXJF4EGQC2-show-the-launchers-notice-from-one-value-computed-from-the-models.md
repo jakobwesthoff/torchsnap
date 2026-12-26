@@ -16,7 +16,6 @@ In `crates/torchsnap-app/src/windows/launcher/`:
 - `Launcher` has `notice: Option<String>` for failed and crashed gadgets, `recovery: Option<PathBuf>` for recovered settings and `save_failure: Option<SaveState>`.
 - `refresh_notice`, `refresh_recovery` and `refresh_save_failure` in `mod.rs` fill them, from three observers and once each at the end of `Launcher::new`.
 - `notice_row` in `notice_bar.rs` holds the order: recovery, then the failed save, then the gadgets. `notice_height` tests the three fields again.
-- `refresh_notice` also writes. It removes keys of gadgets that work again from the session's dismissed notices (`set_dismissed_gadgets`). A function that reads for the window therefore changes state that outlives the window, and only while a window exists.
 
 ## Why it is a problem
 
@@ -40,7 +39,7 @@ fn current_notice(
 ) -> Option<Notice>
 ```
 
-`Launcher` has one field, `notice: Option<Notice>`, and one callback that all three observers share. It computes the notice and redraws only when it changed. Removing dismissed keys moves to the `LauncherSession`, which follows the gadgets model itself, or stays where a fix of the dismissed notice has put it by then.
+`Launcher` has one field, `notice: Option<Notice>`, and one callback that all three observers share. It computes the notice and redraws only when it changed. Forgetting a dismissal stays where it is, in `forget_solved_problems` of `models/mod.rs`, which runs without a launcher window.
 
 ## What to watch out for
 

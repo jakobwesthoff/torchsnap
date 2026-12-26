@@ -13,13 +13,13 @@ Three functions of the launcher send an input to the open view, and three more n
 
 All in `crates/torchsnap-app/src/windows/launcher/view.rs`:
 
-- `send_view_query`, `set_view_query` and `send_held_selection` each call the port's `send` and then `open.outstanding.sent(..)`. On 2026-12-26 only the first also started the timer of the busy bar, which was reported as a bug of its own.
+- `send_view_query`, `set_view_query` and `send_held_selection` each call the port's `send` and then `open.outstanding.sent(..)`. Each also has to call `arm_busy_timer`; two of them did not until 2026-12-26, so the busy bar stayed away.
 - `set_view_query`, which runs when the gadget sets the query, does not clear `open.remembered` and writes no `QuerySent` to the view trace. `send_view_query` does both.
 - `move_view_selection`, `focus_moved_view_selection` and `select_view_actionable` repeat the same block: count the input, clear `remembered` and `initial_for`, set `selection_moved`, reset `preview_dismissed`, tell the gadget, redraw.
 
 ## Target shape
 
-- `Launcher::send_to_view(input, stamp, cx)` sends, records the input as outstanding and starts the busy timer when nothing was outstanding before. All three senders use it.
+- `Launcher::send_to_view(input, stamp, cx)` sends, records the input as outstanding and calls `arm_busy_timer`. All three senders use it.
 - `OpenedView::take_query(..)` holds what a new query changes in the view's state.
 - `OpenedView::user_moved_selection(now)` holds the block of the three selection functions.
 

@@ -17,7 +17,6 @@ Settings show what is wrong with a gadget in two places, the list of gadgets and
 | The start failed and the gadget also reported a problem | both cards | only the failed start, or only "Retrying <name>..." |
 | A note of the host: a picture hangs, a given-up SQL statement still runs, a call is slow | one card per note, also while the gadget is off or crashed | nothing |
 | A change waits for a restart, such as "Removed on restart" | the text, and dimmed cards | a disabled switch without a reason |
-| The start failed and the removal waits for a restart | the card without Retry | the card with Retry (reported as a bug of its own on 2026-12-26) |
 | The gadget is not loaded | no cards | the page does not check it |
 
 Both show the same words for a failed start, a retry, a crash and a reported problem, and both hide a crash note while the gadget is on. Uninstall, version, source and permissions are only in the list, and prefixes and settings only on the page. That is a sensible division and not part of this.
