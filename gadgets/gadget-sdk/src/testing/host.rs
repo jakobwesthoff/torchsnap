@@ -878,6 +878,7 @@ pub mod website_metadata {
 pub mod sql_storage {
     pub use crate::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlError, SqlValue};
 
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     use rusqlite::types::{Value, ValueRef};
@@ -889,13 +890,13 @@ pub mod sql_storage {
     /// reaches the same database, as every `connection()` of a gadget
     /// reaches the gadget's one database on the host.
     pub struct SqlHandle {
-        connection: Rc<rusqlite::Connection>,
+        connection: Rc<RefCell<rusqlite::Connection>>,
     }
 
     /// A transaction of the gadget, which the fake rolls back when it is
     /// dropped as the host does.
     pub struct Transaction {
-        connection: Rc<rusqlite::Connection>,
+        connection: Rc<RefCell<rusqlite::Connection>>,
         id: u64,
     }
 
@@ -1002,14 +1003,17 @@ pub mod sql_storage {
     /// Runs `statement` with the host's limits on the size of one statement
     /// of a call. The migrations of `load_manifest` have limits of their
     /// own (`torchsnap_gadget_sql::migrate`).
-    fn sized<T>(connection: &rusqlite::Connection, statement: impl FnOnce() -> T) -> T {
+    fn sized<T>(
+        connection: &mut rusqlite::Connection,
+        statement: impl FnOnce(&mut rusqlite::Connection) -> T,
+    ) -> T {
         let previous = torchsnap_gadget_sql::limits::STATEMENT_SIZE_LIMITS.map(|(limit, value)| {
             let old = connection
                 .set_limit(limit, value)
                 .expect("an open connection takes a limit");
             (limit, old)
         });
-        let result = statement();
+        let result = statement(connection);
         for (limit, value) in previous {
             connection
                 .set_limit(limit, value)
@@ -1140,9 +1144,10 @@ pub mod sql_storage {
             if let Some(answer) = answer_rolled_back("execute", sql) {
                 return answer.map(|()| 0);
             }
-            let in_transaction = !self.connection.is_autocommit();
-            let executed = sized(&self.connection, || {
-                torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
+            let mut connection = self.connection.borrow_mut();
+            let in_transaction = !connection.is_autocommit();
+            let executed = sized(&mut connection, |connection| {
+                torchsnap_gadget_sql::statement::prepare_one(connection, sql)
                     .and_then(|statement| {
                         statement.ok_or_else(|| {
                             torchsnap_gadget_sql::statement::no_statement(params.len()).error
@@ -1153,11 +1158,11 @@ pub mod sql_storage {
                     })
                     .map(|changed| changed as u64)
                     .map_err(|e| failed("execute", "execute SQL statement", &e))
-                    .and_then(|changed| after_a_statement(&self.connection).map(|()| changed))
+                    .and_then(|changed| after_a_statement(connection).map(|()| changed))
             });
             let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(sql).is_some();
             settle(
-                &self.connection,
+                &connection,
                 "execute",
                 in_transaction,
                 ends_transaction,
@@ -1174,10 +1179,11 @@ pub mod sql_storage {
             injected().map_err(before_any_row)?;
             state::with(|s| s.sql_batch_calls.push(rows.len()));
             refuse_rolled_back("execute-batch", "run batch statement").map_err(before_any_row)?;
-            let in_transaction = !self.connection.is_autocommit();
-            let ran = sized(&self.connection, || {
+            let mut connection = self.connection.borrow_mut();
+            let in_transaction = !connection.is_autocommit();
+            let ran = sized(&mut connection, |connection| {
                 torchsnap_gadget_sql::batch::execute_batch(
-                    &self.connection,
+                    connection,
                     sql,
                     rows.iter()
                         .map(|row| rusqlite::params_from_iter(row.iter().map(to_sqlite))),
@@ -1195,14 +1201,8 @@ pub mod sql_storage {
                     failure.error.as_ref(),
                 )
             });
-            settle(
-                &self.connection,
-                "execute-batch",
-                in_transaction,
-                false,
-                ran,
-            )
-            .map_err(|error| BatchError { row, error })
+            settle(&connection, "execute-batch", in_transaction, false, ran)
+                .map_err(|error| BatchError { row, error })
         }
 
         /// A transaction on the connection, refused while one is open.
@@ -1210,7 +1210,8 @@ pub mod sql_storage {
             granted()?;
             injected()?;
             refuse_rolled_back("begin", "begin the transaction")?;
-            if !self.connection.is_autocommit() {
+            let connection = self.connection.borrow();
+            if !connection.is_autocommit() {
                 return Err(invalid(
                     "a transaction is already open: end it before beginning another",
                 ));
@@ -1219,7 +1220,7 @@ pub mod sql_storage {
                 BeginMode::Deferred => "BEGIN DEFERRED",
                 BeginMode::Immediate => "BEGIN IMMEDIATE",
             };
-            self.connection
+            connection
                 .execute_batch(begin)
                 .map_err(|e| failed("begin", "begin the transaction", &e))?;
             let id = state::with(|s| {
@@ -1244,11 +1245,14 @@ pub mod sql_storage {
             if let Some(answer) = answer_rolled_back("query", sql) {
                 return answer.map(|()| Vec::new());
             }
-            let in_transaction = !self.connection.is_autocommit();
-            let queried = sized(&self.connection, || self.collect(sql, params));
+            let mut connection = self.connection.borrow_mut();
+            let in_transaction = !connection.is_autocommit();
+            let queried = sized(&mut connection, |connection| {
+                collect(connection, sql, params)
+            });
             let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(sql).is_some();
             settle(
-                &self.connection,
+                &connection,
                 "query",
                 in_transaction,
                 ends_transaction,
@@ -1261,58 +1265,62 @@ pub mod sql_storage {
             granted()?;
             injected()?;
             refuse_rolled_back("vacuum", "vacuum the database")?;
-            sized(&self.connection, || {
-                torchsnap_gadget_sql::vacuum::vacuum(&self.connection)
+            sized(&mut self.connection.borrow_mut(), |connection| {
+                torchsnap_gadget_sql::vacuum::vacuum(connection)
                     .map_err(|e| typed(e.as_ref(), format!("vacuum: {e:#}")))
             })
         }
+    }
 
-        fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
-            let Some(mut statement) =
-                torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
-                    .map_err(|e| failed("query", "prepare SQL query", &e))?
-            else {
-                let failure = torchsnap_gadget_sql::statement::no_statement(params.len());
-                return Err(failed("query", failure.query_step, &failure.error));
-            };
-            let columns = statement.column_count();
-            let mut rows = statement
-                .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
-                .map_err(|e| failed("query", "execute SQL query", &e))?;
-            // The host adds up what each row holds in memory and refuses
-            // the row that takes the result over the cap before it copies
-            // the row.
-            let cap = torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
-            let mut size = 0usize;
-            let mut collected = Vec::new();
-            while let Some(row) = rows
-                .next()
-                .map_err(|e| failed("query", "read result row", &e))?
-            {
-                size = size.saturating_add(ROW_OVERHEAD);
-                for index in 0..columns {
-                    let value = row
-                        .get_ref(index)
-                        .map_err(|e| failed("query", "read result row", &e))?;
-                    size = size.saturating_add(cell_cost(value));
-                }
-                if size > cap {
-                    return Err(SqlError::TooLarge(format!(
-                        "query: read result row: the result is larger than {cap} bytes"
-                    )));
-                }
-                let mut values = Vec::with_capacity(columns);
-                for index in 0..columns {
-                    let value = row
-                        .get_ref(index)
-                        .map_err(|e| failed("query", "read result row", &e))?;
-                    values.push(from_sqlite(value));
-                }
-                collected.push(values);
+    /// Every row of the query `sql`, up to the result's size cap.
+    fn collect(
+        connection: &rusqlite::Connection,
+        sql: &str,
+        params: &[SqlValue],
+    ) -> Result<Vec<Vec<SqlValue>>, SqlError> {
+        let Some(mut statement) = torchsnap_gadget_sql::statement::prepare_one(connection, sql)
+            .map_err(|e| failed("query", "prepare SQL query", &e))?
+        else {
+            let failure = torchsnap_gadget_sql::statement::no_statement(params.len());
+            return Err(failed("query", failure.query_step, &failure.error));
+        };
+        let columns = statement.column_count();
+        let mut rows = statement
+            .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
+            .map_err(|e| failed("query", "execute SQL query", &e))?;
+        // The host adds up what each row holds in memory and refuses
+        // the row that takes the result over the cap before it copies
+        // the row.
+        let cap = torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
+        let mut size = 0usize;
+        let mut collected = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| failed("query", "read result row", &e))?
+        {
+            size = size.saturating_add(ROW_OVERHEAD);
+            for index in 0..columns {
+                let value = row
+                    .get_ref(index)
+                    .map_err(|e| failed("query", "read result row", &e))?;
+                size = size.saturating_add(cell_cost(value));
             }
-            after_a_statement(&self.connection)?;
-            Ok(collected)
+            if size > cap {
+                return Err(SqlError::TooLarge(format!(
+                    "query: read result row: the result is larger than {cap} bytes"
+                )));
+            }
+            let mut values = Vec::with_capacity(columns);
+            for index in 0..columns {
+                let value = row
+                    .get_ref(index)
+                    .map_err(|e| failed("query", "read result row", &e))?;
+                values.push(from_sqlite(value));
+            }
+            collected.push(values);
         }
+        after_a_statement(connection)?;
+        Ok(collected)
     }
 
     /// [`failed`] for a failure that the shared code of the gadget SQL crate
@@ -1348,12 +1356,12 @@ pub mod sql_storage {
                     )),
                 };
             }
-            let in_transaction = !self.connection.is_autocommit();
-            let ended = self
-                .connection
+            let connection = self.connection.borrow();
+            let in_transaction = !connection.is_autocommit();
+            let ended = connection
                 .execute_batch(statement)
                 .map_err(|e| failed(&call, "end the transaction", &e));
-            settle(&self.connection, &call, in_transaction, true, ended)
+            settle(&connection, &call, in_transaction, true, ended)
         }
     }
 
@@ -1368,12 +1376,12 @@ pub mod sql_storage {
             }
             // A rollback that fails leaves SQLite's own end of the
             // transaction to `settle`.
-            let in_transaction = !self.connection.is_autocommit();
-            let rolled = self
-                .connection
+            let connection = self.connection.borrow();
+            let in_transaction = !connection.is_autocommit();
+            let rolled = connection
                 .execute_batch("ROLLBACK")
                 .map_err(|e| failed("rollback", "end the transaction", &e));
-            match settle(&self.connection, "rollback", in_transaction, true, rolled) {
+            match settle(&connection, "rollback", in_transaction, true, rolled) {
                 Ok(()) | Err(_) => {}
             }
         }
@@ -1394,19 +1402,19 @@ pub mod sql_storage {
     /// arguments of a function, the size bound of the database and of its
     /// temporary tables, and the allowlists. Each statement of a call adds
     /// the limits on its own size (`sized`).
-    pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
+    pub(in crate::testing) fn shared_connection() -> Rc<RefCell<rusqlite::Connection>> {
         use torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES;
         use torchsnap_gadget_sql::limits::value_limits;
         use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
-                    let connection = rusqlite::Connection::open_in_memory()
+                    let mut connection = rusqlite::Connection::open_in_memory()
                         .expect("an in-memory database always opens");
                     connection
                         .pragma_update(None, "foreign_keys", true)
                         .expect("foreign_keys is a plain pragma");
-                    torchsnap_gadget_sql::confine::confine_connection(&connection)
+                    torchsnap_gadget_sql::confine::confine_connection(&mut connection)
                         .expect("an in-memory connection takes the confinement");
                     for (limit, value) in value_limits(MAX_SQL_RESULT_BYTES) {
                         connection
@@ -1415,9 +1423,9 @@ pub mod sql_storage {
                     }
                     torchsnap_gadget_sql::size::bound(&connection, DEFAULT_DATABASE_BYTES)
                         .expect("an open connection takes a page count");
-                    torchsnap_gadget_sql::restrict(&connection)
+                    torchsnap_gadget_sql::restrict(&mut connection)
                         .expect("an in-memory connection takes the gadget's rules");
-                    Rc::new(connection)
+                    Rc::new(RefCell::new(connection))
                 })
                 .clone()
         })

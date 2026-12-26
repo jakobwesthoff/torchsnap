@@ -563,7 +563,7 @@ fn attach_limit_stops_attach_without_the_authorizer() {
     let storage = items_storage(&dir);
     let other = dir.path().join("other.sqlite3");
 
-    let conn = storage.connection();
+    let mut conn = storage.connection();
     conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
         .expect("remove the authorizer");
     let err = execute_on(
@@ -1312,21 +1312,24 @@ fn a_limit_that_fails_to_set_puts_back_the_ones_set_before_it() {
     );
 }
 
-/// SQLite refuses a handler on a connection that is not owned, which
-/// is what a handle the caller only borrows is.
+/// The first handler a connection takes is allocated by SQLite, which a
+/// gadget at its memory budget is refused.
 #[test]
 fn a_deadline_that_cannot_be_installed_leaves_the_connection_as_it_was() {
+    use crate::guest_sql::alloc;
+
     let dir = tempfile::tempdir().expect("create temp dir");
-    let owned = open_confined(&dir.path().join("storage.sqlite3")).expect("open");
-    // SAFETY: `owned` outlives the borrowed connection, which closes
-    // nothing.
-    let borrowed = unsafe { Connection::from_handle(owned.handle()) }.expect("borrow");
-    let length = owned.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read");
+    alloc::ensure_installed().expect("the memory bound installs");
+    let owner = alloc::Owner::new(8 * 1024 * 1024);
+    let _charge = alloc::charge_thread_to(std::sync::Arc::clone(&owner));
+    let mut conn = open_confined(&dir.path().join("storage.sqlite3")).expect("open");
+    let length = conn.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read");
     let cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let clock = std::sync::Arc::new(ClockSlot::default());
+    owner.hold(owner.budget() - owner.used());
 
     let error = InstalledBounds::install(
-        &borrowed,
+        &mut conn,
         &bounds_in(10_000, 4096),
         Some(GuestStatement {
             cut: &cut,
@@ -1341,7 +1344,7 @@ fn a_deadline_that_cannot_be_installed_leaves_the_connection_as_it_was() {
         "{error:#}"
     );
     assert_eq!(
-        owned.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read"),
+        conn.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read"),
         length
     );
     assert!(clock.current().is_none(), "the clock was cleared again");

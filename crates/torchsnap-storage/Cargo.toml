@@ -20,8 +20,8 @@ torchsnap-gadget-sql = { version = "0.17.0", path = "../../gadgets/gadget-sql" }
 anyhow = "1"
 blake3 = "1.8.3"
 log = { version = "0.4.35", features = ["kv"] }
-rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
-rusqlite_migration = "2.6"
+rusqlite = { version = "0.43", features = ["bundled", "hooks", "limits"] }
+rusqlite_migration = "2.9"
 thiserror = "2"
 tempfile = "3.27.0"
 

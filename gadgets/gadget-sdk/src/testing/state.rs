@@ -193,7 +193,7 @@ pub(crate) struct State {
     pub website: HashMap<String, LookupResult>,
     pub logs: Vec<LogRecord>,
     pub min_level: Option<Level>,
-    pub sql: Option<Rc<rusqlite::Connection>>,
+    pub sql: Option<Rc<RefCell<rusqlite::Connection>>>,
     /// Every catalog the gadget published, oldest first, as the host
     /// lifts it.
     pub published: Vec<TreeJson>,

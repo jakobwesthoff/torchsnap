@@ -451,7 +451,7 @@ fn the_database_and_its_temporary_tables_have_the_host_s_size_bound() {
     fakes();
     let connection = host::sql_storage::shared_connection();
     let pages = |schema: &str| -> i64 {
-        torchsnap_gadget_sql::size::as_host(&connection, |connection| {
+        torchsnap_gadget_sql::size::as_host(&mut connection.borrow_mut(), |connection| {
             Ok(connection.pragma_query_value(Some(schema), "max_page_count", |row| row.get(0))?)
         })
         .expect("reads the bound")
@@ -818,20 +818,33 @@ fn the_dbstat_table_is_refused() {
     assert_not_authorized("SELECT count(*) FROM dbstat");
 }
 
-/// SQLite computes a default without asking the authorizer, so only the
-/// host's replacement of the function stops it.
 #[test]
-fn a_default_that_calls_a_refused_function_fails_with_the_hosts_text() {
+fn a_default_that_calls_a_refused_function_is_not_authorized() {
     fakes();
-    let db = sql_storage::connection();
-    db.execute(
-        "CREATE TABLE defaults (a, b DEFAULT (sqlite_compileoption_get(0)))",
-        &[],
-    )
-    .expect("SQLite accepts any function in a default");
-    let error = db
-        .execute("INSERT INTO defaults (a) VALUES (1)", &[])
-        .expect_err("the default calls sqlite_compileoption_get");
+    let error = sql_storage::connection()
+        .execute(
+            "CREATE TABLE defaults (a, b DEFAULT (sqlite_compileoption_get(0)))",
+            &[],
+        )
+        .expect_err("the default names sqlite_compileoption_get");
+    assert!(
+        error.contains("not authorized to use function: sqlite_compileoption_get"),
+        "{error}"
+    );
+}
+
+/// The connection replaces the function too, for the places where SQLite
+/// calls one without asking the authorizer. Called here with the host's
+/// authorizer in place of the gadget's.
+#[test]
+fn a_refused_function_that_reaches_sqlite_fails_with_the_hosts_text() {
+    fakes();
+    let connection = host::sql_storage::shared_connection();
+    let ran = torchsnap_gadget_sql::size::as_host(&mut connection.borrow_mut(), |connection| {
+        Ok(connection.execute_batch("SELECT sqlite_compileoption_get(0)")?)
+    });
+
+    let error = format!("{:#}", ran.expect_err("the replacement refuses the call"));
     assert!(
         error.contains("sqlite_compileoption_get() is not allowed in a gadget's SQL"),
         "{error}"
@@ -1049,10 +1062,7 @@ fn triggers_fire_each_other_at_most_16_deep() {
     let error = sql_storage::connection()
         .execute("INSERT INTO chain_0 VALUES (1)", &[])
         .expect_err("17 levels");
-    assert!(
-        error.contains("too many levels of trigger recursion"),
-        "{error}"
-    );
+    assert!(error.contains("triggers nested too deep"), "{error}");
 }
 
 /// A gadget directory under the system's temporary directory whose one

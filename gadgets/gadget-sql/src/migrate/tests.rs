@@ -9,18 +9,18 @@ use super::run as run_stoppable;
 use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
 
 /// [`run_stoppable`] with nothing that stops it, as the SDK's fake runs.
-fn run(conn: &Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
+fn run(conn: &mut Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
     run_stoppable(conn, migrations, &|| false)
 }
 
 /// A connection with the confinement and the rules of a gadget's, as the
 /// host and the SDK's fake open one.
 fn gadget_connection() -> Connection {
-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
+    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
     conn.pragma_update(None, "foreign_keys", true)
         .expect("foreign_keys is a plain pragma");
-    crate::confine::confine_connection(&conn).expect("the confinement installs");
-    crate::restrict(&conn).expect("the gadget's rules install");
+    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
+    crate::restrict(&mut conn).expect("the gadget's rules install");
     conn
 }
 
@@ -53,10 +53,10 @@ fn assert_gadget_rules_are_back(conn: &Connection) {
 
 #[test]
 fn pending_migrations_run_in_one_transaction_and_count_in_user_version() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     run(
-        &conn,
+        &mut conn,
         &[
             ("a.sql", "CREATE TABLE a (x);"),
             ("b.sql", "CREATE TABLE b (y);"),
@@ -72,11 +72,11 @@ fn pending_migrations_run_in_one_transaction_and_count_in_user_version() {
 
 #[test]
 fn migrations_that_ran_do_not_run_again() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let first = ("a.sql", "CREATE TABLE a (x);");
-    run(&conn, &[first]).expect("the first runs");
+    run(&mut conn, &[first]).expect("the first runs");
 
-    run(&conn, &[first, ("b.sql", "CREATE TABLE b (y);")]).expect("only the second runs");
+    run(&mut conn, &[first, ("b.sql", "CREATE TABLE b (y);")]).expect("only the second runs");
 
     assert_eq!(tables(&conn), ["a", "b"]);
     assert_eq!(user_version(&conn), 2);
@@ -84,11 +84,11 @@ fn migrations_that_ran_do_not_run_again() {
 
 #[test]
 fn no_pending_migration_begins_no_transaction() {
-    let conn = gadget_connection();
-    run(&conn, &[]).expect("nothing to run");
+    let mut conn = gadget_connection();
+    run(&mut conn, &[]).expect("nothing to run");
     conn.execute_batch("BEGIN").expect("the gadget begins one");
 
-    run(&conn, &[]).expect("still nothing to run");
+    run(&mut conn, &[]).expect("still nothing to run");
 
     assert!(
         !conn.is_autocommit(),
@@ -99,10 +99,10 @@ fn no_pending_migration_begins_no_transaction() {
 
 #[test]
 fn a_failing_migration_names_itself_and_rolls_back_the_ones_before() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     let error = run(
-        &conn,
+        &mut conn,
         &[
             ("a.sql", "CREATE TABLE a (x);"),
             ("b.sql", "SELECT no_such_function();"),
@@ -122,10 +122,10 @@ fn a_failing_migration_names_itself_and_rolls_back_the_ones_before() {
 /// A migration that runs `control` after creating a table is refused and
 /// keeps nothing.
 fn assert_refused(control: &str) {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     let error = run(
-        &conn,
+        &mut conn,
         &[(
             "a.sql",
             &format!("CREATE TABLE early (x); {control}; CREATE TABLE late (y);"),
@@ -162,10 +162,10 @@ fn a_migration_cannot_begin() {
 
 #[test]
 fn a_migration_may_use_savepoints() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     run(
-        &conn,
+        &mut conn,
         &[(
             "a.sql",
             "SAVEPOINT s; CREATE TABLE undone (x); ROLLBACK TO s; RELEASE s; \
@@ -181,10 +181,10 @@ fn a_migration_may_use_savepoints() {
 /// The host's `user_version` is the last word, whatever a migration set.
 #[test]
 fn a_migration_that_sets_user_version_is_counted_by_the_host() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     run(
-        &conn,
+        &mut conn,
         &[("a.sql", "CREATE TABLE a (x); PRAGMA user_version = 9;")],
     )
     .expect("runs");
@@ -194,10 +194,10 @@ fn a_migration_that_sets_user_version_is_counted_by_the_host() {
 
 #[test]
 fn a_database_ahead_of_the_declared_migrations_is_refused() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     conn.execute_batch("PRAGMA user_version = 3").expect("set");
 
-    let error = run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("ahead");
+    let error = run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("ahead");
 
     assert!(
         error
@@ -210,10 +210,10 @@ fn a_database_ahead_of_the_declared_migrations_is_refused() {
 
 #[test]
 fn a_negative_user_version_is_refused() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     conn.execute_batch("PRAGMA user_version = -1").expect("set");
 
-    let error = run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("negative");
+    let error = run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("negative");
 
     assert!(error.to_string().contains("user_version -1"), "{error:#}");
     assert!(tables(&conn).is_empty());
@@ -223,10 +223,10 @@ fn a_negative_user_version_is_refused() {
 /// commit, which rolls them back.
 #[test]
 fn a_commit_that_fails_rolls_the_migrations_back() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     let error = run(
-        &conn,
+        &mut conn,
         &[(
             "a.sql",
             "PRAGMA defer_foreign_keys = ON; \
@@ -332,16 +332,16 @@ fn every_workspace_migration_and_a_seed_of_2000_rows_fit_the_limit_eight_times()
             .map(String::as_str)
             .zip(files.iter().map(String::as_str))
             .collect();
-        run(&gadget_connection(), &named).unwrap_or_else(|error| panic!("{gadget}: {error:#}"));
+        run(&mut gadget_connection(), &named).unwrap_or_else(|error| panic!("{gadget}: {error:#}"));
     }
 }
 
 #[test]
 fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     // Two instructions a row: about 40 000.
-    let error = run(&conn, &[("seed.sql", &seed(20_000))]).expect_err("too large");
+    let error = run(&mut conn, &[("seed.sql", &seed(20_000))]).expect_err("too large");
 
     assert!(
         error.downcast_ref::<MigrationTooLarge>().is_some(),
@@ -358,16 +358,16 @@ fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
 /// migrations' do not stay on the connection.
 #[test]
 fn the_limits_of_the_migrations_are_lifted_afterwards() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let limits = |conn: &Connection| {
         [Limit::SQLITE_LIMIT_VDBE_OP, Limit::SQLITE_LIMIT_SQL_LENGTH]
             .map(|limit| conn.limit(limit).expect("read a limit"))
     };
     let before = limits(&conn);
 
-    run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect("runs");
+    run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect("runs");
     let failed = run(
-        &conn,
+        &mut conn,
         &[
             ("a.sql", "CREATE TABLE a (x);"),
             ("b.sql", "SELECT no_such_function();"),
@@ -382,7 +382,7 @@ fn the_limits_of_the_migrations_are_lifted_afterwards() {
 /// from where it said so.
 #[test]
 fn the_migrations_stop_before_the_statement_where_stop_says_so() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let asked = std::cell::Cell::new(0);
     let stop = || {
         asked.set(asked.get() + 1);
@@ -390,7 +390,7 @@ fn the_migrations_stop_before_the_statement_where_stop_says_so() {
     };
 
     let error = run_stoppable(
-        &conn,
+        &mut conn,
         &[(
             "a.sql",
             "CREATE TABLE first (x); CREATE TABLE second (x); CREATE TABLE third (x);",
@@ -414,10 +414,10 @@ fn the_migrations_stop_before_the_statement_where_stop_says_so() {
 /// a migration runs and its rows are not read.
 #[test]
 fn a_query_in_a_migration_runs_once() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     run(
-        &conn,
+        &mut conn,
         &[(
             "a.sql",
             "CREATE TABLE a (x); SELECT * FROM a; PRAGMA table_info(a); INSERT INTO a VALUES (1);",
@@ -475,12 +475,12 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
     let second = std::thread::spawn({
         let path = path.clone();
         move || {
-            let conn = Connection::open(&path).expect("open the file");
+            let mut conn = Connection::open(&path).expect("open the file");
             conn.busy_handler(Some(note_the_wait))
                 .expect("install the busy handler");
-            crate::confine::confine_connection(&conn).expect("the confinement installs");
-            crate::restrict(&conn).expect("the gadget's rules install");
-            run(&conn, &[seed]).map_err(|error| format!("{error:#}"))
+            crate::confine::confine_connection(&mut conn).expect("the confinement installs");
+            crate::restrict(&mut conn).expect("the gadget's rules install");
+            run(&mut conn, &[seed]).map_err(|error| format!("{error:#}"))
         }
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -514,10 +514,10 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
 /// run while the file counted as run.
 #[test]
 fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     let error = run(
-        &conn,
+        &mut conn,
         &[("a.sql", "CREATE TABLE early (x);\0CREATE TABLE late (y);")],
     )
     .expect_err("refused");
@@ -536,10 +536,10 @@ fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
 /// pending migration runs.
 #[test]
 fn a_migration_that_names_an_alter_function_is_refused() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
 
     let error = run(
-        &conn,
+        &mut conn,
         &[
             ("a.sql", "CREATE TABLE a (x);"),
             (

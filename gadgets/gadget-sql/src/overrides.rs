@@ -5,13 +5,12 @@
 // =========================================================
 // Functions a gadget may not call, replaced on its connection
 //
-// The authorizer sees a function only when SQLite resolves the expression
-// that calls it. SQLite never resolves a column's default before it
-// computes it, and resolves a CHECK constraint, an index expression or a
-// generated column of a database it loads without asking the authorizer.
-// So the authorizer's allowlist cannot keep a denied function out of a
-// gadget's schema, and SQLite's internal functions, which only the
-// resolver refuses, are reachable there too.
+// SQLite resolves a CHECK constraint, an index expression or a generated
+// column of a database it loads without asking the authorizer. So the
+// authorizer's allowlist does not stop a denied function that a gadget's
+// schema already names. SQLite's internal functions, which only the
+// resolver refuses, are reachable from a schema too, as SQLite never
+// resolves a column's default.
 //
 // The gadget's connection therefore replaces every function the allowlist
 // does not name by one that fails when it is called. SQLite looks a

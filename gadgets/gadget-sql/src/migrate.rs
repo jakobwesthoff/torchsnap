@@ -33,7 +33,7 @@ use crate::limits::{MIGRATION_SIZE_LIMITS, MigrationTooLarge};
 /// that `conn` has not run yet, and stops before the next statement once
 /// `stop` says so. `conn` carries the gadget's authorizer before and after.
 pub fn run(
-    conn: &Connection,
+    conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
@@ -98,7 +98,7 @@ fn applied(conn: &Connection, declared: usize) -> anyhow::Result<usize> {
 /// Runs the migrations of `migrations` that have not run in a transaction
 /// of its own and sets `user_version` to their count, or rolls back.
 fn migrate(
-    conn: &Connection,
+    conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
@@ -112,7 +112,7 @@ fn migrate(
 }
 
 fn run_pending(
-    conn: &Connection,
+    conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
@@ -183,7 +183,7 @@ fn run_file(conn: &Connection, sql: &str, stop: &dyn Fn() -> bool) -> anyhow::Re
 /// Rolls back the migrations' transaction if it is still open and returns
 /// `error`. A rollback that fails adds its error: closing the connection,
 /// which a failed open does, rolls back as well.
-fn roll_back(conn: &Connection, error: anyhow::Error) -> anyhow::Error {
+fn roll_back(conn: &mut Connection, error: anyhow::Error) -> anyhow::Error {
     if conn.is_autocommit() {
         return error;
     }
@@ -198,7 +198,7 @@ fn roll_back(conn: &Connection, error: anyhow::Error) -> anyhow::Error {
 }
 
 /// Puts the host's authorizer on `conn`, which allows transaction control.
-fn as_host(conn: &Connection) -> anyhow::Result<()> {
+fn as_host(conn: &mut Connection) -> anyhow::Result<()> {
     conn.authorizer(Some(crate::confine::authorize))
         .context("install the host's SQL authorizer")
 }

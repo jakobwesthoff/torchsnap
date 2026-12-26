@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! SQLite runs the functions of a column's default, a CHECK constraint and
-//! a trigger without asking the authorizer each time, so a gadget's
-//! connection must not reach a denied function through them.
+//! A gadget's connection must not reach a denied function through its
+//! schema: a column's default, a CHECK constraint or a trigger, also one a
+//! database already names when it is opened.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -57,15 +57,25 @@ fn assert_not_allowed<T: std::fmt::Debug>(result: Result<T, GuestSqlError>, func
     }
 }
 
-/// A table whose column `b` defaults to `call`, and an insert that leaves
-/// `b` out so SQLite computes the default.
-fn insert_with_default(database: &GuestDatabase, call: &str) -> Result<usize, GuestSqlError> {
+/// Creates a table whose column `b` defaults to `call`.
+fn create_with_default(database: &GuestDatabase, call: &str) -> Result<usize, GuestSqlError> {
     execute(
         database,
         &format!("CREATE TABLE defaults (a, b DEFAULT ({call}))"),
     )
-    .expect("SQLite accepts any function in a default");
-    execute(database, "INSERT INTO defaults (a) VALUES (1)")
+}
+
+/// The refusal of the authorizer, which SQLite asks about the functions of
+/// a default when the table is created and when the default is used.
+#[track_caller]
+fn assert_not_authorized<T: std::fmt::Debug>(result: Result<T, GuestSqlError>, function: &str) {
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains(&format!("not authorized to use function: {function}")),
+            "{function}: {error:#}"
+        ),
+        other => panic!("{function} ran: {other:?}"),
+    }
 }
 
 /// Opens a database whose table an older host wrote with a column that
@@ -106,13 +116,13 @@ fn assert_schema_names(opened: Result<GuestDatabase, GuestSqlError>, function: &
 // =========================================================
 
 #[test]
-fn a_default_cannot_run_a_denied_function() {
+fn a_default_cannot_name_a_denied_function() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
 
-    let inserted = insert_with_default(&database, "sqlite_compileoption_get(0)");
+    let created = create_with_default(&database, "sqlite_compileoption_get(0)");
 
-    assert_not_allowed(inserted, "sqlite_compileoption_get");
+    assert_not_authorized(created, "sqlite_compileoption_get");
 }
 
 #[test]
@@ -126,7 +136,25 @@ fn a_default_written_before_cannot_run_a_denied_function() {
 
     let inserted = execute(&database, "INSERT INTO old (a) VALUES (1)");
 
-    assert_not_allowed(inserted, "sqlite_compileoption_get");
+    assert_not_authorized(inserted, "sqlite_compileoption_get");
+}
+
+/// The VACUUM runs the schema's `CREATE` statements again, so SQLite asks
+/// the authorizer about such a default once more. The database keeps
+/// working.
+#[test]
+fn a_database_with_such_a_default_written_before_is_not_vacuumed() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    written_before(
+        &dir,
+        "CREATE TABLE old (a, b DEFAULT (sqlite_compileoption_get(0)));",
+    );
+    let database = open_in(&dir);
+
+    let vacuumed = database.vacuum(bounds());
+
+    assert_not_authorized(vacuumed, "sqlite_compileoption_get");
+    execute(&database, "INSERT INTO old (a, b) VALUES (1, 2)").expect("the database goes on");
 }
 
 #[test]
@@ -194,7 +222,9 @@ fn a_default_runs_unhex_and_json_patch() {
 }
 
 /// The functions the allowlists do not name, as a plain connection lists
-/// them, each called at every number of arguments it is listed with.
+/// them, each called at every number of arguments it is listed with. The
+/// host's authorizer stands in for the gadget's, which would refuse the
+/// call before it reached the replacement.
 #[test]
 fn every_listed_function_the_allowlist_omits_is_replaced() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -213,24 +243,27 @@ fn every_listed_function_the_allowlist_omits_is_replaced() {
         .collect();
     assert!(denied.len() >= 9, "{denied:?}");
 
+    let mut conn =
+        crate::sql_storage::open_confined(&database_path(&dir)).expect("open the database");
+    torchsnap_gadget_sql::restrict(&mut conn).expect("put the gadget's rules on it");
+
     for (index, (name, arguments)) in denied.into_iter().enumerate() {
-        let database = open_in(&dir);
         let call = format!(
             "{name}({})",
             vec!["NULL"; usize::try_from(*arguments).unwrap_or(1)].join(", ")
         );
-        execute(
-            &database,
-            &format!("CREATE TABLE defaults_{index} (a, b DEFAULT ({call}))"),
-        )
-        .expect("SQLite accepts any function in a default");
+        let inserted = torchsnap_gadget_sql::size::as_host(&mut conn, |conn| {
+            conn.execute_batch(&format!(
+                "CREATE TABLE defaults_{index} (a, b DEFAULT ({call}))"
+            ))?;
+            Ok(conn.execute_batch(&format!("INSERT INTO defaults_{index} (a) VALUES (1)"))?)
+        });
 
-        let inserted = execute(
-            &database,
-            &format!("INSERT INTO defaults_{index} (a) VALUES (1)"),
+        let error = format!("{:#}", inserted.expect_err(name));
+        assert!(
+            error.contains(&format!("{name}() is not allowed")),
+            "{name}: {error}"
         );
-
-        assert_not_allowed(inserted, name);
     }
 }
 
@@ -370,29 +403,29 @@ fn a_default_cannot_reach_sqlite_find_constraint() {
 #[test]
 fn a_default_cannot_reach_implies_nonnull_row() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "implies_nonnull_row(NULL, NULL)");
-    assert_not_allowed(inserted, "implies_nonnull_row");
+    let created = create_with_default(&open_in(&dir), "implies_nonnull_row(NULL, NULL)");
+    assert_not_authorized(created, "implies_nonnull_row");
 }
 
 #[test]
 fn a_default_cannot_reach_expr_compare() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "expr_compare(NULL, NULL)");
-    assert_not_allowed(inserted, "expr_compare");
+    let created = create_with_default(&open_in(&dir), "expr_compare(NULL, NULL)");
+    assert_not_authorized(created, "expr_compare");
 }
 
 #[test]
 fn a_default_cannot_reach_expr_implies_expr() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "expr_implies_expr(NULL, NULL)");
-    assert_not_allowed(inserted, "expr_implies_expr");
+    let created = create_with_default(&open_in(&dir), "expr_implies_expr(NULL, NULL)");
+    assert_not_authorized(created, "expr_implies_expr");
 }
 
 #[test]
 fn a_default_cannot_reach_affinity() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "affinity(NULL)");
-    assert_not_allowed(inserted, "affinity");
+    let created = create_with_default(&open_in(&dir), "affinity(NULL)");
+    assert_not_authorized(created, "affinity");
 }
 
 // =========================================================

@@ -46,7 +46,7 @@ const PROCESS_WIDE_PRAGMAS: &[&str] = &[
 /// Deny attaches, detaches and process-wide pragmas, allow no
 /// attached database at all as a second barrier should the
 /// authorizer ever be missing, and turn on defensive mode.
-pub fn confine_connection(conn: &Connection) -> Result<()> {
+pub fn confine_connection(conn: &mut Connection) -> Result<()> {
     conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)
         .context("limit attached databases")?;
     conn.authorizer(Some(authorize))

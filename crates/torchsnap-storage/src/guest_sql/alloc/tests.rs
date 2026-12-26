@@ -201,9 +201,9 @@ fn a_sqlite_with_a_page_cache_per_connection_is_accepted() {
     assert_eq!(check_page_caches(|_| false), Ok(()));
 }
 
-/// A `LIBSQLITE3_FLAGS` in the environment replaces the one in
-/// `.cargo/config.toml` and can build SQLite with the option again; this
-/// build must not have it, or every gadget database refuses to open.
+/// A `LIBSQLITE3_FLAGS` in the environment, or another version of
+/// libsqlite3-sys, can build SQLite with the option; this build must not
+/// have it, or every gadget database refuses to open.
 #[test]
 fn this_build_keeps_a_page_cache_per_connection() {
     assert!(!compile_option_used(c"ENABLE_MEMORY_MANAGEMENT"));

@@ -382,9 +382,9 @@ fn compile_option_used(option: &CStr) -> bool {
 /// `option_used` reports it. That option puts the page caches of all
 /// connections into one group, where a cache at its limit takes another
 /// connection's oldest page while the page stays charged to the gadget
-/// that allocated it. `.cargo/config.toml` builds SQLite without it
-/// through `LIBSQLITE3_FLAGS`, which a variable of that name in the
-/// environment replaces, so the build is checked here.
+/// that allocated it. libsqlite3-sys builds the bundled SQLite without
+/// it, but takes further flags from a `LIBSQLITE3_FLAGS` in the
+/// environment, so the build is checked here.
 fn check_page_caches(option_used: impl Fn(&CStr) -> bool) -> Result<(), String> {
     if option_used(c"ENABLE_MEMORY_MANAGEMENT") {
         return Err(

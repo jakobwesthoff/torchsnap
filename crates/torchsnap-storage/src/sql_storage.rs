@@ -417,9 +417,9 @@ impl SqlStorage {
         params: &[SqlValue],
         bounds: &StatementBounds,
     ) -> Result<usize> {
-        let conn = self.connection();
-        let guard = BoundsGuard::install(&conn, bounds, None)?;
-        let result = execute_on(&conn, sql, params);
+        let mut conn = self.connection();
+        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
+        let result = execute_on(&guard, sql, params);
         guard.report(result)
     }
 
@@ -431,9 +431,9 @@ impl SqlStorage {
         bounds: &StatementBounds,
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
-        let conn = self.connection();
-        let guard = BoundsGuard::install(&conn, bounds, None)?;
-        let result = query_map_on(&conn, sql, params, Some(bounds), f);
+        let mut conn = self.connection();
+        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
+        let result = query_map_on(&guard, sql, params, Some(bounds), f);
         guard.report(result)
     }
 
@@ -661,9 +661,10 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent).context("create database directory")?;
     }
-    let conn = Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
+    let mut conn =
+        Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
     configure_connection(&conn).context("configure database connection")?;
-    torchsnap_gadget_sql::confine::confine_connection(&conn)
+    torchsnap_gadget_sql::confine::confine_connection(&mut conn)
         .context("confine database connection")?;
     Ok(conn)
 }
@@ -898,7 +899,7 @@ impl InstalledBounds {
     /// worker of a gadget's database sets it for a statement its caller
     /// gave up.
     fn install(
-        conn: &Connection,
+        conn: &mut Connection,
         bounds: &StatementBounds,
         guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
@@ -946,13 +947,17 @@ impl InstalledBounds {
     }
 
     /// Put the connection's limits back and take the deadline off.
-    fn remove(&self, conn: &Connection) {
+    fn remove(&self, conn: &mut Connection) {
         if let Some(slot) = &self.clock {
             slot.set(None);
         }
+        // Replaced by one that never interrupts, not cleared: rusqlite
+        // keeps the handler in SQLite's client data, where setting one after
+        // none allocates from the gadget's memory and fails for a gadget at
+        // its budget. Replacing one allocates nothing.
         torchsnap_base::best_effort::discard(
-            conn.progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
-            "a connection that cannot clear its handler fails the next call anyway",
+            conn.progress_handler(PROGRESS_INTERVAL, Some(|| false)),
+            "replacing the handler that is set allocates nothing",
         );
         restore_limits(conn, &self.previous_limits);
     }
@@ -977,18 +982,19 @@ impl InstalledBounds {
 }
 
 /// [`InstalledBounds`] for the length of one statement on a connection
-/// that stays borrowed meanwhile, with the limits on the size of the
-/// statement itself. Migrations do not get those: a migration that seeds a
-/// table may compile larger than any statement a call sends.
+/// that stays borrowed meanwhile and is reached through the guard, with
+/// the limits on the size of the statement itself. Migrations do not get
+/// those: a migration that seeds a table may compile larger than any
+/// statement a call sends.
 pub(super) struct BoundsGuard<'conn> {
-    conn: &'conn Connection,
+    conn: &'conn mut Connection,
     installed: InstalledBounds,
     previous_limits: Vec<(Limit, i32)>,
 }
 
 impl<'conn> BoundsGuard<'conn> {
     pub(super) fn install(
-        conn: &'conn Connection,
+        conn: &'conn mut Connection,
         bounds: &StatementBounds,
         guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
@@ -1030,6 +1036,22 @@ impl<'conn> BoundsGuard<'conn> {
             anyhow::bail!("interrupted between two statements");
         }
         Ok(())
+    }
+}
+
+/// The guarded connection, which the guard holds exclusively to change its
+/// handler and limits.
+impl std::ops::Deref for BoundsGuard<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.conn
+    }
+}
+
+impl std::ops::DerefMut for BoundsGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.conn
     }
 }
 

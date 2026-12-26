@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page. The time counts from the action also in a task it started. Without
   one, such as in a timer or after a sleep, the call fails with `Denied` and
   the text "needs a user action".
+- For gadget authors: with the newer SQLite, a column `DEFAULT` that calls a
+  function a gadget may not call fails the `CREATE TABLE` with "not
+  authorized to use function", not only the insert that uses it. A trigger
+  nested too deep fails with "triggers nested too deep".
 
 ### Fixed
 
@@ -58,6 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computer itself, where it said "on this Mac".
 - Escape together with Shift, Cmd or another modifier no longer discards the
   text typed into a field in Settings.
+
+### Security
+
+- The bundled SQLite is 3.54.1, which no longer hands out stale bytes of the
+  app's memory when it opens a crafted database with its `-wal` file
+  (CVE-2026-119375, RUSTSEC-2026-0459).
 
 ## [0.18.0-beta.3] - 2026-12-23
 

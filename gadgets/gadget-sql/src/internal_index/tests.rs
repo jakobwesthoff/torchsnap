@@ -10,9 +10,9 @@ use crate::statement::prepare_one;
 /// A connection with the confinement and the rules of a gadget's, as the
 /// host and the SDK's fake open one.
 fn gadget_connection() -> Connection {
-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
-    crate::confine::confine_connection(&conn).expect("the confinement installs");
-    crate::restrict(&conn).expect("the gadget's rules install");
+    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
+    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
+    crate::restrict(&mut conn).expect("the gadget's rules install");
     conn
 }
 
@@ -202,14 +202,14 @@ fn a_refused_statement_leaves_nothing_for_the_next_one() {
 
 #[test]
 fn a_migration_that_indexes_an_internal_table_fails_and_leaves_no_trace() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let migrations = [(
         "1",
         "CREATE VIRTUAL TABLE notes USING fts5(body);
          CREATE INDEX burn ON notes_data(length(hex(block)));",
     )];
 
-    let failed = crate::migrate::run(&conn, &migrations, &|| false).expect_err("it is refused");
+    let failed = crate::migrate::run(&mut conn, &migrations, &|| false).expect_err("it is refused");
 
     let text = format!("{failed:#}");
     assert!(text.contains(REFUSED), "{text}");
@@ -225,7 +225,7 @@ fn a_migration_that_indexes_an_internal_table_fails_and_leaves_no_trace() {
 
 #[test]
 fn a_migration_that_indexes_what_is_not_internal_runs() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let migrations = [(
         "1",
         "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT);
@@ -233,7 +233,7 @@ fn a_migration_that_indexes_what_is_not_internal_runs() {
          CREATE INDEX docs_body ON docs(length(body));",
     )];
 
-    crate::migrate::run(&conn, &migrations, &|| false).expect("the migration runs");
+    crate::migrate::run(&mut conn, &migrations, &|| false).expect("the migration runs");
 }
 
 // =========================================================
@@ -471,14 +471,14 @@ fn a_rename_that_makes_an_indexed_table_an_internal_one_is_found_after_it_ran() 
 /// before, with a trigger on it, becomes one when the virtual table is made.
 #[test]
 fn a_virtual_table_that_makes_no_tables_takes_over_a_table_with_a_trigger() {
-    let conn = Connection::open_in_memory().expect("open");
+    let mut conn = Connection::open_in_memory().expect("open");
     conn.execute_batch(
         "CREATE VIRTUAL TABLE ft USING fts5(body);
          CREATE TABLE v_data (id INTEGER PRIMARY KEY, value BLOB);
          CREATE TRIGGER burn AFTER INSERT ON v_data BEGIN SELECT 1; END",
     )
     .expect("a plain table takes the trigger while no virtual table has the name");
-    crate::restrict(&conn).expect("the gadget's rules install");
+    crate::restrict(&mut conn).expect("the gadget's rules install");
 
     let refused = ran(&conn, "CREATE VIRTUAL TABLE v USING fts5vocab(ft, row)")
         .expect_err("the vocabulary table makes v_data an internal table");
@@ -489,13 +489,13 @@ fn a_virtual_table_that_makes_no_tables_takes_over_a_table_with_a_trigger() {
 
 #[test]
 fn a_statement_that_changes_no_schema_asks_nothing_of_the_schema() {
-    let conn = Connection::open_in_memory().expect("open");
+    let mut conn = Connection::open_in_memory().expect("open");
     conn.execute_batch(
         "CREATE VIRTUAL TABLE notes USING fts5(body);
          CREATE INDEX burn ON notes_data(block);",
     )
     .expect("a connection without the gadget's rules creates it");
-    crate::restrict(&conn).expect("the gadget's rules install");
+    crate::restrict(&mut conn).expect("the gadget's rules install");
 
     ran(&conn, "SELECT 1").expect("no schema change");
     ran(&conn, "INSERT INTO notes(body) VALUES ('hello')").expect("no schema change");
@@ -518,7 +518,7 @@ fn what_is_changed_in_the_schema_of_a_gadget_by_each_kind_of_statement_is_looked
         "DROP TABLE docs",
         "CREATE VIRTUAL TABLE other USING fts5(body)",
     ] {
-        let conn = Connection::open_in_memory().expect("open");
+        let mut conn = Connection::open_in_memory().expect("open");
         conn.execute_batch(
             "CREATE TABLE docs (a, c);
              CREATE INDEX docs_a ON docs(c);
@@ -526,7 +526,7 @@ fn what_is_changed_in_the_schema_of_a_gadget_by_each_kind_of_statement_is_looked
              CREATE INDEX burn ON notes_data(block);",
         )
         .expect("a connection without the gadget's rules creates it");
-        crate::restrict(&conn).expect("the gadget's rules install");
+        crate::restrict(&mut conn).expect("the gadget's rules install");
 
         let refused = ran(&conn, change).expect_err(change);
 
@@ -560,7 +560,7 @@ fn a_temporary_trigger_on_an_internal_table_of_main_is_found() {
 
 #[test]
 fn a_migration_that_makes_a_table_an_internal_one_fails_and_leaves_no_trace() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let migrations = [(
         "1",
         "CREATE VIRTUAL TABLE bar USING fts3(body);
@@ -569,7 +569,7 @@ fn a_migration_that_makes_a_table_an_internal_one_fails_and_leaves_no_trace() {
          ALTER TABLE bar RENAME TO foo;",
     )];
 
-    let failed = crate::migrate::run(&conn, &migrations, &|| false).expect_err("it is refused");
+    let failed = crate::migrate::run(&mut conn, &migrations, &|| false).expect_err("it is refused");
 
     let text = format!("{failed:#}");
     assert!(

@@ -25,18 +25,21 @@ use crate::limits::MIGRATION_SIZE_LIMITS;
 /// the WAL back. The statement runs under whatever bounds the caller put
 /// on `conn`; the copy back into the database and the checkpoint after it
 /// are steps no deadline stops, in time that grows with the database.
-pub fn vacuum(conn: &Connection) -> anyhow::Result<()> {
+pub fn vacuum(conn: &mut Connection) -> anyhow::Result<()> {
     vacuum_with(conn, crate::policy::authorize_vacuum)
 }
 
 /// [`vacuum`] with `authorizer` in place of the VACUUM's own, for a test
 /// that watches what SQLite asks.
-pub(crate) fn vacuum_with<F>(conn: &Connection, authorizer: F) -> anyhow::Result<()>
+pub(crate) fn vacuum_with<F>(conn: &mut Connection, authorizer: F) -> anyhow::Result<()>
 where
     F: FnMut(AuthContext<'_>) -> Authorization + Send + 'static,
 {
     let scope = Scope::enter(conn, authorizer)?;
-    let vacuumed = conn.execute_batch("VACUUM").context("vacuum the database");
+    let vacuumed = scope
+        .conn
+        .execute_batch("VACUUM")
+        .context("vacuum the database");
     let left = scope.leave();
     vacuumed?;
     left?;
@@ -62,13 +65,13 @@ where
 /// leaves or is dropped: the attach limit, the size limits of a statement
 /// and the authorizer.
 struct Scope<'conn> {
-    conn: &'conn Connection,
+    conn: &'conn mut Connection,
     previous: Vec<(Limit, i32)>,
     left: bool,
 }
 
 impl<'conn> Scope<'conn> {
-    fn enter<F>(conn: &'conn Connection, authorizer: F) -> anyhow::Result<Self>
+    fn enter<F>(conn: &'conn mut Connection, authorizer: F) -> anyhow::Result<Self>
     where
         F: FnMut(AuthContext<'_>) -> Authorization + Send + 'static,
     {
@@ -84,12 +87,15 @@ impl<'conn> Scope<'conn> {
         let lifted =
             std::iter::once((Limit::SQLITE_LIMIT_ATTACHED, 1)).chain(MIGRATION_SIZE_LIMITS);
         for (limit, value) in lifted {
-            let previous = conn
+            let previous = scope
+                .conn
                 .set_limit(limit, value)
                 .with_context(|| format!("set {limit:?} for the VACUUM"))?;
             scope.previous.push((limit, previous));
         }
-        conn.authorizer(Some(authorizer))
+        scope
+            .conn
+            .authorizer(Some(authorizer))
             .context("install the VACUUM's authorizer")?;
         Ok(scope)
     }
@@ -99,7 +105,7 @@ impl<'conn> Scope<'conn> {
         self.restore()
     }
 
-    fn restore(&self) -> anyhow::Result<()> {
+    fn restore(&mut self) -> anyhow::Result<()> {
         let authorizer = self
             .conn
             .authorizer(Some(crate::policy::authorize_guest))

@@ -15,9 +15,9 @@ use crate::limits::STATEMENT_SIZE_LIMITS;
 /// size limits of a call's statement, as the host and the SDK's fake open
 /// one.
 fn gadget_connection() -> Connection {
-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
-    crate::confine::confine_connection(&conn).expect("the confinement installs");
-    crate::restrict(&conn).expect("the gadget's rules install");
+    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
+    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
+    crate::restrict(&mut conn).expect("the gadget's rules install");
     for (limit, value) in STATEMENT_SIZE_LIMITS {
         conn.set_limit(limit, value).expect("set a statement limit");
     }
@@ -62,12 +62,12 @@ fn assert_gadget_rules_hold(conn: &Connection) {
 
 #[test]
 fn a_vacuum_drops_the_free_pages() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     database_with_free_pages(&conn);
     let pages_before = pragma(&conn, "page_count");
     assert!(pragma(&conn, "freelist_count") > 0);
 
-    vacuum(&conn).expect("the VACUUM runs");
+    vacuum(&mut conn).expect("the VACUUM runs");
 
     assert_eq!(pragma(&conn, "freelist_count"), 0);
     assert!(pragma(&conn, "page_count") < pages_before);
@@ -80,10 +80,10 @@ fn a_vacuum_drops_the_free_pages() {
 
 #[test]
 fn a_gadgets_attach_stays_refused_after_a_vacuum() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     database_with_free_pages(&conn);
 
-    vacuum(&conn).expect("the VACUUM runs");
+    vacuum(&mut conn).expect("the VACUUM runs");
 
     assert_gadget_rules_hold(&conn);
 }
@@ -92,11 +92,11 @@ fn a_gadgets_attach_stays_refused_after_a_vacuum() {
 /// all the same.
 #[test]
 fn a_failed_vacuum_restores_the_attach_limit_and_the_authorizer() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     database_with_free_pages(&conn);
     conn.execute_batch("BEGIN").expect("begin");
 
-    let failed = vacuum(&conn).expect_err("a transaction is open");
+    let failed = vacuum(&mut conn).expect_err("a transaction is open");
 
     assert!(
         format!("{failed:#}").contains("cannot VACUUM from within a transaction"),
@@ -110,24 +110,25 @@ fn a_failed_vacuum_restores_the_attach_limit_and_the_authorizer() {
 /// migration may have written one longer than a call's statement may be.
 #[test]
 fn a_vacuum_whose_schema_holds_a_long_create_runs() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let columns = (0..80_000)
         .map(|column| format!("column_with_a_long_name_{column:05}"))
         .collect::<Vec<_>>()
         .join(", ");
     let create = format!("CREATE TABLE wide_names (body, \"{columns}\");");
     assert!(create.len() > 2 * 1024 * 1024, "{}", create.len());
-    crate::migrate::run(&conn, &[("long.sql", &create)], &|| false).expect("the migration runs");
+    crate::migrate::run(&mut conn, &[("long.sql", &create)], &|| false)
+        .expect("the migration runs");
     database_with_free_pages(&conn);
 
-    vacuum(&conn).expect("the VACUUM runs");
+    vacuum(&mut conn).expect("the VACUUM runs");
 
     assert_eq!(pragma(&conn, "freelist_count"), 0);
 }
 
 #[test]
 fn the_vacuums_authorizer_allows_only_an_attach_of_the_empty_name() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let decided = Arc::clone(&seen);
     conn.authorizer(Some(move |ctx: rusqlite::hooks::AuthContext<'_>| {
@@ -169,12 +170,12 @@ fn the_vacuums_authorizer_allows_only_an_attach_of_the_empty_name() {
 /// name, and no detach and no pragma.
 #[test]
 fn a_vacuum_asks_only_for_its_own_attach() {
-    let conn = gadget_connection();
+    let mut conn = gadget_connection();
     database_with_free_pages(&conn);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let asked = Arc::clone(&seen);
 
-    vacuum_with(&conn, move |ctx| {
+    vacuum_with(&mut conn, move |ctx| {
         match ctx.action {
             AuthAction::Attach { filename } => asked
                 .lock()
@@ -206,7 +207,7 @@ fn a_vacuum_asks_only_for_its_own_attach() {
 /// pins the VACUUM on its own.
 #[test]
 fn a_vacuum_over_a_schema_that_names_an_alter_function_fails_safely() {
-    let planted = Connection::open_in_memory().expect("an in-memory database opens");
+    let mut planted = Connection::open_in_memory().expect("an in-memory database opens");
     planted
         .execute_batch(
             "PRAGMA writable_schema = ON;
@@ -218,10 +219,10 @@ fn a_vacuum_over_a_schema_that_names_an_alter_function_fails_safely() {
              PRAGMA writable_schema = OFF;",
         )
         .expect("plant the schema");
-    crate::confine::confine_connection(&planted).expect("the confinement installs");
-    crate::restrict(&planted).expect("the gadget's rules install");
+    crate::confine::confine_connection(&mut planted).expect("the confinement installs");
+    crate::restrict(&mut planted).expect("the gadget's rules install");
 
-    let failed = vacuum(&planted).expect_err("the schema names an internal function");
+    let failed = vacuum(&mut planted).expect_err("the schema names an internal function");
 
     assert!(
         format!("{failed:#}").contains("sqlite_drop_column"),

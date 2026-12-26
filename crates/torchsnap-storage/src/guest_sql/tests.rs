@@ -1549,7 +1549,7 @@ fn a_recursive_trigger_stops_at_the_trigger_depth() {
 
     match inserted {
         Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("too many levels of trigger recursion"),
+            format!("{error:#}").contains("triggers nested too deep"),
             "{error:#}"
         ),
         other => panic!("the trigger ran: {other:?}"),
@@ -1607,7 +1607,7 @@ fn a_trigger_chain_deeper_than_16_fails() {
 
     match inserted {
         Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("too many levels of trigger recursion"),
+            format!("{error:#}").contains("triggers nested too deep"),
             "{error:#}"
         ),
         other => panic!("the chain ran: {other:?}"),
@@ -1650,7 +1650,7 @@ unsafe extern "C" fn link_entered(
 #[test]
 fn a_chain_of_loop_free_triggers_stops_when_it_enters_the_next_trigger() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
+    let mut conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
     // SAFETY: the open connection, no data, a callback that only counts.
     let registered = unsafe {
         rusqlite::ffi::sqlite3_create_function_v2(
@@ -2558,4 +2558,85 @@ fn a_text_without_a_statement_refuses_parameters() {
             "{sql:?}"
         );
     }
+}
+
+// =========================================================
+// Hooks on a connection at its memory budget
+// =========================================================
+
+/// A gadget's connection opened on this thread, with what it allocates
+/// charged to the returned owner until the returned charge drops.
+fn charged_connection(
+    dir: &tempfile::TempDir,
+) -> (Connection, Arc<alloc::Owner>, alloc::ThreadCharge) {
+    alloc::ensure_installed().expect("the memory bound installs");
+    let owner = alloc::Owner::new(8 * 1024 * 1024);
+    let charge = alloc::charge_thread_to(Arc::clone(&owner));
+    let mut conn = crate::sql_storage::open_confined(&dir.path().join("storage.sqlite3"))
+        .expect("open the database");
+    torchsnap_gadget_sql::restrict(&mut conn).expect("put the gadget's rules on it");
+    (conn, owner, charge)
+}
+
+/// Runs `work` while the owner has no byte of its budget left.
+fn with_a_spent_budget<T>(owner: &alloc::Owner, work: impl FnOnce() -> T) -> T {
+    let room = owner.budget() - owner.used();
+    owner.hold(room);
+    let result = work();
+    owner.unhold(room);
+    result
+}
+
+/// The work takes whatever the switch to the host's authorizer set free, so
+/// switching back succeeds only if it needs no memory of its own.
+#[test]
+fn work_as_the_host_at_a_spent_budget_leaves_the_allowlists_on() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut conn, owner, _charge) = charged_connection(&dir);
+
+    let (worked, freed) = with_a_spent_budget(&owner, || {
+        let mut freed = 0;
+        let worked = torchsnap_gadget_sql::size::as_host(&mut conn, |_| {
+            freed = owner.budget() - owner.used();
+            owner.hold(freed);
+            Ok(())
+        });
+        (worked, freed)
+    });
+    owner.unhold(freed);
+
+    worked.expect("putting the allowlists back needs no memory");
+    let refused = conn
+        .execute_batch("PRAGMA cache_size = 100000")
+        .expect_err("the allowlists refuse the pragma");
+    assert!(refused.to_string().contains("not authorized"), "{refused}");
+}
+
+#[test]
+fn a_statement_s_deadline_needs_no_memory_after_the_first() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut conn, owner, _charge) = charged_connection(&dir);
+    let bounds = bounds_in(Duration::from_secs(10));
+    drop(BoundsGuard::install(&mut conn, &bounds, None).expect("the first guard"));
+
+    let again = with_a_spent_budget(&owner, || {
+        BoundsGuard::install(&mut conn, &bounds, None).map(drop)
+    });
+
+    again.expect("the next guard");
+}
+
+#[test]
+fn a_dropped_guard_leaves_no_deadline_behind() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut conn, _owner, _charge) = charged_connection(&dir);
+    let passed = bounds_in(Duration::ZERO);
+    drop(BoundsGuard::install(&mut conn, &passed, None).expect("the guard"));
+
+    // Far more instructions than lie between two looks at the clock.
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) \
+         SELECT sum(i) FROM n",
+    )
+    .expect("nothing interrupts the statement");
 }

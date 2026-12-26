@@ -547,7 +547,7 @@ impl GuestDatabase {
                 return answer.map(|()| 0);
             }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let executed = execute_looking(conn, &sql, &params, guest.clock.schema_look());
+            let executed = execute_looking(&guard, &sql, &params, guest.clock.schema_look());
             guard.report(executed)
         })
     }
@@ -567,7 +567,7 @@ impl GuestDatabase {
             shared.refuse_rolled_back()?;
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let ran = torchsnap_gadget_sql::batch::execute_batch(
-                conn,
+                &guard,
                 &sql,
                 rows.iter()
                     .map(|row| rusqlite::params_from_iter(row.iter())),
@@ -605,7 +605,7 @@ impl GuestDatabase {
                 )));
             }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let began = conn.execute_batch(match mode {
+            let began = guard.execute_batch(match mode {
                 TransactionMode::Deferred => "BEGIN DEFERRED",
                 TransactionMode::Immediate => "BEGIN IMMEDIATE",
             });
@@ -656,7 +656,7 @@ impl GuestDatabase {
                 };
             }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let ended = conn.execute_batch(statement);
+            let ended = guard.execute_batch(statement);
             guard.report(ended.with_context(|| format!("{statement} the transaction")))
         })
     }
@@ -705,7 +705,7 @@ impl GuestDatabase {
             }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let queried = query_map_looking(
-                conn,
+                &guard,
                 &sql,
                 &params,
                 Some(bounds),
@@ -723,8 +723,9 @@ impl GuestDatabase {
         let shared = Arc::clone(&self.shared);
         self.run(bounds, move |conn, bounds, guest| {
             shared.refuse_rolled_back()?;
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let vacuumed = guard.report(torchsnap_gadget_sql::vacuum::vacuum(conn));
+            let mut guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let vacuumed = torchsnap_gadget_sql::vacuum::vacuum(&mut guard);
+            let vacuumed = guard.report(vacuumed);
             drop(guard);
             vacuumed?;
             // A database that was past its bound kept its pages; once the
@@ -785,7 +786,7 @@ impl GuestDatabase {
     fn run<T: Send + 'static>(
         &self,
         bounds: StatementBounds,
-        work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+        work: impl FnOnce(&mut Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
         + Send
         + 'static,
     ) -> Result<T, GuestSqlError> {
@@ -799,7 +800,7 @@ impl GuestDatabase {
         &self,
         bounds: StatementBounds,
         ends_transaction: bool,
-        work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+        work: impl FnOnce(&mut Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
         + Send
         + 'static,
     ) -> Result<T, GuestSqlError> {
@@ -1167,7 +1168,7 @@ fn open_and_migrate(
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
         .context("bound the database's size for its migrations")?;
-    torchsnap_gadget_sql::restrict(&conn)?;
+    torchsnap_gadget_sql::restrict(&mut conn)?;
     // The connection holds a pointer to `clock` from here; the worker drops
     // the connection before its `clock`.
     busy::install(&conn, clock).context("install the wait for a lock")?;
@@ -1206,7 +1207,7 @@ fn open_and_migrate(
     )?;
     // SQLite never lowers the bound below the pages the file has, so what
     // the migrations added stays and nothing more can be added.
-    size::bound_as_host(&conn, limits.max_bytes)
+    size::bound_as_host(&mut conn, limits.max_bytes)
         .context("bound the database's size for the gadget")?;
     Ok(conn)
 }

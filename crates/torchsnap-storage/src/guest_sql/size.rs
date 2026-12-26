@@ -38,7 +38,7 @@ pub(super) fn bound_for_migrations(
 }
 
 /// [`bound`] on a connection whose gadget authorizer refuses the pragmas.
-pub(super) fn bound_as_host(conn: &Connection, max_bytes: u64) -> anyhow::Result<()> {
+pub(super) fn bound_as_host(conn: &mut Connection, max_bytes: u64) -> anyhow::Result<()> {
     as_host(conn, |conn| bound(conn, max_bytes))
 }
 
@@ -63,7 +63,7 @@ pub struct SizeBounds {
 
 /// Reads the bounds of a gadget's connection.
 #[cfg(any(test, feature = "test-support"))]
-pub(super) fn read(conn: &Connection) -> anyhow::Result<SizeBounds> {
+pub(super) fn read(conn: &mut Connection) -> anyhow::Result<SizeBounds> {
     as_host(conn, |conn| {
         let value = |schema, pragma| -> anyhow::Result<i64> {
             conn.pragma_query_value(Some(schema), pragma, |row| row.get(0))

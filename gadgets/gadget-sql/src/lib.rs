@@ -36,7 +36,7 @@ use rusqlite::limits::Limit;
 /// the functions it may not call, the allowlists and the depth of
 /// triggers. It comes after the pragmas the host sets itself, which the
 /// allowlists refuse.
-pub fn restrict(conn: &Connection) -> anyhow::Result<()> {
+pub fn restrict(conn: &mut Connection) -> anyhow::Result<()> {
     // Before the allowlists, which refuse `pragma_function_list`, and after
     // the open, when FTS and R*Tree have registered their functions.
     overrides::install(conn).context("replace the functions a gadget may not call")?;

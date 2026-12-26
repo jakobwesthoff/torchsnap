@@ -16,7 +16,6 @@
 
 use anyhow::Context as _;
 use rusqlite::Connection;
-use rusqlite::hooks::{AuthContext, Authorization};
 
 /// Sets the bound of the main and the temporary schema of `conn` to
 /// `max_bytes` each, in pages of each schema's own size.
@@ -49,13 +48,19 @@ pub fn page_size(conn: &Connection, schema: &str) -> anyhow::Result<u64> {
     u64::try_from(page_size).context("a page size is positive")
 }
 
-/// Runs `work` with the gadget's authorizer off and puts it back
-/// afterwards, also when `work` failed.
+/// Runs `work` under the host's authorizer in place of the gadget's and
+/// puts the gadget's back afterwards, also when `work` failed.
+///
+/// A connection that has an authorizer is given another one, never none:
+/// rusqlite keeps the authorizer in SQLite's client data, where setting one
+/// after none allocates. On a gadget's connection that allocation counts
+/// against the gadget's memory, and a refused one leaves the connection
+/// without an authorizer. Replacing one allocates nothing.
 pub fn as_host<T>(
-    conn: &Connection,
+    conn: &mut Connection,
     work: impl FnOnce(&Connection) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+    conn.authorizer(Some(crate::confine::authorize))
         .context("lift the gadget's SQL allowlists")?;
     let worked = work(conn);
     conn.authorizer(Some(crate::policy::authorize_guest))
