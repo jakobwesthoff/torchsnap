@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gadget failed to start.
 - On Linux, the install review says "on this computer" for an address on the
   computer itself, where it said "on this Mac".
+- Escape together with Shift, Cmd or another modifier no longer discards the
+  text typed into a field in Settings.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

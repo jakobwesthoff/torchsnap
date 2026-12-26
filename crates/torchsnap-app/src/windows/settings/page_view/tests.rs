@@ -781,6 +781,22 @@ fn an_escape_with_nothing_to_restore_reaches_the_window(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn an_escape_with_a_modifier_keeps_the_typed_text(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![text("name")])],
+        &[("name", json!("old"))],
+        cx,
+    );
+    rig.type_into((0, 0), "new");
+    for key in ["shift-escape", "cmd-escape", "ctrl-escape", "alt-escape"] {
+        rig.press(key);
+        assert_eq!(rig.text((0, 0)), "new", "{key}");
+    }
+    rig.press("escape");
+    assert_eq!(rig.text((0, 0)), "old");
+}
+
+#[gpui::test]
 fn a_disabled_field_takes_no_escape_either(cx: &mut TestAppContext) {
     let mut item = text("name");
     if let Item::Text { enabled_when, .. } = &mut item {

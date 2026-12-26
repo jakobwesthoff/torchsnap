@@ -927,7 +927,8 @@ impl PageView {
         let mut control = div().child(frame);
         if !off {
             control = control.on_key_down(move |event, window, cx| {
-                if event.keystroke.key != "escape" {
+                let keystroke = &event.keystroke;
+                if keystroke.key != "escape" || keystroke.modifiers.modified() {
                     return;
                 }
                 let restored = weak
