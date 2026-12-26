@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   else.
 - The page of a gadget that is removed on restart no longer offers Retry when
   the gadget failed to start.
+- On Linux, the install review says "on this computer" for an address on the
+  computer itself, where it said "on this Mac".
 
 ## [0.18.0-beta.3] - 2026-12-23
 

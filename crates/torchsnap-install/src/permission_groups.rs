@@ -121,7 +121,7 @@ pub fn group_permissions(
         .collect();
 
     for item in items.iter().chain(removed) {
-        let Described { group, entry, path } = describe(item);
+        let Described { group, entry, path } = describe(item, platform);
         let slot = groups
             .iter_mut()
             .find(|candidate| candidate.id == group)
@@ -252,7 +252,7 @@ fn limits_text(limits: &CommandLimits) -> Option<String> {
 }
 
 /// Where one grant belongs and how it reads.
-fn describe(item: &PermissionItem) -> Described<'_> {
+fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
     let (group, entry, path) = match &item.permission {
         Permission::Command {
             binary,
@@ -305,7 +305,10 @@ fn describe(item: &PermissionItem) -> Described<'_> {
         Permission::HttpOrigin { origin } => {
             let text = match (origin.as_str(), private_place(origin)) {
                 ("*", _) => "any website".to_string(),
-                (_, Some(PrivatePlace::ThisMachine)) => format!("{origin} on this Mac"),
+                (_, Some(PrivatePlace::ThisMachine)) => match platform {
+                    Platform::MacOs => format!("{origin} on this Mac"),
+                    Platform::Linux | Platform::Windows => format!("{origin} on this computer"),
+                },
                 (_, Some(PrivatePlace::LocalNetwork)) => {
                     format!("{origin} on your local network")
                 }
@@ -392,16 +395,20 @@ pub struct ChangeSummary {
     pub drops: Vec<String>,
 }
 
-pub fn change_summary(items: &[PermissionItem], removed: &[PermissionItem]) -> ChangeSummary {
+pub fn change_summary(
+    items: &[PermissionItem],
+    removed: &[PermissionItem],
+    platform: Platform,
+) -> ChangeSummary {
     ChangeSummary {
         adds: items
             .iter()
             .filter(|item| item.change == Change::Added)
-            .map(|item| describe(item).entry.text)
+            .map(|item| describe(item, platform).entry.text)
             .collect(),
         drops: removed
             .iter()
-            .map(|item| describe(item).entry.text)
+            .map(|item| describe(item, platform).entry.text)
             .collect(),
     }
 }

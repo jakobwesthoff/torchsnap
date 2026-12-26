@@ -128,7 +128,13 @@ fn describe_review(review: &InstallReview) -> ReviewView {
                 &[]
             };
             let summary = replace
-                .then(|| summary_text(&change_summary(&review.permissions, removed)))
+                .then(|| {
+                    summary_text(&change_summary(
+                        &review.permissions,
+                        removed,
+                        Platform::current(),
+                    ))
+                })
                 .flatten();
             ReviewView {
                 title: if replace {

@@ -168,6 +168,24 @@ fn an_origin_naming_a_private_destination_says_where_it_points() {
 }
 
 #[test]
+fn an_origin_on_the_computer_itself_calls_it_a_mac_only_on_macos() {
+    for (platform, text) in [
+        (Platform::MacOs, "http://localhost:9993 on this Mac"),
+        (Platform::Linux, "http://localhost:9993 on this computer"),
+        (Platform::Windows, "http://localhost:9993 on this computer"),
+    ] {
+        let groups = group_permissions(
+            &[warning(Permission::HttpOrigin {
+                origin: "http://localhost:9993".to_string(),
+            })],
+            &[],
+            platform,
+        );
+        assert_eq!(groups[0].entries[0].text, text, "{platform:?}");
+    }
+}
+
+#[test]
 fn a_local_network_origin_reads_as_on_the_local_network() {
     let groups = group_permissions(
         &[warning(Permission::HttpLocalNetwork {
@@ -832,6 +850,7 @@ fn summarizes_what_a_new_version_adds_and_drops() {
             Severity::Notice,
             Change::Removed,
         )],
+        Platform::MacOs,
     );
 
     assert_eq!(
