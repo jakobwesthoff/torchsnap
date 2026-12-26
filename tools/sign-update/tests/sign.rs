@@ -102,7 +102,8 @@ fn updater_accepts(
 /// order of the checks take this pair; the tests about the password keep
 /// the fixture key.
 fn plain_pair(ws: &Workspace) -> (PathBuf, PathBuf) {
-    let pair = minisign::KeyPair::generate_unencrypted_keypair().expect("a pair can be generated");
+    let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+        .expect("a pair can be generated");
     let key = ws.dir.path().join("plain.key");
     fs::write(&key, pair.sk.to_box(None).expect("box").to_string()).unwrap();
     let pubkey = ws.dir.path().join("plain.pub");
@@ -324,7 +325,8 @@ fn a_public_key_of_another_pair_fails_the_self_check_and_leaves_no_signature() {
     let (key, _) = plain_pair(&ws);
     // A second throwaway pair, generated here: the signature is valid
     // for `key` but not for this public key.
-    let other = minisign::KeyPair::generate_unencrypted_keypair().expect("a pair can be generated");
+    let other = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+        .expect("a pair can be generated");
     let other_pub = ws.dir.path().join("other.pub");
     let pk_text = other.pk.to_box().expect("box").to_string();
     fs::write(&other_pub, STANDARD.encode(pk_text)).unwrap();
@@ -492,6 +494,10 @@ fn a_generated_test_key_signs_and_its_public_half_verifies() {
     let pub_text = fs::read_to_string(&pubkey).unwrap();
     let decoded = String::from_utf8(STANDARD.decode(pub_text.trim()).unwrap()).unwrap();
     PublicKey::decode(&decoded).expect("the public key decodes like the updater's");
+    let raw = STANDARD
+        .decode(decoded.lines().nth(1).expect("a key line"))
+        .expect("the key line is base64");
+    assert_eq!(&raw[..2], b"Ed", "an Ed25519 key, as the release key is");
 }
 
 #[test]

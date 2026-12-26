@@ -18,7 +18,8 @@ struct Signer {
 
 impl Signer {
     fn new() -> Self {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().expect("system RNG");
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .expect("system RNG");
         Self {
             public: pair.pk,
             secret: pair.sk,

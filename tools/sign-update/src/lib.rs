@@ -315,8 +315,9 @@ pub fn generate_test_key(dir: &Path) -> Result<(PathBuf, PathBuf), Error> {
         }
     }
 
-    let pair =
-        minisign::KeyPair::generate_unencrypted_keypair().map_err(|_| Error::GenerateFailed)?;
+    // Ed25519 is what the release key is and what installed apps verify.
+    let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+        .map_err(|_| Error::GenerateFailed)?;
     let secret = pair
         .sk
         .to_box(Some("throwaway key of the update rehearsal"))

@@ -25,7 +25,7 @@ pub struct TestKey {
 
 impl TestKey {
     pub fn generate() -> Self {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair()
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
             .expect("key generation only needs the system RNG");
         Self {
             public: pair.pk,
