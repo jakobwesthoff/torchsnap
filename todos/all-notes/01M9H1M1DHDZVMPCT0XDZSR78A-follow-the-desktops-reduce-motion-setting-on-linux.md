@@ -2,13 +2,12 @@
 title: "Follow the desktop's Reduce motion setting on Linux"
 kind: improvement
 component: platform
-horizon: someday
 origin: discussion
 tags: [linux, accessibility]
 ---
 # Follow the desktop's Reduce motion setting on Linux
 
-On Linux the app never reduces motion: the launcher always fades in (80 ms) and out (100 ms), whatever the desktop says. Deferred from the first Linux release by Jakob on 2026-12-10 while discussing the launcher window.
+On Linux the app never reduces motion: the launcher always fades in (80 ms) and out (100 ms), whatever the desktop says. Jakob left it out of the first Linux release on 2026-12-10. That release is out since 0.18.0-beta.2, so this can be built.
 
 ## Goal
 
@@ -16,9 +15,5 @@ The app reads "Reduce motion" through `SystemAppearance` in `crates/torchsnap-pl
 
 ## Proposal
 
-- Read the key `reduced-motion` of the namespace `org.freedesktop.appearance` through the XDG Settings portal (`ReadOne`), and follow changes through its `SettingChanged` signal. The key came with xdg-desktop-portal 1.21; the desktop's portal backend feeds it from its own animation setting (stated for GNOME and KDE by the `mundy` crate's docs, not checked). `ashpd` with its `settings` feature is already built on Linux. In the GNOME VM (xdg-desktop-portal 1.22.1, GNOME 51) `ReadOne` answered `uint32 0` on 2026-12-11; the meaning of each value is to be read in the portal's documentation.
+- Read the key `reduced-motion` of the namespace `org.freedesktop.appearance` through the XDG Settings portal (`ReadOne`), and follow changes through its `SettingChanged` signal. The key came with xdg-desktop-portal 1.21; the desktop's portal backend feeds it from its own animation setting (stated for GNOME and KDE by the `mundy` crate's docs, not checked). `crates/torchsnap-platform/src/linux/icon_theme.rs` already reads and follows a setting of this portal through `ashpd`, so the new module can follow its pattern. In the GNOME VM (xdg-desktop-portal 1.22.1, GNOME 51) `ReadOne` answered `uint32 0` on 2026-12-11; the meaning of each value is to be read in the portal's documentation.
 - Without the portal or the key, answer `false`, as today.
-
-## Revisit when
-
-The first Linux release has shipped, or a tester asks for it.

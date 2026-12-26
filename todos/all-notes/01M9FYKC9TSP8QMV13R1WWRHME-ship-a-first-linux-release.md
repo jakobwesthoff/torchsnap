@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # Ship a first Linux release
 
-Torchsnap runs on macOS only. On Linux the app compiles and its tests pass (since 2026-11-25), but every platform service answers `PlatformError::Unsupported`. This plan coordinates the work for a first Linux release for a first beta tester.
+This plan coordinates the work for a first Linux release for a first beta tester. The release is out: the betas from 0.18.0-beta.2 ship an AppImage and a tarball (2026-12-26, Jakob: the beta counts as the first Linux release). What is left are the checks and the improvement named in the steps below; the plan closes with them.
 
 ## Goal
 

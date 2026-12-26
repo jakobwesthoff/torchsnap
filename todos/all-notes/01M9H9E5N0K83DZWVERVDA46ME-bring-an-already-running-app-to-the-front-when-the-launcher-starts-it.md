@@ -36,3 +36,7 @@ the app cannot pass it on. Two parts:
 
 - Whether upstream GPUI takes such an API, or Torchsnap carries a patch.
 - Whether KDE and other compositors honour the token the same way.
+
+## Relations
+
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)

@@ -2,29 +2,32 @@
 title: "Install updates in place on Linux"
 kind: feature
 component: platform
-horizon: someday
+status: needs-discussion
 origin: implementation
 tags: [linux]
 ---
 # Install updates in place on Linux
 
 Torchsnap updates itself on macOS through an own client of the feed at
-`https://torchsnap.app/updates/latest.json` (ADR 0025). The first Linux
-release only checks and notifies with a download link (ADR 25). Its feed has a
+`https://torchsnap.app/updates/latest.json` (ADR 0025). On Linux it only
+checks and notifies with a link to the release page. The feed has a
 signed `linux-x86_64` entry that points at the AppImage (ADR 70,
-`tools/release-feed`), and `crates/torchsnap-updates/src/feed.rs` reads
-`linux-<arch>` keys on Linux. What is missing is the install:
-`crates/torchsnap-platform/src/unsupported/bundle.rs` refuses it. The Windows
-half moved to its own todo on 2026-12-11.
+`tools/release-feed`), and the client reads it (`UpdateTarget::Linux` in
+`crates/torchsnap-updates/src/target.rs`). What is missing is the install:
+`UpdateTarget::installs` is false on Linux, and
+`crates/torchsnap-platform/src/unsupported/bundle.rs` refuses it. The
+Windows half is a todo of its own.
 
 ## Decisions
 
 - 2026-12-10, Jakob: the first Linux release checks for updates and notifies with a download link, no install.
 - 2026-12-10, Jakob: the first Linux release ships an AppImage and a tarball of the same layout.
+- 2026-12-26, Jakob: the Linux betas from 0.18.0-beta.2 count as the first Linux release, so this is no longer parked.
 
-## Revisit when
+## Open questions
 
-The first Linux release is out.
+- How the installer finds the AppImage it runs from, replaces it and starts the new one, and what it does when the file cannot be written.
+- What the tarball install gets: only the notice, as today, or an update of its own.
 
 ## Linux
 

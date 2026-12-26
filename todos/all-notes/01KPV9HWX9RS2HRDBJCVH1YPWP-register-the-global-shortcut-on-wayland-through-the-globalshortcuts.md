@@ -3,7 +3,6 @@ title: "Register the global shortcut on Wayland through the GlobalShortcuts port
 kind: feature
 component: platform
 impact: high
-horizon: someday
 ---
 
 # Register the global shortcut on Wayland through the GlobalShortcuts portal
@@ -42,7 +41,7 @@ portal registers replace these commands.
 
 Implement the `org.freedesktop.portal.GlobalShortcuts` integration locally
 and do not wait for upstream. Ship it as a Linux implementation of the
-`Hotkeys` trait in `crates/torchsnap-platform`, next to `macos/` and `unsupported/`.
+`Hotkeys` trait in `crates/torchsnap-platform`, in its `linux/` directory.
 
 - **Wayland sessions** (`$WAYLAND_DISPLAY` set): register via the portal
   through `ashpd`.
@@ -57,21 +56,21 @@ and do not wait for upstream. Ship it as a Linux implementation of the
 ```toml
 # crates/torchsnap-platform/Cargo.toml
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings", "global_shortcuts"] }
 ```
 
 `ashpd` exposes the portal under `ashpd::desktop::global_shortcuts`
-with a safe async API over `zbus`. `Cargo.lock` already holds `ashpd`
-0.14.3 through GPUI's Linux platform crate, which builds it without the
-`global_shortcuts` feature, so the sketch's version has to follow the
-locked one and the licence check covers only the added feature and the
-crates it pulls in (AGENTS.md, "Dependencies"). `Hotkeys` is a
-main-thread trait while `ashpd` is async, so the module has to bridge the two.
+with a safe async API over `zbus`. The crate already depends on `ashpd`
+0.13 with `async-io` and `settings` (`linux/icon_theme.rs` reads the
+icon theme through it), so only the `global_shortcuts` feature is new,
+and the licence check covers what that feature pulls in (AGENTS.md,
+"Dependencies"). `Hotkeys` is a main-thread trait while `ashpd` is async,
+so the module has to bridge the two.
 
 ### Platform module
 
-A Linux module of `crates/torchsnap-platform` (promote the stubs in
-`unsupported/` into a `linux/` peer of `macos/`):
+A `hotkeys` module in `crates/torchsnap-platform/src/linux/`, chosen in
+`linux::build` (`linux/mod.rs`) by the session as the overlay is:
 
 - `Hotkeys::replace` binds the shortcuts with `(id, description,
   preferred_trigger)` tuples. The launcher's combo becomes one of them, and
@@ -91,7 +90,7 @@ Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
 ## Decisions
 
 - 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, tried with XFCE.
-- 2026-12-10, Jakob: not part of the first Linux release. That release uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder. Linux's `Platform` has `Features::global_shortcut` false, which hides the recorders in Settings and the welcome and keeps `GpuiHostServices::register_shortcuts` from registering anything; this todo sets it true where the portal registers.
+- 2026-12-10, Jakob: not part of the first Linux release, which is out since 0.18.0-beta.2 (2026-12-26, Jakob: the beta counts). It uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder. Linux's `Platform` has `Features::global_shortcut` false, which hides the recorders in Settings and the welcome and keeps `GpuiHostServices::register_shortcuts` from registering anything; this todo sets it true where the portal registers.
 
 ## App identity
 
@@ -192,10 +191,6 @@ with a portal backend of their own.
   registration fan-out.
 - ashpd docs: <https://docs.rs/ashpd/0.13.10/ashpd/desktop/global_shortcuts/>
 - Portal spec: <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html>
-
-## Revisit when
-
-After the first Linux release ships.
 
 ## Relations
 
