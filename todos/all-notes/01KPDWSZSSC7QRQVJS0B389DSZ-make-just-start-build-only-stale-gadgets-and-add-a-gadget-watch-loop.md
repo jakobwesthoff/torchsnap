@@ -14,7 +14,7 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 - `just build-gadgets` is all-or-nothing. Iterating on one gadget still rebuilds every other gadget's crate, even ones that didn't change.
 - No watch mode for gadgets.
 - Test fixtures (`crates/torchsnap-gadget-runtime/tests/fixtures/*/`) have their own manual rebuild recipe that is easy to forget when the shared WIT world changes.
-- `just doctor` (`just/doctor.just`) checks tools (`rustup`, `cargo`, `wasm-tools`, `zip`, the `wasm32-wasip2` target) but not the gadget pipeline: a missing `.wasm`, a stale `.torchsnap` in `target/bundled-gadgets/`, or WIT formatting (`just fmt-check-wit` exists).
+- `just doctor` (`just/doctor.just`) checks tools (`rustup`, `cargo`, `wasm-tools`, the `wasm32-wasip2` target) but not the gadget pipeline: a missing `.wasm`, a stale `.torchsnap` in `target/bundled-gadgets/`, or WIT formatting (`just fmt-check-wit` exists).
 
 ## Proposed directions
 

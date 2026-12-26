@@ -12,11 +12,11 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security
 
 ## Finding
 
-- `just/bundle.just:41-70`: the binary is built outside `$HOME` so that no path below the home directory lands in the binary (the Metal shader compile and build scripts embed working paths; `--remap-path-prefix` and `tools/verify-bundle --check-paths` deal with the rest). The default is below `/private/tmp`, and the recipe then calls `tools/private-dir "$target_dir"`.
+- `just/macos.just`, recipe `bundle`: the binary is built outside `$HOME` so that no path below the home directory lands in the binary (the Metal shader compile and build scripts embed working paths; `--remap-path-prefix` and `tools/verify-bundle --check-paths` deal with the rest). The default is below `/private/tmp`, and the recipe then calls `tools/private-dir "$target_dir"`.
 - `tools/private-dir` (160 lines) creates the directory with mode 0700 or accepts an existing one only when it is a real directory owned by the user without group or other write bits, and checks "every ancestor as well, walking from `/`" for owner, write bits and the sticky bit, once over the given path and once over the resolved one. `tools/tests/test_private_dir.py` has 229 lines.
 - `just/maintenance.just:20` repeats the path formula to remove the directory.
 - The recipe comment notes a second cost of the location: "`/private/tmp` is emptied by the system from time to time, and the next release build then compiles everything again."
-- The repository already uses the per-user alternative elsewhere: `just/workspace.just:231` puts a lock file into `$(getconf DARWIN_USER_TEMP_DIR)`, and `tools/test-instance-socket` reads the same value.
+- The repository already uses the per-user alternative elsewhere: `just/workspace.just` puts a lock file into `$(getconf DARWIN_USER_TEMP_DIR)`, and `tools/test-instance-socket` reads the same value.
 
 ## Why it is worth less than it costs
 
@@ -30,7 +30,7 @@ What would be lost: the guard for an overridden directory, and a path in the bin
 
 ## Effort and risk
 
-Small. `just/bundle.just`, `just/maintenance.just`, the path allowlist or one more remap, `docs/releasing.md`, "Releasing". One release rehearsal to see that `verify-bundle --check-paths` passes. Do it outside a release window.
+Small. `just/macos.just`, `just/maintenance.just`, the path allowlist or one more remap, `docs/development.md` (it names the directory) and `docs/releasing.md`, "Releasing". One release rehearsal to see that `verify-bundle --check-paths` passes. Do it outside a release window.
 
 ## To assess
 
@@ -42,5 +42,5 @@ Found by Fable in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Mac-only, outside a release window.
-- Holds. `TORCHSNAP_RELEASE_CACHE` is the download cache and unrelated; only `TORCHSNAP_RELEASE_TARGET_DIR` matters. Also changes `README.md` (133-140) and `tools/tests/test_bundle_recipe.py`.
+- Holds. `TORCHSNAP_RELEASE_CACHE` is the download cache and unrelated; only `TORCHSNAP_RELEASE_TARGET_DIR` matters. Also changes `tools/tests/test_bundle_recipe.py`.
 - Needs one release rehearsal on the Mac for `verify-bundle --check-paths` with the new path (remap the target directory).

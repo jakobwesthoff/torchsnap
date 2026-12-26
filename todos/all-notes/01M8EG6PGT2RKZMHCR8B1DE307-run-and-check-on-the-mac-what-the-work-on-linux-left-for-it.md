@@ -109,17 +109,12 @@ What remains:
   MB (2026-12-05: 113, 56, 37-39, 194-198). 150 rounds of the warm
   scenario in one process grew the idle footprint from 74 to 78 MB,
   flattening, so no leak per query.
-  Left: `cargo build` of `gpui_platform_apple` offline with a warm cache
-  and in CI. In the registry there is no sibling `../gpui`, so its build
-  script finds the shader sources through `cargo metadata`.
+  Left: `cargo build` of `gpui_platform_apple` offline with a warm cache.
+  In the registry there is no sibling `../gpui`, so its build script finds
+  the shader sources through `cargo metadata`. In CI it builds.
 
-- The drawn title bar of the auxiliary windows (ADR 67, 2026-12-10,
-  built and tested on Linux only). Record the macOS references of
-  `torchsnap-ui` (`window-chrome-titled-*` with the 32 point strip, and
-  the new `window-chrome-client-titled-*`, `-buttons-left-*`,
-  `-untitled-*` and `-maximized-*`) and of `torchsnap-app` (`welcome-*`,
-  six scenes; `console*`, seven scenes; `update-*`, four scenes); the
-  Settings references must come out unchanged. Then check by hand: the
+- The drawn title bar of the auxiliary windows (ADR 67, 2026-12-10).
+  Its macOS references are recorded (`248bd330b`). Check by hand: the
   Developer Tools and Software Update windows with the transparent bar,
   their traffic lights at AppKit's place and their content at the size
   `WINDOW_SIZE` now leaves (Jakob decides whether the sizes stay); a

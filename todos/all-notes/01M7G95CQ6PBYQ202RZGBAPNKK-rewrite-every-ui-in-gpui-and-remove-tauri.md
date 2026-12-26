@@ -19,7 +19,7 @@ The planning documents of the rewrite were kept outside this repository, so ever
 
 ## Goal and scope
 
-One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes the Tauri-free library `torchsnap-core`. One release at parity through the existing update feed so 0.16.x users update automatically. The first release from this code is 0.17.0 (the version is 0.17.0-beta.3 on 2026-12-05).
+One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes the Tauri-free library `torchsnap-core`. One release at parity through the existing update feed so 0.16.x users update automatically. The first release from this code is 0.17.0, published on 2026-12-09.
 
 ## Binding decisions
 
@@ -31,7 +31,7 @@ From Jakob (asqr rounds, 2026-11-15 from 19:18):
 - Updater: own module on the existing feed and key, with an own update window. Sparkle was checked (it can be used from Rust) and stays a possible later backend behind the updater seam. Updates reach 0.16.x users automatically; the macOS minimum is raised with feed-side protection for old Macs.
 - Theme follows the OS only (no preference, no toggle). Settings design is free: close to native macOS, light and dark, roughly the existing colour scheme. Inter is the font in every window, embedded in the binary, no system font.
 - Gadgets: custom gadget views are out for now (accepted loss). Gadgets declare their settings in the manifest as a full schema (fields, actions, stats) and the host renders consistent generic forms. An unknown item type makes the manifest invalid (rejected with a clear error). The three bundled gadgets are migrated. Calculator and clipboard may not fully work until the gadget UI design exists. The TypeScript gadget SDK is deleted at removal.
-- Four crates were confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further was the lead's call; the root workspace has grown to 22 crates with a fixed layering that `crates/torchsnap-architecture` checks (ADR 0033).
+- Four crates were confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further was the lead's call; the root workspace has 19 members (2026-12-26) with a fixed layering that `crates/torchsnap-architecture` checks (ADR 0033).
 - Accessibility is best effort; every gap becomes a todo tagged `accessibility`.
 - evalexpr AGPL problem is fixed inside the rewrite (done: pinned `=11.3.1`, MIT).
 - No selectable text anywhere, copy buttons instead (Jakob: a copy button in the console is enough, "wahrscheinlich sogar besser").
@@ -51,17 +51,15 @@ Architecture facts the steps rely on (details in ARCH): core owns truth and mode
 
 Changes the review ledger made to the package plan, which a step todo repeats where it matters: the pin raise package (PB1) is gone and F0 folded into F1; the early mascot move (X4) moves to the removal wave; `VisualTestAppContext` is replaced by the headless screenshot harness of probe 693c55e1; the single-instance guard runs first in `main()`; settings writes go through one ordered writer with per-key coalescing; only `torchsnap-app` carries the release version.
 
-## State (2026-11-16, open list updated 2026-11-20)
+## State
 
 Merged: the four-crate skeleton and gates, the platform services, the bridge, models, window shell and control API, the component library, the update engine, installer and window, logging and the dev console, the settings window with every page, the gadget install flow, the welcome window, the launcher at parity with seasonal mascots, bundle, signing, DMG and archive tools, the removal of Tauri and the React frontend (ADR 0035), the release log file (ADR 0040) and the accessibility passes. The step todos of those parts are closed; their person-only checks moved into the verification todo.
 
-Open, as todos that point here with `Part of` (updated 2026-11-20):
+Open, as todos that point here with `Part of`:
 
 - "Run the person checks left after the GPUI release and the mascot-cycle check": the checks that need Jakob at the machine, which 0.17.0 shipped without.
 - "Let the launcher drop in from slightly above and grow into place" (component `ui`).
 
 Closed on 2026-12-08: "Check the repository cutover on a fresh clone, a signed DMG and CI" (signed and notarized DMGs since 0.17.0-beta.3, CI green, a fresh clone built and passed `just fullcycle` on 2026-11-17). Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0035 (`cc272614`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Finish the declarative gadget API and gadget UI rebuild" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `8993dcf1`).
 
-Other open todos of the rewrite, filed during the sweep: the accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo.
-
-The release itself (0.17.0; the version is 0.17.0-beta.3 on 2026-12-05, the beta.2 tag exists locally, no beta is published yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).
+The accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos is open too, outside this plan. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).

@@ -7,7 +7,7 @@ tags: [tooling, memory, performance]
 ---
 # Integrate wasm-opt into the gadget build pipeline
 
-Cargo's own optimizer is the last stage that touches a gadget's `.wasm` before it is copied to the gadget root and zipped into the `.torchsnap`. Binaryen's `wasm-opt` typically recovers another 10 to 30 % of size on top of an LTO'd Cargo release, and in modern Binaryen releases it can see through the component wrapper, which Cargo cannot. This todo adds `wasm-opt` and `wasm-tools strip` as an opt-in post-process step in the gadget build pipeline. Binary size drives the RAM wasmtime needs per instance: it compiles the whole module on load and the native image is roughly 2 to 4 times the wasm size. Archive compression does not help there.
+Cargo's own optimizer is the last stage that touches a gadget's `.wasm` before it is copied to the gadget root and packed into the `.torchsnap`. Binaryen's `wasm-opt` typically recovers another 10 to 30 % of size on top of an LTO'd Cargo release, and in modern Binaryen releases it can see through the component wrapper, which Cargo cannot. This todo adds `wasm-opt` and `wasm-tools strip` as an opt-in post-process step in the gadget build pipeline. Binary size drives the RAM wasmtime needs per instance: it compiles the whole module on load and the native image is roughly 2 to 4 times the wasm size. Archive compression does not help there.
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
@@ -26,7 +26,7 @@ Raw sizes of the release builds in `gadgets/target/wasm32-wasip2/release/` on 20
 Add `wasm-opt` as an **opt-in** post-process step in the gadget build pipeline, followed by `wasm-tools strip`:
 
 1. Install recipe: add `wasm-opt` to `just/install.just`. Binaryen is available via `brew install binaryen` on macOS and as a standalone download on Linux. The recipe must be idempotent and skip the install when the binary is already on `$PATH`. Add a `just doctor` check for it next to `wasm-tools`.
-2. Build recipe: in `just/gadgets.just` (recipe `build-gadget`), after the `cp "$src" "$dir/$wasm_file"` step, conditionally run `wasm-opt` over the copied artifact **in place**, then `wasm-tools strip`. When the binary is not on `$PATH`, the recipe must warn once and continue, so debug builds and fresh clones without Binaryen still produce a working gadget. When `wasm-opt` runs and returns non-zero, the recipe fails. It never ships an unoptimised binary as if optimisation had succeeded.
+2. Build step: in the gadget tool (`build` in `tools/cargo-torchsnap/src/lib.rs`), after it copied the component to the path the manifest names, conditionally run `wasm-opt` over the copied artifact **in place**, then `wasm-tools strip`. `just build-gadget` and `just bundle-gadget` both go through the tool, and so do the gadgets of authors outside this repository, so decide whether the pass is a flag there. When the binary is not on `$PATH`, the tool must warn once and continue, so debug builds and fresh clones without Binaryen still produce a working gadget. When `wasm-opt` runs and returns non-zero, the build fails. It never ships an unoptimised binary as if optimisation had succeeded.
 3. Apply the same pass to `build-test-fixtures`, so the committed test fixtures ship with the same shape as production gadgets.
 
 ## Flag selection
@@ -54,7 +54,7 @@ If `wasm-opt` fails on a component, it operates on core modules. The fallbacks a
 ## Acceptance
 
 - `just install-tools` installs `wasm-opt`, or documents the manual step if `brew` or apt is not available. `just doctor` flags a missing `wasm-opt`.
-- `just build-gadget <id>` produces a `.wasm` smaller than today's baseline. Record before and after sizes for the bundled gadgets of `gadgets/bundled.toml` (calculator, emoji-picker, bangs, open-url and awake on 2026-11-20) in the commit. The sizes in Context predate the gadget API rebuild, which added the SDK executor and the model crate to every gadget, so measure the baseline again first.
+- `just build-gadget <id>` produces a `.wasm` smaller than today's baseline. Record before and after sizes for the bundled gadgets of `gadgets/bundled.toml` in the commit. The sizes in Context predate the gadget API rebuild, which added the SDK executor and the model crate to every gadget, so measure the baseline again first.
 - Every existing test (`check-gadgets`, the host loader integration tests, runtime smoke tests) still passes against the optimised binaries.
 - `just build-gadgets` and `just stage-bundled-gadgets` keep working on a machine without Binaryen, falling back to the Cargo-only output with a single informational warning.
 - CI, if any, either installs Binaryen in its setup or tolerates the fallback path.
@@ -67,5 +67,5 @@ If `wasm-opt` fails on a component, it operates on core modules. The fallbacks a
 ## Related
 
 - `gadgets/Cargo.toml`: the shared release profile this pass layers on top of.
-- `just/gadgets.just`: `build-gadget`, `package-gadget` and `build-test-fixtures` are the recipes to extend.
+- `tools/cargo-torchsnap`: builds and bundles every gadget. `build-test-fixtures` in `just/gadgets.just` does not go through it.
 - `just/install.just`: where the install step lands.
