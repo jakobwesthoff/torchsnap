@@ -323,6 +323,102 @@ fn removing_stops_a_running_import_and_waits_for_its_clean_up() {
     assert_eq!(count("term"), 0);
 }
 
+/// Runs an import of a long list for a few chunks, so a removal has to wait
+/// for its clean-up.
+fn import_partly(gadget: &mut TestGadget<Dictionary>) {
+    testing::Fakes::current().clock_step(Duration::from_millis(150));
+    pick(gadget, "big.txt", numbered_list(2000).as_bytes());
+    run_import(gadget, 3);
+    testing::Fakes::current().clock_step(Duration::ZERO);
+    assert!(matches!(status().activity, Activity::Importing(_)));
+}
+
+#[test]
+fn a_file_import_replaces_a_removal_that_still_waits() {
+    let mut gadget = started();
+    import_partly(&mut gadget);
+    settings_action(&mut gadget, "remove");
+
+    pick(&mut gadget, "de-en.txt", numbered_list(40).as_bytes());
+    finish_tasks(&mut gadget);
+
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    assert_eq!(count("entry"), 40);
+}
+
+#[test]
+fn a_download_replaces_a_removal_that_still_waits() {
+    let mut gadget = started();
+    import_partly(&mut gadget);
+    settings_action(&mut gadget, "remove");
+
+    settings_action(&mut gadget, "download");
+    assert_eq!(status().activity, Activity::Downloading);
+    download_answers(&mut gadget, gzip(&numbered_list(40)));
+    finish_tasks(&mut gadget);
+
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    assert_eq!(count("entry"), 40);
+    assert_eq!(status().source, Some(ImportSource::Download));
+}
+
+#[test]
+fn an_import_clears_what_a_removal_cut_between_two_chunks_left() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(30).as_bytes());
+    finish_tasks(&mut gadget);
+    // Each step of the removal ends after one delete, so its first leaves
+    // rows behind.
+    testing::Fakes::current().clock_step(Duration::from_millis(150));
+    settings_action(&mut gadget, "remove");
+    testing::Fakes::current().clock_step(Duration::ZERO);
+    assert_eq!(active_generation(), None);
+    assert_eq!((count("word"), count("entry")), (0, 30));
+
+    pick(&mut gadget, "de-en.txt", numbered_list(40).as_bytes());
+    finish_tasks(&mut gadget);
+
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    assert_eq!(count("entry"), 40);
+}
+
+#[test]
+fn a_removed_dictionary_stays_removed_when_the_next_import_fails() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(30).as_bytes());
+    finish_tasks(&mut gadget);
+    import_partly(&mut gadget);
+
+    settings_action(&mut gadget, "remove");
+    assert_eq!(status().installed, None, "it is gone at once");
+    pick(&mut gadget, "other.txt", b"just some text\n");
+    finish_tasks(&mut gadget);
+
+    assert_eq!(status().installed, None);
+    assert!(
+        failure()
+            .expect("recorded")
+            .contains("not a Ding word list")
+    );
+    for table in ["entry", "term", "word"] {
+        assert_eq!(count(table), 0, "{table}");
+    }
+}
+
+#[test]
+fn a_removal_the_database_refuses_keeps_the_dictionary() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(30).as_bytes());
+    finish_tasks(&mut gadget);
+    testing::Fakes::current().fail_next_sql(SqlError::Other("disk on fire".to_owned()));
+
+    settings_action(&mut gadget, "remove");
+    finish_tasks(&mut gadget);
+
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    assert_eq!(count("entry"), 30);
+}
+
 // =========================================================
 // The download
 // =========================================================

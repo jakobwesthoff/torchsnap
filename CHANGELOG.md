@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exponent. `10^20` read `1.000000e2` instead of `1e20`.
 - `asinh`, `acosh`, `atanh`, `exp2` and `hypot` show their result in the
   launcher without the `=` in front, like the calculator's other functions.
+- A dictionary imported while the old one was still being removed is no longer
+  deleted along with it.
 
 ## [0.18.0-beta.3] - 2026-12-23
 

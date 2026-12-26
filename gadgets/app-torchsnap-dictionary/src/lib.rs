@@ -126,10 +126,7 @@ impl Gadget for Dictionary {
                     size,
                     imported_at: time::now_unix_seconds(),
                 };
-                jobs::start::<ImportJob, Msg>(
-                    Checkpoint::new(ImportSource::Download, info),
-                    options(),
-                )
+                start_import(ImportSource::Download, info)
             }
             GadgetEvent::Msg(Msg::Downloaded(Err(reason))) => {
                 warn!("The dictionary download failed: {reason}");
@@ -202,7 +199,17 @@ fn start_file_import(info: SourceInfo) -> Cmd<Msg> {
     );
     Cmd::batch([
         Cmd::cancel(DOWNLOAD_TASK),
-        jobs::start::<ImportJob, Msg>(Checkpoint::new(ImportSource::File, info), options()),
+        start_import(ImportSource::File, info),
+    ])
+}
+
+/// Starts the import job in place of a removal that still runs, which would
+/// delete the rows the import writes. The import's first phase removes the
+/// rows the removal had left.
+fn start_import(source: ImportSource, info: SourceInfo) -> Cmd<Msg> {
+    Cmd::batch([
+        Cmd::cancel(REMOVAL_TASK),
+        jobs::start::<ImportJob, Msg>(Checkpoint::new(source, info), options()),
     ])
 }
 
@@ -220,12 +227,17 @@ fn start_download() -> Cmd<Msg> {
     })
 }
 
-/// Stops a running import and a download, and removes the data.
+/// Stops a running import and a download, and removes the data. The
+/// dictionary stops answering here and not in the task, so it stays removed
+/// when an import replaces the task.
 fn remove() -> Cmd<Msg> {
-    log_failure(
-        "clear the download flag",
-        set_downloading(&sql_storage::connection(), false),
-    );
+    let db = sql_storage::connection();
+    if let Err(error) = import::deactivate(&db) {
+        warn!("Removing the dictionary data failed: {error}");
+        return Cmd::none();
+    }
+    log_failure("clear the download flag", set_downloading(&db, false));
+    tell_views();
     Cmd::batch([
         jobs::cancel::<ImportJob, Msg>(),
         Cmd::cancel(DOWNLOAD_TASK),

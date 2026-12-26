@@ -6,13 +6,14 @@
 //! word list, and the removal of the data. Both run in tasks and sleep
 //! between steps, so the launcher's keystrokes and the settings page get in.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::filesystem::{self, PickError};
 use torchsnap_gadget_sdk::http::{self, Request};
 use torchsnap_gadget_sdk::jobs::{self, Phase};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::time::Instant;
 
 use crate::import::import_job::{ImportJob, keep_download, keep_picked};
 use crate::import::{self, SourceInfo};
@@ -106,9 +107,9 @@ fn import_is_active() -> bool {
         .is_some_and(|status| matches!(status.phase, Phase::Running | Phase::CleaningUp(_)))
 }
 
-/// The removal as a task: waits until a cancelled import has cleaned up,
-/// makes the dictionary stop answering, removes the rows in chunks between
-/// sleeps, and shrinks the file in a call of its own at the end.
+/// The removal of the rows of a deactivated dictionary as a task: waits
+/// until a cancelled import has cleaned up, removes the rows in chunks
+/// between sleeps, and shrinks the file in a call of its own at the end.
 pub async fn removal_task() -> RemovalReport {
     let started = Instant::now();
     let db = sql_storage::connection();
@@ -119,8 +120,6 @@ pub async fn removal_task() -> RemovalReport {
         while import_is_active() && waiting.elapsed() < WAIT_FOR_THE_IMPORT {
             drop(time::sleep(PAUSE_BETWEEN_STEPS).await);
         }
-        import::deactivate(&db).map_err(|error| error.to_string())?;
-        tell_views();
         loop {
             let step = Instant::now();
             loop {
