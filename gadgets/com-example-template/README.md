@@ -26,7 +26,7 @@ These steps turn a copy into a gadget of your own.
 
    ```sh
    rustup target add wasm32-wasip2
-   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.18.0-beta.3 torchsnap-gadget-tool
+   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.18.0-beta.3 cargo-torchsnap
    ```
 
 2. Copy this directory to a place of your own, such as `~/src/quotes/`.
