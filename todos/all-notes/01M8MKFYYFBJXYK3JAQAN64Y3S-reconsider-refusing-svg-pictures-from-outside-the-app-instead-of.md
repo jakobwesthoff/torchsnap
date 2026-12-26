@@ -44,13 +44,14 @@ Small to medium, mostly deletion. Check `image_tests.rs` (153 mentions of SVG) a
 ## Decisions
 
 - Jakob, asqr round 95, 2026-11-30: keep the SVG check and its policy; do not refuse SVG from outside the app now.
+- Jakob, 2026-12-26, with the update to resvg 0.51: the question stays parked and SVG stays allowed.
 
 ## Revisit when
 
-The SVG policy needs work (a new resvg release, a new hostile input, a cap that must change), or resvg is to leave the app (see the pre-rendered emblem todo below). Open questions for then: how many real favicons are SVG only, and whether authors shipping PNG is acceptable for the gadget API before 1.0.
+The next breaking resvg release after 0.51, or a finding against the policy (a new hostile input, a cap that must change). Open questions for then: how many real favicons are SVG only, and whether authors shipping PNG is acceptable for the gadget API before 1.0.
 
 ## Relations
 
-- Relates to: [Ship pre-rendered emblem pictures so resvg can leave the app](01M86QP2J3AW11TYPVZKGD2WBS-ship-pre-rendered-emblem-pictures-so-resvg-can-leave-the-app.md), with pre-rendered emblems resvg could leave the app entirely
+- Relates to: [Ship pre-rendered emblem pictures so the emblem needs no resvg](01M86QP2J3AW11TYPVZKGD2WBS-ship-pre-rendered-emblem-pictures-so-the-emblem-needs-no-resvg.md), with pre-rendered emblems resvg could leave `torchsnap-ui`; on Linux `torchsnap-platform` still draws app icons with it
 
 Found by Fable in the review of 2026-11-29 (rendering).
