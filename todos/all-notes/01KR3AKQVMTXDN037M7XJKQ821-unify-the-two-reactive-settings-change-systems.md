@@ -2,6 +2,7 @@
 title: "Unify the two reactive settings-change systems"
 kind: refactor
 component: backend
+status: needs-discussion
 ---
 # Unify the two reactive settings-change systems
 
@@ -65,7 +66,18 @@ while a WASM gadget runs.
 
 ## Target shape
 
-Unify on a single settings-change bus. One approach: extend
+Unify on a single settings-change bus. Which one is open, on purpose:
+
+- Extend `SettingsNotifier`, as sketched here.
+- Remove `SettingsNotifier` and build typed watches on the settings
+  store's own change stream. The todo `01M8MK2HFYDRXGMGCKRJEH4ZQ1` ("Watch
+  a host setting through the store's change stream and its typed key
+  instead of the SettingsNotifier") proposes that.
+
+The two exclude each other. 2026-12-26, Jakob: undecided; a comparison of
+both with code comes first, then the decision.
+
+The first approach: extend
 `SettingsNotifier` with a synchronous subscriber variant that handles
 the coalescing semantics `CoalescingDispatcher` provides. Gadgets
 subscribe the same way as FrecencyStore. The routing logic in
