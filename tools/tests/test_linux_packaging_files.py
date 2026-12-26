@@ -74,7 +74,13 @@ class MimeTypeTest(unittest.TestCase):
         mime = ET.parse(MIME_XML).getroot().find(f"{namespace}mime-type")
         self.assertEqual(mime.get("type"), GADGET_MIME_TYPE)
         self.assertEqual(mime.find(f"{namespace}glob").get("pattern"), "*.torchsnap")
-        self.assertEqual(mime.find(f"{namespace}sub-class-of").get("type"), "application/zip")
+
+    def test_archive_programs_are_not_offered_for_a_gadget(self):
+        # A type below `application/zip` is opened by every program that
+        # opens zips. macOS does not register the type as a zip either.
+        namespace = "{http://www.freedesktop.org/standards/shared-mime-info}"
+        mime = ET.parse(MIME_XML).getroot().find(f"{namespace}mime-type")
+        self.assertIsNone(mime.find(f"{namespace}sub-class-of"))
 
     def test_the_verifier_of_the_macos_bundle_names_the_same_type(self):
         self.assertIn(GADGET_MIME_TYPE, (REPO / "tools/verify-bundle").read_text())

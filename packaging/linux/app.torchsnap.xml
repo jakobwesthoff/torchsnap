@@ -2,7 +2,6 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/vnd.torchsnap.gadget+zip">
     <comment>Torchsnap Gadget</comment>
-    <sub-class-of type="application/zip"/>
     <glob pattern="*.torchsnap"/>
   </mime-type>
 </mime-info>
