@@ -42,7 +42,7 @@ jobs:
 
       # The tools under `tools/` read TOML with `tomllib`, which Python
       # has from 3.11.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -92,7 +92,7 @@ jobs:
 
       # The welcome scenes build the mascot pack with a Python tool that
       # needs `tomllib`.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
