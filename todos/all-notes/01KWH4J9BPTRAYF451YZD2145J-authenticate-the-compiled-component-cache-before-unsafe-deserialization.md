@@ -14,12 +14,13 @@ The compiled-component cache is loaded with wasmtime's `unsafe` `deserialize_fil
 cache file via wasmtime's `unsafe` `Component::deserialize_file`
 (`WasmRuntime::deserialize_component` in `engine.rs`), whose own doc comment states it "trusts the
 serialized byte stream. The caller must ensure the file was written by
-us." `CachedComponent::acquire` calls this on
-`<app_data_dir>/gadget-home/<id>/compile-cache/<blake3(wasm)>.<engine_hash>.cwasm`
-(`CachedComponent::first_acquire` and `cache_filename` in
-`cached_component.rs`). The load path is simply
+us." `CachedComponent::load` calls this on
+`<app cache dir>/compile-cache/<id>/<blake3(wasm)>.<engine_hash>.cwasm`
+(`compile_cache_dir` in `crates/torchsnap-base/src/app_dirs.rs`, ADR
+0064; `cache_filename` in `cached_component.rs`). The load path is simply
 `if cache_path.exists() { deserialize(...) }`. Whatever bytes sit at
-the predictable path are trusted verbatim. The re-acquire after `release()` (`CachedComponent::acquire`, `cached_component.rs` around 223-229) deserializes the same file again with no check at all, not even the `exists()` test and the delete-and-recompile branch of the first acquire.
+the predictable path are trusted verbatim. A gadget that is switched off
+and on again goes through the same `load`.
 
 The filename is not a secret: `blake3(source_wasm) . engine_compat_hash
 . cwasm`. The source WASM ships in the gadget archive, and the engine
@@ -42,7 +43,7 @@ honest-but-incompatible images), not an integrity or authenticity guard.
 A structurally valid but malicious image can embed arbitrary native
 code or corrupt metadata, yielding native code execution or memory
 unsafety in the **host** process, outside the wasm sandbox. The
-"corrupt cache, recompile" branch in `first_acquire` only
+"corrupt cache, recompile" branch in `load` only
 fires on deserialize *Err*. An image crafted to deserialize
 *successfully* into a hostile artifact bypasses it entirely. The
 content-hash filename provides zero protection, because the artifact is
@@ -67,12 +68,12 @@ Every capability audited:
   spawns a native subprocess as the user, outside the sandbox
   (`run_child_with_caps` in `crates/torchsnap-gadget-services/src/caps/command.rs`), gated only by the
   `[[permissions.command]]` matcher. Since ADR 0021 the host keeps the
-  working directory and path arguments out of the app data directory
-  (`WritableAreas` in `crates/torchsnap-gadget-services/src/caps/command.rs`), so a call cannot name
+  working directory and path arguments out of Torchsnap's own
+  directories, the cache directory among them (`WritableAreas` in `crates/torchsnap-gadget-services/src/caps/command.rs`), so a call cannot name
   `compile-cache/` itself. That does not stop a granted program that
   writes files on its own terms. Any command grant broad enough to write
   a file (a shell, `python`, `cp`, `tee`, `dd`, or a granted helper) can
-  still plant a file in the sibling `compile-cache/` directory, and can
+  still plant a file in the gadget's `compile-cache/<id>/` directory, and can
   `ls` it to read the exact target filename.
 
 Realistic write vectors: (1) a gadget's own `command` subprocess able
@@ -81,7 +82,7 @@ arbitrary-file-write bug (install traversal, symlink, a scoped write
 grant), which this issue silently upgrades to RCE.
 
 Directory permissions: `create_dir_all` with no explicit mode
-(`CachedComponent::first_acquire`) inherits the umask, which gives 0755 on
+(`CachedComponent::load`) inherits the umask, which gives 0755 on
 default macOS and Linux. 0755 lets other local users read. It does
 nothing to stop a same-user writer, which is the actual threat.
 
@@ -94,7 +95,7 @@ every load until pruned.
 
 The decisive case is the **command-grant sandbox escape (vector 1)**. A
 gadget holding a `command` grant that can write a file computes its own
-`.cwasm` filename, plants a hostile image at the sibling path, and
+`.cwasm` filename, plants a hostile image at that path, and
 triggers a reload (disable and enable, or restart). On reload the host
 deserializes it and runs attacker native code during instantiation.
 That escalates a capability-bounded gadget to arbitrary host-native
@@ -110,7 +111,7 @@ write that a pure-WASM-cap gadget cannot reach on its own.
 
 ### Primary: authenticate the artifact with a keyed MAC before `deserialize_file`
 Enforce the doc comment's "written by us" invariant cryptographically:
-- On write (`first_acquire`, after producing `serialized`): compute
+- On write (`load`, while it writes the compile helper's answer): compute
   `tag = blake3::keyed_hash(&mac_key, &serialized)` and persist it
   (sidecar `<name>.cwasm.mac` or a small prepended header). blake3's
   keyed mode is a purpose-built MAC and PRF, and `blake3::Hash`'s `==` is
@@ -147,7 +148,7 @@ generally also *read* same-user files. Therefore:
   stated) where no keyring exists.
 
 ### Defense-in-depth (secondary, not the fix)
-- Restrict `compile-cache/` (and ideally `gadget-home/<id>/`) to
+- Restrict `compile-cache/` to
   **0700** via `create_dir_all` and `PermissionsExt::set_mode`. This only
   removes cross-*user* exposure. It does not stop the same-user
   attacker. Keep it, but do not represent it as the fix.
@@ -159,9 +160,9 @@ generally also *read* same-user files. Therefore:
 ### Strongest-security alternative: eliminate the trust boundary
 Stop persisting compiled artifacts and recompile from the trusted
 source WASM on each cold acquire. This removes the `unsafe` deserialize
-and the poisoning surface entirely. The engine already uses Winch
-(single-pass, chosen for low RSS per ADR 0017), so compile latency is
-comparatively cheap. The cost is losing the file-backed, mmap'd
+and the poisoning surface entirely. The cost is a compile of every
+enabled gadget at each start (1.05 s on the Mac and 2.8 s on Linux for
+the bundled set, measured 2026-12-08) and losing the file-backed, mmap'd
 residency benefit the cache exists to provide. This is the only option
 that removes the RCE trust boundary rather than authenticating across
 it. It is presented as the trade: eliminate the unsafe (recompile) versus
@@ -176,9 +177,9 @@ the documented same-user trust assumption. If the RSS and latency budget
 tolerates it, prefer recompile-always, which removes the `unsafe` outright.
 
 ## Key files
-Every symbol was checked on 2026-11-20; the paths are the current ones.
+Checked on 2026-12-26.
 - `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `WasmRuntime::deserialize_component`: the `unsafe` deserialize.
-- `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::first_acquire` (load,
+- `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::load` (load,
   corrupt-only recompile, directory creation) and `cache_filename`
   (filename derivation).
 - `crates/torchsnap-gadget-services/src/caps/command.rs`, `run_child_with_caps` and `WritableAreas`: the
@@ -192,25 +193,24 @@ Every symbol was checked on 2026-11-20; the paths are the current ones.
 
 ## Also found by Opus
 
-Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (428 lines) and its tests (880 lines), `WasmRuntime::deserialize_component`, `serialize_component` and `precompile_compatibility_hex` (`runtime/engine.rs` around 130-170), the stale-entry pruning, and the `compile-cache` directory in each gadget's home go, and with them the only `unsafe` deserialization of a file a gadget can reach (the gadget's home is one of the "writable areas" the command cap guards, `crates/torchsnap-gadget-services/src/caps/command.rs`). A MAC keeps all of that and adds a key to store and protect.
+Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (403 lines) and its tests (1252 lines), `WasmRuntime::deserialize_component` and `engine_hash` (`runtime/engine.rs`), the stale-entry pruning, and the `compile-cache` directory go, and with them the only `unsafe` deserialization of a file a gadget's command can reach. A MAC keeps all of that and adds a key to store and protect.
 
-What it costs: each start compiles every enabled gadget again. The engine's own test helper puts that at "up to a quarter of a second" per fixture (`compile_shared`, `runtime/engine.rs`), so "roughly a second or two" for the bundled set was an extrapolation. It is unmeasured (2026-12-03): only that fixture figure exists. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
+What it costs: each start compiles every enabled gadget again. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
 
 To assess: the RSS difference for the bundled gadgets (the `tools/bench-memory` and `memsnap` tools measure it), and the start time on the slowest supported Mac.
 
 ## Discussion of 2026-12-03
 
-Facts checked against the code at HEAD `7f392227` on 2026-12-03.
-
 ### Facts
 
-- `WasmRuntime::deserialize_component` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs` 139-144) calls `unsafe { Component::deserialize_file }`. Its SAFETY comment only says the caller guarantees the file is ours.
-- The cache is `<app data>/gadget-home/<gadget-id>/compile-cache/`, created by `create_dir_all` with the umask (`cached_component.rs` 295, normally 0755). The name is `<blake3(source wasm)>.<precompile_compatibility_hex>.cwasm` (`cached_component.rs` 355-366): public and computable. The `.cwasm` bytes are never hashed.
-- First acquire: `exists()` then deserialize. An `Err` deletes the file and recompiles (`cached_component.rs` 260-276). A crafted image that deserializes is trusted.
-- Re-acquire after `release()` (`cached_component.rs` 223-229): deserializes without any check.
-- Who can write there: other processes of the same user. A gadget can only through a granted `[[permissions.command]]`: the filesystem cap is read-only, and `WritableAreas` keeps the working directory and path arguments out of the app data directory, but a granted program can still write by its own means. Of the bundled gadgets only `awake` has a command grant (`osascript` with a tight argv regex), so none is a writer in practice. Today only a third-party gadget with a broad command grant can plant a file, so the exposure is moderate.
+Checked against the code on 2026-12-26.
+
+- `WasmRuntime::deserialize_component` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`) calls `unsafe { Component::deserialize_file }`. Its SAFETY comment only says the caller guarantees the file is ours.
+- The cache is `<app cache dir>/compile-cache/<gadget-id>/`, created by `create_dir_all` with the umask (normally 0755). The name is `<blake3(source wasm)>.<engine hash>.cwasm` (`cache_filename`): public and computable. The `.cwasm` bytes are never hashed.
+- Every load, the first one and the one after a `release()`: `exists()`, then deserialize. An `Err` deletes the file and recompiles. A crafted image that deserializes is trusted.
+- Who can write there: other processes of the same user. A gadget can only through a granted `[[permissions.command]]`: the filesystem cap is read-only, and `WritableAreas` keeps the working directory and path arguments out of Torchsnap's own directories, but a granted program can still write by its own means. Of the bundled gadgets only `awake` has a command grant (`osascript` with a tight argv regex), so none is a writer in practice. Today only a third-party gadget with a broad command grant can plant a file, so the exposure is moderate.
 - Why the cache exists (ADR 17): with 7 gadgets (5.2 MB of WASM) the idle process grew from about 45 MB to about 242 MB with Cranelift, about 110 MB with Winch, and idled at about 52 MB with the file-backed cache, whose pages are clean and can be paged out. Loading from bytes was rejected because it loses the file mapping.
-- Recompile cost is unmeasured. A test comment in `engine.rs` says one fixture compiles in up to 0.25 s. "1-2 s for the bundled set" is an extrapolation.
+- Compiling all bundled gadgets takes 1.05 s on the Mac and 2.8 s on Linux (measured 2026-12-08 with Cranelift).
 
 ### Options
 
@@ -219,12 +219,12 @@ Facts checked against the code at HEAD `7f392227` on 2026-12-03.
 | a1 MAC, key in a 0600 file | other users; a gadget that cannot read the file | A command-granted program or same-user malware reads the key and forges the tag, so the real vectors stay open. Reading the whole file before mapping faults every page in. |
 | a2 MAC, key in the macOS keychain bound to the signed app | A spawned helper (not the signed app) cannot read the key, which closes the command-grant plant on macOS | New keychain crate. Linux needs Secret Service or the weaker file fallback. Same-user malware is only slowed. Signing care in dev builds. Most code. |
 | b host-only 0700 directory, mode and owner checked | other users only | The name is no secret and same-user writers ignore 0700. Cheap hardening only. |
-| c no disk cache, compile at each start | Removes the unsafe deserialize of a gadget-reachable file | Compile at each start and at each re-enable (unmeasured, estimated 1-2 s CPU). RSS moves back towards about 110 MB (ADR 17). Deletes about 430 lines plus about 880 test lines. |
+| c no disk cache, compile at each start | Removes the unsafe deserialize of a gadget-reachable file | Compile at each start and at each re-enable. RSS grows by the compiled code, to about 110 MB in total under Winch and about 242 MB under Cranelift. Deletes about 400 lines plus about 1250 test lines. |
 | d wasmtime's own cache | nothing: no integrity check, same unsafe path | Not an answer. |
 
 ### Lead's recommendation
 
-First measure RSS and start time on the Mac with and without the cache (`tools/bench-memory`, `memsnap`; the start time on the slowest supported Mac). Then choose between no cache (c) and a keychain-bound MAC (a2). Set 0700 on the directory (b) either way, as a cheap extra and not as the fix. A MAC keyed by a 0600 file (a1) is no real protection: whoever can plant the file can read the key. The reason for measuring first is that c is the only option that removes the trust boundary and deletes code, but its price (RSS, start time) is a guess today.
+First measure RSS on the Mac with and without the cache (`tools/bench-memory`, `memsnap`), and the start time on the slowest supported Mac. Then choose between no cache (c) and a keychain-bound MAC (a2). Set 0700 on the directory (b) either way, as a cheap extra and not as the fix. A MAC keyed by a 0600 file (a1) is no real protection: whoever can plant the file can read the key. The reason for measuring first is that c is the only option that removes the trust boundary and deletes code, but its price in RSS today, and in start time on a slow Mac, is a guess.
 
 ### Jakob's decision
 
@@ -238,12 +238,11 @@ cache file (`compile_in_helper` in
 `crates/torchsnap-gadget-runtime/src/runtime/compiler.rs`, called from
 `CachedComponent`). The bytes pass through the app on the way to the file,
 so a MAC is computed while the app writes the helper's answer. The engine
-compiles with Cranelift since ADR 17, not Winch: a compile of all bundled
-gadgets took 1.05 s on the Mac and 2.8 s on Linux (2026-12-08), which is
-the cost per start of the recompile-always option. `precompile_compatibility_hex`
-is now `WasmRuntime::engine_hash()`, which returns the `EngineHash` of
+compiles with Cranelift since ADR 17, not Winch. The engine hash of the
+file name is `WasmRuntime::engine_hash()`, the `EngineHash` of
 `torchsnap-helper-compile`.
 
 ## Decisions
 
-- 2026-12-08, Jakob (asqr round 232): fixed after the 0.17.0 release, before third-party gadgets are promoted. Both holes were in 0.16 already, and both need a third-party gadget with a grant.
+- 2026-12-26, Jakob: stays in the normal backlog, with no release it is due for.
+- 2026-12-08, Jakob (asqr round 232): to be fixed before third-party gadgets are promoted. Both holes were in 0.16 already, and both need a third-party gadget with a grant.
