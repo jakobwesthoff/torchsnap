@@ -36,6 +36,7 @@ use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
+use crate::location::TimezoneCoordinates;
 use crate::models::gadgets::{
     GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
 };
@@ -1932,10 +1933,14 @@ pub fn init(
         )
         .with_gadgets(gadgets),
     );
-    mascot_lifecycle::init(
-        mascot::open_store(cx.global::<AppState>().platform.resources.as_ref()),
-        cx,
+    let mascots = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref());
+    let time_zones = Arc::new(
+        mascots
+            .as_deref()
+            .map(TimezoneCoordinates::of)
+            .unwrap_or_default(),
     );
+    mascot_lifecycle::init(mascots, time_zones, cx);
     registry::register::<Launcher>(cx);
     registry::register_launcher_control(
         LauncherControl {

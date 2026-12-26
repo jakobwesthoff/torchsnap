@@ -3,13 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::location::{TimezoneCoordinates, location_of};
 use chrono::TimeZone;
-
-#[test]
-fn a_broken_table_names_the_parse_step() {
-    let error = TimezoneCoordinates::from_json("[]").expect_err("an array is no table");
-    assert_eq!(error.to_string(), "parse the time zone table");
-}
 
 const TABLE_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -108,44 +103,4 @@ fn a_zone_without_coordinates_has_35_minutes_of_twilight_on_the_day_side() {
     assert!(is_twilight(&at(0, 6, 21, 6, 0), None));
     assert!(is_twilight(&at(0, 6, 21, 6, 34), None));
     assert!(!is_twilight(&at(0, 6, 21, 6, 35), None));
-}
-
-// =========================================================
-// Time zone lookup
-// =========================================================
-
-#[test]
-fn the_table_parses_and_lists_berlin() {
-    let berlin = table().lookup("Europe/Berlin").expect("Berlin is listed");
-    assert!((berlin.lat - 52.5).abs() < 1.0);
-    assert!((berlin.lon - 13.4).abs() < 1.0);
-}
-
-#[test]
-fn utc_and_unknown_zones_have_no_location() {
-    let table = table();
-    assert_eq!(location_of(&table, Some("UTC")), None);
-    assert_eq!(location_of(&table, Some("Mars/Olympus_Mons")), None);
-    assert_eq!(location_of(&table, None), None);
-}
-
-#[test]
-fn a_listed_zone_has_a_location() {
-    assert_eq!(
-        location_of(&table(), Some("Europe/Berlin")),
-        table().lookup("Europe/Berlin")
-    );
-}
-
-#[test]
-fn a_malformed_table_is_an_error() {
-    let error = TimezoneCoordinates::from_json("[1, 2]").expect_err("the table is malformed");
-    assert!(error.to_string().contains("time zone table"));
-}
-
-#[test]
-fn the_system_lookup_never_panics_and_agrees_with_the_zone_name() {
-    let table = table();
-    let expected = system_time_zone().and_then(|zone| table.lookup(&zone));
-    assert_eq!(system_location(&table), expected);
 }

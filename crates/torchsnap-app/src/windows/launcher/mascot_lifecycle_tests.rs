@@ -85,7 +85,15 @@ fn rig_with_random(
     let rig = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new(initial.iter().cloned()), cx);
         let session = cx.new(|_| LauncherSession::default());
-        start(store, settings.clone(), session.clone(), random, clock, cx);
+        start(
+            store,
+            Arc::default(),
+            settings.clone(),
+            session.clone(),
+            random,
+            clock,
+            cx,
+        );
         Rig {
             settings,
             session,
@@ -451,11 +459,7 @@ fn a_mascot_whose_replacement_does_not_exist_is_kept_and_not_remembered(cx: &mut
     // A store with the data files and none of the images: a draw has
     // nothing to decode.
     let data_only = tempfile::tempdir().expect("tempdir");
-    for file in [
-        "mascots.json",
-        "mascot-groups.json",
-        "timezone-coordinates.json",
-    ] {
+    for file in ["mascots.json", "mascot-groups.json"] {
         std::fs::copy(
             crate::test_support::mascot_set::export_dir().join(file),
             data_only.path().join(file),

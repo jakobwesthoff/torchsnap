@@ -6,9 +6,8 @@
 //!
 //! Everything here is a pure function of injected time, time zone
 //! location, random source and data. The caller reads the data files
-//! (`mascots.json`, `mascot-groups.json`, `occasions.json` and
-//! `timezone-coordinates.json`), asks the system for the clock and the
-//! zone, and passes both in.
+//! (`mascots.json`, `mascot-groups.json` and `occasions.json`), asks
+//! for the clock and the location, and passes both in.
 //!
 //! - [`holidays`], [`moon`] and [`nighttime`] decide whether an occasion
 //!   holds, on [`astronomy`]'s formulas.

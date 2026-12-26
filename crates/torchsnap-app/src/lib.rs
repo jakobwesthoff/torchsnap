@@ -17,6 +17,7 @@ pub mod helper_check;
 pub mod install;
 pub mod interaction;
 pub mod keymap;
+pub mod location;
 pub mod log;
 pub mod mascot;
 pub mod models;

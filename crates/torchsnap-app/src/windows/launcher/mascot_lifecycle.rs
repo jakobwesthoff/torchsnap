@@ -35,6 +35,7 @@ use torchsnap_platform::{MainThreadPlatform, MascotStore};
 use super::Launcher;
 use super::mascot_data::{self, MascotData, ORIGINAL};
 use crate::app_state::models;
+use crate::location::{TimezoneCoordinates, system_location};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::shared::launcher_parts::mascot::{self, MascotInfo, MascotMode};
@@ -130,6 +131,7 @@ pub fn plan(held: Option<&PreparedMascot>, wanted: MascotSettings, data: &Mascot
 
 pub struct MascotLifecycle {
     data: Arc<MascotData>,
+    time_zones: Arc<TimezoneCoordinates>,
     store: Arc<MascotStore>,
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
@@ -142,7 +144,7 @@ impl Global for MascotLifecycle {}
 
 /// Starts the lifecycle over the process-wide models. Without a readable
 /// export the launcher shows no mascot.
-pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
+pub fn init(store: Option<Arc<MascotStore>>, time_zones: Arc<TimezoneCoordinates>, cx: &mut App) {
     let Some(store) = store else {
         log::warn!("no mascots: the export is not in the resources");
         return;
@@ -150,6 +152,7 @@ pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
     let models = models(cx);
     start(
         store,
+        time_zones,
         models.settings,
         models.launcher_session,
         Box::new(rand::random),
@@ -160,6 +163,7 @@ pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
 
 pub(super) fn start(
     store: Arc<MascotStore>,
+    time_zones: Arc<TimezoneCoordinates>,
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
@@ -181,6 +185,7 @@ pub(super) fn start(
     });
     cx.set_global(MascotLifecycle {
         data,
+        time_zones,
         store,
         settings,
         session,
@@ -201,10 +206,17 @@ pub fn pick(scale: f64, cx: &mut App) -> Option<PreparedMascot> {
     }
     let data = lifecycle.data.clone();
     let now = (lifecycle.now)();
+    let location = system_location(&lifecycle.time_zones);
     let recent = lifecycle.session.read(cx).recent_characters().to_vec();
     let draw = wanted.random.then(|| {
         let lifecycle = cx.global_mut::<MascotLifecycle>();
-        data.draw(now, wanted.allow_nsfw, &recent, &mut lifecycle.random)
+        data.draw(
+            now,
+            location,
+            wanted.allow_nsfw,
+            &recent,
+            &mut lifecycle.random,
+        )
     });
     let variant = draw
         .as_ref()
@@ -298,11 +310,18 @@ fn redraw(wanted: MascotSettings, scale: f64, cx: &mut App) -> Option<PreparedMa
     let lifecycle = cx.global::<MascotLifecycle>();
     let data = lifecycle.data.clone();
     let now = (lifecycle.now)();
+    let location = system_location(&lifecycle.time_zones);
     let recent = lifecycle.session.read(cx).recent_characters().to_vec();
     let variant = if wanted.random {
         let lifecycle = cx.global_mut::<MascotLifecycle>();
-        data.draw(now, wanted.allow_nsfw, &recent, &mut lifecycle.random)
-            .variant
+        data.draw(
+            now,
+            location,
+            wanted.allow_nsfw,
+            &recent,
+            &mut lifecycle.random,
+        )
+        .variant
     } else {
         ORIGINAL.to_owned()
     };

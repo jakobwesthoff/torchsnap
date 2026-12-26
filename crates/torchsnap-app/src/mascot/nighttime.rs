@@ -5,76 +5,21 @@
 //! Whether it is dark outside, from civil twilight at the user's
 //! approximate location.
 //!
-//! The location comes from the IANA time zone name through the
-//! coordinate table `assets/mascot/timezone-coordinates.json`. Three states
-//! of the sky are told apart: daylight, twilight (the sun between the
-//! horizon and 6 degrees below it) and night (below that). A zone without
-//! coordinates, such as `UTC`, falls back to fixed windows: night from
-//! 19:00 to 06:00 and 35 minutes of twilight on the day side of each
+//! Three states of the sky are told apart: daylight, twilight (the sun
+//! between the horizon and 6 degrees below it) and night (below that).
+//! Without a location (see `crate::location`) fixed windows apply: night
+//! from 19:00 to 06:00 and 35 minutes of twilight on the day side of each
 //! boundary.
 //!
 //! Everything is a pure function of the instant, its UTC offset and the
 //! location handed in.
 
-use std::collections::HashMap;
-
-use anyhow::{Context, Result};
 use chrono::{DateTime, FixedOffset, Timelike};
 
 use super::astronomy::{
     CIVIL_TWILIGHT_ALTITUDE, HourAngle, SUNSET_ALTITUDE, sun_altitude_hour_angle,
 };
-
-// =========================================================
-// Time zone to coordinates
-// =========================================================
-
-/// Latitude and longitude in degrees.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Coordinates {
-    pub lat: f64,
-    pub lon: f64,
-}
-
-/// The table of `timezone-coordinates.json`: one point per IANA zone.
-#[derive(Debug, Clone, Default)]
-pub struct TimezoneCoordinates(HashMap<String, Coordinates>);
-
-impl TimezoneCoordinates {
-    /// Parses the JSON file, an object of `"Zone/Name": [lat, lon]`.
-    pub fn from_json(json: &str) -> Result<Self> {
-        let raw: HashMap<String, [f64; 2]> =
-            serde_json::from_str(json).context("parse the time zone table")?;
-        Ok(Self(
-            raw.into_iter()
-                .map(|(zone, [lat, lon])| (zone, Coordinates { lat, lon }))
-                .collect(),
-        ))
-    }
-
-    /// The point of a zone, `None` for zones outside the table (`UTC`,
-    /// `GMT`, anything unknown).
-    pub fn lookup(&self, zone: &str) -> Option<Coordinates> {
-        self.0.get(zone).copied()
-    }
-}
-
-/// The IANA name of the system time zone, `None` when the system does
-/// not tell.
-pub fn system_time_zone() -> Option<String> {
-    iana_time_zone::get_timezone().ok()
-}
-
-/// The location of the system time zone, `None` when the zone is
-/// unknown or not in the table; callers then get the fixed windows.
-pub fn system_location(table: &TimezoneCoordinates) -> Option<Coordinates> {
-    location_of(table, system_time_zone().as_deref())
-}
-
-/// Looks `zone` up; a missing zone name is a missing location.
-pub fn location_of(table: &TimezoneCoordinates, zone: Option<&str>) -> Option<Coordinates> {
-    zone.and_then(|zone| table.lookup(zone))
-}
+use crate::location::Coordinates;
 
 // =========================================================
 // Fallback: fixed time windows

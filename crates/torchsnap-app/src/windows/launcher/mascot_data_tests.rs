@@ -36,15 +36,11 @@ fn each_malformed_data_file_is_named_in_its_error() {
     let mascots =
         std::fs::read_to_string(crate::test_support::mascot_set::export_dir().join("mascots.json"))
             .expect("the export has mascots");
-    let zones = std::fs::read_to_string(
-        crate::test_support::mascot_set::export_dir().join("timezone-coordinates.json"),
-    )
-    .expect("the export has time zones");
 
     let start = |error: anyhow::Error| format!("{error:#}");
     assert!(
         start(
-            MascotData::from_json("nope", &ok, OCCASIONS_JSON, &zones)
+            MascotData::from_json("nope", &ok, OCCASIONS_JSON)
                 .err()
                 .expect("bad mascots")
         )
@@ -52,7 +48,7 @@ fn each_malformed_data_file_is_named_in_its_error() {
     );
     assert!(
         start(
-            MascotData::from_json(&mascots, "nope", OCCASIONS_JSON, &zones)
+            MascotData::from_json(&mascots, "nope", OCCASIONS_JSON)
                 .err()
                 .expect("bad groups")
         )
@@ -60,19 +56,11 @@ fn each_malformed_data_file_is_named_in_its_error() {
     );
     assert!(
         start(
-            MascotData::from_json(&mascots, &ok, "nope", &zones)
+            MascotData::from_json(&mascots, &ok, "nope")
                 .err()
                 .expect("bad occasions")
         )
         .starts_with("parse the mascot occasions: ")
-    );
-    assert!(
-        start(
-            MascotData::from_json(&mascots, &ok, OCCASIONS_JSON, "nope")
-                .err()
-                .expect("bad zones")
-        )
-        .starts_with("parse the time zone coordinates: ")
     );
 }
 
@@ -98,7 +86,7 @@ fn a_draw_on_christmas_can_pick_a_christmas_costume() {
     // A first number under the occasion's share takes the occasion's
     // pool, the second and third pick character and variant.
     let mut randoms = [0.0, 0.0, 0.0].into_iter();
-    let draw = data.draw(at(12, 24, 12), true, &[], &mut || {
+    let draw = data.draw(at(12, 24, 12), None, true, &[], &mut || {
         randoms.next().unwrap_or(0.0)
     });
     assert_eq!(draw.pool, "Christmas");
@@ -120,7 +108,7 @@ fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
     let records = logged_during(|| {
         // The first number takes Christmas, then character and variant.
         let mut randoms = [0.0, 0.0, 0.0].into_iter();
-        let drawn = data.draw(at(12, 24, 12), true, &recent, &mut || {
+        let drawn = data.draw(at(12, 24, 12), None, true, &recent, &mut || {
             randoms.next().unwrap_or(0.0)
         });
         log_draw(&drawn, &recent, 3.5);
@@ -148,7 +136,7 @@ fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
 fn drawing_alone_logs_nothing_as_the_record_waits_for_the_decode() {
     let data = shipped();
     let records = logged_during(|| {
-        data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+        data.draw(at(7, 10, 13), None, true, &[], &mut || 0.0);
     });
     assert!(records.is_empty(), "{records:?}");
 }
@@ -157,7 +145,7 @@ fn drawing_alone_logs_nothing_as_the_record_waits_for_the_decode() {
 fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
     let data = shipped();
     let records = logged_during(|| {
-        let draw = data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+        let draw = data.draw(at(7, 10, 13), None, true, &[], &mut || 0.0);
         log_draw(&draw, &[], 2.0);
     });
 
@@ -171,7 +159,7 @@ fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
 #[test]
 fn a_draw_in_midsummer_stays_in_the_all_year_pool() {
     let data = shipped();
-    let draw = data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+    let draw = data.draw(at(7, 10, 13), None, true, &[], &mut || 0.0);
     assert_eq!(draw.pool, "all-year");
 }
 
@@ -194,7 +182,7 @@ fn no_draw_with_nsfw_off_returns_an_nsfw_variant() {
     for month in [1, 4, 7, 10, 12] {
         for step in 0..40 {
             let mut value = f64::from(step) / 40.0;
-            let draw = data.draw(at(month, 25, 22), false, &[], &mut || {
+            let draw = data.draw(at(month, 25, 22), None, false, &[], &mut || {
                 value = (value + 0.37) % 1.0;
                 value
             });

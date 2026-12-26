@@ -164,6 +164,7 @@ fn install_with_mascots(cx: &mut App) {
     let settings = cx.global::<LauncherWindow>().settings.clone();
     mascot_lifecycle::start(
         dir_store(),
+        Arc::default(),
         settings,
         session,
         Box::new(|| 0.5),

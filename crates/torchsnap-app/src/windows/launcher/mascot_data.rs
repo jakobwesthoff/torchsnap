@@ -4,18 +4,16 @@
 
 //! The mascot export read into memory, and the draw over it.
 //!
-//! The export is `mascots.json`, `mascot-groups.json` and
-//! `timezone-coordinates.json` in the mascot store, plus
-//! `occasions.json`, which ships inside the binary because it is code-side
+//! The export is `mascots.json` and `mascot-groups.json` in the mascot
+//! store, plus `occasions.json`, which ships inside the binary because it is code-side
 //! configuration of the draw (it names the conditions of
 //! `crate::mascot::conditions`). The draw itself is
-//! `crate::mascot::selection::draw_mascot`: this module supplies its data, the clock and the
-//! system's time zone.
+//! `crate::mascot::selection::draw_mascot`: this module supplies its data.
 
 use std::collections::BTreeMap;
 
+use crate::location::Coordinates;
 use crate::mascot::conditions::{ConditionContext, holds};
-use crate::mascot::nighttime::{TimezoneCoordinates, system_location};
 use crate::mascot::pools::{
     self, GroupInfo, MascotInfo as PoolInfo, ORIGINAL_MASCOT, build_mascot_pools, facts_of,
 };
@@ -42,7 +40,6 @@ pub struct MascotData {
     infos: BTreeMap<String, MascotInfo>,
     facts: BTreeMap<String, MascotFacts>,
     pools: MascotPools,
-    time_zones: TimezoneCoordinates,
 }
 
 impl MascotData {
@@ -55,29 +52,22 @@ impl MascotData {
             &read("mascots.json")?,
             &read("mascot-groups.json")?,
             OCCASIONS_JSON,
-            &read("timezone-coordinates.json")?,
         )
     }
 
-    pub fn from_json(
-        mascots: &str,
-        groups: &str,
-        occasions: &str,
-        time_zones: &str,
-    ) -> Result<Self> {
+    pub fn from_json(mascots: &str, groups: &str, occasions: &str) -> Result<Self> {
         let infos: BTreeMap<String, MascotInfo> =
             serde_json::from_str(mascots).context("parse the mascot data")?;
         let groups = pools::parse_groups(groups).context("parse the mascot groups")?;
         let occasions = pools::parse_occasions(occasions).context("parse the mascot occasions")?;
-        Self::new(infos, &groups, &occasions, time_zones)
+        Ok(Self::new(infos, &groups, &occasions))
     }
 
     fn new(
         infos: BTreeMap<String, MascotInfo>,
         groups: &BTreeMap<String, GroupInfo>,
         occasions: &[pools::Occasion],
-        time_zones: &str,
-    ) -> Result<Self> {
+    ) -> Self {
         let pool_data: BTreeMap<String, PoolInfo> = infos
             .iter()
             .map(|(variant, info)| {
@@ -92,13 +82,11 @@ impl MascotData {
                 )
             })
             .collect();
-        Ok(Self {
+        Self {
             facts: facts_of(&pool_data),
             pools: build_mascot_pools(&pool_data, groups, occasions),
-            time_zones: TimezoneCoordinates::from_json(time_zones)
-                .context("parse the time zone coordinates")?,
             infos,
-        })
+        }
     }
 
     pub fn info(&self, variant: &str) -> Option<&MascotInfo> {
@@ -124,21 +112,19 @@ impl MascotData {
         allow_nsfw || !self.infos.get(variant).is_some_and(|info| info.nsfw)
     }
 
-    /// Draws the next variant at `now` in the system's time zone. The
+    /// Draws the next variant for `now` at `location`. The
     /// caller logs the draw with `log_draw` once the image is decoded.
     /// `recent` holds the characters shown lately, newest first, and
     /// `random` returns numbers in `[0, 1)`.
     pub fn draw(
         &self,
         now: DateTime<FixedOffset>,
+        location: Option<Coordinates>,
         allow_nsfw: bool,
         recent: &[String],
         random: &mut dyn FnMut() -> f64,
     ) -> MascotDraw {
-        let context = ConditionContext {
-            now,
-            location: system_location(&self.time_zones),
-        };
+        let context = ConditionContext { now, location };
         crate::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
