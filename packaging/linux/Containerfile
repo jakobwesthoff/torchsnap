@@ -33,11 +33,14 @@ ARG JUST_VERSION=1.59.0
 # appimagetool assembles the AppImage; the runtime is the program every
 # AppImage starts with (type2-runtime, MIT, statically linking libfuse3).
 # Both are downloaded by release tag and checked against the SHA-256 of
-# the file, so a replaced release asset fails the image build.
+# the file of the image's architecture, so a replaced release asset fails
+# the image build.
 ARG APPIMAGETOOL_VERSION=1.9.1
-ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+ARG APPIMAGETOOL_SHA256_X86_64=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+ARG APPIMAGETOOL_SHA256_AARCH64=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
 ARG TYPE2_RUNTIME_VERSION=20251108
-ARG TYPE2_RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+ARG TYPE2_RUNTIME_SHA256_X86_64=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+ARG TYPE2_RUNTIME_SHA256_AARCH64=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
 
 # The recipes of the Linux bundle check, when this is set, that the
 # executables need no glibc symbol newer than `packaging/linux/max-glibc`.
@@ -83,17 +86,29 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 # The appimagetool download is an AppImage itself, and the container has
 # no FUSE, so it is unpacked once and run from the unpacked tree.
-RUN curl -fsSL -o /tmp/appimagetool \
-        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
-    && echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c - \
+RUN arch=$(uname -m) \
+    && case "$arch" in \
+        x86_64) sha256="${APPIMAGETOOL_SHA256_X86_64}" ;; \
+        aarch64) sha256="${APPIMAGETOOL_SHA256_AARCH64}" ;; \
+        *) echo "no appimagetool for $arch" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/appimagetool \
+        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-$arch.AppImage" \
+    && echo "$sha256  /tmp/appimagetool" | sha256sum -c - \
     && chmod +x /tmp/appimagetool \
     && (cd /opt && /tmp/appimagetool --appimage-extract >/dev/null \
         && mv squashfs-root appimagetool) \
     && ln -s /opt/appimagetool/AppRun /usr/local/bin/appimagetool \
     && rm /tmp/appimagetool
 
-RUN curl -fsSL -o /usr/local/share/type2-runtime-x86_64 \
-        "https://github.com/AppImage/type2-runtime/releases/download/${TYPE2_RUNTIME_VERSION}/runtime-x86_64" \
-    && echo "${TYPE2_RUNTIME_SHA256}  /usr/local/share/type2-runtime-x86_64" | sha256sum -c -
+RUN arch=$(uname -m) \
+    && case "$arch" in \
+        x86_64) sha256="${TYPE2_RUNTIME_SHA256_X86_64}" ;; \
+        aarch64) sha256="${TYPE2_RUNTIME_SHA256_AARCH64}" ;; \
+        *) echo "no AppImage runtime for $arch" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o "/usr/local/share/type2-runtime-$arch" \
+        "https://github.com/AppImage/type2-runtime/releases/download/${TYPE2_RUNTIME_VERSION}/runtime-$arch" \
+    && echo "$sha256  /usr/local/share/type2-runtime-$arch" | sha256sum -c -
 
 WORKDIR /src

@@ -77,6 +77,21 @@ class LinuxContainerToolTest(unittest.TestCase):
         self.assertIn("TORCHSNAP_RELEASE_TARGET_DIR=/target", run)
         self.assertIn("label=disable", run)
 
+    def test_aarch64_runs_as_arm64_with_an_image_and_a_target_directory_of_its_own(self):
+        result, (build, run) = self.run_tool("--arch", "aarch64", "tarball")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for call in (build, run):
+            self.assertIn("linux/arm64", call)
+        self.assertIn("torchsnap-linux-build-aarch64", build)
+        self.assertEqual(run[-3:], ["torchsnap-linux-build-aarch64", "just", "tarball"])
+        self.assertIn("torchsnap-cargo-target-aarch64:/target", run)
+        self.assertIn("torchsnap-cargo-registry:/usr/local/cargo/registry", run)
+
+    def test_an_unknown_architecture_is_refused(self):
+        result, calls = self.run_tool("--arch", "riscv64", "bundle")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [])
+
     def test_the_run_gets_the_commit_time_for_equal_archives(self):
         _, calls = self.run_tool("tarball")
         head = subprocess.run(
@@ -115,10 +130,11 @@ class ContainerfileTest(unittest.TestCase):
         for name in ("RUST_VERSION", "CARGO_ABOUT_VERSION"):
             self.assertRegex(CONTAINERFILE, rf"(?m)^ARG {name}$")
 
-    def test_every_downloaded_tool_is_checked_against_a_sha256(self):
+    def test_every_downloaded_tool_is_checked_against_a_sha256_of_its_architecture(self):
         for name in ("APPIMAGETOOL", "TYPE2_RUNTIME"):
-            self.assertRegex(CONTAINERFILE, rf"(?m)^ARG {name}_SHA256=[0-9a-f]{{64}}$")
-            self.assertIn(f'"${{{name}_SHA256}}  ', CONTAINERFILE)
+            for arch in ("X86_64", "AARCH64"):
+                self.assertRegex(CONTAINERFILE, rf"(?m)^ARG {name}_SHA256_{arch}=[0-9a-f]{{64}}$")
+                self.assertIn(f'sha256="${{{name}_SHA256_{arch}}}"', CONTAINERFILE)
         self.assertEqual(CONTAINERFILE.count("sha256sum -c"), 2)
 
     def test_the_tools_the_recipes_call_are_installed(self):

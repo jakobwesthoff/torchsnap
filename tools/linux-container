@@ -15,12 +15,15 @@
 # so compiled crates survive between runs and stay out of the checkout.
 #
 # `podman` is used when installed, else `docker`; `TORCHSNAP_CONTAINER`
-# names another engine. The image is `linux/amd64` on every host: the
-# release is x86_64, and an Apple Silicon Mac runs it emulated.
+# names another engine. `--arch` chooses the platform of the container,
+# `x86_64` when left out, on every host: the host runs the other
+# architecture emulated. Each architecture has an image and a target
+# volume of its own. The cargo registry and git volumes hold sources
+# only and are shared.
 #
 # Usage:
-#   tools/linux-container [--mount host:container[:ro]]... [--env NAME=VALUE]...
-#       <recipe> [argument...]
+#   tools/linux-container [--arch x86_64|aarch64] [--mount host:container[:ro]]...
+#       [--env NAME=VALUE]... <recipe> [argument...]
 #
 
 import argparse
@@ -32,8 +35,9 @@ import sys
 import tomllib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-IMAGE = "torchsnap-linux-build"
-PLATFORM = "linux/amd64"
+# The platform of the engine, and what the image and volume names of the
+# architecture end in.
+ARCHES = {"x86_64": ("linux/amd64", ""), "aarch64": ("linux/arm64", "-aarch64")}
 TARGET_DIRECTORY = "/target"
 
 
@@ -59,8 +63,12 @@ def build_arguments():
     return {"RUST_VERSION": rust, "CARGO_ABOUT_VERSION": about}
 
 
-def build_command(engine_name):
-    command = [engine_name, "build", "--platform", PLATFORM, "--tag", IMAGE]
+def image(arch):
+    return "torchsnap-linux-build" + ARCHES[arch][1]
+
+
+def build_command(engine_name, arch):
+    command = [engine_name, "build", "--platform", ARCHES[arch][0], "--tag", image(arch)]
     for name, value in build_arguments().items():
         command += ["--build-arg", f"{name}={value}"]
     return command + ["--file", "packaging/linux/Containerfile", "packaging/linux"]
@@ -76,33 +84,35 @@ def commit_time():
     return log.stdout.strip()
 
 
-def run_command(engine_name, mounts, environment, recipe):
+def run_command(engine_name, arch, mounts, environment, recipe):
     # SELinux hosts (Fedora) deny the container access to the checkout
     # unless the label is switched off for it.
-    command = [engine_name, "run", "--rm", "--platform", PLATFORM, "--security-opt", "label=disable"]
+    platform, suffix = ARCHES[arch]
+    command = [engine_name, "run", "--rm", "--platform", platform, "--security-opt", "label=disable"]
     command += ["--volume", f"{REPO}:/src"]
     command += ["--volume", "torchsnap-cargo-registry:/usr/local/cargo/registry"]
     command += ["--volume", "torchsnap-cargo-git:/usr/local/cargo/git"]
-    command += ["--volume", f"torchsnap-cargo-target:{TARGET_DIRECTORY}"]
+    command += ["--volume", f"torchsnap-cargo-target{suffix}:{TARGET_DIRECTORY}"]
     command += ["--env", f"TORCHSNAP_RELEASE_TARGET_DIR={TARGET_DIRECTORY}"]
     command += ["--env", f"SOURCE_DATE_EPOCH={commit_time()}"]
     for mount in mounts:
         command += ["--volume", mount]
     for assignment in environment:
         command += ["--env", assignment]
-    return command + [IMAGE, "just", *recipe]
+    return command + [image(arch), "just", *recipe]
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--arch", choices=sorted(ARCHES), default="x86_64")
     parser.add_argument("--mount", action="append", default=[], metavar="HOST:CONTAINER[:ro]")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("recipe", nargs="+")
     args = parser.parse_args()
     try:
         name = engine()
-        subprocess.run(build_command(name), cwd=REPO, check=True)
-        run = run_command(name, args.mount, args.env, args.recipe)
+        subprocess.run(build_command(name, args.arch), cwd=REPO, check=True)
+        run = run_command(name, args.arch, args.mount, args.env, args.recipe)
         return subprocess.run(run, cwd=REPO).returncode
     except ContainerError as error:
         print(f"linux-container: {error}", file=sys.stderr)
