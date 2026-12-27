@@ -10,6 +10,8 @@ Amends [11. Size the launcher window to its card and place the card in the work 
 
 Amended by [80. Let the falling snow end below the card](0080-let-the-falling-snow-end-below-the-card.md)
 
+Amended by [82. Let a window show something before it fades out](0082-let-a-window-show-something-before-it-fades-out.md)
+
 ## Context
 
 During winter it shall snow in the launcher: flakes around the card, and snow

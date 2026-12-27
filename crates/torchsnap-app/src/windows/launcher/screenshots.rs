@@ -2104,12 +2104,13 @@ fn snappy(mode: MascotMode, scale: f32) -> PreparedMascot {
 }
 
 /// The empty launcher `seconds` after its opening number `openings` of a
-/// winter.
+/// winter, or `leaving_for` seconds into its close after that.
 fn launcher_in_snow(
     appearance: WindowAppearance,
     mode: MascotMode,
     openings: u32,
     seconds: f32,
+    leaving_for: Option<f32>,
 ) -> RgbaImage {
     capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -2147,6 +2148,14 @@ fn launcher_in_snow(
                 })
                 .expect("the window is open");
             cx.advance_clock(std::time::Duration::from_secs_f32(seconds));
+            if let Some(seconds) = leaving_for {
+                handle
+                    .update(cx, |launcher, _, cx| {
+                        launcher.snow.as_mut().expect("it snows").leave(cx)
+                    })
+                    .expect("the window is open");
+                cx.advance_clock(std::time::Duration::from_secs_f32(seconds));
+            }
             handle
                 .update(cx, |_, _, cx| cx.notify())
                 .expect("the window is open");
@@ -2157,14 +2166,14 @@ fn launcher_in_snow(
 #[test]
 fn launcher_snow() {
     check_both("launcher-snow", |appearance| {
-        launcher_in_snow(appearance, MascotMode::Center, 9, 6.0)
+        launcher_in_snow(appearance, MascotMode::Center, 9, 6.0, None)
     });
 }
 
 #[test]
 fn launcher_snow_sidekick() {
     check_both("launcher-snow-sidekick", |appearance| {
-        launcher_in_snow(appearance, MascotMode::Sidekick, 12, 6.0)
+        launcher_in_snow(appearance, MascotMode::Sidekick, 12, 6.0, None)
     });
 }
 
@@ -2172,7 +2181,7 @@ fn launcher_snow_sidekick() {
 #[test]
 fn launcher_snow_slides() {
     check_both("launcher-snow-slides", |appearance| {
-        launcher_in_snow(appearance, MascotMode::Center, 13, 0.6)
+        launcher_in_snow(appearance, MascotMode::Center, 12, 6.0, Some(0.36))
     });
 }
 

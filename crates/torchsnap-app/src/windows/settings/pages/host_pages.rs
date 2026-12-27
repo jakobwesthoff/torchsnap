@@ -17,8 +17,8 @@ use gpui::{App, Entity, SharedString, Task, Window};
 use serde_json::{Value, json};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::keys::{
-    FrecencyEnabled, LauncherSnow, MascotMode, RandomMascots, SettingKey, ShowNsfwMascots,
-    WebsiteMetadataCacheTtlDays, to_stored,
+    FrecencyEnabled, LauncherSnow, LauncherSnowSlides, MascotMode, RandomMascots, SettingKey,
+    ShowNsfwMascots, WebsiteMetadataCacheTtlDays, to_stored,
 };
 use torchsnap_base::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Section, SettingsPage, Test, ValueFormat,
@@ -174,6 +174,7 @@ pub fn defaults() -> HashMap<String, Value> {
         default_of::<RandomMascots>(),
         default_of::<ShowNsfwMascots>(),
         default_of::<LauncherSnow>(),
+        default_of::<LauncherSnowSlides>(),
         default_of::<FrecencyEnabled>(),
         default_of::<WebsiteMetadataCacheTtlDays>(),
     ])
@@ -259,16 +260,27 @@ fn appearance() -> SettingsPage {
             },
             Section {
                 title: Some("Winter".to_owned()),
-                items: vec![Item::Toggle {
-                    key: LauncherSnow::KEY.to_owned(),
-                    label: "Let it snow in the launcher".to_owned(),
-                    description: Some(
-                        "From December to February, or from June to August in the southern \
+                items: vec![
+                    Item::Toggle {
+                        key: LauncherSnow::KEY.to_owned(),
+                        label: "Let it snow in the launcher".to_owned(),
+                        description: Some(
+                            "From December to February, or from June to August in the southern \
                          hemisphere. Never while the system reduces motion."
-                            .to_owned(),
-                    ),
-                    enabled_when: Vec::new(),
-                }],
+                                .to_owned(),
+                        ),
+                        enabled_when: Vec::new(),
+                    },
+                    Item::Toggle {
+                        key: LauncherSnowSlides::KEY.to_owned(),
+                        label: "Let full snow slide off".to_owned(),
+                        description: Some(
+                            "The launcher closes a little later when there is too much snow on it."
+                                .to_owned(),
+                        ),
+                        enabled_when: vec![is(LauncherSnow::KEY, json!(true))],
+                    },
+                ],
             },
         ],
     }

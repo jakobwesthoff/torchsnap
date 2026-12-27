@@ -98,15 +98,15 @@ pub fn fade_in(window: &mut Window, duration: Duration, cx: &mut App) {
     window.refresh();
 }
 
-/// Starts fading the window out from its current alpha and takes its
-/// keyboard focus, so a key pressed while it fades does nothing. A zero
-/// `duration` hides it at once.
-pub fn fade_out(window: &mut Window, duration: Duration, cx: &mut App) {
+/// Fades the window out from its current alpha after `wait`. It takes the
+/// window's keyboard focus at once, so a key pressed meanwhile does nothing.
+/// A zero `duration` hides it at once.
+pub fn fade_out(window: &mut Window, wait: Duration, duration: Duration, cx: &mut App) {
     fades(cx)
         .map
         .entry(key(window))
         .or_insert_with(|| Tween::new(1.0))
-        .retarget(0.0, duration);
+        .retarget_after(wait, 0.0, duration);
     window.blur(cx);
     window.refresh();
 }

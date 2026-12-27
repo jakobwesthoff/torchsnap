@@ -217,3 +217,25 @@ fn a_zero_duration_curved_retarget_jumps() {
     assert_eq!(tween.current(), 1.0);
     assert!(!tween.is_running());
 }
+
+#[test]
+fn a_move_that_waits_rests_first_and_then_takes_its_whole_duration() {
+    let start = Instant::now();
+    let mut tween = Tween::new(1.0);
+    tween.retarget_after(SECOND, 0.0, SECOND);
+    assert_eq!(tween.target(), 0.0);
+    assert_eq!(tween.sample(start), 1.0);
+    assert_eq!(tween.sample(start + SECOND), 1.0);
+    assert!(tween.is_running());
+    // Asking again neither restarts nor shortens it.
+    tween.retarget_after(Duration::ZERO, 0.0, SECOND);
+    assert_eq!(tween.sample(start + SECOND), 1.0);
+    let middle = tween.sample(start + SECOND * 3 / 2);
+    assert!(middle > 0.0 && middle < 1.0);
+    assert_eq!(tween.sample(start + SECOND * 2), 0.0);
+    assert!(!tween.is_running());
+    // The wait belongs to that move only.
+    tween.retarget(1.0, SECOND);
+    tween.sample(start + SECOND * 3);
+    assert_eq!(tween.sample(start + SECOND * 4), 1.0);
+}

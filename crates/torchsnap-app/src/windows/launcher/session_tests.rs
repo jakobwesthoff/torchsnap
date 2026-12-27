@@ -228,6 +228,36 @@ fn the_snow_leaves_with_the_mascot_it_lay_on(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| it_snows(cx)));
 }
 
+#[gpui::test]
+fn the_launcher_leaves_after_its_full_snow_and_can_be_opened_meanwhile(cx: &mut TestAppContext) {
+    torchsnap_platform::fake::Fake::new()
+        .main_thread()
+        .install();
+    cx.update(install_with_snow);
+    // The twelfth opening fills the card.
+    for _ in 0..11 {
+        cx.update(show);
+        cx.run_until_parked();
+        cx.update(dismiss);
+        finish_fade(cx);
+        assert!(cx.windows().is_empty(), "it goes at once until then");
+    }
+    cx.update(show);
+    cx.run_until_parked();
+    cx.update(dismiss);
+    finish_fade(cx);
+    assert_eq!(cx.windows().len(), 1, "the snow slides");
+    assert!(!cx.update(|cx| is_visible(cx)));
+
+    cx.update(show);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "the new launcher replaced it");
+    assert!(cx.update(|cx| is_visible(cx) && it_snows(cx)));
+    cx.update(dismiss);
+    finish_fade(cx);
+    assert!(cx.windows().is_empty(), "the snow started anew");
+}
+
 /// Lets a window that fades out finish and be removed.
 fn finish_fade(cx: &mut TestAppContext) {
     cx.executor()

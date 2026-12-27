@@ -15,7 +15,7 @@ pub struct SnowCover {
 }
 
 impl SnowCover {
-    /// The cover after one more opening. Full snow slides off, and the
+    /// The cover after one more opening. Full snow is gone by then, and the
     /// opening leaves the first piece of the next cover.
     pub fn after(lying: Option<Self>) -> Self {
         lying

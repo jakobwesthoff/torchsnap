@@ -176,6 +176,12 @@ const FADE_OUT_DURATION: Duration = Duration::from_millis(100);
 /// A panel that fades, like the launcher.
 struct FadePanel;
 
+/// How long a `FadePanel` still shows something before it fades out.
+#[derive(Default)]
+struct ShowsFirst(Duration);
+
+impl gpui::Global for ShowsFirst {}
+
 impl Render for FadePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         torchsnap_ui::motion::window_fade(div().size_full(), window, cx)
@@ -190,6 +196,10 @@ impl WindowSpec for FadePanel {
         fade_out: FADE_OUT_DURATION,
     });
     type Params = ();
+
+    fn before_fade_out(&mut self, cx: &mut Context<Self>) -> Duration {
+        cx.default_global::<ShowsFirst>().0
+    }
 
     fn params(request: OpenRequest) -> Option<Self::Params> {
         matches!(request, OpenRequest::Launcher).then_some(())
@@ -267,6 +277,48 @@ fn a_faded_close_removes_the_window_when_the_fade_ends(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
     cx.update(|cx| assert!(!is_closing(WindowId::Launcher, cx)));
+}
+
+#[gpui::test]
+fn a_window_that_still_shows_something_goes_after_that_and_the_fade(cx: &mut TestAppContext) {
+    open_fading(cx);
+    let wait = Duration::from_millis(600);
+    cx.update(|cx| cx.set_global(ShowsFirst(wait)));
+    close_faded(cx);
+    cx.update(|cx| assert!(!is_open(WindowId::Launcher, cx), "closing from the start"));
+
+    cx.executor()
+        .advance_clock(wait + FADE_OUT_DURATION - Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+
+    cx.executor().advance_clock(Duration::from_millis(2));
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn a_forced_close_does_not_wait_for_what_a_window_still_shows(cx: &mut TestAppContext) {
+    open_fading(cx);
+    cx.update(|cx| {
+        cx.set_global(ShowsFirst(Duration::from_secs(1)));
+        fade::close_faded(WindowId::Launcher, cx);
+        force_close(WindowId::Launcher, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn under_reduce_motion_a_window_shows_nothing_before_it_goes(cx: &mut TestAppContext) {
+    open_fading(cx);
+    cx.update(|cx| {
+        torchsnap_ui::theme::Theme::set_reduce_motion(true, cx);
+        cx.set_global(ShowsFirst(Duration::from_secs(1)));
+        fade::close_faded(WindowId::Launcher, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
 }
 
 #[gpui::test]

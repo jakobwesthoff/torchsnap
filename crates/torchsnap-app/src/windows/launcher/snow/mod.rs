@@ -4,7 +4,7 @@
 
 //! Snow in the launcher during winter. Flakes fall around the card, and with
 //! every opening, and for as long as the launcher stays open, more snow lies
-//! on it and on the figure. Full snow slides off at the next opening.
+//! on it and on the figure. Full snow slides off when the launcher closes.
 //!
 //! An ornament of its own: the launcher asks [`begin`] for the snow of a
 //! window that opens and paints the [`SnowLayers`] among its own elements.
@@ -28,14 +28,14 @@ mod season;
 mod slide;
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Entity, Global, ImageSource, IntoElement, ObjectFit, ParentElement as _,
     Pixels, RenderImage, Size, Styled as _, StyledImage as _, Window, div, img, px,
 };
 use jiff::ZonedDateTime;
-use torchsnap_base::settings::keys::LauncherSnow;
+use torchsnap_base::settings::keys::{LauncherSnow, LauncherSnowSlides};
 use torchsnap_ui::image::{render_image_from_rgba, rgba_from_render_image};
 use torchsnap_ui::layout::Card;
 
@@ -108,7 +108,8 @@ pub struct StandingFigure {
 }
 
 /// The snow of a launcher whose window opens now at `scale`, or `None` when
-/// it does not snow. Snow that lay there is gone then.
+/// it does not snow. Snow that lay there is gone then, and so is full snow,
+/// whether it slid off or not.
 pub fn begin(
     figure: Option<StandingFigure>,
     scale: f32,
@@ -126,7 +127,7 @@ pub fn begin(
         winter.cover = None;
         return None;
     }
-    let cover_before = winter.cover;
+    let cover_before = winter.cover.filter(|cover| !cover.is_full());
     let cover_now = SnowCover::after(cover_before);
     winter.cover = Some(cover_now);
     winter.snowfalls = winter.snowfalls.wrapping_add(1);
@@ -141,31 +142,21 @@ pub fn begin(
         figure,
         scale,
     };
-    let before = cover_before.map_or(Before::Bare, |cover| {
-        if cover.is_full() {
-            Before::Slides(place.settled(cover, true))
-        } else {
-            Before::Stays(place.settled(cover, false))
-        }
-    });
-    let after = match before {
-        Before::Slides(_) => slide::NEXT_SNOW_AFTER,
-        Before::Bare | Before::Stays(_) => GROW_AFTER,
-    };
     pace::keep_drawing(window, cx);
     Some(Snow {
         opened,
         flakes: Noise::new(snowfall),
         shown: Shown::default(),
-        before,
+        before: cover_before.map(|cover| place.settled(cover, false)),
         lying: place.settled(cover_now, false),
         cover: cover_now,
         rise: Rise {
-            after,
+            after: GROW_AFTER,
             seconds: GROW_SECONDS,
             slows_down: true,
         },
         place,
+        leaving: None,
     })
 }
 
@@ -179,12 +170,20 @@ pub struct Snow {
     opened: Instant,
     flakes: Noise,
     shown: Shown,
-    before: Before,
+    /// Lies under `lying`, which fades in over it.
+    before: Option<Settled>,
     lying: Settled,
     /// What `lying` shows, and how it fades in.
     cover: SnowCover,
     rise: Rise,
     place: Place,
+    leaving: Option<Leaving>,
+}
+
+/// Full snow that slides off while the launcher closes.
+struct Leaving {
+    since: Instant,
+    full: Settled,
 }
 
 /// What the snow settles on, kept to paint further pieces.
@@ -229,15 +228,6 @@ impl Rise {
     fn end(&self) -> f32 {
         self.after + self.seconds
     }
-}
-
-/// What lay there when the launcher opened.
-enum Before {
-    Bare,
-    /// Stays under the new snow, which fades in over it.
-    Stays(Settled),
-    /// Full snow that leaves.
-    Slides(Settled),
 }
 
 /// Lying snow as pictures: behind the figure, and in front of it.
@@ -300,9 +290,30 @@ pub struct SnowLayers {
 }
 
 impl Snow {
-    /// The snow as it is now in a window of size `window`, around a card that ended at `card_bottom` in
-    /// the last frame. Before the first frame there is no such card, and
-    /// no flake behind it either.
+    /// Lets full snow slide off, now that the launcher closes. Returns how
+    /// long the window has to stay for it: not at all when the snow is not
+    /// full or the setting is off.
+    pub fn leave(&mut self, cx: &App) -> Duration {
+        let slides = cx
+            .global::<WinterSnow>()
+            .settings
+            .read(cx)
+            .get::<LauncherSnowSlides>();
+        if !self.cover.is_full() || !slides {
+            return Duration::ZERO;
+        }
+        // Painted first, so that the slide does not lose the time it takes.
+        let full = self.place.settled(self.cover, true);
+        self.leaving = Some(Leaving {
+            since: cx.background_executor().now(),
+            full,
+        });
+        Duration::from_secs_f32(slide::SECONDS)
+    }
+
+    /// The snow as it is now in a window of size `window`, around a card
+    /// that ended at `card_bottom` in the last frame. Before the first frame
+    /// there is no such card, and no flake behind it either.
     pub fn layers(
         &mut self,
         card_bottom: Option<Pixels>,
@@ -326,9 +337,18 @@ impl Snow {
             in_front: Some(falling::drawn(in_front).into_any_element()),
             ..SnowLayers::default()
         };
-        // Old snow that stays is opaque below the new, so that nothing
-        // shows through while it grows.
-        if let Before::Stays(before) = &self.before {
+        if let Some(Leaving { since, full }) = &self.leaving {
+            let seconds = (cx.background_executor().now() - *since).as_secs_f32();
+            layers.on_card = sliding(&full.card, seconds);
+            let left = slide::left_on_figure(seconds);
+            layers
+                .on_figure
+                .extend(full.front.as_ref().map(|front| front.element(left)));
+            return layers;
+        }
+        // Old snow is opaque below the new, so that nothing shows through
+        // while it grows.
+        if let Some(before) = &self.before {
             layers.on_card.push(before.card.element(1.0));
             layers
                 .on_figure
@@ -338,20 +358,11 @@ impl Snow {
         layers
             .on_figure
             .extend(self.lying.front.as_ref().map(|front| front.element(grown)));
-        if let Before::Slides(full) = &self.before
-            && seconds < slide::SECONDS
-        {
-            layers.on_card.extend(sliding(&full.card, seconds));
-            let left = slide::left_on_figure(seconds);
-            layers
-                .on_figure
-                .extend(full.front.as_ref().map(|front| front.element(left)));
-        }
         layers
     }
 
     /// Starts the next piece once the newest has faded in. Full snow stays
-    /// as it is until the next opening. A piece counts from its start, so
+    /// as it is until the launcher closes. A piece counts from its start, so
     /// the next opening never shows less than lay there.
     fn settle_further(&mut self, seconds: f32, cx: &mut App) {
         let after = self.rise.end();
@@ -362,7 +373,7 @@ impl Snow {
             return;
         };
         let lying = self.place.settled(cover, false);
-        self.before = Before::Stays(std::mem::replace(&mut self.lying, lying));
+        self.before = Some(std::mem::replace(&mut self.lying, lying));
         self.cover = cover;
         self.rise = Rise {
             after,

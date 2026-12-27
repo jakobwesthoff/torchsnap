@@ -133,7 +133,7 @@ fn the_setting_ends_the_snow_and_clears_the_card(cx: &mut TestAppContext) {
     assert!(rig.open(cx).is_none());
     set(true, cx);
     let snow = rig.open(cx).expect("it snows again");
-    assert!(matches!(snow.before, Before::Bare));
+    assert!(snow.before.is_none());
 }
 
 #[gpui::test]
@@ -146,15 +146,17 @@ fn with_reduced_motion_it_does_not_snow(cx: &mut TestAppContext) {
 // ---- across openings ----
 
 #[gpui::test]
-fn snow_stays_from_opening_to_opening_until_it_slides_and_starts_anew(cx: &mut TestAppContext) {
+fn snow_stays_from_opening_to_opening_until_it_is_full_and_starts_anew(cx: &mut TestAppContext) {
     let rig = rig(january, cx);
-    assert!(matches!(rig.open_times(1, cx).before, Before::Bare));
+    assert!(rig.open_times(1, cx).before.is_none());
     for opening in 2..=12 {
         let before = rig.open_times(1, cx).before;
-        assert!(matches!(before, Before::Stays(_)), "opening {opening}");
+        assert!(before.is_some(), "opening {opening}");
     }
-    assert!(matches!(rig.open_times(1, cx).before, Before::Slides(_)));
-    assert!(matches!(rig.open_times(1, cx).before, Before::Stays(_)));
+    let anew = rig.open_times(1, cx);
+    assert!(anew.before.is_none());
+    assert_eq!(anew.cover, SnowCover::after(None));
+    assert!(rig.open_times(1, cx).before.is_some());
 }
 
 #[gpui::test]
@@ -203,20 +205,51 @@ fn new_snow_fades_in_over_what_lay_there(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn full_snow_is_gone_after_the_slide_and_the_new_waits_for_it(cx: &mut TestAppContext) {
-    let mut snow = rig(january, cx).open_times(13, cx);
-    assert!(lying(&mut snow, 0.3, cx).0 > 1);
-    assert_eq!(snow.rise.at(0.7), 0.0);
-    assert_eq!(lying(&mut snow, slide::SECONDS + 0.01, cx), (1, 0));
-}
-
-#[gpui::test]
 fn a_figure_carries_snow_of_its_own(cx: &mut TestAppContext) {
     let rig = rig(january, cx);
     let mut first = rig.open_with(Some(figure()), cx).expect("it snows");
     assert_eq!(lying(&mut first, 0.0, cx), (1, 1));
     let mut second = rig.open_with(Some(figure()), cx).expect("it snows");
     assert_eq!(lying(&mut second, 0.0, cx), (2, 2));
+}
+
+// ---- when the launcher closes ----
+
+fn leave(snow: &mut Snow, cx: &mut TestAppContext) -> Duration {
+    cx.update(|cx| snow.leave(cx))
+}
+
+#[gpui::test]
+fn full_snow_slides_off_when_the_launcher_closes(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    rig.open_times(11, cx);
+    let mut snow = rig.open_with(Some(figure()), cx).expect("it snows");
+    let slide = leave(&mut snow, cx);
+    assert_eq!(slide, Duration::from_secs_f32(slide::SECONDS));
+    let (on_card, on_figure) = lying(&mut snow, 0.2, cx);
+    assert!(on_card > 2, "the halves are cut into strips");
+    assert_eq!(on_figure, 1);
+    assert_eq!(lying(&mut snow, slide::SECONDS + 0.01, cx).0, 0);
+}
+
+#[gpui::test]
+fn snow_that_is_not_full_stays_when_the_launcher_closes(cx: &mut TestAppContext) {
+    let mut snow = rig(january, cx).open_times(11, cx);
+    assert_eq!(leave(&mut snow, cx), Duration::ZERO);
+    assert_eq!(lying(&mut snow, 0.2, cx), (2, 0));
+}
+
+#[gpui::test]
+fn without_the_slide_full_snow_stays_and_the_next_opening_starts_anew(cx: &mut TestAppContext) {
+    let rig = rig(january, cx);
+    let mut snow = rig.open_times(12, cx);
+    rig.settings.update(cx, |settings, cx| {
+        settings.set_raw("launcher_snow_slides", json!(false), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(leave(&mut snow, cx), Duration::ZERO);
+    assert_eq!(lying(&mut snow, 0.2, cx), (2, 0));
+    assert_eq!(rig.open_times(1, cx).cover, SnowCover::after(None));
 }
 
 // ---- the card's height ----
@@ -252,7 +285,7 @@ fn snow_rises_while_the_launcher_stays_open(cx: &mut TestAppContext) {
     assert_eq!(snow.cover, opened_with, "the opening's piece still grows");
     stay_open(&mut snow, 1, cx);
     assert_eq!(Some(snow.cover), opened_with.with_another_piece());
-    assert!(matches!(snow.before, Before::Stays(_)));
+    assert!(snow.before.is_some());
     // The next piece starts where the opening's ended, and rises evenly.
     let start = GROW_AFTER + GROW_SECONDS;
     assert_eq!(snow.rise.at(start), 0.0);
@@ -270,14 +303,13 @@ fn the_next_opening_goes_on_from_the_risen_snow(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn full_snow_stays_until_the_next_opening(cx: &mut TestAppContext) {
+fn full_snow_stays_while_the_launcher_is_open(cx: &mut TestAppContext) {
     let rig = rig(january, cx);
     let mut snow = rig.open_times(1, cx);
     stay_open(&mut snow, 70, cx);
     assert!(snow.cover.is_full());
     assert_eq!(lying(&mut snow, 100.0, cx), (2, 0));
     assert!(snow.cover.is_full());
-    assert!(matches!(rig.open_times(1, cx).before, Before::Slides(_)));
 }
 
 #[gpui::test]

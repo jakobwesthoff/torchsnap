@@ -14,11 +14,9 @@ use super::noise::Noise;
 
 /// The movement is over when the inner ends have passed the card's sides,
 /// which follows from `PULL` and the card's width.
-pub const SECONDS: f32 = 1.0;
-/// When the next snow starts to grow on the card.
-pub const NEXT_SNOW_AFTER: f32 = 0.8;
+pub const SECONDS: f32 = 0.6;
 /// Speeds up like something let go: points per second squared.
-const PULL: f32 = 430.0;
+const PULL: f32 = 1200.0;
 /// Snow fades from a little before the card's side to where the window
 /// still has room beside the card.
 const FADE_INSIDE: f32 = 10.0;
@@ -45,7 +43,7 @@ pub struct Strip {
 /// How much is left of the snow on the figure, from 1 to 0. It does not
 /// slide, it is gone soon after the rest has started to.
 pub fn left_on_figure(seconds: f32) -> f32 {
-    (1.0 - seconds * 3.2).max(0.0)
+    (1.0 - seconds * 5.4).max(0.0)
 }
 
 /// The strips of a half that is `half` points long, `seconds` after it was
@@ -55,7 +53,7 @@ pub fn strips(seconds: f32, half: f32, noise: Noise) -> Vec<Strip> {
     let away = PULL * seconds * seconds;
     let inner_end = half - away;
     // The fade comes in with the movement, so the snow starts whole.
-    let begun = (seconds * 8.0).min(1.0);
+    let begun = (seconds * 13.0).min(1.0);
     let fading = ((FADE_INSIDE.min(inner_end) + FADE_OUTSIDE) / STRIP)
         .ceil()
         .max(0.0);

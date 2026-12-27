@@ -85,6 +85,13 @@ setting_key!(
     bool,
     true
 );
+setting_key!(
+    /// Whether full snow slides off when the launcher closes.
+    LauncherSnowSlides,
+    "launcher_snow_slides",
+    bool,
+    true
+);
 setting_key!(FrecencyEnabled, "frecency.enabled", bool, true);
 setting_key!(
     /// Days a fetched website title or favicon is kept, 1 to 90.

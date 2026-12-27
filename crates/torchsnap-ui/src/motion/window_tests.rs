@@ -78,7 +78,7 @@ fn a_window_fades_out_from_the_fade_out_until_it_fades_in(cx: &mut TestAppContex
     let (_, _, cx) = open(FADE_DURATION, cx);
     assert!(!cx.update(|window, cx| fading_out(window, cx)));
 
-    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
+    cx.update(|window, cx| fade_out(window, Duration::ZERO, FADE_DURATION, cx));
     assert!(cx.update(|window, cx| fading_out(window, cx)));
 
     cx.update(|window, cx| fade_in(window, FADE_DURATION, cx));
@@ -191,7 +191,7 @@ fn a_fade_out_starts_from_where_the_fade_in_is(cx: &mut TestAppContext) {
     cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
     let midway = alpha(cx);
-    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
+    cx.update(|window, cx| fade_out(window, Duration::ZERO, FADE_DURATION, cx));
     draw(cx);
     assert_eq!(alpha(cx), midway, "the fade-out did not jump");
     cx.executor().advance_clock(FADE_DURATION * 2);
@@ -203,7 +203,7 @@ fn a_fade_out_starts_from_where_the_fade_in_is(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_fade_in_after_a_fade_out_turns_around_from_the_current_alpha(cx: &mut TestAppContext) {
     let (_, _, cx) = open(Duration::ZERO, cx);
-    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
+    cx.update(|window, cx| fade_out(window, Duration::ZERO, FADE_DURATION, cx));
     draw(cx);
     cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
@@ -224,7 +224,7 @@ fn a_fade_out_takes_the_focus_and_the_clicks_of_the_window(cx: &mut TestAppConte
     cx.simulate_click(point(px(10.), px(10.)), gpui::Modifiers::none());
     assert_eq!(clicks.get(), 1, "the box takes clicks before the fade-out");
 
-    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
+    cx.update(|window, cx| fade_out(window, Duration::ZERO, FADE_DURATION, cx));
     draw(cx);
     assert!(
         !cx.update(|window, _| focus.is_focused(window)),

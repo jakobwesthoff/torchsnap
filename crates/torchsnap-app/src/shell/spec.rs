@@ -182,6 +182,13 @@ pub trait WindowSpec: Render + Sized + 'static {
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
     /// The window is open and was asked for again.
     fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
+    /// Runs when the window starts to close and before it fades out. Returns
+    /// how long it still shows something first; it takes no input meanwhile.
+    /// Only a close that fades asks (`fade::close_faded`), so neither a
+    /// forced one nor one under Reduce motion does.
+    fn before_fade_out(&mut self, _cx: &mut Context<Self>) -> Duration {
+        Duration::ZERO
+    }
     /// Runs just before the registry removes the window: when its fade-out
     /// ends, on a forced close, and when a new window of the kind replaces
     /// it. A window that GPUI closes itself is not reached.

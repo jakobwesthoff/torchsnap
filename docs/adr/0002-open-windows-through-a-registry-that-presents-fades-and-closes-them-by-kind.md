@@ -12,6 +12,8 @@ Amended by [67. Draw one title bar for the auxiliary windows](0067-draw-one-titl
 
 Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
 
+Amended by [82. Let a window show something before it fades out](0082-let-a-window-show-something-before-it-fades-out.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

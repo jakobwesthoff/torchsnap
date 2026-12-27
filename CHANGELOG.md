@@ -40,9 +40,10 @@ sections of the 0.18.0 betas in
 - In winter it snows in the launcher, from December to February and in the
   southern hemisphere from June to August. Snow settles on the card and on
   Snappy, grows with every opening and while the launcher stays open, and
-  slides off at the next opening when there is too much of it. The switch
-  "Let it snow in the launcher" on the Appearance page of Settings turns it
-  off. It never snows while the system reduces motion.
+  slides off when the launcher closes with too much of it. On the Appearance
+  page of Settings, the switch "Let it snow in the launcher" turns the snow
+  off, and "Let full snow slide off" only the sliding. It never snows while
+  the system reduces motion.
 - The Calendar gadget shows a month with its ISO week numbers. Type `cal` and
   a space for this month with today marked; `cal 3`, `cal 2027-02`, `cal +1`
   or `cal -12` show other months. Its settings switch the names between

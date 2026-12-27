@@ -117,6 +117,13 @@ impl WindowSpec for Launcher {
     /// An open launcher that is asked for again stays as it is.
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
 
+    /// Full snow slides off first.
+    fn before_fade_out(&mut self, cx: &mut Context<Self>) -> Duration {
+        self.snow
+            .as_mut()
+            .map_or(Duration::ZERO, |snow| snow.leave(cx))
+    }
+
     /// The view's session ends when the window goes, not when the launcher
     /// hides: the fading window keeps drawing the view it showed. A show
     /// inside the fade-out reaches this before the new window is built, so

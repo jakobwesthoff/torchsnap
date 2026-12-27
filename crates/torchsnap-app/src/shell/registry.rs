@@ -33,6 +33,7 @@ use super::spec::{FadeSpec, OpenRequest, Presentation, ShellError, WindowId, Win
 
 type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
+type BeforeFadeOut = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Duration>;
 type BeforeRemove = Rc<dyn Fn(AnyWindowHandle, &mut App)>;
 type Snapshotter = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Option<serde_json::Value>>;
 /// Called once with the outcome of an open.
@@ -42,6 +43,7 @@ struct Registered {
     open: Opener,
     may_close: Option<MayClose>,
     snapshot: Option<Snapshotter>,
+    before_fade_out: Option<BeforeFadeOut>,
     before_remove: Option<BeforeRemove>,
     fade: Option<FadeSpec>,
 }
@@ -170,6 +172,16 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
             .update(cx, |view, window, cx| view.snapshot_in_window(window, cx))
             .ok()
     });
+    let before_fade_out: BeforeFadeOut = Rc::new(|handle, cx| {
+        handle
+            .downcast::<W>()
+            .and_then(|handle| {
+                handle
+                    .update(cx, |view, _, cx| view.before_fade_out(cx))
+                    .ok()
+            })
+            .unwrap_or_default()
+    });
     let before_remove: BeforeRemove = Rc::new(|handle, cx| {
         if let Some(handle) = handle.downcast::<W>() {
             torchsnap_ui::released::ignore_released(
@@ -183,6 +195,7 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
             open,
             may_close: Some(may_close),
             snapshot: Some(snapshot),
+            before_fade_out: Some(before_fade_out),
             before_remove: Some(before_remove),
             fade: W::FADE,
         },
@@ -215,6 +228,7 @@ pub fn register_opener(
             open: Rc::new(open),
             may_close: None,
             snapshot: None,
+            before_fade_out: None,
             before_remove: None,
             fade: None,
         },
@@ -788,6 +802,16 @@ pub(super) fn fade_spec(id: WindowId, cx: &mut App) -> Option<FadeSpec> {
 /// The handle of the open window `id`, for the fade to start on.
 pub(super) fn open_handle(id: WindowId, cx: &mut App) -> Option<AnyWindowHandle> {
     registry(cx).open.get(&id).copied()
+}
+
+/// How long the window `id` still shows something before it fades out
+/// (`WindowSpec::before_fade_out`).
+pub(super) fn before_fade_out(id: WindowId, handle: AnyWindowHandle, cx: &mut App) -> Duration {
+    let hook = registry(cx)
+        .windows
+        .get(&id)
+        .and_then(|registered| registered.before_fade_out.clone());
+    hook.map_or(Duration::ZERO, |hook| hook(handle, cx))
 }
 
 /// Removes the window `id` after `delay`. Until then the window is not open

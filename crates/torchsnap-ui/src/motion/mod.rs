@@ -101,7 +101,9 @@ pub struct Tween {
     to: f32,
     duration: Duration,
     curve: Curve,
-    /// When the move began. `None` until the first [`Tween::sample`] after
+    /// How long the value rests before it moves.
+    wait: Duration,
+    /// When the wait before the move began. `None` until the first [`Tween::sample`] after
     /// a retarget, so the time spent creating a window does not eat into
     /// the move.
     since: Option<Instant>,
@@ -119,6 +121,7 @@ impl Tween {
             to: value,
             duration: Duration::ZERO,
             curve: Curve::EaseOut,
+            wait: Duration::ZERO,
             since: None,
             running: false,
             skip_sample: false,
@@ -161,6 +164,7 @@ impl Tween {
         self.to = to;
         self.duration = duration;
         self.curve = curve;
+        self.wait = Duration::ZERO;
         self.since = None;
         self.running = true;
         self.skip_sample = false;
@@ -176,6 +180,14 @@ impl Tween {
         self.skip_sample = self.running;
     }
 
+    /// Like [`Tween::retarget`], but the value rests for `wait` first.
+    pub fn retarget_after(&mut self, wait: Duration, to: f32, duration: Duration) {
+        if to != self.to {
+            self.retarget(to, duration);
+            self.wait = wait;
+        }
+    }
+
     /// The value at `now`. The first sample after a retarget starts the
     /// clock.
     pub fn sample(&mut self, now: Instant) -> f32 {
@@ -186,8 +198,10 @@ impl Tween {
             return self.last;
         }
         let since = *self.since.get_or_insert(now);
-        let progress =
-            now.saturating_duration_since(since).as_secs_f32() / self.duration.as_secs_f32();
+        let moved = now
+            .saturating_duration_since(since)
+            .saturating_sub(self.wait);
+        let progress = moved.as_secs_f32() / self.duration.as_secs_f32();
         self.last = self.from + (self.to - self.from) * self.curve.at(progress);
         if progress >= 1.0 {
             self.from = self.to;

@@ -101,6 +101,7 @@ fn the_defaults_are_the_hosts_start_values() {
     assert_eq!(defaults["random_mascots"], json!(true));
     assert_eq!(defaults["show_nsfw_mascots"], json!(true));
     assert_eq!(defaults["launcher_snow"], json!(true));
+    assert_eq!(defaults["launcher_snow_slides"], json!(true));
     assert_eq!(defaults["frecency.enabled"], json!(true));
     assert_eq!(defaults["website_metadata.cache_ttl_days"], json!(30));
 }
@@ -294,6 +295,16 @@ fn the_snow_switch_is_on_at_first_and_needs_no_mascot(cx: &mut TestAppContext) {
     assert_eq!(rig.stored("launcher_snow"), Some(json!(false)));
     rig.click("control-2-0");
     assert_eq!(rig.stored("launcher_snow"), Some(json!(true)));
+}
+
+#[gpui::test]
+fn the_slide_switch_is_on_at_first_and_needs_the_snow(cx: &mut TestAppContext) {
+    let mut rig = rig(HostPage::Appearance, &[], cx);
+    rig.click("control-2-1");
+    assert_eq!(rig.stored("launcher_snow_slides"), Some(json!(false)));
+    rig.store("launcher_snow", json!(false));
+    rig.click("control-2-1");
+    assert_eq!(rig.stored("launcher_snow_slides"), Some(json!(false)));
 }
 
 #[gpui::test]
