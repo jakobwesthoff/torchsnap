@@ -1683,7 +1683,10 @@ impl Render for Launcher {
             snow: self
                 .snow
                 .as_mut()
-                .map(|snow| snow.layers(cx))
+                .map(|snow| {
+                    let card = self.card_bounds.get();
+                    snow.layers(card.map(|card| card.bottom()), cx)
+                })
                 .unwrap_or_default(),
         }
     }

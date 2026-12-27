@@ -26,8 +26,8 @@ const SPOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
-    /// Behind the card.
-    Back,
+    /// Behind the card. These flakes fade towards `lower_edge`.
+    Back { lower_edge: Pixels },
     /// In front of the figure. These flakes fade above the card, so none
     /// crosses its text.
     Front { card_top: Pixels },
@@ -69,7 +69,10 @@ fn flake_in(
     let is_front = index % FRONT_EVERY == 0;
     let mut flake = flake(index, seconds, noise, window);
     match layer {
-        Layer::Back if !is_front => {}
+        Layer::Back { lower_edge } if !is_front => {
+            let above_edge = lower_edge.as_f32() - flake.y;
+            flake.opacity *= (above_edge / FADE).clamp(0.0, 1.0);
+        }
         Layer::Front { card_top } if is_front => {
             let above_card = card_top.as_f32() - 14.0 - flake.y;
             flake.opacity *= (above_card / 24.0).clamp(0.0, 1.0);

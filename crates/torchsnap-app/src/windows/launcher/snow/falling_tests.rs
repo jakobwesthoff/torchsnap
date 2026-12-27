@@ -16,6 +16,11 @@ fn all(layer: Layer, seconds: f32) -> Vec<Flake> {
         .collect()
 }
 
+/// Below the window, so that only the window's sides matter.
+const BACK: Layer = Layer::Back {
+    lower_edge: px(900.0),
+};
+
 const FRONT: Layer = Layer::Front {
     card_top: px(180.0),
 };
@@ -27,7 +32,7 @@ fn moments() -> impl Iterator<Item = f32> {
 #[test]
 fn flakes_fade_towards_every_side_of_the_window() {
     for seconds in moments() {
-        for flake in all(Layer::Back, seconds) {
+        for flake in all(BACK, seconds) {
             let to_side = flake
                 .x
                 .min(808.0 - flake.x)
@@ -35,6 +40,20 @@ fn flakes_fade_towards_every_side_of_the_window() {
                 .min(796.0 - flake.y);
             assert!(to_side > 0.0, "{flake:?} is outside");
             assert!(flake.opacity <= to_side / FADE, "{flake:?} is cut off");
+        }
+    }
+}
+
+#[test]
+fn flakes_fade_towards_the_lower_edge() {
+    let layer = Layer::Back {
+        lower_edge: px(400.0),
+    };
+    for seconds in moments() {
+        for flake in all(layer, seconds) {
+            let above_edge = 400.0 - flake.y;
+            assert!(above_edge > 0.0, "{flake:?} is below the edge");
+            assert!(flake.opacity <= above_edge / FADE, "{flake:?} is cut off");
         }
     }
 }
@@ -48,9 +67,8 @@ fn flakes_in_front_never_reach_the_card() {
 
 #[test]
 fn every_flake_is_in_one_layer() {
-    let behind = |index: i32| {
-        moments().any(|t| flake_in(Layer::Back, index, t, Noise::new(3), window()).is_some())
-    };
+    let behind =
+        |index: i32| moments().any(|t| flake_in(BACK, index, t, Noise::new(3), window()).is_some());
     let in_front = |index: i32| {
         moments().any(|t| flake_in(FRONT, index, t, Noise::new(3), window()).is_some())
     };

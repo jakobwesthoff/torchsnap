@@ -8,6 +8,8 @@ Accepted
 
 Amends [11. Size the launcher window to its card and place the card in the work area of the screen under the cursor](0011-size-the-launcher-window-to-its-card-and-place-the-card-in-the-work-area-of-the-screen-under-the-cursor.md)
 
+Amended by [80. Let the falling snow end below the card](0080-let-the-falling-snow-end-below-the-card.md)
+
 ## Context
 
 During winter it shall snow in the launcher: flakes around the card, and snow
