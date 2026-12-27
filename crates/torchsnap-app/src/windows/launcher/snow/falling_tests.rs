@@ -11,15 +11,10 @@ fn window() -> Size<Pixels> {
 }
 
 fn all(layer: Layer, seconds: f32) -> Vec<Flake> {
-    (0..FLAKES)
-        .filter_map(|index| flake_in(layer, index, seconds, Noise::new(NOISE_SEED), window()))
-        .collect()
+    let mut flakes = flakes(layer, seconds, Noise::new(NOISE_SEED), window());
+    flakes.retain(Flake::can_be_seen);
+    flakes
 }
-
-/// Below the window, so that only the window's sides matter.
-const BACK: Layer = Layer::Back {
-    lower_edge: px(900.0),
-};
 
 const FRONT: Layer = Layer::Front {
     card_top: px(180.0),
@@ -32,7 +27,7 @@ fn moments() -> impl Iterator<Item = f32> {
 #[test]
 fn flakes_fade_towards_every_side_of_the_window() {
     for seconds in moments() {
-        for flake in all(BACK, seconds) {
+        for flake in all(Layer::Back, seconds) {
             let to_side = flake
                 .x
                 .min(808.0 - flake.x)
@@ -44,18 +39,69 @@ fn flakes_fade_towards_every_side_of_the_window() {
     }
 }
 
+const FRAME: f32 = 1.0 / 30.0;
+
+/// The flakes behind a card, frame by frame from `from` on.
+fn follow(shown: &mut Shown, card_bottom: f32, from: i32, frames: i32) -> Vec<Vec<Flake>> {
+    (from..from + frames)
+        .map(|frame| {
+            let seconds = frame as f32 * FRAME;
+            let mut flakes = flakes(Layer::Back, seconds, Noise::new(NOISE_SEED), window());
+            shown.follow(&mut flakes, px(card_bottom), seconds);
+            flakes
+        })
+        .collect()
+}
+
+fn seen_below(flakes: &[Flake], y: f32) -> usize {
+    flakes
+        .iter()
+        .filter(|flake| flake.y > y && flake.can_be_seen())
+        .count()
+}
+
 #[test]
-fn flakes_fade_towards_the_lower_edge() {
-    let layer = Layer::Back {
-        lower_edge: px(400.0),
-    };
-    for seconds in moments() {
-        for flake in all(layer, seconds) {
-            let above_edge = 400.0 - flake.y;
-            assert!(above_edge > 0.0, "{flake:?} is below the edge");
-            assert!(flake.opacity <= above_edge / FADE, "{flake:?} is cut off");
+fn flakes_fade_as_they_fall_towards_the_edge_below_the_card() {
+    let edge = 260.0 + BELOW_CARD;
+    for flakes in follow(&mut Shown::default(), 260.0, 0, 900) {
+        for flake in flakes.iter().filter(|flake| flake.can_be_seen()) {
+            let above_edge = edge - flake.y;
+            assert!(flake.opacity <= above_edge / FADE + 0.01, "{flake:?}");
         }
     }
+}
+
+#[test]
+fn flakes_below_a_card_that_shrank_fade_where_they_are() {
+    let mut shown = Shown::default();
+    let before = follow(&mut shown, 600.0, 0, 30);
+    let edge = 260.0 + BELOW_CARD;
+    let seen = seen_below(&before[29], edge);
+    assert!(seen > 10);
+    let after = follow(&mut shown, 260.0, 30, 120);
+    // The first frame still has them all, and none pops out later.
+    assert!(seen_below(&after[0], edge) >= seen - 1);
+    let mut last = &before[29];
+    for now in &after {
+        for (was, is) in last.iter().zip(now) {
+            assert!(was.opacity - is.opacity < 0.1, "{was:?} {is:?}");
+        }
+        last = now;
+    }
+    // The slowest needs a little over three seconds.
+    assert_eq!(seen_below(&after[100], edge), 0);
+}
+
+#[test]
+fn flakes_come_softly_below_a_card_that_grew() {
+    let mut shown = Shown::default();
+    follow(&mut shown, 260.0, 0, 30);
+    let after = follow(&mut shown, 600.0, 30, 120);
+    let edge = 260.0 + BELOW_CARD;
+    for flake in after[0].iter().filter(|flake| flake.y > edge) {
+        assert!(flake.opacity < 0.1, "{flake:?} pops in");
+    }
+    assert!(seen_below(&after[100], edge) > 10);
 }
 
 #[test]
@@ -67,23 +113,17 @@ fn flakes_in_front_never_reach_the_card() {
 
 #[test]
 fn every_flake_is_in_one_layer() {
-    let behind =
-        |index: i32| moments().any(|t| flake_in(BACK, index, t, Noise::new(3), window()).is_some());
-    let in_front = |index: i32| {
-        moments().any(|t| flake_in(FRONT, index, t, Noise::new(3), window()).is_some())
-    };
-    for index in 0..FLAKES {
-        assert!(behind(index) != in_front(index), "flake {index}");
-    }
+    let count = |layer| flakes(layer, 1.0, Noise::new(NOISE_SEED), window()).len();
+    assert_eq!(count(Layer::Back) + count(FRONT), FLAKES as usize);
+    assert_eq!(count(FRONT), (FLAKES / FRONT_EVERY) as usize);
 }
 
 #[test]
 fn a_flake_falls_steadily_and_without_a_jump_while_it_is_seen() {
-    let step = 1.0 / 30.0;
     for index in 0..FLAKES {
         let at = |t: f32| flake(index, t, Noise::new(NOISE_SEED), window());
         for frame in 0..900 {
-            let (now, next) = (at(frame as f32 * step), at((frame + 1) as f32 * step));
+            let (now, next) = (at(frame as f32 * FRAME), at((frame + 1) as f32 * FRAME));
             if now.opacity > 0.0 && next.opacity > 0.0 {
                 assert!(next.y > now.y && next.y - now.y < 1.6, "{now:?} {next:?}");
                 assert!((next.x - now.x).abs() < 1.6, "{now:?} {next:?}");

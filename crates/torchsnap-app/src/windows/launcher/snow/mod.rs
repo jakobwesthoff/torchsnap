@@ -20,7 +20,6 @@
 mod cover;
 mod falling;
 mod figure;
-mod lower_edge;
 mod noise;
 mod pace;
 mod paint;
@@ -33,7 +32,7 @@ use std::time::Instant;
 
 use gpui::{
     AnyElement, App, Entity, Global, ImageSource, IntoElement, ObjectFit, ParentElement as _,
-    Pixels, RenderImage, Styled as _, StyledImage as _, Window, div, img, px,
+    Pixels, RenderImage, Size, Styled as _, StyledImage as _, Window, div, img, px,
 };
 use jiff::ZonedDateTime;
 use torchsnap_base::settings::keys::LauncherSnow;
@@ -44,10 +43,9 @@ use super::{CARD_TOP_OFFSET, CARD_WIDTH};
 use crate::location::{TimezoneCoordinates, system_location};
 use crate::models::settings::SettingsModel;
 use cover::SnowCover;
-use falling::Layer;
+use falling::{Layer, Shown};
 use figure::Figure;
 pub use figure::Stand;
-use lower_edge::LowerEdge;
 use noise::Noise;
 use paint::Picture;
 use profile::CardSnow;
@@ -158,7 +156,7 @@ pub fn begin(
     Some(Snow {
         opened,
         flakes: Noise::new(snowfall),
-        lower_edge: None,
+        shown: Shown::default(),
         before,
         lying: place.settled(cover_now, false),
         cover: cover_now,
@@ -180,8 +178,7 @@ pub struct Snow {
     /// By the executor's clock, which a test can step.
     opened: Instant,
     flakes: Noise,
-    /// `None` until a card has been drawn.
-    lower_edge: Option<LowerEdge>,
+    shown: Shown,
     before: Before,
     lying: Settled,
     /// What `lying` shows, and how it fades in.
@@ -303,29 +300,30 @@ pub struct SnowLayers {
 }
 
 impl Snow {
-    /// The snow as it is now, around a card that ended at `card_bottom` in
+    /// The snow as it is now in a window of size `window`, around a card that ended at `card_bottom` in
     /// the last frame. Before the first frame there is no such card, and
     /// no flake behind it either.
-    pub fn layers(&mut self, card_bottom: Option<Pixels>, cx: &mut App) -> SnowLayers {
+    pub fn layers(
+        &mut self,
+        card_bottom: Option<Pixels>,
+        window: Size<Pixels>,
+        cx: &mut App,
+    ) -> SnowLayers {
         let seconds = (cx.background_executor().now() - self.opened).as_secs_f32();
         self.settle_further(seconds, cx);
         let front = Layer::Front {
             card_top: px(CARD_TOP_OFFSET),
         };
         let behind = card_bottom.map(|bottom| {
-            let bottom = bottom.as_f32();
-            let edge = self
-                .lower_edge
-                .get_or_insert_with(|| LowerEdge::below(bottom));
-            Layer::Back {
-                lower_edge: px(edge.follow(bottom, seconds)),
-            }
+            let mut flakes = falling::flakes(Layer::Back, seconds, self.flakes, window);
+            self.shown.follow(&mut flakes, bottom, seconds);
+            falling::drawn(flakes).into_any_element()
         });
+        let in_front = falling::flakes(front, seconds, self.flakes, window);
         let grown = self.rise.at(seconds);
         let mut layers = SnowLayers {
-            behind: behind
-                .map(|layer| falling::flakes(layer, seconds, self.flakes).into_any_element()),
-            in_front: Some(falling::flakes(front, seconds, self.flakes).into_any_element()),
+            behind,
+            in_front: Some(falling::drawn(in_front).into_any_element()),
             ..SnowLayers::default()
         };
         // Old snow that stays is opaque below the new, so that nothing

@@ -8,6 +8,8 @@ Accepted
 
 Amends [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md)
 
+Amended by [81. Fade the flakes below a shrunk card where they are](0081-fade-the-flakes-below-a-shrunk-card-where-they-are.md)
+
 ## Context
 
 The launcher's window is always as tall as its tallest card needs. The flakes

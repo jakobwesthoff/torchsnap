@@ -87,13 +87,17 @@ impl Rig {
 }
 
 const CARD_BOTTOM: Pixels = px(260.0);
+const WINDOW: Size<Pixels> = Size {
+    width: px(808.0),
+    height: px(796.0),
+};
 
 /// How many pictures lie on the card and on the figure `after` the opening.
 fn lying(snow: &mut Snow, after: f32, cx: &mut TestAppContext) -> (usize, usize) {
     let passed = cx.update(|cx| cx.background_executor().now() - snow.opened);
     cx.executor()
         .advance_clock(Duration::from_secs_f32(after).saturating_sub(passed));
-    let layers = cx.update(|cx| snow.layers(Some(CARD_BOTTOM), cx));
+    let layers = cx.update(|cx| snow.layers(Some(CARD_BOTTOM), WINDOW, cx));
     assert!(layers.behind.is_some() && layers.in_front.is_some());
     (layers.on_card.len(), layers.on_figure.len())
 }
@@ -220,10 +224,10 @@ fn a_figure_carries_snow_of_its_own(cx: &mut TestAppContext) {
 #[gpui::test]
 fn no_flake_falls_behind_a_card_that_was_never_drawn(cx: &mut TestAppContext) {
     let mut snow = rig(january, cx).open_times(1, cx);
-    let layers = cx.update(|cx| snow.layers(None, cx));
+    let layers = cx.update(|cx| snow.layers(None, WINDOW, cx));
     assert!(layers.behind.is_none() && layers.in_front.is_some());
     assert!(
-        cx.update(|cx| snow.layers(Some(CARD_BOTTOM), cx))
+        cx.update(|cx| snow.layers(Some(CARD_BOTTOM), WINDOW, cx))
             .behind
             .is_some()
     );
@@ -235,7 +239,7 @@ fn no_flake_falls_behind_a_card_that_was_never_drawn(cx: &mut TestAppContext) {
 fn stay_open(snow: &mut Snow, seconds: u32, cx: &mut TestAppContext) {
     for _ in 0..seconds {
         cx.executor().advance_clock(Duration::from_secs(1));
-        cx.update(|cx| drop(snow.layers(Some(CARD_BOTTOM), cx)));
+        cx.update(|cx| drop(snow.layers(Some(CARD_BOTTOM), WINDOW, cx)));
     }
 }
 

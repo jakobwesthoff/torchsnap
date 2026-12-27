@@ -1685,7 +1685,7 @@ impl Render for Launcher {
                 .as_mut()
                 .map(|snow| {
                     let card = self.card_bounds.get();
-                    snow.layers(card.map(|card| card.bottom()), cx)
+                    snow.layers(card.map(|card| card.bottom()), window.viewport_size(), cx)
                 })
                 .unwrap_or_default(),
         }

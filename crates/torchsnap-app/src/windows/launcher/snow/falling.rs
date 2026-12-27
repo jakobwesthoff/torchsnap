@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The falling flakes. Where a flake is follows from its number and the
-//! time alone, so nothing is kept between frames.
+//! time alone. Only how much of it a card of changing height lets be seen
+//! is kept between frames.
 
 use gpui::{
     App, Bounds, Hsla, IntoElement, Pixels, Size, Styled as _, TransformationMatrix, Window,
@@ -21,65 +22,98 @@ const FRONT_EVERY: i32 = 5;
 const FADE: f32 = 40.0;
 /// How far outside the window a flake starts and ends.
 const OUTSIDE: f32 = 8.0;
+/// How far below the card the last flake is seen.
+const BELOW_CARD: f32 = 120.0;
 /// A round spot with a soft edge, tinted when it is painted.
 const SPOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><radialGradient id="g"><stop offset="0"/><stop offset=".45" stop-opacity=".85"/><stop offset="1" stop-opacity="0"/></radialGradient><circle cx="8" cy="8" r="8" fill="url(#g)"/></svg>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
-    /// Behind the card. These flakes fade towards `lower_edge`.
-    Back { lower_edge: Pixels },
+    /// Behind the card.
+    Back,
     /// In front of the figure. These flakes fade above the card, so none
     /// crosses its text.
     Front { card_top: Pixels },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Flake {
+pub struct Flake {
     x: f32,
     y: f32,
     radius: f32,
     opacity: f32,
+    /// In points a second.
+    speed: f32,
 }
 
-/// One layer of flakes over the whole window, `seconds` into the snowfall.
-pub fn flakes(layer: Layer, seconds: f32, noise: Noise) -> impl IntoElement {
+impl Flake {
+    fn can_be_seen(&self) -> bool {
+        self.opacity > 0.02
+    }
+}
+
+/// How much of each flake the card lets be seen, from 0 to 1. A flake that
+/// falls towards the lower edge of the snow fades as it goes. When the card
+/// changes its height, the flakes that are past the new edge fade where they
+/// are, each as fast as it would have on its way there.
+#[derive(Default)]
+pub struct Shown {
+    parts: Vec<f32>,
+    seconds: f32,
+}
+
+impl Shown {
+    /// Fades `flakes`, always the same ones in the same order, below a card
+    /// that ends at `card_bottom`.
+    pub fn follow(&mut self, flakes: &mut [Flake], card_bottom: Pixels, seconds: f32) {
+        let edge = card_bottom.as_f32() + BELOW_CARD;
+        let goal = |flake: &Flake| ((edge - flake.y) / FADE).clamp(0.0, 1.0);
+        if self.parts.is_empty() {
+            self.parts = flakes.iter().map(goal).collect();
+        }
+        let passed = seconds - std::mem::replace(&mut self.seconds, seconds);
+        for (flake, part) in flakes.iter_mut().zip(&mut self.parts) {
+            let step = (passed * flake.speed / FADE).max(0.0);
+            *part += (goal(flake) - *part).clamp(-step, step);
+            flake.opacity *= *part;
+        }
+    }
+}
+
+/// The flakes of `layer` in `window`, `seconds` into the snowfall. A layer has
+/// the same flakes in the same order at every moment.
+pub fn flakes(layer: Layer, seconds: f32, noise: Noise, window: Size<Pixels>) -> Vec<Flake> {
+    let is_front = |index: &i32| index % FRONT_EVERY == 0;
+    let all = 0..FLAKES;
+    match layer {
+        Layer::Back => all
+            .filter(|index| !is_front(index))
+            .map(|index| flake(index, seconds, noise, window))
+            .collect(),
+        Layer::Front { card_top } => all
+            .filter(is_front)
+            .map(|index| {
+                let mut flake = flake(index, seconds, noise, window);
+                let above_card = card_top.as_f32() - 14.0 - flake.y;
+                flake.opacity *= (above_card / 24.0).clamp(0.0, 1.0);
+                flake
+            })
+            .collect(),
+    }
+}
+
+/// Draws `flakes` over the whole window.
+pub fn drawn(flakes: Vec<Flake>) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
-            for index in 0..FLAKES {
-                if let Some(flake) = flake_in(layer, index, seconds, noise, bounds.size) {
-                    paint(&flake, bounds, window, cx);
-                }
+            for flake in flakes.iter().filter(|flake| flake.can_be_seen()) {
+                paint(flake, bounds, window, cx);
             }
         },
     )
     .absolute()
     .size_full()
-}
-
-/// Flake `index` as `layer` shows it, or `None` when it belongs to the other
-/// layer or cannot be seen.
-fn flake_in(
-    layer: Layer,
-    index: i32,
-    seconds: f32,
-    noise: Noise,
-    window: Size<Pixels>,
-) -> Option<Flake> {
-    let is_front = index % FRONT_EVERY == 0;
-    let mut flake = flake(index, seconds, noise, window);
-    match layer {
-        Layer::Back { lower_edge } if !is_front => {
-            let above_edge = lower_edge.as_f32() - flake.y;
-            flake.opacity *= (above_edge / FADE).clamp(0.0, 1.0);
-        }
-        Layer::Front { card_top } if is_front => {
-            let above_card = card_top.as_f32() - 14.0 - flake.y;
-            flake.opacity *= (above_card / 24.0).clamp(0.0, 1.0);
-        }
-        _ => return None,
-    }
-    (flake.opacity > 0.02).then_some(flake)
 }
 
 fn flake(index: i32, seconds: f32, noise: Noise, window: Size<Pixels>) -> Flake {
@@ -90,7 +124,8 @@ fn flake(index: i32, seconds: f32, noise: Noise, window: Size<Pixels>) -> Flake 
     let phase = of(2) * 9.0;
 
     let way = height + 2.0 * OUTSIDE;
-    let fallen = of(1) * way + (13.0 + 30.0 * near) * seconds;
+    let speed = 13.0 + 30.0 * near;
+    let fallen = of(1) * way + speed * seconds;
     let round = (fallen / way).floor();
     let y = fallen - round * way - OUTSIDE;
 
@@ -105,6 +140,7 @@ fn flake(index: i32, seconds: f32, noise: Noise, window: Size<Pixels>) -> Flake 
         y,
         radius: 1.0 + 2.1 * near,
         opacity: (0.4 + 0.6 * near) * (to_side / FADE).clamp(0.0, 1.0),
+        speed,
     }
 }
 
