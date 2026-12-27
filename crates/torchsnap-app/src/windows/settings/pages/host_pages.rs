@@ -265,7 +265,7 @@ fn appearance() -> SettingsPage {
                         key: LauncherSnow::KEY.to_owned(),
                         label: "Let it snow in the launcher".to_owned(),
                         description: Some(
-                            "From December to February, or from June to August in the southern \
+                            "In December and January, or in June and July in the southern \
                          hemisphere. Never while the system reduces motion."
                                 .to_owned(),
                         ),

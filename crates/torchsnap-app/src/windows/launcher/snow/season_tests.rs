@@ -24,22 +24,22 @@ fn at(month: i8, day: i8, hour: i8) -> ZonedDateTime {
 }
 
 #[test]
-fn northern_winter_runs_from_december_to_the_end_of_february() {
+fn northern_winter_runs_from_december_to_the_end_of_january() {
     for place in [Some(NORTH), None] {
         assert!(!is_winter(&at(11, 30, 23), place));
         assert!(is_winter(&at(12, 1, 0), place));
         assert!(is_winter(&at(1, 15, 12), place));
-        assert!(is_winter(&at(2, 28, 23), place));
-        assert!(!is_winter(&at(3, 1, 0), place));
+        assert!(is_winter(&at(1, 31, 23), place));
+        assert!(!is_winter(&at(2, 1, 0), place));
         assert!(!is_winter(&at(7, 1, 12), place));
     }
 }
 
 #[test]
-fn southern_winter_runs_from_june_to_the_end_of_august() {
+fn southern_winter_runs_from_june_to_the_end_of_july() {
     assert!(!is_winter(&at(5, 31, 23), Some(SOUTH)));
     assert!(is_winter(&at(6, 1, 0), Some(SOUTH)));
-    assert!(is_winter(&at(8, 31, 23), Some(SOUTH)));
-    assert!(!is_winter(&at(9, 1, 0), Some(SOUTH)));
+    assert!(is_winter(&at(7, 31, 23), Some(SOUTH)));
+    assert!(!is_winter(&at(8, 1, 0), Some(SOUTH)));
     assert!(!is_winter(&at(12, 24, 12), Some(SOUTH)));
 }

@@ -12,6 +12,8 @@ Amended by [80. Let the falling snow end below the card](0080-let-the-falling-sn
 
 Amended by [82. Let a window show something before it fades out](0082-let-a-window-show-something-before-it-fades-out.md)
 
+Amended by [83. Let it snow for two months](0083-let-it-snow-for-two-months.md)
+
 ## Context
 
 During winter it shall snow in the launcher: flakes around the card, and snow

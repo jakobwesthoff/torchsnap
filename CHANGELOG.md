@@ -37,8 +37,8 @@ sections of the 0.18.0 betas in
   versions with a link to the download.
   [Installing on Linux](https://docs.torchsnap.app/start/installing-on-linux/)
   shows how to set it up.
-- In winter it snows in the launcher, from December to February and in the
-  southern hemisphere from June to August. Snow settles on the card and on
+- In winter it snows in the launcher, in December and January and in the
+  southern hemisphere in June and July. Snow settles on the card and on
   Snappy, grows with every opening and while the launcher stays open, and
   slides off when the launcher closes with too much of it. On the Appearance
   page of Settings, the switch "Let it snow in the launcher" turns the snow
