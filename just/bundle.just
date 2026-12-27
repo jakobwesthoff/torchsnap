@@ -42,6 +42,11 @@ LINUX_CROSS_TARGET := if LINUX_ARCH == arch() { "" } else { LINUX_ARCH + "-unkno
 # Cargo builds into a directory per target only when it is given one.
 LINUX_TARGET_ARGS := if LINUX_CROSS_TARGET == "" { "" } else { "--target " + LINUX_CROSS_TARGET }
 LINUX_PROFILE_DIR := if LINUX_CROSS_TARGET == "" { "release" } else { LINUX_CROSS_TARGET + "/release" }
+# rustc links x86_64 Linux with its own lld, and aarch64 with the system's
+# GNU ld. GNU ld keeps a library as NEEDED when only discarded code refers
+# to it (libfreetype, through GPUI's font-kit), so the aarch64 release is
+# linked with lld as well and needs the same libraries as x86_64.
+LINUX_LINK_FLAGS := if LINUX_ARCH == "aarch64" { "-C link-arg=-fuse-ld=lld" } else { "" }
 # The crate licences are those of the target the app is built for.
 LINUX_LICENCE_ARGS := if LINUX_CROSS_TARGET == "" { "" } else { "--app-target " + LINUX_CROSS_TARGET }
 

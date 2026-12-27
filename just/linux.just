@@ -29,7 +29,7 @@ bundle: bundle-resources
 
     # The checkout may lie below $HOME, so its remap comes last: rustc
     # applies the last matching prefix.
-    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$checkout=/torchsnap"
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$checkout=/torchsnap {{ LINUX_LINK_FLAGS }}"
 
     # One cargo call, so the helpers get the app's wasmtime features
     # (`just start` says why). The assembly takes them from the

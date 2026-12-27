@@ -52,6 +52,7 @@ ENV TORCHSNAP_CHECK_GLIBC=1 \
     PATH=/usr/local/cargo/bin:$PATH
 
 # build-essential, pkg-config and curl are the base of any Rust build.
+# lld links the aarch64 release (`LINUX_LINK_FLAGS` in just/bundle.just).
 # git and python3 are what the repository's tools/ scripts call, and the
 # bundle recipes also call jq. file and desktop-file-utils
 # (desktop-file-validate, which appimagetool runs) serve the packaging.
@@ -73,6 +74,7 @@ RUN apt-get update \
         libxcb1-dev \
         libxkbcommon-dev \
         libxkbcommon-x11-dev \
+        lld \
     && rm -rf /var/lib/apt/lists/*
 
 # The wasm target is for the bundled gadgets, which `cargo torchsnap

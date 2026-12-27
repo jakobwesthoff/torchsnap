@@ -132,6 +132,10 @@ class LinuxArchitectureTest(unittest.TestCase):
         self.assertEqual(self.just("--evaluate", "LINUX_ARCH", arch=arch), arch)
         self.assertEqual(self.just("--evaluate", "LINUX_CROSS_TARGET", arch=arch), f"{arch}-unknown-linux-gnu")
 
+    def test_aarch64_is_linked_with_lld_and_x86_64_with_the_toolchains_default(self):
+        self.assertIn("-fuse-ld=lld", self.just("--dry-run", "bundle", arch="aarch64"))
+        self.assertNotIn("-fuse-ld=lld", self.just("--dry-run", "bundle", arch="x86_64"))
+
     def test_the_files_and_the_check_carry_the_architecture(self):
         arch = self.other_arch()
         tarball = self.just("--dry-run", "tarball", arch=arch)

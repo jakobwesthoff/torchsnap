@@ -139,7 +139,7 @@ class ContainerfileTest(unittest.TestCase):
 
     def test_the_tools_the_recipes_call_are_installed(self):
         packages = CONTAINERFILE.split("apt-get install", 1)[1].split("&& rm", 1)[0]
-        for package in ("jq", "file", "desktop-file-utils"):
+        for package in ("jq", "file", "desktop-file-utils", "lld"):
             self.assertRegex(packages, rf"(?m)^\s+{package} \\$")
         self.assertIn("cargo install --locked cargo-about", CONTAINERFILE)
 
