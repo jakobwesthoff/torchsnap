@@ -43,7 +43,8 @@
 # With `--platform linux` it checks the install prefix that
 # `tools/bundle-app --platform linux` assembles, `torchsnap/`:
 # - `bin/` holds the executable and the helpers and nothing else, each an
-#   x86-64 ELF file whose NEEDED libraries are all in
+#   ELF file for the architecture `--arch` names (`x86_64` or `aarch64`,
+#   left out the machine's) whose NEEDED libraries are all in
 #   `packaging/linux/needed-libraries.txt` (besides the dynamic loader).
 #   With `--check-glibc` none needs a glibc symbol newer than
 #   `packaging/linux/max-glibc`: only a build in the container of
@@ -62,7 +63,7 @@
 #       [--min-macos FILE] [--required-resources FILE]
 #       [--required-gadget-assets FILE] [--helpers FILE]
 #   tools/verify-bundle --platform linux <path/to/torchsnap>
-#       [--check-glibc] [--check-helpers] [--check-paths [--home DIR]
+#       [--arch ARCH] [--check-glibc] [--check-helpers] [--check-paths [--home DIR]
 #       [--checkout DIR] [--allowlist FILE]] [--needed-libraries FILE]
 #       [--max-glibc FILE] [--required-resources FILE]
 #       [--required-gadget-assets FILE] [--helpers FILE]
@@ -72,6 +73,7 @@ import argparse
 import configparser
 import os
 import pathlib
+import platform
 import plistlib
 import json
 import re
@@ -480,9 +482,13 @@ def check_paths(binary, home, checkout, allowlist, path_start=False):
 # Linux prefix
 # =========================================================
 
-# The loader is named NEEDED by every executable and is not a library
-# the install page could list.
-DYNAMIC_LOADER = "ld-linux-x86-64.so.2"
+# Per architecture, as `uname -m` spells it: the machine `readelf -h`
+# names and the dynamic loader. An executable may name the loader as
+# NEEDED, and it is not a library the install page could list.
+LINUX_ARCHITECTURES = {
+    "x86_64": ("Advanced Micro Devices X86-64", "ld-linux-x86-64.so.2"),
+    "aarch64": ("AArch64", "ld-linux-aarch64.so.1"),
+}
 
 
 def read_elf(binary):
@@ -495,17 +501,18 @@ def read_elf(binary):
     return (machine.group(1).strip() if machine else None), needed, versions
 
 
-def check_linux_binary(binary, allowed_libraries, max_glibc):
+def check_linux_binary(binary, arch, allowed_libraries, max_glibc):
     name = binary.name
     if not check(binary.is_file(), f"{binary} exists", f"{binary} is missing (bin/{name})"):
         return
     machine, needed, versions = read_elf(binary)
+    expected_machine, dynamic_loader = LINUX_ARCHITECTURES[arch]
     check(
-        machine == "Advanced Micro Devices X86-64",
-        f"{name} is x86-64",
-        f"{name}: machine is {machine!r}, expected x86-64 (or readelf cannot read the file)",
+        machine == expected_machine,
+        f"{name} is {arch}",
+        f"{name}: machine is {machine!r}, expected {arch} (or readelf cannot read the file)",
     )
-    unlisted = sorted(set(needed) - set(allowed_libraries) - {DYNAMIC_LOADER})
+    unlisted = sorted(set(needed) - set(allowed_libraries) - {dynamic_loader})
     check(
         not unlisted,
         f"{name} needs only the listed libraries",
@@ -521,7 +528,7 @@ def check_linux_binary(binary, allowed_libraries, max_glibc):
         )
 
 
-def check_linux_executables(prefix, helpers, allowed_libraries, max_glibc):
+def check_linux_executables(prefix, helpers, arch, allowed_libraries, max_glibc):
     bin_dir = prefix / "bin"
     expected = {EXECUTABLE, *helpers}
     present = {path.name for path in bin_dir.iterdir()} if bin_dir.is_dir() else set()
@@ -531,7 +538,7 @@ def check_linux_executables(prefix, helpers, allowed_libraries, max_glibc):
         f"unexpected files in bin: {sorted(present - expected)}",
     )
     for name in sorted(expected):
-        check_linux_binary(bin_dir / name, allowed_libraries, max_glibc)
+        check_linux_binary(bin_dir / name, arch, allowed_libraries, max_glibc)
 
 
 def check_desktop_file(prefix):
@@ -577,7 +584,7 @@ def verify_linux(args):
     if args.check_glibc:
         max_glibc = tuple(map(int, (args.max_glibc or LINUX_PACKAGING / "max-glibc").read_text().strip().split(".")))
 
-    check_linux_executables(prefix, helpers, allowed_libraries, max_glibc)
+    check_linux_executables(prefix, helpers, args.arch, allowed_libraries, max_glibc)
     check_resources(prefix, args.required_resources or LINUX_PACKAGING / "required-files.txt")
     gadget_assets = args.required_gadget_assets or PACKAGING / "required-gadget-assets.txt"
     check_gadget_assets(prefix / "share/torchsnap", gadget_assets)
@@ -615,6 +622,7 @@ def main():
     parser.add_argument("--required-gadget-assets", type=pathlib.Path)
     parser.add_argument("--helpers", default=str(REPO / "packaging/helpers.toml"))
     parser.add_argument("--check-glibc", action="store_true")
+    parser.add_argument("--arch", choices=sorted(LINUX_ARCHITECTURES), default=platform.machine())
     parser.add_argument("--needed-libraries", type=pathlib.Path)
     parser.add_argument("--max-glibc", type=pathlib.Path)
     args = parser.parse_args()

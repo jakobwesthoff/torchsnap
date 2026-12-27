@@ -9,6 +9,7 @@
 # so the tests need a Linux host with `cc`, `readelf` and
 # `desktop-file-validate`.
 
+import platform
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,14 @@ import unittest
 import bundle_fixtures as fx
 
 NEEDS = "needs a Linux host with cc, readelf and desktop-file-validate"
+
+
+def mark_as_aarch64(binary):
+    """Rewrite the machine field of the ELF header. The host compiler makes
+    x86-64 stubs only, and the check reads the header, never the code."""
+    header = bytearray(binary.read_bytes())
+    header[18:20] = (183).to_bytes(2, "little")  # EM_AARCH64
+    binary.write_bytes(header)
 
 
 def compile_stub(directory, name, source='int main(void) { return 0; }\n', *flags):
@@ -71,6 +80,41 @@ class VerifyLinuxTest(fx.LinuxBundleCase):
         everything_but_the_loader = self.scratch / "libraries.txt"
         everything_but_the_loader.write_text("libc.so.6\n")
         self.assertEqual(self.verify("--needed-libraries", everything_but_the_loader).returncode, 0)
+
+    def test_aarch64_executables_pass_for_arch_aarch64(self):
+        mark_as_aarch64(self.stub)
+        mark_as_aarch64(self.binary)
+        self.assemble_ok()
+        result = self.verify("--arch", "aarch64")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_executable_of_another_architecture_fails(self):
+        self.assemble_ok()
+        self.assert_fails_naming(self.verify("--arch", "aarch64"), "expected aarch64")
+
+    def test_without_arch_the_executables_match_the_machine(self):
+        mark_as_aarch64(self.binary)
+        self.assemble_ok()
+        self.assert_fails_naming(self.verify(), f"expected {platform.machine()}")
+
+    def test_the_dynamic_loader_of_aarch64_needs_no_entry(self):
+        loader = self.scratch / "loader.so"
+        source = self.scratch / "loader.c"
+        source.write_text("int loader_symbol;\n")
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-Wl,-soname,ld-linux-aarch64.so.1", "-o", str(loader), str(source)],
+            check=True, capture_output=True,
+        )
+        linked = compile_stub(
+            self.scratch, "linked", "int main(void) { return 0; }\n",
+            "-Wl,--no-as-needed", str(loader),
+        )
+        mark_as_aarch64(linked)
+        mark_as_aarch64(self.stub)
+        shutil.copyfile(linked, self.binary)
+        self.assemble_ok()
+        result = self.verify("--arch", "aarch64")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_a_glibc_newer_than_the_limit_fails_with_check_glibc(self):
         self.assemble_ok()

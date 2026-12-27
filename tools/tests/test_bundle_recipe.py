@@ -6,8 +6,13 @@
 # manifest reads, and the recipes that build the app build its helpers
 # in the same cargo call.
 
+import os
 import pathlib
+import platform
 import re
+import shutil
+import subprocess
+import sys
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -92,13 +97,49 @@ class BundleRecipeTest(unittest.TestCase):
         header = re.search(r"(?m)^update-archive:([^\n]*)", LINUX).group(1).split()
         self.assertEqual(header, ["build-sign-update", "appimage"])
         body = "\n".join(recipe_body(LINUX, "update-archive"))
-        self.assertIn("Torchsnap-x86_64.AppImage", body)
+        self.assertIn("Torchsnap-{{ LINUX_ARCH }}.AppImage", body)
         self.assertIn("tools/with-release-env", body)
         self.assertIn("--pubkey-file packaging/updater/pubkey.txt", body)
 
     def test_both_linux_recipes_stage_the_resources_first(self):
         for recipe in ("bundle", "bundle-smoke"):
             self.assertIn("bundle-resources", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("just"), "needs a Linux host with just")
+class LinuxArchitectureTest(unittest.TestCase):
+    """What `just` makes of the Linux recipes for a named architecture,
+    read from a dry run, which prints a recipe with its variables filled in."""
+
+    def just(self, *args, arch=None):
+        environment = {k: v for k, v in os.environ.items() if k != "TORCHSNAP_LINUX_ARCH"}
+        if arch:
+            environment["TORCHSNAP_LINUX_ARCH"] = arch
+        result = subprocess.run(
+            ["just", *args], cwd=REPO, capture_output=True, text=True, env=environment, check=True
+        )
+        return result.stdout + result.stderr
+
+    def other_arch(self):
+        return "aarch64" if platform.machine() == "x86_64" else "x86_64"
+
+    def test_the_architecture_follows_the_machine(self):
+        self.assertEqual(self.just("--evaluate", "LINUX_ARCH"), platform.machine())
+        self.assertEqual(self.just("--evaluate", "LINUX_CROSS_TARGET"), "")
+
+    def test_a_named_architecture_replaces_the_machines(self):
+        arch = self.other_arch()
+        self.assertEqual(self.just("--evaluate", "LINUX_ARCH", arch=arch), arch)
+        self.assertEqual(self.just("--evaluate", "LINUX_CROSS_TARGET", arch=arch), f"{arch}-unknown-linux-gnu")
+
+    def test_the_files_and_the_check_carry_the_architecture(self):
+        arch = self.other_arch()
+        tarball = self.just("--dry-run", "tarball", arch=arch)
+        self.assertIn(f'directory="Torchsnap-$version-{arch}"', tarball)
+        self.assertIn(f"Torchsnap-{arch}.tar.gz", tarball)
+        self.assertIn(f"--arch {arch}", tarball)
+        self.assertIn(f"--target {arch}-unknown-linux-gnu", tarball)
+        self.assertIn(f"Torchsnap-{arch}.AppImage", self.just("--dry-run", "appimage", arch=arch))
 
 
 if __name__ == "__main__":

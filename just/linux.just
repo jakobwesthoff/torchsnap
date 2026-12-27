@@ -36,13 +36,13 @@ bundle: bundle-resources
     # binary's directory.
     helpers=$(tools/list-helpers --cargo-args)
     read -ra helpers <<< "$helpers"
-    CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap "${helpers[@]}"
+    CARGO_TARGET_DIR="$target_dir" cargo build --release {{ LINUX_TARGET_ARGS }} -p torchsnap-app --bin torchsnap "${helpers[@]}"
 
-    tools/bundle-app --platform linux --binary "$target_dir/release/torchsnap" --out "{{ BUNDLE_OUT }}"
+    tools/bundle-app --platform linux --binary "$target_dir/{{ LINUX_PROFILE_DIR }}/torchsnap" --out "{{ BUNDLE_OUT }}"
     glibc=()
     [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
     tools/verify-bundle --platform linux "{{ BUNDLE_OUT }}/torchsnap" \
-        "${glibc[@]}" --check-helpers --check-paths
+        --arch {{ LINUX_ARCH }} "${glibc[@]}" --check-helpers --check-paths
 
 # What `just fullcycle` ends with. It assembles a prefix from the debug
 # binary and runs `tools/verify-bundle --platform linux` without
@@ -85,8 +85,8 @@ tarball: bundle
     version=$(cargo metadata --no-deps --format-version 1 \
         | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
     [ -n "$version" ] || fail "no torchsnap-app version in cargo metadata"
-    directory="Torchsnap-$version-x86_64"
-    archive="{{ BUNDLE_OUT }}/Torchsnap-x86_64.tar.gz"
+    directory="Torchsnap-$version-{{ LINUX_ARCH }}"
+    archive="{{ BUNDLE_OUT }}/Torchsnap-{{ LINUX_ARCH }}.tar.gz"
 
     scratch=$(mktemp -d)
     trap 'rm -rf "$scratch"' EXIT
@@ -102,7 +102,7 @@ tarball: bundle
     tar -xzf "$archive" -C "$scratch/unpacked"
     glibc=()
     [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
-    tools/verify-bundle --platform linux "$scratch/unpacked/$directory" "${glibc[@]}"
+    tools/verify-bundle --platform linux "$scratch/unpacked/$directory" --arch {{ LINUX_ARCH }} "${glibc[@]}"
     echo "tarball: $archive"
 
 # The AppImage is a squashfs of the bundle behind the runtime of the
@@ -112,14 +112,14 @@ tarball: bundle
 # the desktop file sit at the top as the AppImage format demands. The
 # file registers nothing on the system: Gear Lever or AppImageLauncher do
 # that for users who want a menu entry.
-APPIMAGE_RUNTIME := "/usr/local/share/type2-runtime-x86_64"
+APPIMAGE_RUNTIME := "/usr/local/share/type2-runtime-" + LINUX_ARCH
 
 # Pack the Linux bundle as an AppImage (Linux, in the build container)
 [linux]
 appimage: bundle
     #!/usr/bin/env bash
     set -euo pipefail
-    appimage="{{ BUNDLE_OUT }}/Torchsnap-x86_64.AppImage"
+    appimage="{{ BUNDLE_OUT }}/Torchsnap-{{ LINUX_ARCH }}.AppImage"
     scratch=$(mktemp -d)
     trap 'rm -rf "$scratch"' EXIT
 
@@ -134,7 +134,7 @@ appimage: bundle
     # appimagetool names the runtime's architecture from ARCH. Without
     # AppStream data in the AppDir there is nothing to check.
     rm -f "$appimage"
-    ARCH=x86_64 appimagetool --no-appstream --runtime-file "{{ APPIMAGE_RUNTIME }}" "$appdir" "$appimage"
+    ARCH={{ LINUX_ARCH }} appimagetool --no-appstream --runtime-file "{{ APPIMAGE_RUNTIME }}" "$appdir" "$appimage"
 
     # What a user runs has to pass the checks of the bundle. The AppImage
     # unpacks itself without FUSE, so this works in the container.
@@ -143,7 +143,7 @@ appimage: bundle
     (cd "$scratch/unpacked" && "$absolute" --appimage-extract >/dev/null)
     glibc=()
     [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
-    tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" "${glibc[@]}" --check-helpers
+    tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" --arch {{ LINUX_ARCH }} "${glibc[@]}" --check-helpers
 
     echo "appimage: $appimage"
 
@@ -161,7 +161,7 @@ update-archive: build-sign-update appimage
     set -euo pipefail
     fail() { echo "update-archive: $*" >&2; exit 1; }
 
-    appimage="{{ BUNDLE_OUT }}/Torchsnap-x86_64.AppImage"
+    appimage="{{ BUNDLE_OUT }}/Torchsnap-{{ LINUX_ARCH }}.AppImage"
     version=$(cargo metadata --no-deps --format-version 1 \
         | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
     [ -n "$version" ] || fail "no torchsnap-app version in cargo metadata"
