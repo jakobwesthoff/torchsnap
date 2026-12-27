@@ -10,6 +10,8 @@ Amends [24. Assemble, sign, notarize and package the macOS release as one Apple 
 
 Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
 
+Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release-the-linux-files-for-aarch64-next-to-x86-64.md)
+
 ## Context
 
 Torchsnap updates itself from a feed that torchsnap.app serves. The Tauri build

@@ -12,6 +12,8 @@ Amends [25. Deliver updates through a signed feed on torchsnap.app, with an own 
 
 Amends [42. Ship the Rust crates' licence texts with cargo-about](0042-ship-the-rust-crates-licence-texts-with-cargo-about.md)
 
+Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release-the-linux-files-for-aarch64-next-to-x86-64.md)
+
 ## Context
 
 ADR 24 releases one DMG from the maintainer's Mac. ADR 25 names a signed

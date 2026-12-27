@@ -13,8 +13,9 @@ Linux (x86_64 and aarch64).
 - Write your own gadget with the
   [gadget development](https://docs.torchsnap.app/development/) pages.
 
-Want to build Torchsnap yourself or work on its code? The sections below
-show you how.
+Want to build Torchsnap yourself for daily use, on macOS or Linux?
+[Building from source](https://docs.torchsnap.app/start/building-from-source/)
+takes you through it. The sections below are for working on its code.
 
 ## How Torchsnap is built
 

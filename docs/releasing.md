@@ -227,13 +227,13 @@ its `linux.json`, it uses those. Otherwise it runs
 `just release-build-linux <version>`, which:
 
 1. builds the AppImage and the tarball of each architecture in a container
-   of that architecture from the
-   checked-out commit, which has to be a clean `main` equal to
-   `origin/main`,
+   of that architecture from the checked-out commit, which has to be a
+   clean `main` equal to `origin/main`,
 2. signs each AppImage inside its container with the updater key, with the
    release file and the key mounted read-only,
 3. and stages the files, the signatures and `linux.json` (version,
-   commit and the SHA-256 of each AppImage and tarball) in `target/release-dist-linux/`.
+   commit and the SHA-256 of each AppImage and tarball) in
+   `target/release-dist-linux/`.
 
 A Linux machine with podman or Docker can build them as well, if it can
 run containers of both architectures. An x86_64 host runs the aarch64
