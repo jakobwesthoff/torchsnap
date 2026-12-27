@@ -133,7 +133,8 @@ A Linux binary runs only on systems whose glibc is at least as new as the
 one it was linked against. That's why the Linux files we publish aren't
 built on a developer's machine but in a Debian 12 container:
 `just linux-container bundle` (podman or Docker, see
-`packaging/linux/Containerfile`). There the checks also fail a binary
+`packaging/linux/Containerfile`). The container is x86_64;
+`just linux-container --arch aarch64 tarball` builds for 64-bit ARM. There the checks also fail a binary
 that needs a glibc newer than 2.35, so it runs on Debian 12 and newer
 systems. `just appimage` runs in the container as well.
 

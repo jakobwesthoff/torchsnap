@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Linux downloads for 64-bit ARM (aarch64), such as a Raspberry Pi 4 or 5,
+  next to those for x86_64.
 - In winter it snows in the launcher, from December to February and in the
   southern hemisphere from June to August. Snow settles on the card and on
   Snappy, grows with every opening and while the launcher stays open, and

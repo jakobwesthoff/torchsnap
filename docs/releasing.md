@@ -15,18 +15,19 @@ download. For everyday work on the code, see
 
 ## Releasing
 
-A release on GitHub carries seven files:
+A release on GitHub carries ten files:
 
 - `Torchsnap.dmg`, the Apple silicon disk image people download.
 - `Torchsnap.app.tar.gz` and its `.sig`, the update archive installed Macs
   fetch.
 - `Torchsnap-x86_64.AppImage` with its `.sig`, and
-  `Torchsnap-x86_64.tar.gz`, the Linux files.
-- `release.json`, the update feed, with one entry for `darwin-aarch64` and
-  one for `linux-x86_64`.
+  `Torchsnap-x86_64.tar.gz`, the Linux files for x86_64.
+- The same three files for `aarch64`.
+- `release.json`, the update feed, with one entry each for
+  `darwin-aarch64`, `linux-x86_64` and `linux-aarch64`.
 
 Two recipes do the work. `just release-build <version>` builds, signs and
-stages all seven files, and `just release-publish <version>` puts them on
+stages all ten files, and `just release-publish <version>` puts them on
 GitHub. In between you get to try the staged DMG before anything is
 public. Before you run them the first time, your Mac needs some setup.
 
@@ -215,24 +216,29 @@ download, a checksum mismatch or a failing test stops the release.
 ### The Linux files
 
 The Mac builds the Linux files too, in the container of
-`packaging/linux/Containerfile`. The recipes use podman when it's
-installed and Docker otherwise, OrbStack for example. The container is
-x86_64, so an Apple silicon Mac runs it emulated.
+`packaging/linux/Containerfile`, once for x86_64 and once for aarch64. The
+recipes use podman when it's installed and Docker otherwise, OrbStack for
+example. An Apple silicon Mac runs the aarch64 container natively and the
+x86_64 one emulated.
 
 `release-build` starts with them. If `target/release-dist-linux/` holds
 files for this version and this commit that still match the checksums in
 its `linux.json`, it uses those. Otherwise it runs
 `just release-build-linux <version>`, which:
 
-1. builds the AppImage and the tarball in the container from the
+1. builds the AppImage and the tarball of each architecture in a container
+   of that architecture from the
    checked-out commit, which has to be a clean `main` equal to
    `origin/main`,
-2. signs the AppImage inside the container with the updater key, with the
+2. signs each AppImage inside its container with the updater key, with the
    release file and the key mounted read-only,
-3. and stages both files, the signature and `linux.json` (version,
-   commit and the SHA-256 of both files) in `target/release-dist-linux/`.
+3. and stages the files, the signatures and `linux.json` (version,
+   commit and the SHA-256 of each AppImage and tarball) in `target/release-dist-linux/`.
 
-A Linux machine with podman or Docker can build them as well. Run
+A Linux machine with podman or Docker can build them as well, if it can
+run containers of both architectures. An x86_64 host runs the aarch64
+container through qemu, which builds slowly and cannot start the aarch64
+`appimagetool`, so it is not a way to make a release. Run
 `just release-build-linux <version>` there, with the release file and the
 updater key in place, and copy `target/release-dist-linux/` to the same
 place in the checkout on the Mac. `release-build` uses the copy as long

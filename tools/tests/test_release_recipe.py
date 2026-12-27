@@ -119,32 +119,35 @@ esac
 #!/usr/bin/env bash
 echo "linux-container $*" >> "$STUB_LOG"
 [ -z "${STUB_CONTAINER_FAIL:-}" ] || exit 1
+arch="$2"
 mkdir -p target/bundle
-printf 'built appimage' > target/bundle/Torchsnap-x86_64.AppImage
-printf 'BUILT-LINUX-SIGNATURE\\n' > target/bundle/Torchsnap-x86_64.AppImage.sig
-printf 'built tarball' > target/bundle/Torchsnap-x86_64.tar.gz
+printf 'built appimage %s' "$arch" > "target/bundle/Torchsnap-$arch.AppImage"
+printf 'BUILT-LINUX-SIGNATURE\\n' > "target/bundle/Torchsnap-$arch.AppImage.sig"
+printf 'built tarball %s' "$arch" > "target/bundle/Torchsnap-$arch.tar.gz"
 """,
     "release-feed": """\
 #!/usr/bin/env bash
 echo "release-feed $*" >> "$STUB_LOG"
+linux_signatures=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --version) version="$2" ;;
         --commit) commit="$2" ;;
         --dmg-sha256) sha="$2" ;;
         --signature) signature="$(tr -d '[:space:]' < "$2")" ;;
-        --linux-signature) linux_signature="$(tr -d '[:space:]' < "$2")" ;;
-        --appimage-sha256) appimage_sha="$2" ;;
-        --tarball-sha256) tarball_sha="$2" ;;
+        --linux-signature) linux_signatures+=("$2") ;;
+        --linux-receipt) receipt="$2" ;;
     esac
     shift
 done
-jq -n --arg v "$version" --arg c "$commit" --arg s "$sha" --arg sig "$signature" \\
-    --arg lsig "${linux_signature:-}" --arg asha "${appimage_sha:-}" --arg tsha "${tarball_sha:-}" \\
-    '{version: $v, commit: $c, dmg_sha256: $s, notes: "notes", platforms: {"darwin-aarch64": {signature: $sig}}}
-     | if $lsig == "" then . else
-         .platforms["linux-x86_64"] = {signature: $lsig} | .appimage_sha256 = $asha | .tarball_sha256 = $tsha
-       end'
+feed=$(jq -n --arg v "$version" --arg c "$commit" --arg s "$sha" --arg sig "$signature" \\
+    '{version: $v, commit: $c, dmg_sha256: $s, notes: "notes", platforms: {"darwin-aarch64": {signature: $sig}}}')
+for pair in "${linux_signatures[@]}"; do
+    feed=$(jq --arg key "linux-${pair%%=*}" --arg sig "$(tr -d '[:space:]' < "${pair#*=}")" \\
+        '.platforms[$key] = {signature: $sig}' <<<"$feed")
+done
+[ -z "${receipt:-}" ] || feed=$(jq --slurpfile r "$receipt" '.linux_sha256 = $r[0].sha256' <<<"$feed")
+echo "$feed"
 """,
 }
 
@@ -261,7 +264,7 @@ printf '{"version":"%s"}' "$STUB_FEED_VERSION"
 #!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 case "$*" in
-    "release view"*) echo "${STUB_ASSETS:-Torchsnap-x86_64.AppImage,Torchsnap-x86_64.AppImage.sig,Torchsnap-x86_64.tar.gz,Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json}" ;;
+    "release view"*) echo "${STUB_ASSETS:-Torchsnap-aarch64.AppImage,Torchsnap-aarch64.AppImage.sig,Torchsnap-aarch64.tar.gz,Torchsnap-x86_64.AppImage,Torchsnap-x86_64.AppImage.sig,Torchsnap-x86_64.tar.gz,Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json}" ;;
     "repo view --json nameWithOwner"*) echo "jakobwesthoff/torchsnap" ;;
     "repo view --json visibility"*) echo PRIVATE ;;
     "api "*) echo "${STUB_LATEST_TAG:-v0.17.0}" ;;
@@ -431,10 +434,15 @@ class ReleaseCase(unittest.TestCase):
     def cache_archive(self):
         return self.home / ".cache/torchsnap/release/real-archives/0.16.0/Torchsnap.app.tar.gz"
 
+    LINUX_ARCHES = ("x86_64", "aarch64")
     LINUX_FILES = {
-        "Torchsnap-x86_64.AppImage": "appimage bytes",
-        "Torchsnap-x86_64.AppImage.sig": "LINUX-SIGNATURE\n",
-        "Torchsnap-x86_64.tar.gz": "tarball bytes",
+        name: text
+        for arch in LINUX_ARCHES
+        for name, text in (
+            (f"Torchsnap-{arch}.AppImage", f"appimage bytes {arch}"),
+            (f"Torchsnap-{arch}.AppImage.sig", "LINUX-SIGNATURE\n"),
+            (f"Torchsnap-{arch}.tar.gz", f"tarball bytes {arch}"),
+        )
     }
 
     def stage_linux(self, version=VERSION):
@@ -448,8 +456,11 @@ class ReleaseCase(unittest.TestCase):
         (directory / "linux.json").write_text(json.dumps({
             "version": version,
             "commit": git(self.repo, "rev-parse", "HEAD").strip(),
-            "appimage_sha256": hashlib.sha256(self.LINUX_FILES["Torchsnap-x86_64.AppImage"].encode()).hexdigest(),
-            "tarball_sha256": hashlib.sha256(self.LINUX_FILES["Torchsnap-x86_64.tar.gz"].encode()).hexdigest(),
+            "sha256": {
+                name: hashlib.sha256(text.encode()).hexdigest()
+                for name, text in self.LINUX_FILES.items()
+                if not name.endswith(".sig")
+            },
         }))
         return directory
 
@@ -624,15 +635,14 @@ class BuildLinuxFilesTest(ReleaseCase):
         for name in self.LINUX_FILES:
             self.assertEqual((self.dist / name).read_text(), self.LINUX_FILES[name], name)
 
-    def test_the_feed_gets_the_signature_and_checksums_of_the_receipt(self):
+    def test_the_feed_gets_the_signatures_and_the_receipt(self):
         self.build()
         [call] = self.calls_starting("release-feed")
-        self.assertIn("--linux-signature target/release-dist/Torchsnap-x86_64.AppImage.sig", call)
-        receipt = json.loads((self.repo / "target/release-dist-linux/linux.json").read_text())
-        self.assertIn(f"--appimage-sha256 {receipt['appimage_sha256']}", call)
-        self.assertIn(f"--tarball-sha256 {receipt['tarball_sha256']}", call)
+        for arch in self.LINUX_ARCHES:
+            self.assertIn(f"--linux-signature {arch}=target/release-dist/Torchsnap-{arch}.AppImage.sig", call)
+        self.assertIn("--linux-receipt target/release-dist-linux/linux.json", call)
         feed = json.loads((self.dist / "release.json").read_text())
-        self.assertEqual(feed["platforms"]["linux-x86_64"]["signature"], "LINUX-SIGNATURE")
+        self.assertEqual(feed["platforms"]["linux-aarch64"]["signature"], "LINUX-SIGNATURE")
 
     def container_calls(self):
         return self.calls_starting("linux-container")
@@ -646,9 +656,9 @@ class BuildLinuxFilesTest(ReleaseCase):
     def test_without_staged_files_the_container_builds_them_before_anything_else_builds(self):
         result = self.build(linux=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self.container_calls()), 1)
+        self.assertEqual(len(self.container_calls()), 2)
         self.assertLess(self.index_of("linux-container"), self.index_of("fullcycle"))
-        self.assertEqual((self.dist / "Torchsnap-x86_64.AppImage").read_text(), "built appimage")
+        self.assertEqual((self.dist / "Torchsnap-aarch64.AppImage").read_text(), "built appimage aarch64")
 
     def test_the_built_files_end_up_in_the_feed(self):
         self.build(linux=False)
@@ -658,7 +668,7 @@ class BuildLinuxFilesTest(ReleaseCase):
     def assert_rebuilt(self, result, reason):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(reason, result.stdout)
-        self.assertEqual(len(self.container_calls()), 1)
+        self.assertEqual(len(self.container_calls()), 2)
 
     def test_files_of_another_version_are_rebuilt(self):
         self.stage_linux("0.16.0")
@@ -1194,7 +1204,7 @@ class PublishTest(ReleaseCase):
         self.assertIn(f"v{VERSION}", git(self.origin, "tag"))
         [create] = self.calls_starting("gh release create")
         for asset in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json",
-                      "Torchsnap-x86_64.AppImage", "Torchsnap-x86_64.AppImage.sig", "Torchsnap-x86_64.tar.gz"):
+                      *self.LINUX_FILES):
             self.assertIn(f"target/release-dist/{asset}", create)
         self.assertIn("--latest", create)
         self.assertIn("--verify-tag", create)
@@ -1206,6 +1216,7 @@ class PublishTest(ReleaseCase):
         self.assertIn("SHA-256 of `Torchsnap.dmg`", notes)
         self.assertIn("SHA-256 of `Torchsnap-x86_64.AppImage`", notes)
         self.assertIn("SHA-256 of `Torchsnap-x86_64.tar.gz`", notes)
+        self.assertIn("SHA-256 of `Torchsnap-aarch64.tar.gz`", notes)
 
     def test_the_website_deploy_starts_and_the_feed_is_polled_with_a_cache_buster(self):
         result = self.publish()

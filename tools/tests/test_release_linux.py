@@ -40,18 +40,22 @@ update-archive:
 signed-dmg:
 """
 
-# What the recipe's container run leaves in `target/bundle`.
+# What the recipe's container run leaves in `target/bundle`, for the
+# architecture its `--arch` names.
 LINUX_CONTAINER = """\
 #!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_LOG"
 env | grep -E '^(APPLE_|TAURI_|TORCHSNAP_UPDATER)' | sed 's/^/leaked-env /' >> "$STUB_LOG" || true
-[ -z "${STUB_CONTAINER_FAIL:-}" ] || exit 1
+arch="$2"
+[ "${STUB_CONTAINER_FAIL:-}" != "$arch" ] || exit 1
 mkdir -p target/bundle
-printf 'appimage bytes' > target/bundle/Torchsnap-x86_64.AppImage
-printf 'SIGNATURE' > target/bundle/Torchsnap-x86_64.AppImage.sig
-printf 'tarball bytes' > target/bundle/Torchsnap-x86_64.tar.gz
-[ -z "${STUB_NO_APPIMAGE:-}" ] || rm target/bundle/Torchsnap-x86_64.AppImage
+printf 'appimage %s' "$arch" > "target/bundle/Torchsnap-$arch.AppImage"
+printf 'SIGNATURE' > "target/bundle/Torchsnap-$arch.AppImage.sig"
+printf 'tarball %s' "$arch" > "target/bundle/Torchsnap-$arch.tar.gz"
+[ "${STUB_NO_APPIMAGE:-}" != "$arch" ] || rm "target/bundle/Torchsnap-$arch.AppImage"
 """
+
+ARCHES = ("x86_64", "aarch64")
 
 CARGO = """\
 #!/usr/bin/env bash
@@ -144,24 +148,28 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
     def dist(self):
         return self.repo / "target/release-dist-linux"
 
-    def test_the_three_files_and_their_receipt_are_staged(self):
+    def test_the_files_of_both_architectures_and_their_receipt_are_staged(self):
         result = self.run_recipe()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            sorted(p.name for p in self.dist.iterdir()),
-            ["Torchsnap-x86_64.AppImage", "Torchsnap-x86_64.AppImage.sig", "Torchsnap-x86_64.tar.gz", "linux.json"],
-        )
+        files = [f"Torchsnap-{arch}.{kind}" for arch in ARCHES for kind in ("AppImage", "AppImage.sig", "tar.gz")]
+        self.assertEqual(sorted(p.name for p in self.dist.iterdir()), sorted(files + ["linux.json"]))
         receipt = json.loads((self.dist / "linux.json").read_text())
+        checksums = {}
+        for arch in ARCHES:
+            checksums[f"Torchsnap-{arch}.AppImage"] = sha256(f"appimage {arch}")
+            checksums[f"Torchsnap-{arch}.tar.gz"] = sha256(f"tarball {arch}")
         self.assertEqual(receipt, {
             "version": VERSION,
             "commit": git(self.repo, "rev-parse", "HEAD").strip(),
-            "appimage_sha256": sha256("appimage bytes"),
-            "tarball_sha256": sha256("tarball bytes"),
+            "sha256": checksums,
         })
 
-    def test_the_container_builds_the_update_archive_and_the_tarball(self):
+    def test_a_container_of_each_architecture_builds_the_update_archive_and_the_tarball(self):
         self.run_recipe()
-        self.assertIn("update-archive tarball", self.log.read_text())
+        calls = self.log.read_text().splitlines()
+        self.assertEqual([call.split()[:2] for call in calls], [["--arch", arch] for arch in ARCHES])
+        for call in calls:
+            self.assertTrue(call.endswith("update-archive tarball"), call)
 
     def test_the_release_file_and_the_key_are_mounted_read_only(self):
         self.run_recipe()
@@ -178,14 +186,14 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
         self.assertNotIn("leaked-env", log)
 
     def test_a_failed_container_run_stages_nothing(self):
-        result = self.run_recipe(STUB_CONTAINER_FAIL="1")
+        result = self.run_recipe(STUB_CONTAINER_FAIL="aarch64")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.dist.exists())
 
     def test_a_missing_appimage_after_the_build_stages_nothing(self):
-        result = self.run_recipe(STUB_NO_APPIMAGE="1")
+        result = self.run_recipe(STUB_NO_APPIMAGE="aarch64")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Torchsnap-x86_64.AppImage", result.stderr)
+        self.assertIn("Torchsnap-aarch64.AppImage", result.stderr)
         self.assertFalse((self.dist / "linux.json").exists())
 
     def test_a_stale_staging_directory_is_replaced(self):

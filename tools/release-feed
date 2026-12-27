@@ -26,8 +26,9 @@
 #       --pub-date 2026-10-02T14:03:00Z --commit <sha> \
 #       --dmg-sha256 <hex> --signature Torchsnap.app.tar.gz.sig \
 #       --pubkey-file packaging/updater/pubkey.txt --min-macos 14.0 \
-#       --linux-signature Torchsnap-x86_64.AppImage.sig \
-#       --appimage-sha256 <hex> --tarball-sha256 <hex> \
+#       --linux-signature x86_64=Torchsnap-x86_64.AppImage.sig \
+#       --linux-signature aarch64=Torchsnap-aarch64.AppImage.sig \
+#       --linux-receipt linux.json \
 #       --repo owner/name
 #
 # `--pubkey <base64>` takes the key inline instead of from a file.
@@ -35,11 +36,12 @@
 # version the update needs, which the app compares with the one it runs
 # on before it offers the update. Left out, the field is left out.
 #
-# The three `--linux-...` and `--...-sha256` flags come together. They add
-# the `linux-x86_64` entry, whose signature gets the same checks as the
-# macOS one, and the checksums of the AppImage and the tarball that
-# `release-publish` checks before it uploads them. Without them the feed
-# has the macOS entry only.
+# `--linux-signature <arch>=<sig>` adds the `linux-<arch>` entry, whose
+# signature gets the same checks as the macOS one. `--linux-receipt` is
+# the `linux.json` of the staged Linux files. Its checksums become the
+# feed's `linux_sha256`, which `release-publish` checks before it uploads
+# the files. The two flags come together. Without them the feed has the
+# macOS entry only.
 
 import argparse
 import base64
@@ -49,8 +51,9 @@ import sys
 
 ARCHIVE_NAME = "Torchsnap.app.tar.gz"
 PLATFORM = "darwin-aarch64"
-LINUX_ARCHIVE_NAME = "Torchsnap-x86_64.AppImage"
-LINUX_PLATFORM = "linux-x86_64"
+# The architectures of the Linux files, as `uname -m` and the app's update
+# client spell them.
+LINUX_ARCHES = ("x86_64", "aarch64")
 
 SECTION_HEADING = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?\s*$")
 LINK_DEFINITION = re.compile(r"^\[[^\]]+\]: ")
@@ -182,17 +185,25 @@ def build_feed(changelog, version, pub_date, commit, dmg_sha256, signature, repo
         "dmg_sha256": dmg_sha256,
     }
     if linux is not None:
-        feed["platforms"][LINUX_PLATFORM] = {
-            "url": f"https://github.com/{repo}/releases/download/v{version}/{LINUX_ARCHIVE_NAME}",
-            "signature": linux["signature"].strip(),
-        }
-        feed["appimage_sha256"] = linux["appimage_sha256"]
-        feed["tarball_sha256"] = linux["tarball_sha256"]
+        for arch, linux_signature in linux["signatures"].items():
+            feed["platforms"][f"linux-{arch}"] = {
+                "url": f"https://github.com/{repo}/releases/download/v{version}/Torchsnap-{arch}.AppImage",
+                "signature": linux_signature.strip(),
+            }
+        feed["linux_sha256"] = linux["sha256"]
     # One value for the whole feed: the version the newest release needs.
     # The app does not read a requirement per listed release.
     if min_macos is not None:
         feed["min_macos"] = min_macos
     return feed
+
+
+def linux_signature_argument(text):
+    """An `<arch>=<path>` value of `--linux-signature`."""
+    arch, separator, path = text.partition("=")
+    if not separator or not path or arch not in LINUX_ARCHES:
+        raise argparse.ArgumentTypeError(f"expected <arch>=<path> with an arch of {', '.join(LINUX_ARCHES)}: {text!r}")
+    return arch, path
 
 
 def main(argv):
@@ -207,14 +218,15 @@ def main(argv):
     pubkey.add_argument("--pubkey", help="the updater public key, base64")
     pubkey.add_argument("--pubkey-file", help="file holding the updater public key, base64")
     parser.add_argument("--min-macos", help="macOS version the update needs, e.g. 14.0")
-    parser.add_argument("--linux-signature", help="path of the updater .sig file of the AppImage")
-    parser.add_argument("--appimage-sha256", help="SHA-256 of the AppImage")
-    parser.add_argument("--tarball-sha256", help="SHA-256 of the Linux tarball")
+    parser.add_argument(
+        "--linux-signature", action="append", type=linux_signature_argument, metavar="ARCH=PATH",
+        help="updater .sig file of the AppImage of one architecture; once per architecture",
+    )
+    parser.add_argument("--linux-receipt", help="linux.json of the staged Linux files")
     parser.add_argument("--repo", required=True, help="owner/name on GitHub")
     args = parser.parse_args(argv)
-    linux_flags = (args.linux_signature, args.appimage_sha256, args.tarball_sha256)
-    if any(linux_flags) and not all(linux_flags):
-        parser.error("--linux-signature, --appimage-sha256 and --tarball-sha256 come together")
+    if bool(args.linux_signature) != bool(args.linux_receipt):
+        parser.error("--linux-signature and --linux-receipt come together")
 
     with open(args.changelog, encoding="utf-8") as f:
         changelog = f.read()
@@ -232,14 +244,13 @@ def main(argv):
         check_signature(signature, pubkey, args.version)
         linux = None
         if args.linux_signature:
-            with open(args.linux_signature, encoding="utf-8") as f:
-                linux_signature = f.read()
-            check_signature(linux_signature, pubkey, args.version)
-            linux = {
-                "signature": linux_signature,
-                "appimage_sha256": args.appimage_sha256,
-                "tarball_sha256": args.tarball_sha256,
-            }
+            signatures = {}
+            for arch, path in args.linux_signature:
+                with open(path, encoding="utf-8") as f:
+                    signatures[arch] = f.read()
+                check_signature(signatures[arch], pubkey, args.version)
+            with open(args.linux_receipt, encoding="utf-8") as f:
+                linux = {"signatures": signatures, "sha256": json.load(f)["sha256"]}
         feed = build_feed(
             changelog,
             args.version,

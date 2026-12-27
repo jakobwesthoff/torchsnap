@@ -6,7 +6,7 @@ Torchsnap is a launcher you drive with the keyboard. You press a shortcut,
 type a few letters, and Torchsnap finds apps, commands and whatever its
 gadgets offer. Gadgets are extensions that run in a sandbox as
 WebAssembly. Torchsnap runs on macOS (Apple silicon) and, in beta, on
-Linux (x86_64).
+Linux (x86_64 and aarch64).
 
 - Download and install it from [torchsnap.app](https://torchsnap.app).
 - Learn how to use it on [docs.torchsnap.app](https://docs.torchsnap.app).
