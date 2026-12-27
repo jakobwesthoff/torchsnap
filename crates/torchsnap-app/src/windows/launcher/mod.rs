@@ -1204,9 +1204,11 @@ impl Launcher {
             };
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
-                    return torchsnap_ui::released::ignore_released(
-                        cx.update(|_, cx| session::dismiss_if_current(origin, cx)),
-                    );
+                    // Deferred, since `update` runs inside an update of the
+                    // very window that a dismiss has to update.
+                    return torchsnap_ui::released::ignore_released(cx.update(|_, cx| {
+                        cx.defer(move |cx| session::dismiss_if_current(origin, cx));
+                    }));
                 }
                 Ok(PostAction::KeepOpen) => return,
                 Ok(PostAction::Quit) => {

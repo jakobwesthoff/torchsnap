@@ -109,6 +109,9 @@ sections of the 0.18.0 betas in
   of ending in an ellipsis a few characters early.
 - A name that writes an accent as a separate mark, such as `Café` with the
   accent after the `e`, lights up the letters the search matched.
+- The launcher fades out after an action too, instead of vanishing at once.
+- While the system reduces motion, the launcher's window is removed after an
+  action instead of staying behind.
 - The app icon no longer shows thin dark lines where two colours of the owl
   meet.
 - The calculator shows very large and very small results with their whole

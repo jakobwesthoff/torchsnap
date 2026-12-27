@@ -564,6 +564,60 @@ fn a_dismiss_applies_while_its_launcher_is_live(cx: &mut TestAppContext) {
 
     assert!(!is_visible(cx));
     assert_eq!(kept_query(cx), None);
+    assert_eq!(launcher_windows(cx), 0, "without a fade it goes at once");
+}
+
+fn launcher_windows(cx: &TestAppContext) -> usize {
+    cx.windows()
+        .iter()
+        .filter(|window| window.downcast::<Launcher>().is_some())
+        .count()
+}
+
+#[gpui::test]
+fn an_action_that_dismisses_fades_the_launcher_out(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    with_the_fade_on(cx);
+    let handle = open(cx);
+
+    start_action(handle, cx);
+    cx.run_until_parked();
+
+    let fades = handle.update(cx, |_, window, cx| {
+        torchsnap_ui::motion::fading_out(window, cx)
+    });
+    assert!(fades.expect("the window stays for its fade"));
+}
+
+#[gpui::test]
+fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    with_the_fade_on(cx);
+    cx.update(|cx| {
+        let settings = session::session(cx).settings.clone();
+        let january = || {
+            "2027-01-10T20:00:00+01:00[+01:00]"
+                .parse()
+                .expect("a valid time")
+        };
+        crate::windows::launcher::snow::init(settings, Arc::default(), january, cx);
+    });
+    let after_the_fade = |cx: &mut TestAppContext| {
+        cx.executor()
+            .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
+        cx.run_until_parked();
+        launcher_windows(cx)
+    };
+    // The twelfth opening fills the card.
+    for opening in 1..=12 {
+        let handle = open(cx);
+        start_action(handle, cx);
+        cx.run_until_parked();
+        let left = usize::from(opening == 12);
+        assert_eq!(after_the_fade(cx), left, "opening {opening}");
+    }
 }
 
 #[gpui::test]
