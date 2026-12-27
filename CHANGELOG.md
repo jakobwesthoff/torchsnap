@@ -7,69 +7,184 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-27
+
+Torchsnap 0.18 runs on Linux, in beta, and lets it snow in the launcher.
+Gadgets answer faster, and a new Calendar gadget shows the month with its
+week numbers.
+
+Before you update:
+
+- The clipboard history starts empty once, as it is stored in a new form.
+  The old entries are deleted.
+- The first start compiles every gadget once more.
+- Gadgets made for Torchsnap 0.17 do not load. The bundled gadgets are
+  updated with the app. A gadget from elsewhere needs a new version built
+  for the gadget API 0.17.
+- If you installed the ZeroTier gadget of the Torchsnap repository, uninstall
+  it in Settings before you install its new version, and set it up again. It
+  has a new id, and its settings and data stay with the old one.
+
+This list covers what changed since 0.17.0. Every step in between is in the
+sections of the 0.18.0 betas in
+[CHANGELOG.md](https://github.com/jakobwesthoff/torchsnap/blob/main/CHANGELOG.md).
+
 ### Added
 
-- Linux downloads for 64-bit ARM (aarch64), such as a Raspberry Pi 4 or 5,
-  next to those for x86_64.
+- Torchsnap for Linux, in beta, as an AppImage and a tarball, for x86_64 and
+  for 64-bit ARM such as a Raspberry Pi 4 or 5. You open the launcher with a
+  keyboard shortcut of your desktop, and Torchsnap tells you about new
+  versions with a link to the download.
+  [Installing on Linux](https://docs.torchsnap.app/start/installing-on-linux/)
+  shows how to set it up.
 - In winter it snows in the launcher, from December to February and in the
   southern hemisphere from June to August. Snow settles on the card and on
   Snappy, grows with every opening and while the launcher stays open, and
-  slides off at the next opening when there is too much of it. The switch "Let it snow in the launcher" on the Appearance page of
-  Settings turns it off. It never snows while the system reduces motion.
+  slides off at the next opening when there is too much of it. The switch
+  "Let it snow in the launcher" on the Appearance page of Settings turns it
+  off. It never snows while the system reduces motion.
+- The Calendar gadget shows a month with its ISO week numbers. Type `cal` and
+  a space for this month with today marked; `cal 3`, `cal 2027-02`, `cal +1`
+  or `cal -12` show other months. Its settings switch the names between
+  English and German.
+- The launcher has a "Check for Updates" command.
+- `--show-launcher` on the command line shows the launcher, whether Torchsnap
+  is already running or starts with it.
+- In the developer console, a row with details expands to show them.
+- The Developer page of Settings has a View trace switch, off by default. With
+  it and the Control API on, the Control API method `view.trace` records the
+  steps of a gadget view's keystrokes, the search text included.
 
 ### Changed
 
+- A gadget view in the launcher is as tall as what it shows, up to the height
+  of a full page of results, so the Calculator with one answer no longer
+  leaves an empty area below.
+- The launcher ranks an app, a command or another entry by its best text: a
+  keyword that matches the search better than the name counts. A name still
+  wins over a keyword that matches as well.
 - The launcher's window has 16 points more room above Snappy. On a small
   screen the search field sits a little lower.
+- Gadgets are compiled with another compiler, in a process of its own. Their
+  code answers a view call 1.3 to 2.4 times faster in our measurements, and
+  the compiler's memory is free again when it is done.
 - On macOS a global shortcut now belongs to one app. While Torchsnap holds
   one, other apps that registered the same combination no longer get the key
   press. A combination another app holds for itself alone is now reported in
   Settings, where before it did nothing.
-- For gadget authors: `open_url`, `open_path`, `reveal_path` and writing to
-  the clipboard need a user action in the last 30 seconds, such as an action
-  on a row, a shortcut, a click in a view or a button on the gadget's settings
-  page. The time counts from the action also in a task it started. Without
-  one, such as in a timer or after a sleep, the call fails with `Denied` and
-  the text "needs a user action".
-- For gadget authors: with the newer SQLite, a column `DEFAULT` that calls a
-  function a gadget may not call fails the `CREATE TABLE` with "not
-  authorized to use function", not only the insert that uses it. A trigger
-  nested too deep fails with "triggers nested too deep".
+- When an update fails, the update window shows the reason in a red banner.
+  "Copy details" still copies the full detail.
+- When an entry of the clipboard history cannot be put on the clipboard, the
+  view says so and the entry keeps its place.
+- The Developer Tools and Software Update windows have the title bar of
+  Settings and Welcome, and a scrolled Settings page no longer shows under it.
+- The System Settings gadget shows "Settings" under a pane's name.
+- The install review says that a gadget with the clipboard permission can "put
+  text, files or images on the clipboard".
+- Running the `torchsnap` binary again while Torchsnap runs toggles the
+  launcher, where it used to only show it. When the running Torchsnap does not
+  answer within five seconds, the second one says so and exits instead of
+  replacing it.
+- A crash writes `crash.log` into `~/Library/Logs/Torchsnap/`, next to the log
+  file. You can delete a `crash.log` and `crash.seen` that an earlier version
+  left in `~/Library/Application Support/app.torchsnap/`.
+- The compiled code of gadgets lives in
+  `~/Library/Caches/app.torchsnap/compile-cache/`. You can delete the
+  `compile-cache` folders in
+  `~/Library/Application Support/app.torchsnap/gadget-home/<gadget>/`.
+- The gadgets of Torchsnap have new ids that start with `app-torchsnap-`. The
+  first start moves the settings, data and usage history of the bundled and
+  built-in gadgets to the new ids.
 
 ### Fixed
 
-- A text that a gadget's view writes into the search field no longer counts as
-  the user's typing when it holds a line break or another control character.
-- On Linux, archive programs no longer offer to open `.torchsnap` gadget files.
-- The sandbox that runs gadgets is on wasmtime 52.0.1, which fixes a security
-  issue where a gadget could crash Torchsnap. Each gadget compiles once more
-  after the update.
+- A notice with no results under it, such as "2 gadgets failed to start", no
+  longer draws a line past the card's rounded corners.
+- A gadget that is turned off and on again compiles again when its compiled
+  file went missing in between, instead of failing until Torchsnap restarts.
+- The list behind the footer's "… N more" shows all its hints when the
+  launcher holds a single row.
+- A text limited to one line shows whole when its row has room for it, instead
+  of ending in an ellipsis a few characters early.
+- A name that writes an accent as a separate mark, such as `Café` with the
+  accent after the `e`, lights up the letters the search matched.
+- The app icon no longer shows thin dark lines where two colours of the owl
+  meet.
 - The calculator shows very large and very small results with their whole
   exponent. `10^20` read `1.000000e2` instead of `1e20`.
 - `asinh`, `acosh`, `atanh`, `exp2` and `hypot` show their result in the
   launcher without the `=` in front, like the calculator's other functions.
 - A dictionary imported while the old one was still being removed is no longer
-  deleted along with it.
-- The Dictionary no longer shows "Downloading" after a download has ended when
-  its database could not be written.
+  deleted along with it, and the Dictionary no longer shows "Downloading"
+  after a download has ended when its database could not be written.
 - When a URL cannot be opened, the launcher shows the reason in plain words.
 - When a gadget is turned off and on in Settings and fails again, the launcher
   shows its notice again, also after the last one was dismissed.
-- The launcher's busy bar also shows when a gadget's view is slow to answer a
-  search it set itself, or a search typed while it still works on something
-  else.
 - The page of a gadget that is removed on restart no longer offers Retry when
   the gadget failed to start.
-- On Linux, the install review says "on this computer" for an address on the
-  computer itself, where it said "on this Mac".
+- The launcher's busy bar shows whenever a gadget's view is slow to answer.
 - Escape together with Shift, Cmd or another modifier no longer discards the
   text typed into a field in Settings.
+- The clipboard history no longer mixes the formats of two copies made right
+  after each other into one entry.
+- Turning off the Control API disconnects the clients that are connected.
 
 ### Security
 
+- Gadgets run on wasmtime 52.0.1, with fixes for security issues where a
+  gadget could crash Torchsnap or corrupt its memory.
 - The bundled SQLite is 3.54.1, which no longer hands out stale bytes of the
   app's memory when it opens a crafted database with its `-wal` file
   (CVE-2026-119375, RUSTSEC-2026-0459).
+- A gadget opens links and files and writes to the clipboard only within 30
+  seconds of something you did, such as an action on a row or a shortcut.
+- The folders, paths and fixed values in a gadget's command rules cannot point
+  into Torchsnap's cache and log folders, as before into its data folder.
+
+### For gadget authors and scripts
+
+- The gadget API is 0.17; Torchsnap 0.17 shipped 0.14. Set `api = "0.17"` and
+  build the gadget again.
+- `cargo torchsnap build` builds a gadget and stamps its manifest, and
+  `cargo torchsnap bundle` packs it into `<dir>.torchsnap`. `cargo torchsnap
+  bundle --no-build` replaces `cargo torchsnap pack`.
+- The template gadget is `gadgets/com-example-template/`.
+- `open_url`, `open_path`, `reveal_path` and writing to the clipboard need a
+  user action in the last 30 seconds. The time counts from the action also in
+  a task it started. Without one the call fails with `Denied` and the text
+  "needs a user action".
+- `clipboard::write` puts several formats of one copy on the clipboard: text,
+  HTML, RTF, files and a PNG image. Its marks `own_write` and `concealed` keep
+  the copy out of the clipboard history. `Fakes::clipboard_writes` returns the
+  writes with their formats and marks.
+- With the newer SQLite, a column `DEFAULT` that calls a function a gadget may
+  not call fails the `CREATE TABLE` with "not authorized to use function", not
+  only the insert that uses it. A trigger nested too deep fails with "triggers
+  nested too deep".
+- `subscriptions` of a gadget and of a view returns `Vec<Sub<Msg>>`.
+  `Sub::batch` and `Sub::none` are gone.
+- `[gadget] platforms` in the manifest names the systems a gadget runs on,
+  `"macos"` and `"linux"`. Without it the gadget runs everywhere.
+- `time::local_now()` gives the host's time with the offset of the user's time
+  zone. Tests set it with `Fakes::set_local_now`.
+- `ui::Column` has the option `fill`, which takes the free height of its
+  parent. A `Column` written out field by field needs it too.
+- A gadget's view asks for the launcher's full height by setting its root's
+  least height to 100 %.
+- `ui::Matcher::score` scores every text after the first one point below the
+  same match on the first text.
+- Behind a search prefix, the launcher lists rows of equal score in the order
+  the gadget answered with, and a selection the user moved stays on its row
+  when a refresh puts rows above it.
+- A `path-under` argument of a command reaches the program as its canonical
+  path. A command rule cannot name programs that open other programs, such as
+  `kde-open` or `gtk-launch`, and cannot declare variables that load code into
+  a program, such as `GTK_MODULES` or `QT_PLUGIN_PATH`.
+- The control socket is
+  `~/Library/Application Support/app.torchsnap/run/control.sock`.
+- The Control API's `window.open` answers once the window is shown. A window
+  closed before it existed answers `-1`, a launcher whose show was refused
+  `-3`, and the developer console answers `-1` while it is off.
 
 ## [0.18.0-beta.3] - 2026-12-23
 
@@ -2999,6 +3114,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.18.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0
 [0.18.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.3
 [0.18.0-beta.2]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.2
 [0.18.0-beta.1]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.1

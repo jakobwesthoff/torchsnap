@@ -1,11 +1,14 @@
 [gadget]
 id = "sdk-requests-gadget"
 name = "SDK Requests Test Gadget"
-description = "Test-only fixture that starts a sleep and an HTTP fetch and declares no permission"
+description = "Test-only fixture that starts a sleep, a timer and an HTTP fetch and writes to the clipboard"
 version = "0.0.0"
 wasm = "sdk_requests_gadget.wasm"
 icon = "heroicons:clock"
 api = "0.17"
+
+[permissions]
+clipboard = true
 
 [permissions.http]
 origins = ["http://127.0.0.1:1"]
