@@ -18,7 +18,6 @@ use gpui::{
 };
 
 use super::button::Button;
-use crate::assets::HeroIconAssets;
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
@@ -52,9 +51,7 @@ pub struct CopyButton {
 
 /// The icon of the button: a Heroicon of the `sm` step.
 fn glyph(name: &str, color: Color) -> Icon {
-    Icon::hero(&HeroIconAssets::new(), name)
-        .size(IconStep::Sm)
-        .color(color)
+    Icon::hero(name).size(IconStep::Sm).color(color)
 }
 
 impl CopyButton {

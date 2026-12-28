@@ -20,7 +20,7 @@ use torchsnap_ui_kit::tokens::{Color, ImageFit, Radius, Style};
 
 use super::report::ImageFrame;
 use super::{Context, Picture, TreeOwner, animate, corners, style};
-use crate::assets::{HeroIconAssets, hero_icon_path};
+use crate::assets::hero_icon_path;
 use crate::theme::Theme;
 
 pub(super) fn render<A: Clone + 'static>(
@@ -144,7 +144,7 @@ fn failed_glyph(colour: gpui::Hsla) -> impl IntoElement {
             // is rounded first and the centring below uses the side drawn.
             let side = px((height * GLYPH_SHARE).min(MAX_GLYPH_SIDE).round());
             let mut glyph = svg()
-                .path(hero_icon_path(&HeroIconAssets, FAILED_GLYPH))
+                .path(hero_icon_path(FAILED_GLYPH))
                 .size(side)
                 .text_color(colour)
                 .debug_selector(|| FAILED_GLYPH_SELECTOR.into())

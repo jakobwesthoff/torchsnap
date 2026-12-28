@@ -6,7 +6,6 @@
 //! per gadget.
 
 use gpui::{Context, Entity, Window};
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use torchsnap_ui::prelude::*;
@@ -39,7 +38,6 @@ pub fn sidebar(
     scale: f32,
     cx: &mut Context<Settings>,
 ) -> Sidebar {
-    let assets = HeroIconAssets::new();
     let item = |destination: Destination, label: String, icon: Icon, cx: &mut Context<Settings>| {
         let target = destination.clone();
         let settings = cx.entity().downgrade();
@@ -54,7 +52,7 @@ pub fn sidebar(
     };
     let fixed = |destination: Destination, cx: &mut Context<Settings>| {
         let label = destination.fixed_label().unwrap_or_default().to_owned();
-        let icon = Icon::hero(&assets, destination.fixed_icon().unwrap_or_default());
+        let icon = Icon::hero(destination.fixed_icon().unwrap_or_default());
         item(destination, label, icon, cx)
     };
 
@@ -77,7 +75,6 @@ pub fn sidebar(
         let mut group = SidebarGroup::new().title("Gadgets");
         for gadget in gadgets {
             let icon = gadget_icon(
-                &assets,
                 gadgets_model,
                 &gadget.id,
                 &gadget.icon,

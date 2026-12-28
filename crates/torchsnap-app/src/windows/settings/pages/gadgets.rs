@@ -33,7 +33,6 @@ use torchsnap_install::pending::PendingKind;
 use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};
 use torchsnap_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::disclosure::Disclosure;
@@ -254,12 +253,10 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             .child(empty_text())
             .into_any_element()
     } else {
-        let assets = HeroIconAssets::new();
         let mut section = Section::new("gadgets-list").title("Installed gadgets");
         for row in &rows {
             section = section.child(render_row(
                 row,
-                &assets,
                 &gadgets,
                 &settings,
                 installs.as_ref(),
@@ -401,7 +398,6 @@ fn row_label(
 
 fn render_row(
     row: &GadgetRow,
-    assets: &HeroIconAssets,
     gadgets: &Entity<GadgetsModel>,
     settings: &Entity<SettingsModel>,
     installs: Option<&Entity<InstallModel>>,
@@ -424,7 +420,6 @@ fn render_row(
         .bg(palette.hover)
         .opacity(dim)
         .child(gadget_icon(
-            assets,
             gadgets,
             &row.id,
             &row.icon,

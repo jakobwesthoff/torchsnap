@@ -230,7 +230,7 @@ pub const FALLBACK_ICON_PATH: &str = "heroicons/command-line.svg";
 
 /// The asset path of a hero icon, with the fallback for names the set
 /// does not have.
-pub fn hero_icon_path(_assets: &HeroIconAssets, name: &str) -> SharedString {
+pub fn hero_icon_path(name: &str) -> SharedString {
     if HeroIconAssets::icon(name).is_some() {
         format!("heroicons/{name}.svg").into()
     } else {

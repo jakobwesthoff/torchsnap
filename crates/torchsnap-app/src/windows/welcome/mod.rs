@@ -36,7 +36,6 @@ use torchsnap_platform::{Features, MainThreadPlatform};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::key_table::KeyTable;
@@ -327,7 +326,7 @@ impl Render for Welcome {
 impl Welcome {
     fn back_button(&self) -> impl IntoElement {
         let model = self.model.clone();
-        let chevron = Icon::hero(&HeroIconAssets::new(), "chevron-left");
+        let chevron = Icon::hero("chevron-left");
         div()
             .debug_selector(|| "welcome-back".into())
             .absolute()

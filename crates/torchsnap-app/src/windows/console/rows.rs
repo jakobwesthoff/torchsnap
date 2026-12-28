@@ -18,7 +18,6 @@ use torchsnap_base::console::{
 use torchsnap_base::time::{local_zone, time_in};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, CopyButton};
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::focus_ring::RingGroup;
@@ -389,7 +388,7 @@ fn thread_item(
                 .debug_selector(move || icon_selector.clone())
                 .flex_none()
                 .child(
-                    Icon::hero(&HeroIconAssets::new(), THREAD_ICON)
+                    Icon::hero(THREAD_ICON)
                         .size(IconStep::Xs)
                         .color(Color::TextMuted),
                 ),
@@ -434,7 +433,7 @@ fn detail_chip(
             model.update(cx, |model, cx| model.toggle_details(seq, cx));
         })
         .child(
-            Icon::hero(&HeroIconAssets::new(), DETAIL_ICON)
+            Icon::hero(DETAIL_ICON)
                 .size(IconStep::Xs)
                 .color(Color::TextMuted),
         )
@@ -771,7 +770,7 @@ fn record_row(
                 slot.child(
                     Button::icon(
                         ElementId::NamedInteger("console-copy".into(), seq),
-                        Icon::hero(&HeroIconAssets::new(), "clipboard-document")
+                        Icon::hero("clipboard-document")
                             .size(IconStep::Sm)
                             .color(Color::TextMuted),
                         "Copy with details",

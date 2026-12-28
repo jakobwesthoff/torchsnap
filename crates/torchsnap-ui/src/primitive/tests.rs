@@ -2768,7 +2768,7 @@ fn assert_centred_square(
 fn the_glyph_of_a_failed_picture_is_the_embedded_photo_heroicon() {
     assert_eq!(super::image::FAILED_GLYPH, "photo");
     assert_eq!(
-        crate::assets::hero_icon_path(&crate::assets::HeroIconAssets, super::image::FAILED_GLYPH),
+        crate::assets::hero_icon_path(super::image::FAILED_GLYPH),
         "heroicons/photo.svg",
         "the icon set holds it, so it is not the fallback"
     );

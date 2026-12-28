@@ -66,7 +66,6 @@ use super::shortcut_combo::{Effect, HintKind, Input, LABELS, Recorder};
 use super::{Button, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
-use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
 use crate::keys::{Modifiers, PhysicalKey, caps_of_accelerator, spoken_of_accelerator};
 use crate::theme::{self, IconStep};
@@ -437,7 +436,7 @@ impl Render for ShortcutRecorder {
             };
             let cancel = Button::icon(
                 element_id(&self.id, "cancel-button"),
-                Icon::hero(&HeroIconAssets::new(), "x-mark").size(IconStep::Sm),
+                Icon::hero("x-mark").size(IconStep::Sm),
                 self.text.cancel.clone(),
             )
             .small()

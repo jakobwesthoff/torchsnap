@@ -18,7 +18,7 @@ use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::primitives::IconProps;
 
 use super::{Context, TreeOwner, look, style};
-use crate::assets::{HeroIconAssets, hero_icon_path};
+use crate::assets::hero_icon_path;
 use crate::theme::Theme;
 
 /// One turn of a spinning icon.
@@ -46,7 +46,7 @@ pub(super) fn render<A: Clone + 'static>(
             // An SVG takes its colour from its own style, not from the
             // frame's, so the state colours go on the glyph.
             let glyph = svg()
-                .path(hero_icon_path(&HeroIconAssets, name))
+                .path(hero_icon_path(name))
                 .size(side)
                 .text_color(colour);
             match context.spin.clone() {

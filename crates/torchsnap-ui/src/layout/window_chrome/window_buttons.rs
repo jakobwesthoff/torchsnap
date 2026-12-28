@@ -10,7 +10,6 @@ use gpui::{
     WindowButtonLayout, WindowControls, div,
 };
 
-use crate::assets::HeroIconAssets;
 use crate::controls::button::Button;
 use crate::controls::interaction::Handler;
 use crate::flex::h_flex;
@@ -78,7 +77,7 @@ fn face(kind: WindowButton, maximized: bool) -> (&'static str, &'static str) {
 
 fn window_button(kind: WindowButton, maximized: bool, on_close: Option<Handler>) -> Div {
     let (icon, label) = face(kind, maximized);
-    let icon = Icon::hero(&HeroIconAssets::new(), icon).size(IconStep::Sm);
+    let icon = Icon::hero(icon).size(IconStep::Sm);
     let button = Button::icon(
         SharedString::from(format!("window-{}", kind.id())),
         icon,

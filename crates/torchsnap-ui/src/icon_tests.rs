@@ -18,7 +18,7 @@ fn decoded_square(side: u32) -> Arc<RenderImage> {
 #[gpui::test]
 fn every_source_fills_a_box_of_its_size(cx: &mut TestAppContext) {
     let builders: [fn() -> Icon; 4] = [
-        || Icon::hero(&HeroIconAssets::new(), "power"),
+        || Icon::hero("power"),
         Icon::fallback,
         || Icon::emoji("🧮"),
         // A favicon or an app icon: decoded by the caller at the drawn
@@ -35,16 +35,14 @@ fn every_source_fills_a_box_of_its_size(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_drawn_heroicon_is_found_by_its_path(cx: &mut TestAppContext) {
-    let (_, cx) = crate::test_support::probe(cx, || {
-        Icon::hero(&HeroIconAssets::new(), "check").into_any_element()
-    });
+    let (_, cx) = crate::test_support::probe(cx, || Icon::hero("check").into_any_element());
     assert!(cx.debug_bounds("heroicons/check.svg").is_some());
     assert!(cx.debug_bounds("heroicons/x-mark.svg").is_none());
 }
 
 #[test]
 fn an_unknown_name_shows_the_fallback() {
-    let icon = Icon::hero(&HeroIconAssets::new(), "no-such-icon");
+    let icon = Icon::hero("no-such-icon");
     let IconSource::Hero(path) = icon.source else {
         panic!("a hero icon");
     };

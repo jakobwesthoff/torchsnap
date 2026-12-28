@@ -15,7 +15,7 @@ use gpui::{
     RenderImage, RenderOnce, SharedString, Styled, Window, div, img, px, svg,
 };
 
-use crate::assets::{FALLBACK_ICON_PATH, HeroIconAssets, hero_icon_path};
+use crate::assets::{FALLBACK_ICON_PATH, hero_icon_path};
 use crate::primitive::style;
 use crate::theme::{IconStep, Metrics, Theme};
 use torchsnap_ui_kit::tokens::Color;
@@ -42,8 +42,8 @@ impl Icon {
     pub const DEFAULT_COLOR: Color = Color::TextSecondary;
 
     /// A Heroicon by name, or the fallback icon for a name the set lacks.
-    pub fn hero(assets: &HeroIconAssets, name: &str) -> Self {
-        Self::new(IconSource::Hero(hero_icon_path(assets, name)))
+    pub fn hero(name: &str) -> Self {
+        Self::new(IconSource::Hero(hero_icon_path(name)))
     }
 
     /// A Heroicon by the asset path of its file.

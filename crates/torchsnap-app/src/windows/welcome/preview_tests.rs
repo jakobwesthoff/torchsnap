@@ -20,10 +20,7 @@ fn the_matches_point_at_the_letters_of_the_query() {
 #[test]
 fn every_result_icon_is_a_heroicon_of_the_set() {
     for result in &RESULTS {
-        let path = torchsnap_ui::assets::hero_icon_path(
-            &torchsnap_ui::assets::HeroIconAssets,
-            result.icon,
-        );
+        let path = torchsnap_ui::assets::hero_icon_path(result.icon);
         assert_eq!(path.as_ref(), format!("heroicons/{}.svg", result.icon));
     }
 }
