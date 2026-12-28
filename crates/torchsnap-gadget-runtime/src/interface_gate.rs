@@ -61,6 +61,7 @@ type Provisioned = fn(&ProvisionedCaps) -> bool;
 /// capability that permission provisions. The interface name is the WIT
 /// name and the manifest's permission key.
 const GATED: &[(&str, Provisioned)] = &[
+    ("app-commands", |caps| caps.app_commands.is_some()),
     ("clipboard", |caps| caps.clipboard.is_some()),
     ("command", |caps| caps.command.is_some()),
     ("filesystem", |caps| caps.filesystem.is_some()),

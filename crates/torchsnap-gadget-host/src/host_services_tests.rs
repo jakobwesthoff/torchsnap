@@ -665,6 +665,28 @@ async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
 }
 
 #[test]
+fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("remote"),
+        &[CapRequest::AppCommands {
+            permissions: [torchsnap_gadget_manifest::permissions::AppCommand::Quit].into(),
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let commands = caps.app_commands.as_ref().expect("app commands cap");
+
+    commands.quit().expect("granted");
+    commands.open_settings().expect_err("not granted");
+
+    assert_eq!(fixture.services.calls(), ["quit"]);
+}
+
+#[test]
 fn the_opener_cap_opens_through_the_services_within_its_permissions() {
     let fixture = fixture();
     let caps = GadgetHost::build_provisioned_caps(

@@ -3207,6 +3207,29 @@ fn the_website_metadata_key_asks_for_the_metadata_service() {
 }
 
 #[test]
+fn the_app_commands_key_asks_for_the_commands_it_names() {
+    let with =
+        requests_for_manifest("\n[permissions]\napp-commands = [\"quit\", \"open-settings\"]\n");
+    let granted = with.iter().find_map(|request| match request {
+        torchsnap_gadget_services::caps::CapRequest::AppCommands { permissions } => {
+            Some(permissions.iter().map(|command| command.name()).collect())
+        }
+        _ => None,
+    });
+    assert_eq!(granted, Some(vec!["quit", "open-settings"]));
+    for tail in ["", "\n[permissions]\napp-commands = []\n"] {
+        let without = requests_for_manifest(tail);
+        assert!(
+            !without.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::AppCommands { .. }
+            )),
+            "{tail:?}"
+        );
+    }
+}
+
+#[test]
 fn ensure_instance_creates_and_is_idempotent() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");

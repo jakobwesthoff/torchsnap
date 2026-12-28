@@ -21,6 +21,7 @@ fn a_default_grants_no_capability() {
         settings,
         frecency,
         path_resolver,
+        app_commands,
     } = ProvisionedCaps::default();
 
     assert!(opener.is_none());
@@ -34,6 +35,7 @@ fn a_default_grants_no_capability() {
     assert!(settings.is_none());
     assert!(frecency.is_none());
     assert!(path_resolver.is_none());
+    assert!(app_commands.is_none());
 }
 
 /// The message of the panic `call` raises.

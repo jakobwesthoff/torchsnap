@@ -158,6 +158,12 @@ impl WasmGadgetBridge {
                 });
             }
 
+            if !perms.app_commands.is_empty() {
+                requests.push(CapRequest::AppCommands {
+                    permissions: perms.app_commands.clone(),
+                });
+            }
+
             // Boolean caps — explicitly opt-in.
             if perms.website_metadata {
                 requests.push(CapRequest::WebsiteMetadata);

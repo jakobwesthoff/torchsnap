@@ -1415,6 +1415,12 @@ impl GadgetHost {
                         gadget_id,
                     )));
                 }
+                CapRequest::AppCommands { permissions } => {
+                    caps.app_commands = Some(Arc::new(AppCommandsCap::new(
+                        Arc::clone(services),
+                        permissions.clone(),
+                    )));
+                }
                 CapRequest::PathResolver => {
                     let paths = gadget_paths
                         .clone()

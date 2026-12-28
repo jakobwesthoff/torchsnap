@@ -460,6 +460,7 @@ world gadget {
   import torchsnap:host/platform@0.18.0;
   import torchsnap:host/path-resolver@0.18.0;
   import torchsnap:host/website-metadata@0.18.0;
+  import torchsnap:host/app-commands@0.18.0;
   import tree;
   import ui-types;
   import catalog;

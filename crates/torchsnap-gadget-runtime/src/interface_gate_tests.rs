@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -10,6 +11,7 @@ use super::*;
 use crate::runtime::WasmRuntime;
 use torchsnap_gadget_manifest::api;
 use torchsnap_gadget_services::caps::*;
+use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 const MINIMAL_GADGET_WASM: &[u8] =
     include_bytes!("../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
@@ -271,6 +273,10 @@ fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
         )
         .expect("construct the metadata service");
     caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::new(service))));
+    caps.app_commands = Some(Arc::new(AppCommandsCap::new(
+        Arc::new(RecordingHost::default()),
+        BTreeSet::new(),
+    )));
     (caps, dir)
 }
 
@@ -326,7 +332,8 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
 #[test]
 fn each_gated_interface_is_refused_without_its_own_capability() {
     type Withdraw = fn(&mut ProvisionedCaps);
-    let withdrawals: [(&str, Withdraw); 8] = [
+    let withdrawals: [(&str, Withdraw); 9] = [
+        ("app-commands", |caps| caps.app_commands = None),
         ("clipboard", |caps| caps.clipboard = None),
         ("command", |caps| caps.command = None),
         ("filesystem", |caps| caps.filesystem = None),

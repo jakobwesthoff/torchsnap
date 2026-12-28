@@ -3,8 +3,8 @@
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
 /// Torchsnap host services: what the host provides to gadgets. `clipboard`,
-/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`
-/// and `website-metadata` are gated by the gadget's manifest: a gadget that
+/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`,
+/// `website-metadata` and `app-commands` are gated by the gadget's manifest: a gadget that
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
@@ -397,6 +397,35 @@ interface opener {
   /// 30 seconds. `path` must be absolute; any other string, including a
   /// URL, fails with `invalid-path`.
   reveal-path: func(path: string) -> result<_, opener-error>;
+}
+
+/// Torchsnap's own commands.
+///
+/// Gated by `[permissions] app-commands`, which names the functions the
+/// gadget may call. Each name is a grant of its own.
+interface app-commands {
+  /// Error variants shared by every command.
+  variant app-command-error {
+    /// The call did not follow a user action within 30 seconds, or the
+    /// manifest does not name the command. The string says which.
+    denied(string),
+    /// The host failed to run the command. The string says why.
+    other(string),
+  }
+
+  /// Quit Torchsnap.
+  quit: func() -> result<_, app-command-error>;
+
+  /// Open Torchsnap's settings window.
+  open-settings: func() -> result<_, app-command-error>;
+
+  /// Check for a new version of Torchsnap and show the answer in the
+  /// update window.
+  check-for-updates: func() -> result<_, app-command-error>;
+
+  /// Open the developer tools, which the app does only while they are
+  /// turned on in its settings.
+  open-developer-tools: func() -> result<_, app-command-error>;
 }
 
 /// Per-gadget asset access.

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Gadgets can run Torchsnap's own commands: quit, open the settings, check for a
+  new version and open the developer tools. The manifest names each command
+  under `[permissions] app-commands`, the install review shows one line for each,
+  and a command runs only after a key press or a click. In the Rust SDK they are
+  the `app_commands` module.
 - Gadget SDK (Rust): `Edges::symmetric(x, y)` in the UI kit, and
   `Fakes::take_messages(level)` for tests.
 

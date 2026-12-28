@@ -456,16 +456,22 @@ gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.
 
-### Opening and copying
+### Opening, copying and app commands
 
 The call carries the stamp of the key press or click that caused it, and so
 do the results of the requests it starts. A WASM gadget can open a URL or a
-path, reveal a path or write to the clipboard only while that stamp is at
-most 30 seconds old (`UserStamp::ACTIVATION_WINDOW`). `GadgetState::require_user_action`
-checks this in the host imports of the opener and the clipboard. Without a
-recent stamp the call fails with `denied`, and the gadget's console gets a
-warning. A timer, a sleep and a setting change have no stamp, so a gadget
-can't open browser tabs while nobody uses it (ADR 77).
+path, reveal a path, write to the clipboard or run one of the app's commands
+only while that stamp is at most 30 seconds old
+(`UserStamp::ACTIVATION_WINDOW`). `GadgetState::require_user_action` checks
+this in the host imports of the opener, the clipboard and the app commands.
+Without a recent stamp the call fails with `denied`, and the gadget's console
+gets a warning. A timer, a sleep and a setting change have no stamp, so a
+gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
+
+The app commands are the `app-commands` interface: `quit`, `open-settings`,
+`check-for-updates` and `open-developer-tools`. `[permissions] app-commands`
+names the ones a gadget may call, and `AppCommandsCap` checks the name on
+every call. The interface gate only asks whether the manifest names any.
 
 ## Setting changes
 

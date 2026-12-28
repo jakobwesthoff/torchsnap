@@ -17,6 +17,7 @@
 // constants) live in the parent runtime module.
 // =========================================================
 
+pub mod app_commands;
 pub mod assets;
 pub mod catalog;
 pub mod clipboard;
@@ -43,7 +44,7 @@ use super::GadgetState;
 
 impl GadgetState {
     /// Refuses a call that does not answer a recent user interaction, which
-    /// an open and a clipboard write need (ADR 77). The error is the reason
+    /// an open, a clipboard write and an app command need (ADR 77). The error is the reason
     /// the gadget reads.
     pub(crate) fn require_user_action(&self) -> Result<(), String> {
         let now = Instant::now();
