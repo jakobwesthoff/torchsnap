@@ -20,6 +20,8 @@ Amended by [16. Give the gadget API its shape and name the manifest ids and perm
 
 Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
 
+Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

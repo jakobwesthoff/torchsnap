@@ -14,6 +14,8 @@ Amended by [65. Find the resources of a Linux install in share/torchsnap next to
 
 Amended by [94. Keep the list of the macOS bundle's resources in the packaging file alone](0094-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md)
 
+Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
+
 ## Context
 
 The GPUI build read its fonts and icons from `crates/torchsnap-ui/assets/`
