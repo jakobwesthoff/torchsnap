@@ -12,7 +12,7 @@ tags: [ci, linux]
 ## Scope
 
 - Run the tests, clippy and `just bundle-smoke` on `ubuntu-latest`, in the `visual` job or in one of its own. The job has the system packages already.
-- Release builds on tag push producing platform bundles attached to a GitHub Release. macOS releases are built, signed and published from a developer machine on purpose (AGENTS.md, "Releases and signing"). ADR 70 fixed the Linux path to the same model: `just release-build` builds the AppImage and the tarball in the container, signs the AppImage and writes one feed with the macOS release. Jakob would build Linux releases in CI, since no notarization is needed (2026-12-10); that would change ADR 70 and is the open question here.
+- Release builds on tag push producing platform bundles attached to a GitHub Release. macOS releases are built, signed and published from a developer machine on purpose (AGENTS.md, "Releases"). ADR 70 fixed the Linux path to the same model: `just release-build` builds the AppImage and the tarball in the container, signs the AppImage and writes one feed with the macOS release. Jakob would build Linux releases in CI, since no notarization is needed (2026-12-10); that would change ADR 70 and is the open question here.
 
 ## Decisions
 

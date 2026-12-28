@@ -110,55 +110,22 @@ config.
 - A gadget has no `frontend/` folder and no TypeScript SDK. The
   `[frontend]` tables of a manifest are ignored (ADR 0035).
 
-## Mascots
+## Generated assets
 
-- The mascot set is made in the torchsnap-mascot repository. Its export
-  writes `assets/mascot/*.webp`, `assets/mascot/mascots.json` and
-  `assets/mascot/mascot-groups.json` here; never edit them by hand. New
-  or changed mascots, groups, occasions, sizes, alt texts and ground
-  anchors are changed there and exported again. The export is not the
-  source of `assets/mascot/timezone-coordinates.json`: `just
-  asset-timezone-data` generates it locally from the system's
-  `zone.tab`.
-- The bundle holds the set as one stored zip, `mascots.pack`, built by
-  `just stage-mascot-pack` (`tools/build-mascot-pack`) from
-  `assets/mascot/`; it is a build output and is not tracked (ADR 27).
-  The app reads mascot files through `torchsnap_platform::MascotStore`,
-  which opens the pack or, in debug builds outside a bundle, the
-  `assets/mascot/` directory. A new mascot file type that the app reads
-  must be added to `tools/build-mascot-pack` and to the pack check in
+- The mascot set is made in the torchsnap-mascot repository. Never edit
+  `assets/mascot/*.webp`, `mascots.json` or `mascot-groups.json` by hand;
+  change them there and export again (ADR 0027, 0028).
+- A new mascot file type that the app reads must be added to
+  `tools/build-mascot-pack` and to the pack check in
   `tools/verify-bundle`.
-- `crates/torchsnap-app/src/mascot/pools.rs` builds the pools from each
-  mascot's `group` and `occasions`, the groups' `seasonal` flag and
-  `assets/mascot/occasions.json` (order, condition name and share per
-  occasion); `selection.rs` draws a character, then one of its
-  variants, by each mascot's `character` (ADR 28, 27). A new
-  seasonal group needs an entry in `occasions.json`, a new kind of
-  timing a condition in `conditions.rs`. `place` in
-  `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs` places a
-  mascot by its `ground_anchor`.
-
-## App icon
-
-- The app icon is a candidate of `assets/app-icon/` (README there),
-  named by `app_icon` in `just/assets.just` (ADR 29). After changing the
-  candidate or its document, run `just app-icon-compile` (needs Xcode
-  with Icon Composer) and commit `assets/app-icon/compiled/`; never edit
-  those files or the candidates' generated files by hand.
-
-## Asset files
-
-- Outputs of tools whose version the repository pins (`Cargo.lock`)
-  are built, not tracked; outputs of unpinned tools (macOS
-  built-ins, Xcode, Homebrew tools, image models) are tracked with their
-  sources (ADR 30). A guideline, decided per case.
-- The DMG background is `assets/dmg-background/` (README there). After
-  changing its picture or scene, run `just dmg-background` and commit
-  the files it writes. The repository has no script that calls an image
-  model.
-- The README banner is `assets/readme-banner/` (README there). After
-  changing its layout or a picture it uses, run `just readme-banner` and
-  commit the result.
+- Never edit `assets/app-icon/compiled/` or the candidates' generated
+  files by hand. After a change of the app icon, the DMG background or
+  the README banner, follow the README in its folder under `assets/` and
+  commit what the recipe writes.
+- Outputs of tools whose version the repository pins are built, not
+  tracked. Outputs of unpinned tools are tracked with their sources. A
+  guideline, decided per case (ADR 0030).
+- The repository has no script that calls an image model.
 - Provenance in tracked files carries dates only, no times of day.
 
 ## Dependencies
@@ -185,69 +152,20 @@ Record decisions in `docs/adr/`:
   in the new one, `Amended by [N. Title](file)` in the old one.
 - Record only what was decided; no invented rationale.
 
-## Releases and signing
+## Releases
 
-- `just bundle` builds the release binary and assembles
-  `target/bundle/Torchsnap.app`. The bundle is unsigned until
-  `just signed-bundle` runs, so lldb can attach to it (ADR 0024).
-- `just signed-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
-  ad-hoc), the hardened runtime and the entitlements in
-  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarized-bundle`
-  and the DMG notarization of `just signed-dmg` go through
-  `tools/notarize`; it submits nothing for an ad-hoc identity or
-  without credentials (ADR 0024). Variables and checks: `docs/releasing.md`,
-  "Signing macOS builds".
-- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0024). The layout
-  is `packaging/macos/dmg-settings.py`.
-- `packaging/macos/min-macos` is the one source of the minimum macOS: the
-  build's deployment target, `LSMinimumSystemVersion` and the feed's
-  `min_macos` (ADR 0024).
-- The release commit runs `just api-snapshot` and commits the gadget API
-  copy in `gadgets/released-api/` (its README, "Changing the gadget API");
-  `release-build` refuses a copy that differs from the live contract and
-  checks the live contract against the copy the previous tag shipped.
-- Each release ships one arm64 DMG uploaded as `Torchsnap.dmg`; the
-  bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0024).
-- Releases are made locally with `just release-build <version>` and
-  `just release-publish <version>`, never from CI; no signing secrets in
-  GitHub (ADR 0024, `docs/releasing.md`). `release-build` stages in
-  `target/release-dist`.
-- The version of a release lives in `crates/torchsnap-app/Cargo.toml`
-  and its `Cargo.lock` entry; `just release-check-version <version>`
-  checks both.
-- Next to the DMG, a release uploads the update archive
-  `Torchsnap.app.tar.gz`, its `.sig` and `release.json`, the update
-  feed written by `tools/release-feed`. torchsnap.app serves the latest
-  `release.json` as `/updates/latest.json` (ADR 0025). The archive is
-  signed with `torchsnap-sign-update` (ADR 0024) and checked with the
-  app's hidden `--verify-update` mode; `docs/releasing.md`, "The update
-  archive and the feed", has the commands.
-- Release order (`docs/releasing.md`, "Making a release"): version bump and CHANGELOG
-  section committed and pushed, `release-build`, the maintainer tries
-  the DMG, `release-publish`, torchsnap-docs and torchsnap-web `main`
-  fast-forwarded to `next` and pushed (not for a pre-release), then check
-  `https://torchsnap.app/updates/latest.json`, then merge the cask bump
-  in `jakobwesthoff/homebrew-tap` (not for a pre-release).
-- Docs and website changes for unreleased work go to the `next` branch
-  of torchsnap-docs or torchsnap-web, never their `main`
-  (torchsnap-docs ADR 0003, torchsnap-web ADR 0007).
-- From `release-build` until `release-publish` has finished, change
-  nothing in the main checkout: `release-build` refuses a build that
-  changed tracked files, and `release-publish` refuses when `HEAD`
-  moved. Prepare other changes in a worktree and merge them afterwards.
-- Run `release-build` with the sandbox disabled; notarization and code
-  signing timestamps need Apple's servers.
+Follow `docs/releasing.md`, "Making a release", step by step. On top of
+it:
+
+- Releases are made locally on the maintainer's Mac, never from CI. No
+  signing secret goes to GitHub (ADR 0024).
 - Never print or read the updater key or its password
   (`TORCHSNAP_UPDATER_KEY_PATH` and `TORCHSNAP_UPDATER_KEY_PASSWORD` in
-  `release.env`);
-  `release-build` loads the file through `tools/with-release-env` for the
-  steps that need it and passes the key by path.
-- Everyday builds make no update archive. `tools/update-rehearsal` tries
-  an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
-  needs a build with the `test-update-trust` feature, which no release
-  recipe enables (ADR 0025). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
-  replaces the 24 hours between automatic update checks.
-  `TORCHSNAP_UPDATE_FEED` points an installed
-  build at another https feed; start the app with
-  `open --env TORCHSNAP_UPDATE_FEED=<url>`, since `launchctl setenv`
-  does not reach apps opened from Finder.
+  `release.env`).
+- Run `release-build` with the sandbox disabled. Notarization and signing
+  timestamps need Apple's servers.
+- From `release-build` until `release-publish` has finished, change
+  nothing in the main checkout. Prepare other changes in a worktree.
+- Docs and website changes for unreleased work go to the `next` branch of
+  torchsnap-docs or torchsnap-web, never to their `main` (torchsnap-docs
+  ADR 0003, torchsnap-web ADR 0007).

@@ -251,6 +251,12 @@ tests with full debug info for that run:
 `CARGO_PROFILE_DEV_DEBUG=true` adds variable info to a debug build
 (`.cargo/config.toml`).
 
+The tests of a module live in a file next to it, `<module>_tests.rs`,
+which the module declares with
+`#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`. A `tests.rs`
+holds the tests of a directory module. No production file has its tests
+inline. The architecture test tells test code by these names.
+
 ## Other recipes
 
 `just --list` shows every recipe with a line on what it does. A few you
@@ -1149,7 +1155,7 @@ Most are for development and tests.
 | `TORCHSNAP_GPUI_QUERY` | The text put into the search field after that first show. Only read together with `TORCHSNAP_GPUI_SHOW`. |
 | `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](https://docs.torchsnap.app/control-api/#test-instances). |
 | `TORCHSNAP_TEST_INSTANCE` | Turns the control API and its view trace on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
-| `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. |
+| `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. Start an installed app with `open --env TORCHSNAP_UPDATE_FEED=<url>`, since `launchctl setenv` does not reach apps opened from Finder. |
 | `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
 | `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. |
 | `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references. `just test-visual-update` sets it. |
