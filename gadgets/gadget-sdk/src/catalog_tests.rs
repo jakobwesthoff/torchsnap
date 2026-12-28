@@ -63,7 +63,7 @@ impl Gadget for Shelf {
     }
 
     fn query(
-        &self,
+        &mut self,
         request: &crate::QueryRequest,
     ) -> (torchsnap_gadget_ui::QueryResponse<Msg>, Cmd<Msg>) {
         let query = request.query.as_str();
@@ -101,7 +101,7 @@ impl Gadget for Peeky {
     }
 
     fn query(
-        &self,
+        &mut self,
         _request: &crate::QueryRequest,
     ) -> (torchsnap_gadget_ui::QueryResponse<Msg>, Cmd<Msg>) {
         OUTSIDE.with(|outside| outside.set(outside.get() + 1));
@@ -111,6 +111,34 @@ impl Gadget for Peeky {
     fn catalog(&self) -> Vec<ui::Item<Msg>> {
         let count = OUTSIDE.with(Cell::get);
         vec![ui::item("peek", format!("Peeked {count} times"))]
+    }
+}
+
+/// A catalog that reads a field, which a search changes.
+struct Counting {
+    searches: u32,
+}
+
+impl Gadget for Counting {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((Counting { searches: 0 }, Cmd::none()))
+    }
+
+    fn query(
+        &mut self,
+        _request: &crate::QueryRequest,
+    ) -> (torchsnap_gadget_ui::QueryResponse<Msg>, Cmd<Msg>) {
+        self.searches += 1;
+        (torchsnap_gadget_ui::QueryResponse::nothing(), Cmd::none())
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        vec![ui::item(
+            "count",
+            format!("Searched {} times", self.searches),
+        )]
     }
 }
 
@@ -463,6 +491,14 @@ fn the_harness_fails_a_catalog_that_reads_state_outside_the_value() {
 }
 
 #[test]
+#[should_panic(expected = "the catalog changed since it was last published")]
+fn a_query_that_changes_what_the_catalog_reads_publishes_nothing() {
+    let gadget = testing::start::<Counting>().expect("starts");
+    let _ = testing::query(&gadget, "q");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
 #[should_panic(expected = "does not survive its JSON")]
 fn the_harness_fails_a_catalog_entry_whose_message_does_not_encode() {
     let gadget = testing::start::<Broken>().expect("starts");
@@ -498,7 +534,7 @@ fn the_harness_passes_a_gadget_without_a_catalog() {
     assert!(testing::catalog(&gadget).is_empty());
 }
 
-without_views!(Bare, Broken, Counted, Huge, Peeky, Shelf);
+without_views!(Bare, Broken, Counted, Counting, Huge, Peeky, Shelf);
 
 // ---- what the host says of a publish ------------------------
 

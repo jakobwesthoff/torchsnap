@@ -21,7 +21,6 @@
 //!   id, forget, or open the settings. Join, leave and forget
 //!   dismiss the launcher and run in a task.
 
-use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -40,12 +39,9 @@ use api::{ApiError, Client, Network, NetworkStatus};
 use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
-/// The gadget's value. `query` takes `&self` and still has to retry a
-/// failed auth and start the poll of the networks, so the runtime sits
-/// in a `RefCell`: every borrow is released before the gadget calls the
-/// host again.
+/// The gadget's value.
 struct ZeroTierGadget {
-    runtime: RefCell<Runtime>,
+    runtime: Runtime,
 }
 
 define_gadget!(ZeroTierGadget);
@@ -53,9 +49,7 @@ define_gadget!(ZeroTierGadget);
 // =========================================================
 // Runtime state
 //
-// The value `start` returns holds one `Runtime`. It sits in a
-// `RefCell` because `query` takes `&self` and still has to retry
-// a failed auth and start the poll of the networks.
+// The value `start` returns holds one `Runtime`.
 // =========================================================
 
 struct Runtime {
@@ -308,9 +302,7 @@ impl Gadget for ZeroTierGadget {
             tasks.push(check_auth(client.clone()));
             tasks.push(poll_networks(client));
         }
-        let zerotier = ZeroTierGadget {
-            runtime: RefCell::new(runtime),
-        };
+        let zerotier = ZeroTierGadget { runtime };
         Ok((zerotier, Cmd::batch(tasks)))
     }
 
@@ -320,13 +312,13 @@ impl Gadget for ZeroTierGadget {
             GadgetEvent::SettingChanged { key, .. } if key == "manual_token" => {
                 // The user pasted a new token; re-resolve and
                 // re-validate against the daemon.
-                begin_auth(self.runtime.get_mut())
+                begin_auth(&mut self.runtime)
             }
             _ => Cmd::none(),
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let intent = query::intent_for(query);
         if matches!(intent, Intent::None) {
@@ -340,16 +332,12 @@ impl Gadget for ZeroTierGadget {
         let known_rows = merge_live_and_known(&[], &known);
 
         let mut tasks = Vec::new();
-        {
-            let mut runtime = self.runtime.borrow_mut();
-            if should_retry_auth(&runtime, &intent, &known_rows, Instant::now()) {
-                tasks.push(begin_auth(&mut runtime));
-            }
-            tasks.extend(poll_if_due(&mut runtime));
+        if should_retry_auth(&self.runtime, &intent, &known_rows, Instant::now()) {
+            tasks.push(begin_auth(&mut self.runtime));
         }
+        tasks.extend(poll_if_due(&mut self.runtime));
 
-        let runtime = self.runtime.borrow();
-        let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
+        let entries = build_search_entries(&self.runtime, &intent, &known, &known_rows);
         let response = if entries.is_empty() {
             QueryResponse::nothing()
         } else {
@@ -398,7 +386,7 @@ impl ZeroTierGadget {
             Command::Forget(network_id) => self.change_membership(network_id, Change::Forget),
 
             Command::AuthChecked(state) => {
-                self.runtime.get_mut().auth_state = state;
+                self.runtime.auth_state = state;
                 Cmd::rerun_query()
             }
             Command::Polled(listed) => self.store_poll(listed),
@@ -408,7 +396,7 @@ impl ZeroTierGadget {
                 }
                 // The daemon's networks differ from the list now, so read
                 // them again, and cancel the poll of before the change.
-                let runtime = self.runtime.get_mut();
+                let runtime = &mut self.runtime;
                 runtime.networks.polling = false;
                 runtime.networks.invalidate();
                 poll_if_due(runtime).unwrap_or_default()
@@ -430,7 +418,7 @@ impl ZeroTierGadget {
                 let _ = history::upsert_observed(&db, network, now);
             }
         }
-        let list = &mut self.runtime.get_mut().networks;
+        let list = &mut self.runtime.networks;
         list.polling = false;
         list.expired = false;
         let changed = list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
@@ -446,7 +434,7 @@ impl ZeroTierGadget {
     /// launcher closes at once; a failure reaches the console through
     /// the task's `Changed` message.
     fn change_membership(&mut self, network_id: String, change: Change) -> Cmd<Command> {
-        let runtime = self.runtime.get_mut();
+        let runtime = &mut self.runtime;
         let Some(client) = runtime.client.clone() else {
             return Cmd::show_message("ZeroTier auth not configured");
         };

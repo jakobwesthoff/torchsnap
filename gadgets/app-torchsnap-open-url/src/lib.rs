@@ -24,7 +24,6 @@
 // has answered.
 // =========================================================
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -49,9 +48,8 @@ struct OpenUrlGadget {
     /// What the lookups found, by domain. Answers the query when
     /// the host's cache is cold again.
     looked_up: HashMap<String, Site>,
-    /// The domain the running lookup is for. `query` takes `&self`
-    /// and starts the lookup, so this is where it records that.
-    pending: RefCell<Option<String>>,
+    /// The domain the running lookup is for.
+    pending: Option<String>,
 }
 define_gadget!(OpenUrlGadget);
 
@@ -264,7 +262,7 @@ impl Gadget for OpenUrlGadget {
         info!("Open URL enabled");
         let gadget = OpenUrlGadget {
             looked_up: HashMap::new(),
-            pending: RefCell::new(None),
+            pending: None,
         };
         Ok((gadget, Cmd::none()))
     }
@@ -284,9 +282,7 @@ impl Gadget for OpenUrlGadget {
                 Err(error) => Cmd::show_message(format!("copy URL to clipboard: {error}")),
             },
             GadgetEvent::Msg(Command::Looked(domain, site)) => {
-                self.pending
-                    .borrow_mut()
-                    .take_if(|pending| *pending == domain);
+                self.pending.take_if(|pending| *pending == domain);
                 if let Some(site) = site {
                     // A full map is emptied whole, every older answer
                     // with it, and the newest answer starts the next
@@ -304,7 +300,7 @@ impl Gadget for OpenUrlGadget {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let Some(detected) = detect_url(query) else {
             return (QueryResponse::nothing(), Cmd::none());
@@ -365,12 +361,11 @@ impl Gadget for OpenUrlGadget {
 
 impl OpenUrlGadget {
     /// The task that looks `domain` up, unless that lookup runs already.
-    fn start_lookup(&self, domain: &str) -> Cmd<Command> {
-        let mut pending = self.pending.borrow_mut();
-        if pending.as_deref() == Some(domain) {
+    fn start_lookup(&mut self, domain: &str) -> Cmd<Command> {
+        if self.pending.as_deref() == Some(domain) {
             return Cmd::none();
         }
-        *pending = Some(domain.to_owned());
+        self.pending = Some(domain.to_owned());
         Cmd::task(LOOKUP_TASK, look_up(domain.to_owned()))
     }
 }

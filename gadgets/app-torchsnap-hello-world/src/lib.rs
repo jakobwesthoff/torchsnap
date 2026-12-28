@@ -68,7 +68,7 @@ impl Gadget for HelloWorld {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         if query.is_empty() {
             return (QueryResponse::nothing(), Cmd::none());

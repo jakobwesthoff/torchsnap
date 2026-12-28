@@ -214,7 +214,7 @@ impl Gadget for TemplatePlugin {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let matched_prefix = request.matched_prefix.as_deref();
         if query.is_empty() {

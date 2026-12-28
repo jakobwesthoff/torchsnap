@@ -87,7 +87,7 @@ impl Gadget for Answers {
         Cmd::none()
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         let query = request.query.as_str();
         let response = match query {
             "2+2" => QueryResponse::inline(answer("4", "2+2")),

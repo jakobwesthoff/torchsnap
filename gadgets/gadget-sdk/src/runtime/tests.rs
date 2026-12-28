@@ -163,7 +163,7 @@ impl Gadget for Counter {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         let query = request.query.as_str();
         let prefix = request.matched_prefix.as_deref();
         match query {
@@ -280,7 +280,7 @@ impl Gadget for LossyGadget {
         Ok((LossyGadget, Cmd::none()))
     }
 
-    fn query(&self, _request: &QueryRequest) -> (QueryResponse<Lossy>, Cmd<Lossy>) {
+    fn query(&mut self, _request: &QueryRequest) -> (QueryResponse<Lossy>, Cmd<Lossy>) {
         let rows = vec![
             ui::item("a", "A").primary("Go", Lossy::Fine).scored(1),
             ui::item("b", "B").copy(Action::new(Lossy::Lost)).scored(1),

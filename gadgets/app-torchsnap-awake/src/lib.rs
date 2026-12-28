@@ -17,7 +17,6 @@
 //! contributes no launcher entries. Backend availability is
 //! probed once when the gadget is enabled.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -45,9 +44,8 @@ struct AwakeGadget {
     /// not installed). A `None` backend makes the gadget silent:
     /// `query` contributes nothing. Shared so a task owns its handle.
     backend: Option<Rc<dyn KeepAwakeBackend>>,
-    /// `query` takes `&self` and still starts probes and reads the
-    /// answer of the last one, so the status sits in a `RefCell`.
-    probe: RefCell<Probe>,
+    /// The status `query` shows and the probe that reads the next one.
+    probe: Probe,
 }
 
 /// The last status answer and whether another probe is under way.
@@ -68,7 +66,7 @@ impl AwakeGadget {
     fn new(backend: Option<Rc<dyn KeepAwakeBackend>>) -> Self {
         Self {
             backend,
-            probe: RefCell::new(Probe::default()),
+            probe: Probe::default(),
         }
     }
 }
@@ -405,13 +403,13 @@ impl Gadget for AwakeGadget {
         // The session is about to change, so neither the cached status
         // nor a probe that is still reading the old one is worth
         // keeping. The next query probes again.
-        let probe = self.probe.get_mut();
+        let probe = &mut self.probe;
         probe.status = None;
         probe.running = false;
         Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Op>, Cmd<Op>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Op>, Cmd<Op>) {
         let query = request.query.as_str();
         let parsed = query::parse(query);
         if matches!(parsed, Query::NoMatch) {
@@ -426,7 +424,7 @@ impl Gadget for AwakeGadget {
             return (QueryResponse::nothing(), Cmd::none());
         };
 
-        let mut probe = self.probe.borrow_mut();
+        let probe = &mut self.probe;
         let stale = probe
             .status
             .as_ref()
@@ -453,7 +451,7 @@ impl AwakeGadget {
     /// Keep the answer of a probe. The launcher queries again only when
     /// the user can see a difference.
     fn store_probe(&mut self, status: Result<SessionStatus, String>) -> Cmd<Op> {
-        let probe = self.probe.get_mut();
+        let probe = &mut self.probe;
         probe.running = false;
         let changed = probe.status.as_ref().map(|(_, known)| known) != Some(&status);
         probe.status = Some((Instant::now(), status));

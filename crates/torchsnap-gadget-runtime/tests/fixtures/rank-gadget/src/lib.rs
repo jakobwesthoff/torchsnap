@@ -32,7 +32,7 @@ impl Gadget for RankGadget {
         Cmd::none()
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         let matcher = ui::Matcher::new(&request.query);
         let rows = matcher
             .rank(&FRUITS, |fruit| matcher.score(&[fruit]))

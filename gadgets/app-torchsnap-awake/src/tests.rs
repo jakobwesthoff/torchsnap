@@ -112,8 +112,7 @@ fn probed(stdout: &str) -> testing::TestGadget<AwakeGadget> {
 /// Make the cached status `by` older than it is.
 fn age_status(gadget: &mut testing::TestGadget<AwakeGadget>, by: Duration) {
     testing::with_gadget(gadget, |awake| {
-        let mut probe = awake.probe.borrow_mut();
-        let (fetched_at, _) = probe.status.as_mut().expect("a status was probed");
+        let (fetched_at, _) = awake.probe.status.as_mut().expect("a status was probed");
         *fetched_at = fetched_at
             .checked_sub(by)
             .expect("the clock has run for longer than the age");

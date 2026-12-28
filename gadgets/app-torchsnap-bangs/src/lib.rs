@@ -161,7 +161,7 @@ impl Gadget for BangsGadget {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let Some((bang_trigger, bang_token_idx)) = find_bang_token(query) else {
             return (QueryResponse::nothing(), Cmd::none());

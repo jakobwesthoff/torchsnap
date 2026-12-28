@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadget SDK (Rust): every query returns `Row`, a transaction dereferences to
   its `SqlHandle`, and a job's step gets `&Transaction<'_>`. A gadget that
   uses SQL changes its source when it moves to this SDK.
+- Gadget SDK (Rust): `Gadget::query` takes `&mut self`. A gadget with a
+  `query` changes its signature when it moves to this SDK.
 
 ### Removed
 

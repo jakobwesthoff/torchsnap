@@ -30,7 +30,7 @@
 //!         Ok((Pomodoro { minutes }, Cmd::none()))
 //!     }
 //!
-//!     fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+//!     fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
 //!         let row = ui::item("start", format!("Focus for {} minutes", self.minutes))
 //!             .primary("Start", Msg::Start)
 //!             .scored(500);
@@ -111,7 +111,7 @@ pub trait Gadget: Sized + 'static {
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.
     /// Answers from the state at once. The host honours no effect from
     /// here.
-    fn query(&self, _request: &QueryRequest) -> (QueryResponse<Self::Msg>, Cmd<Self::Msg>) {
+    fn query(&mut self, _request: &QueryRequest) -> (QueryResponse<Self::Msg>, Cmd<Self::Msg>) {
         (QueryResponse::nothing(), Cmd::none())
     }
 

@@ -67,14 +67,18 @@ fn start_without_token() -> Started {
 }
 
 fn auth_state_of(gadget: &mut Started) -> AuthState {
-    testing::with_gadget(gadget, |zerotier| zerotier.runtime.borrow().auth_state)
+    testing::with_gadget(gadget, |zerotier| zerotier.runtime.auth_state)
 }
 
 /// Make the list of networks `by` older than it is.
 fn age_networks(gadget: &mut Started, by: Duration) {
     testing::with_gadget(gadget, |zerotier| {
-        let mut runtime = zerotier.runtime.borrow_mut();
-        let (at, _) = runtime.networks.latest.as_mut().expect("a list was polled");
+        let (at, _) = zerotier
+            .runtime
+            .networks
+            .latest
+            .as_mut()
+            .expect("a list was polled");
         *at = at
             .checked_sub(by)
             .expect("the clock has run for longer than the age");
@@ -230,7 +234,7 @@ fn a_search_about_zerotier_retries_auth_once_the_interval_has_passed() {
         let past = Instant::now()
             .checked_sub(AUTH_RETRY_INTERVAL * 2)
             .expect("the clock has run for more than the interval");
-        zerotier.runtime.borrow_mut().last_auth_attempt = Some(past);
+        zerotier.runtime.last_auth_attempt = Some(past);
     });
     let _ = titles(&gadget, "zerotier");
     assert!(waiting_urls().contains(&STATUS_URL.to_owned()));

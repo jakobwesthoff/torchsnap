@@ -211,7 +211,7 @@ impl Gadget for CalculatorGadget {
     // The calculator keeps no catalog entries and has no query prefix:
     // `=` belongs to its view, so `query` only ever sees queries
     // without a prefix.
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let matched_prefix = request.matched_prefix.as_deref();
         let response = match matched_prefix {
