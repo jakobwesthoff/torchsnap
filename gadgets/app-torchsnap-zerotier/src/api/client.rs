@@ -53,11 +53,15 @@ impl Client {
     /// validate that the token the resolver picked is
     /// actually accepted by the daemon (HTTP 200 means
     /// "auth works"; 401/403 means
-    /// [`ApiError::AuthRejected`]).
+    /// [`ApiError::AuthRejected`]). An answer that is no JSON comes
+    /// from another program on the port.
     pub async fn status(&self) -> Result<(), ApiError> {
-        self.fetch(HttpMethod::Get, "/status", None, ACTION_TIMEOUT_MS)
+        let body = self
+            .fetch(HttpMethod::Get, "/status", None, ACTION_TIMEOUT_MS)
             .await?;
-        Ok(())
+        serde_json::from_slice::<serde::de::IgnoredAny>(&body)
+            .map(|_| ())
+            .map_err(|e| ApiError::MalformedResponse(e.to_string()))
     }
 
     /// Join a network. Empty body — the daemon picks defaults

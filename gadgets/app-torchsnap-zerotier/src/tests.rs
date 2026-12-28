@@ -177,12 +177,13 @@ fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
 }
 
 #[test]
-fn an_accepted_token_validates_whatever_the_status_body_says() {
+fn a_status_answer_that_is_no_json_is_reported_as_not_running() {
     let mut gadget = start_with_token();
 
-    let _ = answer_status(&mut gadget, answer(200, ""));
+    let _ = answer_status(&mut gadget, answer(200, "<html>another program</html>"));
 
-    assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+    assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+    assert_eq!(titles(&gadget, "zerotier"), ["ZeroTier daemon not running"]);
 }
 
 #[test]
