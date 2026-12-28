@@ -3175,11 +3175,35 @@ fn the_app_icons_key_asks_for_the_icon_cache() {
         request,
         torchsnap_gadget_services::caps::CapRequest::IconCache
     )));
-    let without = requests_for_manifest("");
-    assert!(!without.iter().any(|request| matches!(
+    for tail in ["", "\n[permissions]\nclipboard = true\n"] {
+        let without = requests_for_manifest(tail);
+        assert!(
+            !without.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::IconCache
+            )),
+            "{tail:?}"
+        );
+    }
+}
+
+#[test]
+fn the_website_metadata_key_asks_for_the_metadata_service() {
+    let with = requests_for_manifest("\n[permissions]\nwebsite-metadata = true\n");
+    assert!(with.iter().any(|request| matches!(
         request,
-        torchsnap_gadget_services::caps::CapRequest::IconCache
+        torchsnap_gadget_services::caps::CapRequest::WebsiteMetadata
     )));
+    for tail in ["", "\n[permissions]\nclipboard = true\n"] {
+        let without = requests_for_manifest(tail);
+        assert!(
+            !without.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::WebsiteMetadata
+            )),
+            "{tail:?}"
+        );
+    }
 }
 
 #[test]

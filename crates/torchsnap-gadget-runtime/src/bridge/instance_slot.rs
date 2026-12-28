@@ -175,7 +175,7 @@ impl InstanceSlot {
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),
                 app_icons: self.app_icons.clone(),
-                favicons: self.caps.website_metadata.is_some(),
+                favicons: self.icon_grants().favicons,
                 // A new instance brings a new intake, so a reload or an update
                 // reads the package's files afresh.
                 images: crate::view_images::ImageIntake::new(Some({
