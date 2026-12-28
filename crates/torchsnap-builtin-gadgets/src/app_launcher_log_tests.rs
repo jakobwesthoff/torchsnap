@@ -92,17 +92,8 @@ impl InstalledApps for PanickingWith {
 fn gadget(discovery: impl InstalledApps + 'static) -> (tempfile::TempDir, AppLauncherGadget) {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = Arc::new(ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(dir.path().to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     });
     (dir, AppLauncherGadget::new(caps, discovery))
 }

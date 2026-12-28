@@ -4,20 +4,36 @@
 
 use super::*;
 
-fn no_caps() -> ProvisionedCaps {
-    ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    }
+/// A capability a gadget did not request must not be there by default. The
+/// pattern names every field and has no `..`, so a new capability does not
+/// compile until it is checked here.
+#[test]
+fn a_default_grants_no_capability() {
+    let ProvisionedCaps {
+        opener,
+        http,
+        filesystem,
+        command,
+        clipboard,
+        sql_storage,
+        website_metadata,
+        icon_cache,
+        settings,
+        frecency,
+        path_resolver,
+    } = ProvisionedCaps::default();
+
+    assert!(opener.is_none());
+    assert!(http.is_none());
+    assert!(filesystem.is_none());
+    assert!(command.is_none());
+    assert!(clipboard.is_none());
+    assert!(sql_storage.is_none());
+    assert!(website_metadata.is_none());
+    assert!(icon_cache.is_none());
+    assert!(settings.is_none());
+    assert!(frecency.is_none());
+    assert!(path_resolver.is_none());
 }
 
 /// The message of the panic `call` raises.
@@ -32,7 +48,7 @@ fn panic_message(call: impl FnOnce() + std::panic::UnwindSafe) -> String {
 
 #[test]
 fn an_accessor_for_a_missing_capability_says_why_the_capability_should_be_there() {
-    let caps = no_caps();
+    let caps = ProvisionedCaps::default();
 
     let message = panic_message(std::panic::AssertUnwindSafe(|| {
         caps.opener();

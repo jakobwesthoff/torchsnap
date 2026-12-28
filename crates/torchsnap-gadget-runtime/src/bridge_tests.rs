@@ -203,7 +203,6 @@ pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedC
         http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
             vec![],
         ))),
-        filesystem: None,
         command: Some(Arc::new(
             torchsnap_gadget_services::caps::CommandCap::from_compiled_rules(
                 Vec::new(),
@@ -213,12 +212,7 @@ pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedC
         clipboard: Some(Arc::new(
             torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_, _| Ok(()))),
         )),
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     }
 }
 

@@ -1339,19 +1339,7 @@ impl GadgetHost {
         use torchsnap_gadget_services::caps::*;
         use torchsnap_gadget_services::host_api::frecency::GadgetFrecency;
 
-        let mut caps = ProvisionedCaps {
-            opener: None,
-            http: None,
-            filesystem: None,
-            command: None,
-            clipboard: None,
-            sql_storage: None,
-            website_metadata: None,
-            icon_cache: None,
-            settings: None,
-            frecency: None,
-            path_resolver: None,
-        };
+        let mut caps = ProvisionedCaps::default();
 
         // Build GadgetPaths if any request needs path resolution
         // (PathResolver, Filesystem, or Command all require it).

@@ -107,19 +107,7 @@ fn provision(
     store: &Arc<dyn SettingsStore>,
     panel: &Arc<RecordingHost>,
 ) -> Arc<ProvisionedCaps> {
-    let mut caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
+    let mut caps = ProvisionedCaps::default();
     let requests = WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), source.as_ref())
         .expect("the capability requests resolve");
     for request in requests {

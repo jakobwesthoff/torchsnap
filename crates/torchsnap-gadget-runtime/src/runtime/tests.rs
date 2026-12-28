@@ -722,14 +722,7 @@ fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
             Box::new(|_, _| Ok(())),
         ))),
         http: Some(Arc::new(HttpCap::new(vec![]))),
-        filesystem: None,
-        command: None,
         clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(
             torchsnap_base::paths::GadgetPaths {
                 platform: Arc::new(torchsnap_base::paths::PlatformPaths {
@@ -741,6 +734,7 @@ fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
                 gadget_archive: std::path::PathBuf::from("/tmp/test-archive"),
             },
         )))),
+        ..Default::default()
     }
 }
 

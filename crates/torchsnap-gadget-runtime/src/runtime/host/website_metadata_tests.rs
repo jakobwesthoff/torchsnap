@@ -71,8 +71,6 @@ fn make_env(enabled: bool) -> ShimEnv {
             }),
         ))),
         http: Some(Arc::new(HttpCap::new(Vec::new()))),
-        filesystem: None,
-        command: None,
         clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| {
             Err(
                 torchsnap_gadget_services::host_api::host::HostError::Clipboard(
@@ -80,15 +78,11 @@ fn make_env(enabled: bool) -> ShimEnv {
                 ),
             )
         })))),
-        sql_storage: None,
         website_metadata: if enabled {
             Some(Arc::new(WebsiteMetadataCap::new(svc)))
         } else {
             None
         },
-        icon_cache: None,
-        settings: None,
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(GadgetPaths {
             platform: Arc::new(PlatformPaths {
                 home: std::path::PathBuf::from("/tmp/test-home"),
@@ -98,6 +92,7 @@ fn make_env(enabled: bool) -> ShimEnv {
             gadget_data: std::path::PathBuf::from("/tmp/test-gadget-data"),
             gadget_archive: std::path::PathBuf::from("/tmp/test-gadget-archive"),
         })))),
+        ..Default::default()
     });
 
     let console = torchsnap_base::console::Collector::new(false).log();

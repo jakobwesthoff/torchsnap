@@ -76,17 +76,8 @@ impl SettingsDiscovery for FakeDiscovery {
 fn gadget_with(discovery: FakeDiscovery) -> (tempfile::TempDir, SystemPreferencesGadget) {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(dir.path().to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     };
     let gadget = SystemPreferencesGadget::new(Arc::new(caps), discovery);
     (dir, gadget)
@@ -288,17 +279,8 @@ fn scan_failure() -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
 
 fn gadget_over(icon_dir: &std::path::Path, discovery: ScriptedPanes) -> SystemPreferencesGadget {
     let caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(icon_dir.to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     };
     SystemPreferencesGadget::new(Arc::new(caps), discovery)
 }
@@ -542,17 +524,8 @@ impl SettingsDiscovery for PanicsOnce {
 fn a_rescan_after_a_panicking_discovery_still_runs() {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(dir.path().to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     };
     let gadget = SystemPreferencesGadget::new(
         Arc::new(caps),

@@ -291,7 +291,7 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
         source,
         dir,
         compile_cache,
-        no_caps(),
+        Arc::default(),
     )
     .expect("bridge");
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -1353,27 +1353,11 @@ fn slot_aggregation_produces_expected_source_map() {
 // next gadget.
 // -------------------------------------------------------
 
-fn no_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
-    Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    })
-}
-
 #[test]
 fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
     let (shortcut_signal, _unread) = mpsc::channel(1);
     let result = build_slot::<MockGadget, _>(
-        no_caps(),
+        Arc::default(),
         |_caps| anyhow::bail!("compile WASM component"),
         GadgetSourceKind::User,
         SlotLinks {
@@ -1402,7 +1386,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
     let (shortcut_signal, mut shortcut_signals) = mpsc::channel(1);
 
     let slot = build_slot(
-        no_caps(),
+        Arc::default(),
         |_caps| Ok(MockGadget::new("weather")),
         GadgetSourceKind::Dev,
         SlotLinks {

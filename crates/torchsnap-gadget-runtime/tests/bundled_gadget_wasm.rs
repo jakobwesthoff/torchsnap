@@ -215,19 +215,7 @@ fn provision(
 ) -> Arc<ProvisionedCaps> {
     let manifest = source.manifest();
     let id = manifest.gadget.id.as_str();
-    let mut caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
+    let mut caps = ProvisionedCaps::default();
     let requests = WasmGadgetBridge::cap_requests_from_manifest(manifest, source.as_ref())
         .expect("the manifest's capability requests resolve");
     for request in requests {

@@ -77,11 +77,8 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
             vec!["CREATE TABLE _gate_probe (id INTEGER PRIMARY KEY);".to_owned()],
             std::time::Duration::from_secs(10),
         ))),
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(paths))),
+        ..Default::default()
     };
     (caps, dir)
 }
@@ -97,22 +94,6 @@ fn versioned(name: &str) -> String {
 }
 
 /// Caps with nothing provisioned.
-fn empty_caps() -> ProvisionedCaps {
-    ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    }
-}
-
 // ----- split_import --------------------------------------
 
 #[test]
@@ -180,7 +161,7 @@ fn unprovisioned_caps_fail_check() {
 
 #[test]
 fn no_gated_interface_provisioned_with_empty_caps() {
-    let caps = empty_caps();
+    let caps = ProvisionedCaps::default();
     for name in [
         "clipboard",
         "sql-storage",
@@ -202,8 +183,12 @@ fn settings_and_frecency_need_no_permission() {
         versioned("torchsnap:host/settings@TRACK.0"),
         versioned("torchsnap:host/frecency@TRACK.0"),
     ];
-    validate_imports(imports.iter().map(String::as_str), &empty_caps(), &gid("g"))
-        .expect("a gadget reads its own settings and usage without a grant");
+    validate_imports(
+        imports.iter().map(String::as_str),
+        &ProvisionedCaps::default(),
+        &gid("g"),
+    )
+    .expect("a gadget reads its own settings and usage without a grant");
 }
 
 #[test]
@@ -214,8 +199,10 @@ fn unknown_interface_is_not_provisioned() {
 
 #[test]
 fn individual_cap_presence_checked_correctly() {
-    let mut caps = empty_caps();
-    caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(())))));
+    let caps = ProvisionedCaps {
+        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
+        ..Default::default()
+    };
     assert!(is_provisioned("clipboard", &caps));
     assert!(!is_provisioned("sql-storage", &caps));
 }
@@ -229,8 +216,13 @@ fn individual_cap_presence_checked_correctly() {
 fn validate_passes_for_minimal_gadget_with_empty_caps() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(MINIMAL_GADGET_WASM);
-    validate(&component, runtime.engine(), &empty_caps(), &gid("minimal"))
-        .expect("minimal gadget should pass with no caps");
+    validate(
+        &component,
+        runtime.engine(),
+        &ProvisionedCaps::default(),
+        &gid("minimal"),
+    )
+    .expect("minimal gadget should pass with no caps");
 }
 
 /// A gadget that only sleeps imports `requests` and nothing gated, so it
@@ -260,7 +252,7 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
     validate(
         &component,
         runtime.engine(),
-        &empty_caps(),
+        &ProvisionedCaps::default(),
         &gid("requests"),
     )
     .expect("the requests import is open to every gadget");
@@ -349,7 +341,7 @@ fn validate_rejects_missing_gated_imports() {
     let err = validate(
         &component,
         runtime.engine(),
-        &empty_caps(),
+        &ProvisionedCaps::default(),
         &gid("test-gadget"),
     )
     .expect_err("should fail with empty caps");
@@ -391,8 +383,13 @@ fn validate_lists_only_missing_interfaces() {
 fn validate_error_is_sorted() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
-    let err = validate(&component, runtime.engine(), &empty_caps(), &gid("test"))
-        .expect_err("should fail");
+    let err = validate(
+        &component,
+        runtime.engine(),
+        &ProvisionedCaps::default(),
+        &gid("test"),
+    )
+    .expect_err("should fail");
     let msg = format!("{err}");
     let start = msg.find('[').expect("has [") + 1;
     let end = msg.find(']').expect("has ]");
@@ -536,7 +533,10 @@ fn every_gated_interface_has_a_capability_arm() {
         if *interface != "website-metadata" {
             assert!(is_provisioned(interface, &full), "{interface}");
         }
-        assert!(!is_provisioned(interface, &empty_caps()), "{interface}");
+        assert!(
+            !is_provisioned(interface, &ProvisionedCaps::default()),
+            "{interface}"
+        );
     }
 }
 
@@ -544,8 +544,8 @@ fn every_gated_interface_has_a_capability_arm() {
 fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
     let zzz = versioned("torchsnap:gadget/zzz@TRACK.0");
     let imports = ["wasi:cli/stdout@0.2.9", zzz.as_str(), "foo:bar/x@1.0.0"];
-    let error =
-        validate_imports(imports.into_iter(), &empty_caps(), &gid("g")).expect_err("unknown");
+    let error = validate_imports(imports.into_iter(), &ProvisionedCaps::default(), &gid("g"))
+        .expect_err("unknown");
     assert_eq!(
         error.to_string(),
         format!(

@@ -64,19 +64,7 @@ impl SystemActions for FakeActions {
 }
 
 fn gadget_with(actions: Arc<FakeActions>) -> SystemCommandsGadget {
-    let caps = Arc::new(ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    });
+    let caps = Arc::new(ProvisionedCaps::default());
     SystemCommandsGadget::new(caps, actions)
 }
 

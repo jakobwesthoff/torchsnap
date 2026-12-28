@@ -180,17 +180,8 @@ fn failure() -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
 
 fn caps_with_icons_in(icon_dir: &Path) -> Arc<ProvisionedCaps> {
     Arc::new(ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(icon_dir.to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     })
 }
 
@@ -223,16 +214,8 @@ fn caps_revealing(
     );
     let caps = Arc::new(ProvisionedCaps {
         opener: Some(Arc::new(opener)),
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
         icon_cache: Some(Arc::new(IconCache::new(icon_dir.to_path_buf()))),
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     });
     (caps, reveals)
 }
