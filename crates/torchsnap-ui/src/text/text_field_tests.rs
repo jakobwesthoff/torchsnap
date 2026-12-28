@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{
     ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem,
-    TestAppContext, VisualTestContext, point,
+    TestAppContext, VisualTestContext, point, size,
 };
 
 use super::*;
