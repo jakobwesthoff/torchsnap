@@ -62,7 +62,6 @@ pub struct WasmGadgetBridge {
     /// How the gadget's prefixes relate to the bundled gadgets'; without
     /// it only the shape rules apply to the prefixes it describes.
     prefix_context: Option<PrefixContext>,
-    gadget_id: GadgetId,
     /// Materialized from the manifest's `[storage.sql]` section at
     /// construction, mirroring the `SqlStorageConfig` cap request built
     /// in `cap_requests_from_manifest`. Each instance opens its own
@@ -71,38 +70,8 @@ pub struct WasmGadgetBridge {
     /// without reaching into `caps`.
     #[allow(dead_code)]
     sql_config: SqlConfig,
-    /// Retained so `enable()` can stash it on `GadgetState`
-    /// for the `assets::read` / `assets::exists` host
-    /// imports, which call into the source at runtime
-    /// (during guest `enable`, search, messaging) long after
-    /// bridge construction.
-    ///
-    /// Stored as `Arc<_>` because the same underlying source
-    /// is simultaneously retained by the `GadgetSourceRegistry`,
-    /// from which `torchsnap-app` reads gadget icon files.
-    /// Two independent owners of the same source — shared
-    /// ownership = `Arc`. `Box` would force a double-open
-    /// (re-mmap'ing the zip for `ArchiveSource`) or break
-    /// the registry side of the contract.
-    ///
-    /// The `+ Send + Sync` bound is required by the dyn
-    /// type signature because the bridge crosses threads
-    /// via the lane's tasks. The `GadgetSource`
-    /// trait itself is already declared
-    /// `pub trait GadgetSource: Send + Sync`, so every impl
-    /// already qualifies — the bound here is purely a
-    /// compile-time assertion.
-    gadget_source: Arc<dyn GadgetSource + Send + Sync>,
-    /// Resolves WIT `app-icon` entry icons to cached icon paths.
-    /// Present iff the gadget holds the `icon-cache` capability;
-    /// `None` otherwise, in which case `AppIcon` entries are
-    /// dropped with a warning when the catalog is read and when a
-    /// search answer is converted.
-    app_icon_resolver: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
     /// The live guest instance and what tears it down.
     slot: Arc<InstanceSlot>,
-    /// Console handle whose records are about this gadget.
-    console: Log,
     /// How long a disable waits for a running call before it cuts it.
     teardown_times: TeardownTimes,
     /// How long a running lane call may last before the host stops
@@ -110,8 +79,6 @@ pub struct WasmGadgetBridge {
     busy_times: BusyTimes,
     /// When the console hears of migrations that still run.
     migration_notices: MigrationNotices,
-    /// Told where a start has got to, so a test can hold or cut it there.
-    probe: Arc<dyn StartProbe>,
 }
 
 /// What a settings page shows for an action that failed without saying why.
@@ -311,10 +278,17 @@ struct InstanceSlot {
     gadget_id: GadgetId,
     /// Mints the ids of the gadget's view sessions across its instances.
     session_ids: Arc<AtomicU64>,
-    /// Resolves the app icons of the gadget's views.
-    view_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
-    /// The gadget's package, which the views' trees name image files of.
-    view_files: Arc<dyn GadgetSource + Send + Sync>,
+    /// Resolves WIT `app-icon` entry icons to cached icon paths.
+    /// Present iff the gadget holds the `icon-cache` capability;
+    /// `None` otherwise, in which case `AppIcon` entries are
+    /// dropped with a warning when the catalog is read and when a
+    /// search answer is converted.
+    app_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
+    /// The gadget's package. An instance reads its assets from it, and
+    /// the views' trees name image files of it. The
+    /// `GadgetSourceRegistry` holds the same source, from which the app
+    /// reads gadget icon files.
+    source: Arc<dyn GadgetSource + Send + Sync>,
     gadget_name: String,
     /// Disk-cached compiled component with lazy acquire/release.
     /// Owns the `Arc<WasmRuntime>` reference internally.
@@ -379,9 +353,8 @@ struct InstanceSlot {
     /// host turns the gadget off only once `enable()` returned, so calls
     /// that passed its gate before find the slot empty.
     start_failed: AtomicBool,
-    /// Told when `ensure_instance` holds the instance lock before it
-    /// instantiates the component, and of each instance's request table.
-    /// The bridge and its instances share it.
+    /// Told where a start has got to, so a test can hold or cut it there,
+    /// and of each instance's request table. The instances share it.
     probe: Arc<dyn StartProbe>,
 }
 
@@ -448,11 +421,11 @@ impl InstanceSlot {
             },
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),
-                app_icons: self.view_icons.clone(),
+                app_icons: self.app_icons.clone(),
                 // A new instance brings a new intake, so a reload or an update
                 // reads the package's files afresh.
                 images: super::view_images::ImageIntake::new(Some({
-                    let source = Arc::clone(&self.view_files);
+                    let source = Arc::clone(&self.source);
                     Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
                 })),
                 markdown: super::view_markdown::MarkdownIntake::default(),
@@ -822,8 +795,7 @@ impl WasmGadgetBridge {
     fn with_start_probe(mut self, probe: Arc<dyn StartProbe>) -> Self {
         Arc::get_mut(&mut self.slot)
             .expect("no start has shared the slot yet")
-            .probe = Arc::clone(&probe);
-        self.probe = probe;
+            .probe = probe;
         self
     }
 
@@ -873,22 +845,18 @@ impl WasmGadgetBridge {
 
         let cached = CachedComponent::new(runtime, log, Arc::clone(&source), compile_cache);
 
-        let app_icon_resolver = caps.icon_cache.as_ref().map(|cache| {
-            torchsnap_gadget_services::images::icons::AppIconResolver::new(Arc::clone(cache))
-        });
-
         let slot = Arc::new(InstanceSlot {
             gadget_id: gadget_id.clone(),
             session_ids: Arc::new(AtomicU64::new(0)),
-            view_icons: caps.icon_cache.as_ref().map(|cache| {
+            app_icons: caps.icon_cache.as_ref().map(|cache| {
                 torchsnap_gadget_services::images::icons::AppIconResolver::new(Arc::clone(cache))
             }),
-            view_files: Arc::clone(&source),
+            source,
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),
             instance: Mutex::new(None),
             caps: Arc::clone(&caps),
-            console: console.clone(),
+            console,
             crashed: AtomicBool::new(false),
             crash_hook: std::sync::OnceLock::new(),
             host_notes: std::sync::OnceLock::new(),
@@ -909,16 +877,11 @@ impl WasmGadgetBridge {
         Ok(Self {
             manifest,
             prefix_context: None,
-            gadget_id,
             slot,
             sql_config,
-            gadget_source: source,
-            app_icon_resolver,
-            console,
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             migration_notices: MigrationNotices::default(),
-            probe: Arc::new(Unobserved),
         })
     }
 
@@ -956,14 +919,16 @@ impl WasmGadgetBridge {
     /// Write a record about this gadget for a bridge-level event
     /// that the instance's own call records do not cover.
     fn log(&self, level: Level, target: &'static str, message: String) {
-        self.console.write(level, target, message, Vec::new(), None);
+        self.slot
+            .console
+            .write(level, target, message, Vec::new(), None);
     }
 
     /// The error that tells the user about a gadget API mismatch. The
     /// developer's wording goes to the log.
     fn api_mismatch_error(&self, mismatch: &api::ApiMismatch) -> anyhow::Error {
         self.log(Level::Warn, "gadget.enable", mismatch.to_string());
-        anyhow::anyhow!(mismatch.user_message(&self.manifest.gadget.name))
+        anyhow::anyhow!(mismatch.user_message(&self.slot.gadget_name))
     }
 
     /// Clone the live instance out of the slot for a guest call. `None`
@@ -1057,7 +1022,7 @@ impl WasmGadgetBridge {
             .check_gadget_api()
             .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
 
-        self.probe.before_instance(self);
+        self.slot.probe.before_instance(self);
 
         // A start cut before its database opens leaves the database alone:
         // the migrations of a gadget the user no longer wants do not run.
@@ -1099,7 +1064,7 @@ impl WasmGadgetBridge {
             return Err(error);
         }
 
-        instance.set_gadget_source(Arc::clone(&self.gadget_source));
+        instance.set_gadget_source(Arc::clone(&self.slot.source));
         if let Some(database) = database {
             instance.set_sql_storage(database);
         }
@@ -1111,7 +1076,7 @@ impl WasmGadgetBridge {
             return Err(e);
         }
 
-        self.probe.after_guest_start(self);
+        self.slot.probe.after_guest_start(self);
 
         // A cut that stopped the instance makes every later guest call of
         // the start a trap, so the start ends at the next look here. The
@@ -1134,7 +1099,7 @@ impl WasmGadgetBridge {
             lane.open();
         }
 
-        self.probe.after_start(self);
+        self.slot.probe.after_start(self);
 
         Ok(())
     }
@@ -1162,24 +1127,24 @@ impl WasmGadgetBridge {
         // after it. This one holds the migration notes together with the
         // end of the open, and the console's watchdog can name it while
         // the migrations run.
-        let op = self.console.op("gadget.database");
+        let op = self.slot.console.op("gadget.database");
         let watch = Arc::new(MigrationWatch {
             started: std::time::Instant::now(),
             every: self.migration_notices.every,
             timers: Arc::clone(&self.migration_notices.timers),
-            console: self.console.with_op(op.id()),
-            gadget_name: self.manifest.gadget.name.clone(),
+            console: self.slot.console.with_op(op.id()),
+            gadget_name: self.slot.gadget_name.clone(),
             state: Mutex::default(),
         });
         watch.arm(self.migration_notices.first);
         // Ends the records however the open ends, an unwinding one included,
         // so no timer goes on re-arming for an open that is gone.
         let _ended = MigrationWatchEnd(Arc::clone(&watch));
-        self.probe.before_database(self);
+        self.slot.probe.before_database(self);
         let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
         watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
         // The error of a failed open reaches the console through `start_up`.
-        let name = &self.manifest.gadget.name;
+        let name = &self.slot.gadget_name;
         match &opened {
             Ok(_) => op.finish_at(Level::Debug, format!("Opened the database of {name}")),
             Err(_) => op.finish_at(Level::Debug, format!("Did not open the database of {name}")),
@@ -1264,7 +1229,7 @@ impl WasmGadgetBridge {
 
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &GadgetId {
-        &self.manifest.gadget.id
+        &self.slot.gadget_id
     }
 
     fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
@@ -1459,7 +1424,7 @@ impl Gadget for WasmGadgetBridge {
                 "gadget.disable",
                 format!(
                     "{} did not stop in time and was turned off",
-                    self.manifest.gadget.name
+                    self.slot.gadget_name
                 ),
             );
             // A call that ignored the cut still holds the store, and
@@ -1508,11 +1473,11 @@ impl Gadget for WasmGadgetBridge {
             Event::SettingsAction(item.to_owned()),
             stamp,
         )?;
-        let outcome = outcome_of(update.update.effects, &self.console, update.op);
+        let outcome = outcome_of(update.update.effects, &self.slot.console, update.op);
         let judged = judge_settings_action(outcome.effects);
         for (name, count) in &judged.dropped {
             torchsnap_base::record!(
-                self.console.with_op(update.op),
+                self.slot.console.with_op(update.op),
                 Warn,
                 "gadget.effect",
                 effect = *name,
@@ -1622,7 +1587,11 @@ impl Gadget for WasmGadgetBridge {
             Event::Shortcut(shortcut_id.to_owned()),
             stamp,
         )?;
-        Ok(outcome_of(update.update.effects, &self.console, update.op))
+        Ok(outcome_of(
+            update.update.effects,
+            &self.slot.console,
+            update.op,
+        ))
     }
 
     fn search_prefixes(&self) -> Arc<[String]> {
@@ -1665,11 +1634,16 @@ impl ErasedSearch for WasmGadgetBridge {
             return Arc::from([]);
         };
         let resolver = self
-            .app_icon_resolver
+            .slot
+            .app_icons
             .as_ref()
             .map(|r| r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon);
         catalog.snapshot(|entries| {
-            super::bindings::resolve_catalog_entries_asset_icons(entries, &self.gadget_id, resolver)
+            super::bindings::resolve_catalog_entries_asset_icons(
+                entries,
+                &self.slot.gadget_id,
+                resolver,
+            )
         })
     }
 
@@ -1679,7 +1653,11 @@ impl ErasedSearch for WasmGadgetBridge {
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
-        Ok(outcome_of(update.update.effects, &self.console, update.op))
+        Ok(outcome_of(
+            update.update.effects,
+            &self.slot.console,
+            update.op,
+        ))
     }
 
     fn search(
@@ -1725,9 +1703,9 @@ impl ErasedSearch for WasmGadgetBridge {
                 }
                 let mut converted = super::ui_tree::convert_answer(
                     answer,
-                    &self.gadget_id,
+                    &self.slot.gadget_id,
                     self.inline_permitted(),
-                    self.app_icon_resolver.as_ref().map(|r| {
+                    self.slot.app_icons.as_ref().map(|r| {
                         r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
                     }),
                 );
@@ -1795,7 +1773,7 @@ impl WasmGadgetBridge {
     /// Whether the constructor built an `AppIconResolver` — present
     /// iff the `icon_cache` capability was provisioned.
     pub(crate) fn has_app_icon_resolver(&self) -> bool {
-        self.app_icon_resolver.is_some()
+        self.slot.app_icons.is_some()
     }
 }
 

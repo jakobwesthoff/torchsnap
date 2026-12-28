@@ -2361,7 +2361,7 @@ fn a_background_event_for_a_component_without_gadget_events_warns_by_gadget_and_
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
     let warned = warnings(&collector);
-    let name = &bridge.gadget_id;
+    let name = &bridge.slot.gadget_id;
     assert!(
         warned.iter().any(|message| message.contains(name.as_str())
             && message.contains("setting")
@@ -7294,12 +7294,12 @@ fn target_rig_over(
         Arc::clone(&table),
         weak,
         clock,
-        bridge.console.clone(),
+        bridge.slot.console.clone(),
         TickSource {
             timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
             link: Arc::new(LaneLink::default()),
         },
-        ViewTrees::new(bridge.gadget_id.clone()),
+        ViewTrees::new(bridge.slot.gadget_id.clone()),
     );
     TargetRig {
         target,
