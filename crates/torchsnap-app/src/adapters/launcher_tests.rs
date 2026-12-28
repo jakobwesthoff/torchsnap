@@ -4,6 +4,8 @@
 
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
 
 use super::*;
@@ -761,7 +763,7 @@ impl ErasedSearch for CommandGadget {
             .collect()
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         match command {
             "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
             _ => Ok(NativeOutcome::dismiss()),
@@ -870,7 +872,12 @@ struct InlineGadget {
 }
 
 impl ErasedSearch for InlineGadget {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let offer = core_types::InlineOffer {
             owner: gid("inline-gadget"),
             key: "answer".into(),
@@ -890,7 +897,7 @@ impl ErasedSearch for InlineGadget {
         })
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()
             .expect("no test thread panics while holding the lock")
@@ -1534,7 +1541,7 @@ struct ViewGadget {
 }
 
 impl ErasedSearch for ViewGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::dismiss())
     }
 }
@@ -1973,7 +1980,12 @@ impl ErasedSearch for GatedGadget {
         clippy::disallowed_methods,
         reason = "the test waits for a host thread, which no GPUI executor drives"
     )]
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let gate = self
             .gate
             .lock()
@@ -1999,7 +2011,7 @@ impl ErasedSearch for GatedGadget {
         ]))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::dismiss())
     }
 }

@@ -37,6 +37,7 @@
 // via the factory-based registration API.
 // =========================================================
 
+use crate::host_api::entry_store::SearchOrder;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -238,20 +239,15 @@ pub trait Gadget: ErasedSearch {
         vec![]
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-
-    /// [`Gadget::handle_shortcut`] for the press `stamp` stands for. Only a
-    /// gadget whose background calls need the stamp (a WASM gadget) reads
-    /// it; the default ignores it.
-    fn handle_shortcut_stamped(
+    /// The press of the gadget's shortcut `shortcut_id`. `stamp` stands for
+    /// the press; a gadget whose background calls need it (a WASM gadget)
+    /// passes it on.
+    fn handle_shortcut(
         &self,
-        shortcut_id: &str,
-        stamp: Option<UserStamp>,
+        _shortcut_id: &str,
+        _stamp: Option<UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
-        let _ = stamp;
-        self.handle_shortcut(shortcut_id)
+        Ok(NativeOutcome::none())
     }
 
     /// The prefixes the host routes to this gadget while it runs. A shared
@@ -287,22 +283,15 @@ pub trait Gadget: ErasedSearch {
         anyhow::bail!("the gadget has no statistics \"{item}\"")
     }
 
-    /// Runs the action item `item` of the gadget's settings page. A gadget
-    /// whose page has such items answers them here.
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
-        anyhow::bail!("the gadget has no action \"{item}\"")
-    }
-
-    /// [`Gadget::settings_action`] for the click `stamp` stands for. Only a
-    /// gadget whose calls need the stamp (a WASM gadget) reads it; the
-    /// default ignores it.
-    fn settings_action_stamped(
+    /// Runs the action item `item` of the gadget's settings page, for the
+    /// click `stamp` stands for. A gadget whose page has such items answers
+    /// them here.
+    fn settings_action(
         &self,
         item: &str,
-        stamp: Option<UserStamp>,
+        _stamp: Option<UserStamp>,
     ) -> anyhow::Result<SettingsActionReply> {
-        let _ = stamp;
-        self.settings_action(item)
+        anyhow::bail!("the gadget has no action \"{item}\"")
     }
 
     /// The page Settings draw for this gadget (ADR 15). Without one
@@ -355,38 +344,22 @@ pub trait ErasedSearch: Send + Sync {
         Arc::from([])
     }
 
-    fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    /// The answer to one query. `order` says where the call stands among the
+    /// host's searches; only a gadget that may skip a call a newer one
+    /// overtook (a WASM gadget) reads it.
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         None
     }
 
-    /// [`ErasedSearch::search`] as the host calls it, with where the call
-    /// stands among its searches. Only a gadget that may skip a call a
-    /// newer one overtook (a WASM gadget) reads `order`; the default
-    /// ignores it.
-    fn search_ordered(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-        order: crate::host_api::entry_store::SearchOrder,
-    ) -> Option<GadgetResponse> {
-        let _ = order;
-        self.search(query, matched_prefix)
-    }
-
-    /// Run the command of the action the user triggered.
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome>;
-
-    /// [`ErasedSearch::execute`] for the key press `stamp` stands for. Only
-    /// a gadget whose background calls need the stamp (a WASM gadget)
-    /// reads it; the default ignores it.
-    fn execute_stamped(
-        &self,
-        command: &str,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
-        let _ = stamp;
-        self.execute(command)
-    }
+    /// Run the command of the action the user triggered. `stamp` stands for
+    /// the key press; a gadget whose background calls need it (a WASM
+    /// gadget) passes it on.
+    fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome>;
 }
 
 /// Search for native gadgets, typed by the gadget's command.
@@ -403,11 +376,16 @@ pub trait Search: Send + Sync {
         &self,
         _query: &str,
         _matched_prefix: Option<&str>,
+        _order: SearchOrder,
     ) -> Option<GadgetResponse<Self::Command>> {
         None
     }
 
-    fn execute(&self, command: Self::Command) -> anyhow::Result<NativeOutcome>;
+    fn execute(
+        &self,
+        command: Self::Command,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome>;
 }
 
 impl<T: Search> ErasedSearch for T {
@@ -415,13 +393,18 @@ impl<T: Search> ErasedSearch for T {
         encode_catalog(Search::entries(self))
     }
 
-    fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
-        Search::search(self, query, matched_prefix).map(encode_response)
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+        order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        Search::search(self, query, matched_prefix, order).map(encode_response)
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         let command = serde_json::from_str::<T::Command>(command).context("command decode")?;
-        Search::execute(self, command)
+        Search::execute(self, command, stamp)
     }
 }
 

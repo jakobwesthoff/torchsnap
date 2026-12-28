@@ -40,6 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
 use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
@@ -439,7 +440,7 @@ fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<TreeJson> 
 }
 
 fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsActionReply> {
-    Gadget::settings_action(bridge, item)
+    Gadget::settings_action(bridge, item, None)
 }
 
 /// The label and value of each row the `stats` item answers. The host
@@ -580,8 +581,18 @@ fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
 #[test]
 fn the_dictionary_answers_no_search() {
     with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
-        assert!(ErasedSearch::search(bridge, "haus", Some("dict ")).is_none());
-        assert!(ErasedSearch::search(bridge, "haus", None).is_none());
+        assert!(
+            ErasedSearch::search(
+                bridge,
+                "haus",
+                Some("dict "),
+                SearchOrder::of_a_first_search()
+            )
+            .is_none()
+        );
+        assert!(
+            ErasedSearch::search(bridge, "haus", None, SearchOrder::of_a_first_search()).is_none()
+        );
     });
 }
 
@@ -615,7 +626,15 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
         assert_eq!(prefixes, [Some("cal ")]);
         assert!(Gadget::search_prefixes(bridge).is_empty());
         assert!(!Gadget::answers_root_query(bridge));
-        assert!(ErasedSearch::search(bridge, "2027-02", Some("cal ")).is_none());
+        assert!(
+            ErasedSearch::search(
+                bridge,
+                "2027-02",
+                Some("cal "),
+                SearchOrder::of_a_first_search()
+            )
+            .is_none()
+        );
     });
 }
 
@@ -802,7 +821,7 @@ fn answered_entries(
     query: &str,
     prefix: Option<&str>,
 ) -> Option<Vec<ScoredEntry>> {
-    match ErasedSearch::search(bridge, query, prefix)? {
+    match ErasedSearch::search(bridge, query, prefix, SearchOrder::of_a_first_search())? {
         GadgetResponse::Results(entries)
         | GadgetResponse::WithInline {
             results: Some(entries),
@@ -891,7 +910,7 @@ fn member_line(member: &Primitive<String>) -> String {
 
 /// The title of the inline view a gadget offered, if any.
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
-    match ErasedSearch::search(bridge, query, None)? {
+    match ErasedSearch::search(bridge, query, None, SearchOrder::of_a_first_search())? {
         GadgetResponse::WithInline {
             inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
             ..
@@ -1140,6 +1159,7 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
         let outcome = ErasedSearch::execute(
             bridge,
             r#"{"Start":{"minutes":null,"display_sleep_allowed":false}}"#,
+            None,
         )
         .expect("the start command runs");
         assert_eq!(

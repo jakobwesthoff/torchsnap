@@ -50,6 +50,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_base::recurring::RecurringRun;
 use torchsnap_base::recurring::RecurringWork;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Icon;
 
 use anyhow::{Context, Result};
@@ -262,7 +263,11 @@ impl Gadget for ClipboardGadget {
         Some(settings_page::page())
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+    fn handle_shortcut(
+        &self,
+        _shortcut_id: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::open_view(HistoryView::NAME))
     }
 
@@ -361,7 +366,11 @@ impl Gadget for ClipboardGadget {
 
     /// Clearing the history from the settings page, which reloads every
     /// open history.
-    fn settings_action(&self, item: &str) -> Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> Result<SettingsActionReply> {
         match item {
             "clear-history" => {
                 self.state()?.clear_all()?;
@@ -400,7 +409,7 @@ impl Search for ClipboardGadget {
         }]
     }
 
-    fn execute(&self, command: Command) -> Result<NativeOutcome> {
+    fn execute(&self, command: Command, _stamp: Option<UserStamp>) -> Result<NativeOutcome> {
         match command {
             Command::ShowHistory => Ok(NativeOutcome::open_view(HistoryView::NAME)),
         }

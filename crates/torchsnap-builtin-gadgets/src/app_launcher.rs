@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
@@ -522,7 +523,11 @@ impl Gadget for AppLauncherGadget {
 
     /// Runs on the host's blocking pool, so the discovery it waits for
     /// does not hold up the settings window.
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
             RESCAN_ACTION => Ok(self.rescan()),
             other => anyhow::bail!("the app launcher settings page has no action \"{other}\""),
@@ -575,7 +580,7 @@ impl ErasedSearch for AppLauncherGadget {
     }
 
     /// Runs the command of an entry's action, as `Listing::new` encoded it.
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         let command = serde_json::from_str::<Command>(command).context("command decode")?;
         match command {
             Command::Open(id) => {

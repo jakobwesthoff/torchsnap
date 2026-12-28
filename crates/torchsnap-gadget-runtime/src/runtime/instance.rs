@@ -55,8 +55,8 @@ use torchsnap_gadget_services::host_api::views::{
 /// FIFO drains every queued call after the slow one releases, wasting compute
 /// on results the launcher would discard by generation anyway and delaying
 /// the user's current query's call behind a chain of stale ones. Each
-/// `query.answer` call that carries the host's order records it when it is
-/// the newest, and looks again after acquiring the mutex; a call that is
+/// `query.answer` call records its order when it is the newest, and looks
+/// again after acquiring the mutex; a call that is
 /// older in host order than one already recorded returns without running and
 /// answers nothing. The order is the host's, not the order calls reach the
 /// instance, so a stale call that arrives late is the one skipped.
@@ -64,15 +64,10 @@ pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
     pub(crate) exports: GadgetExports,
     pub(crate) console: Log,
-    /// The newest search call in host order this instance was asked,
-    /// as its generation and its sequence inside that generation. A pair
-    /// cannot be raised atomically, so a lock holds it.
-    newest_search: Mutex<
-        Option<(
-            torchsnap_gadget_services::host_api::entry_store::SearchGeneration,
-            u64,
-        )>,
-    >,
+    /// The newest search call in host order this instance was asked. An
+    /// order has two parts, which cannot be raised atomically, so a lock
+    /// holds it.
+    newest_search: Mutex<Option<torchsnap_gadget_services::host_api::entry_store::SearchOrder>>,
     /// Told when a search has compared its order with the newest one,
     /// before it waits for the store. Set by the slot that builds the
     /// instance.
@@ -1192,8 +1187,6 @@ impl WasmGadgetInstance {
     /// take back the view on screen. The launcher's per-search
     /// generation check would discard the stale result anyway,
     /// and running it would hold up the current query.
-    /// [`SearchOrder::Latest`](torchsnap_gadget_services::host_api::entry_store::SearchOrder)
-    /// is neither recorded nor skipped.
     ///
     /// A search runs per keystroke in every gadget, so a call that
     /// succeeds writes no record of its own: the search layer writes
@@ -1208,7 +1201,6 @@ impl WasmGadgetInstance {
         order: torchsnap_gadget_services::host_api::entry_store::SearchOrder,
     ) -> anyhow::Result<Option<(crate::ui_tree::SearchAnswer, bool)>> {
         use crate::ui_tree::SearchAnswer;
-        use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
         // A component without the export offers nothing, so an empty answer
         // takes nothing back.
@@ -1216,26 +1208,19 @@ impl WasmGadgetInstance {
             return Ok(Some((SearchAnswer::default(), false)));
         };
 
-        let key = match order {
-            SearchOrder::Latest => None,
-            SearchOrder::Host {
-                generation,
-                sequence,
-            } => Some((generation, sequence)),
-        };
         let newest = || {
             self.newest_search
                 .lock()
                 .expect("newest search not poisoned")
         };
-        let overtaken = || key.is_some_and(|key| newest().is_some_and(|newest| newest > key));
+        let overtaken = || newest().is_some_and(|newest| newest > order);
 
         // A call already older than one recorded is skipped without waiting
-        // for the store; any other call with an order is the newest now.
+        // for the store; any other call is the newest now.
         let skip_now = overtaken();
-        if !skip_now && let Some(key) = key {
+        if !skip_now {
             let mut newest = newest();
-            *newest = (*newest).max(Some(key));
+            *newest = (*newest).max(Some(order));
         }
 
         if let Some(probe) = self.probe.get() {

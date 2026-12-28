@@ -185,7 +185,8 @@ fn executing_an_entry_runs_its_action_and_closes_the_launcher() {
         "start-screen-saver",
         "eject-disc",
     ] {
-        let outcome = Search::execute(&gadget, RunCommand(id.into())).expect("the action runs");
+        let outcome =
+            Search::execute(&gadget, RunCommand(id.into()), None).expect("the action runs");
         assert_eq!(outcome, NativeOutcome::dismiss(), "{id}");
     }
 
@@ -197,7 +198,8 @@ fn a_failing_action_fails_the_command_with_the_systems_words() {
     let actions = FakeActions::failing(&[SystemAction::Sleep], "UserSession::sleep failed");
     let gadget = gadget_with(actions);
 
-    let error = Search::execute(&gadget, RunCommand("sleep".into())).expect_err("the action fails");
+    let error =
+        Search::execute(&gadget, RunCommand("sleep".into()), None).expect_err("the action fails");
 
     assert_eq!(format!("{error:#}"), "UserSession::sleep failed");
 }
@@ -207,7 +209,7 @@ fn execute_rejects_an_unknown_id() {
     let actions = FakeActions::offering(&EVERY_ACTION);
     let gadget = gadget_with(actions.clone());
 
-    let error = Search::execute(&gadget, RunCommand("gone".into())).expect_err("unknown");
+    let error = Search::execute(&gadget, RunCommand("gone".into()), None).expect_err("unknown");
 
     assert_eq!(error.to_string(), "unknown system command: gone");
     assert!(actions.ran().is_empty());
@@ -219,7 +221,7 @@ fn execute_rejects_an_action_this_system_does_not_have() {
     let gadget = gadget_with(actions.clone());
 
     let error =
-        Search::execute(&gadget, RunCommand("eject-disc".into())).expect_err("not available");
+        Search::execute(&gadget, RunCommand("eject-disc".into()), None).expect_err("not available");
 
     assert_eq!(error.to_string(), "unknown system command: eject-disc");
     assert!(actions.ran().is_empty());

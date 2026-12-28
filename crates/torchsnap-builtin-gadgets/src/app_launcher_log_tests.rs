@@ -191,7 +191,7 @@ fn a_rescan_logs_start_and_finish_with_count_and_duration() {
     let (_dir, gadget) = gadget(FixedDiscovery(vec!["Safari", "Mail"]));
 
     gadget
-        .settings_action("rescan")
+        .settings_action("rescan", None)
         .expect("the page's action answers");
 
     let records = records_of(thread::current().id());
@@ -208,7 +208,7 @@ fn a_failed_rescan_logs_a_warning_with_the_cause() {
     let (_dir, gadget) = gadget(Failing);
 
     gadget
-        .settings_action("rescan")
+        .settings_action("rescan", None)
         .expect("a failed rescan is a reply, not an error");
 
     let records = records_of(thread::current().id());

@@ -278,7 +278,7 @@ struct ProbeGadget {
 }
 
 impl ErasedSearch for ProbeGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -323,8 +323,17 @@ impl Gadget for ProbeGadget {
         }
     }
 
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    /// The item `stamp` answers the number of the click's stamp.
+    fn settings_action(
+        &self,
+        item: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
+            "stamp" => Ok(SettingsActionReply {
+                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
+                notice: None,
+            }),
             "fail" => Err(anyhow::anyhow!("the cache is locked")),
             "panic" => panic!("the gadget broke"),
             _ => Ok(SettingsActionReply {
@@ -332,21 +341,6 @@ impl Gadget for ProbeGadget {
                 notice: None,
             }),
         }
-    }
-
-    /// The item `stamp` answers the number of the click's stamp.
-    fn settings_action_stamped(
-        &self,
-        item: &str,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<SettingsActionReply> {
-        if item == "stamp" {
-            return Ok(SettingsActionReply {
-                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
-                notice: None,
-            });
-        }
-        self.settings_action(item)
     }
 }
 

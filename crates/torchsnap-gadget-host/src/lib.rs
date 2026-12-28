@@ -192,7 +192,7 @@ fn dispatch_shortcut(
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut_stamped(shortcut_id, services.interaction_stamp()) {
+        } => match owner.handle_shortcut(shortcut_id, services.interaction_stamp()) {
             Ok(outcome) => {
                 apply_host_effect(services, outcome.host);
                 apply_effects(
@@ -1285,7 +1285,7 @@ impl GadgetHost {
     /// Where a search call the host makes now for `generation` stands
     /// among its calls, so a gadget skips the older of two that wait for it.
     fn search_order(&self, generation: SearchGeneration) -> SearchOrder {
-        SearchOrder::Host {
+        SearchOrder {
             generation,
             sequence: self.next_search_sequence.fetch_add(1, Ordering::SeqCst),
         }
@@ -1679,7 +1679,7 @@ impl GadgetHost {
         let source = gadget_id.clone();
         let response = torchsnap_base::runtime::spawn_blocking(move || {
             call_in_search(&console, &source, "search", || {
-                gadget.search_ordered(&query, prefix.as_deref(), order)
+                gadget.search(&query, prefix.as_deref(), order)
             })
         })
         .await
@@ -2120,7 +2120,7 @@ impl GadgetHost {
             let searched_gadget = source.clone();
             let response = torchsnap_base::runtime::spawn_blocking(move || {
                 call_in_search(&console, &searched_gadget, "search", || {
-                    gadget.search_ordered(&stripped, Some(&prefix_for_search), order)
+                    gadget.search(&stripped, Some(&prefix_for_search), order)
                 })
             })
             .await
@@ -2234,7 +2234,7 @@ impl GadgetHost {
             let console = self.console.clone();
             join_set.spawn_blocking(move || {
                 let response = call_in_search(&console, &source, "search", || {
-                    gadget.search_ordered(&query, None, order)
+                    gadget.search(&query, None, order)
                 })
                 .flatten();
                 (source, may_offer, response)
@@ -2663,7 +2663,7 @@ impl GadgetHost {
         services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute_stamped(command, stamp)?;
+        let outcome = gadget_slot.gadget.execute(command, stamp)?;
         apply_host_effect(services, outcome.host);
         // The host's share leaves the launcher nothing to show.
         let mut effects = outcome.effects;
@@ -2751,7 +2751,7 @@ impl GadgetHost {
     {
         find_dispatch_target(&self.slots, source)?
             .gadget
-            .settings_action_stamped(item, stamp)
+            .settings_action(item, stamp)
     }
 
     // =========================================================

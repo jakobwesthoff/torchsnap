@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::host_api::commands::types::{Action, EntryActions, InlineAnswer};
+use crate::host_api::entry_store::SearchOrder;
+use crate::host_api::user_stamp::UserStamp;
 use serde::{Deserialize, Serializer};
 use std::sync::LazyLock;
 use torchsnap_base::unicode::Utf16Positions;
@@ -56,7 +58,12 @@ impl Search for TypedGadget {
         }]
     }
 
-    fn search(&self, query: &str, _: Option<&str>) -> Option<GadgetResponse<Command>> {
+    fn search(
+        &self,
+        query: &str,
+        _: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse<Command>> {
         Some(GadgetResponse::Results(vec![entry(
             query,
             EntryActions {
@@ -66,7 +73,11 @@ impl Search for TypedGadget {
         )]))
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        command: Command,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         match command {
             Command::Open(_) => Ok(NativeOutcome::dismiss()),
             Command::Fail => anyhow::bail!("refused"),
@@ -79,7 +90,12 @@ struct BrokenGadget;
 impl Search for BrokenGadget {
     type Command = Unencodable;
 
-    fn search(&self, _: &str, _: Option<&str>) -> Option<GadgetResponse<Unencodable>> {
+    fn search(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse<Unencodable>> {
         Some(GadgetResponse::Results(vec![
             entry(
                 "bad",
@@ -92,7 +108,7 @@ impl Search for BrokenGadget {
         ]))
     }
 
-    fn execute(&self, _: Unencodable) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _: Unencodable, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -109,7 +125,7 @@ impl Gadget for PlainGadget {
 impl Search for PlainGadget {
     type Command = Command;
 
-    fn execute(&self, _: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _: Command, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -122,13 +138,11 @@ fn gadget_has_no_settings_page_unless_it_declares_one() {
 #[test]
 fn a_gadget_without_shortcuts_answers_a_press_with_no_outcome() {
     assert_eq!(
-        PlainGadget.handle_shortcut("open").expect("answers"),
+        PlainGadget.handle_shortcut("open", None).expect("answers"),
         NativeOutcome::none()
     );
     assert_eq!(
-        PlainGadget
-            .handle_shortcut_stamped("open", None)
-            .expect("answers"),
+        PlainGadget.handle_shortcut("open", None).expect("answers"),
         NativeOutcome::none()
     );
 }
@@ -237,7 +251,8 @@ fn a_gadget_without_a_catalog_lists_no_entries() {
 
 #[test]
 fn search_results_encode_the_commands_of_their_actions() {
-    let Some(GadgetResponse::Results(results)) = ErasedSearch::search(&TypedGadget, "abc", None)
+    let Some(GadgetResponse::Results(results)) =
+        ErasedSearch::search(&TypedGadget, "abc", None, SearchOrder::of_a_first_search())
     else {
         panic!("results stay results");
     };
@@ -250,7 +265,8 @@ fn search_results_encode_the_commands_of_their_actions() {
 
 #[test]
 fn entry_with_an_unencodable_command_is_dropped() {
-    let Some(GadgetResponse::Results(results)) = ErasedSearch::search(&BrokenGadget, "", None)
+    let Some(GadgetResponse::Results(results)) =
+        ErasedSearch::search(&BrokenGadget, "", None, SearchOrder::of_a_first_search())
     else {
         panic!("results stay results");
     };
@@ -261,20 +277,21 @@ fn entry_with_an_unencodable_command_is_dropped() {
 #[test]
 fn execute_decodes_the_command_for_the_gadget() {
     let command = serde_json::to_string(&Command::Open("x".into())).expect("encodes");
-    let outcome = ErasedSearch::execute(&TypedGadget, &command).expect("runs");
+    let outcome = ErasedSearch::execute(&TypedGadget, &command, None).expect("runs");
     assert_eq!(outcome, NativeOutcome::dismiss());
 }
 
 #[test]
 fn execute_passes_the_gadget_error_through() {
     let command = serde_json::to_string(&Command::Fail).expect("encodes");
-    let error = ErasedSearch::execute(&TypedGadget, &command).expect_err("refused");
+    let error = ErasedSearch::execute(&TypedGadget, &command, None).expect_err("refused");
     assert_eq!(error.to_string(), "refused");
 }
 
 #[test]
 fn undecodable_command_is_rejected_before_gadget_code_runs() {
-    let error = ErasedSearch::execute(&TypedGadget, "{\"Other\":1}").expect_err("not a Command");
+    let error =
+        ErasedSearch::execute(&TypedGadget, "{\"Other\":1}", None).expect_err("not a Command");
     assert_eq!(error.to_string(), "command decode");
     assert!(
         format!("{error:#}").starts_with("command decode: "),

@@ -15,6 +15,7 @@
 pub const LABEL: &str = "System Commands";
 
 use std::sync::{Arc, LazyLock};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
@@ -237,7 +238,11 @@ impl Search for SystemCommandsGadget {
         self.available.iter().copied().map(entry).collect()
     }
 
-    fn execute(&self, RunCommand(id): RunCommand) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        RunCommand(id): RunCommand,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         let action = self
             .available
             .iter()

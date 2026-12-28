@@ -12,6 +12,7 @@
 // =========================================================
 
 use std::sync::LazyLock;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Icon;
 
 use serde::{Deserialize, Serialize};
@@ -105,7 +106,11 @@ impl Search for BuiltInCommandsGadget {
         ]
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        command: Command,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         Ok(match command {
             Command::Quit => NativeOutcome::quit(),
             Command::ShowSettings => NativeOutcome::show_settings(),

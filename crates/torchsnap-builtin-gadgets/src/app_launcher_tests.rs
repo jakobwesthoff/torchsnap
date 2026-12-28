@@ -257,9 +257,10 @@ fn an_app_opens_by_its_id_through_the_discovery_within_the_open_wait() {
 
     let before = Instant::now();
     gadget
-        .execute(&encoded(Command::Open(
-            "org.gnome.Calculator.desktop".into(),
-        )))
+        .execute(
+            &encoded(Command::Open("org.gnome.Calculator.desktop".into())),
+            None,
+        )
         .expect("the discovery launches it");
     let after = Instant::now();
 
@@ -277,7 +278,10 @@ fn a_refused_launch_names_the_step_and_shows_why() {
     let gadget = gadget_with(dir.path(), discovery);
 
     let open = gadget
-        .execute(&encoded(Command::Open("/Applications/Gone.app".into())))
+        .execute(
+            &encoded(Command::Open("/Applications/Gone.app".into())),
+            None,
+        )
         .expect_err("the discovery refuses");
 
     assert_eq!(
@@ -299,9 +303,10 @@ fn an_app_is_revealed_at_its_path_within_the_open_wait() {
 
     let before = Instant::now();
     gadget
-        .execute(&encoded(Command::Reveal(
-            "org.gnome.Calculator.desktop".into(),
-        )))
+        .execute(
+            &encoded(Command::Reveal("org.gnome.Calculator.desktop".into())),
+            None,
+        )
         .expect("the opener reveals it");
     let after = Instant::now();
 
@@ -325,7 +330,10 @@ fn a_refused_reveal_names_the_step_and_shows_what_the_host_reported() {
     gadget.enable().expect("discovery succeeds");
 
     let reveal = gadget
-        .execute(&encoded(Command::Reveal("/Applications/Gone.app".into())))
+        .execute(
+            &encoded(Command::Reveal("/Applications/Gone.app".into())),
+            None,
+        )
         .expect_err("the opener refuses");
 
     assert_eq!(
@@ -343,7 +351,10 @@ fn an_app_the_last_discovery_did_not_list_is_not_revealed() {
     gadget.enable().expect("discovery succeeds");
 
     let reveal = gadget
-        .execute(&encoded(Command::Reveal("/Applications/Gone.app".into())))
+        .execute(
+            &encoded(Command::Reveal("/Applications/Gone.app".into())),
+            None,
+        )
         .expect_err("not listed");
 
     assert_eq!(
@@ -431,7 +442,7 @@ fn a_command_that_does_not_decode_runs_nothing() {
     let gadget = gadget_with(dir.path(), discovery);
 
     let error = gadget
-        .execute("{\"Launch\":\"Safari\"}")
+        .execute("{\"Launch\":\"Safari\"}", None)
         .expect_err("no such command");
 
     assert_eq!(error.to_string(), "command decode");
@@ -873,7 +884,7 @@ fn rescan(
     gadget: &AppLauncherGadget,
 ) -> torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply {
     gadget
-        .settings_action("rescan")
+        .settings_action("rescan", None)
         .expect("the page's action answers")
 }
 
@@ -1085,7 +1096,7 @@ fn an_unknown_settings_action_is_an_error() {
     let gadget = gadget_with(dir.path(), discovery);
 
     let error = gadget
-        .settings_action("clear-history")
+        .settings_action("clear-history", None)
         .expect_err("the page has no such action");
 
     assert_eq!(
@@ -1204,7 +1215,9 @@ fn a_panicking_rescan_releases_the_refresh_flag() {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let gadget = AppLauncherGadget::new(caps_with_icons_in(dir.path()), PanickingDiscovery);
 
-    let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| gadget.settings_action("rescan")));
+    let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+        gadget.settings_action("rescan", None)
+    }));
 
     assert!(outcome.is_err(), "the rescan did not panic");
     assert!(

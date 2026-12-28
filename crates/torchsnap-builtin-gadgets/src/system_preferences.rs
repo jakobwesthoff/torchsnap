@@ -24,6 +24,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Icon;
 
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
@@ -235,7 +236,11 @@ impl Gadget for SystemPreferencesGadget {
 
     /// Runs on the host's blocking pool, so the discovery it waits for
     /// does not hold up the settings window.
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
             RESCAN_ACTION => Ok(self.rescan()),
             other => anyhow::bail!("the system settings page has no action \"{other}\""),
@@ -283,7 +288,11 @@ impl Search for SystemPreferencesGadget {
             .collect()
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        command: Command,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         let Command::OpenPane(pane_id) = command;
         self.discovery
             .open(&pane_id, &OpenLimit::within(OPEN_TIMEOUT))

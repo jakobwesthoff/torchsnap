@@ -23,6 +23,7 @@ use crate::runtime::WasmRuntime;
 use torchsnap_base::console::Level;
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
 use crate::runtime::requests::{MAX_RUNNING_NETWORK_REQUESTS, MAX_WAITING_NETWORK_REQUESTS};
@@ -177,7 +178,7 @@ fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = default_hostile_bridge(tmp.path());
 
-    let answer = bridge.search("hx:deep", None);
+    let answer = bridge.search("hx:deep", None, SearchOrder::of_a_first_search());
 
     assert!(
         !matches!(
@@ -300,7 +301,7 @@ fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _) = default_hostile_bridge(tmp.path());
 
-    let answer = bridge.search("hx:bidi", None);
+    let answer = bridge.search("hx:bidi", None, SearchOrder::of_a_first_search());
 
     let Some(GadgetResponse::WithInline {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Refused(reason),
@@ -629,7 +630,10 @@ fn requests_from_a_gadget_update_start_up_to_the_cap_and_refuse_the_rest() {
     // The gadget's own `update` answers an action by starting the requests,
     // and says what became of them in the error it returns.
     let refused = bridge
-        .execute(&format!("http:{}:{}", server.url("/slow"), allowed + 4))
+        .execute(
+            &format!("http:{}:{}", server.url("/slow"), allowed + 4),
+            None,
+        )
         .expect_err("the fixture reports the count as an error");
 
     let said = format!("{refused:#}");

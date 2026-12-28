@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
 use wasmtime::component::Component;
 
@@ -299,11 +300,7 @@ fn a_call_that_waits_for_the_store_reports_how_long() {
 fn a_successful_search_writes_no_record() {
     let (instance, collector) = collecting_instance();
     instance
-        .search(
-            "foo",
-            None,
-            torchsnap_gadget_services::host_api::entry_store::SearchOrder::Latest,
-        )
+        .search("foo", None, SearchOrder::of_a_first_search())
         .expect("search");
     let written: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert!(

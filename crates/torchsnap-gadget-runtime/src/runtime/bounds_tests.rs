@@ -13,6 +13,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
 use torchsnap_base::console::testing::{collecting_console, quiet_console};
 
@@ -43,11 +44,7 @@ fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance)
 
 fn search(instance: &WasmGadgetInstance, query: &str) -> anyhow::Result<()> {
     instance
-        .search(
-            query,
-            None,
-            torchsnap_gadget_services::host_api::entry_store::SearchOrder::Latest,
-        )
+        .search(query, None, SearchOrder::of_a_first_search())
         .map(|_| ())
 }
 

@@ -9,7 +9,9 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
     Action, CatalogEntry, EntryActions, NativeOutcome,
 };
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
 
 // ---- LoadFailure -----------------------------------------
@@ -199,7 +201,12 @@ impl ErasedSearch for MockGadget {
         Arc::from(self.catalog_entries.as_slice())
     }
 
-    fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let call = self.searches.fetch_add(1, Ordering::SeqCst) + 1;
         assert!(
             self.panics_from_search.is_none_or(|first| call < first),
@@ -208,7 +215,7 @@ impl ErasedSearch for MockGadget {
         self.search_response.clone()
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(self.execute_response.clone())
     }
 }
@@ -721,7 +728,9 @@ fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
 #[test]
 fn default_search_returns_none() {
     let gadget = MockGadget::new("empty");
-    assert!(ErasedSearch::search(&gadget, "anything", None).is_none());
+    assert!(
+        ErasedSearch::search(&gadget, "anything", None, SearchOrder::of_a_first_search()).is_none()
+    );
 }
 
 #[test]
@@ -729,7 +738,7 @@ fn search_returns_configured_response() {
     let gadget = MockGadget::new("test")
         .with_search_response(GadgetResponse::Results(vec![scored_entry("r1", 100)]));
 
-    let result = ErasedSearch::search(&gadget, "query", None);
+    let result = ErasedSearch::search(&gadget, "query", None, SearchOrder::of_a_first_search());
     assert!(result.is_some());
 
     match result.unwrap() {
@@ -1792,7 +1801,11 @@ pub(crate) mod setting_dispatch {
     }
 
     impl ErasedSearch for RecordingGadget {
-        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+        fn execute(
+            &self,
+            _command: &str,
+            _stamp: Option<UserStamp>,
+        ) -> anyhow::Result<NativeOutcome> {
             Ok(NativeOutcome::none())
         }
     }

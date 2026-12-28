@@ -43,19 +43,26 @@ pub struct SearchGeneration(u64);
 
 /// Where a call of a gadget's `search` stands among the searches of the
 /// host, so a gadget that answers one call at a time can skip a call that a
-/// newer one overtook.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchOrder {
-    /// A call outside the host's searches, such as a test's: it is never
-    /// skipped, and it skips no other call.
-    Latest,
-    /// A call for the search `generation`. `sequence` orders the calls of
-    /// one generation: the keystroke search before its refreshes, and two
-    /// refreshes by when the host made them.
-    Host {
-        generation: SearchGeneration,
-        sequence: u64,
-    },
+/// newer one overtook. The later call compares as greater.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SearchOrder {
+    /// The search the call is made for.
+    pub generation: SearchGeneration,
+    /// Orders the calls of one generation: the keystroke search before its
+    /// refreshes, and two refreshes by when the host made them.
+    pub sequence: u64,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SearchOrder {
+    /// The order of the first search of a host, for a test that makes no
+    /// other: calls that carry it are never skipped for one another.
+    pub fn of_a_first_search() -> Self {
+        Self {
+            generation: SearchGeneration(1),
+            sequence: 0,
+        }
+    }
 }
 
 /// The one inline view on screen, kept apart from the rows: a row whose

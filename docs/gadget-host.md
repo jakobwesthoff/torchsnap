@@ -275,7 +275,7 @@ gadget that loses keeps its other prefixes.
 ### Behind a prefix
 
 Behind a search prefix, only the gadget that owns it answers. The host
-calls its `search_ordered` on the blocking pool, with the query minus the
+calls its `search` on the blocking pool, with the query minus the
 prefix and with the prefix itself. Then it adds frecency to the rows'
 scores, the bonus a row earns when the user runs it often and recently.
 
@@ -305,7 +305,7 @@ The catalog rows of all gadgets go out as one batch. The host sends it
 even when it's empty, because the launcher takes the first message of a
 search as the signal to replace the old rows.
 
-Then every active gadget gets a `search_ordered` call, all of them at once
+Then every active gadget gets a `search` call, all of them at once
 on the blocking pool. A gadget whose manifest sets `[query] root = false`
 answers only behind its prefixes. It gets no call, and nothing waits for
 it. Each answer goes out as its own batch as soon as it arrives, so a slow
@@ -405,10 +405,9 @@ screen.
 Shorter calls are waited for, so searches can pile up behind one. The
 instance then skips every search that a newer one has overtaken
 (`newest_search` in the runtime's `instance.rs`). The order that counts is
-the host's. Each call carries a `SearchOrder::Host` with its generation and
-a sequence number, so a late call of an older search is the one that gets
-skipped. A call from outside the host's searches, such as a test's,
-carries `SearchOrder::Latest` and is never skipped.
+the host's. Each call carries a `SearchOrder` with its generation and a
+sequence number, so a late call of an older search is the one that gets
+skipped.
 
 ### Older searches
 
@@ -442,7 +441,7 @@ The host records the use for frecency before the command runs, so a use
 counts even when the action fails. Opening a row's settings inspects the
 row rather than using it, so it isn't recorded.
 
-The command then goes to the gadget's `execute_stamped`. A WASM gadget
+The command then goes to the gadget's `execute`. A WASM gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.

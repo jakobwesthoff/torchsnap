@@ -1493,19 +1493,11 @@ impl Gadget for WasmGadgetBridge {
         Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
     }
 
-    fn settings_action(
-        &self,
-        item: &str,
-    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
-    {
-        self.settings_action_stamped(item, None)
-    }
-
     /// The text of the first `show-message` is the failure the action
     /// reports. A problem report and a request to search again need no user
     /// stamp and go to the host without one. The other effects have no
     /// place on a settings page.
-    fn settings_action_stamped(
+    fn settings_action(
         &self,
         item: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -1620,11 +1612,7 @@ impl Gadget for WasmGadgetBridge {
 
     /// Sends the press to the guest's `gadget-events.update` (ADR 15) and
     /// returns the effects it answers with.
-    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
-        self.handle_shortcut_stamped(shortcut_id, None)
-    }
-
-    fn handle_shortcut_stamped(
+    fn handle_shortcut(
         &self,
         shortcut_id: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -1685,11 +1673,7 @@ impl ErasedSearch for WasmGadgetBridge {
         })
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
-        self.execute_stamped(command, None)
-    }
-
-    fn execute_stamped(
+    fn execute(
         &self,
         command: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -1698,11 +1682,7 @@ impl ErasedSearch for WasmGadgetBridge {
         Ok(outcome_of(update.update.effects, &self.console, update.op))
     }
 
-    fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
-        self.search_ordered(query, matched_prefix, SearchOrder::Latest)
-    }
-
-    fn search_ordered(
+    fn search(
         &self,
         query: &str,
         matched_prefix: Option<&str>,

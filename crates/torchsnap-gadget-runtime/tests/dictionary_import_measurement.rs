@@ -408,7 +408,7 @@ impl Measurement<'_> {
                 keystrokes.add(typing.type_query(texts[round % texts.len()]));
                 if round.is_multiple_of(4) {
                     let call = Instant::now();
-                    drop(Gadget::settings_action(self.bridge, "probe"));
+                    drop(Gadget::settings_action(self.bridge, "probe", None));
                     actions.add(call.elapsed());
                 }
                 round += 1;
@@ -422,11 +422,11 @@ impl Measurement<'_> {
     /// The user presses Import…: the panel of the host answers with the
     /// file the test scripted.
     fn pick(&self) {
-        drop(Gadget::settings_action(self.bridge, "import"));
+        drop(Gadget::settings_action(self.bridge, "import", None));
     }
 
     fn remove(&self) {
-        drop(Gadget::settings_action(self.bridge, "remove"));
+        drop(Gadget::settings_action(self.bridge, "remove", None));
     }
 }
 

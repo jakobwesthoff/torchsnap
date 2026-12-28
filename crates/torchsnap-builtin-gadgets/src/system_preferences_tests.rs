@@ -107,7 +107,7 @@ fn executing_asks_the_platform_to_open_the_pane() {
     let (_icon_dir, gadget) = gadget_with(discovery);
 
     let outcome = gadget
-        .execute(Command::OpenPane("network".into()))
+        .execute(Command::OpenPane("network".into()), None)
         .expect("the pane opens");
 
     assert_eq!(outcome, NativeOutcome::dismiss());
@@ -124,7 +124,7 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
 
     let before = Instant::now();
     gadget
-        .execute(Command::OpenPane("network".into()))
+        .execute(Command::OpenPane("network".into()), None)
         .expect("the pane opens");
     let after = Instant::now();
 
@@ -144,7 +144,7 @@ fn a_refused_open_names_the_step_and_shows_what_the_platform_reported() {
     let (_icon_dir, gadget) = gadget_with(FakeDiscovery::opening(false));
 
     let error = gadget
-        .execute(Command::OpenPane("network".into()))
+        .execute(Command::OpenPane("network".into()), None)
         .expect_err("the platform refuses the pane");
 
     assert_eq!(
@@ -313,7 +313,7 @@ fn titles(gadget: &SystemPreferencesGadget) -> Vec<String> {
 
 fn rescan(gadget: &SystemPreferencesGadget) -> SettingsActionReply {
     gadget
-        .settings_action("rescan")
+        .settings_action("rescan", None)
         .expect("the page's action answers")
 }
 
@@ -467,7 +467,7 @@ fn an_unknown_settings_action_is_an_error() {
     let gadget = gadget_over(dir.path(), discovery);
 
     let error = gadget
-        .settings_action("clear-history")
+        .settings_action("clear-history", None)
         .expect_err("the page has no such action");
 
     assert_eq!(
@@ -561,7 +561,7 @@ fn a_rescan_after_a_panicking_discovery_still_runs() {
         },
     );
     let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        gadget.settings_action("rescan")
+        gadget.settings_action("rescan", None)
     }));
     assert!(first.is_err(), "the first discovery did not panic");
 

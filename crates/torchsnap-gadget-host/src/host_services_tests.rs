@@ -5,6 +5,8 @@
 use std::sync::{LazyLock, Mutex};
 use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
@@ -26,11 +28,16 @@ struct ShortcutGadget {
 }
 
 impl ErasedSearch for ShortcutGadget {
-    fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         None
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -49,7 +56,11 @@ impl Gadget for ShortcutGadget {
         }]
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+    fn handle_shortcut(
+        &self,
+        _shortcut_id: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         self.on_press
             .lock()
             .expect("not poisoned")
@@ -206,7 +217,7 @@ impl CrashingProbe {
 }
 
 impl ErasedSearch for CrashingGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -311,7 +322,7 @@ struct GatedStart {
 }
 
 impl ErasedSearch for GatedStart {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -829,15 +840,7 @@ struct StampGadget {
 }
 
 impl ErasedSearch for StampGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
-        self.seen
-            .lock()
-            .expect("not poisoned")
-            .push("unstamped execute".into());
-        Ok(NativeOutcome::none())
-    }
-
-    fn execute_stamped(
+    fn execute(
         &self,
         command: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -865,7 +868,7 @@ impl Gadget for StampGadget {
         }]
     }
 
-    fn handle_shortcut_stamped(
+    fn handle_shortcut(
         &self,
         shortcut_id: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -877,7 +880,7 @@ impl Gadget for StampGadget {
         Ok(NativeOutcome::none())
     }
 
-    fn settings_action_stamped(
+    fn settings_action(
         &self,
         item: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -1429,7 +1432,12 @@ impl RefreshGadget {
 }
 
 impl ErasedSearch for RefreshGadget {
-    fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
         self.asked
             .lock()
@@ -1459,7 +1467,7 @@ impl ErasedSearch for RefreshGadget {
         )]))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -1809,7 +1817,7 @@ struct NativeGadget {
 }
 
 impl ErasedSearch for NativeGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -1841,6 +1849,7 @@ impl Gadget for NativeGadget {
     fn settings_action(
         &self,
         item: &str,
+        _stamp: Option<UserStamp>,
     ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
     {
         anyhow::ensure!(item == "clear", "no action \"{item}\"");
@@ -2948,7 +2957,12 @@ impl Gadget for ScriptedGadget {
 }
 
 impl ErasedSearch for ScriptedGadget {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
         if let Some(entered) = gate.entered {
             torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
@@ -2966,11 +2980,7 @@ impl ErasedSearch for ScriptedGadget {
         }
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
-        self.execute_stamped(command, None)
-    }
-
-    fn execute_stamped(
+    fn execute(
         &self,
         command: &str,
         _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -3058,7 +3068,7 @@ struct OrderRecorder {
 }
 
 impl ErasedSearch for OrderRecorder {
-    fn search_ordered(
+    fn search(
         &self,
         _query: &str,
         _matched_prefix: Option<&str>,
@@ -3068,7 +3078,7 @@ impl ErasedSearch for OrderRecorder {
         Some(GadgetResponse::Results(Vec::new()))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -3084,25 +3094,8 @@ impl Gadget for OrderRecorder {
     }
 }
 
-/// A gadget that skips a call a newer one overtook needs the order of
-/// every call. A plain `search` call carries none and would never be
-/// skipped, nor skip the stale call it overtakes.
-#[test]
-fn the_host_calls_a_gadgets_search_only_with_an_order() {
-    let source = include_str!("lib.rs");
-    let host_code = source
-        .split("\n#[cfg(test)]\npub(super) mod tests {")
-        .next()
-        .expect("split yields a first part");
-    assert!(
-        !host_code.contains(".search("),
-        "the host calls `search` without an order; call `search_ordered`"
-    );
-}
-
 #[test]
 fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() {
-    use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
     let recorder = Arc::new(OrderRecorder {
         orders: Mutex::default(),
     });
@@ -3124,18 +3117,18 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
         .lock()
         .expect("not poisoned")
         .iter()
-        .map(|order| match order {
-            SearchOrder::Host {
-                generation,
-                sequence,
-            } => (*generation, *sequence),
-            SearchOrder::Latest => panic!("the host gave a call no order"),
-        })
+        .copied()
         .collect();
     assert_eq!(keys.len(), 4, "{keys:?}");
     assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "{keys:?}");
-    assert_eq!(keys[0].0, keys[1].0, "a refresh belongs to its search");
-    assert_eq!(keys[2].0, keys[3].0, "a refresh belongs to its search");
+    assert_eq!(
+        keys[0].generation, keys[1].generation,
+        "a refresh belongs to its search"
+    );
+    assert_eq!(
+        keys[2].generation, keys[3].generation,
+        "a refresh belongs to its search"
+    );
 }
 
 // ---- when the definitive "no inline" goes out ------------
@@ -3689,11 +3682,16 @@ struct FailingStart {
 }
 
 impl ErasedSearch for FailingStart {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         Some(offering("failing", "k", 900))
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()
             .expect("not poisoned")

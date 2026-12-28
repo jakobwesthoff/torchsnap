@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::Duration;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 /// How long a test waits at a gate before it fails instead of
 /// hanging the whole test binary.
@@ -79,7 +80,7 @@ impl TestGadget {
 }
 
 impl ErasedSearch for TestGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
