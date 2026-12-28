@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
+use torchsnap_base::settings::{GadgetKey, enabled_key, parse_gadget_key};
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
@@ -130,7 +131,7 @@ impl GadgetsModel {
         // first read: it waits on the stream and the model takes it then.
         let _pump = pump::pump(port.status_changes(), cx.weak_entity(), cx, Self::apply);
         let _subscriptions = vec![cx.subscribe(&settings, |_, _, event: &SettingChanged, cx| {
-            if event.key.starts_with("enabled.") {
+            if matches!(parse_gadget_key(&event.key), Some((_, GadgetKey::Enabled))) {
                 cx.notify();
             }
         })];
@@ -477,10 +478,6 @@ pub fn problem_banner_text(text: &str) -> String {
 /// What Settings say next to a prefix another gadget owns.
 pub fn prefix_conflict_text(owner: &str) -> String {
     format!("{owner} owns this prefix, so this gadget is not asked for it")
-}
-
-fn enabled_key(id: &GadgetId) -> String {
-    format!("enabled.{id}")
 }
 
 /// Builds the model over `port`.

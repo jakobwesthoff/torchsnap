@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use gpui::{App, Entity, Subscription, Task};
 use serde_json::Value;
+use torchsnap_base::settings::gadget_setting_key;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
@@ -44,7 +45,7 @@ impl GadgetSource {
     }
 
     fn settings_key(&self, key: &str) -> String {
-        format!("gadgets.{}.{key}", self.id)
+        gadget_setting_key(&self.id, key)
     }
 }
 

@@ -12,6 +12,9 @@ use anyhow::Context;
 use super::paths::InstallPaths;
 use torchsnap_base::renamed_gadgets::RENAMED_GADGETS;
 use torchsnap_base::settings::store::SettingsStore;
+use torchsnap_base::settings::{
+    GadgetKey, enabled_key, gadget_setting_key, is_key_of, parse_gadget_key,
+};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 
@@ -67,7 +70,7 @@ pub fn move_renamed_gadgets(
                 .with_context(|| format!("move the gadget-home directory of `{old}` to `{new}`"))?;
         }
         for key in &old_keys {
-            move_key(settings, key, &renamed_key(key, &old, &new));
+            move_key(settings, key, &renamed_key(key, &new));
         }
 
         // An old tree left beside the new one is found again at every
@@ -87,29 +90,21 @@ pub fn move_renamed_gadgets(
     Ok(moved)
 }
 
-/// The keys the host writes for `gadget_id`, `enabled.<id>` and
-/// `gadgets.<id>.*`. The prefix ends in its dot, so a key of
-/// `calculator-pro` is not one of `calculator`'s.
+/// The keys the host writes for `gadget_id`.
 fn gadget_keys(settings: &dyn SettingsStore, gadget_id: &GadgetId) -> Vec<String> {
-    let enabled_key = format!("enabled.{gadget_id}");
-    let prefix = format!("gadgets.{gadget_id}.");
     settings
         .keys()
         .into_iter()
-        .filter(|key| *key == enabled_key || key.starts_with(&prefix))
+        .filter(|key| is_key_of(key, gadget_id))
         .collect()
 }
 
-/// `key` of the gadget `old` under the gadget `new`.
-fn renamed_key(key: &str, old: &GadgetId, new: &GadgetId) -> String {
-    match key.strip_prefix("enabled.") {
-        Some(_) => format!("enabled.{new}"),
-        None => {
-            let rest = key
-                .strip_prefix(&format!("gadgets.{old}."))
-                .expect("`gadget_keys` returns only keys of these two shapes");
-            format!("gadgets.{new}.{rest}")
-        }
+/// `key`, one of `gadget_keys`, under the gadget `new`.
+fn renamed_key(key: &str, new: &GadgetId) -> String {
+    match parse_gadget_key(key) {
+        Some((_, GadgetKey::Enabled)) => enabled_key(new),
+        Some((_, GadgetKey::Setting(name))) => gadget_setting_key(new, name),
+        None => unreachable!("`gadget_keys` returns only gadget keys"),
     }
 }
 

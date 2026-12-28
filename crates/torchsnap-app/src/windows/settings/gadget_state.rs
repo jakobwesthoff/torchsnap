@@ -10,6 +10,7 @@ use gpui::{
     div,
 };
 use serde_json::json;
+use torchsnap_base::settings::enabled_key;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
@@ -170,7 +171,7 @@ pub(super) fn enable_switch(
     disabled: bool,
     settings: &Entity<SettingsModel>,
 ) -> Switch {
-    let key = format!("enabled.{id}");
+    let key = enabled_key(id);
     let settings = settings.clone();
     Switch::new(
         SharedString::from(format!("gadget-enabled-{id}")),

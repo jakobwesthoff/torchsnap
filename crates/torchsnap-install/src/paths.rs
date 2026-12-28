@@ -28,8 +28,6 @@ pub struct InstallPaths {
     /// `<app_data_dir>/gadgets/`, the user gadget root that startup
     /// discovery scans.
     pub gadgets_dir: PathBuf,
-    /// `<app_data_dir>/gadget-home/`, one state tree per gadget id.
-    pub gadget_home_dir: PathBuf,
     /// The app cache directory, which holds the compiled code of every
     /// gadget.
     pub app_cache_dir: PathBuf,
@@ -43,7 +41,6 @@ impl InstallPaths {
         Self {
             app_data_dir: app_data_dir.to_path_buf(),
             gadgets_dir: app_data_dir.join("gadgets"),
-            gadget_home_dir: app_data_dir.join("gadget-home"),
             app_cache_dir: app_cache_dir.to_path_buf(),
             reopen_settings_marker: app_data_dir.join(".reopen-gadget-settings"),
         }
@@ -77,9 +74,10 @@ impl InstallPaths {
         GadgetId::new(stem).ok()
     }
 
-    /// The gadget's state tree, `gadget-home/<id>/`.
+    /// The gadget's state tree, its
+    /// [`torchsnap_base::app_dirs::gadget_home_dir`].
     pub fn home(&self, gadget_id: &GadgetId) -> PathBuf {
-        self.gadget_home_dir.join(gadget_id.as_str())
+        torchsnap_base::app_dirs::gadget_home_dir(&self.app_data_dir, gadget_id)
     }
 
     /// The gadget's compiled code, `<app cache>/compile-cache/<id>/`.

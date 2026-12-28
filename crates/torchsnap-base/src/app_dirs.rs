@@ -160,6 +160,21 @@ pub fn compile_cache_dir(app_cache_dir: &Path, gadget_id: &GadgetId) -> PathBuf 
     app_cache_dir.join("compile-cache").join(gadget_id.as_str())
 }
 
+/// The state tree of `gadget_id`, `<app data dir>/gadget-home/<id>/`.
+/// An uninstall removes it, and a renamed gadget keeps it under its new
+/// id.
+pub fn gadget_home_dir(app_data_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
+    app_data_dir.join("gadget-home").join(gadget_id.as_str())
+}
+
+/// The database of a WASM gadget's SQL storage,
+/// `sql/storage.sqlite3` in its [`gadget_home_dir`].
+pub fn gadget_database_path(app_data_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
+    gadget_home_dir(app_data_dir, gadget_id)
+        .join("sql")
+        .join("storage.sqlite3")
+}
+
 /// [`test_instance`] for the process's own environment.
 pub fn test_instance_from_env() -> anyhow::Result<bool> {
     let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);

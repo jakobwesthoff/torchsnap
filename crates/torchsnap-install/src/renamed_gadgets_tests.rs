@@ -151,7 +151,7 @@ fn a_profile_without_old_state_is_left_alone() {
     assert_eq!(settings.keys(), ["appearance.theme", "enabled.weather"]);
     assert_eq!(settings.save_count(), 0);
     assert!(!paths.app_data_dir.join("frecency.sqlite3").exists());
-    assert!(!paths.gadget_home_dir.exists());
+    assert!(!paths.app_data_dir.join("gadget-home").exists());
 }
 
 #[test]

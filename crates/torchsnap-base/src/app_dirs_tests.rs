@@ -31,6 +31,18 @@ fn a_profile_override_puts_every_app_directory_inside_the_profile() {
 }
 
 #[test]
+fn a_gadget_keeps_its_state_and_database_below_the_app_data_directory() {
+    let data = Path::new("/tmp/data");
+    let id = GadgetId::new("notes").expect("a valid id");
+
+    assert_eq!(gadget_home_dir(data, &id), data.join("gadget-home/notes"));
+    assert_eq!(
+        gadget_database_path(data, &id),
+        data.join("gadget-home/notes/sql/storage.sqlite3")
+    );
+}
+
+#[test]
 fn a_profile_keeps_the_settings_in_its_config_directory() {
     let profile = Path::new("/tmp/ts-profile");
 
