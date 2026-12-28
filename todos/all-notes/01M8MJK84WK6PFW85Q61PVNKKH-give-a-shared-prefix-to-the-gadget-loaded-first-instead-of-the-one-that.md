@@ -14,7 +14,7 @@ Found in the simplification review of 2026-11-29. When two running gadgets claim
 
 - `crates/torchsnap-gadget-host/src/lib.rs`: `static NEXT_START` (around line 468), `GadgetSlot::start_order` and `GadgetSlot::launch_rank` (around 516-522), `GadgetSlot::note_start` (646-663, the rank half of it), `GadgetSlot::reserve_launch_rank` (703-706), its call in `start_gadgets` (around 1728), and the `rank` closure of `prefix_owners` (around 2992-3000), which already falls back to slot `index` as the third key.
 - Documented as a rule in ADR 0044 (run a gadget's calls on a lane), "Prefixes": "a bundled gadget owns it, else the one that started first ... At launch gadgets rank by the order the loader listed them, and a gadget turned on later ranks after every running one"), https://docs.torchsnap.app/development/search/#prefix-routing, `docs/gadget-host.md` ("Where a query goes") and the doc comment of `PrefixClaim::lost_to` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`.
-- Tests that pin the start order: `of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix` (`tests.rs`), `at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first`, `a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first`, `an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first` (`host_services_tests.rs`).
+- Tests that pin the start order: `of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix` (`tests.rs`), `at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first`, `a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first`, `an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first` (`host_services_tests/lifecycle_tests.rs`).
 
 ## Why it is worth less than it costs
 
@@ -45,6 +45,6 @@ Found by Opus in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Rule change, but for a case with no third-party gadget yet; Settings shows the owner either way.
-- Holds. More tests touch `start_order` than the four named (`tests.rs` around 591, 741, 831 and `host_services_tests.rs` 382); they change too.
+- Holds. More tests touch `start_order` than the four named (`tests.rs` around 591, 741, 831 and `host_services_tests/lifecycle_tests.rs`); they change too.
 - The loader fix 01M8MKZHK7 that this rule's loader order rests on has no todo in the vault any more (2026-12-05). Refusing the clash at install (the alternative) needs every installed manifest in the review; not worth it now.
 - Amend ADR 0044 (Prefixes), the guide, the architecture doc and `PrefixClaim::lost_to`.

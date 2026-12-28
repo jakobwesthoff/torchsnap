@@ -436,8 +436,8 @@ fn asset(path: &str) -> Icon {
     Icon::Asset(path.into())
 }
 
-/// The warning of an `AssetIcon` `path` that the gate refuses for a gadget
-/// with every permission.
+/// The warning of an `Asset` icon whose `path` the gate refuses for a
+/// gadget with every permission.
 fn refusal(path: &str) -> String {
     let gadget = gid("any-gadget");
     let (accepted, warnings) = gated(asset(path), &with_favicons(&gadget));

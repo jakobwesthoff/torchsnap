@@ -25,7 +25,7 @@ Tests that check what only the real component and the real provisioning can show
 
 ## Why it is worth less than it costs
 
-The case the row pins serve is "an answer changes on its way from the component to the host". The bridge's own tests (`bridge_tests.rs`, 7492 lines) and the WIT conversion tests check that path with fixture components whose answers the test controls. What the bundled rows add on top is a second copy of each gadget's current wording and scoring, held in a host crate. A gadget change (a label, an icon, a score) breaks a test outside the gadget's workspace, and the fix is to paste the new `Debug` string.
+The case the row pins serve is "an answer changes on its way from the component to the host". The bridge's own tests (`bridge_tests/`) and the WIT conversion tests check that path with fixture components whose answers the test controls. What the bundled rows add on top is a second copy of each gadget's current wording and scoring, held in a host crate. A gadget change (a label, an icon, a score) breaks a test outside the gadget's workspace, and the fix is to paste the new `Debug` string.
 
 The counter-argument, which I weigh as real: the gadgets' tests run against the SDK's fakes, not the host. If a fake drifts from the host (todo `01M83VEYJ9GV4D52BEQA1EZ3EE` lists such drift for filesystem patterns and code prefixes), only a test like these sees the real answer. That argues for one real search per gadget, not for the full row text.
 

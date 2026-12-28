@@ -30,10 +30,9 @@ pub enum SystemIcon {
 }
 
 /// An entry's icon: the cached file of a picture, or the template icon of
-/// an SVG. `draw` runs when the cache holds
-/// no valid picture under `key`, and a template icon is never cached, so
-/// it is asked for on every pass. `None` when there is no icon or it
-/// failed, which the icon cache logs.
+/// an SVG. `draw` runs when the cache holds no valid picture under `key`,
+/// and a template icon is never cached, so it is asked for on every pass.
+/// `None` when there is no icon or it failed, which the icon cache logs.
 pub(crate) fn entry_icon(
     icon_cache: &IconCache,
     gadget_id: &GadgetId,

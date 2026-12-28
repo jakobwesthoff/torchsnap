@@ -40,7 +40,7 @@ What is lost: a gadget's own console line from the SDK at the moment of the drop
 
 ## Effort and risk
 
-Small to medium. Check the effect tests in `torchsnap-gadget-host` (`host_services_tests.rs`, around 3586-3920), `judge_tests.rs`, `guest_lane` and `lane_sessions` tests, and the SDK's runtime tests. No WIT change.
+Small to medium. Check the effect tests in `torchsnap-gadget-host` (`host_services_tests/effects_tests.rs`), `judge_tests.rs`, `guest_lane` and `lane_sessions` tests, and the SDK's runtime tests. No WIT change.
 
 ## To assess
 

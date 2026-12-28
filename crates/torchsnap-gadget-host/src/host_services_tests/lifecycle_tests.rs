@@ -1,0 +1,256 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Registered gadgets: their start and their crash.
+
+use super::super::tests::MockGadget;
+use super::super::*;
+use super::support::*;
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+
+// =========================================================
+// Crashes and starts of registered gadgets
+// =========================================================
+
+#[test]
+fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
+    let mut fixture = fixture();
+    let probe = register_crasher(&mut fixture);
+    let notes = probe
+        .notes
+        .lock()
+        .expect("not poisoned")
+        .clone()
+        .expect("the host handed the gadget its notes");
+
+    notes.set(
+        torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
+        "Its calls are slow",
+    );
+    let shown: Vec<String> = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        &fixture.host.status,
+        &gid("crasher"),
+    )
+    .into_iter()
+    .map(|(_, text)| text)
+    .collect();
+    assert_eq!(shown, ["Its calls are slow"]);
+}
+
+#[test]
+fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() {
+    let mut fixture = fixture();
+    let probe = register_crasher(&mut fixture);
+    fixture
+        .store
+        .set("enabled.crasher", serde_json::json!(true));
+
+    assert!(probe.crash("wasm trap: unreachable"));
+
+    assert_eq!(
+        fixture
+            .host
+            .status
+            .crashes()
+            .get("crasher")
+            .map(String::as_str),
+        Some("wasm trap: unreachable")
+    );
+    assert_eq!(
+        fixture.store.get("enabled.crasher"),
+        Some(serde_json::json!(false))
+    );
+    assert!(fixture.host.status.enable_failures().is_empty());
+}
+
+/// A gadget that claims the prefix `!`, reports that its `enable()`
+/// began, and ends it only when the test releases it.
+struct GatedStart {
+    id: GadgetId,
+    entered: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl ErasedSearch for GatedStart {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
+        Ok(NativeOutcome::none())
+    }
+}
+
+impl Gadget for GatedStart {
+    fn id(&self) -> &GadgetId {
+        &self.id
+    }
+
+    fn search_prefixes(&self) -> Arc<[String]> {
+        Arc::from(["!".to_owned()])
+    }
+
+    fn enable(&self) -> anyhow::Result<()> {
+        torchsnap_base::best_effort::discard(
+            self.entered.lock().expect("not poisoned").send(()),
+            "the test listens until both gadgets began",
+        );
+        self.release
+            .lock()
+            .expect("not poisoned")
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the test releases the start");
+        Ok(())
+    }
+}
+
+#[test]
+fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first() {
+    let mut fixture = fixture();
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let mut releases = Vec::new();
+    for id in ["first", "second"] {
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        releases.push(release_tx);
+        fixture.add_gadget(Arc::new(GatedStart {
+            id: gid(id),
+            entered: std::sync::Mutex::new(entered_tx.clone()),
+            release: std::sync::Mutex::new(release_rx),
+        }));
+    }
+    let (started_tx, started) = std::sync::mpsc::channel();
+    for slot in &fixture.host.slots {
+        let started_tx = started_tx.clone();
+        let mut records = slot.status.subscribe();
+        torchsnap_base::runtime::spawn(async move {
+            while records.changed().await.is_ok() {
+                torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+            }
+        });
+    }
+    fixture.host.initialize_and_start();
+    let host = Arc::new(fixture.host);
+    host.start_gadgets();
+    let wait = std::time::Duration::from_secs(10);
+    for _ in 0..2 {
+        entered.recv_timeout(wait).expect("both starts began");
+    }
+
+    // The second gadget's start ends first.
+    releases[1].send(()).expect("the start waits");
+    started.recv_timeout(wait).expect("the second one runs");
+    releases[0].send(()).expect("the start waits");
+    started.recv_timeout(wait).expect("the first one runs");
+
+    let (owner, _) = find_prefix_match(&host.slots, "!x").expect("someone owns it");
+    assert_eq!(owner.id(), "first");
+    host.disable_all();
+}
+
+/// A host with a user gadget that started first and a development
+/// gadget called `app-torchsnap-calculator` that started second, both claiming `=`,
+/// with `listed` as the ids of `gadgets/bundled.toml`.
+fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> GadgetHost {
+    let mut fixture = fixture();
+    fixture.add_gadget_of_kind(
+        Arc::new(MockGadget::new("early").with_prefixes(&["="])),
+        GadgetSourceKind::User,
+    );
+    fixture.add_gadget_of_kind(
+        Arc::new(MockGadget::new("app-torchsnap-calculator").with_prefixes(&["="])),
+        GadgetSourceKind::Dev,
+    );
+    fixture.host.slots[0].start_order.store(1, Ordering::SeqCst);
+    fixture.host.slots[1].start_order.store(2, Ordering::SeqCst);
+    fixture
+        .host
+        .set_bundled_dev_ids(listed.iter().map(|id| gid(id)).collect());
+    fixture.host
+}
+
+#[test]
+fn a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first() {
+    let host =
+        host_where_a_user_gadget_started_before_the_calculator(&["app-torchsnap-calculator"]);
+
+    let (owner, _) = find_prefix_match(&host.slots, "=1").expect("someone owns it");
+
+    assert_eq!(owner.id(), "app-torchsnap-calculator");
+    assert_eq!(
+        host.prefixes(&gid("early"))
+            .into_iter()
+            .map(|claim| (claim.prefix, claim.lost_to))
+            .collect::<Vec<_>>(),
+        [("=".to_owned(), Some(gid("app-torchsnap-calculator")))]
+    );
+}
+
+#[test]
+fn an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first() {
+    let host = host_where_a_user_gadget_started_before_the_calculator(&[]);
+
+    let (owner, _) = find_prefix_match(&host.slots, "=1").expect("someone owns it");
+
+    assert_eq!(owner.id(), "early");
+}
+
+/// Runs `start` of a host over `fixture` the way the app does and
+/// returns the host.
+fn started(mut fixture: Fixture) -> TestHost {
+    fixture.host.initialize_and_start();
+    let host = Arc::new(fixture.host);
+    host.start_gadgets();
+    TestHost {
+        host,
+        dir: fixture.dir,
+    }
+}
+
+#[test]
+fn the_profile_of_a_test_host_lives_as_long_as_the_host() {
+    let fixture = fixture();
+    let profile = fixture.dir.path().to_path_buf();
+
+    let host = started(fixture);
+    assert!(profile.exists(), "{}", profile.display());
+    assert_eq!(host.dir.path(), profile);
+
+    drop(host);
+    assert!(!profile.exists(), "{}", profile.display());
+}
+
+#[test]
+fn a_gadget_that_crashed_stays_off_when_the_host_starts_again() {
+    let mut first = fixture();
+    let crashed = register_crasher(&mut first);
+    first.store.set("enabled.crasher", serde_json::json!(true));
+    assert!(crashed.crash("wasm trap: unreachable"));
+
+    // The next run reads the settings file the crash saved.
+    let Fixture {
+        dir, host, store, ..
+    } = first;
+    drop((host, store));
+    let mut second = fixture_in(dir);
+    let again = register_crasher(&mut second);
+    let _host = started(second);
+
+    assert_eq!(again.enables(), 0, "a gadget that is off is not started");
+}
+
+#[test]
+fn a_gadget_that_is_on_starts_when_the_host_starts() {
+    let mut fixture = fixture();
+    let probe = register_crasher(&mut fixture);
+    fixture
+        .store
+        .set("enabled.crasher", serde_json::json!(true));
+    let _host = started(fixture);
+
+    probe
+        .enabled
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the gadget did not start within 10 s");
+
+    assert_eq!(probe.enables(), 1);
+}
