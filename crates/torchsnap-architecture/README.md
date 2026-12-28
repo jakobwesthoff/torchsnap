@@ -12,6 +12,6 @@ cargo test -p torchsnap-architecture
 ```
 
 `tests/architecture/main.rs` lists the kinds of rule and the module that
-holds each one. A crate that joins the workspace is added to `CRATES` in
-`tests/architecture/workspace.rs` and gets a `CrateRule` in
+holds each one. A new crate under `crates/` is found there and needs a
+`CrateRule` or a row in `CORE_FAMILY_LAYERS`, both in
 `tests/architecture/dependencies.rs`.

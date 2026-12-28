@@ -132,13 +132,8 @@ const CORE_FAMILY_DIRECT_BANS: &[&str] = &["objc2*"];
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-platform",
-        transitive_bans: &[
-            "gpui*",
-            "torchsnap-gadget-host",
-            "torchsnap-ui",
-            "torchsnap-app",
-        ],
-        may_use: &[],
+        transitive_bans: &["gpui*", "torchsnap-*"],
+        may_use: &["torchsnap-clipboard"],
         direct_bans: &[],
     },
     // The clipboard code of macOS and Linux. The platform crate
@@ -517,14 +512,32 @@ fn layering_violations(graph: &Graph, layers: &[(&str, &[&str])]) -> Vec<String>
     violations
 }
 
+/// The crates that no rule speaks about: neither a [`CrateRule`] nor a row
+/// of the layering.
+fn crates_without_rules(
+    crates: &[String],
+    rules: &[CrateRule],
+    layers: &[(&str, &[&str])],
+) -> Vec<String> {
+    crates
+        .iter()
+        .filter(|name| {
+            !rules.iter().any(|rule| rule.name == *name)
+                && !layers.iter().any(|(layer, _)| layer == name)
+        })
+        .map(|name| format!("{name} has neither a CrateRule nor a row in CORE_FAMILY_LAYERS"))
+        .collect()
+}
+
 /// Every rule over the resolved graph of each shipped target: the
 /// layering of the core family, test support as a dev-dependency only, and
-/// the allowed direction between crates. One test checks all three because
+/// the allowed direction between crates, and that every crate under
+/// `crates/` has a rule. One test checks them all because
 /// resolving the workspace's graph takes about a second, and each test runs
 /// in a process of its own. Each violation names the rule it breaks.
 #[test]
 fn the_resolved_graph_keeps_every_dependency_rule() {
-    let mut violations = Vec::new();
+    let mut violations = crates_without_rules(&app_crates(), CRATE_RULES, CORE_FAMILY_LAYERS);
     for target in SHIPPED_TARGETS {
         let graph = resolve_graph(target);
         // A `may_use` entry for a crate that is gone would let a later
@@ -718,10 +731,31 @@ mod planted {
         );
     }
 
+    /// The platform crate is free of the host logic and of everything else
+    /// of the product but the clipboard crate.
     #[test]
-    fn platform_depending_on_the_gadget_host_is_caught() {
-        let graph = graph(&[("torchsnap-platform", "torchsnap-gadget-host")]);
-        assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
+    fn platform_depending_on_a_crate_of_the_family_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-platform", "torchsnap-base"),
+            ("torchsnap-platform", "torchsnap-clipboard"),
+        ]);
+        assert_eq!(
+            dependency_violations(&graph, CRATE_RULES),
+            ["torchsnap-platform depends on torchsnap-base (banned: torchsnap-*)"]
+        );
+    }
+
+    #[test]
+    fn a_crate_without_a_rule_is_caught() {
+        let crates = [
+            "torchsnap-app".to_owned(),
+            "torchsnap-base".to_owned(),
+            "torchsnap-new".to_owned(),
+        ];
+        assert_eq!(
+            crates_without_rules(&crates, CRATE_RULES, CORE_FAMILY_LAYERS),
+            ["torchsnap-new has neither a CrateRule nor a row in CORE_FAMILY_LAYERS"]
+        );
     }
 
     #[test]

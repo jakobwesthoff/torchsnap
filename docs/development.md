@@ -403,7 +403,7 @@ every crate from `torchsnap-base` up to `torchsnap-gadget-host`, with
 | Crate | Must not depend on, even through another crate | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
 | each crate of the host logic | `gpui*`, `torchsnap-platform`, `torchsnap-clipboard`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
-| `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-platform` | `gpui*`, every `torchsnap-*` crate but `torchsnap-clipboard` | |
 | `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | | `objc2*` |
 | the small crates, such as `torchsnap-clipboard`, `torchsnap-markdown`, `torchsnap-gadget-ui` or `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but the few their `*_MAY_USE` list names | |
@@ -1113,9 +1113,8 @@ the reason. `tools/verify-bundle --check-helpers` runs it in a bundle.
    table, and `just test-tools` fails for a helper crate with a
    `main.rs` that the table doesn't list.
 3. Give the crate its row in `CORE_FAMILY_LAYERS` of the architecture
-   test, its entry in `CRATES` of `tests/architecture/workspace.rs` and
-   its line in `tools/draw-crates`. Give it a README like every other
-   crate.
+   test and its line in `tools/draw-crates`. Give it a README like every
+   other crate.
 4. Start the helper where the app needs it. This is how the runtime uses
    the compile helper (`runtime/compiler.rs` of
    `torchsnap-gadget-runtime`), shortened:

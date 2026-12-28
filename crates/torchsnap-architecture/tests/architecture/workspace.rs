@@ -47,26 +47,26 @@ pub(crate) fn crate_dir(name: &str) -> PathBuf {
     workspace_root().join("crates").join(name)
 }
 
-/// The crates under `crates/`: the app and the crates it is built from.
-pub(crate) const CRATES: &[&str] = &[
-    "torchsnap-platform",
-    "torchsnap-clipboard",
-    "torchsnap-test-support",
-    "torchsnap-updates",
-    "torchsnap-control",
-    "torchsnap-install",
-    "torchsnap-base",
-    "torchsnap-storage",
-    "torchsnap-gadget-services",
-    "torchsnap-gadget-runtime",
-    "torchsnap-builtin-gadgets",
-    "torchsnap-gadget-host",
-    "torchsnap-helper-compile",
-    "torchsnap-markdown",
-    "torchsnap-ui",
-    "torchsnap-app",
-    "torchsnap-architecture",
-];
+/// The crates under `crates/`, the app and the crates it is built from, by
+/// their directory names, which are their package names. Read from disk, so
+/// that a new crate keeps the source rules without anybody entering it.
+pub(crate) fn app_crates() -> Vec<String> {
+    let dir = workspace_root().join("crates");
+    let entries =
+        std::fs::read_dir(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.expect("an entry of crates/ reads").path())
+        .filter(|path| path.join("Cargo.toml").is_file())
+        .map(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .expect("crate directories have UTF-8 names")
+                .to_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
 
 /// The crates the app is built from that live in the gadgets workspace and
 /// keep the source rules all the same, by their directory below the
@@ -78,9 +78,9 @@ pub(crate) const GADGET_WORKSPACE_CRATES: &[&str] = &[
     "gadgets/link",
 ];
 
-/// The directories of the [`CRATES`] and the [`GADGET_WORKSPACE_CRATES`].
+/// The directories of the [`app_crates`] and the [`GADGET_WORKSPACE_CRATES`].
 pub(crate) fn source_crate_dirs() -> Vec<PathBuf> {
-    CRATES
+    app_crates()
         .iter()
         .map(|name| crate_dir(name))
         .chain(

@@ -46,7 +46,6 @@ Effort: small.
 
 ## Relations
 
-- Relates to: [Let the architecture test refuse host logic in the platform crate and a crate nobody entered](01MAT2969WFQ38KQ0GPX0A64F9-let-the-architecture-test-refuse-host-logic-in-the-platform-crate-and-a.md), which closes the gaps in the table and needs no decision
 - Relates to: [Import manifest and contract types from the crates that define them and remove the re-exports left from the one-crate time](01MAT2900A3B1E66CZ7DW6KK7B-import-manifest-and-contract-types-from-the-crates-that-define-them-and.md), which needs the new sentence of ADR 0009
 - Relates to: [Move the welcome state out of the updater crate](01MAT295QMZV0X48Y1YF6T2Z6Y-move-the-welcome-state-out-of-the-updater-crate.md), which changes a row of the crate table and needs no change of ADR 0033 once the table is gone
 - Relates to: [Check the dependency rules for the Linux target as well](01M9X6EC5F8HXA3JYJWR1X2RNG-check-the-dependency-rules-for-the-linux-target-as-well.md)
