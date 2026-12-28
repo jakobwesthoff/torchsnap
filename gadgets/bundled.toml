@@ -22,6 +22,12 @@ gadgets = [
     "app-torchsnap-system-commands",
 ]
 
+# The bundled gadgets the user can't turn off, by id. The host switches each
+# one on at every start, and Settings shows "Always on" where the switch
+# would be. Every id here also stands under `gadgets`, which reserves it, so
+# no gadget of the user's own takes the place of one of these.
+always_on = ["app-torchsnap-builtin-commands"]
+
 # The search and view prefixes of the bundled gadgets, by id: what each
 # one's `Gadget::PREFIXES` and its views' `PREFIX` hold. The host reserves them before any bundled
 # gadget runs, so a gadget of another source may never take a prefix

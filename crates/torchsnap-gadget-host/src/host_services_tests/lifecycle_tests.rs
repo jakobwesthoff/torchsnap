@@ -254,3 +254,33 @@ fn a_gadget_that_is_on_starts_when_the_host_starts() {
 
     assert_eq!(probe.enables(), 1);
 }
+
+#[test]
+fn the_start_switches_on_the_gadgets_the_user_cannot_turn_off_and_no_other() {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(MockGadget::new("fixed")));
+    fixture.add_gadget(Arc::new(MockGadget::new("optional")));
+    fixture.store.set("enabled.fixed", serde_json::json!(false));
+    fixture
+        .store
+        .set("enabled.optional", serde_json::json!(false));
+    fixture.host.set_always_on(vec![gid("fixed")]);
+
+    let host = started(fixture);
+
+    assert_eq!(
+        host.store.get("enabled.fixed"),
+        Some(serde_json::json!(true))
+    );
+    assert_eq!(
+        host.store.get("enabled.optional"),
+        Some(serde_json::json!(false))
+    );
+    let active: Vec<_> = host
+        .slots
+        .iter()
+        .filter(|slot| slot.is_active())
+        .map(|slot| slot.gadget.id().to_string())
+        .collect();
+    assert_eq!(active, ["fixed"]);
+}

@@ -290,6 +290,7 @@ fn load_wasm_gadgets_with(
     }
 
     ctx.host.set_bundled_dev_ids(ctx.bundled_ids.clone());
+    ctx.host.set_always_on(ctx.always_on);
     // What follows the fixed names are the bundled gadgets' own, which the
     // install review reserves as well.
     ctx.host
@@ -324,6 +325,8 @@ fn prefix_context_for(
 #[derive(Debug, serde::Deserialize)]
 struct BundledGadgets {
     gadgets: Vec<GadgetId>,
+    #[serde(default)]
+    always_on: Vec<GadgetId>,
     #[serde(default)]
     prefixes: std::collections::BTreeMap<GadgetId, Vec<String>>,
 }
@@ -432,6 +435,8 @@ struct GadgetLoadContext<'a> {
     /// Ids of the gadgets that ship with the app but load from the repository
     /// in a debug build, where no bundle exists.
     bundled_ids: Vec<GadgetId>,
+    /// The gadgets the user can't turn off.
+    always_on: Vec<GadgetId>,
     runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
     host: &'a mut crate::GadgetHost,
     console: &'a torchsnap_base::console::Log,
@@ -456,6 +461,7 @@ impl<'a> GadgetLoadContext<'a> {
         Self {
             bundled_prefixes: bundled.all_prefixes(),
             bundled_ids: bundled.gadgets,
+            always_on: bundled.always_on,
             runtime,
             host,
             console,

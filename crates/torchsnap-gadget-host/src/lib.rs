@@ -984,6 +984,8 @@ pub struct GadgetHost {
     /// loader reserved them, also those of a bundled gadget that failed
     /// to load.
     bundled_names: Vec<torchsnap_gadget_services::host_api::gadget_name::ProtectedName>,
+    /// The ids of the gadgets the user can't turn off.
+    always_on: Vec<GadgetId>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -1071,6 +1073,7 @@ impl GadgetHost {
             )),
             bundled_dev_ids: BundledDevIds::default(),
             bundled_names: Vec::new(),
+            always_on: Vec::new(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1110,6 +1113,18 @@ impl GadgetHost {
         &self,
     ) -> &[torchsnap_gadget_services::host_api::gadget_name::ProtectedName] {
         &self.bundled_names
+    }
+
+    /// Name the gadgets the user can't turn off.
+    /// [`Self::initialize_and_start`] switches each one on, also when the
+    /// stored switch is off. A crash still writes the switch off.
+    pub fn set_always_on(&mut self, ids: Vec<GadgetId>) {
+        self.always_on = ids;
+    }
+
+    /// Whether the user can't turn the gadget `gadget_id` off.
+    pub fn is_always_on(&self, gadget_id: &GadgetId) -> bool {
+        self.always_on.contains(gadget_id)
     }
 
     #[cfg(test)]
@@ -1519,9 +1534,11 @@ impl GadgetHost {
             }
             slot.gadget.set_effect_sink(sink);
 
-            // The host-managed switch is on where no value exists.
+            // The host-managed switch is on where no value exists, and
+            // for a gadget the user can't turn off, also after a crash
+            // wrote it off.
             let switch = enabled_key(id);
-            if self.store.get(&switch).is_none() {
+            if self.is_always_on(id) || self.store.get(&switch).is_none() {
                 self.store.set(&switch, serde_json::Value::Bool(true));
             }
 

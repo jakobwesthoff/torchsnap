@@ -303,6 +303,16 @@ fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_ga
 }
 
 #[test]
+fn every_gadget_that_is_always_on_is_a_bundled_one() {
+    let bundled = BundledGadgets::embedded();
+
+    assert_eq!(bundled.always_on, ["app-torchsnap-builtin-commands"]);
+    for id in &bundled.always_on {
+        assert!(bundled.gadgets.contains(id), "{id} is not a bundled gadget");
+    }
+}
+
+#[test]
 fn the_bundled_ids_are_the_ones_of_the_embedded_list() {
     let ids = BundledGadgets::embedded().gadgets;
     assert!(
@@ -559,6 +569,12 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
         ids.iter().any(|id| id == "app-torchsnap-calculator"),
         "{ids:?}"
     );
+    assert!(
+        fixture
+            .host
+            .is_always_on(&gid("app-torchsnap-builtin-commands"))
+    );
+    assert!(!fixture.host.is_always_on(&gid("app-torchsnap-calculator")));
 }
 
 // ---- platforms ------------------------------------------
