@@ -59,6 +59,5 @@ Effort: medium.
 
 ## Relations
 
-- Relates to: [Give the launcher its services without options and drop the fields nothing reads](01MAT293FWJG0AA8F3GWAGBZWQ-give-the-launcher-its-services-without-options-and-drop-the-fields.md). Do that one first, since it removes the guards these functions carry.
 - Relates to: [Move the windows state and repeated patterns into shared models and components](01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and.md), which planned a `NoticesModel` for this. A function is enough.
 - Relates to: [Keep what is wrong with a gadget in one status record instead of four stores](01M8MJPCFXNRKS3M85B8YX2A81-keep-what-is-wrong-with-a-gadget-in-one-status-record-instead-of-four.md), which changes where the gadgets' part comes from. Either order works.

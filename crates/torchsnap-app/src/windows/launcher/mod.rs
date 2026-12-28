@@ -33,7 +33,6 @@ use self::root::LauncherRoot;
 use torchsnap_base::settings::keys;
 use torchsnap_base::time::local_time;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
@@ -403,9 +402,9 @@ pub struct Launcher {
     /// a save succeeds or the user dismisses the notice. It comes after the
     /// recovery notice and before the gadgets' one.
     save_failure: Option<SaveState>,
-    session: Option<Entity<LauncherSession>>,
-    /// Where the failed gadgets come from; absent without the model.
-    gadgets: Option<Entity<GadgetsModel>>,
+    session: Entity<LauncherSession>,
+    /// Where the gadgets' problems come from.
+    gadgets: Entity<GadgetsModel>,
     icons: IconCache,
     /// The icon loads in flight. A launcher that closes drops them, and a
     /// load that has not started its job by then never starts it.
@@ -532,48 +531,34 @@ impl Launcher {
             this.request_visible_icons(window, cx);
         });
 
-        let gadgets = cx
-            .try_global::<session::LauncherWindow>()
-            .and_then(|window| window.gadgets.clone());
-        let gadgets_changed = gadgets
-            .as_ref()
-            .map(|model| cx.observe(model, |this, _, cx| this.refresh_notice(cx)));
-        let session_model = cx
-            .try_global::<session::LauncherWindow>()
-            .map(|window| window.session.clone());
-        let session_changed = session_model.as_ref().map(|model| {
-            cx.observe(model, |this, _, cx| {
-                this.refresh_recovery(cx);
-                this.refresh_save_failure(cx);
-                this.refresh_notice(cx);
-            })
+        let services = session::services(cx);
+        let session_model = services.session.clone();
+        let settings = services.settings.clone();
+        let gadgets = services.gadgets.clone();
+        let jobs = services.jobs.clone();
+        let gadgets_changed = cx.observe(&gadgets, |this, _, cx| this.refresh_notice(cx));
+        let session_changed = cx.observe(&session_model, |this, _, cx| {
+            this.refresh_recovery(cx);
+            this.refresh_save_failure(cx);
+            this.refresh_notice(cx);
         });
         // The settings model notifies on every change; the refresh
         // notifies the window only when the failure differs.
-        let settings_changed = cx
-            .try_global::<session::LauncherWindow>()
-            .map(|window| window.settings.clone())
-            .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
-        let jobs = session::session(cx).jobs.clone();
+        let settings_changed = cx.observe(&settings, |this, _, cx| this.refresh_save_failure(cx));
         let content_images = cx.new(|_| crate::views::content_images::ContentImages::new(jobs));
         // A picture that finished decoding draws with the next frame.
         let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
-        // The character on screen counts as shown once the window is gone,
-        // whichever way it went: GPUI runs this as the view is released.
+        // Runs as GPUI releases the view, whichever way the window went:
+        // the character on screen counts as shown, and the view's session
+        // ends, as the host refuses the gadget's next view while one is
+        // live.
         cx.on_release(|this, cx| {
             if let Some(shown) = &this.mascot {
                 mascot_lifecycle::remember(shown, cx);
             }
-        })
-        .detach();
-        // A window GPUI closes by itself still ends its view's session; the
-        // host refuses the gadget's next view while one is live.
-        cx.on_release(|this, cx| {
-            if let Some(open) = this.view.take()
-                && let Some(launcher_window) = cx.try_global::<session::LauncherWindow>()
-            {
-                launcher_window.port.close(&open.session);
+            if let Some(open) = this.view.take() {
+                session::services(cx).port.close(&open.session);
             }
         })
         .detach();
@@ -666,12 +651,10 @@ impl Launcher {
                 focus_in,
                 focus_out,
                 picture_decoded,
-            ]
-            .into_iter()
-            .chain(gadgets_changed)
-            .chain(session_changed)
-            .chain(settings_changed)
-            .collect(),
+                gadgets_changed,
+                session_changed,
+                settings_changed,
+            ],
         };
         launcher.refresh_notice(cx);
         launcher.refresh_recovery(cx);
@@ -877,7 +860,7 @@ impl Launcher {
         self.settle_selection();
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<SearchMessage>();
-        let handle = session::session(cx).port.search(
+        let handle = session::services(cx).port.search(
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
@@ -1031,7 +1014,7 @@ impl Launcher {
     fn merge_batch(&mut self, source: String, mut entries: Vec<SourcedEntry>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
-        if !session::session(cx)
+        if !session::services(cx)
             .settings
             .read(cx)
             .get::<keys::DevConsoleEnabled>()
@@ -1151,7 +1134,7 @@ impl Launcher {
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
         let asks = action.destructive
-            && session::session(cx)
+            && session::services(cx)
                 .settings
                 .read(cx)
                 .get::<keys::ConfirmDestructive>();
@@ -1187,7 +1170,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         self.footer_line = None;
-        let jobs = session::session(cx).jobs.clone();
+        let jobs = session::services(cx).jobs.clone();
         let origin = window.window_handle();
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
@@ -1284,10 +1267,7 @@ impl Launcher {
     /// The gadgets that failed to start, those that crashed and those the
     /// loader skipped.
     fn gadget_problems(&self, cx: &Context<Self>) -> Vec<GadgetProblem> {
-        let Some(model) = &self.gadgets else {
-            return Vec::new();
-        };
-        let model = model.read(cx);
+        let model = self.gadgets.read(cx);
         let failed_to_start = model
             .failed_gadgets()
             .into_iter()
@@ -1316,13 +1296,8 @@ impl Launcher {
     /// them has not been dismissed. The window is only notified when the
     /// notice changed, as the gadgets model notifies on every switch.
     fn refresh_notice(&mut self, cx: &mut Context<Self>) {
-        if self.gadgets.is_none() {
-            return;
-        }
         let problems = self.gadget_problems(cx);
-        let dismissed: Vec<String> = self.session.as_ref().map_or_else(Vec::new, |session| {
-            session.read(cx).dismissed_gadgets().to_vec()
-        });
+        let dismissed = self.session.read(cx).dismissed_gadgets();
         let undismissed: Vec<&GadgetProblem> = problems
             .iter()
             .filter(|problem| !dismissed.contains(&problem.key))
@@ -1362,10 +1337,11 @@ impl Launcher {
     /// Reads the session's recovery again; the window is only notified
     /// when it changed.
     fn refresh_recovery(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let recovery = session.read(cx).settings_recovery().map(Path::to_owned);
+        let recovery = self
+            .session
+            .read(cx)
+            .settings_recovery()
+            .map(Path::to_owned);
         if recovery != self.recovery {
             self.recovery = recovery;
             cx.notify();
@@ -1376,14 +1352,8 @@ impl Launcher {
     /// while the user has dismissed it. The window is only notified when
     /// what it shows changed.
     fn refresh_save_failure(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = cx.try_global::<session::LauncherWindow>() else {
-            return;
-        };
-        let save = window.settings.read(cx).save_state();
-        let dismissed = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.read(cx).save_failure_dismissed());
+        let save = session::services(cx).settings.read(cx).save_state();
+        let dismissed = self.session.read(cx).save_failure_dismissed();
         let shown = (save.failure.is_some() && !dismissed).then_some(save);
         if shown != self.save_failure {
             self.save_failure = shown;
@@ -1397,9 +1367,8 @@ impl Launcher {
             .into_iter()
             .map(|problem| problem.key)
             .collect();
-        if let Some(session) = &self.session {
-            session.update(cx, |session, cx| session.set_dismissed_gadgets(keys, cx));
-        }
+        self.session
+            .update(cx, |session, cx| session.set_dismissed_gadgets(keys, cx));
         self.refresh_notice(cx);
     }
 
@@ -1856,7 +1825,7 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let jobs = session::session(cx).jobs.clone();
+        let jobs = session::services(cx).jobs.clone();
         let task = cx.spawn_in(window, {
             let key = key.clone();
             async move |this, cx| {
@@ -1926,15 +1895,12 @@ pub fn init(
     gadgets: Entity<GadgetsModel>,
     cx: &mut App,
 ) {
-    cx.set_global(
-        session::LauncherWindow::new(
-            port,
-            Arc::new(HeroIconAssets::new()),
-            launcher_session,
-            settings.clone(),
-        )
-        .with_gadgets(gadgets),
-    );
+    cx.set_global(session::LauncherServices::new(
+        port,
+        launcher_session,
+        settings.clone(),
+        gadgets,
+    ));
     let mascots = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref());
     let time_zones = Arc::new(
         mascots

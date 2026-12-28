@@ -49,17 +49,13 @@ pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect
 /// The name the launcher heads a gadget's line with: its display name, or
 /// its id when the gadgets model does not know it.
 pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
-    session::session(cx)
+    session::services(cx)
         .gadgets
-        .clone()
-        .and_then(|model| {
-            model
-                .read(cx)
-                .gadgets()
-                .iter()
-                .find(|gadget| &gadget.id == gadget_id)
-                .map(|gadget| gadget.name.clone())
-        })
+        .read(cx)
+        .gadgets()
+        .iter()
+        .find(|gadget| &gadget.id == gadget_id)
+        .map(|gadget| gadget.name.clone())
         .unwrap_or_else(|| gadget_id.to_string())
 }
 

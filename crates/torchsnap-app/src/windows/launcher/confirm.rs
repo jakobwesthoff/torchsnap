@@ -61,7 +61,6 @@ pub(super) enum ConfirmTarget {
     ViewActionable {
         version: u64,
         path: String,
-        key: String,
         /// The actionable as it was drawn, its actions included.
         shown: torchsnap_ui_kit::Primitive<String>,
     },

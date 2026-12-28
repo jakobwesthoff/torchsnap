@@ -22,7 +22,6 @@ use gpui::{
 };
 use image::RgbaImage;
 use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{
@@ -45,7 +44,7 @@ use torchsnap_ui_kit::{
 
 use super::mascot_data::{MascotData, ORIGINAL};
 use super::mascot_lifecycle::PreparedMascot;
-use super::session::LauncherWindow;
+use super::session::LauncherServices;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
@@ -354,18 +353,17 @@ fn launcher_inline(
             let settings = super::tests::test_settings(cx);
             let mut entries = fixture_entries();
             entries.truncate(3);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(InlineFixtureBackend {
-                        entries,
-                        view: view(),
-                    }),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(InlineFixtureBackend {
+                    entries,
+                    view: view(),
+                }),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1328,15 +1326,10 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             settings.update(cx, |settings, cx| {
                 settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(true, cx);
             });
-            cx.set_global(
-                LauncherWindow::new(
-                    in_setup,
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services =
+                LauncherServices::without_gadgets(in_setup, launcher_session, settings, cx)
+                    .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1662,15 +1655,14 @@ fn launcher_icon_kinds(appearance: WindowAppearance) -> RgbaImage {
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(icon_kind_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(icon_kind_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1709,15 +1701,14 @@ fn launcher_scene(
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1780,15 +1771,14 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 subtitle_positions: Vec::new(),
                 actions: vec![Action::labeled(Slot::Primary, "Empty").destructive()],
             };
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(vec![empty_trash])),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(vec![empty_trash])),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1838,15 +1828,14 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
                 );
             });
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1883,18 +1872,17 @@ fn launcher_crash_notice(
             fake.set_crashes(crashed.iter().copied());
             let gadgets = gadgets_model(fake, settings.clone(), cx);
             cx.set_global(
-                LauncherWindow::new(
+                LauncherServices::new(
                     Arc::new(FixtureBackend(if with_results {
                         fixture_entries()
                     } else {
                         Vec::new()
                     })),
-                    Arc::new(HeroIconAssets::new()),
                     launcher_session,
                     settings,
+                    gadgets,
                 )
-                .on_test_executor()
-                .with_gadgets(gadgets),
+                .on_test_executor(),
             );
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
@@ -1949,15 +1937,14 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
             let store = crate::test_support::settings::FakeSettings::new([]);
             store.fail_saves();
             let settings = make_settings(store, cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -1966,7 +1953,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
                     launcher.set_query("ca", window, cx)
                 })
                 .expect("the window is open");
-            let settings = cx.update(|cx| super::session::session(cx).settings.clone());
+            let settings = cx.update(|cx| super::session::services(cx).settings.clone());
             cx.update(|cx| {
                 settings.update(cx, |settings, cx| {
                     settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
@@ -1996,15 +1983,14 @@ fn launcher_footer_line(
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -2035,15 +2021,14 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| {
             cx.new(|cx| {
@@ -2119,15 +2104,14 @@ fn launcher_in_snow(
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings.clone(),
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(fixture_entries())),
+                launcher_session,
+                settings.clone(),
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
             let january = || {
                 "2027-01-10T20:00:00+01:00[+01:00]"
                     .parse()
@@ -2607,15 +2591,14 @@ fn launcher_last_row_without_footer(appearance: WindowAppearance) -> RgbaImage {
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    Arc::new(FixtureBackend(informational_entries())),
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services = LauncherServices::without_gadgets(
+                Arc::new(FixtureBackend(informational_entries())),
+                launcher_session,
+                settings,
+                cx,
+            )
+            .on_test_executor();
+            cx.set_global(services);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {

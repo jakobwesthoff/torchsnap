@@ -650,7 +650,7 @@ impl Launcher {
             self.send_view_query(text, window, cx);
             return;
         }
-        let route = session::session(cx).port.route(&text);
+        let route = session::services(cx).port.route(&text);
         match route {
             Route::View {
                 gadget,
@@ -742,7 +742,7 @@ impl Launcher {
             query: Some(query.clone()),
             ..Detail::default()
         });
-        let opened = session::session(cx).port.open_view(
+        let opened = session::services(cx).port.open_view(
             request,
             Box::new(move |message| {
                 // A send error means the launcher closed the view.
@@ -871,7 +871,7 @@ impl Launcher {
             query: Some(query.clone()),
             ..Detail::default()
         });
-        let sent = session::session(cx).port.send(
+        let sent = session::services(cx).port.send(
             &open.session,
             ViewInput::Query(query.clone()),
             Some(stamp),
@@ -936,7 +936,7 @@ impl Launcher {
             return;
         };
         let sent =
-            session::session(cx)
+            session::services(cx)
                 .port
                 .send(&open.session, ViewInput::Selected(selection), stamp);
         if let Some(seq) = sent {
@@ -1115,7 +1115,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::session(cx)
+        if !session::services(cx)
             .port
             .dismiss_view(&open.session, version, path, activation)
         {
@@ -1151,7 +1151,7 @@ impl Launcher {
                     count: Some(excerpt.count),
                     ..Detail::default()
                 });
-                session::session(cx)
+                session::services(cx)
                     .port
                     .collection_excerpt(&open.session, excerpt);
             }
@@ -1193,7 +1193,7 @@ impl Launcher {
     pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
         self.confirm = None;
         if let Some(open) = self.view.take() {
-            session::session(cx).port.close(&open.session);
+            session::services(cx).port.close(&open.session);
             cx.notify();
         }
     }
@@ -1464,7 +1464,7 @@ impl Launcher {
         open.settle_selection(true);
         open.excerpts.clear();
         let sent =
-            session::session(cx)
+            session::services(cx)
                 .port
                 .send(&open.session, ViewInput::Query(text.clone()), None);
         if let Some(seq) = sent {
@@ -1576,7 +1576,7 @@ impl Launcher {
         open.user_input(now);
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
-        let asks = session::session(cx)
+        let asks = session::services(cx)
             .settings
             .read(cx)
             .get::<torchsnap_base::settings::keys::ConfirmDestructive>();
@@ -1598,7 +1598,6 @@ impl Launcher {
                     target: ConfirmTarget::ViewActionable {
                         version,
                         path: ui_tree_path.to_owned(),
-                        key: entry.key.clone(),
                         shown: node_at(&tree.tree, ui_tree_path)
                             .cloned()
                             .unwrap_or_else(|| {
@@ -1618,7 +1617,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        let ran = session::session(cx).port.activate(
+        let ran = session::services(cx).port.activate(
             &open.session,
             version,
             ui_tree_path,
@@ -1659,7 +1658,7 @@ impl Launcher {
             .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
             .map_or(version, |(painted, _)| *painted);
         let ran =
-            session::session(cx)
+            session::services(cx)
                 .port
                 .activate(&open.session, version, &path, slot, activation);
         if !ran {
@@ -1710,7 +1709,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::session(cx).port.open_view_link(
+        if !session::services(cx).port.open_view_link(
             &open.session,
             version,
             path,
@@ -1784,7 +1783,7 @@ impl Launcher {
             self.confirm = None;
         }
         if let Some(open) = self.view.as_ref() {
-            session::session(cx)
+            session::services(cx)
                 .port
                 .report_painted(&open.session, version);
         }
@@ -1810,13 +1809,12 @@ impl Launcher {
     /// Whether the launcher's notice already names `gadget`'s crash.
     fn crash_noticed(&self, gadget: &GadgetId, cx: &Context<Self>) -> bool {
         self.notice.is_some()
-            && self.gadgets.as_ref().is_some_and(|model| {
-                model
-                    .read(cx)
-                    .crashed_gadgets()
-                    .iter()
-                    .any(|(id, _)| id == gadget)
-            })
+            && self
+                .gadgets
+                .read(cx)
+                .crashed_gadgets()
+                .iter()
+                .any(|(id, _)| id == gadget)
     }
 
     /// Whether the view shows as busy now.

@@ -16,7 +16,6 @@ use torchsnap_ui_kit::{Icon, Slot};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui::assets::HeroIconAssets;
 
 use super::launcher::CoreLauncher;
 use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
@@ -26,7 +25,7 @@ use crate::ports::launcher::{
     ViewExcerpt, ViewMessage, ViewSession, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
-use crate::windows::launcher::session::LauncherWindow;
+use crate::windows::launcher::session::LauncherServices;
 
 // =========================================================
 // A port that hands the host's messages over on request
@@ -292,15 +291,10 @@ fn launcher<'a>(
             crate::test_support::settings::FakeSettings::new([]),
             cx,
         );
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     cx.add_window_view(Launcher::new)
 }

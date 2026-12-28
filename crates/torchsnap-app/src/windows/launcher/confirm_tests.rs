@@ -13,7 +13,6 @@ fn delete_of(title: &str) -> Confirmation {
         target: ConfirmTarget::ViewActionable {
             version: 3,
             path: "/#0/c/k".into(),
-            key: "k".into(),
             shown: torchsnap_ui_kit::Primitive::from(
                 torchsnap_ui_kit::primitives::DivProps::default(),
             ),

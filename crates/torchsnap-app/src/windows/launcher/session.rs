@@ -18,8 +18,6 @@
 //! What outlives the window (the kept query, the recent characters) is
 //! the process-wide `LauncherSession` model; this module applies its rules
 //! when the window shows, hides and dismisses.
-//!
-//! TODO: a window-scoped `LauncherModel`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,7 +26,6 @@ use gpui::{AnyWindowHandle, App, Entity, Global, WindowHandle};
 use torchsnap_control::host::StatusReport;
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
-use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
 use super::mascot_lifecycle;
@@ -41,37 +38,48 @@ use crate::ports::launcher::LauncherPort;
 use crate::shell::spec::{OpenRequest, WindowId};
 use crate::shell::{fade, registry};
 
-/// The launcher window's handles: its port, its window while one exists,
-/// and the process-wide session it reads and writes.
-pub struct LauncherWindow {
+/// What the launcher reads from outside its window: its port, the
+/// process-wide session and the models.
+pub struct LauncherServices {
     pub port: Arc<dyn LauncherPort>,
     /// The port's calls that run gadget code or decode untrusted bytes.
     pub jobs: LauncherJobs,
-    pub hero_icons: Arc<HeroIconAssets>,
     pub session: Entity<LauncherSession>,
     pub settings: Entity<SettingsModel>,
-    /// Where the launcher reads which gadgets failed to start. Absent
-    /// in tests that do not look at the notice.
-    pub gadgets: Option<Entity<GadgetsModel>>,
+    /// Where the launcher reads which gadgets have a problem.
+    pub gadgets: Entity<GadgetsModel>,
 }
 
-impl Global for LauncherWindow {}
+impl Global for LauncherServices {}
 
-impl LauncherWindow {
+impl LauncherServices {
     pub fn new(
         port: Arc<dyn LauncherPort>,
-        hero_icons: Arc<HeroIconAssets>,
         session: Entity<LauncherSession>,
         settings: Entity<SettingsModel>,
+        gadgets: Entity<GadgetsModel>,
     ) -> Self {
         Self {
             jobs: LauncherJobs::new(port.clone()),
             port,
-            hero_icons,
             session,
             settings,
-            gadgets: None,
+            gadgets,
         }
+    }
+
+    /// The services of a test that does not look at gadgets: the model
+    /// lists none.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn without_gadgets(
+        port: Arc<dyn LauncherPort>,
+        session: Entity<LauncherSession>,
+        settings: Entity<SettingsModel>,
+        cx: &mut App,
+    ) -> Self {
+        use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+        let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
+        Self::new(port, session, settings, gadgets)
     }
 
     /// Runs the jobs on GPUI's test executor, which a test steps itself.
@@ -81,16 +89,10 @@ impl LauncherWindow {
         self.jobs = self.jobs.on_test_executor();
         self
     }
-
-    #[must_use]
-    pub fn with_gadgets(mut self, gadgets: Entity<GadgetsModel>) -> Self {
-        self.gadgets = Some(gadgets);
-        self
-    }
 }
 
-pub fn session(cx: &App) -> &LauncherWindow {
-    cx.global::<LauncherWindow>()
+pub fn services(cx: &App) -> &LauncherServices {
+    cx.global::<LauncherServices>()
 }
 
 /// The count of the user's interactions with the launcher. Tests that never
@@ -172,7 +174,7 @@ pub fn show(cx: &mut App) {
 
 /// The query the session kept for the window that opens next.
 pub fn take_pending_query(cx: &mut App) -> Option<String> {
-    let session_model = cx.try_global::<LauncherWindow>()?.session.clone();
+    let session_model = cx.try_global::<LauncherServices>()?.session.clone();
     session_model.update(cx, |session, _| session.take_query())
 }
 
@@ -207,7 +209,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     }
     fade::close_faded(WindowId::Launcher, cx);
     if !reset && let Some(query) = query {
-        let session_model = session(cx).session.clone();
+        let session_model = services(cx).session.clone();
         session_model.update(cx, |session, cx| session.keep_query(query, cx));
     }
     true
@@ -217,7 +219,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
 /// row, no error. A query kept for the next show is dropped too, as the
 /// control channel's `dismiss` expects.
 pub fn dismiss(cx: &mut App) {
-    let session_model = session(cx).session.clone();
+    let session_model = services(cx).session.clone();
     session_model.update(cx, |session, cx| session.clear_query(cx));
     hide_window(true, cx);
 }
@@ -258,7 +260,7 @@ pub fn set_query(text: String, cx: &mut App) {
             }));
         }
         None => {
-            let session_model = session(cx).session.clone();
+            let session_model = services(cx).session.clone();
             session_model.update(cx, |session, cx| session.keep_query(text, cx));
         }
     }
@@ -271,7 +273,7 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
     let snapshot = registry::snapshot(WindowId::Launcher, cx)
         .ok()
         .and_then(|value| serde_json::from_value(value).ok());
-    let pending = session(cx)
+    let pending = services(cx)
         .session
         .read(cx)
         .kept_query()

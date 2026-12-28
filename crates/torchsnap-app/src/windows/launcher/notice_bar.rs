@@ -85,9 +85,7 @@ impl Launcher {
             .description(description)
             .on_open(move |_, cx| reveal_in_finder(&moved_to, cx))
             .on_dismiss(move |_, cx| {
-                if let Some(session) = &session {
-                    session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
-                }
+                session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
             })
     }
 
@@ -105,7 +103,7 @@ impl Launcher {
         let notice = if save.retrying {
             LauncherNotice::new(RETRYING_SAVE).busy()
         } else {
-            let settings = session::session(cx).settings.clone();
+            let settings = session::services(cx).settings.clone();
             let description = format!(
                 "{error}. Torchsnap tries again with the next change and when it quits. \
                  Changes that still cannot be saved are lost when it quits."
@@ -122,11 +120,9 @@ impl Launcher {
                 .ids("save-failure-notice")
                 .open_label("Retry")
                 .on_dismiss(move |_, cx| {
-                    if let Some(session) = &session {
-                        session.update(cx, |session, cx| {
-                            session.set_save_failure_dismissed(true, cx);
-                        });
-                    }
+                    session.update(cx, |session, cx| {
+                        session.set_save_failure_dismissed(true, cx);
+                    });
                 }),
         )
     }

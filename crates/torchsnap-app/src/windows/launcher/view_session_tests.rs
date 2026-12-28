@@ -27,14 +27,13 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui_kit::components::{List, ListEntry, Subtitle, list, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, ImageSource, TextProps};
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::{Actions, Primitive};
 
 use super::super::Launcher;
-use super::super::session::LauncherWindow;
+use super::super::session::LauncherServices;
 use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
@@ -331,15 +330,9 @@ fn launcher_over(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::super::tests::test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(port, launcher_session, settings, cx)
+            .on_test_executor();
+        cx.set_global(services);
     });
     cx.add_window_view(Launcher::new)
 }
@@ -1425,7 +1418,7 @@ fn escape(cx: &mut VisualTestContext) {
 
 fn set_escape_mode(launcher: &Entity<Launcher>, mode: EscapeMode, cx: &mut VisualTestContext) {
     launcher.update(cx, |_, cx| {
-        let settings = session::session(cx).settings.clone();
+        let settings = session::services(cx).settings.clone();
         settings.update(cx, |settings, cx| settings.set::<LauncherEscape>(mode, cx));
     });
 }
@@ -3395,15 +3388,10 @@ fn shown_launcher(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::super::tests::test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
     });
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
@@ -3774,7 +3762,7 @@ fn book_row(key: &str) -> String {
 
 fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut VisualTestContext) {
     launcher.update(cx, |_, cx| {
-        let settings = session::session(cx).settings.clone();
+        let settings = session::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
             settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(on, cx);
         });
@@ -3848,7 +3836,6 @@ fn a_destructive_slot_asks_first_with_focus_on_the_action_button(cx: &mut TestAp
         Some(ConfirmTarget::ViewActionable {
             version: 1,
             path: book_row("dune"),
-            key: "dune".into(),
             shown: node_at(
                 &trash_view(&["dune", "emma"], "paperback").tree,
                 &book_row("dune")
@@ -5389,7 +5376,6 @@ fn link_view_asking(
             target: ConfirmTarget::ViewActionable {
                 version: 1,
                 path: path.into(),
-                key: "result".into(),
                 shown: node_at(&tree.tree, path)
                     .cloned()
                     .expect("the tree holds the row"),

@@ -51,7 +51,7 @@ Because a step is a method with only `cx` to carry data, several steps pass thei
 
 Each is an `Option` in a global with `try_global` and a fallback for "the earlier step did not run", a state only a test that calls steps out of order can reach. With the start as one function these are local variables.
 
-The long-lived models show the same split in a smaller form: three live in `AppState::models` (`app_state.rs:29-33`), four in a newtype global each with its own `model(cx)` (`install.rs:26`, `shortcuts.rs:15`, `update/mod.rs:36`, `models/maintenance.rs:157`), and the launcher keeps a second set of handles to settings, gadgets and the session in `session::LauncherWindow` (`windows/launcher/session.rs:44-54`). One struct of models, built by the start function and set as one global, would be the single place a window looks.
+The long-lived models show the same split in a smaller form: three live in `AppState::models` (`app_state.rs:29-33`), four in a newtype global each with its own `model(cx)` (`install.rs:26`, `shortcuts.rs:15`, `update/mod.rs:36`, `models/maintenance.rs:157`), and the launcher keeps a second set of handles to settings, gadgets and the session in `session::LauncherServices` (`windows/launcher/session.rs`). One struct of models, built by the start function and set as one global, would be the single place a window looks.
 
 ## To assess
 

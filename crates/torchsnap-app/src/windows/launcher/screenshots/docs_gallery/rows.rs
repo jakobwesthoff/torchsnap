@@ -635,15 +635,10 @@ pub(super) fn launcher_capture(
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::super::super::tests::test_settings(cx);
-            cx.set_global(
-                LauncherWindow::new(
-                    backend,
-                    Arc::new(HeroIconAssets::new()),
-                    launcher_session,
-                    settings,
-                )
-                .on_test_executor(),
-            );
+            let services =
+                LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
+                    .on_test_executor();
+            cx.set_global(services);
         },
         move |window: &mut Window, cx: &mut App| {
             cx.new(|cx| {

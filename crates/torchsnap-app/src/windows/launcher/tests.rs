@@ -16,7 +16,7 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use super::*;
 
 use super::results_panel::results_accessible;
-use super::session::LauncherWindow;
+use super::session::LauncherServices;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::shell::spec::OpenRequest;
@@ -186,15 +186,9 @@ fn launcher_on(
         crate::keymap::bind(os, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
+            .on_test_executor();
+        cx.set_global(services);
     });
     cx.add_window_view(Launcher::new)
 }
@@ -1012,14 +1006,7 @@ fn launcher_with_store<'a>(
         let gadgets = gadgets_model(handle, settings.clone(), cx);
         crate::models::forget_solved_problems(&gadgets, &launcher_session, cx);
         cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor()
-            .with_gadgets(gadgets),
+            LauncherServices::new(backend, launcher_session, settings, gadgets).on_test_executor(),
         );
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
@@ -1117,7 +1104,7 @@ fn recovered(cx: &mut TestAppContext) -> (Entity<Launcher>, &mut VisualTestConte
 
 fn session_recovery(cx: &mut VisualTestContext) -> Option<PathBuf> {
     cx.update(|_, cx| {
-        session::session(cx)
+        session::services(cx)
             .session
             .read(cx)
             .settings_recovery()
@@ -1213,7 +1200,7 @@ async fn a_panicking_opener_leaves_the_launcher_usable(cx: &mut TestAppContext) 
 /// run.
 fn change_a_setting(value: bool, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
-        let settings = session::session(cx).settings.clone();
+        let settings = session::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
         });
@@ -1843,15 +1830,14 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                Arc::new(TwoGadgetBackend(entries)),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(
+            Arc::new(TwoGadgetBackend(entries)),
+            launcher_session,
+            settings,
+            cx,
+        )
+        .on_test_executor();
+        cx.set_global(services);
         Launcher::new(window, cx)
     });
     cx.run_until_parked();
@@ -2596,7 +2582,7 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
         ]);
         let settings = test_settings(cx);
         let model = crate::test_support::gadgets::gadgets_model(fake, settings, cx);
-        cx.global_mut::<LauncherWindow>().gadgets = Some(model);
+        cx.global_mut::<LauncherServices>().gadgets = model;
     });
     cx.run_until_parked();
 
@@ -2670,15 +2656,9 @@ fn open_launcher(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
+            .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
     });
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
@@ -2891,15 +2871,10 @@ pub(super) fn launcher_with_rows<'a>(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
     type_query(&launcher, "a", cx);
@@ -3112,15 +3087,10 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
     type_query(&launcher, "a", cx);
@@ -3164,15 +3134,10 @@ fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
     });
 
@@ -3261,15 +3226,10 @@ fn without_a_window_a_query_waits_and_the_snapshot_shows_it(cx: &mut TestAppCont
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
 
     cx.update(|cx| session::set_query("waiting".into(), cx));
@@ -3550,15 +3510,10 @@ fn a_query_that_waited_for_the_window_is_in_the_new_window(cx: &mut TestAppConte
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
         session::set_query("waiting".into(), cx);
         session::show(cx);

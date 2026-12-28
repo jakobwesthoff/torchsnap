@@ -33,7 +33,7 @@ The same eight operations are declared four times:
 
 The two users:
 
-- Launcher, `crates/torchsnap-app/src/windows/launcher/view.rs`: `OpenedView.session: ViewSession`; every call is `session::session(cx).port.<call>(&open.session, ..)`. `close_view` takes `self.view` and calls `port.close`.
+- Launcher, `crates/torchsnap-app/src/windows/launcher/view.rs`: `OpenedView.session: ViewSession`; every call is `session::services(cx).port.<call>(&open.session, ..)`. `close_view` takes `self.view` and calls `port.close`.
 - Settings page, `crates/torchsnap-app/src/windows/settings/page_view/view_item.rs`: `ViewBlock { port: Arc<dyn GadgetsPort>, session: Option<ViewSession>, .. }`; calls are `block.port.<call>_settings_view(session, ..)`; `close_views` drains the blocks and closes each.
 
 ## The shapes, sketched

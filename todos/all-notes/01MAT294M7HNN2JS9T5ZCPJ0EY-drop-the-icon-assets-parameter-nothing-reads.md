@@ -30,4 +30,3 @@ Effort: small.
 
 ## Relations
 
-- Relates to: [Give the launcher its services without options and drop the fields nothing reads](01MAT293FWJG0AA8F3GWAGBZWQ-give-the-launcher-its-services-without-options-and-drop-the-fields.md), which removes the copy the launcher stores. Do that one first.

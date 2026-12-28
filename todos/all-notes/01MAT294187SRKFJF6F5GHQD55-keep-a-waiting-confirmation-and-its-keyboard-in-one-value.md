@@ -41,5 +41,4 @@ Effort: small.
 ## Relations
 
 - Relates to: [Hold a view's actions back by the actionable's table entry instead of comparing subtrees of painted trees](01M8MK4PNC3MDWQMW46D0EGZ29-hold-a-views-actions-back-by-the-actionables-table-entry-instead-of.md), which changes what a confirmation compares. Do this one first, so that the code moves once.
-- Relates to: [Give the launcher its services without options and drop the fields nothing reads](01MAT293FWJG0AA8F3GWAGBZWQ-give-the-launcher-its-services-without-options-and-drop-the-fields.md), which removes the unused `key` of `ConfirmTarget::ViewActionable`. Do that one first.
 - Relates to: [Move the windows state and repeated patterns into shared models and components](01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and.md), which lists the order of all cuts in the launcher.
