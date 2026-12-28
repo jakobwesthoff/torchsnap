@@ -16,7 +16,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -24,7 +24,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, OperatingSystem,
-    Pixels, ScrollEvent, Subscription, Task, Window, canvas, prelude::*, px,
+    Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window, canvas, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
@@ -33,20 +33,16 @@ use self::root::LauncherRoot;
 use torchsnap_base::settings::keys;
 use torchsnap_base::time::local_time;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
 use crate::location::TimezoneCoordinates;
-use crate::models::gadgets::{
-    GadgetsModel, crash_key, crash_notice_plural_text, crash_notice_text, load_failure_key,
-    load_failure_text, start_failure_key,
-};
+use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
-use crate::models::settings::{SaveState, SettingsModel};
+use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     Action, InlineView, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
@@ -54,9 +50,7 @@ use crate::shared::launcher_parts::icons::{IconCache, IconKey, template_icon_fil
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
-use crate::shared::launcher_parts::{
-    LauncherFooter, LauncherMascot, LauncherNotice, ResultRow, search_row,
-};
+use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, ResultRow, search_row};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};
@@ -302,25 +296,19 @@ impl FooterLine {
             text: text.into(),
         }
     }
+
+    /// A gadget's trouble or message, headed by the gadget's `name`.
+    fn from_gadget(name: &str, text: &str) -> Self {
+        Self::error(format!("{name}: {text}"))
+    }
 }
 
-/// A gadget the launcher notice reports.
-struct GadgetProblem {
-    /// What dismissing the notice remembers the problem by.
-    key: String,
-    line: String,
-    kind: ProblemKind,
-}
-
-/// What went wrong with a gadget the notice reports.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ProblemKind {
-    /// Its start failed.
-    Start,
-    /// It crashed and was turned off.
-    Crash,
-    /// The loader skipped it.
-    Load,
+/// Redraws the launcher once the frame being drawn is over. GPUI drops a
+/// notify made during a draw.
+fn notify_after_draw(launcher: WeakEntity<Launcher>, cx: &mut App) {
+    cx.defer(move |cx| {
+        torchsnap_ui::released::ignore_released(launcher.update(cx, |_, cx| cx.notify()));
+    });
 }
 
 pub struct Launcher {
@@ -329,13 +317,10 @@ pub struct Launcher {
     /// notice's buttons and what a view's content offers.
     trap: torchsnap_ui::overlay::focus_trap::FocusTrap,
     /// The destructive action that waits for the user's confirmation.
-    confirm: Option<confirm::Confirmation>,
+    confirm: Option<confirm::WaitingConfirmation>,
     /// Whether the last frame drew a confirmation. The frame after it
     /// closed, however it closed, gives focus back to the field.
     confirmation_drawn: bool,
-    /// The keyboard of the waiting confirmation's dialog: the selected
-    /// button and the focus of the two.
-    confirm_keys: confirm::ConfirmKeys,
     input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
@@ -392,20 +377,11 @@ pub struct Launcher {
     /// Takes the note in the footer away after [`NOTE_DURATION`]. A newer note
     /// replaces it, and with it the older note's timer.
     note_timer: Option<Task<()>>,
-    /// The line that names gadgets which failed to start, until the
-    /// user dismisses it. `None` while no gadget has failed.
-    notice: Option<String>,
-    /// Where the damaged `settings.json` of this start was moved to, until
-    /// the user dismisses the notice about it. It takes the notice's place
-    /// before the gadgets' one. The session model keeps it across windows.
-    recovery: Option<PathBuf>,
-    /// Why the settings could not be saved and whether a Retry runs, until
-    /// a save succeeds or the user dismisses the notice. It comes after the
-    /// recovery notice and before the gadgets' one.
-    save_failure: Option<SaveState>,
-    session: Option<Entity<LauncherSession>>,
-    /// Where the failed gadgets come from; absent without the model.
-    gadgets: Option<Entity<GadgetsModel>>,
+    /// What the card tells above the results, the most urgent first.
+    notices: Vec<notice_bar::Notice>,
+    session: Entity<LauncherSession>,
+    /// Where the gadgets' problems come from.
+    gadgets: Entity<GadgetsModel>,
     icons: IconCache,
     /// The icon loads in flight. A launcher that closes drops them, and a
     /// load that has not started its job by then never starts it.
@@ -532,48 +508,29 @@ impl Launcher {
             this.request_visible_icons(window, cx);
         });
 
-        let gadgets = cx
-            .try_global::<session::LauncherWindow>()
-            .and_then(|window| window.gadgets.clone());
-        let gadgets_changed = gadgets
-            .as_ref()
-            .map(|model| cx.observe(model, |this, _, cx| this.refresh_notice(cx)));
-        let session_model = cx
-            .try_global::<session::LauncherWindow>()
-            .map(|window| window.session.clone());
-        let session_changed = session_model.as_ref().map(|model| {
-            cx.observe(model, |this, _, cx| {
-                this.refresh_recovery(cx);
-                this.refresh_save_failure(cx);
-                this.refresh_notice(cx);
-            })
-        });
-        // The settings model notifies on every change; the refresh
-        // notifies the window only when the failure differs.
-        let settings_changed = cx
-            .try_global::<session::LauncherWindow>()
-            .map(|window| window.settings.clone())
-            .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
-        let jobs = session::session(cx).jobs.clone();
+        let services = session::services(cx);
+        let session_model = services.session.clone();
+        let settings = services.settings.clone();
+        let gadgets = services.gadgets.clone();
+        let jobs = services.jobs.clone();
+        // The notices come from the three of them.
+        let gadgets_changed = cx.observe(&gadgets, |this, _, cx| this.refresh_notices(cx));
+        let session_changed = cx.observe(&session_model, |this, _, cx| this.refresh_notices(cx));
+        let settings_changed = cx.observe(&settings, |this, _, cx| this.refresh_notices(cx));
         let content_images = cx.new(|_| crate::views::content_images::ContentImages::new(jobs));
         // A picture that finished decoding draws with the next frame.
         let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
-        // The character on screen counts as shown once the window is gone,
-        // whichever way it went: GPUI runs this as the view is released.
+        // Runs as GPUI releases the view, whichever way the window went:
+        // the character on screen counts as shown, and the view's session
+        // ends, as the host refuses the gadget's next view while one is
+        // live.
         cx.on_release(|this, cx| {
             if let Some(shown) = &this.mascot {
                 mascot_lifecycle::remember(shown, cx);
             }
-        })
-        .detach();
-        // A window GPUI closes by itself still ends its view's session; the
-        // host refuses the gadget's next view while one is live.
-        cx.on_release(|this, cx| {
-            if let Some(open) = this.view.take()
-                && let Some(launcher_window) = cx.try_global::<session::LauncherWindow>()
-            {
-                launcher_window.port.close(&open.session);
+            if let Some(open) = this.view.take() {
+                session::services(cx).port.close(&open.session);
             }
         })
         .detach();
@@ -596,7 +553,7 @@ impl Launcher {
                 let target = this
                     .confirm
                     .as_ref()
-                    .and_then(|_| this.confirm_keys.focus_handle())
+                    .and_then(|waiting| waiting.keys.focus_handle())
                     .unwrap_or_else(|| field.clone());
                 window.focus(&target, cx);
                 // The focus left the stop whose selection counted, so the
@@ -618,7 +575,6 @@ impl Launcher {
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
             confirm: None,
             confirmation_drawn: false,
-            confirm_keys: confirm::ConfirmKeys::default(),
             input,
             query: String::new(),
             results: ResultSet::default(),
@@ -643,9 +599,7 @@ impl Launcher {
             rows_changed_at: None,
             inline_changed_at: None,
             note_timer: None,
-            notice: None,
-            recovery: None,
-            save_failure: None,
+            notices: Vec::new(),
             session: session_model,
             gadgets,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
@@ -666,16 +620,12 @@ impl Launcher {
                 focus_in,
                 focus_out,
                 picture_decoded,
-            ]
-            .into_iter()
-            .chain(gadgets_changed)
-            .chain(session_changed)
-            .chain(settings_changed)
-            .collect(),
+                gadgets_changed,
+                session_changed,
+                settings_changed,
+            ],
         };
-        launcher.refresh_notice(cx);
-        launcher.refresh_recovery(cx);
-        launcher.refresh_save_failure(cx);
+        launcher.refresh_notices(cx);
         launcher
     }
 
@@ -741,11 +691,29 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Shows `line` in the footer until the next key, as an action's
-    /// failure is shown.
-    fn show_footer_line(&mut self, line: String, cx: &mut Context<Self>) {
-        self.footer_line = Some(FooterLine::error(line));
+    /// Shows `line` in the footer until the next key.
+    fn show_footer(&mut self, line: FooterLine, cx: &mut Context<Self>) {
+        self.footer_line = Some(line);
         cx.notify();
+    }
+
+    /// Shows `line` once the key that is being handled is done with. Any
+    /// key clears the footer, through a keystroke observer that runs after
+    /// the key's action, so a line the action set directly would be gone
+    /// at once.
+    fn show_footer_after_key(&mut self, line: FooterLine, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.show_footer(line, cx)),
+            );
+        })
+        .detach();
+    }
+
+    /// Says that a key or click did nothing because what it meant had just
+    /// changed.
+    fn refuse_changed(&mut self, cx: &mut Context<Self>) {
+        self.show_footer_after_key(FooterLine::warning(CHANGED_NOTICE), cx);
     }
 
     /// What the status node says: "No results" for a search that found
@@ -877,7 +845,7 @@ impl Launcher {
         self.settle_selection();
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<SearchMessage>();
-        let handle = session::session(cx).port.search(
+        let handle = session::services(cx).port.search(
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
@@ -960,10 +928,10 @@ impl Launcher {
         self.select_remembered_row();
         // A row's question ends unanswered once no row reads and runs as
         // the one it asks about.
-        if let Some(confirm::Confirmation {
-            target: confirm::ConfirmTarget::Row(asked),
-            ..
-        }) = &self.confirm
+        if let Some(confirm::ConfirmTarget::Row(asked)) = self
+            .confirm
+            .as_ref()
+            .map(|waiting| &waiting.question.target)
             && !self
                 .results
                 .entries()
@@ -978,8 +946,8 @@ impl Launcher {
     /// [`NOTE_DURATION`], or until the next key.
     fn show_note(&mut self, gadget: &GadgetId, text: &str, cx: &mut Context<Self>) {
         let name = gadget_effects::gadget_name(gadget, cx);
-        let line = FooterLine::error(format!("{name}: {text}"));
-        self.footer_line = Some(line.clone());
+        let line = FooterLine::from_gadget(&name, text);
+        self.show_footer(line.clone(), cx);
         self.note_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_DURATION).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
@@ -1031,7 +999,7 @@ impl Launcher {
     fn merge_batch(&mut self, source: String, mut entries: Vec<SourcedEntry>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
-        if !session::session(cx)
+        if !session::services(cx)
             .settings
             .read(cx)
             .get::<keys::DevConsoleEnabled>()
@@ -1137,21 +1105,13 @@ impl Launcher {
             return;
         };
         if self.changed_just_now(&target, cx) {
-            // The footer clears itself on a key press, after the action of
-            // the key ran, so the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
         let asks = action.destructive
-            && session::session(cx)
+            && session::services(cx)
                 .settings
                 .read(cx)
                 .get::<keys::ConfirmDestructive>();
@@ -1187,7 +1147,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         self.footer_line = None;
-        let jobs = session::session(cx).jobs.clone();
+        let jobs = session::services(cx).jobs.clone();
         let origin = window.window_handle();
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
@@ -1247,8 +1207,7 @@ impl Launcher {
                 Err(message) => format!("{} failed: {message}", target.title),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.footer_line = Some(FooterLine::error(footer_line));
-                cx.notify();
+                this.show_footer(FooterLine::error(footer_line), cx)
             }));
         })
         .detach();
@@ -1274,130 +1233,6 @@ impl Launcher {
             Stop::Inline => self.list.scroll(rows, self.results.len()),
             Stop::Row => self.list.wheel(rows, self.results.len()),
         }
-    }
-
-    // ---- gadget notice ----
-
-    /// The gadgets that failed to start, those that crashed and those the
-    /// loader skipped.
-    fn gadget_problems(&self, cx: &Context<Self>) -> Vec<GadgetProblem> {
-        let Some(model) = &self.gadgets else {
-            return Vec::new();
-        };
-        let model = model.read(cx);
-        let failed_to_start = model
-            .failed_gadgets()
-            .into_iter()
-            .map(|(id, name)| GadgetProblem {
-                key: start_failure_key(&id),
-                line: format!("{name} failed to start"),
-                kind: ProblemKind::Start,
-            });
-        let crashed = model
-            .crashed_gadgets()
-            .into_iter()
-            .map(|(id, name)| GadgetProblem {
-                key: crash_key(&id),
-                line: crash_notice_text(&name),
-                kind: ProblemKind::Crash,
-            });
-        let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
-            key: load_failure_key(failure),
-            line: load_failure_text(failure),
-            kind: ProblemKind::Load,
-        });
-        failed_to_start.chain(crashed).chain(not_loaded).collect()
-    }
-
-    /// Reads the problem gadgets again and shows the notice while one of
-    /// them has not been dismissed. The window is only notified when the
-    /// notice changed, as the gadgets model notifies on every switch.
-    fn refresh_notice(&mut self, cx: &mut Context<Self>) {
-        if self.gadgets.is_none() {
-            return;
-        }
-        let problems = self.gadget_problems(cx);
-        let dismissed: Vec<String> = self.session.as_ref().map_or_else(Vec::new, |session| {
-            session.read(cx).dismissed_gadgets().to_vec()
-        });
-        let undismissed: Vec<&GadgetProblem> = problems
-            .iter()
-            .filter(|problem| !dismissed.contains(&problem.key))
-            .collect();
-        let notice = match undismissed.as_slice() {
-            [] => None,
-            [problem] => Some(problem.line.clone()),
-            many if many.iter().all(|problem| problem.kind == ProblemKind::Load) => {
-                Some(format!("{} gadgets could not be loaded", many.len()))
-            }
-            many if many
-                .iter()
-                .all(|problem| problem.kind == ProblemKind::Start) =>
-            {
-                Some(format!("{} gadgets failed to start", many.len()))
-            }
-            many if many
-                .iter()
-                .all(|problem| problem.kind == ProblemKind::Crash) =>
-            {
-                Some(crash_notice_plural_text(many.len()))
-            }
-            many if many
-                .iter()
-                .all(|problem| problem.kind != ProblemKind::Crash) =>
-            {
-                Some(format!("{} gadgets failed to start or load", many.len()))
-            }
-            many => Some(format!("{} gadgets have a problem", many.len())),
-        };
-        if notice != self.notice {
-            self.notice = notice;
-            cx.notify();
-        }
-    }
-
-    /// Reads the session's recovery again; the window is only notified
-    /// when it changed.
-    fn refresh_recovery(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let recovery = session.read(cx).settings_recovery().map(Path::to_owned);
-        if recovery != self.recovery {
-            self.recovery = recovery;
-            cx.notify();
-        }
-    }
-
-    /// Reads the settings model's failure again; the notice is hidden
-    /// while the user has dismissed it. The window is only notified when
-    /// what it shows changed.
-    fn refresh_save_failure(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = cx.try_global::<session::LauncherWindow>() else {
-            return;
-        };
-        let save = window.settings.read(cx).save_state();
-        let dismissed = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.read(cx).save_failure_dismissed());
-        let shown = (save.failure.is_some() && !dismissed).then_some(save);
-        if shown != self.save_failure {
-            self.save_failure = shown;
-            cx.notify();
-        }
-    }
-
-    fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        let keys = self
-            .gadget_problems(cx)
-            .into_iter()
-            .map(|problem| problem.key)
-            .collect();
-        if let Some(session) = &self.session {
-            session.update(cx, |session, cx| session.set_dismissed_gadgets(keys, cx));
-        }
-        self.refresh_notice(cx);
     }
 
     // ---- layout ----
@@ -1449,16 +1284,8 @@ impl Launcher {
         }
     }
 
-    fn notice_height(&self) -> f32 {
-        if self.notice.is_some() || self.recovery.is_some() || self.save_failure.is_some() {
-            LauncherNotice::height()
-        } else {
-            0.0
-        }
-    }
-
-    /// The card with every row of a page, the footer and the notice as it
-    /// is now: the tallest card the list can show.
+    /// The card with every row of a page, the footer and the notices as
+    /// they are now: the tallest card the list can show.
     fn full_page_card_height(&self) -> f32 {
         let notice = self.notice_height();
         full_page_card(notice, self.page_rows(notice, 0.0))
@@ -1591,8 +1418,8 @@ impl Render for Launcher {
         self.paint_view(window, cx);
         let confirmation = self
             .confirm
-            .is_some()
-            .then(|| self.confirmation_dialog(window, cx));
+            .as_ref()
+            .map(|waiting| self.confirmation_dialog(waiting, window, cx));
         // Focus goes back to the field, also when the confirmation opened
         // from a control of the content: the field's keys answer next.
         let drawn = std::mem::replace(&mut self.confirmation_drawn, confirmation.is_some());
@@ -1633,7 +1460,7 @@ impl Render for Launcher {
             .child(search_row)
             // Focus on a notice's button takes the arrows and Return from
             // the launcher's bindings, through the dispatch path.
-            .children(self.notice_bar(cx))
+            .children(self.notice_bars(cx))
             .children(content)
             // Last, so it paints over the rest of the card.
             .child(self.mascot_info.clone());
@@ -1704,14 +1531,8 @@ impl Launcher {
         canvas(
             move |bounds, _, cx| {
                 let moved = recorded.replace(Some(bounds)) != Some(bounds);
-                // GPUI drops a notify made during a draw; the deferred one
-                // redraws once it is over.
                 if moved && view_shows {
-                    cx.defer(move |cx| {
-                        torchsnap_ui::released::ignore_released(
-                            launcher.update(cx, |_, cx| cx.notify()),
-                        );
-                    });
+                    notify_after_draw(launcher, cx);
                 }
             },
             |_, (), _, _| {},
@@ -1853,7 +1674,7 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let jobs = session::session(cx).jobs.clone();
+        let jobs = session::services(cx).jobs.clone();
         let task = cx.spawn_in(window, {
             let key = key.clone();
             async move |this, cx| {
@@ -1923,15 +1744,12 @@ pub fn init(
     gadgets: Entity<GadgetsModel>,
     cx: &mut App,
 ) {
-    cx.set_global(
-        session::LauncherWindow::new(
-            port,
-            Arc::new(HeroIconAssets::new()),
-            launcher_session,
-            settings.clone(),
-        )
-        .with_gadgets(gadgets),
-    );
+    cx.set_global(session::LauncherServices::new(
+        port,
+        launcher_session,
+        settings.clone(),
+        gadgets,
+    ));
     let mascots = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref());
     let time_zones = Arc::new(
         mascots

@@ -10,8 +10,8 @@ use crate::test_support::ids::gid;
 use std::collections::HashMap;
 
 use gpui::{
-    Context, Entity, Modifiers, Render, Subscription, TestAppContext, VisualTestContext,
-    WindowHandle, div, px,
+    Context, Entity, InteractiveElement as _, Modifiers, Render, Subscription, TestAppContext,
+    VisualTestContext, WindowHandle, div, px,
 };
 use serde_json::Value;
 use torchsnap_base::settings::page::{Item, Section, SettingsPage};

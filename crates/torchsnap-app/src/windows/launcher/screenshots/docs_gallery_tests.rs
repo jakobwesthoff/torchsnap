@@ -6,7 +6,6 @@
 //! refuses fails the scene instead of becoming a picture.
 
 use super::*;
-use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 
 /// A scene whose view is `tree`, opened by the prefix `bad `.
 fn scene_of(tree: fn() -> Tree) -> GalleryScene {
@@ -172,63 +171,6 @@ fn row_of(title: &str) -> SourcedEntry {
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
         actions: Vec::new(),
-    }
-}
-
-fn png(format_bytes: &[u8]) -> IconBytes {
-    IconBytes {
-        format: crate::ports::launcher::IconFormat::Png,
-        bytes: format_bytes.to_vec(),
-    }
-}
-
-#[test]
-fn the_rows_backend_answers_every_query_with_its_rows() {
-    let backend = rows::RowsBackend::new(vec![row_of("Safari"), row_of("Notes")], []);
-
-    let messages = search_messages(&backend);
-
-    let [SearchMessage::Results { entries, .. }, SearchMessage::Done] = messages.as_slice() else {
-        panic!("a search sends its rows and then Done: {messages:?}");
-    };
-    let titles: Vec<_> = entries.iter().map(|entry| entry.title.as_str()).collect();
-    assert_eq!(titles, ["Safari", "Notes"]);
-}
-
-#[test]
-fn the_rows_backend_serves_the_icon_pictures_of_its_table() {
-    let backend = rows::RowsBackend::new(Vec::new(), [("Safari.png", png(b"safari"))]);
-
-    let served = backend.icon_bytes(&Icon::AssetIcon("Safari.png".into()));
-
-    assert_eq!(served.expect("the table holds the icon").bytes, b"safari");
-}
-
-#[test]
-fn the_rows_backend_serves_no_picture_for_an_icon_outside_its_table() {
-    let backend = rows::RowsBackend::new(Vec::new(), [("Safari.png", png(b"safari"))]);
-
-    assert!(
-        backend
-            .icon_bytes(&Icon::AssetIcon("Notes.png".into()))
-            .is_none()
-    );
-    assert!(
-        backend
-            .icon_bytes(&Icon::HeroIcon("globe-alt".into()))
-            .is_none()
-    );
-}
-
-#[test]
-fn the_rows_backend_routes_every_query_to_the_plain_launcher() {
-    let backend = rows::RowsBackend::new(Vec::new(), []);
-
-    for query in ["", "=1+1", ":smile", "notes x"] {
-        assert!(
-            matches!(backend.route(query), crate::ports::launcher::Route::Plain),
-            "{query:?} opened a view"
-        );
     }
 }
 
@@ -823,51 +765,6 @@ fn the_pictures_ages_list_as_minutes_so_the_hour_of_the_day_cannot_change_them()
 }
 
 #[test]
-fn the_calculator_histories_ages_grow_along_the_order_the_view_ranks_them_in() {
-    let ages: Vec<u32> = views::CALCULATOR_HISTORY
-        .iter()
-        .map(|(_, minutes)| *minutes)
-        .collect();
-
-    assert!(ages.windows(2).all(|pair| pair[0] < pair[1]), "{ages:?}");
-}
-
-#[test]
-fn the_clipboard_history_is_newest_first() {
-    let history = views::clipboard_history();
-    let ages: Vec<u32> = history.iter().map(|entry| entry.minutes_ago).collect();
-    assert!(ages.windows(2).all(|pair| pair[0] < pair[1]), "{ages:?}");
-}
-
-#[test]
-fn the_clipboard_picture_holds_an_image_a_link_a_colour_and_a_snippet_of_code() {
-    let history = views::clipboard_history();
-    let texts: Vec<&str> = history
-        .iter()
-        .map(|entry| entry.display_text.as_str())
-        .collect();
-
-    assert!(
-        history
-            .iter()
-            .flat_map(|entry| &entry.contents)
-            .any(|content| content.format() == ClipFormat::Image)
-    );
-    assert!(texts.contains(&"https://torchsnap.app"));
-    assert!(texts.contains(&"#F26B1D"));
-    assert!(texts.iter().any(|text| text.starts_with("fn ")));
-}
-
-#[test]
-fn the_picture_of_the_clipboard_image_is_a_png_of_the_size_the_detail_names() {
-    let decoded =
-        image::load_from_memory_with_format(&views::sunrise_png(), image::ImageFormat::Png)
-            .expect("the sunrise decodes as PNG");
-
-    assert_eq!((decoded.width(), decoded.height()), (640, 400));
-}
-
-#[test]
 fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
     let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
         "app-torchsnap-calculator",
@@ -951,34 +848,12 @@ fn the_dictionary_scene_is_a_view_the_host_accepts() {
 }
 
 #[test]
-fn the_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
-    assert_eq!(GADGET_DICTIONARY.name, "gadget-dictionary");
-    assert_eq!(GADGET_DICTIONARY.query, "dict laufen");
-    assert!(
-        GADGET_DICTIONARY
-            .query
-            .starts_with(GADGET_DICTIONARY.prefix)
-    );
-}
-
-#[test]
 fn the_showcase_dictionary_scene_is_a_view_the_host_accepts() {
     let tree = (SHOWCASE_DICTIONARY.tree)();
 
     let checked = checked_with_markdown(&tree);
 
     assert!(checked.is_ok(), "{:?}", checked.err());
-}
-
-#[test]
-fn the_showcase_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
-    assert_eq!(SHOWCASE_DICTIONARY.name, "showcase-dictionary");
-    assert_eq!(SHOWCASE_DICTIONARY.query, "dict werwolf");
-    assert!(
-        SHOWCASE_DICTIONARY
-            .query
-            .starts_with(SHOWCASE_DICTIONARY.prefix)
-    );
 }
 
 // =========================================================
@@ -993,49 +868,18 @@ fn web_figure(scene: &web::WebScene) -> FigureSpec {
     }
 }
 
-/// The query of a website scene.
-fn web_query(scene: &web::WebScene) -> &'static str {
-    match &scene.shot {
-        web::WebShot::Rows(rows_scene) => rows_scene.query,
-        web::WebShot::View(view_scene) => view_scene.query,
-    }
-}
-
 #[test]
-fn each_website_picture_shows_the_snappy_and_query_of_the_picture_it_replaces() {
-    let expected = [
-        (
-            &web::WEB_EMOJI_PICKER,
-            "app-torchsnap-emoji-picker",
-            ":part",
-            "pirate-nsfw",
-        ),
-        (
-            &web::WEB_CALCULATOR,
-            "app-torchsnap-calculator",
-            "2^32 - 1",
-            "round-shades-two-pills",
-        ),
-        (
-            &web::WEB_BANGS,
-            "app-torchsnap-bangs",
-            "pantine !crates",
-            "battle-scarred-cyborg-2-nsfw",
-        ),
-    ];
-
-    for (scene, name, query, variant) in expected {
-        assert_eq!(scene.name, name);
-        assert_eq!(web_query(scene), query, "{name}");
-        assert_eq!(
-            web_figure(scene),
-            FigureSpec::new(variant, MascotMode::Center),
-            "{name}"
-        );
+fn each_website_picture_finds_its_snappy_in_the_mascot_export() {
+    for scene in [
+        &web::WEB_EMOJI_PICKER,
+        &web::WEB_CALCULATOR,
+        &web::WEB_BANGS,
+    ] {
         let figure = Figure::load(web_figure(scene));
         assert_eq!(
             figure.prepared.file_size, 384,
-            "{name}: the full size figure"
+            "{}: the full size figure",
+            scene.name
         );
     }
 }

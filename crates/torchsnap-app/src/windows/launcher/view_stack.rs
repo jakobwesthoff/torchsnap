@@ -169,7 +169,7 @@ impl Launcher {
     /// The user's Escape setting, read from the settings model so a choice
     /// made a moment ago counts before it is saved.
     fn escape_mode(cx: &App) -> EscapeMode {
-        session::session(cx)
+        session::services(cx)
             .settings
             .read(cx)
             .get::<keys::LauncherEscape>()
@@ -312,10 +312,7 @@ impl Launcher {
                 row,
                 activation,
             }) => {
-                self.write_field(&query, window, cx);
-                self.search_activation = activation;
-                self.start_search(query, cx);
-                self.remembered_row = row;
+                self.restore_results(query, row, activation, window, cx);
             }
             Some(StackLevel::View {
                 gadget,
@@ -351,6 +348,22 @@ impl Launcher {
         cx.notify();
     }
 
+    /// Shows a level of results again: its text in the field, its search,
+    /// and the row to select once that search brings it.
+    fn restore_results(
+        &mut self,
+        query: String,
+        row: Option<EntryRef>,
+        activation: Activation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.write_field(&query, window, cx);
+        self.search_activation = activation;
+        self.start_search(query, cx);
+        self.remembered_row = row;
+    }
+
     /// A session ended without the launcher closing it: every level of the
     /// stack belongs to the same gadget, so all go, and the launcher shows
     /// the bottom level. `ended` is how the ended view came about.
@@ -374,12 +387,7 @@ impl Launcher {
                     activation,
                 }),
                 _,
-            ) => {
-                self.write_field(&query, window, cx);
-                self.search_activation = activation;
-                self.start_search(query, cx);
-                self.remembered_row = row;
-            }
+            ) => self.restore_results(query, row, activation, window, cx),
             (_, Some(Activation::Shortcut)) => {
                 self.write_field("", window, cx);
                 self.search_activation = Activation::Plain;
@@ -484,7 +492,7 @@ impl Launcher {
     /// The prefix that routes to `gadget`'s view `view`, when the gadget
     /// holds one: `route` of that prefix finds this very view.
     fn view_prefix(&self, gadget: &GadgetId, view: &str, cx: &Context<Self>) -> Option<String> {
-        let port = &session::session(cx).port;
+        let port = &session::services(cx).port;
         let prefix = port.view_prefix(gadget, view)?;
         match port.route(&prefix) {
             crate::ports::launcher::Route::View {

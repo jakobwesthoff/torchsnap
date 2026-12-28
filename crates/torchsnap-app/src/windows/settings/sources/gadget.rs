@@ -9,23 +9,20 @@
 //! `setting-changed` event of `gadget-events.update`. Stats and actions are asked of the gadget through
 //! the gadgets model, by the name of their item.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Entity, SharedString, Subscription, Task, Window};
+use gpui::{App, Entity, Subscription, Task};
 use serde_json::Value;
-use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
-use crate::app_state;
 use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
 use crate::views::activation::UserActivation;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
+use crate::windows::settings::page_view::{ActionOutcome, PageSource, StatsTree};
 
 pub struct GadgetSource {
     id: GadgetId,
@@ -95,27 +92,6 @@ impl PageSource for GadgetSource {
         // The enabled flag and every value are settings entries.
         cx.observe(&self.settings, move |_, cx| on_change(cx))
     }
-}
-
-/// The view of the page `gadget` declares. It is window state under the
-/// gadget's id, so it lives while a frame draws it and goes, with its
-/// tasks, in the first frame that does not.
-pub fn page_view(
-    gadget: &GadgetId,
-    page: &SettingsPage,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<PageView> {
-    let models = app_state::models(cx);
-    let key = SharedString::from(format!("gadget-page-{gadget}"));
-    window.use_keyed_state(key, cx, |window, cx| {
-        let source: Rc<dyn PageSource> = Rc::new(GadgetSource::new(
-            gadget.clone(),
-            models.settings,
-            models.gadgets,
-        ));
-        PageView::new(gadget.to_string(), page.clone(), source, window, cx)
-    })
 }
 
 // =========================================================

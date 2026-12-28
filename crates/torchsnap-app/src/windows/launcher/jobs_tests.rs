@@ -24,7 +24,7 @@ use gpui::{TestAppContext, WindowHandle};
 use torchsnap_base::error::SharedError;
 use torchsnap_ui::theme::Theme;
 
-use super::session::LauncherWindow;
+use super::session::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::shared::launcher_parts::icons::IconState;
@@ -193,7 +193,7 @@ fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
 /// are installed.
 fn setup_with(
     port: Arc<Probe>,
-    tweak: impl FnOnce(LauncherWindow) -> LauncherWindow,
+    tweak: impl FnOnce(LauncherServices) -> LauncherServices,
     cx: &mut TestAppContext,
 ) {
     let fake = torchsnap_platform::fake::Fake::new();
@@ -203,12 +203,7 @@ fn setup_with(
         Theme::set_reduce_motion(true, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);
-        let window = LauncherWindow::new(
-            port,
-            Arc::new(HeroIconAssets::new()),
-            launcher_session,
-            settings,
-        );
+        let window = LauncherServices::without_gadgets(port, launcher_session, settings, cx);
         cx.set_global(tweak(window));
         registry::register::<Launcher>(cx);
     });
@@ -531,7 +526,7 @@ fn is_visible(cx: &mut TestAppContext) -> bool {
 
 fn kept_query(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| {
-        session::session(cx)
+        session::services(cx)
             .session
             .read(cx)
             .kept_query()
@@ -555,7 +550,7 @@ fn a_dismiss_applies_while_its_launcher_is_live(cx: &mut TestAppContext) {
     setup(port, true, cx);
     let handle = open(cx);
     cx.update(|cx| {
-        let kept = session::session(cx).session.clone();
+        let kept = session::services(cx).session.clone();
         kept.update(cx, |session, cx| session.keep_query("kept".into(), cx));
     });
 
@@ -596,7 +591,7 @@ fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
     setup(port, true, cx);
     with_the_fade_on(cx);
     cx.update(|cx| {
-        let settings = session::session(cx).settings.clone();
+        let settings = session::services(cx).settings.clone();
         let january = || {
             "2027-01-10T20:00:00+01:00[+01:00]"
                 .parse()

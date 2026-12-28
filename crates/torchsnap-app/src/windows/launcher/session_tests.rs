@@ -86,15 +86,10 @@ impl LauncherPort for EmptyPort {
 fn install(cx: &mut App) -> Entity<LauncherSession> {
     let settings = settings_model(FakeSettings::new([]), cx);
     let session = cx.new(|_| LauncherSession::default());
-    cx.set_global(
-        LauncherWindow::new(
-            Arc::new(EmptyPort),
-            Arc::new(HeroIconAssets::new()),
-            session.clone(),
-            settings,
-        )
-        .on_test_executor(),
-    );
+    let services =
+        LauncherServices::without_gadgets(Arc::new(EmptyPort), session.clone(), settings, cx)
+            .on_test_executor();
+    cx.set_global(services);
     session
 }
 
@@ -161,7 +156,7 @@ fn without_a_window_the_control_snapshot_is_the_kept_query(cx: &mut TestAppConte
 /// the checkout's export.
 fn install_with_mascots(cx: &mut App) {
     let session = install(cx);
-    let settings = cx.global::<LauncherWindow>().settings.clone();
+    let settings = cx.global::<LauncherServices>().settings.clone();
     mascot_lifecycle::start(
         dir_store(),
         Arc::default(),
@@ -181,7 +176,7 @@ fn install_with_mascots(cx: &mut App) {
 /// Snow in a launcher with mascots, in the middle of winter.
 fn install_with_snow(cx: &mut App) {
     install_with_mascots(cx);
-    let settings = cx.global::<LauncherWindow>().settings.clone();
+    let settings = cx.global::<LauncherServices>().settings.clone();
     let january = || {
         "2027-01-10T20:00:00+01:00[+01:00]"
             .parse()
@@ -322,7 +317,7 @@ fn dismissing_releases_the_mascot_and_remembers_its_character(cx: &mut TestAppCo
     finish_fade(cx);
     cx.update(|cx| {
         assert!(prepared_mascot(cx).is_none(), "dismiss releases the image");
-        let recent = session(cx).session.read(cx).recent_characters().len();
+        let recent = services(cx).session.read(cx).recent_characters().len();
         assert_eq!(recent, 1);
     });
 }
@@ -340,7 +335,7 @@ fn hiding_remembers_the_shown_character_too(cx: &mut TestAppContext) {
     cx.update(hide);
     finish_fade(cx);
     cx.update(|cx| {
-        let recent = session(cx).session.read(cx).recent_characters().len();
+        let recent = services(cx).session.read(cx).recent_characters().len();
         assert_eq!(recent, 1);
     });
 }
@@ -365,7 +360,7 @@ fn a_show_during_the_fade_out_draws_a_mascot_and_remembers_the_fading_one(cx: &m
             prepared_mascot(cx).is_some(),
             "the new window shows a mascot"
         );
-        let recent = session(cx).session.read(cx).recent_characters().len();
+        let recent = services(cx).session.read(cx).recent_characters().len();
         assert_eq!(
             recent, 1,
             "the removed window's character was not remembered"
@@ -390,7 +385,7 @@ fn weak_mascot_image(cx: &mut TestAppContext) -> std::sync::Weak<gpui::RenderIma
 }
 
 fn recent_characters(cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| session(cx).session.read(cx).recent_characters().len())
+    cx.update(|cx| services(cx).session.read(cx).recent_characters().len())
 }
 
 #[gpui::test]
@@ -477,7 +472,7 @@ fn a_panel_the_platform_refuses_to_show_frees_the_image(cx: &mut TestAppContext)
 /// Changes a mascot setting the way the settings window does.
 fn set_mascot_setting(key: &str, value: serde_json::Value, cx: &mut TestAppContext) {
     cx.update(|cx| {
-        let settings = session(cx).settings.clone();
+        let settings = services(cx).settings.clone();
         settings.update(cx, |settings, cx| settings.set_raw(key, value, cx));
     });
     cx.run_until_parked();

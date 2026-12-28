@@ -91,10 +91,13 @@ impl HostCalls for FakeHostCalls {
         match state.stats.pop_front() {
             Some(reply) => {
                 let lines = answer(reply, cx);
-                cx.background_executor()
-                    .spawn(async move { lines.await.map(|lines| stats_tree(&lines)) })
+                cx.background_executor().spawn(async move {
+                    lines.await.map(|lines| {
+                        stats_tree(lines.iter().map(|line| (&line.label, &line.value)))
+                    })
+                })
             }
-            None => Task::ready(Ok(stats_tree(&[]))),
+            None => Task::ready(Ok(stats_tree(Vec::<(&str, &str)>::new()))),
         }
     }
 

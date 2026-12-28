@@ -37,9 +37,7 @@ use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::{
-    CHANGE_DELAY, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
-};
+use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
@@ -481,6 +479,33 @@ impl OpenedView {
         self.host_moved = false;
     }
 
+    /// Takes up `query`, the view's new query, with what that ends.
+    fn take_query(&mut self, query: &str) {
+        // The new query's answer selects its own first members, not the
+        // item a rebuild remembered.
+        self.remembered = None;
+        query.clone_into(&mut self.query);
+        // A new query selects the first member of every stop again, and the
+        // host starts every collection at the top.
+        self.settle_selection(true);
+        self.excerpts.clear();
+        view_trace::record(Step::QuerySent, || Detail {
+            query: Some(query.to_owned()),
+            ..Detail::default()
+        });
+    }
+
+    /// The user moved the selection at `at`. Their choice overrides what
+    /// waits for a tree: the item a rebuild remembered and the first members
+    /// a query's answer would select.
+    fn user_moved_selection(&mut self, at: Instant) {
+        self.user_input(at);
+        self.remembered = None;
+        self.initial_for = None;
+        self.selection_moved = true;
+        self.preview_dismissed = false;
+    }
+
     /// The launcher paints the shown tree in `window`. Returns its version
     /// when the tree is one it did not paint before.
     fn paint(&mut self, window: &Window) -> Option<u64> {
@@ -608,14 +633,12 @@ pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t P
     find(tree, &path::child("", path::key_of(tree), 0), at)
 }
 
-/// The footer line for a session that ended without the launcher
-/// closing it. A gadget turned off by the user says nothing; a crash the
-/// launcher's notice already names needs no second line.
-pub(super) fn end_line(reason: EndReason, name: &str, crash_noticed: bool) -> Option<String> {
+/// The footer line for a session that ended without the launcher closing
+/// it. A gadget turned off by the user says nothing, and a crash has its
+/// own notice.
+pub(super) fn end_line(reason: EndReason, name: &str) -> Option<String> {
     match reason {
-        EndReason::Crashed if crash_noticed => None,
-        EndReason::Crashed => Some(format!("{name}: stopped working")),
-        EndReason::Disabled => None,
+        EndReason::Crashed | EndReason::Disabled => None,
         EndReason::Failed => Some(format!("{name}: could not continue")),
     }
 }
@@ -650,7 +673,7 @@ impl Launcher {
             self.send_view_query(text, window, cx);
             return;
         }
-        let route = session::session(cx).port.route(&text);
+        let route = session::services(cx).port.route(&text);
         match route {
             Route::View {
                 gadget,
@@ -742,7 +765,7 @@ impl Launcher {
             query: Some(query.clone()),
             ..Detail::default()
         });
-        let opened = session::session(cx).port.open_view(
+        let opened = session::services(cx).port.open_view(
             request,
             Box::new(move |message| {
                 // A send error means the launcher closed the view.
@@ -757,25 +780,20 @@ impl Launcher {
             Err(refused) => {
                 log::warn!("the view {view} of {gadget} did not open: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let line = match refused {
-                    OpenRefused::NoSuchView(_) => format!("{name}: this view is not available"),
-                    _ => format!("{name}: the view could not open"),
-                };
+                let line = FooterLine::from_gadget(
+                    &name,
+                    match refused {
+                        OpenRefused::NoSuchView(_) => "this view is not available",
+                        _ => "the view could not open",
+                    },
+                );
                 if rebuild || stacks(&activation) {
                     // The level below shows instead, as for a view that
                     // fails once open.
                     self.go_back(window, cx);
                 }
-                // A refusal can come within a key press, Escape's rebuild,
-                // and the footer clears itself once the key's action ran:
-                // the line is set after that.
-                cx.spawn(async move |this, cx| {
-                    torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                        this.footer_line = Some(FooterLine::error(line));
-                        cx.notify();
-                    }));
-                })
-                .detach();
+                // A refusal can come within a key press, Escape's rebuild.
+                self.show_footer_after_key(line, cx);
                 return;
             }
         };
@@ -859,31 +877,32 @@ impl Launcher {
         open.user_input(now);
         // Typing answers no confirmation: it goes unanswered.
         self.confirm = None;
-        // The new query's answer selects its own first members, not the item
-        // a rebuild remembered.
-        open.remembered = None;
-        open.query.clone_from(&query);
-        // A new query selects the first member of every stop again, and the
-        // host starts every collection at the top.
-        open.settle_selection(true);
-        open.excerpts.clear();
-        view_trace::record(Step::QuerySent, || Detail {
-            query: Some(query.clone()),
-            ..Detail::default()
-        });
-        let sent = session::session(cx).port.send(
-            &open.session,
-            ViewInput::Query(query.clone()),
-            Some(stamp),
-        );
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, Some(query));
-            open.initial_for = Some(seq);
-            self.arm_busy_timer(cx);
-        }
+        open.take_query(&query);
+        self.send_to_view(ViewInput::Query(query), Some(stamp), cx);
         self.tell_view_selection(None, Some(window), cx);
         cx.notify();
+    }
+
+    /// Sends `input` to the open view's session and records it as not yet
+    /// answered. The answer to a query selects the first members.
+    fn send_to_view(&mut self, input: ViewInput, stamp: Option<UserStamp>, cx: &mut Context<Self>) {
+        let Some(open) = self.view.as_mut() else {
+            return;
+        };
+        let query = match &input {
+            ViewInput::Query(query) => Some(query.clone()),
+            _ => None,
+        };
+        let is_query = query.is_some();
+        let Some(seq) = session::services(cx).port.send(&open.session, input, stamp) else {
+            return;
+        };
+        open.outstanding
+            .sent(seq, cx.background_executor().now(), query);
+        if is_query {
+            open.initial_for = Some(seq);
+        }
+        self.arm_busy_timer(cx);
     }
 
     /// Tells the view where the selection that counts in `window` rests,
@@ -927,7 +946,7 @@ impl Launcher {
     }
 
     /// Sends the selection that waits for its rest to session `id` now.
-    fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             return;
         };
@@ -935,15 +954,7 @@ impl Launcher {
         let Some((selection, stamp)) = open.held_selection.take() else {
             return;
         };
-        let sent =
-            session::session(cx)
-                .port
-                .send(&open.session, ViewInput::Selected(selection), stamp);
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, None);
-            self.arm_busy_timer(cx);
-        }
+        self.send_to_view(ViewInput::Selected(selection), stamp, cx);
     }
 
     /// Moves the view's selection by one key press: in the stop that has
@@ -969,8 +980,7 @@ impl Launcher {
         open.remembered = None;
         open.initial_for = None;
         if open.keyboard.step(step, window) {
-            open.selection_moved = true;
-            open.preview_dismissed = false;
+            open.user_moved_selection(now);
             self.tell_view_selection(Some(stamp), window, cx);
             cx.notify();
         }
@@ -988,11 +998,7 @@ impl Launcher {
         let Some(open) = self.view.as_mut() else {
             return;
         };
-        open.user_input(now);
-        open.remembered = None;
-        open.initial_for = None;
-        open.selection_moved = true;
-        open.preview_dismissed = false;
+        open.user_moved_selection(now);
         self.tell_view_selection(Some(stamp), Some(window), cx);
         cx.notify();
     }
@@ -1039,10 +1045,7 @@ impl Launcher {
         if !open.keyboard.keyboard.select_path(path) {
             return;
         }
-        open.user_input(now);
-        open.initial_for = None;
-        open.selection_moved = true;
-        open.preview_dismissed = false;
+        open.user_moved_selection(now);
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), window, cx);
         cx.notify();
@@ -1115,7 +1118,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::session(cx)
+        if !session::services(cx)
             .port
             .dismiss_view(&open.session, version, path, activation)
         {
@@ -1151,41 +1154,27 @@ impl Launcher {
                     count: Some(excerpt.count),
                     ..Detail::default()
                 });
-                session::session(cx)
+                session::services(cx)
                     .port
                     .collection_excerpt(&open.session, excerpt);
             }
         }
         let requests = owner::image_requests(&open.keyboard.report, window.scale_factor());
-        let drawn = owner::drawn_by_path(&requests);
-        let late = {
-            let images = self.content_images.read(cx);
-            owner::drawn_late(&open.drawn_images, &drawn, |request| {
-                images.holds(&open.session.gadget, &open.images, request)
-            })
-        };
-        let pictures_late = !late.is_empty();
-        open.drawn_images = drawn;
-        let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
+        let pictures_late = self.content_images.update(cx, |images, cx| {
+            images.sync_with_frame(
+                &open.session.gadget,
+                &open.images,
+                requests,
+                &mut open.drawn_images,
+                window,
+                cx,
+            )
+        });
         let overflows = open.keyboard.detail_overflows();
         let overflow_changed =
             std::mem::replace(&mut open.detail_overflowed, overflows) != overflows;
-        self.content_images.update(cx, |images, cx| {
-            images.want(
-                &owner,
-                &held,
-                requests.into_iter().map(|(_, request)| request).collect(),
-                window,
-                cx,
-            );
-        });
-        // The frame is still being drawn, and GPUI drops a notify made
-        // during a draw; the deferred one redraws once it is over.
         if overflow_changed || pictures_late {
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-            });
+            notify_after_draw(cx.weak_entity(), cx);
         }
     }
 
@@ -1193,7 +1182,7 @@ impl Launcher {
     pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
         self.confirm = None;
         if let Some(open) = self.view.take() {
-            session::session(cx).port.close(&open.session);
+            session::services(cx).port.close(&open.session);
             cx.notify();
         }
     }
@@ -1251,7 +1240,7 @@ impl Launcher {
                 let before = open.selected_ui_tree_path(Some(&*window));
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
-                    self.footer_line = Some(FooterLine::error(line));
+                    self.show_footer(FooterLine::error(line), cx);
                 }
                 self.arm_busy_timer(cx);
                 let Some(open) = self.view.as_mut() else {
@@ -1274,18 +1263,15 @@ impl Launcher {
                 // A tree that took the actionable away or changed what it
                 // shows or runs ends the confirmation unanswered; one that
                 // left it as it was, such as a timer's tick, keeps it.
-                let actionable_changed = match &self.confirm {
-                    Some(Confirmation {
-                        target: ConfirmTarget::ViewActionable { path, shown, .. },
-                        ..
-                    }) => open
+                let actionable_changed = match self
+                    .confirm
+                    .as_ref()
+                    .map(|waiting| &waiting.question.target)
+                {
+                    Some(ConfirmTarget::ViewActionable { path, shown, .. }) => open
                         .shown_tree()
                         .is_some_and(|tree| node_at(&tree.tree, path) != Some(shown)),
-                    Some(Confirmation {
-                        target: ConfirmTarget::Row(_),
-                        ..
-                    })
-                    | None => false,
+                    Some(ConfirmTarget::Row(_)) | None => false,
                 };
                 if actionable_changed {
                     self.confirm = None;
@@ -1324,20 +1310,19 @@ impl Launcher {
                 // leaves the field its text.
                 self.view = None;
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let line = FooterLine::error(format!("{name}: {reason}"));
+                let line = FooterLine::from_gadget(&name, &reason);
                 if back {
                     // The level the view would have covered, or that a
                     // rebuild could not show, gives way to the one below.
                     self.go_back(window, cx);
                 }
-                self.footer_line = Some(line);
+                self.show_footer(line, cx);
             }
             ViewMessage::Ended { reason, .. } => {
                 self.confirm = None;
                 let ended = self.view.take();
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let noticed = self.crash_noticed(&gadget, cx);
-                let line = end_line(reason, &name, noticed).map(FooterLine::error);
+                let line = end_line(reason, &name).map(FooterLine::error);
                 self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
             }
@@ -1374,7 +1359,7 @@ impl Launcher {
             match effect {
                 Effect::ShowMessage(text) if stamp.is_none() || current => {
                     let name = gadget_effects::gadget_name(&gadget, cx);
-                    self.footer_line = Some(FooterLine::error(format!("{name}: {text}")));
+                    self.show_footer(FooterLine::from_gadget(&name, &text), cx);
                 }
                 // The host judged `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.
@@ -1459,20 +1444,9 @@ impl Launcher {
             return;
         };
         let text = single_line(text);
-        open.query.clone_from(&text);
+        open.take_query(&text);
         let field = open.shown_query();
-        open.settle_selection(true);
-        open.excerpts.clear();
-        let sent =
-            session::session(cx)
-                .port
-                .send(&open.session, ViewInput::Query(text.clone()), None);
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, Some(text));
-            open.initial_for = Some(seq);
-            self.arm_busy_timer(cx);
-        }
+        self.send_to_view(ViewInput::Query(text), None, cx);
         self.write_field(&field, window, cx);
         self.tell_view_selection(None, Some(&*window), cx);
         cx.notify();
@@ -1562,21 +1536,13 @@ impl Launcher {
             return;
         };
         if open.in_dwell(now, window) {
-            // The footer clears itself on a key press, after the action of
-            // the key ran, so the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         open.user_input(now);
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
-        let asks = session::session(cx)
+        let asks = session::services(cx)
             .settings
             .read(cx)
             .get::<torchsnap_base::settings::keys::ConfirmDestructive>();
@@ -1598,7 +1564,6 @@ impl Launcher {
                     target: ConfirmTarget::ViewActionable {
                         version,
                         path: ui_tree_path.to_owned(),
-                        key: entry.key.clone(),
                         shown: node_at(&tree.tree, ui_tree_path)
                             .cloned()
                             .unwrap_or_else(|| {
@@ -1618,7 +1583,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        let ran = session::session(cx).port.activate(
+        let ran = session::services(cx).port.activate(
             &open.session,
             version,
             ui_tree_path,
@@ -1627,43 +1592,6 @@ impl Launcher {
         );
         if !ran {
             log::debug!("the host dropped the activation of {ui_tree_path} in view session {id}");
-        }
-    }
-
-    /// Runs the destructive action that waited on an actionable of the
-    /// view, as the user's fresh `activation` confirmed it. It runs on the
-    /// tree painted now: a tree that changed the actionable ended the
-    /// question, so it still shows and runs as when the question opened,
-    /// while the host may have dropped the table of that older version once
-    /// a newer one was painted.
-    fn confirm_view_action(
-        &mut self,
-        slot: Slot,
-        (version, path): (u64, String),
-        activation: UserActivation,
-        cx: &mut Context<Self>,
-    ) {
-        let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        open.user_input(now);
-        let id = open.session.id;
-        self.send_held_selection(id, cx);
-        let Some(open) = self.view.as_ref() else {
-            return;
-        };
-        let version = open
-            .painted
-            .as_ref()
-            .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
-            .map_or(version, |(painted, _)| *painted);
-        let ran =
-            session::session(cx)
-                .port
-                .activate(&open.session, version, &path, slot, activation);
-        if !ran {
-            log::debug!("the host dropped the confirmed activation of {path} in view session {id}");
         }
     }
 
@@ -1690,15 +1618,7 @@ impl Launcher {
             return;
         };
         if open.in_dwell(now, window) {
-            // The footer clears itself on input, after the input ran, so
-            // the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         open.user_input(now);
@@ -1710,7 +1630,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::session(cx).port.open_view_link(
+        if !session::services(cx).port.open_view_link(
             &open.session,
             version,
             path,
@@ -1721,50 +1641,6 @@ impl Launcher {
                 "the host did not open link {index} of {path} in view session {}",
                 open.session.id
             );
-        }
-    }
-
-    /// Asks `confirmation` before its destructive action runs. Its dialog
-    /// opens with the action's button selected.
-    pub(super) fn ask(&mut self, confirmation: Confirmation, cx: &mut Context<Self>) {
-        self.confirm_keys.open(&confirmation);
-        self.confirm = Some(confirmation);
-        cx.notify();
-    }
-
-    /// The confirmation's action button: pressing it is the user's input
-    /// that confirms.
-    pub(super) fn click_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The actionable must show and run as when the question opened, in
-        // the tree painted now; otherwise the question ends unanswered.
-        if !self.confirmation_holds_on_painted() {
-            self.confirm = None;
-            cx.notify();
-            return;
-        }
-        let Some(confirmation) = self.confirm.take() else {
-            return;
-        };
-        match confirmation.target {
-            ConfirmTarget::ViewActionable { version, path, .. } => {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "the key press is the user's input that confirms the view's action"
-                )]
-                let activation = UserActivation::from_user_input(session::interaction(cx).bump());
-                self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
-            }
-            ConfirmTarget::Row(entry) => {
-                self.execute(Runnable::row(&entry), confirmation.slot, window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    /// Closes the confirmation without running its action.
-    pub(super) fn cancel_confirmation(&mut self, cx: &mut Context<Self>) {
-        if self.confirm.take().is_some() {
-            cx.notify();
         }
     }
 
@@ -1784,39 +1660,10 @@ impl Launcher {
             self.confirm = None;
         }
         if let Some(open) = self.view.as_ref() {
-            session::session(cx)
+            session::services(cx)
                 .port
                 .report_painted(&open.session, version);
         }
-    }
-
-    /// Whether a waiting question about a view's actionable is still about
-    /// the actionable as the painted tree has it. A question about a row,
-    /// or none, holds.
-    fn confirmation_holds_on_painted(&self) -> bool {
-        let Some(Confirmation {
-            target: ConfirmTarget::ViewActionable { path, shown, .. },
-            ..
-        }) = &self.confirm
-        else {
-            return true;
-        };
-        self.view
-            .as_ref()
-            .and_then(|open| open.painted.as_ref())
-            .is_some_and(|(_, tree)| node_at(&tree.tree, path) == Some(shown))
-    }
-
-    /// Whether the launcher's notice already names `gadget`'s crash.
-    fn crash_noticed(&self, gadget: &GadgetId, cx: &Context<Self>) -> bool {
-        self.notice.is_some()
-            && self.gadgets.as_ref().is_some_and(|model| {
-                model
-                    .read(cx)
-                    .crashed_gadgets()
-                    .iter()
-                    .any(|(id, _)| id == gadget)
-            })
     }
 
     /// Whether the view shows as busy now.

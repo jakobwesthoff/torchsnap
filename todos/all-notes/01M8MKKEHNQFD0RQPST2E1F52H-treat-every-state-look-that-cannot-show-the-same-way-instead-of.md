@@ -33,8 +33,7 @@ either way round, is simpler to state, to check and to learn.
   - a `div`'s `focused` and `disabled` looks outside an actionable (the
     context's `ActionableState` is the default there); `selected` does
     show outside an actionable, but only in a list's placeholder, which
-    the renderer draws selected itself (`crates/torchsnap-ui/src/primitive/collection.rs`, around
-    line 711);
+    the renderer draws selected itself (`crates/torchsnap-ui/src/primitive/collection.rs`);
   - `color_in.pressed` and `color_in.hover` of a `text`, `time` or `icon`
     outside an actionable: the walk checks only `DivProps::look`;
   - `color_in.pressed` of an icon under a spinning `animate`:

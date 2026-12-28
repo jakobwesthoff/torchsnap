@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{
     ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem,
-    TestAppContext, VisualTestContext, point,
+    TestAppContext, VisualTestContext, point, size,
 };
 
 use super::*;
@@ -437,6 +437,20 @@ fn a_disabled_field_takes_no_input_and_no_tab_stop(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.simulate_keystrokes("tab");
     assert!(cx.update(|window, _| field_focus.is_focused(window)));
+}
+
+#[gpui::test]
+fn disabling_a_disabled_field_again_does_not_redraw(cx: &mut TestAppContext) {
+    let (_, field, cx) = host(cx);
+    let redraws = Rc::new(RefCell::new(0));
+    let counter = redraws.clone();
+    let _subscription =
+        cx.update(|_, cx| cx.observe(&field, move |_, _| *counter.borrow_mut() += 1));
+    field.update(cx, |field, cx| field.set_disabled(false, cx));
+    assert_eq!(*redraws.borrow(), 0);
+    field.update(cx, |field, cx| field.set_disabled(true, cx));
+    field.update(cx, |field, cx| field.set_disabled(true, cx));
+    assert_eq!(*redraws.borrow(), 1);
 }
 
 /// The window position of the boundary before byte `index`, from the
@@ -1178,6 +1192,23 @@ fn masked_positions_map_between_bullets_and_text(cx: &mut TestAppContext) {
     });
     cx.simulate_click(second, Modifiers::none());
     assert_eq!(read(&field, cx).1, 4..4);
+}
+
+#[gpui::test]
+fn a_word_delete_in_a_masked_field_removes_only_the_selection(cx: &mut TestAppContext) {
+    let (_, field, cx) = masked(cx);
+    let mut failures = Vec::new();
+    for keys in ["alt-backspace", "alt-delete"] {
+        set_text(&field, "foo bar-baz", cx);
+        // Selects the "ar" of the text, with text on both sides.
+        cx.simulate_keystrokes("cmd-left right right right right right shift-right shift-right");
+        cx.simulate_keystrokes(keys);
+        let actual = read(&field, cx);
+        if actual != ("foo b-baz".to_string(), 5..5) {
+            failures.push(format!("{keys:?}: got {actual:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[gpui::test]

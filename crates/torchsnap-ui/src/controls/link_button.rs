@@ -14,7 +14,6 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
 use crate::text::label::ScaleStyled;
 use crate::theme::{IconStep, Metrics, Theme};
@@ -76,7 +75,7 @@ impl RenderOnce for LinkButton {
             .text_color(colors.accent_text)
             .child(div().underline().child(self.label))
             .child(
-                Icon::hero(&HeroIconAssets::new(), EXTERNAL_ICON)
+                Icon::hero(EXTERNAL_ICON)
                     .size(IconStep::Sm)
                     .color(Color::Accent(Step::of(11))),
             );

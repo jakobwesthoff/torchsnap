@@ -25,9 +25,11 @@ use torchsnap_base::settings::page::{
 };
 
 use crate::app_state;
-use crate::models::maintenance::{self, Line, MaintenanceModel};
+use crate::models::maintenance::{self, MaintenanceModel};
 use crate::ports::PortError;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
+use crate::windows::settings::page_view::{
+    ActionOutcome, PageSource, PageView, StatsTree, stats_tree,
+};
 use crate::windows::settings::sources::host::{HostCalls, HostSource};
 
 /// The names the host pages give their statistics and actions. They go
@@ -117,24 +119,6 @@ fn unknown(name: &str) -> PortError {
     )
 }
 
-/// The maintenance model's lines as the facts a stats item shows, in
-/// rows.
-fn stats_tree(lines: Vec<Line>) -> StatsTree {
-    use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
-    use torchsnap_ui_kit::text::Line as Text;
-    let facts_of = lines
-        .into_iter()
-        .map(|line| Fact {
-            label: Text::sanitized(&line.label),
-            value: FactValue::Text(Text::sanitized(&line.value)),
-        })
-        .collect();
-    facts(Facts {
-        size: STATS_TEXT_SIZE,
-        ..Facts::new(facts_of)
-    })
-}
-
 impl HostCalls for MaintenanceCalls {
     fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>> {
         let model = self.model.read(cx);
@@ -143,8 +127,11 @@ impl HostCalls for MaintenanceCalls {
             WEBSITE_METADATA_STATS => model.website_metadata_stats(cx),
             other => return Task::ready(Err(unknown(other))),
         };
-        cx.background_executor()
-            .spawn(async move { lines.await.map(stats_tree) })
+        cx.background_executor().spawn(async move {
+            lines
+                .await
+                .map(|lines| stats_tree(lines.iter().map(|line| (&line.label, &line.value))))
+        })
     }
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {

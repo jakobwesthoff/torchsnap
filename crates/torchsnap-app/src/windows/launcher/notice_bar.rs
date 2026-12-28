@@ -2,22 +2,136 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The notice row of the card, and the notices the launcher shows in it.
+//! The notice rows of the card: which notices there are, which of them get
+//! a row and what each row offers.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce, Window, div};
 
 use super::actions::CONTENT_FOCUS;
 use super::{Launcher, reveal_in_finder, session};
+use crate::models::gadgets::{
+    GadgetsModel, crash_key, crash_notice_text, load_failure_key, load_failure_text,
+    start_failure_key,
+};
 use crate::models::settings::{RETRYING_SAVE, SaveState};
 use crate::shared::launcher_parts::LauncherNotice;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
-/// One notice in the card's notice row. Focus on its buttons takes the
-/// arrows and Return from the launcher's bindings, through the dispatch
-/// path.
+/// The most rows the notices take. Every row costs the results 40 points,
+/// and the number of gadgets has no bound.
+const MAX_NOTICE_ROWS: usize = 3;
+
+/// One thing the card has to tell above the results.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Notice {
+    /// A damaged settings file was moved to this path.
+    Recovery(PathBuf),
+    /// The settings could not be written.
+    SaveFailure(SaveState),
+    Gadget(GadgetProblem),
+}
+
+/// Something wrong with one gadget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct GadgetProblem {
+    /// What dismissing the notice remembers the problem by.
+    pub(super) key: String,
+    /// The gadget's name.
+    pub(super) name: String,
+    pub(super) line: String,
+    /// The gadget crashed and was turned off.
+    pub(super) crashed: bool,
+}
+
+/// One row of the notices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum NoticeRow<'a> {
+    One(&'a Notice),
+    /// How many notices have no row of their own.
+    More(usize),
+}
+
+/// The notices there are now, the most urgent first: crashes, a damaged
+/// settings file, settings that are not saved, the other gadget problems.
+/// A crash comes first because it closes the gadget's view, and the notice
+/// is what names it then.
+///
+/// `save` is the state of a failed save the user has not dismissed.
+/// `dismissed` holds the keys of the gadget problems the user has.
+pub(super) fn notices(
+    recovery: Option<PathBuf>,
+    save: Option<SaveState>,
+    problems: Vec<GadgetProblem>,
+    dismissed: &[String],
+) -> Vec<Notice> {
+    let (crashes, others): (Vec<_>, Vec<_>) = problems
+        .into_iter()
+        .filter(|problem| !dismissed.contains(&problem.key))
+        .partition(|problem| problem.crashed);
+    crashes
+        .into_iter()
+        .map(Notice::Gadget)
+        .chain(recovery.map(Notice::Recovery))
+        .chain(save.map(Notice::SaveFailure))
+        .chain(others.into_iter().map(Notice::Gadget))
+        .collect()
+}
+
+/// The rows of `notices`: one each while they fit [`MAX_NOTICE_ROWS`], else
+/// the first ones and a row that counts the rest.
+pub(super) fn notice_rows(notices: &[Notice]) -> Vec<NoticeRow<'_>> {
+    let shown = if notices.len() > MAX_NOTICE_ROWS {
+        MAX_NOTICE_ROWS - 1
+    } else {
+        notices.len()
+    };
+    let mut rows: Vec<_> = notices[..shown].iter().map(NoticeRow::One).collect();
+    if shown < notices.len() {
+        rows.push(NoticeRow::More(notices.len() - shown));
+    }
+    rows
+}
+
+/// The line of the row that stands for `count` further notices.
+pub(super) fn more_text(count: usize) -> String {
+    format!("and {count} more")
+}
+
+/// The gadgets that failed to start, those that crashed and those the
+/// loader skipped.
+fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
+    let failed_to_start = model
+        .failed_gadgets()
+        .into_iter()
+        .map(|(id, name)| GadgetProblem {
+            key: start_failure_key(&id),
+            line: format!("{name} failed to start"),
+            name,
+            crashed: false,
+        });
+    let crashed = model
+        .crashed_gadgets()
+        .into_iter()
+        .map(|(id, name)| GadgetProblem {
+            key: crash_key(&id),
+            line: crash_notice_text(&name),
+            name,
+            crashed: true,
+        });
+    let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
+        key: load_failure_key(failure),
+        line: load_failure_text(failure),
+        name: failure.name.clone(),
+        crashed: false,
+    });
+    failed_to_start.chain(crashed).chain(not_loaded).collect()
+}
+
+/// One notice in the card. Focus on its buttons takes the arrows and Return
+/// from the launcher's bindings, through the dispatch path.
 #[derive(IntoElement)]
 pub(super) struct NoticeBar {
     notice: LauncherNotice,
@@ -35,39 +149,93 @@ impl RenderOnce for NoticeBar {
     }
 }
 
+/// Opens Settings on the Gadgets page and hides the launcher.
+fn open_gadget_settings(_: &mut Window, cx: &mut App) {
+    let request = OpenRequest::Settings {
+        section: Some("gadgets".to_owned()),
+    };
+    if let Err(error) = registry::open(request, cx) {
+        log::warn!("failed to open the Gadgets settings: {error}");
+    }
+    // A Settings window that is already key does not take the key from the
+    // launcher, so nothing else hides it.
+    cx.defer(session::dismiss);
+}
+
 impl Launcher {
-    /// The notice the card shows, if any: a damaged settings file first,
-    /// then a settings save that failed, then the message of a gadget.
-    pub(super) fn notice_bar(&self, cx: &mut Context<Self>) -> Option<NoticeBar> {
-        self.notice_row(cx).map(NoticeBar::new)
+    /// Computes the notices again from the models. The window is only
+    /// notified when they changed, as the models notify on every switch and
+    /// setting.
+    pub(super) fn refresh_notices(&mut self, cx: &mut Context<Self>) {
+        let services = session::services(cx);
+        let session = self.session.read(cx);
+        let save = services.settings.read(cx).save_state();
+        let save = (save.failure.is_some() && !session.save_failure_dismissed()).then_some(save);
+        let notices = notices(
+            session.settings_recovery().map(Path::to_owned),
+            save,
+            gadget_problems(self.gadgets.read(cx)),
+            session.dismissed_gadgets(),
+        );
+        if notices != self.notices {
+            self.notices = notices;
+            cx.notify();
+        }
     }
 
-    fn notice_row(&self, cx: &mut Context<Self>) -> Option<LauncherNotice> {
-        if let Some(moved_to) = &self.recovery {
-            return Some(self.render_recovery_notice(moved_to.clone()));
-        }
-        if let Some(save) = &self.save_failure {
-            return self.render_save_failure_notice(save, cx);
-        }
-        let message = self.notice.clone()?;
-        let launcher = cx.entity();
-        Some(
-            LauncherNotice::new(message)
-                .on_open(|_, cx| {
-                    let request = OpenRequest::Settings {
-                        section: Some("gadgets".to_owned()),
-                    };
-                    if let Err(error) = registry::open(request, cx) {
-                        log::warn!("failed to open the Gadgets settings: {error}");
+    /// The height the notice rows take from the card.
+    pub(super) fn notice_height(&self) -> f32 {
+        notice_rows(&self.notices).len() as f32 * LauncherNotice::height()
+    }
+
+    /// The card's notice rows, top to bottom.
+    pub(super) fn notice_bars(&self, cx: &mut Context<Self>) -> Vec<NoticeBar> {
+        notice_rows(&self.notices)
+            .into_iter()
+            .map(|row| {
+                NoticeBar::new(match row {
+                    NoticeRow::One(Notice::Recovery(moved_to)) => {
+                        self.render_recovery_notice(moved_to.clone())
                     }
-                    // A Settings window that is already key does not take
-                    // the key from the launcher, so nothing else hides it.
-                    cx.defer(session::dismiss);
+                    NoticeRow::One(Notice::SaveFailure(save)) => {
+                        self.render_save_failure_notice(save, cx)
+                    }
+                    NoticeRow::One(Notice::Gadget(problem)) => {
+                        self.render_gadget_notice(problem, cx)
+                    }
+                    // The Gadgets page shows every problem, so the row has
+                    // the way there and nothing to dismiss.
+                    NoticeRow::More(count) => LauncherNotice::new(more_text(count))
+                        .ids("notice-more")
+                        .quiet()
+                        .on_open(open_gadget_settings),
                 })
-                .on_dismiss(move |_, cx| {
-                    launcher.update(cx, |this, cx| this.dismiss_notice(cx));
-                }),
-        )
+            })
+            .collect()
+    }
+
+    fn render_gadget_notice(
+        &self,
+        problem: &GadgetProblem,
+        cx: &mut Context<Self>,
+    ) -> LauncherNotice {
+        let launcher = cx.entity();
+        let key = problem.key.clone();
+        LauncherNotice::new(problem.line.clone())
+            .ids(format!("gadget-notice-{}", problem.key))
+            .on_open(open_gadget_settings)
+            .dismiss_label(format!("Dismiss {}", problem.name))
+            .on_dismiss(move |_, cx| {
+                launcher.update(cx, |this, cx| this.dismiss_problem(key.clone(), cx));
+            })
+    }
+
+    fn dismiss_problem(&mut self, key: String, cx: &mut Context<Self>) {
+        self.session.update(cx, |session, cx| {
+            let mut keys = session.dismissed_gadgets().to_vec();
+            keys.push(key);
+            session.set_dismissed_gadgets(keys, cx);
+        });
     }
 
     /// The notice for a damaged `settings.json`. The visible line is short
@@ -85,9 +253,7 @@ impl Launcher {
             .description(description)
             .on_open(move |_, cx| reveal_in_finder(&moved_to, cx))
             .on_dismiss(move |_, cx| {
-                if let Some(session) = &session {
-                    session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
-                }
+                session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
             })
     }
 
@@ -99,35 +265,35 @@ impl Launcher {
         &self,
         save: &SaveState,
         cx: &mut Context<Self>,
-    ) -> Option<LauncherNotice> {
-        let error = save.failure.as_ref()?;
+    ) -> LauncherNotice {
         let session = self.session.clone();
-        let notice = if save.retrying {
-            LauncherNotice::new(RETRYING_SAVE).busy()
-        } else {
-            let settings = session::session(cx).settings.clone();
-            let description = format!(
-                "{error}. Torchsnap tries again with the next change and when it quits. \
-                 Changes that still cannot be saved are lost when it quits."
-            );
-            LauncherNotice::new("Settings could not be saved")
-                .description(description)
-                .announcement(save.alerts)
-                .on_open(move |_, cx| {
-                    settings.update(cx, |settings, cx| settings.retry_save(cx));
-                })
+        let notice = match &save.failure {
+            Some(error) if !save.retrying => {
+                let settings = session::services(cx).settings.clone();
+                let description = format!(
+                    "{error}. Torchsnap tries again with the next change and when it quits. \
+                     Changes that still cannot be saved are lost when it quits."
+                );
+                LauncherNotice::new("Settings could not be saved")
+                    .description(description)
+                    .announcement(save.alerts)
+                    .on_open(move |_, cx| {
+                        settings.update(cx, |settings, cx| settings.retry_save(cx));
+                    })
+            }
+            _ => LauncherNotice::new(RETRYING_SAVE).busy(),
         };
-        Some(
-            notice
-                .ids("save-failure-notice")
-                .open_label("Retry")
-                .on_dismiss(move |_, cx| {
-                    if let Some(session) = &session {
-                        session.update(cx, |session, cx| {
-                            session.set_save_failure_dismissed(true, cx);
-                        });
-                    }
-                }),
-        )
+        notice
+            .ids("save-failure-notice")
+            .open_label("Retry")
+            .on_dismiss(move |_, cx| {
+                session.update(cx, |session, cx| {
+                    session.set_save_failure_dismissed(true, cx);
+                });
+            })
     }
 }
+
+#[cfg(test)]
+#[path = "notice_bar_tests.rs"]
+mod tests;

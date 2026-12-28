@@ -26,12 +26,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
-    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, KeyContext, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, Subscription, Task,
-    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
-    relative, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Hsla, KeyContext, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ShapedLine, SharedString, Subscription, Task, TextRun,
+    UTF16Selection, UnderlineStyle, Window, actions, div, point, prelude::*, px,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -40,6 +38,17 @@ use crate::key_table::{KeyTable, Keys, all, linux, mac};
 use crate::text::editor_state::EditorState;
 use crate::theme;
 use crate::traits::Disableable;
+
+mod a11y;
+mod element;
+
+pub use a11y::ActiveOption;
+#[cfg(test)]
+use a11y::should_measure;
+use a11y::{LineMeasure, option_node, run_node, text_selection};
+#[cfg(test)]
+use a11y::{RunGeometry, text_run, word_starts};
+use element::TextElement;
 
 // =========================================================
 // Actions and key bindings
@@ -178,191 +187,9 @@ pub enum TextFieldEvent {
     Blurred,
 }
 
-// =========================================================
-// Text for assistive technology
-// =========================================================
-
-/// What the field measured of its painted line in one frame, kept for the
-/// text run node. The node is described in `render`, one step before
-/// layout, so the line of the same frame reaches it through a cell that
-/// `TextElement::prepaint` fills.
-struct LineMeasure {
-    line: ShapedLine,
-    /// Where the text element sits in the window, in logical pixels.
-    bounds: Bounds<Pixels>,
-    scroll_x: Pixels,
-    /// Physical pixels per logical pixel. Node bounds are physical.
-    scale: f32,
-}
-
-/// Where the characters of a text run are on screen, in the physical
-/// window pixels AccessKit nodes use. Positions and widths are relative to
-/// the left edge of `bounds`, one per grapheme like the run's lengths.
-struct RunGeometry {
-    bounds: gpui::accesskit::Rect,
-    positions: Vec<f32>,
-    widths: Vec<f32>,
-    word_starts: Vec<u8>,
-}
-
-/// Whether the field measures its line for assistive technology: only
-/// while a reader is connected, and never for a masked field, whose
-/// characters are not exposed.
-fn should_measure(active: bool, masked: bool) -> bool {
-    active && !masked
-}
-
-/// Grapheme indices at which the editor's words start (`EditorState`
-/// moves by the same UAX 29 words). AccessKit stores them as `u8`, and the
-/// consumer casts the end caret's index to `u8` as well, so a run of more
-/// than 255 graphemes gets none rather than boundaries that wrap around.
-fn word_starts(text: &str) -> Vec<u8> {
-    if text.graphemes(true).count() > usize::from(u8::MAX) {
-        return Vec::new();
-    }
-    text.unicode_word_indices()
-        .map(|(start, _)| {
-            u8::try_from(text[..start].graphemes(true).count())
-                .expect("a word starts inside at most 255 graphemes")
-        })
-        .collect()
-}
-
-impl RunGeometry {
-    /// `None` when the measured line shows other text than `text` (the field
-    /// was edited after the line was shaped), as positions of the wrong
-    /// text would not match the run's lengths.
-    fn measure(text: &str, measure: &LineMeasure) -> Option<Self> {
-        let scale = measure.scale;
-        // The text element is as tall as one line; a scrolled field draws
-        // its line shifted left, so the run starts left of the element.
-        let left = f32::from(measure.bounds.left() - measure.scroll_x) * scale;
-        let top = f32::from(measure.bounds.top()) * scale;
-        let bottom = f32::from(measure.bounds.bottom()) * scale;
-        let rect = |width: f32| gpui::accesskit::Rect {
-            x0: f64::from(left),
-            y0: f64::from(top),
-            x1: f64::from(left + width),
-            y1: f64::from(bottom),
-        };
-
-        // An empty field shows its placeholder in the measured line, which
-        // is no text of the run. The run keeps a zero-width box where the
-        // caret sits.
-        if text.is_empty() {
-            return Some(Self {
-                bounds: rect(0.),
-                positions: Vec::new(),
-                widths: Vec::new(),
-                word_starts: Vec::new(),
-            });
-        }
-        if measure.line.text.as_ref() != text {
-            return None;
-        }
-
-        let line_width = f32::from(measure.line.width) * scale;
-        let positions: Vec<f32> = text
-            .grapheme_indices(true)
-            .map(|(start, _)| f32::from(measure.line.x_for_index(start)) * scale)
-            .collect();
-        let widths = positions
-            .iter()
-            .enumerate()
-            .map(|(index, position)| {
-                let end = positions.get(index + 1).copied().unwrap_or(line_width);
-                (end - position).max(0.)
-            })
-            .collect();
-        Some(Self {
-            bounds: rect(line_width),
-            positions,
-            widths,
-            word_starts: word_starts(text),
-        })
-    }
-}
-
-/// The run node of the whole line, with the geometry when there is some.
-/// A screen reader reads the field's text and echoes typed characters from
-/// it. A character is a grapheme, the unit the caret moves by, so the
-/// lengths (in UTF-8 bytes) are per grapheme.
-fn text_run(text: &str, geometry: Option<&RunGeometry>) -> gpui::accesskit::Node {
-    let mut run = gpui::accesskit::Node::new(Role::TextRun);
-    run.set_value(text);
-    run.set_character_lengths(
-        text.graphemes(true)
-            .map(|grapheme| u8::try_from(grapheme.len()).unwrap_or(u8::MAX))
-            .collect::<Vec<_>>(),
-    );
-    if let Some(geometry) = geometry {
-        run.set_bounds(geometry.bounds);
-        run.set_character_positions(geometry.positions.clone());
-        run.set_character_widths(geometry.widths.clone());
-        run.set_word_starts(geometry.word_starts.clone());
-        // The consumer computes no bounding boxes of a run without a
-        // direction.
-        run.set_text_direction(gpui::accesskit::TextDirection::LeftToRight);
-    }
-    run
-}
-
-/// The run node for `text` as `measure` describes the painted line.
-fn run_node(text: &str, measure: Option<&LineMeasure>) -> gpui::accesskit::Node {
-    let geometry = measure.and_then(|measure| RunGeometry::measure(text, measure));
-    text_run(text, geometry.as_ref())
-}
-
-/// Where the caret (a collapsed selection) or the selection sits in the
-/// text run `run`, counted in graphemes like the run's lengths. A reversed
-/// selection has its focus, the end the caret moves, at the start.
-fn text_selection(
-    run: gpui::accesskit::NodeId,
-    text: &str,
-    selection: Range<usize>,
-    reversed: bool,
-) -> gpui::accesskit::TextSelection {
-    let position = |offset: usize| gpui::accesskit::TextPosition {
-        node: run,
-        character_index: text[..offset].graphemes(true).count(),
-    };
-    let (start, end) = (position(selection.start), position(selection.end));
-    let (anchor, focus) = if reversed { (end, start) } else { (start, end) };
-    gpui::accesskit::TextSelection { anchor, focus }
-}
-
-/// The option of a list next to the field that a keyboard user has moved
-/// to, while keyboard focus stays in the field (a combo box).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActiveOption {
-    /// Tells options apart. A new key is a new node, which readers announce
-    /// as a focus change.
-    pub key: SharedString,
-    /// What the reader says for the option.
-    pub label: SharedString,
-    /// Counted from 1.
-    pub position: usize,
-    pub size: usize,
-}
-
-/// The option as a node under the field. The field names it as its active
-/// descendant, which AccessKit reports as the focused node. GPUI's own
-/// `aria_active_descendant` needs the option below the focused element, and
-/// the owner's list is a sibling of the field, so the field carries a node
-/// of its own for the option.
-fn option_node(option: &ActiveOption) -> gpui::accesskit::Node {
-    let mut node = gpui::accesskit::Node::new(Role::ListBoxOption);
-    node.set_label(option.label.to_string());
-    node.set_selected(true);
-    node.set_position_in_set(option.position);
-    node.set_size_of_set(option.size);
-    node
-}
-
 /// What a masked field paints for each grapheme of its text.
 const MASK_CHAR: char = '\u{2022}';
 
-const CURSOR_WIDTH: Pixels = px(1.5);
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Tells a field what to show in place of its text, given the field's
@@ -545,6 +372,11 @@ impl TextField {
     /// A disabled field ignores keys, mouse and typed text, passes its
     /// keys on to the window and is no tab stop.
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        // An owner may pass the state on every frame, and a notify per
+        // frame would redraw the window without end.
+        if self.disabled == disabled {
+            return;
+        }
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);
         cx.notify();
@@ -558,6 +390,7 @@ impl TextField {
     /// where the spaces are.
     pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
         self.masked = masked;
+        self.state.set_masked(masked);
         cx.notify();
     }
 
@@ -726,20 +559,10 @@ impl TextField {
             }),
         )
         .on_action(cx.listener(|this, _: &DeleteWordBackward, window, cx| {
-            let operation = if this.masked {
-                EditorState::delete_to_start
-            } else {
-                EditorState::delete_word_backward
-            };
-            this.editing(window, cx, operation)
+            this.editing(window, cx, EditorState::delete_word_backward)
         }))
         .on_action(cx.listener(|this, _: &DeleteWordForward, window, cx| {
-            let operation = if this.masked {
-                EditorState::delete_to_end
-            } else {
-                EditorState::delete_word_forward
-            };
-            this.editing(window, cx, operation)
+            this.editing(window, cx, EditorState::delete_word_forward)
         }))
         .on_action(cx.listener(|this, _: &DeleteToStart, window, cx| {
             this.editing(window, cx, EditorState::delete_to_start)
@@ -749,12 +572,7 @@ impl TextField {
         }))
         .on_action(
             cx.listener(|this, _: &DeleteToPreviousWhitespace, window, cx| {
-                let operation = if this.masked {
-                    EditorState::delete_to_start
-                } else {
-                    EditorState::delete_unix_word_backward
-                };
-                this.editing(window, cx, operation)
+                this.editing(window, cx, EditorState::delete_unix_word_backward)
             }),
         )
         .on_action(
@@ -766,20 +584,10 @@ impl TextField {
             this.moving(window, cx, EditorState::move_right)
         }))
         .on_action(cx.listener(|this, _: &WordLeft, window, cx| {
-            let operation = if this.masked {
-                EditorState::move_to_start
-            } else {
-                EditorState::move_word_left
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::move_word_left)
         }))
         .on_action(cx.listener(|this, _: &WordRight, window, cx| {
-            let operation = if this.masked {
-                EditorState::move_to_end
-            } else {
-                EditorState::move_word_right
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::move_word_right)
         }))
         .on_action(cx.listener(|this, _: &Home, window, cx| {
             this.moving(window, cx, EditorState::move_to_start)
@@ -794,20 +602,10 @@ impl TextField {
             this.moving(window, cx, EditorState::select_right)
         }))
         .on_action(cx.listener(|this, _: &SelectWordLeft, window, cx| {
-            let operation = if this.masked {
-                EditorState::select_to_start
-            } else {
-                EditorState::select_word_left
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::select_word_left)
         }))
         .on_action(cx.listener(|this, _: &SelectWordRight, window, cx| {
-            let operation = if this.masked {
-                EditorState::select_to_end
-            } else {
-                EditorState::select_word_right
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::select_word_right)
         }))
         .on_action(cx.listener(|this, _: &SelectToStart, window, cx| {
             this.moving(window, cx, EditorState::select_to_start)
@@ -886,8 +684,6 @@ impl TextField {
                     self.state.move_to(index);
                 }
             }
-            // Word boundaries of a secret would show where its spaces are.
-            2 if self.masked => self.state.select_all(),
             2 => self.state.select_word_at(index),
             _ => self.state.select_all(),
         }
@@ -1129,208 +925,6 @@ impl EntityInputHandler for TextField {
 
     fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         Some(self.state.len_utf16())
-    }
-}
-
-// =========================================================
-// The text element: shaping, selection, cursor, input registration
-// =========================================================
-
-struct TextElement {
-    field: Entity<TextField>,
-}
-
-struct Prepaint {
-    line: ShapedLine,
-    selection: Option<PaintQuad>,
-    cursor: Option<PaintQuad>,
-    scroll_x: Pixels,
-}
-
-impl gpui::Element for TextElement {
-    type RequestLayoutState = ();
-    type PrepaintState = Prepaint;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        style.size.width = relative(1.).into();
-        style.size.height = window.line_height().into();
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Prepaint {
-        let palette = theme::palette(cx);
-        let field = self.field.read(cx);
-        let state = &field.state;
-        let style = window.text_style();
-        let preview = field.preview(window, cx);
-        let is_placeholder = preview.is_none() && state.text().is_empty();
-
-        let (display_text, color) = field.display(preview.as_ref(), &palette, style.color);
-        let preview_len = preview.as_ref().map(|preview| preview.len());
-        let runs = field.runs(TextRun {
-            len: display_text.len(),
-            font: style.font(),
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        });
-
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window
-            .text_system()
-            .shape_line(display_text, font_size, &runs, None);
-
-        // Keep the cursor inside the visible width. The placeholder never
-        // scrolls.
-        let cursor_x = line.x_for_index(if is_placeholder {
-            0
-        } else if let Some(end) = preview_len {
-            end
-        } else {
-            field.shown_offset(state.cursor())
-        });
-        let visible = bounds.size.width - CURSOR_WIDTH;
-        let mut scroll_x = if is_placeholder {
-            px(0.)
-        } else {
-            field.scroll_x
-        };
-        if cursor_x - scroll_x > visible {
-            scroll_x = cursor_x - visible;
-        }
-        if cursor_x < scroll_x {
-            scroll_x = cursor_x;
-        }
-        if scroll_x < px(0.) {
-            scroll_x = px(0.);
-        }
-
-        let selection = state.selection();
-        let selection = field.shown_offset(selection.start)..field.shown_offset(selection.end);
-        let selection =
-            (!is_placeholder && preview.is_none() && !selection.is_empty()).then(|| {
-                fill(
-                    Bounds::from_corners(
-                        point(
-                            bounds.left() - scroll_x + line.x_for_index(selection.start),
-                            bounds.top(),
-                        ),
-                        point(
-                            bounds.left() - scroll_x + line.x_for_index(selection.end),
-                            bounds.bottom(),
-                        ),
-                    ),
-                    palette.text_selection,
-                )
-            });
-        let show_cursor = field.cursor_visible
-            && !field.disabled
-            && field.focus_handle.is_focused(window)
-            && (preview.is_some() || !state.has_selection());
-        let cursor = show_cursor.then(|| {
-            fill(
-                Bounds::new(
-                    point(bounds.left() - scroll_x + cursor_x, bounds.top()),
-                    size(CURSOR_WIDTH, bounds.size.height),
-                ),
-                style.color,
-            )
-        });
-
-        Prepaint {
-            line,
-            selection,
-            cursor,
-            scroll_x,
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        prepaint: &mut Prepaint,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        // Registers the field as the window's text receiver for the next
-        // frame. Without it typed characters and the IME never reach the
-        // entity, which is how a disabled field ignores them.
-        let (focus_handle, disabled) = {
-            let field = self.field.read(cx);
-            (field.focus_handle.clone(), field.disabled)
-        };
-        if !disabled {
-            window.handle_input(
-                &focus_handle,
-                ElementInputHandler::new(bounds, self.field.clone()),
-                cx,
-            );
-        }
-
-        let a11y_active = window.is_a11y_active();
-        let line = prepaint.line.clone();
-        let selection = prepaint.selection.take();
-        let cursor = prepaint.cursor.take();
-        let origin = point(bounds.left() - prepaint.scroll_x, bounds.top());
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            if let Some(selection) = selection {
-                window.paint_quad(selection);
-            }
-            line.paint(
-                origin,
-                window.line_height(),
-                gpui::TextAlign::Left,
-                None,
-                window,
-                cx,
-            )
-            .expect("the line was shaped by this window's text system");
-            if let Some(cursor) = cursor {
-                window.paint_quad(cursor);
-            }
-        });
-
-        let scroll_x = prepaint.scroll_x;
-        let scale = window.scale_factor();
-        self.field.update(cx, |field, _| {
-            *field.a11y_measure.borrow_mut() =
-                should_measure(a11y_active, field.masked).then(|| LineMeasure {
-                    line: line.clone(),
-                    bounds,
-                    scroll_x,
-                    scale,
-                });
-            field.last_layout = Some(line);
-            field.last_bounds = Some(bounds);
-            field.scroll_x = scroll_x;
-        });
     }
 }
 

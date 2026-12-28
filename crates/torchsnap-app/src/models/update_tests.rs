@@ -122,16 +122,6 @@ fn a_window_request_is_forwarded_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_tray_text_follows_the_phase(cx: &mut TestAppContext) {
-    let rig = rig(Phase::Idle, cx);
-    let text = |cx: &mut TestAppContext| rig.model.read_with(cx, |model, _| model.tray_text());
-    assert_eq!(text(cx), "Check for Updates...");
-    rig.fake.announce_phase(available("0.17.0"));
-    cx.run_until_parked();
-    assert_eq!(text(cx), "Update to 0.17.0...");
-}
-
-#[gpui::test]
 fn check_now_runs_a_manual_check_on_the_pool(cx: &mut TestAppContext) {
     let rig = rig(Phase::Idle, cx);
     rig.act(cx, |model, cx| model.check_now(cx));

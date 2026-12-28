@@ -15,33 +15,28 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::ScaleStyled;
-use torchsnap_ui_kit::components::ButtonKind;
-use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, ElementId, Hsla, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 use serde_json::{Value, json};
-use torchsnap_base::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
+use torchsnap_base::settings::page::{ChoiceOption, Item, SettingsPage};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
-    Button, ConfirmButton, FieldFrame, LinkButton, SegmentOption, SegmentedControl, Select,
-    SelectOption, Slider,
+    LinkButton, SegmentOption, SegmentedControl, Select, SelectOption, Slider,
 };
 use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
-use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
-use torchsnap_ui::theme::{self, Theme};
+use torchsnap_ui::text::text_field::TextField;
+use torchsnap_ui::theme::{self};
 
 use crate::app_state::AppState;
 use crate::models::opener_jobs::OpenerJobs;
@@ -49,41 +44,27 @@ use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
 pub use crate::ports::gadgets::StatsTree;
 
+mod actions;
+mod fields;
+mod stats;
 mod values;
 mod view_item;
+
+#[cfg(test)]
+use actions::action_caption;
+use actions::{ActionState, Message};
+use fields::{Field, stored_text};
+use stats::StatsBlock;
+
+pub use actions::{MESSAGE_FADE_DURATION, MESSAGE_SHOWN_DURATION};
+#[cfg(any(test, feature = "test-support"))]
+pub use stats::StatLine;
+pub use stats::stats_tree;
 
 pub use view_item::keys as view_keys;
 
 #[cfg(test)]
 mod tests;
-
-/// A label and its value, as the facts of a stats tree show them: what a
-/// test scripts and reads back.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StatLine {
-    pub label: String,
-    pub value: String,
-}
-
-/// The stats tree that shows `lines` as facts in rows, as a host page
-/// builds it.
-#[cfg(any(test, feature = "test-support"))]
-pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
-    use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
-    use torchsnap_ui_kit::text::Line;
-    let facts_of = lines
-        .iter()
-        .map(|line| Fact {
-            label: Line::sanitized(&line.label),
-            value: FactValue::Text(Line::sanitized(&line.value)),
-        })
-        .collect();
-    facts(Facts {
-        size: STATS_TEXT_SIZE,
-        ..Facts::new(facts_of)
-    })
-}
 
 /// What a finished action reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -124,12 +105,6 @@ pub trait PageSource {
     fn observe(&self, cx: &mut App, on_change: Box<dyn FnMut(&mut App)>) -> Subscription;
 }
 
-/// How long a message an action returned stays fully visible.
-pub const MESSAGE_SHOWN_DURATION: Duration = Duration::from_secs(6);
-
-/// How long the message takes to fade out after that.
-pub const MESSAGE_FADE_DURATION: Duration = Duration::from_millis(300);
-
 /// The most options a choice shows as segments. More go into a select.
 const MAX_SEGMENTS: usize = 4;
 
@@ -139,18 +114,6 @@ const GREYED_OPACITY: f32 = 0.5;
 /// The width of the controls that have none of their own.
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
-
-/// The caption of an action's button when its item sets none. The row
-/// carries the action's own label, so the button names what pressing it
-/// does.
-const ACTION_CAPTION: &str = "Run";
-
-/// What the button of an action says. The caption is also the name
-/// assistive technology reads, since `Button` and `ConfirmButton` name
-/// themselves by their label.
-fn action_caption(button: Option<&str>) -> &str {
-    button.unwrap_or(ACTION_CAPTION)
-}
 
 /// Opens a note's link.
 pub type LinkOpener = Rc<dyn Fn(&str, &mut App)>;
@@ -174,42 +137,6 @@ pub struct PageView {
     /// The sessions of the page's `view` items.
     views: HashMap<Pos, view_item::ViewBlock>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// A text or number item's field and what is known about its draft.
-struct Field {
-    entity: Entity<TextField>,
-    /// The text the field was last given from the stored value, or last
-    /// had accepted. A field whose text differs holds a draft.
-    synced: String,
-    /// Why the draft was not written.
-    problem: Option<String>,
-}
-
-#[derive(Default)]
-struct StatsBlock {
-    /// The tree of the last good load.
-    tree: Option<Arc<StatsTree>>,
-    error: Option<String>,
-    loading: bool,
-    /// A load was started at some point, so a page shown while its
-    /// gadget is off loads once the gadget is on.
-    requested: bool,
-    task: Option<Task<()>>,
-}
-
-#[derive(Default)]
-struct ActionState {
-    running: bool,
-    error: Option<String>,
-    message: Option<Message>,
-    task: Option<Task<()>>,
-    fade: Option<Task<()>>,
-}
-
-struct Message {
-    text: String,
-    fading: bool,
 }
 
 impl PageView {
@@ -319,262 +246,8 @@ impl PageView {
         self
     }
 
-    // =========================================================
-    // Drafts
-    // =========================================================
-
     fn item(&self, pos: Pos) -> Option<&Item> {
         self.page.sections.get(pos.0)?.items.get(pos.1)
-    }
-
-    /// Writes the draft of `pos` if it holds one that is valid. An
-    /// invalid draft stays in the field with its note.
-    fn commit_field(&mut self, pos: Pos, cx: &mut App) {
-        let Some(item) = self.item(pos).cloned() else {
-            return;
-        };
-        let Some(field) = self.fields.get_mut(&pos) else {
-            return;
-        };
-        let draft = field.entity.read(cx).text().to_owned();
-        if draft == field.synced && field.problem.is_none() {
-            return;
-        }
-        let parsed = match &item {
-            Item::Text { key, .. } => Ok((key, Value::String(draft.clone()))),
-            Item::Number {
-                key,
-                min,
-                max,
-                integer,
-                ..
-            } => values::parse_number(&draft, *integer, *min, *max).map(|value| (key, value)),
-            _ => return,
-        };
-        match parsed {
-            Ok((key, value)) => {
-                field.synced = draft;
-                field.problem = None;
-                self.source.set_value(key, value, cx);
-            }
-            Err(note) => field.problem = Some(note),
-        }
-    }
-
-    fn commit_all(&mut self, cx: &mut App) {
-        let positions: Vec<Pos> = self.fields.keys().copied().collect();
-        for pos in positions {
-            self.commit_field(pos, cx);
-        }
-    }
-
-    fn on_field_event(&mut self, pos: Pos, event: TextFieldEvent, cx: &mut Context<Self>) {
-        match event {
-            TextFieldEvent::Submitted | TextFieldEvent::Blurred => self.commit_field(pos, cx),
-            TextFieldEvent::Changed => {
-                if let Some(field) = self.fields.get_mut(&pos) {
-                    field.problem = None;
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// Puts the stored value back into the field. Reports whether there
-    /// was a draft or a note to throw away.
-    fn restore_field(&mut self, pos: Pos, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(item) = self.item(pos).cloned() else {
-            return false;
-        };
-        let stored = stored_text(&*self.source, &item, cx);
-        let Some(field) = self.fields.get_mut(&pos) else {
-            return false;
-        };
-        let dirty = field.entity.read(cx).text() != field.synced || field.problem.is_some();
-        field.synced = stored.clone();
-        field.problem = None;
-        field
-            .entity
-            .update(cx, |field, cx| field.set_text(&stored, window, cx));
-        dirty
-    }
-
-    /// Shows a changed stored value in every field that holds no draft.
-    fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let positions: Vec<Pos> = self.fields.keys().copied().collect();
-        for pos in positions {
-            let Some(item) = self.item(pos).cloned() else {
-                continue;
-            };
-            let stored = stored_text(&*self.source, &item, cx);
-            let Some(field) = self.fields.get_mut(&pos) else {
-                continue;
-            };
-            let holds_draft = field.entity.read(cx).text() != field.synced;
-            if holds_draft || stored == field.synced {
-                continue;
-            }
-            field.synced = stored.clone();
-            field.problem = None;
-            field
-                .entity
-                .update(cx, |field, cx| field.set_text(&stored, window, cx));
-        }
-    }
-
-    // =========================================================
-    // Stats and actions
-    // =========================================================
-
-    fn load_stats(&mut self, pos: Pos, cx: &mut Context<Self>) {
-        let Some(Item::Stats { source, .. }) = self.item(pos) else {
-            return;
-        };
-        let loading = self.source.stats(&source.clone(), cx);
-        let block = self.stats.entry(pos).or_default();
-        block.loading = true;
-        block.requested = true;
-        // A load that is still running is replaced and so dropped: the
-        // newest answer is the one that shows.
-        block.task = Some(cx.spawn(async move |this, cx| {
-            let result = loading.await;
-            torchsnap_ui::released::ignore_released(
-                this.update(cx, |this, cx| this.stats_loaded(pos, result, cx)),
-            );
-        }));
-        cx.notify();
-    }
-
-    fn stats_loaded(
-        &mut self,
-        pos: Pos,
-        result: Result<StatsTree, PortError>,
-        cx: &mut Context<Self>,
-    ) {
-        let block = self.stats.entry(pos).or_default();
-        block.loading = false;
-        block.task = None;
-        match result {
-            Ok(tree) => {
-                block.tree = Some(Arc::new(tree));
-                block.error = None;
-            }
-            // The tree of the last good load stays above the failure.
-            Err(error) => block.error = Some(error.to_string()),
-        }
-        cx.notify();
-    }
-
-    fn stats_positions(&self) -> Vec<Pos> {
-        let mut positions = Vec::new();
-        for (s, section) in self.page.sections.iter().enumerate() {
-            for (i, item) in section.items.iter().enumerate() {
-                if matches!(item, Item::Stats { .. }) {
-                    positions.push((s, i));
-                }
-            }
-        }
-        positions
-    }
-
-    /// Starts the first load of every stats block that never had one. A
-    /// disabled gadget cannot answer, so its blocks wait until it is on.
-    fn load_missing_stats(&mut self, cx: &mut Context<Self>) {
-        if !self.source.enabled(cx) {
-            return;
-        }
-        for pos in self.stats_positions() {
-            if !self.stats.get(&pos).is_some_and(|block| block.requested) {
-                self.load_stats(pos, cx);
-            }
-        }
-    }
-
-    fn reload_stats(&mut self, cx: &mut Context<Self>) {
-        if !self.source.enabled(cx) {
-            return;
-        }
-        for pos in self.stats_positions() {
-            self.load_stats(pos, cx);
-        }
-    }
-
-    fn run_action(&mut self, pos: Pos, cx: &mut Context<Self>) {
-        let Some(Item::Action { action, .. }) = self.item(pos) else {
-            return;
-        };
-        if self.actions.get(&pos).is_some_and(|state| state.running) {
-            return;
-        }
-        let running = self.source.run(&action.clone(), cx);
-        let state = self.actions.entry(pos).or_default();
-        state.running = true;
-        state.error = None;
-        state.message = None;
-        state.fade = None;
-        state.task = Some(cx.spawn(async move |this, cx| {
-            let result = running.await;
-            torchsnap_ui::released::ignore_released(
-                this.update(cx, |this, cx| this.action_finished(pos, result, cx)),
-            );
-        }));
-        cx.notify();
-    }
-
-    fn action_finished(
-        &mut self,
-        pos: Pos,
-        result: Result<ActionOutcome, PortError>,
-        cx: &mut Context<Self>,
-    ) {
-        let state = self.actions.entry(pos).or_default();
-        state.running = false;
-        state.task = None;
-        match result {
-            Ok(ActionOutcome {
-                message: Some(text),
-            }) => {
-                state.message = Some(Message {
-                    text,
-                    fading: false,
-                });
-                self.fade_message_later(pos, cx);
-            }
-            Ok(ActionOutcome { message: None }) => {}
-            Err(error) => state.error = Some(error.to_string()),
-        }
-        // What an action changed shows in the stats whether it worked or
-        // failed halfway.
-        self.reload_stats(cx);
-        cx.notify();
-    }
-
-    fn fade_message_later(&mut self, pos: Pos, cx: &mut Context<Self>) {
-        let fade = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MESSAGE_SHOWN_DURATION).await;
-            let fading = this
-                .update(cx, |this, cx| {
-                    let reduce_motion = Theme::of(cx).reduce_motion;
-                    let state = this.actions.entry(pos).or_default();
-                    if reduce_motion {
-                        state.message = None;
-                    } else if let Some(message) = &mut state.message {
-                        message.fading = true;
-                    }
-                    cx.notify();
-                    !reduce_motion
-                })
-                .unwrap_or(false);
-            if !fading {
-                return;
-            }
-            cx.background_executor().timer(MESSAGE_FADE_DURATION).await;
-            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.actions.entry(pos).or_default().message = None;
-                cx.notify();
-            }));
-        });
-        self.actions.entry(pos).or_default().fade = Some(fade);
     }
 
     // =========================================================
@@ -624,17 +297,6 @@ fn is_number(value: &Value) -> bool {
 
 fn is_string(value: &Value) -> bool {
     value.is_string()
-}
-
-/// The text a text or number item's field starts from and returns to.
-fn stored_text(source: &dyn PageSource, item: &Item, cx: &App) -> String {
-    match item {
-        Item::Text { key, .. } => values::read_text(effective(source, key, is_string, cx).as_ref()),
-        Item::Number { key, .. } => {
-            values::read_number_text(effective(source, key, is_number, cx).as_ref())
-        }
-        _ => String::new(),
-    }
 }
 
 /// The system's way of opening a link: the opener of the platform, on
@@ -760,11 +422,9 @@ impl PageView {
                 let Some(field) = self.fields.get(&pos) else {
                     return Vec::new();
                 };
-                if field.entity.read(cx).is_disabled() != off {
-                    field
-                        .entity
-                        .update(cx, |field, cx| field.set_disabled(off, cx));
-                }
+                field
+                    .entity
+                    .update(cx, |field, cx| field.set_disabled(off, cx));
                 let framed = self.field_control(pos, field, off, weak);
                 let mut elements = vec![
                     row(row_id, label, description, control(pos, framed), off).into_any_element(),
@@ -910,152 +570,6 @@ impl PageView {
             }
         }
     }
-
-    /// The control of a text or number item: the field in its frame, and
-    /// the Escape key that gives the stored value back while the field is
-    /// on.
-    fn field_control(
-        &self,
-        pos: Pos,
-        field: &Field,
-        off: bool,
-        weak: WeakEntity<Self>,
-    ) -> AnyElement {
-        let frame = FieldFrame::new(field.entity.clone())
-            .width(CONTROL_WIDTH)
-            .invalid(field.problem.is_some());
-        let mut control = div().child(frame);
-        if !off {
-            control = control.on_key_down(move |event, window, cx| {
-                let keystroke = &event.keystroke;
-                if keystroke.key != "escape" || keystroke.modifiers.modified() {
-                    return;
-                }
-                let restored = weak
-                    .update(cx, |this, cx| {
-                        let restored = this.restore_field(pos, window, cx);
-                        cx.notify();
-                        restored
-                    })
-                    .unwrap_or(false);
-                // An Escape with nothing to give back is the window's.
-                if restored {
-                    cx.stop_propagation();
-                }
-            });
-        }
-        control.into_any_element()
-    }
-
-    fn stats_elements(
-        &self,
-        pos: Pos,
-        label: Option<&str>,
-        refresh: bool,
-        enabled: bool,
-        weak: WeakEntity<Self>,
-        cx: &App,
-    ) -> Vec<AnyElement> {
-        let default = StatsBlock::default();
-        let block = self.stats.get(&pos).unwrap_or(&default);
-        let mut elements = Vec::new();
-
-        if label.is_some() || refresh {
-            let mut header = Row::new(
-                self.element_id(pos, "stats"),
-                label.unwrap_or("Statistics").to_owned(),
-            );
-            if refresh {
-                let button = Button::new(self.element_id(pos, "refresh"), "Refresh")
-                    .kind(ButtonKind::Outline)
-                    .small()
-                    .disabled(block.loading || !enabled)
-                    .on_click(move |_, cx| {
-                        torchsnap_ui::released::ignore_released(
-                            weak.update(cx, |this, cx| this.load_stats(pos, cx)),
-                        );
-                    });
-                header =
-                    header.control(selected_as(format!("refresh-{}-{}", pos.0, pos.1), button));
-            }
-            elements.push(header.into_any_element());
-        }
-        if let Some(tree) = &block.tree {
-            let root = format!("stats:{}:{}", pos.0, pos.1);
-            elements.push(
-                selected_as(
-                    format!("stats-{}-{}", pos.0, pos.1),
-                    torchsnap_ui::primitive::TreeElement::inert(root, Arc::clone(tree)),
-                )
-                .into_any_element(),
-            );
-        }
-        if let Some(error) = &block.error {
-            elements.push(note_under(
-                format!("stats-error-{}-{}", pos.0, pos.1),
-                self.element_id(pos, "stats-error"),
-                error.clone(),
-                theme::palette(cx).danger_text,
-            ));
-        }
-        elements
-    }
-
-    fn action_button(
-        &self,
-        pos: Pos,
-        style: ActionStyle,
-        button: Option<&str>,
-        confirm: Option<&str>,
-        off: bool,
-        weak: WeakEntity<Self>,
-    ) -> AnyElement {
-        let caption = action_caption(button).to_owned();
-        let id = self.element_id(pos, "action");
-        let run = move |_: &mut Window, cx: &mut App| {
-            torchsnap_ui::released::ignore_released(
-                weak.update(cx, |this, cx| this.run_action(pos, cx)),
-            );
-        };
-        match confirm {
-            // The question the item asks is the label of the button that
-            // confirms, since the control has no line of text of its own.
-            Some(question) => ConfirmButton::new(id, caption, question.to_owned(), "Cancel")
-                .small()
-                .disabled(off)
-                .on_confirm(run)
-                .into_any_element(),
-            None => Button::new(id, caption)
-                .kind(match style {
-                    ActionStyle::Normal => ButtonKind::Outline,
-                    ActionStyle::Destructive => ButtonKind::Filled(Scale::Danger),
-                })
-                .small()
-                .disabled(off)
-                .on_click(run)
-                .into_any_element(),
-        }
-    }
-
-    fn message_note(&self, pos: Pos, message: &Message, color: Hsla) -> AnyElement {
-        let note = div().child(RowNote::new(
-            ElementId::from(self.element_id(pos, "message")),
-            message.text.clone(),
-            color,
-        ));
-        let selector = format!("action-message-{}-{}", pos.0, pos.1);
-        let note = if message.fading {
-            note.with_animation(
-                self.element_id(pos, "fade"),
-                Animation::new(MESSAGE_FADE_DURATION),
-                |note, progress| note.opacity(1.0 - progress),
-            )
-            .into_any_element()
-        } else {
-            note.into_any_element()
-        };
-        selected_as(selector, note).into_any_element()
-    }
 }
 
 /// A row with the item's label and description.
@@ -1125,57 +639,4 @@ fn choice_control(
 
 /// The accessors the view tests read.
 #[cfg(test)]
-impl PageView {
-    pub(crate) fn field(&self, pos: Pos) -> Entity<TextField> {
-        self.fields[&pos].entity.clone()
-    }
-
-    pub(crate) fn problem(&self, pos: Pos) -> Option<String> {
-        self.fields.get(&pos)?.problem.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn stat_tree(&self, pos: Pos) -> Option<Arc<StatsTree>> {
-        self.stats.get(&pos)?.tree.clone()
-    }
-
-    /// The facts the stats block at `pos` shows: its texts in tree order,
-    /// a label and then its value.
-    #[cfg(test)]
-    pub(crate) fn stat_rows(&self, pos: Pos) -> Vec<StatLine> {
-        let Some(tree) = self.stat_tree(pos) else {
-            return Vec::new();
-        };
-        let mut texts = Vec::new();
-        tree.walk(&mut |node| {
-            if let torchsnap_ui_kit::Primitive::Text(text) = node {
-                texts.push(text.text.as_str().to_owned());
-            }
-        });
-        let (labels, values) = texts.split_at(texts.len() / 2);
-        labels
-            .iter()
-            .zip(values)
-            .map(|(label, value)| StatLine {
-                label: label.clone(),
-                value: value.clone(),
-            })
-            .collect()
-    }
-
-    pub(crate) fn stats_error(&self, pos: Pos) -> Option<String> {
-        self.stats.get(&pos)?.error.clone()
-    }
-
-    pub(crate) fn is_loading(&self, pos: Pos) -> bool {
-        self.stats.get(&pos).is_some_and(|block| block.loading)
-    }
-
-    pub(crate) fn action_error(&self, pos: Pos) -> Option<String> {
-        self.actions.get(&pos)?.error.clone()
-    }
-
-    pub(crate) fn action_message(&self, pos: Pos) -> Option<String> {
-        Some(self.actions.get(&pos)?.message.as_ref()?.text.clone())
-    }
-}
+impl PageView {}

@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and removes what else it had stored.
 - Gadget template: it reads a setting where it uses it, and it no longer asks
   for the permission to open links, which it had no use for.
+- A gadget's page in Settings shows everything its row on the Gadgets page
+  shows: a failed start together with a reported problem, and the notes about
+  slow or stuck calls. When a change waits for a restart, the page names it
+  under the gadget's switch.
+- The launcher shows several notices at once, each with its own **Dismiss**,
+  instead of one line that counts the gadgets with a problem. From four
+  notices on, the third line reads "and 2 more" and leads to the gadget
+  settings. Crashed gadgets come first.
 
 ### Removed
 
@@ -38,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A gadget that panics while you type no longer stops the search. The other
   gadgets' results arrive, and the log names the gadget that failed.
+- A crash of a gadget was named nowhere in the launcher while another notice
+  covered the gadget's one.
+- In a masked field, such as a secret in a gadget's settings, the keys that
+  delete a word now delete only the selection when there is one, as in other
+  fields. They deleted everything on one side of the cursor before.
 
 ## [0.18.0] - 2026-12-27
 

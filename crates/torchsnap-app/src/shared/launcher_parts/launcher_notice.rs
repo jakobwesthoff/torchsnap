@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The notice under the search row: one line, a button that acts on what
-//! it says (by default a link to the Gadgets settings page, for gadgets
-//! that failed to start) and one to dismiss it.
+//! A notice under the search row: one line, a button that acts on what it
+//! says (by default a link to the Gadgets settings page, for gadgets that
+//! failed to start) and, for one that can be dismissed, one to dismiss it.
 
 use std::rc::Rc;
 use torchsnap_ui::text::label::ScaleStyled;
@@ -27,12 +27,16 @@ pub struct LauncherNotice {
     /// What assistive technology reads instead of the cut-off line.
     description: Option<SharedString>,
     /// Prefix of the element ids and debug selectors.
-    ids: &'static str,
+    ids: SharedString,
     open_label: SharedString,
+    /// What assistive technology calls the Dismiss button.
+    dismiss_label: Option<SharedString>,
     on_open: Option<Handler>,
     on_dismiss: Option<Handler>,
     /// What the open button starts is running.
     busy: bool,
+    /// The line reports something without alerting.
+    quiet: bool,
     /// Part of the line's id, see [`LauncherNotice::announcement`].
     announcement: u64,
 }
@@ -52,20 +56,29 @@ impl LauncherNotice {
         Self {
             message: message.into(),
             description: None,
-            ids: "gadget-notice",
+            ids: "gadget-notice".into(),
             open_label: "Gadget settings".into(),
+            dismiss_label: None,
             on_open: None,
             on_dismiss: None,
             busy: false,
+            quiet: false,
             announcement: 0,
         }
     }
 
     /// What the open button starts is running: the button is disabled,
-    /// and the line is a status in the quiet colour, not an alert.
+    /// and the notice is [`quiet`](Self::quiet).
     #[must_use]
     pub fn busy(mut self) -> Self {
         self.busy = true;
+        self.quiet()
+    }
+
+    /// The line is a status in the quiet colour, not an alert.
+    #[must_use]
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -79,10 +92,18 @@ impl LauncherNotice {
     }
 
     /// Names the notice's elements `<ids>`, `<ids>-text`, `<ids>-open` and
-    /// `<ids>-dismiss`, for a second kind of notice.
+    /// `<ids>-dismiss`, for notices that show together.
     #[must_use]
-    pub fn ids(mut self, ids: &'static str) -> Self {
-        self.ids = ids;
+    pub fn ids(mut self, ids: impl Into<SharedString>) -> Self {
+        self.ids = ids.into();
+        self
+    }
+
+    /// The Dismiss button's name for assistive technology, which tells the
+    /// buttons of several rows apart.
+    #[must_use]
+    pub fn dismiss_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.dismiss_label = Some(label.into());
         self
     }
 
@@ -115,8 +136,8 @@ impl LauncherNotice {
 
 /// The notice's one line. The row cuts it to one line, so the node carries
 /// the whole message for assistive technology as `label`.
-fn line(ids: &str, announcement: u64, busy: bool, label: SharedString) -> Stateful<Div> {
-    let role = if busy { Role::Status } else { Role::Alert };
+fn line(ids: &str, announcement: u64, quiet: bool, label: SharedString) -> Stateful<Div> {
+    let role = if quiet { Role::Status } else { Role::Alert };
     Accessible::labelled(role, label).apply(div().id(ElementId::NamedInteger(
         format!("{ids}-text").into(),
         announcement,
@@ -126,25 +147,34 @@ fn line(ids: &str, announcement: u64, busy: bool, label: SharedString) -> Statef
 impl RenderOnce for LauncherNotice {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let (tint, icon) = if self.busy {
+        let (tint, icon) = if self.quiet {
             (palette.text_secondary, "heroicons/information-circle.svg")
         } else {
             (palette.danger_text, "heroicons/exclamation-triangle.svg")
         };
-        let ids = self.ids;
+        let ids = self.ids.clone();
         let mut open = Button::new(format!("{ids}-open"), self.open_label.clone())
             .small()
             .disabled(self.busy);
         if let Some(handler) = self.on_open {
             open = open.on_click(move |window, cx| handler(window, cx));
         }
-        let mut dismiss = Button::new(format!("{ids}-dismiss"), "Dismiss").small();
-        if let Some(handler) = self.on_dismiss {
-            dismiss = dismiss.on_click(move |window, cx| handler(window, cx));
-        }
+        let dismiss = self.on_dismiss.map(|handler| {
+            let mut button = Button::new(format!("{ids}-dismiss"), "Dismiss")
+                .small()
+                .on_click(move |window, cx| handler(window, cx));
+            if let Some(label) = self.dismiss_label {
+                button = button.aria_label(label);
+            }
+            let selector = format!("{ids}-dismiss");
+            div().debug_selector(move || selector).child(button)
+        });
 
         div()
-            .debug_selector(move || ids.into())
+            .debug_selector({
+                let ids = ids.clone();
+                move || ids.to_string()
+            })
             .flex()
             .items_center()
             .gap(px(8.))
@@ -156,9 +186,9 @@ impl RenderOnce for LauncherNotice {
             .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))
             .child(
                 line(
-                    ids,
+                    &ids,
                     self.announcement,
-                    self.busy,
+                    self.quiet,
                     self.description
                         .clone()
                         .unwrap_or_else(|| self.message.clone()),
@@ -173,11 +203,7 @@ impl RenderOnce for LauncherNotice {
                     .debug_selector(move || format!("{ids}-open"))
                     .child(open),
             )
-            .child(
-                div()
-                    .debug_selector(move || format!("{ids}-dismiss"))
-                    .child(dismiss),
-            )
+            .children(dismiss)
     }
 }
 

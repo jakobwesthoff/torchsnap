@@ -7,7 +7,7 @@
 //!
 //! This module is the shell. It owns the window's size and chrome, the
 //! sidebar, which page is shown, and what every gadget page shares (the
-//! failed-start card). What a page shows is decided in [`routes`]: one
+//! banners of what is wrong with the gadget). What a page shows is decided in [`routes`]: one
 //! function with one arm per [`Destination`], so the package that builds a
 //! page replaces its arm and touches nothing else here.
 //!
@@ -16,8 +16,9 @@
 //! starts on [`Destination::START`].
 
 use gpui::{
-    App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
-    ScrollHandle, SharedString, Styled, Subscription, Window, div, point, prelude::*, px,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement,
+    ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window, div, point,
+    prelude::*, px,
 };
 use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
 use torchsnap_ui::flex::v_flex;
@@ -29,7 +30,7 @@ use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
 
 use crate::app_state;
-use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
+use crate::models::gadgets::GadgetsModel;
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
 use crate::shell::chrome::window_chrome;
@@ -37,6 +38,7 @@ use crate::shell::registry;
 use crate::shell::spec::WindowId;
 
 mod destination;
+mod gadget_state;
 mod navigation;
 mod page_frame;
 mod routes;
@@ -54,6 +56,10 @@ mod tests;
 mod screenshots;
 
 pub use destination::Destination;
+
+/// The space between two banners of a gadget's page, as between the cards
+/// of its row on the Gadgets page.
+const BANNER_GAP: f32 = 8.0;
 
 /// The key context of the window root.
 pub const CONTEXT: &str = "Settings";
@@ -195,58 +201,16 @@ impl Settings {
         self.select(Destination::Gadgets, cx);
     }
 
-    /// The failed-start card of the gadget whose page is shown, if it
-    /// failed to start.
-    fn start_failure(&self, destination: &Destination, cx: &mut Context<Self>) -> Option<Banner> {
+    /// What is wrong with the gadget whose page is shown, one banner each.
+    fn gadget_banners(&self, destination: &Destination, cx: &App) -> Vec<AnyElement> {
         let Destination::Gadget(id) = destination else {
-            return None;
+            return Vec::new();
         };
         let model = self.gadgets.read(cx);
-        let name = model
-            .gadgets()
-            .iter()
-            .find(|gadget| gadget.id == *id)
-            .map_or_else(|| id.to_string(), |gadget| gadget.name.clone());
-        let Some(reason) = model.enable_failure(id).map(str::to_owned) else {
-            // A gadget that runs says what it reported as wrong. A crashed
-            // gadget is off; its page says why until it is turned on
-            // again.
-            if model.is_enabled(id, cx) {
-                return model.problem(id).map(|text| {
-                    Banner::new("problem", BannerKind::Error, problem_banner_text(text))
-                });
-            }
-            model.crash(id)?;
-            return Some(Banner::new(
-                "crash",
-                BannerKind::Error,
-                crash_banner_text(&name),
-            ));
-        };
-        if model.is_retrying(id) {
-            return Some(Banner::new(
-                "start-failure",
-                BannerKind::Notice,
-                format!("Retrying {name}..."),
-            ));
-        }
-        let banner = Banner::new(
-            "start-failure",
-            BannerKind::Error,
-            format!("{name} failed to start: {reason}"),
-        );
-        let loaded = model.gadgets().iter().any(|gadget| gadget.id == *id);
         let change = crate::install::try_model(cx)
             .and_then(|installs| installs.read(cx).pending().get(id).cloned());
-        if pages::gadgets::switch_disabled(loaded, change.as_ref()) {
-            // A gadget that cannot be switched has no start to retry.
-            return Some(banner);
-        }
-        let gadgets = self.gadgets.clone();
-        let id = id.clone();
-        Some(banner.action("Retry", move |_, cx| {
-            gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
-        }))
+        let notices = gadget_state::notices(id, model, model.is_enabled(id, cx), change.as_ref());
+        gadget_state::banners(id, notices, 1.0, &self.gadgets, cx)
     }
 
     /// What the bar for a settings file that cannot be written says.
@@ -316,7 +280,7 @@ impl Render for Settings {
             cx,
         )
         .window_corners(corners);
-        let failure = self.start_failure(&destination, cx);
+        let banners = self.gadget_banners(&destination, cx);
         let save_failure = self.save_failure_banner();
         let page = routes::page(&destination, window, cx);
         let (top, right, bottom, left) = PAGE_PADDING;
@@ -397,10 +361,11 @@ impl Render for Settings {
                                             .pr(px(right))
                                             .pb(px(bottom))
                                             .pl(px(left))
-                                            .children(failure.map(|banner| {
-                                                div()
+                                            .children((!banners.is_empty()).then(|| {
+                                                v_flex()
+                                                    .gap(px(BANNER_GAP))
                                                     .debug_selector(|| "gadget-banner".into())
-                                                    .child(banner)
+                                                    .children(banners)
                                             }))
                                             .child(page),
                                     ),

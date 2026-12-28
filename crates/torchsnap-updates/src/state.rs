@@ -68,13 +68,6 @@ use torchsnap_base::settings::keys::{
 use torchsnap_base::settings::store::SettingsStore;
 
 // =========================================================
-// Settings and fixed values
-// =========================================================
-
-/// Text of the tray item while no update waits.
-pub const TRAY_CHECK_TEXT: &str = "Check for Updates...";
-
-// =========================================================
 // Phase
 // =========================================================
 
@@ -128,8 +121,7 @@ pub struct Available {
 /// What the app learns from the machine.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UpdateEvent {
-    /// The phase changed to this one. The tray text follows from
-    /// [`tray_text`].
+    /// The phase changed to this one.
     PhaseChanged(Phase),
     /// The update window should open or come to the front.
     ShowWindow,
@@ -447,14 +439,6 @@ pub fn automatic_checks_enabled(value: Option<&Value>) -> bool {
 /// chunk.
 fn progress_step(total: Option<u64>) -> u64 {
     total.map_or(256 * 1024, |total| (total / 100).max(1))
-}
-
-/// The tray item names an update that waits after "Later".
-pub fn tray_text(phase: &Phase) -> String {
-    match phase {
-        Phase::Available(available) => format!("Update to {}...", available.version),
-        _ => TRAY_CHECK_TEXT.to_string(),
-    }
 }
 
 /// Everything the update window shows about a found update.

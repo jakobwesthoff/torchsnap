@@ -255,10 +255,6 @@ fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
         "Clipboard crashed and was turned off"
     );
     assert_eq!(
-        crash_notice_plural_text(3),
-        "3 gadgets crashed and were turned off"
-    );
-    assert_eq!(
         crash_banner_text("Clipboard"),
         "Clipboard crashed and was turned off. Details in the log file."
     );
@@ -468,12 +464,7 @@ fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAp
 #[gpui::test]
 async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let rows = crate::windows::settings::page_view::stats_tree(&[
-        crate::windows::settings::page_view::StatLine {
-            label: "Lists".to_owned(),
-            value: "3".to_owned(),
-        },
-    ]);
+    let rows = crate::windows::settings::page_view::stats_tree([("Lists", "3")]);
     rig.gadgets
         .script_stats("app-torchsnap-launcher", "settings_stats", Ok(rows.clone()));
     let task = rig.model.read_with(cx, |model, cx| {

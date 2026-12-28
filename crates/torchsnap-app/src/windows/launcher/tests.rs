@@ -16,7 +16,8 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use super::*;
 
 use super::results_panel::results_accessible;
-use super::session::LauncherWindow;
+use super::session::LauncherServices;
+use crate::models::settings::SaveState;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::shell::spec::OpenRequest;
@@ -186,15 +187,9 @@ fn launcher_on(
         crate::keymap::bind(os, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
+            .on_test_executor();
+        cx.set_global(services);
     });
     cx.add_window_view(Launcher::new)
 }
@@ -1012,14 +1007,7 @@ fn launcher_with_store<'a>(
         let gadgets = gadgets_model(handle, settings.clone(), cx);
         crate::models::forget_solved_problems(&gadgets, &launcher_session, cx);
         cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor()
-            .with_gadgets(gadgets),
+            LauncherServices::new(backend, launcher_session, settings, gadgets).on_test_executor(),
         );
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
@@ -1028,7 +1016,26 @@ fn launcher_with_store<'a>(
 }
 
 fn notice(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
-    launcher.read_with(cx, |launcher, _| launcher.notice.clone())
+    launcher.read_with(cx, |launcher, _| {
+        let rows: Vec<String> = notice_bar::notice_rows(&launcher.notices)
+            .into_iter()
+            .filter_map(|row| match row {
+                notice_bar::NoticeRow::One(notice_bar::Notice::Gadget(problem)) => {
+                    Some(problem.line.clone())
+                }
+                notice_bar::NoticeRow::One(_) => None,
+                notice_bar::NoticeRow::More(count) => Some(notice_bar::more_text(count)),
+            })
+            .collect();
+        (!rows.is_empty()).then(|| rows.join(" / "))
+    })
+}
+
+fn shown_recovery(launcher: &Launcher) -> Option<PathBuf> {
+    launcher.notices.iter().find_map(|notice| match notice {
+        notice_bar::Notice::Recovery(moved_to) => Some(moved_to.clone()),
+        _ => None,
+    })
 }
 
 #[gpui::test]
@@ -1039,7 +1046,10 @@ fn a_gadget_that_failed_to_start_is_named_in_a_notice_at_start(cx: &mut TestAppC
         notice(&launcher, cx).as_deref(),
         Some("Clipboard failed to start")
     );
-    assert!(cx.debug_bounds("gadget-notice").is_some());
+    assert!(
+        cx.debug_bounds("gadget-notice-app-torchsnap-clipboard-manager")
+            .is_some()
+    );
     assert_height(drawn_card_height(cx), SEARCH + NOTICE);
 }
 
@@ -1059,9 +1069,7 @@ fn a_gadget_the_loader_skipped_is_named_with_its_reason(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
-    cx: &mut TestAppContext,
-) {
+fn every_skipped_gadget_has_a_notice_beside_those_that_failed_to_start(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
     let (launcher, _, cx) = launcher_with_problems(
         &[],
@@ -1070,7 +1078,7 @@ fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
     );
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets could not be loaded")
+        Some("Weather could not be loaded: a / Notes could not be loaded: b")
     );
 
     let (launcher, _, cx) = launcher_with_problems(
@@ -1080,7 +1088,7 @@ fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
     );
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets failed to start or load")
+        Some("Clipboard failed to start / Weather could not be loaded: a")
     );
 }
 
@@ -1088,10 +1096,7 @@ fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
 /// after a test changed what the fake reports.
 fn reread_gadgets(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
     launcher.update(cx, |launcher, cx| {
-        let gadgets = launcher
-            .gadgets
-            .clone()
-            .expect("the launcher has its model");
+        let gadgets = launcher.gadgets.clone();
         gadgets.update(cx, |model, cx| model.reread_list(cx));
     });
 }
@@ -1101,7 +1106,7 @@ fn dismissing_hides_a_skipped_gadget_until_another_one_is_skipped(cx: &mut TestA
     use crate::test_support::gadgets::load_failure;
     let (launcher, fake, cx) = launcher_with_problems(&[], vec![load_failure("Weather", "a")], cx);
     let dismiss = cx
-        .debug_bounds("gadget-notice-dismiss")
+        .debug_bounds("gadget-notice-load:/gadgets/Weather-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     assert_eq!(notice(&launcher, cx), None);
@@ -1129,7 +1134,7 @@ fn recovered(cx: &mut TestAppContext) -> (Entity<Launcher>, &mut VisualTestConte
 
 fn session_recovery(cx: &mut VisualTestContext) -> Option<PathBuf> {
     cx.update(|_, cx| {
-        session::session(cx)
+        session::services(cx)
             .session
             .read(cx)
             .settings_recovery()
@@ -1146,9 +1151,9 @@ fn a_recovered_settings_file_is_named_in_a_notice_with_the_file_one_click_away(
     assert!(cx.debug_bounds("settings-notice").is_some());
     assert!(cx.debug_bounds("settings-notice-open").is_some());
     assert!(cx.debug_bounds("settings-notice-dismiss").is_some());
-    assert!(cx.debug_bounds("gadget-notice").is_none());
+    assert_eq!(notice(&launcher, cx), None);
     launcher.read_with(cx, |launcher, _| {
-        assert_eq!(launcher.recovery.as_deref(), Some(Path::new(MOVED)));
+        assert_eq!(shown_recovery(launcher).as_deref(), Some(Path::new(MOVED)));
     });
     assert_height(drawn_card_height(cx), SEARCH + NOTICE);
 }
@@ -1225,7 +1230,7 @@ async fn a_panicking_opener_leaves_the_launcher_usable(cx: &mut TestAppContext) 
 /// run.
 fn change_a_setting(value: bool, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
-        let settings = session::session(cx).settings.clone();
+        let settings = session::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
         });
@@ -1266,7 +1271,14 @@ fn failing_launcher_on<'a>(
 }
 
 fn shown_save(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<SaveState> {
-    launcher.read_with(cx, |launcher, _| launcher.save_failure.clone())
+    launcher.read_with(cx, |launcher, _| save_of(launcher))
+}
+
+fn save_of(launcher: &Launcher) -> Option<SaveState> {
+    launcher.notices.iter().find_map(|notice| match notice {
+        notice_bar::Notice::SaveFailure(save) => Some(save.clone()),
+        _ => None,
+    })
 }
 
 /// Runs the settings writes the held model keeps and what follows.
@@ -1367,10 +1379,8 @@ fn settings_that_could_not_be_saved_are_named_in_a_notice(cx: &mut TestAppContex
     assert!(cx.debug_bounds("save-failure-notice-open").is_some());
     assert!(cx.debug_bounds("save-failure-notice-dismiss").is_some());
     launcher.read_with(cx, |launcher, _| {
-        let shown = launcher
-            .save_failure
-            .as_ref()
-            .and_then(|save| save.failure.as_ref())
+        let shown = save_of(launcher)
+            .and_then(|save| save.failure)
             .expect("the failure shows");
         assert_eq!(shown.to_string(), "Could not save the settings: disk full");
     });
@@ -1378,29 +1388,38 @@ fn settings_that_could_not_be_saved_are_named_in_a_notice(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn the_save_failure_comes_before_the_notice_of_failed_gadgets(cx: &mut TestAppContext) {
+fn the_save_failure_comes_above_the_notice_of_a_failed_gadget(cx: &mut TestAppContext) {
     let (_, store, cx) =
         failing_launcher(None, &[("app-torchsnap-clipboard-manager", "broken")], cx);
-    assert!(cx.debug_bounds("gadget-notice").is_some());
     store.fail_saves();
 
     change_a_setting(false, cx);
 
-    assert!(cx.debug_bounds("save-failure-notice").is_some());
-    assert!(cx.debug_bounds("gadget-notice").is_none());
-    assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    let save = cx
+        .debug_bounds("save-failure-notice")
+        .expect("the save row");
+    let gadget = cx
+        .debug_bounds("gadget-notice-app-torchsnap-clipboard-manager")
+        .expect("the gadget row");
+    assert!(save.origin.y < gadget.origin.y);
+    assert_height(drawn_card_height(cx), SEARCH + 2.0 * NOTICE);
 }
 
 #[gpui::test]
-fn the_recovery_notice_comes_before_the_save_failure(cx: &mut TestAppContext) {
+fn the_recovery_notice_comes_above_the_save_failure(cx: &mut TestAppContext) {
     let (_, store, cx) =
         failing_launcher(Some(PathBuf::from("/data/settings.json.broken")), &[], cx);
     store.fail_saves();
 
     change_a_setting(false, cx);
 
-    assert!(cx.debug_bounds("settings-notice").is_some());
-    assert!(cx.debug_bounds("save-failure-notice").is_none());
+    let recovery = cx
+        .debug_bounds("settings-notice")
+        .expect("the recovery row");
+    let save = cx
+        .debug_bounds("save-failure-notice")
+        .expect("the save row");
+    assert!(recovery.origin.y < save.origin.y);
 }
 
 #[gpui::test]
@@ -1413,7 +1432,7 @@ fn the_notice_goes_when_a_save_succeeds(cx: &mut TestAppContext) {
     change_a_setting(true, cx);
 
     assert!(cx.debug_bounds("save-failure-notice").is_none());
-    launcher.read_with(cx, |launcher, _| assert_eq!(launcher.save_failure, None));
+    launcher.read_with(cx, |launcher, _| assert_eq!(save_of(launcher), None));
     assert_height(drawn_card_height(cx), SEARCH);
 }
 
@@ -1454,7 +1473,7 @@ fn a_dismissed_save_failure_stays_gone_in_a_new_window_and_after_another_failure
     let (again, _) = cx.add_window_view(Launcher::new);
     cx.run_until_parked();
     change_a_setting(true, cx);
-    again.read_with(cx, |launcher, _| assert_eq!(launcher.save_failure, None));
+    again.read_with(cx, |launcher, _| assert_eq!(save_of(launcher), None));
 }
 
 #[gpui::test]
@@ -1496,7 +1515,7 @@ fn dismissing_the_recovery_notice_removes_it_for_good(cx: &mut TestAppContext) {
     // The window is built again on every show; the notice stays gone.
     let (again, _) = cx.add_window_view(Launcher::new);
     cx.run_until_parked();
-    again.read_with(cx, |launcher, _| assert_eq!(launcher.recovery, None));
+    again.read_with(cx, |launcher, _| assert_eq!(shown_recovery(launcher), None));
 }
 
 #[gpui::test]
@@ -1508,14 +1527,12 @@ fn the_recovery_notice_comes_back_with_each_window_until_it_is_dismissed(cx: &mu
     cx.run_until_parked();
 
     again.read_with(cx, |launcher, _| {
-        assert_eq!(launcher.recovery.as_deref(), Some(Path::new(MOVED)));
+        assert_eq!(shown_recovery(launcher).as_deref(), Some(Path::new(MOVED)));
     });
 }
 
 #[gpui::test]
-fn the_recovery_comes_before_a_gadget_notice_and_the_gadget_notice_follows_it(
-    cx: &mut TestAppContext,
-) {
+fn the_recovery_notice_and_a_gadget_notice_show_together_and_go_alone(cx: &mut TestAppContext) {
     let (launcher, _, cx) = launcher_with_recovery(
         Some(PathBuf::from(MOVED)),
         &[("app-torchsnap-clipboard-manager", "broken")],
@@ -1524,8 +1541,11 @@ fn the_recovery_comes_before_a_gadget_notice_and_the_gadget_notice_follows_it(
     );
 
     assert!(cx.debug_bounds("settings-notice").is_some());
-    assert!(cx.debug_bounds("gadget-notice").is_none(), "one at a time");
-    assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    assert!(
+        cx.debug_bounds("gadget-notice-app-torchsnap-clipboard-manager")
+            .is_some()
+    );
+    assert_height(drawn_card_height(cx), SEARCH + 2.0 * NOTICE);
 
     let dismiss = cx
         .debug_bounds("settings-notice-dismiss")
@@ -1534,7 +1554,10 @@ fn the_recovery_comes_before_a_gadget_notice_and_the_gadget_notice_follows_it(
     cx.run_until_parked();
 
     assert!(cx.debug_bounds("settings-notice").is_none());
-    assert!(cx.debug_bounds("gadget-notice").is_some());
+    assert!(
+        cx.debug_bounds("gadget-notice-app-torchsnap-clipboard-manager")
+            .is_some()
+    );
     assert_eq!(
         notice(&launcher, cx).as_deref(),
         Some("Clipboard failed to start")
@@ -1549,7 +1572,7 @@ fn a_dismissed_gadget_notice_stays_dismissed_when_the_window_is_built_again(
     use crate::test_support::gadgets::load_failure;
     let (launcher, _, cx) = launcher_with_problems(&[], vec![load_failure("Weather", "a")], cx);
     let dismiss = cx
-        .debug_bounds("gadget-notice-dismiss")
+        .debug_bounds("gadget-notice-load:/gadgets/Weather-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -1564,7 +1587,7 @@ fn a_dismissed_gadget_notice_stays_dismissed_when_the_window_is_built_again(
 }
 
 #[gpui::test]
-fn several_failed_gadgets_are_counted(cx: &mut TestAppContext) {
+fn several_failed_gadgets_have_a_notice_each(cx: &mut TestAppContext) {
     let (launcher, _, cx) = launcher_with_failures(
         &[
             ("app-torchsnap-clipboard-manager", "a"),
@@ -1574,7 +1597,7 @@ fn several_failed_gadgets_are_counted(cx: &mut TestAppContext) {
     );
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets failed to start")
+        Some("Clipboard failed to start / App Launcher failed to start")
     );
 }
 
@@ -1595,7 +1618,7 @@ fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut Te
 }
 
 #[gpui::test]
-fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut TestAppContext) {
+fn crashed_gadgets_come_before_the_other_problems(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
     fake.set_crashes([
@@ -1605,7 +1628,7 @@ fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets crashed and were turned off")
+        Some("Clipboard crashed and was turned off / App Launcher crashed and was turned off")
     );
 
     fake.set_crashes([("app-torchsnap-launcher", "a")]);
@@ -1613,7 +1636,7 @@ fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets have a problem")
+        Some("App Launcher crashed and was turned off / Clipboard failed to start")
     );
 
     fake.set_failures([]);
@@ -1622,7 +1645,7 @@ fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("2 gadgets have a problem")
+        Some("App Launcher crashed and was turned off / Weather could not be loaded: a")
     );
 }
 
@@ -1632,7 +1655,7 @@ fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut Te
     fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);
     cx.run_until_parked();
     let dismiss = cx
-        .debug_bounds("gadget-notice-dismiss")
+        .debug_bounds("gadget-notice-crash:app-torchsnap-launcher-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     assert_eq!(notice(&launcher, cx), None);
@@ -1653,7 +1676,7 @@ fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut Te
 fn dismissing_a_start_failure_does_not_hide_a_crash_of_the_same_gadget(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[("app-torchsnap-launcher", "broken")], cx);
     let dismiss = cx
-        .debug_bounds("gadget-notice-dismiss")
+        .debug_bounds("gadget-notice-app-torchsnap-launcher-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     assert_eq!(notice(&launcher, cx), None);
@@ -1668,10 +1691,61 @@ fn dismissing_a_start_failure_does_not_hide_a_crash_of_the_same_gadget(cx: &mut 
 }
 
 #[gpui::test]
+fn each_crashed_gadget_has_a_row_of_its_own_that_is_dismissed_alone(cx: &mut TestAppContext) {
+    let (_, fake, cx) = launcher_with_failures(&[], cx);
+    fake.set_crashes([
+        ("app-torchsnap-launcher", "a"),
+        ("app-torchsnap-clipboard-manager", "b"),
+    ]);
+    cx.run_until_parked();
+    assert_height(drawn_card_height(cx), SEARCH + 2.0 * NOTICE);
+
+    let dismiss = cx
+        .debug_bounds("gadget-notice-crash:app-torchsnap-launcher-dismiss")
+        .expect("the row of the launcher gadget has its button");
+    cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("gadget-notice-crash:app-torchsnap-launcher")
+            .is_none()
+    );
+    assert!(
+        cx.debug_bounds("gadget-notice-crash:app-torchsnap-clipboard-manager")
+            .is_some()
+    );
+    assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+}
+
+#[gpui::test]
+fn from_four_notices_on_the_third_row_counts_the_rest_and_only_leads_to_the_settings(
+    cx: &mut TestAppContext,
+) {
+    use crate::test_support::gadgets::load_failure;
+    let (launcher, _, cx) = launcher_with_problems(
+        &[],
+        vec![
+            load_failure("Weather", "a"),
+            load_failure("Notes", "b"),
+            load_failure("Tides", "c"),
+            load_failure("Stars", "d"),
+        ],
+        cx,
+    );
+
+    assert_eq!(
+        notice(&launcher, cx).as_deref(),
+        Some("Weather could not be loaded: a / Notes could not be loaded: b / and 2 more")
+    );
+    assert!(cx.debug_bounds("notice-more-open").is_some());
+    assert!(cx.debug_bounds("notice-more-dismiss").is_none());
+    assert_height(drawn_card_height(cx), SEARCH + 3.0 * NOTICE);
+}
+
+#[gpui::test]
 fn without_failures_there_is_no_notice(cx: &mut TestAppContext) {
     let (launcher, _, cx) = launcher_with_failures(&[], cx);
     assert_eq!(notice(&launcher, cx), None);
-    assert!(cx.debug_bounds("gadget-notice").is_none());
     assert_height(drawn_card_height(cx), SEARCH);
 }
 
@@ -1702,7 +1776,7 @@ fn dismissing_hides_the_notice_until_another_gadget_fails(cx: &mut TestAppContex
     let (launcher, fake, cx) =
         launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     let dismiss = cx
-        .debug_bounds("gadget-notice-dismiss")
+        .debug_bounds("gadget-notice-app-torchsnap-clipboard-manager-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     assert_eq!(notice(&launcher, cx), None);
@@ -1741,7 +1815,7 @@ fn the_button_opens_the_gadgets_settings_page(cx: &mut TestAppContext) {
     let (_launcher, _, cx) =
         launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     let open = cx
-        .debug_bounds("gadget-notice-open")
+        .debug_bounds("gadget-notice-app-torchsnap-clipboard-manager-open")
         .expect("the button is drawn");
     cx.simulate_click(open.center(), gpui::Modifiers::none());
     assert_eq!(
@@ -1855,15 +1929,14 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                Arc::new(TwoGadgetBackend(entries)),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(
+            Arc::new(TwoGadgetBackend(entries)),
+            launcher_session,
+            settings,
+            cx,
+        )
+        .on_test_executor();
+        cx.set_global(services);
         Launcher::new(window, cx)
     });
     cx.run_until_parked();
@@ -2608,7 +2681,7 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
         ]);
         let settings = test_settings(cx);
         let model = crate::test_support::gadgets::gadgets_model(fake, settings, cx);
-        cx.global_mut::<LauncherWindow>().gadgets = Some(model);
+        cx.global_mut::<LauncherServices>().gadgets = model;
     });
     cx.run_until_parked();
 
@@ -2682,15 +2755,9 @@ fn open_launcher(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
+            .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
     });
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
@@ -2903,15 +2970,10 @@ pub(super) fn launcher_with_rows<'a>(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
     type_query(&launcher, "a", cx);
@@ -3124,15 +3186,10 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     let (launcher, cx) = cx.add_window_view(Launcher::new);
     type_query(&launcher, "a", cx);
@@ -3176,15 +3233,10 @@ fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
     });
 
@@ -3273,15 +3325,10 @@ fn without_a_window_a_query_waits_and_the_snapshot_shows_it(cx: &mut TestAppCont
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
 
     cx.update(|cx| session::set_query("waiting".into(), cx));
@@ -3562,15 +3609,10 @@ fn a_query_that_waited_for_the_window_is_in_the_new_window(cx: &mut TestAppConte
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(backend(Vec::new()), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
         registry::register::<Launcher>(cx);
         session::set_query("waiting".into(), cx);
         session::show(cx);

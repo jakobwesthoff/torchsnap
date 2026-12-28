@@ -10,11 +10,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::Focusable as _;
 use gpui::{
     Context, Entity, FocusHandle, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
     VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
 };
+use gpui::{Focusable as _, InteractiveElement as _};
 use serde_json::{Value, json};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::{

@@ -28,7 +28,7 @@ reads.
   (`primitive/stops.rs` line 200) and `neighbour` finds none, so a lone
   actionable's bounds are not needed either.
 - A list or grid draws its rows in view plus 200 points of overscan on
-  each side (`collection.rs` line 36), each with an actionable at its
+  each side (`OVERSCAN` in `lines.rs`), each with an actionable at its
   root: for the clipboard history about 15 to 20 entries a frame, each a
   boxed closure and a map insert, at the display's rate while anything
   animates.

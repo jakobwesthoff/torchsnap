@@ -11,6 +11,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
+use super::FooterLine;
 use super::session;
 
 /// Acts on the effects of a background call of `gadget_id`, on the main
@@ -49,17 +50,13 @@ pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect
 /// The name the launcher heads a gadget's line with: its display name, or
 /// its id when the gadgets model does not know it.
 pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
-    session::session(cx)
+    session::services(cx)
         .gadgets
-        .clone()
-        .and_then(|model| {
-            model
-                .read(cx)
-                .gadgets()
-                .iter()
-                .find(|gadget| &gadget.id == gadget_id)
-                .map(|gadget| gadget.name.clone())
-        })
+        .read(cx)
+        .gadgets()
+        .iter()
+        .find(|gadget| &gadget.id == gadget_id)
+        .map(|gadget| gadget.name.clone())
         .unwrap_or_else(|| gadget_id.to_string())
 }
 
@@ -69,8 +66,8 @@ fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let Some(window) = session::launcher_window(cx) else {
         return;
     };
-    let line = format!("{name}: {text}");
+    let line = FooterLine::from_gadget(&name, &text);
     torchsnap_ui::released::ignore_released(
-        window.update(cx, |launcher, _, cx| launcher.show_footer_line(line, cx)),
+        window.update(cx, |launcher, _, cx| launcher.show_footer(line, cx)),
     );
 }

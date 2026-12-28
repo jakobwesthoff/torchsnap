@@ -32,6 +32,7 @@ mod icon;
 mod image;
 mod inert;
 pub mod keyboard;
+mod lines;
 mod look;
 mod markdown;
 mod overlay;

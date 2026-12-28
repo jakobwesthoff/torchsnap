@@ -18,7 +18,7 @@ use serde_json::Value;
 use torchsnap_base::settings::keys::{SettingKey as _, UpdatesAutomaticChecks};
 use torchsnap_markdown::{Document, parse};
 use torchsnap_updates::state::{
-    InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled, tray_text,
+    InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled,
 };
 
 use crate::bridge::call::BlockingPool;
@@ -168,11 +168,6 @@ impl UpdateModel {
     /// The same releases as one Markdown text.
     pub fn notes_text(&self) -> &str {
         &self.notes_text
-    }
-
-    /// The tray item's text: "Update to X..." while an update waits.
-    pub fn tray_text(&self) -> String {
-        tray_text(&self.phase)
     }
 
     /// Whether the user agreed to automatic checks.

@@ -6,7 +6,6 @@
 
 use gpui::{App, Entity, RenderImage};
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId};
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::theme::IconStep;
 
@@ -158,7 +157,6 @@ pub fn decode_image(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
 /// once the gadgets model has decoded it for this screen's `scale`;
 /// until then, and for a file the app refuses, the fallback icon shows.
 pub fn gadget_icon(
-    assets: &HeroIconAssets,
     gadgets: &Entity<GadgetsModel>,
     id: &GadgetId,
     icon: &GadgetIconRef,
@@ -167,7 +165,7 @@ pub fn gadget_icon(
     cx: &mut App,
 ) -> Icon {
     let drawn = match picture(icon) {
-        Picture::Hero(name) => Icon::hero(assets, name),
+        Picture::Hero(name) => Icon::hero(name),
         Picture::Emoji(emoji) => Icon::emoji(emoji.to_owned()),
         Picture::Image => {
             let side = f32::from(torchsnap_ui::theme::metrics(cx).icon_step(size));

@@ -48,6 +48,6 @@ Found by Fable in the review of 2026-11-29 (rendering).
 - Verdict: refine. Effort: small to medium.
 - Holds, one count wrong: 38 `cx.notify()` sites (21 in `mod.rs`, 17 in `view.rs`), not 61.
 - Do the `content_changed` helper and move `paint_view` out of `render` after the smaller step of 01M8MJRXH6, since the page arithmetic may move with the result list.
-- 2026-12-26: easier after [Show the launcher's notice from one value computed from the models](01MAT293K3GRSAJGTXJF4EGQC2-show-the-launchers-notice-from-one-value-computed-from-the-models.md). The notice then changes in one function, which needs one call of `content_changed` instead of three.
+- 2026-12-27: the notices change in one function, `refresh_notices` in `windows/launcher/notice_bar.rs`, which needs one call of `content_changed`.
 - 2026-12-26: the module doc of `windows/launcher/mod.rs` and the comment at the content observer say that "`render` only reads". That is wrong until this todo is done. Check both when closing it.
 - 2026-12-26: do it after the row icons have moved out of `Launcher`, the first step of [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md). This todo changes who asks for the icons, that one where the asking lives.

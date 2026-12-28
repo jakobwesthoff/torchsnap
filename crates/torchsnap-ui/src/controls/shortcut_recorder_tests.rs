@@ -318,6 +318,30 @@ fn disabling_ends_a_recording_and_resumes_the_hotkeys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn disabling_a_disabled_recorder_again_does_not_redraw(cx: &mut TestAppContext) {
+    let (harness, cx) = harness(cx, "Control+Space");
+    let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counter = redraws.clone();
+    let _subscription = cx.update(|_, cx| {
+        cx.observe(&harness.recorder, move |_, _| {
+            counter.set(counter.get() + 1)
+        })
+    });
+    let set_disabled = |cx: &mut VisualTestContext, disabled| {
+        cx.update(|_, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.set_disabled(disabled, cx))
+        });
+    };
+    set_disabled(cx, false);
+    assert_eq!(redraws.get(), 0);
+    set_disabled(cx, true);
+    set_disabled(cx, true);
+    assert_eq!(redraws.get(), 1);
+}
+
+#[gpui::test]
 fn held_modifiers_preview_live(cx: &mut TestAppContext) {
     let (harness, cx) = harness(cx, "Control+Space");
     start(cx, &harness);

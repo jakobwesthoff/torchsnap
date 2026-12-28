@@ -5,7 +5,6 @@
 use gpui::{IntoElement, TestAppContext};
 
 use super::*;
-use crate::assets::HeroIconAssets;
 use crate::controls::testing::{
     Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, ring_quad, target,
 };
@@ -36,7 +35,7 @@ fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || {
         target(Button::icon(
             "close",
-            Icon::hero(&HeroIconAssets::new(), "x-mark").size(crate::theme::IconStep::Sm),
+            Icon::hero("x-mark").size(crate::theme::IconStep::Sm),
             "Close",
         ))
     });
@@ -54,7 +53,7 @@ fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
 fn copy_with_icon() -> Button {
     Button::with_icon(
         "copy",
-        Icon::hero(&HeroIconAssets::new(), "clipboard-document").size(crate::theme::IconStep::Sm),
+        Icon::hero("clipboard-document").size(crate::theme::IconStep::Sm),
         "Copy",
     )
 }
@@ -325,14 +324,10 @@ fn a_host_button_is_quiet_by_default() {
 
 fn window_close(count: &Count) -> Button {
     let count = count.clone();
-    Button::icon(
-        "window-close",
-        Icon::hero(&HeroIconAssets::new(), "x-mark"),
-        "Close",
-    )
-    .small()
-    .window_control()
-    .on_click(move |_, _| count.bump())
+    Button::icon("window-close", Icon::hero("x-mark"), "Close")
+        .small()
+        .window_control()
+        .on_click(move |_, _| count.bump())
 }
 
 /// `window_close` in a box that keeps its size and that the tests find.

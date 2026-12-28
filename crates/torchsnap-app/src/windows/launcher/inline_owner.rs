@@ -18,6 +18,7 @@ use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
 
+use crate::views::owner::ui_tree_path;
 use crate::views::owner::{FramePictures, IconPictures};
 
 /// The owner of a search's inline view: it shows, and runs nothing. Its
@@ -54,10 +55,9 @@ impl TreeOwner<String> for InlineOwner {
     }
 
     fn document(&self, path: &str, _: &Block) -> Option<Arc<Document>> {
-        let ui_tree_path = path
-            .strip_prefix(self.content_prefix.as_ref())
-            .unwrap_or(path);
-        self.markdown.get(ui_tree_path).cloned()
+        self.markdown
+            .get(ui_tree_path(&self.content_prefix, path))
+            .cloned()
     }
 
     // `open_link` keeps its default: a search has no session that could

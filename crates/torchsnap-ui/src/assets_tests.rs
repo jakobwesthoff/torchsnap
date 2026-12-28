@@ -70,12 +70,8 @@ fn the_shipped_emoji_font_resolves_as_a_family() {
 
 #[test]
 fn hero_icons_fall_back_to_command_line() {
-    let assets = HeroIconAssets::new();
-    assert_eq!(hero_icon_path(&assets, "power"), "heroicons/power.svg");
-    assert_eq!(
-        hero_icon_path(&assets, "no-such-icon"),
-        "heroicons/command-line.svg"
-    );
+    assert_eq!(hero_icon_path("power"), "heroicons/power.svg");
+    assert_eq!(hero_icon_path("no-such-icon"), "heroicons/command-line.svg");
 }
 
 #[test]
@@ -100,7 +96,7 @@ fn the_fallback_icon_is_embedded() {
     let assets = HeroIconAssets::new();
     assert!(assets.load(FALLBACK_ICON_PATH).expect("no io").is_some());
     assert_eq!(
-        hero_icon_path(&assets, FALLBACK_ICON_NAME).as_ref(),
+        hero_icon_path(FALLBACK_ICON_NAME).as_ref(),
         FALLBACK_ICON_PATH
     );
 }

@@ -279,14 +279,20 @@ impl PageView {
         }
     }
 
-    fn open_view_link(&mut self, pos: Pos, version: u64, path: &str, index: usize, cx: &mut App) {
+    fn open_view_link(
+        &mut self,
+        pos: Pos,
+        version: u64,
+        ui_tree_path: &str,
+        index: usize,
+        cx: &mut App,
+    ) {
         let Some(block) = self.views.get(&pos) else {
             return;
         };
         let Some(session) = &block.session else {
             return;
         };
-        let ui_tree_path = block.keyboard.ui_tree_path(path).to_owned();
         #[expect(
             clippy::disallowed_methods,
             reason = "the key press or click is the user's input that opens the view's link"
@@ -295,7 +301,7 @@ impl PageView {
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
         block
             .port
-            .open_settings_view_link(session, version, &ui_tree_path, index, activation);
+            .open_settings_view_link(session, version, ui_tree_path, index, activation);
     }
 
     /// Return or Space: the focused link opens, else the primary action of
@@ -309,7 +315,8 @@ impl PageView {
         };
         let version = *version;
         if let Some((path, index)) = block.keyboard.focused_link(window) {
-            self.open_view_link(pos, version, &path, index, cx);
+            let ui_tree_path = block.keyboard.ui_tree_path(&path).to_owned();
+            self.open_view_link(pos, version, &ui_tree_path, index, cx);
             return;
         }
         let Some(current) = block.keyboard.current(Some(window)) else {
@@ -485,9 +492,9 @@ impl ViewHandler for PageHandler {
         _window: &mut Window,
         cx: &mut App,
     ) {
-        let (pos, path) = (self.pos, path.to_owned());
+        let (pos, ui_tree_path) = (self.pos, path.to_owned());
         torchsnap_ui::released::ignore_released(self.page.update(cx, |this, cx| {
-            this.open_view_link(pos, version, &path, index, cx);
+            this.open_view_link(pos, version, &ui_tree_path, index, cx);
         }));
     }
 

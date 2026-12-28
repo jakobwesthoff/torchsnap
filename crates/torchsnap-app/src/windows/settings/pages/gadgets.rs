@@ -26,7 +26,6 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
-use serde_json::json;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
@@ -34,11 +33,9 @@ use torchsnap_install::pending::PendingKind;
 use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};
 use torchsnap_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::disclosure::Disclosure;
-use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::overlay::tooltip::{Tooltip, TooltipButton};
@@ -47,13 +44,12 @@ use torchsnap_ui::theme::{self, IconStep};
 
 use crate::app_state;
 use crate::install;
-use crate::models::gadgets::{
-    GadgetsModel, crash_banner_text, load_failure_text, problem_banner_text,
-};
+use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
 use crate::shared::gadget_icon::gadget_icon;
+use crate::windows::settings::gadget_state::{self, enable_switch, pending_text, switch_disabled};
 use crate::windows::settings::install as install_ui;
 use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::{Settings, gadgets_model};
@@ -150,16 +146,6 @@ fn version_text(row: &GadgetRow) -> Option<String> {
     }
 }
 
-fn pending_text(change: &PendingGadget) -> String {
-    let version = change.version.as_deref().unwrap_or_default();
-    match change.kind {
-        PendingKind::Installed => "Installs on restart".to_owned(),
-        PendingKind::Replaced => format!("Updates to {version} on restart"),
-        PendingKind::Reinstalled => format!("Reinstalls {version} on restart"),
-        PendingKind::Uninstalled => "Removed on restart".to_owned(),
-    }
-}
-
 /// A gadget that is not running yet, or will not run after the restart,
 /// is dimmed. A replaced one keeps running until then.
 fn is_dimmed(row: &GadgetRow) -> bool {
@@ -172,16 +158,6 @@ fn is_dimmed(row: &GadgetRow) -> bool {
 /// installs or removes it, and nor can a start be retried.
 fn is_switch_disabled(row: &GadgetRow) -> bool {
     switch_disabled(row.loaded, row.change.as_ref())
-}
-
-/// The rule behind [`is_switch_disabled`], shared with the page of a
-/// single gadget: the switch is off limits while the gadget is not
-/// loaded or is removed on restart.
-pub(in crate::windows::settings) fn switch_disabled(
-    loaded: bool,
-    change: Option<&PendingGadget>,
-) -> bool {
-    !loaded || change.is_some_and(|change| change.kind == PendingKind::Uninstalled)
 }
 
 /// What fills the slot after the switch.
@@ -277,12 +253,10 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             .child(empty_text())
             .into_any_element()
     } else {
-        let assets = HeroIconAssets::new();
         let mut section = Section::new("gadgets-list").title("Installed gadgets");
         for row in &rows {
             section = section.child(render_row(
                 row,
-                &assets,
                 &gadgets,
                 &settings,
                 installs.as_ref(),
@@ -424,7 +398,6 @@ fn row_label(
 
 fn render_row(
     row: &GadgetRow,
-    assets: &HeroIconAssets,
     gadgets: &Entity<GadgetsModel>,
     settings: &Entity<SettingsModel>,
     installs: Option<&Entity<InstallModel>>,
@@ -435,7 +408,7 @@ fn render_row(
     let enabled = gadgets.read(cx).is_enabled(&row.id, cx);
     let dimmed = is_dimmed(row);
     let dim = if dimmed { DIMMED } else { 1.0 };
-    let switch_disabled = is_switch_disabled(row);
+    let disabled = is_switch_disabled(row);
 
     let tile = div()
         .flex_none()
@@ -447,7 +420,6 @@ fn render_row(
         .bg(palette.hover)
         .opacity(dim)
         .child(gadget_icon(
-            assets,
             gadgets,
             &row.id,
             &row.icon,
@@ -511,29 +483,15 @@ fn render_row(
         text = text.child(permission_line(row, starts_open(&row.id, cx)));
     }
 
-    let switch = {
-        let key = format!("enabled.{}", row.id);
-        let settings = settings.clone();
-        div()
-            .flex_none()
-            .debug_selector({
-                let id = row.id.clone();
-                move || format!("gadget-switch-{id}")
-            })
-            .child(
-                Switch::new(
-                    SharedString::from(format!("gadget-enabled-{}", row.id)),
-                    enabled,
-                    format!("Enable {}", row.name),
-                )
-                .disabled(switch_disabled)
-                .on_change(move |value, _, cx| {
-                    settings.update(cx, |settings, cx| {
-                        settings.set_raw(&key, json!(*value), cx);
-                    });
-                }),
-            )
-    };
+    let switch = div()
+        .flex_none()
+        .debug_selector({
+            let id = row.id.clone();
+            move || format!("gadget-switch-{id}")
+        })
+        .child(enable_switch(
+            &row.id, &row.name, enabled, disabled, settings,
+        ));
 
     let head = h_flex()
         .items_start()
@@ -550,15 +508,9 @@ fn render_row(
         );
 
     let mut column = v_flex().flex_1().min_w_0().gap(px(8.)).child(head);
-    if row.loaded && enabled {
-        column = column.children(failure_card(row, gadgets, !switch_disabled, dim, cx));
-        column = column.children(problem_card(row, gadgets, dim, cx));
-    } else if row.loaded {
-        column = column.children(crash_card(row, gadgets, dim, cx));
-    }
-    if row.loaded {
-        column = column.children(host_note_cards(row, gadgets, dim, cx));
-    }
+    let model = gadgets.read(cx);
+    let notices = gadget_state::notices(&row.id, model, enabled, row.change.as_ref());
+    column = column.children(gadget_state::banners(&row.id, notices, dim, gadgets, cx));
 
     div()
         .id(SharedString::from(format!("gadget-row-{}", row.id)))
@@ -699,123 +651,6 @@ fn permission_list(row_id: &GadgetId, groups: &[PermissionGroup]) -> AnyElement 
             .line_selector(format!("gadget-permission-line-{row_id}")),
         )
         .into_any_element()
-}
-
-/// The card under a row whose gadget failed to start, with Retry. While
-/// the retry runs it says so and offers nothing. A gadget that cannot be
-/// switched has no start to retry, so its card has no button.
-fn failure_card(
-    row: &GadgetRow,
-    gadgets: &Entity<GadgetsModel>,
-    retry_allowed: bool,
-    opacity: f32,
-    cx: &App,
-) -> Option<AnyElement> {
-    let model = gadgets.read(cx);
-    let reason = model.enable_failure(&row.id)?;
-    let banner = if model.is_retrying(&row.id) {
-        Banner::new(
-            SharedString::from(format!("start-failure-{}", row.id)),
-            BannerKind::Notice,
-            format!("Retrying {}...", row.name),
-        )
-    } else {
-        let banner = Banner::new(
-            SharedString::from(format!("start-failure-{}", row.id)),
-            BannerKind::Error,
-            format!("{} failed to start: {reason}", row.name),
-        );
-        if retry_allowed {
-            let gadgets = gadgets.clone();
-            let id = row.id.clone();
-            banner.action("Retry", move |_, cx| {
-                gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
-            })
-        } else {
-            banner
-        }
-    };
-    Some(banner.dimmed(opacity).into_any_element())
-}
-
-/// The card under a row whose gadget crashed and was turned off. It has
-/// no button: the switch above starts the gadget again.
-fn crash_card(
-    row: &GadgetRow,
-    gadgets: &Entity<GadgetsModel>,
-    opacity: f32,
-    cx: &App,
-) -> Option<AnyElement> {
-    gadgets.read(cx).crash(&row.id)?;
-    let banner = Banner::new(
-        SharedString::from(format!("crash-{}", row.id)),
-        BannerKind::Error,
-        crash_banner_text(&row.name),
-    );
-    let id = row.id.clone();
-    Some(
-        div()
-            .debug_selector(move || format!("crash-{id}"))
-            .opacity(opacity)
-            .child(banner)
-            .into_any_element(),
-    )
-}
-
-/// The card under a row whose running gadget reported a problem. Like the
-/// crash card it has no button: the gadget keeps running, and the switch
-/// restarts it.
-fn problem_card(
-    row: &GadgetRow,
-    gadgets: &Entity<GadgetsModel>,
-    opacity: f32,
-    cx: &App,
-) -> Option<AnyElement> {
-    let text = gadgets.read(cx).problem(&row.id)?;
-    let banner = Banner::new(
-        SharedString::from(format!("problem-{}", row.id)),
-        BannerKind::Error,
-        problem_banner_text(text),
-    );
-    let id = row.id.clone();
-    Some(
-        div()
-            .debug_selector(move || format!("problem-{id}"))
-            .opacity(opacity)
-            .child(banner)
-            .into_any_element(),
-    )
-}
-
-/// One card per note the host keeps about the gadget, in every state of
-/// the row: a note about a turned-off gadget (a given-up SQL worker still
-/// runs) is as true as one about a running gadget. The text is the
-/// host's own, so it carries no "the gadget reported" prefix.
-fn host_note_cards(
-    row: &GadgetRow,
-    gadgets: &Entity<GadgetsModel>,
-    opacity: f32,
-    cx: &App,
-) -> Vec<AnyElement> {
-    gadgets
-        .read(cx)
-        .host_notes(&row.id)
-        .into_iter()
-        .enumerate()
-        .map(|(index, text)| {
-            let selector = format!("host-note-{}-{index}", row.id);
-            let banner = Banner::new(
-                SharedString::from(selector.clone()),
-                BannerKind::Notice,
-                text.to_owned(),
-            );
-            div()
-                .debug_selector(move || selector.clone())
-                .opacity(opacity)
-                .child(banner)
-                .into_any_element()
-        })
-        .collect()
 }
 
 #[cfg(test)]

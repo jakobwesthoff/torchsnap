@@ -112,7 +112,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         entries: vec![core_types::SourcedEntry::new(gid("weather"), entry)],
     };
 
-    let Some(SearchMessage::Refreshed { source, entries }) = convert_message(message) else {
+    let SearchMessage::Refreshed { source, entries } = convert_message(message) else {
         panic!("a refresh stays a refresh");
     };
 
@@ -138,7 +138,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         entries: vec![core_types::SourcedEntry::new(gid("smileys"), entry)],
     };
 
-    let Some(SearchMessage::Refreshed { entries, .. }) = convert_message(message) else {
+    let SearchMessage::Refreshed { entries, .. } = convert_message(message) else {
         panic!("a refresh stays a refresh");
     };
 
@@ -185,8 +185,7 @@ fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMes
 
 #[test]
 fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
-    let Some(SearchMessage::Inline(Some(view))) =
-        convert_message(core_inline(7, stacked_text("2+2")))
+    let SearchMessage::Inline(Some(view)) = convert_message(core_inline(7, stacked_text("2+2")))
     else {
         panic!("an inline stays an inline");
     };
@@ -221,7 +220,7 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
             .insert("pic.png".to_owned(), Arc::clone(&picture));
     }
 
-    let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
+    let SearchMessage::Inline(Some(view)) = convert_message(message) else {
         panic!("an inline stays an inline");
     };
 
@@ -242,10 +241,10 @@ fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
     };
     assert_eq!(
         convert_message(message),
-        Some(SearchMessage::Note {
+        SearchMessage::Note {
             gadget: gid("app-torchsnap-calculator"),
             text: "an inline view needs a title".into(),
-        })
+        }
     );
 }
 
@@ -253,7 +252,7 @@ fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
 fn no_inline_reaches_the_launcher_as_none() {
     assert_eq!(
         convert_message(core_types::SearchMessage::Inline(None)),
-        Some(SearchMessage::Inline(None))
+        SearchMessage::Inline(None)
     );
 }
 

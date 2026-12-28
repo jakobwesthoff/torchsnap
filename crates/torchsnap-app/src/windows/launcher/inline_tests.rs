@@ -26,7 +26,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
 use super::inline_view::FRAME_ID;
-use super::session::LauncherWindow;
+use super::session::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
@@ -290,15 +290,10 @@ fn launcher<'a>(
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);
-        cx.set_global(
-            LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            )
-            .on_test_executor(),
-        );
+        let services =
+            LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
+                .on_test_executor();
+        cx.set_global(services);
     });
     cx.add_window_view(Launcher::new)
 }

@@ -21,7 +21,6 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
-use serde_json::json;
 use torchsnap_base::settings::page::{Item, SHORTCUT_KEY_PREFIX, SettingsPage as DeclaredPage};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
@@ -29,10 +28,8 @@ use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
-use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
-use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use crate::app_state::{self, AppState};
@@ -43,35 +40,29 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
 use crate::single_instance;
 use crate::windows::settings::Settings;
+use crate::windows::settings::gadget_state::{enable_switch, pending_text, switch_disabled};
 use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
-use crate::windows::settings::pages::gadgets;
 use crate::windows::settings::sources::gadget::GadgetSource;
 
 /// The page of the gadget `id`.
 pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let models = app_state::models(cx);
-    let (name, description, declared) = {
-        let gadgets = models.gadgets.read(cx);
-        match gadgets.gadgets().iter().find(|gadget| gadget.id == *id) {
-            Some(gadget) => (
-                gadget.name.clone(),
-                gadget.description.clone(),
-                gadget.settings_page.clone(),
-            ),
-            None => (id.to_string(), String::new(), None),
-        }
-    };
-    let enabled = models.gadgets.read(cx).is_enabled(id, cx);
-    let loaded = models
-        .gadgets
-        .read(cx)
+    let gadgets = models.gadgets.read(cx);
+    let name = gadgets.name_of(id);
+    let (description, declared) = gadgets
         .gadgets()
         .iter()
-        .any(|gadget| gadget.id == *id);
+        .find(|gadget| gadget.id == *id)
+        .map_or_else(
+            || (String::new(), None),
+            |gadget| (gadget.description.clone(), gadget.settings_page.clone()),
+        );
+    let enabled = gadgets.is_enabled(id, cx);
+    let loaded = gadgets.is_loaded(id);
     let change =
         install::try_model(cx).and_then(|installs| installs.read(cx).pending().get(id).cloned());
-    let switch_disabled = gadgets::switch_disabled(loaded, change.as_ref());
+    let switch_disabled = switch_disabled(loaded, change.as_ref());
 
     let palette = theme::palette(cx);
     let description = div()
@@ -83,30 +74,35 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
             description,
         ));
 
-    let enabled_key = format!("enabled.{id}");
-    let settings = models.settings.clone();
     let switch = div()
         .debug_selector(|| "gadget-enabled-switch".into())
-        .child(
-            Switch::new(
-                SharedString::from(format!("gadget-enabled-{id}")),
-                enabled,
-                format!("Enable {name}"),
-            )
-            .disabled(switch_disabled)
-            .on_change(move |value, _, cx| {
-                settings.update(cx, |settings, cx| {
-                    settings.set_raw(&enabled_key, json!(*value), cx);
-                });
-            }),
-        );
-    let enable_section = Section::new(SharedString::from(format!("gadget-enable-{id}")))
-        .child(Row::new("gadget-enable-row", "Enabled").control(switch));
+        .child(enable_switch(
+            id,
+            &name,
+            enabled,
+            switch_disabled,
+            &models.settings,
+        ));
+    // A change that waits for a restart is named under the switch, which
+    // it may disable.
+    let mut enable_row = Row::new("gadget-enable-row", "Enabled").control(switch);
+    if let Some(change) = &change {
+        enable_row = enable_row.description(pending_text(change));
+    }
+    let waits = change.is_some();
+    let enable_section = div()
+        .debug_selector(move || {
+            if waits {
+                "gadget-restart-reason".into()
+            } else {
+                "gadget-enable".into()
+            }
+        })
+        .child(Section::new(SharedString::from(format!("gadget-enable-{id}"))).child(enable_row));
 
-    let mut column =
-        SettingsPage::new(SharedString::from(format!("page-title-{id}")), name.clone())
-            .description(description)
-            .child(enable_section);
+    let mut column = SettingsPage::new(SharedString::from(format!("page-title-{id}")), name)
+        .description(description)
+        .child(enable_section);
     for prefixes in prefix_sections(id, &models.gadgets, cx) {
         column = column.child(prefixes);
     }
@@ -150,13 +146,6 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
 /// the user sees why typing it does not reach this gadget.
 fn prefix_sections(id: &GadgetId, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<AnyElement> {
     let model = gadgets.read(cx);
-    let owner_name = |owner: &GadgetId| {
-        model
-            .gadgets()
-            .iter()
-            .find(|gadget| gadget.id == *owner)
-            .map_or_else(|| owner.to_string(), |gadget| gadget.name.clone())
-    };
     let (views, searches): (Vec<_>, Vec<_>) = model
         .prefixes(id)
         .into_iter()
@@ -164,7 +153,7 @@ fn prefix_sections(id: &GadgetId, gadgets: &Entity<GadgetsModel>, cx: &App) -> V
     let mut sections = Vec::new();
     if !searches.is_empty() {
         let rows = searches.iter().map(|claim| {
-            let owner = claim.lost_to.as_ref().map(owner_name);
+            let owner = claim.lost_to.as_ref().map(|owner| model.name_of(owner));
             let description = owner.as_deref().map(prefix_conflict_text);
             prefix_row(
                 id,
@@ -183,7 +172,7 @@ fn prefix_sections(id: &GadgetId, gadgets: &Entity<GadgetsModel>, cx: &App) -> V
     }
     if !views.is_empty() {
         let rows = views.iter().map(|claim| {
-            let owner = claim.lost_to.as_ref().map(owner_name);
+            let owner = claim.lost_to.as_ref().map(|owner| model.name_of(owner));
             let description = view_prefix_text(shown_view_name(claim), owner.as_deref());
             prefix_row(
                 id,
@@ -365,17 +354,8 @@ fn shortcut_renderer(gadget: GadgetId, cx: &mut App) -> ShortcutRenderer {
             )
         });
 
-        // The recorder is told once per change: telling it on every frame
-        // would notify it, and so redraw the window, without end.
         let disabled = !models.gadgets.read(cx).is_enabled(&gadget, cx);
-        let applied =
-            window.use_keyed_state(SharedString::from(format!("{id}-disabled")), cx, |_, _| {
-                false
-            });
-        if *applied.read(cx) != disabled {
-            applied.update(cx, |applied, _| *applied = disabled);
-            section.update(cx, |section, cx| section.set_disabled(disabled, cx));
-        }
+        section.update(cx, |section, cx| section.set_disabled(disabled, cx));
         section.into_any_element()
     })
 }

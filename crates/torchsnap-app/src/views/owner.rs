@@ -210,9 +210,21 @@ pub(crate) struct Selection {
     pub(crate) overlay: bool,
 }
 
+/// The UI tree path of the node the renderer names `renderer_path`: the
+/// renderer's path without the `root` segment of its tree (`view:7/#0/rows/r1`
+/// gives `/#0/rows/r1`). The tree's tables (actionables, markdown,
+/// overlays) look nodes up by it. A path that is one already stays as it is.
+pub(crate) fn ui_tree_path<'p>(root: &str, renderer_path: &'p str) -> &'p str {
+    renderer_path.strip_prefix(root).unwrap_or(renderer_path)
+}
+
 /// What a window does with what the user did to a view's tree. Each call
 /// names the session and the tree version the frame drew, so a window that
 /// has moved on to another tree or session drops it.
+///
+/// `activate` and `point` get the renderer's path of the node, which the
+/// window's keyboard state knows. `dismiss_overlay` and `open_link` get its
+/// [`ui_tree_path`], which the host knows.
 pub(crate) trait ViewHandler {
     /// The user ran the action in `slot` of the actionable at `path`.
     fn activate(
@@ -272,14 +284,6 @@ pub(crate) struct ViewOwner {
     pub(crate) scrollbars: ScrollbarVisibility,
 }
 
-impl ViewOwner {
-    /// The UI tree path of the node the renderer names `path`, by which the
-    /// tree's tables look it up.
-    fn ui_tree_path<'p>(&self, path: &'p str) -> &'p str {
-        path.strip_prefix(self.root.as_ref()).unwrap_or(path)
-    }
-}
-
 impl TreeOwner<String> for ViewOwner {
     fn run(&self, path: &str, slot: Slot, _: &Action<String>, window: &mut Window, cx: &mut App) {
         // The host runs what its table holds for the path; the tree's own
@@ -289,8 +293,12 @@ impl TreeOwner<String> for ViewOwner {
     }
 
     fn dismiss(&self, path: &str, _: &String, _: &mut Window, cx: &mut App) {
-        self.handler
-            .dismiss_overlay(self.session, self.version, self.ui_tree_path(path), cx);
+        self.handler.dismiss_overlay(
+            self.session,
+            self.version,
+            ui_tree_path(&self.root, path),
+            cx,
+        );
     }
 
     fn actionable_state(&self, path: &str) -> ActionableState {
@@ -325,14 +333,17 @@ impl TreeOwner<String> for ViewOwner {
     }
 
     fn document(&self, path: &str, _: &Block) -> Option<Arc<Document>> {
-        self.tree.markdown.get(self.ui_tree_path(path)).cloned()
+        self.tree
+            .markdown
+            .get(ui_tree_path(&self.root, path))
+            .cloned()
     }
 
     fn open_link(&self, path: &str, index: usize, _: &str, window: &mut Window, cx: &mut App) {
         self.handler.open_link(
             self.session,
             self.version,
-            self.ui_tree_path(path),
+            ui_tree_path(&self.root, path),
             index,
             window,
             cx,

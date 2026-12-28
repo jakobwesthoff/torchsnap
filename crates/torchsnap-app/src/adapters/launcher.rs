@@ -80,9 +80,7 @@ impl LauncherPort for CoreLauncher {
             if cancelled_in_search.load(Ordering::Relaxed) {
                 return Err(SinkClosed);
             }
-            if let Some(message) = convert_message(message) {
-                sink(message);
-            }
+            sink(convert_message(message));
             Ok(())
         };
         let core_sink: Arc<dyn ResultSink> = Arc::new(forward);
@@ -415,30 +413,26 @@ fn warn_unused_failure(failure: Option<&str>) {
     }
 }
 
-fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> {
+fn convert_message(message: core_types::SearchMessage) -> SearchMessage {
     match message {
         core_types::SearchMessage::SearchResults {
             source, entries, ..
-        } => Some(SearchMessage::Results {
+        } => SearchMessage::Results {
             source: match source {
                 ResultSource::Catalog => "catalog".to_owned(),
                 ResultSource::Gadget { id } => id.to_string(),
             },
             entries: entries.into_iter().map(convert_entry).collect(),
-        }),
-        core_types::SearchMessage::Refreshed { source, entries } => {
-            Some(SearchMessage::Refreshed {
-                source: source.to_string(),
-                entries: entries.into_iter().map(convert_entry).collect(),
-            })
+        },
+        core_types::SearchMessage::Refreshed { source, entries } => SearchMessage::Refreshed {
+            source: source.to_string(),
+            entries: entries.into_iter().map(convert_entry).collect(),
+        },
+        core_types::SearchMessage::Done => SearchMessage::Done,
+        core_types::SearchMessage::Inline(view) => {
+            SearchMessage::Inline(view.map(|view| Box::new(convert_inline(view))))
         }
-        core_types::SearchMessage::Done => Some(SearchMessage::Done),
-        core_types::SearchMessage::Inline(view) => Some(SearchMessage::Inline(
-            view.map(|view| Box::new(convert_inline(view))),
-        )),
-        core_types::SearchMessage::Note { gadget, text } => {
-            Some(SearchMessage::Note { gadget, text })
-        }
+        core_types::SearchMessage::Note { gadget, text } => SearchMessage::Note { gadget, text },
     }
 }
 

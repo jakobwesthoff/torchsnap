@@ -325,20 +325,27 @@ impl GadgetsModel {
         self.status
             .iter()
             .filter(|(_, status)| wanted(status))
-            .map(|(id, _)| {
-                let name = self
-                    .gadgets
-                    .iter()
-                    .find(|gadget| &gadget.id == id)
-                    .map_or(id.as_str().to_owned(), |gadget| gadget.name.clone());
-                (id.clone(), name)
-            })
+            .map(|(id, _)| (id.clone(), self.name_of(id)))
             .collect()
     }
 
     /// The gadgets the loader skipped.
     pub fn load_failures(&self) -> &[LoadFailure] {
         &self.load_failures
+    }
+
+    /// Whether the host loaded the gadget `id`.
+    pub fn is_loaded(&self, id: &GadgetId) -> bool {
+        self.gadgets.iter().any(|gadget| gadget.id == *id)
+    }
+
+    /// The name of the gadget `id`, or its id when the list does not know
+    /// it.
+    pub fn name_of(&self, id: &GadgetId) -> String {
+        self.gadgets
+            .iter()
+            .find(|gadget| gadget.id == *id)
+            .map_or_else(|| id.to_string(), |gadget| gadget.name.clone())
     }
 
     /// The keys of every problem the launcher notice reports now, under
@@ -452,11 +459,6 @@ pub fn load_failure_text(failure: &LoadFailure) -> String {
 /// What the launcher notice says about one gadget that crashed.
 pub fn crash_notice_text(name: &str) -> String {
     format!("{name} crashed and was turned off")
-}
-
-/// What the launcher notice says about several gadgets that crashed.
-pub fn crash_notice_plural_text(count: usize) -> String {
-    format!("{count} gadgets crashed and were turned off")
 }
 
 /// What Settings say under a gadget's switch, and on its page, after
