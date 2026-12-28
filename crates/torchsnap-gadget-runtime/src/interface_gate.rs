@@ -17,6 +17,11 @@
 // interfaces are ungated (always available without a
 // permission declaration) — everything else must be
 // provisioned.
+//
+// This is the one check for an import without its
+// capability. The host's imports behind it take their
+// capability through the accessors of `ProvisionedCaps`,
+// which panic when it is not there.
 // =========================================================
 
 use torchsnap_gadget_manifest::GadgetId;
@@ -49,17 +54,21 @@ const UNGATED_HOST: &[&str] = &[
 /// `ui-host`, through which it reaches its own open views.
 const UNGATED_GADGET: &[&str] = &["tree", "ui-types", "catalog", "ui-host"];
 
-/// The interfaces that need the capability of the same name. Every one
-/// has an arm in `is_provisioned`.
-const GATED: &[&str] = &[
-    "clipboard",
-    "command",
-    "filesystem",
-    "http",
-    "opener",
-    "path-resolver",
-    "sql-storage",
-    "website-metadata",
+/// Tells whether the capability a gated interface needs was provisioned.
+type Provisioned = fn(&ProvisionedCaps) -> bool;
+
+/// The interfaces that need a permission, each with the test for the
+/// capability that permission provisions. The interface name is the WIT
+/// name and the manifest's permission key.
+const GATED: &[(&str, Provisioned)] = &[
+    ("clipboard", |caps| caps.clipboard.is_some()),
+    ("command", |caps| caps.command.is_some()),
+    ("filesystem", |caps| caps.filesystem.is_some()),
+    ("http", |caps| caps.http.is_some()),
+    ("opener", |caps| caps.opener.is_some()),
+    ("path-resolver", |caps| caps.path_resolver.is_some()),
+    ("sql-storage", |caps| caps.sql_storage.is_some()),
+    ("website-metadata", |caps| caps.website_metadata.is_some()),
 ];
 
 // =========================================================
@@ -90,7 +99,7 @@ fn classify(import: &str) -> Import {
     let split = split_import(import);
     match split {
         Some((HOST_PACKAGE, interface)) if UNGATED_HOST.contains(&interface) => Import::Ungated,
-        Some((HOST_PACKAGE, interface)) if GATED.contains(&interface) => {
+        Some((HOST_PACKAGE, interface)) if GATED.iter().any(|(gated, _)| *gated == interface) => {
             Import::Gated(interface.to_owned())
         }
         Some((GADGET_PACKAGE, interface)) if UNGATED_GADGET.contains(&interface) => Import::Ungated,
@@ -175,26 +184,12 @@ fn split_import(import: &str) -> Option<(&str, &str)> {
     Some((package, rest.split('@').next().unwrap_or(rest)))
 }
 
-/// Check whether a gated interface has a matching provisioned
-/// capability. The match arms correspond 1:1 to the gated WIT
-/// interfaces in `deps/host/host.wit` — after name
-/// alignment, each arm's string is both the WIT interface
-/// name and the manifest permission key.
-///
-/// Unknown interfaces return `false` (fail-safe: reject
-/// anything we don't recognize).
+/// Whether the capability of the gated interface `interface` is in `caps`.
+/// A name that is not gated has none, so the answer is no.
 fn is_provisioned(interface: &str, caps: &ProvisionedCaps) -> bool {
-    match interface {
-        "clipboard" => caps.clipboard.is_some(),
-        "command" => caps.command.is_some(),
-        "filesystem" => caps.filesystem.is_some(),
-        "http" => caps.http.is_some(),
-        "opener" => caps.opener.is_some(),
-        "path-resolver" => caps.path_resolver.is_some(),
-        "sql-storage" => caps.sql_storage.is_some(),
-        "website-metadata" => caps.website_metadata.is_some(),
-        _ => false,
-    }
+    GATED
+        .iter()
+        .any(|(gated, provisioned)| *gated == interface && provisioned(caps))
 }
 
 // =========================================================

@@ -80,11 +80,6 @@ pub(super) const TARGET: &str = "gadget.cap.command";
 /// Why the log calls a command's output incomplete.
 const INCOMPLETE_OUTPUT: &str = "a process it started still held the output pipes";
 
-/// What the record says when the gadget has no command rules: the gate
-/// refuses the import without them, so a start without the capability does
-/// not happen.
-const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
-
 /// How a refusal at `start` reaches the gadget.
 fn start_error(error: &CommandCapError) -> StartError {
     let message = error.guest_message();
@@ -108,21 +103,13 @@ impl Host for GadgetState {
         options: bindings::torchsnap::host::command::CommandOptions,
     ) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
-        let Some(command) = self.caps.command.clone() else {
-            debug_assert!(
-                false,
-                "the gate refuses an import of `command` without rules"
-            );
-            self.log_cap_error(TARGET, "start", &NO_RULES);
-            return Err(StartError::Other(NO_RULES.to_owned()));
-        };
         let argv = options.args.clone();
         let native: CommandOptions = options.into();
         let console = self.console.with_op(self.current_op);
         let began = std::time::Instant::now();
         // A refusal gets the audit record of a command that ran, so the log
         // file shows it with the arguments hidden.
-        let (future, kill) = match command.start(&binary, native) {
+        let (future, kill) = match self.caps().command().start(&binary, native) {
             Ok(started) => started,
             Err(error) => {
                 let chain = error.log_text();

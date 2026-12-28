@@ -28,7 +28,7 @@ struct ShimEnv {
     _notifier: SettingsNotifier,
 }
 
-fn make_env(enabled: bool) -> ShimEnv {
+fn make_env() -> ShimEnv {
     use wasmtime_wasi::WasiCtxBuilder;
 
     let server = MockServer::start();
@@ -78,11 +78,7 @@ fn make_env(enabled: bool) -> ShimEnv {
                 ),
             )
         })))),
-        website_metadata: if enabled {
-            Some(Arc::new(WebsiteMetadataCap::new(svc)))
-        } else {
-            None
-        },
+        website_metadata: Some(Arc::new(WebsiteMetadataCap::new(svc))),
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(GadgetPaths {
             platform: Arc::new(PlatformPaths {
                 home: std::path::PathBuf::from("/tmp/test-home"),
@@ -156,28 +152,8 @@ async fn fill_cache(state: &GadgetState, domain: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn shim_returns_denied_when_disabled() {
-    let mut env = make_env(false);
-
-    let mock = env.server.mock(|when, then| {
-        when.method(GET).path("/x.test/");
-        then.status(200)
-            .header("content-type", "text/html")
-            .body("ok");
-    });
-
-    let err = lookup_sync(&mut env.state, "x.test").unwrap_err();
-    match err {
-        wit::WebsiteMetadataError::Other(_) => {}
-        other => panic!("expected Other, got {other:?}"),
-    }
-
-    mock.assert_calls(0);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn shim_rejects_invalid_domain() {
-    let mut env = make_env(true);
+    let mut env = make_env();
     let err = lookup_sync(&mut env.state, "https://example.com").unwrap_err();
     match err {
         wit::WebsiteMetadataError::InvalidDomain(_) => {}
@@ -191,7 +167,7 @@ async fn a_fetch_start_for_a_domain_that_is_no_bare_host_is_an_invalid_argument(
     use crate::runtime::requests::{RequestAccess, RequestOwner, RequestTable};
     use std::sync::atomic::AtomicU64;
 
-    let mut env = make_env(true);
+    let mut env = make_env();
     env.state.request_access = RequestAccess {
         start: true,
         take: true,
@@ -212,7 +188,7 @@ async fn a_fetch_start_for_a_domain_that_is_no_bare_host_is_an_invalid_argument(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shim_returns_a_hit_once_the_cache_is_filled() {
-    let mut env = make_env(true);
+    let mut env = make_env();
     let domain = "happy.test";
 
     let _page = env.server.mock(|when, then| {
@@ -246,7 +222,7 @@ async fn shim_returns_a_hit_once_the_cache_is_filled() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shim_returns_pending_on_a_cold_miss_and_starts_no_fetch() {
-    let mut env = make_env(true);
+    let mut env = make_env();
     let domain = "wait.test";
 
     let page = env.server.mock(|when, then| {
@@ -266,7 +242,7 @@ async fn shim_returns_pending_on_a_cold_miss_and_starts_no_fetch() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shim_returns_reachable_no_data_for_text_response() {
-    let mut env = make_env(true);
+    let mut env = make_env();
     let domain = "plain.test";
 
     let _page = env.server.mock(|when, then| {
@@ -283,7 +259,7 @@ async fn shim_returns_reachable_no_data_for_text_response() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shim_maps_native_hero_icon_to_wit_variant() {
-    let mut env = make_env(true);
+    let mut env = make_env();
     let domain = "iconless.test";
 
     let _page = env.server.mock(|when, then| {
@@ -319,23 +295,8 @@ fn failure_records(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gadget_without_the_permission_is_denied_as_before_and_it_is_recorded() {
-    let mut env = make_env(false);
-
-    let records = failure_records(&mut env, "x.test");
-
-    assert_eq!(records.len(), 1);
-    assert_eq!(
-        records[0].message,
-        "lookup failed: gadget manifest does not declare permissions.website-metadata = true"
-    );
-    assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
-    assert_eq!(records[0].op, Some(super::super::test_support::OP));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn an_invalid_domain_is_recorded_with_the_domain() {
-    let mut env = make_env(true);
+    let mut env = make_env();
 
     let records = failure_records(&mut env, "https://example.com");
 

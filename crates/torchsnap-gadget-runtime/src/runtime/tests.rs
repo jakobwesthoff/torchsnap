@@ -658,19 +658,6 @@ async fn website_metadata_lookup_returns_pending_on_a_cold_miss_and_fetches_noth
     page.assert_calls(0);
 }
 
-#[test]
-fn website_metadata_lookup_without_the_grant_returns_other() {
-    let (_runtime, instance) = compile_website_metadata_fixture(test_caps());
-    instance.enable().expect("enable");
-
-    let result = instance
-        .probe("lookup", "any.test")
-        .expect("the update call succeeded");
-
-    let err = result.expect_err("guest should see Other");
-    assert!(err.contains("Other"), "unexpected error: {err}");
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn website_metadata_invalid_domain_returns_invalid_domain_error() {
     let server = httpmock::MockServer::start();

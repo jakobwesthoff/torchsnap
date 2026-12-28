@@ -24,11 +24,6 @@ use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
 
 pub(super) const TARGET: &str = "gadget.cap.website-metadata";
 
-/// What the gadget and the record say when the manifest declares no
-/// website-metadata permission.
-pub(super) const NOT_DECLARED: &str =
-    "gadget manifest does not declare permissions.website-metadata = true";
-
 impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
     fn lookup(
         &mut self,
@@ -39,29 +34,20 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
     > {
         use bindings::torchsnap::host::website_metadata::WebsiteMetadataError as WitError;
 
-        let Some(cap) = self.caps.website_metadata.as_ref() else {
-            self.log_cap_error(TARGET, "lookup", &NOT_DECLARED);
-            return Err(WitError::Other(NOT_DECLARED.into()));
-        };
-
-        self.logged(TARGET, "lookup", cap.lookup_cached(&domain))
-            .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
-            .map_err(WitError::from)
+        self.logged(
+            TARGET,
+            "lookup",
+            self.caps().website_metadata().lookup_cached(&domain),
+        )
+        .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
+        .map_err(WitError::from)
     }
 
     fn start_fetch(&mut self, domain: String) -> Result<RequestId, StartError> {
         use bindings::torchsnap::host::website_metadata::WebsiteMetadataError as WitError;
 
         let (table, owner) = self.table_for_start()?;
-        let Some(cap) = self.caps.website_metadata.clone() else {
-            debug_assert!(
-                false,
-                "the gate refuses an import of `website-metadata` without the grant"
-            );
-            self.log_cap_error(TARGET, "start", &NOT_DECLARED);
-            return Err(StartError::Other(NOT_DECLARED.to_owned()));
-        };
-        let started = cap.fetch_async(&domain);
+        let started = self.caps().website_metadata().fetch_async(&domain);
         let future = match self.logged(TARGET, "start", started) {
             Ok(future) => future,
             // The domain is judged when the fetch starts, so a refusal here

@@ -20,11 +20,6 @@ use super::super::requests::{Kind, Outcome, Stop, Work};
 
 pub(super) const TARGET: &str = "gadget.cap.http";
 
-/// What the record says when the manifest declares no origins: the gate
-/// refuses the import without them, so a start without the capability does
-/// not happen.
-const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
-
 /// How a refusal at `start` reaches the gadget.
 fn start_error(error: &HttpCapError) -> StartError {
     let message = error.guest_message();
@@ -43,16 +38,8 @@ impl Host for GadgetState {
         request: bindings::torchsnap::host::http::HttpRequest,
     ) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
-        let Some(http) = self.caps.http.clone() else {
-            debug_assert!(
-                false,
-                "the gate refuses an import of `http` without origins"
-            );
-            self.log_cap_error(TARGET, "start", &NO_ORIGINS);
-            return Err(StartError::Other(NO_ORIGINS.to_owned()));
-        };
         let native: HttpRequest = request.into();
-        let started = http.start(native);
+        let started = self.caps().http().start(native);
         let future = match self.logged(TARGET, "start", started) {
             Ok(future) => future,
             Err(error) => return Err(start_error(&error)),

@@ -118,6 +118,10 @@ the component's imports with its capabilities. A gadget that imports
 `clipboard` without the permission for it doesn't start, and the error
 names the interface. The gate also refuses an interface it doesn't know.
 
+The gate is the one check for a missing capability. The imports behind it
+take their capability through the accessors of `ProvisionedCaps`, which
+panic when it isn't there.
+
 ### Paths in permission rules
 
 A manifest can use variables such as `${home}` and `${xdg-config}` in

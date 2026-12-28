@@ -122,7 +122,7 @@ fn split_a_name_without_an_interface_returns_none() {
 #[test]
 fn no_interface_is_both_ungated_and_gated() {
     for name in UNGATED_HOST {
-        assert!(!GATED.contains(name), "{name}");
+        assert!(!GATED.iter().any(|(gated, _)| gated == name), "{name}");
     }
 }
 
@@ -240,11 +240,11 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
         imports.iter().any(|name| name.contains("host/requests@")),
         "{imports:?}"
     );
-    for gated in GATED {
+    for (gated, _) in GATED {
         assert!(
             !imports
                 .iter()
-                .any(|name| split_import(name) == Some((HOST_PACKAGE, gated))),
+                .any(|name| split_import(name) == Some((HOST_PACKAGE, *gated))),
             "{gated}: {imports:?}"
         );
     }
@@ -319,6 +319,41 @@ fn a_gadget_importing_command_without_rules_is_refused_at_load() {
 fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
     let message = missing_for(|caps| caps.website_metadata = None);
     assert!(message.contains("[website-metadata]"), "{message}");
+}
+
+/// The gate is the one check for an import without its capability, so each
+/// gated interface is pinned to the capability that opens it.
+#[test]
+fn each_gated_interface_is_refused_without_its_own_capability() {
+    type Withdraw = fn(&mut ProvisionedCaps);
+    let withdrawals: [(&str, Withdraw); 8] = [
+        ("clipboard", |caps| caps.clipboard = None),
+        ("command", |caps| caps.command = None),
+        ("filesystem", |caps| caps.filesystem = None),
+        ("http", |caps| caps.http = None),
+        ("opener", |caps| caps.opener = None),
+        ("path-resolver", |caps| caps.path_resolver = None),
+        ("sql-storage", |caps| caps.sql_storage = None),
+        ("website-metadata", |caps| caps.website_metadata = None),
+    ];
+    assert_eq!(
+        withdrawals.map(|(interface, _)| interface).as_slice(),
+        GATED.iter().map(|(gated, _)| *gated).collect::<Vec<_>>(),
+        "every gated interface has its case"
+    );
+
+    for (interface, withdraw) in withdrawals {
+        let (mut caps, _dir) = async_caps();
+        let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
+        validate_imports([import.as_str()].into_iter(), &caps, &gid("g")).expect("granted");
+
+        withdraw(&mut caps);
+
+        let error = validate_imports([import.as_str()].into_iter(), &caps, &gid("g"))
+            .expect_err("without its capability")
+            .to_string();
+        assert!(error.ends_with(&format!("[{interface}]")), "{error}");
+    }
 }
 
 /// The opener-http fixture imports `opener` and `path-resolver`.
@@ -494,7 +529,7 @@ fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
 
 /// Every import of the world, read from the WIT files: closes the
 /// hand-synced lists of old. A new import the gate does not
-/// classify, or a gated one without a capability arm, fails here.
+/// classify, or one the table of gated interfaces lacks, fails here.
 #[test]
 fn every_import_of_the_world_is_classified() {
     let mut resolve = wit_parser::Resolve::default();
@@ -520,24 +555,9 @@ fn every_import_of_the_world_is_classified() {
         }
     }
     gated.sort();
-    let mut table = GATED.to_vec();
+    let mut table: Vec<&str> = GATED.iter().map(|(interface, _)| *interface).collect();
     table.sort();
     assert_eq!(gated, table);
-}
-
-#[test]
-fn every_gated_interface_has_a_capability_arm() {
-    let full = full_caps().0;
-    for interface in GATED {
-        // `full_caps` leaves this capability unprovisioned.
-        if *interface != "website-metadata" {
-            assert!(is_provisioned(interface, &full), "{interface}");
-        }
-        assert!(
-            !is_provisioned(interface, &ProvisionedCaps::default()),
-            "{interface}"
-        );
-    }
 }
 
 #[test]

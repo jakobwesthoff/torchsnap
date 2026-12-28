@@ -5,7 +5,7 @@
 use bindings::torchsnap::host::filesystem::{FsError as Wit, Host};
 
 use super::super::super::requests::{RequestAccess, RequestOwner, RequestTable};
-use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+use super::super::test_support::{edit_caps, failures, state_with_console};
 use super::*;
 use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
@@ -19,41 +19,6 @@ fn state_with_an_empty_allowlist(collector: &Collector) -> GadgetState {
         ));
     });
     state
-}
-
-#[test]
-fn a_gadget_without_the_capability_is_denied_as_before_and_it_is_recorded() {
-    let collector = Collector::new(true);
-    let mut state = state_with_console(&collector);
-
-    let error = state.read("/x".into()).expect_err("no capability");
-
-    assert!(
-        matches!(&error, Wit::Denied(path) if path == "/x"),
-        "{error:?}"
-    );
-    let records = failures(&collector, "gadget.cap.filesystem");
-    assert_eq!(records.len(), 1);
-    assert_eq!(
-        records[0].message,
-        "read_file failed: the gadget has no filesystem permission"
-    );
-    assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
-    assert_eq!(records[0].op, Some(OP));
-}
-
-#[test]
-fn a_metadata_call_without_the_capability_is_recorded() {
-    let collector = Collector::new(true);
-    let mut state = state_with_console(&collector);
-
-    state.metadata("/x".into()).expect_err("no capability");
-
-    let records = failures(&collector, "gadget.cap.filesystem");
-    assert_eq!(
-        records[0].message,
-        "metadata failed: the gadget has no filesystem permission"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -291,27 +256,6 @@ async fn a_reader_asked_for_more_than_the_cap_gets_too_large() {
         "{error:?}"
     );
     assert_eq!(failures(&collector, "gadget.cap.filesystem").len(), 1);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_gadget_without_the_capability_cannot_open_a_reader() {
-    let collector = Collector::new(true);
-    let mut state = state_with_console(&collector);
-
-    let error = state
-        .open_read("/x".into())
-        .expect("no trap")
-        .expect_err("no capability");
-
-    assert!(
-        matches!(&error, Wit::Denied(path) if path == "/x"),
-        "{error:?}"
-    );
-    let records = failures(&collector, "gadget.cap.filesystem");
-    assert_eq!(
-        records[0].message,
-        "open_read failed: the gadget has no filesystem permission"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -614,18 +558,6 @@ mod pick {
             matches!(&error, StartError::Denied(text) if text.contains("pick")),
             "{error:?}"
         );
-        assert!(host.calls().is_empty());
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_gadget_with_no_filesystem_capability_is_denied() {
-        let collector = Collector::new(true);
-        let (mut state, host, _completions) = state_that_picks(&collector, [], false);
-        edit_caps(&mut state, |caps| caps.filesystem = None);
-
-        let error = state.start_pick_file(txt_gz()).expect_err("no capability");
-
-        assert!(matches!(error, StartError::Denied(_)), "{error:?}");
         assert!(host.calls().is_empty());
     }
 
