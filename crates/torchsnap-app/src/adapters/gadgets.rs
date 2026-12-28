@@ -14,11 +14,13 @@ use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::SettingsPage;
-use torchsnap_builtin_gadgets::{GadgetMetadata, PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_host::{GadgetHost, LoadFailure};
-use torchsnap_gadget_runtime::manifest::{GadgetIcon, GadgetId, Manifest};
+use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_gadget_services::host_api::gadget_contract::{
+    GadgetMetadata, PrefixClaim, SettingsActionReply,
+};
 use torchsnap_gadget_services::host_api::host::HostEvent;
 
 use crate::adapters::launcher::forward_view_messages;

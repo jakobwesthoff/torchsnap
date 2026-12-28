@@ -23,8 +23,8 @@ use gpui::{
 };
 use serde_json::json;
 use torchsnap_base::settings::page::{Item, SHORTCUT_KEY_PREFIX, SettingsPage as DeclaredPage};
-use torchsnap_builtin_gadgets::PrefixClaim;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::copy_button::CopyButton;

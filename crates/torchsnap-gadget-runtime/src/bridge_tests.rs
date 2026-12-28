@@ -239,7 +239,7 @@ fn settings_page_comes_from_the_manifest() {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
         .expect("fixture manifest is readable");
-    let manifest = crate::manifest::Manifest::parse(&format!(
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(&format!(
         "{fixture_manifest}\n[settings]\nflag = true\n\
              [[settings-page.section]]\n[[settings-page.section.item]]\n\
              type = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"\n"
@@ -273,8 +273,9 @@ fn bridge_with_manifest_extra(
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
         .expect("fixture manifest is readable");
-    let manifest = crate::manifest::Manifest::parse(&format!("{fixture_manifest}\n{extra_toml}"))
-        .expect("extended manifest parses");
+    let manifest =
+        torchsnap_gadget_manifest::Manifest::parse(&format!("{fixture_manifest}\n{extra_toml}"))
+            .expect("extended manifest parses");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let compile_cache = shared_compile_cache(&source);
@@ -304,7 +305,7 @@ fn bridge_declaring_api(
         fixture_manifest.contains(&declared),
         "the fixture manifest declares the host's api"
     );
-    let manifest = crate::manifest::Manifest::parse(&fixture_manifest.replacen(
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(&fixture_manifest.replacen(
         &declared,
         &format!("api = \"{api}\""),
         1,
@@ -614,7 +615,7 @@ fn a_described_prefix_under_a_bundled_one_is_refused_for_a_gadget_that_does_not_
 fn async_bridge_edited(
     dir: &std::path::Path,
     context: Log,
-    edit: impl FnOnce(&mut crate::manifest::Manifest),
+    edit: impl FnOnce(&mut torchsnap_gadget_manifest::Manifest),
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let service =
@@ -2222,7 +2223,7 @@ fn enable_refuses_a_declared_shortcut_the_component_cannot_handle() {
     let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
         manifest.shortcuts.insert(
             "open".to_owned(),
-            crate::manifest::ShortcutDef {
+            torchsnap_gadget_manifest::ShortcutDef {
                 label: "Open".to_owned(),
                 default: "CmdOrCtrl+Shift+O".to_owned(),
             },

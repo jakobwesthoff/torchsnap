@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global, Task};
 use torchsnap_base::time::now_unix_ms;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 

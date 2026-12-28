@@ -618,9 +618,7 @@ mod typed {
     use super::*;
     use torchsnap_base::error::find_source;
     use torchsnap_base::paths::VariableError;
-    use torchsnap_gadget_runtime::manifest::{
-        ConstraintSite, ManifestError, PermissionError, ValueSpot,
-    };
+    use torchsnap_gadget_manifest::{ConstraintSite, ManifestError, PermissionError, ValueSpot};
 
     /// The permission error at the root of a rejected manifest.
     fn permission(error: &anyhow::Error) -> &PermissionError {
@@ -855,7 +853,7 @@ fn the_gadgets_page_reason_is_the_shared_refusal_line() {
 
 mod typed_manifest {
     use super::*;
-    use torchsnap_gadget_runtime::manifest::{
+    use torchsnap_gadget_manifest::{
         GadgetIdError, ManifestError, ManifestPath, validate_gadget_id,
     };
 

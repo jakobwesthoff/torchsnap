@@ -14,7 +14,7 @@ use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
@@ -58,7 +58,7 @@ impl LauncherPort for InlinePort {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.rows
             .lock()
@@ -73,7 +73,7 @@ impl LauncherPort for InlinePort {
         key: &str,
         serial: u64,
         slot: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.inlines
             .lock()
@@ -109,7 +109,7 @@ impl LauncherPort for InlinePort {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }

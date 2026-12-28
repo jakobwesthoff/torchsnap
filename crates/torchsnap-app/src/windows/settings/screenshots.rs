@@ -812,7 +812,7 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
             cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             let gadgets = FakeGadgets::new(fixture_gadgets());
             install_fixture(&resources_path, store, gadgets, cx);
-            let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(
+            let manifest = torchsnap_gadget_manifest::Manifest::parse(
                 r#"
                 [gadget]
                 id = "repos"

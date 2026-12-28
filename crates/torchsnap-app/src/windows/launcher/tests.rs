@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
@@ -55,7 +55,7 @@ impl LauncherPort for TestBackend {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_builtin_gadgets::UserStamp,
+        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         let item_id = entry.item.as_str();
         self.stamps
@@ -87,7 +87,7 @@ impl LauncherPort for TestBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
@@ -109,7 +109,7 @@ impl LauncherPort for TestBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -700,7 +700,8 @@ fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppCont
 
 #[test]
 fn the_filtered_entry_is_the_one_the_core_ships() {
-    use torchsnap_builtin_gadgets::{Gadget, Search, commands::BuiltInCommandsGadget};
+    use torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget;
+    use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
     assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
     let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
@@ -1768,7 +1769,7 @@ impl LauncherPort for TwoGadgetBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
@@ -1779,7 +1780,7 @@ impl LauncherPort for TwoGadgetBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
@@ -1801,7 +1802,7 @@ impl LauncherPort for TwoGadgetBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -2416,7 +2417,7 @@ fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
 // ---- effects of background calls ----
 
 fn apply_background(
-    stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+    stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     effects: Vec<torchsnap_gadget_services::host_api::commands::types::Effect>,
     cx: &mut TestAppContext,
 ) {
@@ -2823,7 +2824,7 @@ impl LauncherPort for HeldSearches {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.executed
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2836,7 +2837,7 @@ impl LauncherPort for HeldSearches {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
@@ -2858,7 +2859,7 @@ impl LauncherPort for HeldSearches {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }

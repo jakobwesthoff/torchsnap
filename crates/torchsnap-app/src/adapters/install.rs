@@ -13,7 +13,7 @@ use futures::stream::BoxStream;
 use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::settings::SettingsStore;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_install::provenance::{Provenance, ProvenanceSource};
 use torchsnap_install::{
     GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestId,

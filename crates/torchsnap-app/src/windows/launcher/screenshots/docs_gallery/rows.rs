@@ -356,7 +356,7 @@ impl LauncherPort for RowsBackend {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_builtin_gadgets::UserStamp,
+        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         self.rows.execute(entry, slot, stamp)
     }
@@ -367,7 +367,7 @@ impl LauncherPort for RowsBackend {
         inline: &str,
         version: u64,
         slot: Slot,
-        stamp: torchsnap_builtin_gadgets::UserStamp,
+        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         self.rows
             .execute_inline(gadget, inline, version, slot, stamp)
@@ -401,7 +401,7 @@ impl LauncherPort for RowsBackend {
         &self,
         session: &crate::ports::launcher::ViewSession,
         input: crate::ports::launcher::ViewInput,
-        stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         self.rows.send(session, input, stamp)
     }

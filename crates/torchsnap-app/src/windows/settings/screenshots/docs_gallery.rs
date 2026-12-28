@@ -27,7 +27,7 @@ use gpui::{px, size};
 use image::RgbaImage;
 use serde_json::{Value, json};
 use torchsnap_control::host::BuildInfo;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 use torchsnap_install::InstallRequestView;
 use torchsnap_platform::fake::Fake;

@@ -19,13 +19,13 @@ use crate::test_support::ids::gid;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use torchsnap_gadget_runtime::manifest::ItemId;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::ItemId;
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
-use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui_kit::components::{List, ListEntry, Subtitle, list, list_entry};

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::TestAppContext;
 use serde_json::json;
 use torchsnap_base::error::SharedError;
-use torchsnap_builtin_gadgets::SettingsActionReply;
+use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
 use super::*;
 use crate::ports::settings::SettingsPort;

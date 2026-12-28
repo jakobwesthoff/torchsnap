@@ -6,7 +6,7 @@
 //! gadget, with the ids they carry in `OpenRequest::Settings` and in the
 //! snapshot.
 
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 
 use crate::ports::gadgets::GadgetDescription;
 

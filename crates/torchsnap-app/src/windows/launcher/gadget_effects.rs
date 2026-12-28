@@ -7,9 +7,9 @@
 //! dismiss the launcher or to show a line.
 
 use gpui::App;
-use torchsnap_builtin_gadgets::UserStamp;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::commands::types::Effect;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use super::session;
 

@@ -10,12 +10,12 @@
 //! deterministic.
 
 use std::sync::{Arc, Mutex};
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
-use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::launcher::CoreLauncher;

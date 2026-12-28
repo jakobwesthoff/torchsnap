@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_base::error::SharedError;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use crate::test_support::ids::gid;
@@ -378,7 +378,7 @@ impl LauncherPort for MockLauncher {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        _stamp: torchsnap_builtin_gadgets::UserStamp,
+        _stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         if let Some(query) = entry.item.as_str().strip_prefix("web:") {
             return match slot {
@@ -443,7 +443,7 @@ impl LauncherPort for MockLauncher {
         _key: &str,
         _serial: u64,
         _slot: Slot,
-        _stamp: torchsnap_builtin_gadgets::UserStamp,
+        _stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         Err(SharedError::msg("the mock backend shows no inline view"))
     }
@@ -514,7 +514,7 @@ impl LauncherPort for MockLauncher {
         &self,
         session: &ViewSession,
         input: ViewInput,
-        _stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         let mut views = self.views();
         if !views.sinks.contains_key(&session.id) {

@@ -8,7 +8,7 @@ use torchsnap_ui_kit::Slot;
 
 use super::*;
 use crate::ports::launcher::ViewTree;
-use torchsnap_gadget_runtime::manifest::ItemId;
+use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 
 #[test]
@@ -730,13 +730,13 @@ fn heroicons_and_emoji_have_no_file() {
 
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_builtin_gadgets::{ErasedSearch, Gadget};
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
     Action, CatalogEntry, EntryActions, GadgetResponse, NativeOutcome,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget};
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// A gadget with one entry whose action succeeds or fails as its
@@ -1119,8 +1119,8 @@ fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
 use crate::ports::launcher::{EndReason, OpenRefused, OpenViewRequest, UpdateEntry, ViewInput};
 use torchsnap_gadget_services::host_api::views as core_views;
 
-fn stamp() -> torchsnap_builtin_gadgets::UserStamp {
-    torchsnap_builtin_gadgets::UserStamp {
+fn stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+    torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     }

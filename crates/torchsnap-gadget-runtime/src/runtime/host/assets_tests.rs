@@ -9,8 +9,8 @@ use bindings::torchsnap::host::assets::{AssetsError as Wit, Host};
 
 use super::super::test_support::{OP, failures, state_with_console};
 use super::*;
-use crate::manifest::Manifest;
 use torchsnap_base::console::Collector;
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_services::gadget_source::source::{DirectorySource, GadgetSource};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");

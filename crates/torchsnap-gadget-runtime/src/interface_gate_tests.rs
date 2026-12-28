@@ -7,8 +7,8 @@ use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
-use crate::manifest::api;
 use crate::runtime::WasmRuntime;
+use torchsnap_gadget_manifest::api;
 use torchsnap_gadget_services::caps::*;
 
 const MINIMAL_GADGET_WASM: &[u8] =

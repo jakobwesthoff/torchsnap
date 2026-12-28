@@ -8,7 +8,7 @@ use std::time::Duration;
 use std::path::PathBuf;
 
 use torchsnap_base::settings::SettingsStore;
-use torchsnap_gadget_runtime::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_services::gadget_source::test_helpers::archive_with_manifest;
 use torchsnap_install::InstallOrigin;
 use torchsnap_install::pending::PendingKind;

@@ -29,7 +29,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 use torchsnap_base::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
     Button, ConfirmButton, FieldFrame, LinkButton, SegmentOption, SegmentedControl, Select,

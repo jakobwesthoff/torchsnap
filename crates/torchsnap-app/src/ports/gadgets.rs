@@ -9,20 +9,20 @@
 //! the host reacts to that key.
 
 use std::collections::BTreeMap;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui_kit::Slot;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
-use torchsnap_builtin_gadgets::{PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
 
 /// What a settings page's stats item shows: a display-only tree of
 /// primitives.
 pub type StatsTree = torchsnap_ui_kit::Primitive<String>;
 use torchsnap_base::settings::page::SettingsPage;
-use torchsnap_gadget_runtime::manifest::{GadgetIcon, PermissionsDef};
+use torchsnap_gadget_manifest::{GadgetIcon, PermissionsDef};
 
 use super::PortError;
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};

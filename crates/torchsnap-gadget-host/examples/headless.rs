@@ -57,7 +57,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
 };
@@ -224,13 +224,15 @@ impl HostServices for HeadlessServices {
         Ok(BTreeMap::new())
     }
     fn emit(&self, _event: HostEvent) {}
-    fn interaction_stamp(&self) -> Option<torchsnap_builtin_gadgets::UserStamp> {
+    fn interaction_stamp(
+        &self,
+    ) -> Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp> {
         None
     }
     fn apply_gadget_effects(
         &self,
         gadget_id: &GadgetId,
-        _stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         _effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         eprintln!("effects of a background call of {gadget_id} dropped: no launcher");

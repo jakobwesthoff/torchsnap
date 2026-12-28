@@ -31,8 +31,8 @@ use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
 
 use super::manifest::prefix_rules::{self, PrefixContext};
-use super::manifest::{Manifest, api};
 use torchsnap_base::console::{Level, Log};
+use torchsnap_gadget_manifest::{Manifest, api};
 
 use super::bindings::outcome_of;
 use super::guest_lane::{

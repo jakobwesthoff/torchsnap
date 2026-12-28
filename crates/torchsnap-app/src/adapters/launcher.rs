@@ -16,7 +16,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
 use torchsnap_gadget_host::GadgetHost;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_gadget_services::host_api::commands::types::{
     self as core_types, Effect, ResultSource,
@@ -108,7 +108,7 @@ impl LauncherPort for CoreLauncher {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_builtin_gadgets::UserStamp,
+        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -123,7 +123,7 @@ impl LauncherPort for CoreLauncher {
         key: &str,
         serial: u64,
         slot: Slot,
-        stamp: torchsnap_builtin_gadgets::UserStamp,
+        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -178,7 +178,7 @@ impl LauncherPort for CoreLauncher {
         &self,
         session: &ViewSession,
         input: ViewInput,
-        stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         self.host.send_view(
             &session.gadget,

@@ -5,7 +5,7 @@
 //! A gadget's icon, for the sidebar and the Gadgets page.
 
 use gpui::{App, Entity, RenderImage};
-use torchsnap_gadget_runtime::manifest::{GadgetIcon, GadgetId};
+use torchsnap_gadget_manifest::{GadgetIcon, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::theme::IconStep;

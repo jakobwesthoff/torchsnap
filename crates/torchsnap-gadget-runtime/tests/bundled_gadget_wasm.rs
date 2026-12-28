@@ -48,8 +48,8 @@ use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_base::settings::{
     Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
 };
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
-use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_services::caps::{
     CapRequest, ClipboardCap, CommandCap, CommandProfile, FilesystemCap, HttpCap, OpenerCap,

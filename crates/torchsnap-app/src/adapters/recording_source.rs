@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use torchsnap_gadget_runtime::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 
 /// Serves `bytes` for every path and notes each read: the limit of a

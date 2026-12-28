@@ -8,19 +8,14 @@
 // The `manifest.toml` of every gadget: its schema and every
 // check that reads it live in `torchsnap-gadget-manifest`,
 // which the SDK's test harness calls too (ADR 0009). This
-// module names them where the host's code finds them, and
-// keeps what only the host does with a manifest: the prefix
-// rules for a gadget's code and finding the manifest error
-// in a failed load.
+// module keeps what only the host does with a manifest: the
+// prefix rules for a gadget's code and finding the manifest
+// error in a failed load.
 // =========================================================
 
-pub use torchsnap_gadget_manifest::{
-    ArgvConstraint, CommandPermissionDef, ConstraintSite, EntryRef, GadgetIcon, GadgetId,
-    GadgetIdError, GadgetMeta, ItemId, Manifest, ManifestError, ManifestPath, PermissionError,
-    PermissionsDef, ShortcutDef, StorageDef, ValueSpot, api, validate_entry_id, validate_gadget_id,
-};
-
 pub mod prefix_rules;
+
+use torchsnap_gadget_manifest::{ManifestError, PermissionError};
 
 /// The error of a failed gadget load that tells where in the manifest
 /// the problem sits, if the chain holds one. Its own message names the

@@ -22,7 +22,7 @@ use crate::models::install::InstallModel;
 use crate::ports::PortError;
 use crate::ports::install::{InstallChange, InstallPort};
 use crate::test_support::ids::gid;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 
 /// The app data directory the fake's gadgets directory lies in.
 pub const APP_DATA_DIR: &str = "/data";

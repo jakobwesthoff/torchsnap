@@ -476,7 +476,7 @@ fn the_page_of_a_gadget_lists_its_view_prefixes_apart_with_their_views(cx: &mut 
 #[test]
 fn a_view_prefix_row_names_its_view_by_its_title_and_without_one_by_its_name() {
     use super::pages::gadget::shown_view_name;
-    use torchsnap_builtin_gadgets::PrefixClaim;
+    use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
     let claim = |title: Option<&str>| PrefixClaim {
         prefix: "=".into(),
         lost_to: None,
@@ -628,7 +628,7 @@ fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
     let fake = app(cx, &[]);
     let mut pictured = native("pictured", "Pictured");
     pictured.icon = crate::ports::gadgets::GadgetIconRef::Manifest(
-        torchsnap_gadget_runtime::manifest::GadgetIcon::Asset("icon.png".to_owned()),
+        torchsnap_gadget_manifest::GadgetIcon::Asset("icon.png".to_owned()),
     );
     fake.set_gadgets(vec![pictured]);
     fake.announce(crate::ports::gadgets::GadgetsChange::Resync);

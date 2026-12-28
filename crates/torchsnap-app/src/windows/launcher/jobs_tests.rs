@@ -15,7 +15,7 @@
 use crate::test_support::ids::{address, gid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use futures::StreamExt as _;
@@ -89,7 +89,7 @@ impl LauncherPort for Probe {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.record();
         match self.outcome {
@@ -105,7 +105,7 @@ impl LauncherPort for Probe {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.execute(
             &address("", ""),
@@ -137,7 +137,7 @@ impl LauncherPort for Probe {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }

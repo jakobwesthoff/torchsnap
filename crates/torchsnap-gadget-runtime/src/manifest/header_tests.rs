@@ -5,7 +5,7 @@
 //! The order in which the header is judged, and the refused
 //! `[gadget] prefixes` key behind it.
 
-use super::*;
+use torchsnap_gadget_manifest::{Manifest, ManifestError, api};
 use torchsnap_gadget_services::gadget_source::test_helpers::minimal;
 
 /// The `api` of a host one minor ahead of this one.

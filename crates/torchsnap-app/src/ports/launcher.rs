@@ -12,10 +12,10 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 
 use torchsnap_base::error::SharedError;
-use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::images::image_pool::DecodeSource;

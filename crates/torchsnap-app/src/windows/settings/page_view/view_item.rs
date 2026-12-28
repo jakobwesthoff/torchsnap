@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     Pixels, Point, Task, WeakEntity, Window, div,
 };
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_ui::key_table::{KeyTable, all};
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};

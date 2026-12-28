@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
-use torchsnap_gadget_runtime::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_platform::Platform as AppPlatform;
 
 use super::*;

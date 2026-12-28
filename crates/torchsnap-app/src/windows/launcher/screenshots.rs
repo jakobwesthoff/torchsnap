@@ -11,7 +11,7 @@ mod docs_gallery;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
@@ -79,7 +79,7 @@ impl LauncherPort for FixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -90,7 +90,7 @@ impl LauncherPort for FixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -118,7 +118,7 @@ impl LauncherPort for FixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -160,7 +160,7 @@ impl LauncherPort for InlineFixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -171,7 +171,7 @@ impl LauncherPort for InlineFixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -193,7 +193,7 @@ impl LauncherPort for InlineFixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -420,7 +420,7 @@ impl LauncherPort for ViewFixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -431,7 +431,7 @@ impl LauncherPort for ViewFixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
@@ -478,7 +478,7 @@ impl LauncherPort for ViewFixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         Some(1)
     }

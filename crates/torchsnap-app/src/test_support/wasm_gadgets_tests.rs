@@ -35,7 +35,7 @@ fn archive_for_api(api: &str) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn hosts_api() -> String {
-    torchsnap_gadget_runtime::manifest::api::GADGET_PACKAGE_API
+    torchsnap_gadget_manifest::api::GADGET_PACKAGE_API
         .track()
         .to_string()
 }
@@ -219,8 +219,8 @@ fn awake_permissions() -> EdgePermissions {
             .join("../../gadgets/app-torchsnap-awake/manifest.toml"),
     )
     .expect("the awake manifest reads");
-    let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(&text)
-        .expect("the awake manifest parses");
+    let manifest =
+        torchsnap_gadget_manifest::Manifest::parse(&text).expect("the awake manifest parses");
     let permissions = manifest.permissions.expect("awake asks for permissions");
     EdgePermissions {
         http: None,

@@ -7881,6 +7881,7 @@ dependencies = [
  "torchsnap-builtin-gadgets",
  "torchsnap-control",
  "torchsnap-gadget-host",
+ "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
  "torchsnap-gadget-services",
  "torchsnap-gadget-ui",

@@ -27,7 +27,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use serde_json::json;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;

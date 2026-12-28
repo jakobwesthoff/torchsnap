@@ -10,6 +10,8 @@ Amended by [56. Run a gadget's periodic work from its timer subscriptions on one
 
 Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
 
+Amended by [89. Import the manifest crate by its own name in the host logic](0089-import-the-manifest-crate-by-its-own-name-in-the-host-logic.md)
+
 ## Context
 
 The host read a gadget's `manifest.toml` with `Manifest::parse` in

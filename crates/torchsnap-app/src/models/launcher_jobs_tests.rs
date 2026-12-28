@@ -5,7 +5,7 @@
 use crate::test_support::ids::{address, gid};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::TestAppContext;
@@ -29,7 +29,7 @@ impl LauncherPort for Unreachable {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
     }
@@ -40,7 +40,7 @@ impl LauncherPort for Unreachable {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
     }
@@ -62,7 +62,7 @@ impl LauncherPort for Unreachable {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -212,7 +212,7 @@ impl LauncherPort for HungIcons {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
@@ -225,7 +225,7 @@ impl LauncherPort for HungIcons {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
@@ -263,7 +263,7 @@ impl LauncherPort for HungIcons {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -528,7 +528,7 @@ impl LauncherPort for SomeHung {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
     }
@@ -539,7 +539,7 @@ impl LauncherPort for SomeHung {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_builtin_gadgets::UserStamp,
+        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
     }
@@ -573,7 +573,7 @@ impl LauncherPort for SomeHung {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_builtin_gadgets::UserStamp>,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         None
     }

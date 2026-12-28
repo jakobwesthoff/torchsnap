@@ -225,7 +225,7 @@ pub(super) const CALCULATOR_HISTORY: [(&str, u32); 5] = [
 /// Enter on it. The gadget stamps a record with the moment it makes it, so
 /// each is dated back to the age it has in the list.
 fn seed_calculator_history(gadgets: &NativeLauncher) -> Result<(), String> {
-    let stamp = torchsnap_builtin_gadgets::UserStamp {
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: Instant::now(),
     };
@@ -486,7 +486,7 @@ fn open_by_shortcut(
     view: &str,
 ) {
     use super::super::super::view_stack::{OpenOrigin, RequestedView};
-    let stamp = torchsnap_builtin_gadgets::UserStamp {
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: Instant::now(),
     };

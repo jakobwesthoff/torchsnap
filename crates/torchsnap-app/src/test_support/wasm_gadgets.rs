@@ -253,7 +253,7 @@ struct EdgePermissions {
     /// that changes where its requests go.
     http: Option<Arc<HttpCap>>,
     filesystem: Vec<String>,
-    command: Option<Vec<torchsnap_gadget_runtime::manifest::CommandPermissionDef>>,
+    command: Option<Vec<torchsnap_gadget_manifest::CommandPermissionDef>>,
 }
 
 impl EdgePermissions {

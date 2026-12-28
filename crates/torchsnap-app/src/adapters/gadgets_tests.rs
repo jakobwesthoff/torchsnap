@@ -256,11 +256,14 @@ use std::sync::Mutex;
 
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink, UserStamp};
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_contract::{
+    ErasedSearch, Gadget, GadgetEffectSink,
+};
 use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 

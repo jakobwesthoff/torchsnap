@@ -652,7 +652,7 @@ mod typed {
     use torchsnap_base::settings::page::{
         CallProblem, Field, PageLocation, PageProblem, SettingsPageError,
     };
-    use torchsnap_gadget_runtime::manifest::ManifestError;
+    use torchsnap_gadget_manifest::ManifestError;
 
     fn page_error(manifest: &str) -> SettingsPageError {
         let error: anyhow::Error = Manifest::parse(&minimal(manifest))

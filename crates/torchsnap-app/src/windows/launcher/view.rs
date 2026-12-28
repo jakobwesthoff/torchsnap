@@ -25,8 +25,8 @@ use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::stops::Stop;
 
 use gpui::{App, Context, OperatingSystem, Pixels, Point, SharedString, Task, Window};
-use torchsnap_builtin_gadgets::UserStamp;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};

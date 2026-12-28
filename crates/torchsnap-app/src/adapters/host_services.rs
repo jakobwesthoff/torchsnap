@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use torchsnap_base::error::SharedError;
-use torchsnap_builtin_gadgets::UserStamp;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use gpui::PathPromptOptions;
 use tokio::sync::broadcast;

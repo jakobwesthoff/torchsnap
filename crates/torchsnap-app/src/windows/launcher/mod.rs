@@ -32,7 +32,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 use self::root::LauncherRoot;
 use torchsnap_base::settings::keys;
 use torchsnap_base::time::local_time;
-use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;

@@ -13,7 +13,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_gadget_host::LoadFailure;
-use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
@@ -28,7 +28,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::launcher::{OpenRefused, ViewMessage, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
-use torchsnap_builtin_gadgets::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
 
 use crate::ports::gadgets::{
     GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
