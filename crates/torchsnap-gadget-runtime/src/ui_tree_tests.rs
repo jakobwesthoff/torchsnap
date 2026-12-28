@@ -3,12 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::{Value, json};
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_ui_kit::{Action, Icon};
 
 use super::*;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
 use torchsnap_gadget_services::host_api::views::TreeReply;
+use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -38,8 +40,16 @@ fn answer(results: Option<TreeJson>, inline: Option<TreeJson>) -> SearchAnswer {
     SearchAnswer { results, inline }
 }
 
+fn grants<'a>(gadget: &'a GadgetId, apps: Option<&'a dyn ResolveAppIcon>) -> IconGrants<'a> {
+    IconGrants {
+        gadget,
+        app_icons: apps,
+        favicons: false,
+    }
+}
+
 fn convert(answer: SearchAnswer, permitted: bool) -> Converted {
-    convert_answer(answer, &gid("calc"), permitted, None)
+    convert_answer(answer, &grants(&gid("calc"), None), permitted)
 }
 
 fn entries(converted: &Converted) -> &[ScoredEntry] {
@@ -418,9 +428,8 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     let inline = inline_of("t", json!({ "icon": { "icon": { "app_icon": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
-        &gid("calc"),
+        &grants(&gid("calc"), Some(&Resolver)),
         true,
-        Some(&Resolver),
     );
     assert!(converted.warnings.is_empty());
     let Some(GadgetResponse::WithInline {
@@ -455,7 +464,12 @@ fn take_view_as(tree: &Value, root: Root) -> ConvertedView {
             &mut Vec::new(),
         )
     };
-    convert_view(&tree_json(tree), root, &gid("calc"), None, &mut markdown)
+    convert_view(
+        &tree_json(tree),
+        root,
+        &grants(&gid("calc"), None),
+        &mut markdown,
+    )
 }
 
 #[test]

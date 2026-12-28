@@ -101,6 +101,17 @@ pub(super) struct InstanceSlot {
 }
 
 impl InstanceSlot {
+    /// What the icon gate knows of this gadget.
+    pub(super) fn icon_grants(&self) -> crate::bindings::IconGrants<'_> {
+        crate::bindings::IconGrants {
+            gadget: &self.gadget_id,
+            app_icons: self.app_icons.as_ref().map(|resolver| {
+                resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
+            }),
+            favicons: self.caps.website_metadata.is_some(),
+        }
+    }
+
     /// Return a clone of the live instance, creating one
     /// via `runtime.instantiate` if the slot is empty.
     pub(super) fn ensure_instance(self: &Arc<Self>) -> anyhow::Result<Arc<WasmGadgetInstance>> {
@@ -164,6 +175,7 @@ impl InstanceSlot {
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),
                 app_icons: self.app_icons.clone(),
+                favicons: self.caps.website_metadata.is_some(),
                 // A new instance brings a new intake, so a reload or an update
                 // reads the package's files afresh.
                 images: crate::view_images::ImageIntake::new(Some({

@@ -755,17 +755,8 @@ impl ErasedSearch for WasmGadgetBridge {
         else {
             return Arc::from([]);
         };
-        let resolver = self
-            .slot
-            .app_icons
-            .as_ref()
-            .map(|r| r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon);
         catalog.snapshot(|entries| {
-            crate::bindings::resolve_catalog_entries_asset_icons(
-                entries,
-                &self.slot.gadget_id,
-                resolver,
-            )
+            crate::bindings::resolve_catalog_entries_asset_icons(entries, &self.slot.icon_grants())
         })
     }
 
@@ -825,11 +816,8 @@ impl ErasedSearch for WasmGadgetBridge {
                 }
                 let mut converted = crate::ui_tree::convert_answer(
                     answer,
-                    &self.slot.gadget_id,
+                    &self.slot.icon_grants(),
                     self.inline_permitted(),
-                    self.slot.app_icons.as_ref().map(|r| {
-                        r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
-                    }),
                 );
                 // The package files of an inline view come through the
                 // intake of the instance's views, so a search and a view

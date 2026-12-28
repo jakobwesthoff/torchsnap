@@ -2927,6 +2927,31 @@ fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
 }
 
 #[test]
+fn the_icon_gate_allows_favicons_iff_website_metadata_is_provisioned() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+
+    let without = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    assert!(!without.slot.icon_grants().favicons);
+
+    let service =
+        torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService::new(
+            tmp.path().join("metadata"),
+            &torchsnap_base::settings::notifier::SettingsNotifier::new(),
+            30,
+        )
+        .expect("construct the metadata service");
+    let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        website_metadata: Some(Arc::new(
+            torchsnap_gadget_services::caps::WebsiteMetadataCap::new(Arc::new(service)),
+        )),
+        ..test_caps_inner()
+    });
+    let with =
+        test_bridge_with_caps("minimal-gadget", tmp.path(), caps).expect("bridge construction");
+    assert!(with.slot.icon_grants().favicons);
+}
+
+#[test]
 fn new_surfaces_compile_errors() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bad_gadget_dir = tmp.path().join("bad-gadget");

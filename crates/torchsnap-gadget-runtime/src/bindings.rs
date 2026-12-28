@@ -274,28 +274,43 @@ use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 
+/// What the gate knows of the gadget whose icons it takes.
+#[derive(Clone, Copy)]
+pub(crate) struct IconGrants<'a> {
+    pub gadget: &'a GadgetId,
+    /// Resolves application identifiers. Present with the `app-icons`
+    /// permission.
+    pub app_icons: Option<&'a dyn ResolveAppIcon>,
+    /// Whether the gadget has the `website-metadata` permission, without
+    /// which it may draw no favicon.
+    pub favicons: bool,
+}
+
 /// Rewrite gadget-relative `AssetIcon` paths and resolve `AppIcon`
 /// entries in catalog entries. Returns warning messages for any rejected
 /// icons, for the caller to route to the gadget's log.
 #[must_use = "warnings should be surfaced to the gadget's log"]
-pub fn resolve_catalog_entries_asset_icons(
+pub(crate) fn resolve_catalog_entries_asset_icons(
     entries: &mut [native::CatalogEntry],
-    gadget_id: &GadgetId,
-    app_icons: Option<&dyn ResolveAppIcon>,
+    grants: &IconGrants,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     for entry in entries {
-        resolve_entry_icon(&mut entry.icon, gadget_id, app_icons, &mut warnings);
+        resolve_entry_icon(&mut entry.icon, grants, &mut warnings);
     }
     warnings
 }
 
 pub(crate) fn resolve_entry_icon(
     slot: &mut Option<torchsnap_ui_kit::Icon>,
-    gadget_id: &GadgetId,
-    app_icons: Option<&dyn ResolveAppIcon>,
+    grants: &IconGrants,
     warnings: &mut Vec<String>,
 ) {
+    let IconGrants {
+        gadget: gadget_id,
+        app_icons,
+        favicons,
+    } = *grants;
     if let Some(torchsnap_ui_kit::Icon::AppIcon(identifier)) = slot.as_ref() {
         // Cloned so the identifier is still available for the warning
         // message after `slot` is reassigned below.
@@ -336,8 +351,14 @@ pub(crate) fn resolve_entry_icon(
         AssetPathClass::Relative => {
             *path = format!("torchsnap-gadget://localhost/{gadget_id}/{path}");
         }
+        // A host-issued URL passes through unchanged.
+        AssetPathClass::HostFavicon if favicons => {}
         AssetPathClass::HostFavicon => {
-            // A host-issued URL passes through unchanged.
+            warnings.push(format!(
+                "AssetIcon path `{path}` is a favicon, which requires the \
+                 `website-metadata` permission; dropping icon."
+            ));
+            *slot = None;
         }
         AssetPathClass::InvalidHostFavicon => {
             warnings.push(format!(

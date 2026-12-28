@@ -30,8 +30,11 @@ pub(crate) fn view_tree(tree: &Value) -> Arc<ViewTree> {
     match convert_view(
         &tree_json(tree),
         Root::View,
-        &gid("test"),
-        None,
+        &crate::bindings::IconGrants {
+            gadget: &gid("test"),
+            app_icons: None,
+            favicons: false,
+        },
         &mut markdown,
     )
     .tree

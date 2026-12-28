@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields. They deleted everything on one side of the cursor before.
 - A gadget with the id `catalog` no longer makes its own rows or the
   applications and commands disappear from the result list.
+- A gadget could show a website's stored favicon without the
+  `website-metadata` permission.
 
 ## [0.18.0] - 2026-12-27
 

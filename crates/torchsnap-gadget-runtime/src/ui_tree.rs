@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_gadget_manifest::ItemId;
 
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::index::{TreeIndex, index};
@@ -27,13 +27,12 @@ use torchsnap_gadget_ui_host::model::{Caps, validate_results_with};
 use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui_kit::{Icon, InlineTree, Primitive};
 
-use super::bindings::resolve_entry_icon;
+use super::bindings::{IconGrants, resolve_entry_icon};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_services::host_api::commands::types::{
     GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
 use torchsnap_gadget_services::host_api::views::{ParsedMarkdown, ViewTree};
-use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 
 /// The tables of one search answer, as lifted from the guest.
 #[derive(Debug, Clone, Default)]
@@ -59,22 +58,16 @@ pub(crate) struct Converted {
 /// asset paths become the gadget's asset URL, app icons go through the
 /// resolver, and anything else is dropped with a warning. The node or row
 /// the icon belonged to stays.
-fn gate_icon(
-    icon: Icon,
-    gadget_id: &GadgetId,
-    app_icons: Option<&dyn ResolveAppIcon>,
-    warnings: &mut Vec<String>,
-) -> Option<Icon> {
+fn gate_icon(icon: Icon, grants: &IconGrants, warnings: &mut Vec<String>) -> Option<Icon> {
     let mut slot = Some(icon);
-    resolve_entry_icon(&mut slot, gadget_id, app_icons, warnings);
+    resolve_entry_icon(&mut slot, grants, warnings);
     slot
 }
 
 /// The gate every icon of a row of `gadget_id` passes. The validator runs
 /// it once, over the rows it keeps.
 struct Gate<'a> {
-    gadget_id: &'a GadgetId,
-    app_icons: Option<&'a dyn ResolveAppIcon>,
+    grants: &'a IconGrants<'a>,
     warnings: &'a mut Vec<String>,
 }
 
@@ -82,17 +75,16 @@ impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
     type Icon = Icon;
 
     fn icon(&mut self, icon: Icon) -> Option<Icon> {
-        gate_icon(icon, self.gadget_id, self.app_icons, self.warnings)
+        gate_icon(icon, self.grants, self.warnings)
     }
 }
 
 /// The picture icons of a checked tree that pass the gate every icon of
-/// `gadget_id` passes, with what the launcher draws for each. An icon the
+/// the gadget passes, with what the launcher draws for each. An icon the
 /// gate drops is missing from the table and draws nothing.
 fn gate_icons(
     icons: &[&Icon],
-    gadget_id: &GadgetId,
-    app_icons: Option<&dyn ResolveAppIcon>,
+    grants: &IconGrants,
     warnings: &mut Vec<String>,
 ) -> HashMap<Icon, Icon> {
     let mut gated = HashMap::new();
@@ -100,23 +92,23 @@ fn gate_icons(
         if gated.contains_key(*icon) {
             continue;
         }
-        if let Some(drawn) = gate_icon((*icon).clone(), gadget_id, app_icons, warnings) {
+        if let Some(drawn) = gate_icon((*icon).clone(), grants, warnings) {
             gated.insert((*icon).clone(), drawn);
         }
     }
     gated
 }
 
-/// Convert the tables of `gadget_id`'s answer.
+/// Convert the tables of the answer of the gadget `grants` names.
 ///
 /// `inline_permitted` is the gadget's `inline-view` permission: an inline
 /// view from a gadget without it is dropped before validation.
 pub(crate) fn convert_answer(
     answer: SearchAnswer,
-    gadget_id: &GadgetId,
+    grants: &IconGrants,
     inline_permitted: bool,
-    app_icons: Option<&dyn ResolveAppIcon>,
 ) -> Converted {
+    let gadget_id = grants.gadget;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
 
@@ -125,8 +117,7 @@ pub(crate) fn convert_answer(
     // new search.
     let results = answer.results.and_then(|tree| {
         let mut gate = Gate {
-            gadget_id,
-            app_icons,
+            grants,
             warnings: &mut warnings,
         };
         match validate_results_with(&tree, &Caps::HOST, &mut gate) {
@@ -167,12 +158,7 @@ pub(crate) fn convert_answer(
         }
         Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
             Ok(inline) => {
-                let icons = gate_icons(
-                    &index(&inline.content).icons,
-                    gadget_id,
-                    app_icons,
-                    &mut warnings,
-                );
+                let icons = gate_icons(&index(&inline.content).icons, grants, &mut warnings);
                 InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.clone(),
                     key: inline.key,
@@ -258,12 +244,11 @@ pub(crate) struct ConvertedView {
 /// page's) with the host's caps and derive its tables once:
 /// the actions by actionable path, the overlay's dismiss command, the
 /// lists and grids, the images, and the picture icons through the gate
-/// every icon of `gadget_id` passes, and its markdown through `markdown`.
+/// every icon of the gadget passes, and its markdown through `markdown`.
 pub(crate) fn convert_view(
     tree: &TreeJson,
     root: Root,
-    gadget_id: &GadgetId,
-    app_icons: Option<&dyn ResolveAppIcon>,
+    grants: &IconGrants,
     markdown: &mut ParseMarkdown<'_>,
 ) -> ConvertedView {
     use torchsnap_gadget_services::host_api::views::TreeReply;
@@ -282,7 +267,7 @@ pub(crate) fn convert_view(
     };
 
     let view = ViewTree::from_checked(primitive, markdown, |icons| {
-        gate_icons(icons, gadget_id, app_icons, &mut warnings)
+        gate_icons(icons, grants, &mut warnings)
     });
     ConvertedView {
         tree: TreeReply::Valid(Arc::new(view)),

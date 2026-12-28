@@ -15,7 +15,7 @@ use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::{Action as UiAction, Icon};
 
 use super::*;
-use crate::bindings::resolve_catalog_entries_asset_icons;
+use crate::bindings::{IconGrants, resolve_catalog_entries_asset_icons};
 use torchsnap_base::console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
@@ -305,8 +305,18 @@ impl ResolveAppIcon for Resolver {
     }
 }
 
-fn through_the_gate(resolver: &Resolver) -> impl FnOnce(&mut [CatalogEntry]) -> Vec<String> + '_ {
-    move |entries| resolve_catalog_entries_asset_icons(entries, &gid("cat"), Some(resolver))
+fn through_the_gate(
+    resolver: &dyn ResolveAppIcon,
+) -> impl FnOnce(&mut [CatalogEntry]) -> Vec<String> + '_ {
+    move |entries| {
+        let cat = gid("cat");
+        let grants = IconGrants {
+            gadget: &cat,
+            app_icons: Some(resolver),
+            favicons: false,
+        };
+        resolve_catalog_entries_asset_icons(entries, &grants)
+    }
 }
 
 #[test]
@@ -404,9 +414,7 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
         calls: Mutex::new(0),
         path: "/cache/app.webp",
     };
-    let gate = |entries: &mut [CatalogEntry]| {
-        resolve_catalog_entries_asset_icons(entries, &gid("cat"), Some(&resolver))
-    };
+    let gate = |entries: &mut [CatalogEntry]| through_the_gate(&resolver)(entries);
 
     let first = rig.catalog.snapshot(gate);
     assert_eq!(first[0].icon, None, "the first read misses");

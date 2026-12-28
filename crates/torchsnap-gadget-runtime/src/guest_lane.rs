@@ -69,6 +69,9 @@ pub(crate) struct GuestUpdate {
 pub(crate) struct ViewTrees {
     pub(crate) gadget_id: GadgetId,
     pub(crate) app_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
+    /// Whether the views may draw favicons: the `website-metadata`
+    /// permission.
+    pub(crate) favicons: bool,
     /// Checks the image bytes of the views' calls and reads the package
     /// files their trees name.
     pub(crate) images: super::view_images::ImageIntake,
@@ -83,11 +86,12 @@ pub(crate) struct ViewTrees {
 }
 
 impl ViewTrees {
-    /// Views of `gadget_id` with no app icons, no opener and fresh intakes.
+    /// Views of `gadget_id` with no app icons, no favicons, no opener and fresh intakes.
     pub(crate) fn new(gadget_id: GadgetId) -> Self {
         Self {
             gadget_id,
             app_icons: None,
+            favicons: false,
             images: super::view_images::ImageIntake::default(),
             markdown: super::view_markdown::MarkdownIntake::default(),
             opener: None,
@@ -340,10 +344,13 @@ pub(crate) fn take_view(
     let converted = convert_view(
         tree,
         views.root_of(id),
-        &views.gadget_id,
-        views.app_icons.as_ref().map(|resolver| {
-            resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
-        }),
+        &crate::bindings::IconGrants {
+            gadget: &views.gadget_id,
+            app_icons: views.app_icons.as_ref().map(|resolver| {
+                resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
+            }),
+            favicons: views.favicons,
+        },
         &mut markdown,
     );
     for warning in markdown_warnings {

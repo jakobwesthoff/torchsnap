@@ -396,11 +396,36 @@ fn every_wit_extension_value_kind_decodes_to_the_model_value_of_the_same_kind() 
 // resolve_entry_icon
 // =====================================================
 
+/// A gadget with no permission an icon needs.
+fn grants(gadget: &GadgetId) -> IconGrants<'_> {
+    IconGrants {
+        gadget,
+        app_icons: None,
+        favicons: false,
+    }
+}
+
+/// A gadget with the `app-icons` permission.
+fn with_apps<'a>(gadget: &'a GadgetId, apps: &'a dyn ResolveAppIcon) -> IconGrants<'a> {
+    IconGrants {
+        app_icons: Some(apps),
+        ..grants(gadget)
+    }
+}
+
+/// A gadget with the `website-metadata` permission.
+fn with_favicons(gadget: &GadgetId) -> IconGrants<'_> {
+    IconGrants {
+        favicons: true,
+        ..grants(gadget)
+    }
+}
+
 #[test]
 fn relative_asset_path_is_rewritten_to_protocol_url() {
     let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon("assets/icon.svg".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     match slot {
         Some(torchsnap_ui_kit::Icon::AssetIcon(p)) => {
             assert_eq!(p, "torchsnap-gadget://localhost/zerotier/assets/icon.svg");
@@ -419,7 +444,7 @@ fn absolute_unix_path_drops_icon_and_warns() {
         "/var/cache/favicon.png".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
     assert!(slot.is_none(), "absolute path must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("/var/cache/favicon.png"));
@@ -432,7 +457,7 @@ fn absolute_windows_path_drops_icon_and_warns() {
         "C:\\cache\\fav.png".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
     assert!(slot.is_none(), "absolute path must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("C:\\cache\\fav.png"));
@@ -446,7 +471,7 @@ fn already_qualified_url_drops_icon_and_warns() {
         "torchsnap-gadget://localhost/other/secret.svg".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     assert!(slot.is_none());
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("torchsnap-gadget://"));
@@ -461,7 +486,7 @@ fn a_template_icon_of_a_wasm_gadget_drops_the_icon_and_warns() {
         "torchsnap-template-icon:///etc/secret.svg".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     assert!(slot.is_none());
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("torchsnap-template-icon://"));
@@ -478,7 +503,7 @@ fn parent_segments_drop_the_icon_and_warn() {
     ] {
         let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+        resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("`..`"), "{}", warnings[0]);
@@ -490,7 +515,7 @@ fn a_backslash_drops_the_icon_and_warns() {
     for path in ["assets\\icon.svg", "icon.svg\\", "\\icon.svg"] {
         let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+        resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("backslash"), "{}", warnings[0]);
@@ -502,7 +527,7 @@ fn a_colon_before_the_first_slash_drops_the_icon_and_warns() {
     for path in ["C:icon.svg", "a:b/c.svg", "data:image/png", "x:"] {
         let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+        resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("colon"), "{}", warnings[0]);
@@ -514,7 +539,7 @@ fn a_colon_after_the_first_slash_is_part_of_a_file_name() {
     let path = "assets/12:30.svg";
     let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(path.into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
     assert!(
         matches!(&slot, Some(torchsnap_ui_kit::Icon::AssetIcon(p)) if p.ends_with(path)),
         "{slot:?}"
@@ -531,7 +556,7 @@ fn dots_inside_a_segment_are_not_a_parent_segment() {
     ] {
         let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+        resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
         assert!(
             matches!(&slot, Some(torchsnap_ui_kit::Icon::AssetIcon(p)) if p.ends_with(path)),
             "`{path}` stays a relative asset path, got {slot:?}"
@@ -544,7 +569,7 @@ fn dots_inside_a_segment_are_not_a_parent_segment() {
 fn non_asset_icon_variants_are_untouched() {
     let mut slot = Some(torchsnap_ui_kit::Icon::HeroIcon("globe-alt".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     assert!(matches!(&slot, Some(torchsnap_ui_kit::Icon::HeroIcon(s)) if s == "globe-alt"));
     assert!(warnings.is_empty());
 }
@@ -555,7 +580,7 @@ fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
         torchsnap_gadget_services::host_api::commands::types::MAX_DATA_URL_BYTES + 1,
     )));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     assert_eq!(slot, None);
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("data URL"), "{warnings:?}");
@@ -566,7 +591,7 @@ fn a_data_url_at_the_size_limit_passes_unchanged() {
     let url = "x".repeat(torchsnap_gadget_services::host_api::commands::types::MAX_DATA_URL_BYTES);
     let mut slot = Some(torchsnap_ui_kit::Icon::DataUrl(url.clone()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("zerotier")), &mut warnings);
     assert_eq!(slot, Some(torchsnap_ui_kit::Icon::DataUrl(url)));
     assert!(warnings.is_empty());
 }
@@ -591,7 +616,7 @@ fn host_favicon_url_passes_through_unchanged() {
     let original = original.as_str();
     let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(original.into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &with_favicons(&gid("any-gadget")), &mut warnings);
 
     match &slot {
         Some(torchsnap_ui_kit::Icon::AssetIcon(p)) => assert_eq!(p, original),
@@ -601,6 +626,22 @@ fn host_favicon_url_passes_through_unchanged() {
         warnings.is_empty(),
         "host-favicon URL must not produce warnings, got: {warnings:?}",
     );
+}
+
+#[test]
+fn a_favicon_without_the_website_metadata_permission_is_dropped_with_a_warning() {
+    let key = torchsnap_storage::StorageKey::new("https://example.test/icon.png");
+    let url = torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url(
+        &key, "png",
+    );
+    let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(url));
+    let mut warnings = Vec::new();
+
+    resolve_entry_icon(&mut slot, &grants(&gid("any-gadget")), &mut warnings);
+
+    assert_eq!(slot, None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("website-metadata"), "{}", warnings[0]);
 }
 
 #[test]
@@ -618,7 +659,7 @@ fn a_favicon_url_that_names_no_cache_file_is_dropped_with_a_warning() {
         let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(url.clone()));
         let mut warnings = Vec::new();
 
-        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
+        resolve_entry_icon(&mut slot, &with_favicons(&gid("any-gadget")), &mut warnings);
 
         assert!(slot.is_none(), "{url} must lose its icon");
         assert_eq!(
@@ -663,7 +704,11 @@ fn app_icon_with_resolver_rewrites_to_cached_asset_path() {
     let resolver = StubAppIconResolver::returning(Some("/cache/gadget/abc.webp"));
     let mut slot = Some(torchsnap_ui_kit::Icon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
+    resolve_entry_icon(
+        &mut slot,
+        &with_apps(&gid("awake"), &resolver),
+        &mut warnings,
+    );
     match slot {
         Some(torchsnap_ui_kit::Icon::AssetIcon(p)) => assert_eq!(p, "/cache/gadget/abc.webp"),
         other => panic!("expected AssetIcon, got {other:?}"),
@@ -679,7 +724,11 @@ fn app_icon_resolver_receives_gadget_id_and_identifier() {
     let resolver = StubAppIconResolver::returning(Some("/cache/gadget/abc.webp"));
     let mut slot = Some(torchsnap_ui_kit::Icon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
+    resolve_entry_icon(
+        &mut slot,
+        &with_apps(&gid("awake"), &resolver),
+        &mut warnings,
+    );
     assert_eq!(
         resolver.last_call.borrow().as_ref(),
         Some(&("awake".to_string(), "com.if.Amphetamine".to_string()))
@@ -693,7 +742,11 @@ fn app_icon_unresolvable_drops_icon_and_warns() {
         "com.example.Missing".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
+    resolve_entry_icon(
+        &mut slot,
+        &with_apps(&gid("awake"), &resolver),
+        &mut warnings,
+    );
     assert!(slot.is_none(), "unresolvable app icon must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("com.example.Missing"));
@@ -703,7 +756,7 @@ fn app_icon_unresolvable_drops_icon_and_warns() {
 fn app_icon_without_resolver_drops_icon_and_warns_about_permission() {
     let mut slot = Some(torchsnap_ui_kit::Icon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, &gid("awake"), None, &mut warnings);
+    resolve_entry_icon(&mut slot, &grants(&gid("awake")), &mut warnings);
     assert!(slot.is_none(), "missing resolver must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("app-icons"));
@@ -717,8 +770,7 @@ fn non_app_icon_variants_untouched_with_resolver_present() {
     let mut warnings = Vec::new();
     resolve_entry_icon(
         &mut hero_slot,
-        &gid("zerotier"),
-        Some(&resolver),
+        &with_apps(&gid("zerotier"), &resolver),
         &mut warnings,
     );
     assert!(matches!(&hero_slot, Some(torchsnap_ui_kit::Icon::HeroIcon(s)) if s == "globe-alt"));
@@ -726,8 +778,7 @@ fn non_app_icon_variants_untouched_with_resolver_present() {
     let mut emoji_slot = Some(torchsnap_ui_kit::Icon::Emoji("🔥".into()));
     resolve_entry_icon(
         &mut emoji_slot,
-        &gid("zerotier"),
-        Some(&resolver),
+        &with_apps(&gid("zerotier"), &resolver),
         &mut warnings,
     );
     assert!(matches!(&emoji_slot, Some(torchsnap_ui_kit::Icon::Emoji(s)) if s == "🔥"));
@@ -737,8 +788,7 @@ fn non_app_icon_variants_untouched_with_resolver_present() {
     ));
     resolve_entry_icon(
         &mut data_url_slot,
-        &gid("zerotier"),
-        Some(&resolver),
+        &with_apps(&gid("zerotier"), &resolver),
         &mut warnings,
     );
     assert!(matches!(
@@ -767,8 +817,14 @@ fn app_icon_never_survives_the_catalog_pass() {
             keywords: vec![],
             actions: torchsnap_ui_kit::Actions::new(),
         }];
-        let _warnings =
-            resolve_catalog_entries_asset_icons(&mut catalog_entries, &gid("awake"), resolver_ref);
+        let awake = gid("awake");
+        let _warnings = resolve_catalog_entries_asset_icons(
+            &mut catalog_entries,
+            &IconGrants {
+                app_icons: resolver_ref,
+                ..grants(&awake)
+            },
+        );
         assert!(
             !matches!(
                 catalog_entries[0].icon,
