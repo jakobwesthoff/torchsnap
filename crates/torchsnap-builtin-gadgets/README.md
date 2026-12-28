@@ -17,9 +17,6 @@ is still open.
 Each gadget is a module of its own, and it puts entries into the launcher
 that you can search for and run:
 
-- `system_commands` offers the actions of the system, such as lock
-  screen, sleep, dark mode or empty trash, as far as this system has
-  them.
 - `app_launcher` offers the installed applications, to open them. It
   keeps them in memory and refreshes the list in the background.
 - `system_preferences` offers the panes of the system settings, to open
@@ -37,7 +34,7 @@ The host never looks inside a command. It gets the command as JSON with
 the entry and hands it back to `execute` when you run the entry.
 
 The gadgets need things from the operating system: the installed apps,
-the settings panes, the system actions and the clipboard. Each of these
+the settings panes and the clipboard. Each of these
 is a trait in `ports`, in the gadgets' own terms.
 The app implements the ports over `torchsnap-platform` and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. That way this
@@ -61,20 +58,8 @@ To add a gadget anyway, write a module that implements `Gadget` and
 `Search` and register it in `register_builtin_gadgets`. If it needs
 something new from the operating system, add a trait to `ports` and
 implement it in the app's adapters, as
-`crates/torchsnap-app/src/adapters/system.rs` does for the system
-actions:
-
-```rust
-impl SystemActions for PlatformSystemActions {
-    fn available(&self) -> Vec<SystemAction> {
-        // ...
-    }
-
-    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
-        // ...
-    }
-}
-```
+`crates/torchsnap-app/src/adapters/discovery.rs` does for the installed
+applications and the settings panes.
 
 ## Tests
 
@@ -90,5 +75,3 @@ wrote.
   system.
 - `src/clipboard/mod.rs` describes how the clipboard manager is built
   and how it starts and stops.
-- `crates/torchsnap-app/src/adapters/discovery.rs` implements the
-  discovery of applications and settings panes.

@@ -41,7 +41,7 @@ use crate::adapters::clipboard::PlatformClipboard;
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launcher::CoreLauncher;
-use crate::adapters::system::{PlatformAppLookup, PlatformSystemActions};
+use crate::adapters::system::PlatformAppLookup;
 use crate::bridge::main_thread::{MainThread, Recorder};
 
 /// How long [`BuiltinLauncher::wait_until_view_opens`] waits.
@@ -191,7 +191,6 @@ impl BuiltinLauncher {
             Arc::clone(&platform.icons),
         );
         let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
-        let system_actions = Arc::new(PlatformSystemActions::new(&platform));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),
             Arc::clone(&platform.icons),
@@ -235,7 +234,6 @@ impl BuiltinLauncher {
                 app_discovery,
                 settings_discovery,
                 clipboard,
-                system_actions,
             ),
             Native::SeededClipboard(entries) => host
                 .register_with_caps::<ClipboardGadget, _>(

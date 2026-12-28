@@ -4,17 +4,16 @@
 
 //! The platform's answers to the questions core asks of the system, other
 //! than the discoveries and the clipboard: where an application lives and
-//! what its icon looks like, and which system actions exist and running
-//! them. Core defines the traits (`AppLookup`, `SystemActions`) and this
-//! module implements them over the services of `torchsnap-platform`.
+//! what its icon looks like, and which system actions exist and starting
+//! one. The first implements core's `AppLookup` over the services of
+//! `torchsnap-platform`, the second backs the app's `HostServices`.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use image::DynamicImage;
 use tokio::sync::oneshot;
-use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
-use torchsnap_gadget_manifest::permissions::SystemAction as HostAction;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{
@@ -79,21 +78,21 @@ impl PlatformSystemActions {
         }
     }
 
-    /// The actions this platform has, in the order of [`HostAction::ALL`].
-    pub fn offered(&self) -> Vec<HostAction> {
+    /// The actions this platform has, in the order of [`SystemAction::ALL`].
+    pub fn offered(&self) -> Vec<SystemAction> {
         let features = self.features;
-        HostAction::ALL
+        SystemAction::ALL
             .into_iter()
             .filter(|action| match action {
-                HostAction::LockScreen => features.lock_screen,
-                HostAction::Sleep => features.sleep,
-                HostAction::Restart => features.restart,
-                HostAction::ShutDown => features.shut_down,
-                HostAction::LogOut => features.log_out,
-                HostAction::ToggleDarkMode => features.dark_mode,
-                HostAction::EmptyTrash => features.trash,
-                HostAction::StartScreenSaver => features.screen_saver,
-                HostAction::EjectDisc => features.disc_drive,
+                SystemAction::LockScreen => features.lock_screen,
+                SystemAction::Sleep => features.sleep,
+                SystemAction::Restart => features.restart,
+                SystemAction::ShutDown => features.shut_down,
+                SystemAction::LogOut => features.log_out,
+                SystemAction::ToggleDarkMode => features.dark_mode,
+                SystemAction::EmptyTrash => features.trash,
+                SystemAction::StartScreenSaver => features.screen_saver,
+                SystemAction::EjectDisc => features.disc_drive,
             })
             .collect()
     }
@@ -101,7 +100,7 @@ impl PlatformSystemActions {
     /// Runs `action` and answers once the system took it on. The system may
     /// wait for the user's consent for any length of time, so the work has a
     /// thread of its own: the runtime's blocking pool would hold up a quit.
-    pub fn start(&self, action: HostAction) -> oneshot::Receiver<Result<(), HostError>> {
+    pub fn start(&self, action: SystemAction) -> oneshot::Receiver<Result<(), HostError>> {
         let work = self.work(action);
         let (answer, receiver) = oneshot::channel();
         let spawned = std::thread::Builder::new()
@@ -122,59 +121,31 @@ impl PlatformSystemActions {
     }
 
     /// The call of the platform service that `action` is.
-    fn work(&self, action: HostAction) -> Box<dyn FnOnce() -> PlatformResult<()> + Send> {
+    fn work(&self, action: SystemAction) -> Box<dyn FnOnce() -> PlatformResult<()> + Send> {
         let session = Arc::clone(&self.session);
         match action {
-            HostAction::LockScreen => Box::new(move || session.lock_screen()),
-            HostAction::Sleep => Box::new(move || session.sleep()),
-            HostAction::Restart => Box::new(move || session.restart()),
-            HostAction::ShutDown => Box::new(move || session.shut_down()),
-            HostAction::LogOut => Box::new(move || session.log_out()),
-            HostAction::ToggleDarkMode => {
+            SystemAction::LockScreen => Box::new(move || session.lock_screen()),
+            SystemAction::Sleep => Box::new(move || session.sleep()),
+            SystemAction::Restart => Box::new(move || session.restart()),
+            SystemAction::ShutDown => Box::new(move || session.shut_down()),
+            SystemAction::LogOut => Box::new(move || session.log_out()),
+            SystemAction::ToggleDarkMode => {
                 let dark_mode = Arc::clone(&self.dark_mode);
                 Box::new(move || dark_mode.toggle())
             }
-            HostAction::EmptyTrash => {
+            SystemAction::EmptyTrash => {
                 let trash = Arc::clone(&self.trash);
                 Box::new(move || trash.empty())
             }
-            HostAction::StartScreenSaver => {
+            SystemAction::StartScreenSaver => {
                 let screen_saver = Arc::clone(&self.screen_saver);
                 Box::new(move || screen_saver.start())
             }
-            HostAction::EjectDisc => {
+            SystemAction::EjectDisc => {
                 let disc_drive = Arc::clone(&self.disc_drive);
                 Box::new(move || disc_drive.eject())
             }
         }
-    }
-}
-
-impl SystemActions for PlatformSystemActions {
-    fn available(&self) -> Vec<SystemAction> {
-        self.offered().into_iter().map(native_action).collect()
-    }
-
-    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
-        let action = HostAction::ALL
-            .into_iter()
-            .find(|&host| native_action(host) == action)
-            .expect("every native action has a host action");
-        self.work(action)().map_err(anyhow::Error::new)
-    }
-}
-
-fn native_action(action: HostAction) -> SystemAction {
-    match action {
-        HostAction::LockScreen => SystemAction::LockScreen,
-        HostAction::Sleep => SystemAction::Sleep,
-        HostAction::Restart => SystemAction::Restart,
-        HostAction::ShutDown => SystemAction::ShutDown,
-        HostAction::LogOut => SystemAction::LogOut,
-        HostAction::ToggleDarkMode => SystemAction::ToggleDarkMode,
-        HostAction::EmptyTrash => SystemAction::EmptyTrash,
-        HostAction::StartScreenSaver => SystemAction::StartScreenSaver,
-        HostAction::EjectDisc => SystemAction::EjectDisc,
     }
 }
 

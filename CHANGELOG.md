@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On macOS, **Sleep** puts the computer to sleep with the system's `pmset`
   tool, so it needs no permission to control other apps.
+- You can turn System Commands off. It is now a bundled gadget, which Settings
+  lists with a switch, and its subtitles say "this computer" where they said
+  "this Mac".
 - You can turn off Quit, Settings, Check for Updates and Developer Tools. They
   now come from a bundled gadget named Torchsnap Commands, which Settings lists
   with a switch.

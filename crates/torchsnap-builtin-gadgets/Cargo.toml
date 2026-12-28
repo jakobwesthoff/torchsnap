@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "The gadgets compiled into Torchsnap: app launcher, clipboard manager, system commands, system preferences and the built-in commands"
+description = "The gadgets compiled into Torchsnap: app launcher, clipboard manager and system preferences"
 
 [features]
 # `ClipboardGadget::seeded`: the clipboard gadget over a history a test or

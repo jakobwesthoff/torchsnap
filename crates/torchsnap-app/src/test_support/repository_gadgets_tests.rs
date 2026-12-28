@@ -36,6 +36,7 @@ fn the_gadgets_are_listed_by_name_as_the_app_lists_them() {
             "Dictionary",
             "Emoji Picker",
             "Open URL",
+            "System Commands",
             "System Settings",
             "Torchsnap Commands",
             "ZeroTier",
@@ -73,7 +74,7 @@ fn a_gadget_of_the_user_is_listed_only_when_asked_for() {
     let listed = described_gadgets(&[]);
 
     assert!(listed.iter().all(|gadget| gadget.name != "ZeroTier"));
-    assert_eq!(listed.len(), 11);
+    assert_eq!(listed.len(), 12);
 }
 
 #[test]

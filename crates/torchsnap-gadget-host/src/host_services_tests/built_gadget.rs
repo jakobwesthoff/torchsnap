@@ -1,0 +1,190 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A built gadget of the repository on a host.
+//!
+//! The component comes from `target/bundled-gadgets/` or from
+//! `cargo build --release` in `gadgets/`. With neither, a test skips
+//! unless `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which `just test` sets.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use super::super::*;
+use super::support::*;
+use torchsnap_base::console::Level;
+use torchsnap_base::console::testing::collecting_console;
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_manifest::{EntryRef, ItemId};
+use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
+use torchsnap_gadget_runtime::runtime::{CachedComponent, Compiler, WasmRuntime};
+use torchsnap_gadget_services::gadget_source::source::{
+    ArchiveSource, DirectorySource, GadgetSource,
+};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+
+/// The gadget a test runs: its id and the file name of its component.
+#[derive(Clone, Copy)]
+pub(super) struct Built {
+    pub(super) id: &'static str,
+    pub(super) wasm: &'static str,
+}
+
+/// How long a test waits for what happens on another thread.
+pub(super) const WAIT: Duration = Duration::from_secs(60);
+
+/// The built gadget, and the directory that keeps its files.
+fn source_of(
+    Built { id, wasm: file }: Built,
+) -> Option<(Arc<dyn GadgetSource + Send + Sync>, tempfile::TempDir)> {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let files = tempfile::tempdir().expect("tempdir");
+    let staged = repository.join(format!("target/bundled-gadgets/{id}.torchsnap"));
+    if staged.is_file() {
+        let source = ArchiveSource::open(&staged).expect("the staged archive opens");
+        return Some((Arc::new(source), files));
+    }
+    let wasm = repository.join(format!("gadgets/target/wasm32-wasip2/release/{file}"));
+    if !wasm.is_file() {
+        assert!(
+            std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() != Ok("1"),
+            "{id} has no build. Run `just stage-bundled-gadgets`"
+        );
+        log::warn!("skipping a test that runs a gadget: {id} has no build");
+        return None;
+    }
+    std::fs::copy(
+        repository.join(format!("gadgets/{id}/manifest.toml")),
+        files.path().join("manifest.toml"),
+    )
+    .expect("the manifest copies");
+    std::fs::copy(&wasm, files.path().join(file)).expect("the component copies");
+    let source = DirectorySource::open(files.path()).expect("the gadget opens");
+    Some((Arc::new(source), files))
+}
+
+pub(super) struct Running {
+    pub(super) host: TestHost,
+    pub(super) services: Arc<torchsnap_gadget_services::host_api::host::testing::RecordingHost>,
+    pub(super) collector: torchsnap_base::console::Collector,
+    pub(super) store: Arc<dyn SettingsStore>,
+    _files: tempfile::TempDir,
+}
+
+/// A fixture whose host holds `gadget`, registered as the loader registers
+/// a WASM gadget, with its collector and the directory of its files.
+pub(super) fn registered(
+    gadget: Built,
+) -> Option<(
+    Fixture,
+    torchsnap_base::console::Collector,
+    tempfile::TempDir,
+)> {
+    let (source, files) = source_of(gadget)?;
+    let mut fixture = fixture();
+    let (console, collector) = collecting_console();
+    fixture.host.set_console(console.clone());
+    let context = fixture.context();
+
+    let manifest = source.manifest().clone();
+    let requests = WasmGadgetBridge::cap_requests_from_manifest(&manifest, source.as_ref())
+        .expect("the capability requests resolve");
+    let runtime = Arc::new(WasmRuntime::new(Compiler::InProcess).expect("the runtime builds"));
+    let wasm = source.read_wasm().expect("the component reads");
+    let compile_cache = torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
+        let mut cached = CachedComponent::new(
+            Arc::clone(&runtime),
+            console.clone(),
+            Arc::clone(&source),
+            dir.to_path_buf(),
+        );
+        // A gadget that does not compile fails where it registers.
+        drop(cached.acquire());
+    });
+    let data = fixture.dir.path().join("data");
+    fixture
+        .host
+        .register_with_caps::<WasmGadgetBridge, _>(
+            &gid(gadget.id),
+            requests,
+            &context,
+            Some(source.root_path()),
+            |caps| {
+                WasmGadgetBridge::new(
+                    manifest,
+                    Arc::clone(&runtime),
+                    console,
+                    Arc::clone(&source),
+                    &data,
+                    compile_cache,
+                    caps,
+                )
+            },
+            GadgetSourceKind::System,
+        )
+        .expect("the gadget registers");
+
+    Some((fixture, collector, files))
+}
+
+/// A started host that holds `gadget`.
+pub(super) fn running(gadget: Built) -> Option<Running> {
+    let (mut fixture, collector, files) = registered(gadget)?;
+    fixture.host.initialize_and_start();
+    let services = Arc::clone(&fixture.services);
+    let store = Arc::clone(&fixture.store);
+    let host = TestHost {
+        host: Arc::new(fixture.host),
+        dir: fixture.dir,
+    };
+    host.start_gadgets();
+    Some(Running {
+        host,
+        services,
+        collector,
+        store,
+        _files: files,
+    })
+}
+
+/// Searches until the gadget, which starts in the background, answers
+/// with its row `item`.
+pub(super) fn row(host: &GadgetHost, gadget: Built, query: &str, item: &str) -> EntryRef {
+    let started = Instant::now();
+    loop {
+        let (sink, received, _arrived) = collecting_sink();
+        torchsnap_base::runtime::block_on(host.search(query, sink));
+        let found = received
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .any(|message| {
+                matches!(message, SearchMessage::SearchResults { entries, .. }
+                    if entries.iter().any(|entry| entry.inner.id.as_str() == item))
+            });
+        if found {
+            return EntryRef::new(gid(gadget.id), ItemId::new(item));
+        }
+        assert!(started.elapsed() < WAIT, "no row {item} for {query:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub(super) fn run_row(host: &GadgetHost, entry: &EntryRef) -> Vec<Effect> {
+    let stamp = UserStamp {
+        value: 1,
+        user_event_at: Instant::now(),
+    };
+    host.execute(entry, Slot::Primary, Some(stamp))
+        .expect("the row runs")
+}
+
+pub(super) fn errors(collector: &torchsnap_base::console::Collector) -> Vec<String> {
+    collector
+        .records()
+        .iter()
+        .filter(|record| record.level == Level::Error)
+        .map(|record| record.message.clone())
+        .collect()
+}

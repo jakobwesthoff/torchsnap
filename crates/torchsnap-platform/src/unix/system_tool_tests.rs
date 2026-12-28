@@ -11,7 +11,7 @@ fn a_tool_that_succeeds_answers_with_its_trimmed_output() {
     let mut command = Command::new("sh");
     command.args(["-c", "printf '  dark\\n'"]);
 
-    let output = run("DarkMode::is_enabled", command).expect("sh exits 0");
+    let output = run("DarkMode::toggle", command).expect("sh exits 0");
 
     assert_eq!(output, "dark");
 }

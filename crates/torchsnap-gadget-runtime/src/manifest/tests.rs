@@ -637,6 +637,10 @@ fn every_gadget_manifest_parses() {
             include_str!("../../../../gadgets/app-torchsnap-builtin-commands/manifest.toml"),
         ),
         (
+            "app-torchsnap-system-commands",
+            include_str!("../../../../gadgets/app-torchsnap-system-commands/manifest.toml"),
+        ),
+        (
             "app-torchsnap-calculator",
             include_str!("../../../../gadgets/app-torchsnap-calculator/manifest.toml"),
         ),

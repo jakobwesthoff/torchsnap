@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
-use torchsnap_builtin_gadgets::{app_launcher, clipboard, system_commands, system_preferences};
+use torchsnap_builtin_gadgets::{app_launcher, clipboard, system_preferences};
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
@@ -37,29 +37,7 @@ pub fn register_builtin_gadgets(
     system_clipboard: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard,
     >,
-    system_actions: std::sync::Arc<
-        dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
-    >,
 ) {
-    let outcome = host.register_with_caps::<system_commands::SystemCommandsGadget, _>(
-        system_commands::gadget_id(),
-        system_commands::SystemCommandsGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(system_commands::SystemCommandsGadget::new(
-                caps,
-                system_actions,
-            ))
-        },
-        GadgetSourceKind::Builtin,
-    );
-    report_builtin(
-        host,
-        system_commands::gadget_id(),
-        system_commands::gadget_id().as_str(),
-        outcome,
-    );
     let outcome = host.register_with_caps::<app_launcher::AppLauncherGadget, _>(
         app_launcher::gadget_id(),
         app_launcher::AppLauncherGadget::cap_requests(),

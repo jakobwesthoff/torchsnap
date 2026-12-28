@@ -911,6 +911,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "system-commands-gadget"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "torchsnap-gadget-sdk",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

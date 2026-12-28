@@ -50,7 +50,6 @@ use torchsnap_builtin_gadgets::ports::installed_apps::{
 use torchsnap_builtin_gadgets::ports::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
-use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -59,7 +58,7 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_manifest::permissions::SystemAction as HostAction;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
@@ -105,16 +104,6 @@ impl SystemClipboard for NoDesktop {
 
     fn write(&self, _contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
         anyhow::bail!("a process without a desktop has no clipboard")
-    }
-}
-
-impl SystemActions for NoDesktop {
-    fn available(&self) -> Vec<SystemAction> {
-        Vec::new()
-    }
-
-    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
-        anyhow::bail!("a process without a desktop has no system action {action:?}")
     }
 }
 
@@ -191,12 +180,12 @@ impl HostServices for HeadlessServices {
             .expect("the receiver is still here");
         panel
     }
-    fn system_actions(&self) -> Vec<HostAction> {
+    fn system_actions(&self) -> Vec<SystemAction> {
         Vec::new()
     }
     fn start_system_action(
         &self,
-        action: HostAction,
+        action: SystemAction,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
         let (answer, receiver) = tokio::sync::oneshot::channel();
         // The receiver is held here, so the send cannot fail.
@@ -421,7 +410,6 @@ fn main() -> anyhow::Result<()> {
         &context,
         NoDesktop,
         NoDesktop,
-        Arc::new(NoDesktop),
         Arc::new(NoDesktop),
     );
     let mut sources = GadgetSources::new();

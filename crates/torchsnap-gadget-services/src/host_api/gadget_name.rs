@@ -49,19 +49,13 @@ pub enum DisplayNameError {
     Collides { with: String },
 }
 
-/// The labels of the native gadgets: the ones Settings lists, and the
-/// system commands gadget, which it does not. A WASM gadget may not take one
-/// as its display name.
+/// The labels of the native gadgets. A WASM gadget may not take one as its
+/// display name.
 ///
 /// The list lives here, not with the gadgets, so that the name check and
 /// everything that installs gadgets need no knowledge of the native ones.
 /// A test in `gadget_loader` compares it with the labels the gadgets report.
-pub const NATIVE_GADGET_LABELS: [&str; 4] = [
-    "App Launcher",
-    "Clipboard",
-    "System Settings",
-    "System Commands",
-];
+pub const NATIVE_GADGET_LABELS: [&str; 3] = ["App Launcher", "Clipboard", "System Settings"];
 
 /// The names no gadget may take before any gadget has loaded: the app's
 /// and the native gadgets'.

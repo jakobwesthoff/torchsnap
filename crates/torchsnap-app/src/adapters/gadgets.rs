@@ -46,7 +46,6 @@ pub(crate) fn describe(
     mut pages: HashMap<GadgetId, SettingsPage>,
 ) -> Vec<GadgetDescription> {
     let natives = torchsnap_builtin_gadgets::listed_metadata();
-    let unlisted = torchsnap_builtin_gadgets::unlisted_ids();
     let mut described: Vec<GadgetDescription> = sources
         .into_iter()
         .filter_map(|(id, source)| {
@@ -65,9 +64,7 @@ pub(crate) fn describe(
                 });
             }
             let Some(native) = natives.iter().find(|native| native.id == id.as_str()) else {
-                if !unlisted.contains(&&id) {
-                    log::warn!("the gadget {id} has no description, so Settings does not list it");
-                }
+                log::warn!("the gadget {id} has no description, so Settings does not list it");
                 return None;
             };
             Some(GadgetDescription {

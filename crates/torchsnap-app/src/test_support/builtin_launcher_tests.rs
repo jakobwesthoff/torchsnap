@@ -17,8 +17,18 @@ use crate::test_support::wasm_gadgets::{Edge, build_for_test};
 /// How long a test waits for gadgets that start on threads of their own.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A platform with one installed app, which the app launcher answers to
+/// "lock".
 fn fake_platform() -> Platform {
-    torchsnap_platform::fake::Fake::new().platform()
+    let fake = torchsnap_platform::fake::Fake::new();
+    fake.state().apps = vec![torchsnap_platform::DiscoveredApp {
+        id: "/Applications/Lockbook.app".to_owned(),
+        name: "Lockbook".to_owned(),
+        path: "/Applications/Lockbook.app".into(),
+        bundle_id: None,
+        keywords: Vec::new(),
+    }];
+    fake.platform()
 }
 
 /// Asks the search of `launcher` for `query` again, until `found` takes the
@@ -89,28 +99,25 @@ fn a_seeded_clipboard_launcher_runs_the_clipboard_gadget_and_no_other_built_in_g
     let rows = rows_until(gadgets.launcher().as_ref(), "clipboard", |rows| {
         !rows.is_empty()
     });
-    let system = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
+    let apps = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
 
     assert!(
         rows.iter()
             .all(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
     );
-    assert!(
-        system.is_empty(),
-        "the system commands do not run: {system:?}"
-    );
+    assert!(apps.is_empty(), "the app launcher does not run: {apps:?}");
 }
 
 /// The control of the two tests around it: the word they search for does
-/// answer a row where the system commands run.
+/// answer a row where the app launcher runs.
 #[test]
-fn a_launcher_with_every_native_gadget_answers_the_system_commands() {
+fn a_launcher_with_every_native_gadget_answers_the_installed_app() {
     let gadgets =
         BuiltinLauncher::start_with(fake_platform(), Setup::native()).expect("the launcher starts");
 
     rows_until(gadgets.launcher().as_ref(), "lock", |rows| {
         rows.iter()
-            .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
+            .any(|row| row.source.as_str() == "app-torchsnap-launcher")
     });
 }
 

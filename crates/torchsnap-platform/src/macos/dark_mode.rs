@@ -9,7 +9,7 @@ use std::process::Command;
 
 use super::apple_script::apple_script;
 use crate::unix::system_tool::run;
-use crate::{DarkMode, PlatformError, PlatformResult};
+use crate::{DarkMode, PlatformResult};
 
 pub struct MacDarkMode;
 
@@ -20,33 +20,7 @@ fn appearance(statement: &str) -> Command {
     ))
 }
 
-/// Reads the answer of `get dark mode`, which AppleScript prints as
-/// `true` or `false`.
-fn parse_enabled(answer: &str) -> PlatformResult<bool> {
-    match answer {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        other => Err(PlatformError::failed(
-            "DarkMode::is_enabled",
-            format!("System Events answered {other:?}"),
-        )),
-    }
-}
-
 impl DarkMode for MacDarkMode {
-    fn is_enabled(&self) -> PlatformResult<bool> {
-        let answer = run("DarkMode::is_enabled", appearance("get dark mode"))?;
-        parse_enabled(&answer)
-    }
-
-    fn set_enabled(&self, enabled: bool) -> PlatformResult<()> {
-        run(
-            "DarkMode::set_enabled",
-            appearance(&format!("set dark mode to {enabled}")),
-        )
-        .map(drop)
-    }
-
     fn toggle(&self) -> PlatformResult<()> {
         run(
             "DarkMode::toggle",

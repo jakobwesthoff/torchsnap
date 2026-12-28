@@ -1,0 +1,160 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The built System Commands gadget on a host: an action is started once,
+//! the launcher hears of its end only when the system answered, and a
+//! computer that offers nothing gets no rows.
+
+use std::sync::atomic::Ordering;
+
+use super::super::*;
+use super::built_gadget::*;
+use super::support::*;
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::host::HostError;
+
+const SYSTEM_COMMANDS: Built = Built {
+    id: "app-torchsnap-system-commands",
+    wasm: "system_commands_gadget.wasm",
+};
+
+/// Whether the host heard `effect` of the gadget under the stamp of
+/// [`run_row`]'s key press.
+fn heard(running: &Running, effect: &str) -> bool {
+    running.services.wait_for_call(
+        &format!(
+            "apply_gadget_effects {} Some(1) [{effect:?}]",
+            SYSTEM_COMMANDS.id
+        ),
+        WAIT,
+    )
+}
+
+#[test]
+fn the_launcher_closes_once_the_system_accepted_the_action() {
+    let Some(running) = running(SYSTEM_COMMANDS) else {
+        return;
+    };
+    let entry = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
+
+    assert_eq!(run_row(&running.host, &entry), []);
+
+    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+    assert_eq!(
+        running.services.calls()[0],
+        "start_system_action sleep",
+        "{:?}",
+        running.services.calls()
+    );
+    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    running.host.disable_all();
+}
+
+#[test]
+fn a_failed_action_shows_its_message() {
+    let Some(running) = running(SYSTEM_COMMANDS) else {
+        return;
+    };
+    *running
+        .services
+        .system_action_error
+        .lock()
+        .expect("not poisoned") = Some("the system refused".to_owned());
+    let entry = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
+
+    assert_eq!(run_row(&running.host, &entry), []);
+
+    assert!(
+        heard(&running, "show-message"),
+        "{:?}",
+        running.services.calls()
+    );
+    running.host.disable_all();
+}
+
+/// The system can wait for the user's consent for longer than a call of a
+/// gadget may run. No call waits with it: the gadget answers the next row
+/// meanwhile and stays on.
+#[test]
+fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
+    let Some(running) = running(SYSTEM_COMMANDS) else {
+        return;
+    };
+    running
+        .services
+        .hold_system_actions
+        .store(true, Ordering::SeqCst);
+    let sleep = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
+    assert_eq!(run_row(&running.host, &sleep), []);
+
+    running
+        .services
+        .hold_system_actions
+        .store(false, Ordering::SeqCst);
+    let lock = row(&running.host, SYSTEM_COMMANDS, "lock", "lock-screen");
+    assert_eq!(run_row(&running.host, &lock), []);
+    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+
+    let waiting: Vec<_> = std::mem::take(
+        &mut *running
+            .services
+            .held_system_actions
+            .lock()
+            .expect("not poisoned"),
+    );
+    let [sleeping] = <[_; 1]>::try_from(waiting).expect("the sleep still waits");
+    sleeping
+        .send(Ok::<(), HostError>(()))
+        .expect("the host still waits for it");
+
+    let status = running
+        .host
+        .status()
+        .borrow()
+        .get(&gid(SYSTEM_COMMANDS.id))
+        .cloned();
+    assert_eq!(status.and_then(|status| status.crash), None);
+    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    running.host.disable_all();
+}
+
+/// Linux offers no action yet.
+#[test]
+fn a_computer_that_offers_no_action_gets_the_gadget_without_rows() {
+    let Some((mut fixture, collector, _files)) = registered(SYSTEM_COMMANDS) else {
+        return;
+    };
+    fixture
+        .services
+        .system_actions
+        .lock()
+        .expect("not poisoned")
+        .clear();
+    fixture.host.initialize_and_start();
+    // On this thread, so the gadget runs once the call returns.
+    fixture.host.slots[0].start();
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("sleep", sink));
+
+    let rows: usize = received
+        .lock()
+        .expect("not poisoned")
+        .iter()
+        .map(|message| match message {
+            SearchMessage::SearchResults { entries, .. } => entries.len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(rows, 0);
+    assert_eq!(errors(&collector), Vec::<String>::new());
+    let status = fixture
+        .host
+        .status()
+        .borrow()
+        .get(&gid(SYSTEM_COMMANDS.id))
+        .cloned();
+    assert_eq!(status.and_then(|status| status.enable_failure), None);
+    fixture.host.disable_all();
+}

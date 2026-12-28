@@ -587,19 +587,19 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
 }
 
 #[test]
-fn a_gadget_without_a_description_is_logged_and_the_internal_ones_are_not() {
-    let sources = std::collections::HashMap::from(
-        ["app-torchsnap-system-commands", "forgotten"]
-            .map(|id| (crate::test_support::ids::gid(id), GadgetSourceKind::Builtin)),
-    );
+fn a_gadget_without_a_description_is_logged() {
+    let sources = std::collections::HashMap::from([(
+        crate::test_support::ids::gid("forgotten"),
+        GadgetSourceKind::Builtin,
+    )]);
 
     let records = torchsnap_test_support::log_capture::capture(|| {
         let described = describe(sources, &Default::default(), Default::default());
-        assert!(described.is_empty(), "none of them can be listed");
+        assert!(described.is_empty(), "it cannot be listed");
     });
 
     let [record] = records.as_slice() else {
-        panic!("one record, for the forgotten gadget: {records:?}");
+        panic!("one record: {records:?}");
     };
     assert_eq!(record.level, log::Level::Warn);
     assert!(record.message.contains("forgotten"), "{}", record.message);

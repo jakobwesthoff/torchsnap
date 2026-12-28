@@ -49,7 +49,7 @@ use super::install::{CoreInstall, PlatformProvenance};
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
-use super::system::{PlatformAppLookup, PlatformSystemActions};
+use super::system::PlatformAppLookup;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
@@ -58,7 +58,6 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use torchsnap_builtin_gadgets::ports::system_actions::SystemActions;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -317,7 +316,6 @@ pub fn start(
         Arc::clone(&platform.icons),
     );
     let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
-    let system_actions: Arc<dyn SystemActions> = Arc::new(PlatformSystemActions::new(&platform));
     let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
     let app_lookup = Arc::new(PlatformAppLookup::new(
         Arc::clone(&platform.applications),
@@ -380,7 +378,6 @@ pub fn start(
         app_discovery,
         settings_discovery,
         clipboard,
-        system_actions,
     );
     let mut sources = GadgetSources::new();
     if let Err(error) = gadget_loader::load_wasm_gadgets(

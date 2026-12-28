@@ -5,6 +5,8 @@
 //! What the host asks of `HostServices`.
 
 #[cfg(test)]
+mod built_gadget;
+#[cfg(test)]
 mod capabilities_tests;
 #[cfg(test)]
 mod commands_gadget_tests;
@@ -28,3 +30,5 @@ mod shortcuts_tests;
 mod stamps_tests;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod system_commands_gadget_tests;

@@ -57,8 +57,7 @@ pub enum GadgetIconRef {
 }
 
 pub trait GadgetsPort: Send + Sync + 'static {
-    /// Every gadget Settings list, in the host's order. Internal gadgets
-    /// that are always on (commands, system commands) are left out.
+    /// Every gadget Settings list, in the host's order.
     fn list(&self) -> Vec<GadgetDescription>;
 
     /// What is wrong with each gadget, by gadget id. A gadget with

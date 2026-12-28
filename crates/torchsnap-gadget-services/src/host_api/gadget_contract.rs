@@ -74,9 +74,7 @@ pub trait GadgetEffectSink: Send + Sync {
 // =========================================================
 
 /// The label, description and icon Settings show for a native gadget.
-/// Each native gadget module has a `metadata()` function; the commands
-/// and system-commands gadgets have none because they are internal and
-/// always on, so Settings never lists them.
+/// Each native gadget module has a `metadata()` function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GadgetMetadata {
     /// The gadget's `Gadget::id`.

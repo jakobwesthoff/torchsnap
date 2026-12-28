@@ -24,7 +24,6 @@ No caller outside tests, or none at all:
 - `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs:122`: `acquire`, public "so the tests check the compile and cache flow in isolation"; production goes through `instantiate`.
 - `crates/torchsnap-gadget-runtime/src/bridge/mod.rs` `sql_config` and `runtime/host/sql.rs:41-44` `SqlConfig::Configured { db_path, migrations }`: a copy of the manifest's SQL section kept "so tests can assert on it without reaching into `caps`". The existing todo `01KWFZ4KKAQ7SPWNM2NCKET1GJ-fix-the-always-empty-migrations-list-in-the-bridges-sqlconfig.md` is about a bug in this copy.
 - `crates/torchsnap-gadget-services/src/caps/filesystem.rs`: `canonical_patterns` (existing todo `01KWG168A5SPVS73HJ63RFY3TY-build-or-delete-the-unused-canonical-patterns-diagnostics-in-the.md`).
-- `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs:76`: the `caps` field of the system commands gadget.
 - Fields nobody reads: `crates/torchsnap-storage/src/file_storage.rs:83` (`size`), `crates/torchsnap-gadget-services/src/network/website_metadata/metadata.rs` (`url`), `favicon_store.rs` (`path`).
 
 Removing `sql_config` from the bridge also removes the only use of the parameter `app_data_dir` of `WasmGadgetBridge::new`.

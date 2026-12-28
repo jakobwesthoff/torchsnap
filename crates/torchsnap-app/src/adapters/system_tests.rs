@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use tokio::sync::oneshot;
-use torchsnap_gadget_manifest::permissions::SystemAction as HostAction;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_platform::fake::Fake;
 
@@ -119,18 +119,6 @@ fn the_real_finder_icon_is_at_least_as_large_as_the_icon_cache_stores() {
 
 // ---- system actions --------------------------------------------
 
-const EVERY_ACTION: [SystemAction; 9] = [
-    SystemAction::LockScreen,
-    SystemAction::Sleep,
-    SystemAction::Restart,
-    SystemAction::ShutDown,
-    SystemAction::LogOut,
-    SystemAction::ToggleDarkMode,
-    SystemAction::EmptyTrash,
-    SystemAction::StartScreenSaver,
-    SystemAction::EjectDisc,
-];
-
 fn actions_on(fake: &Fake, features: Features) -> PlatformSystemActions {
     fake.state().features = features;
     PlatformSystemActions::new(&fake.platform())
@@ -140,14 +128,14 @@ fn actions_on(fake: &Fake, features: Features) -> PlatformSystemActions {
 fn every_feature_offers_every_action_session_first() {
     let actions = actions_on(&Fake::new(), Features::ALL);
 
-    assert_eq!(actions.available(), EVERY_ACTION);
+    assert_eq!(actions.offered(), SystemAction::ALL);
 }
 
 #[test]
 fn a_platform_without_the_features_offers_no_action() {
     let actions = actions_on(&Fake::new(), Features::NONE);
 
-    assert!(actions.available().is_empty());
+    assert!(actions.offered().is_empty());
 }
 
 #[test]
@@ -221,55 +209,14 @@ fn each_feature_offers_only_its_own_actions() {
 
     for (features, expected) in cases {
         assert_eq!(
-            actions_on(&fake, features).available(),
+            actions_on(&fake, features).offered(),
             expected,
             "{features:?}"
         );
     }
 }
 
-#[test]
-fn each_action_reaches_its_platform_service() {
-    let fake = Fake::new();
-    let actions = actions_on(&fake, Features::ALL);
-
-    for action in EVERY_ACTION {
-        actions.run(action).expect("the fake takes every request");
-    }
-
-    assert_eq!(
-        fake.calls(),
-        [
-            "UserSession::lock_screen",
-            "UserSession::sleep",
-            "UserSession::restart",
-            "UserSession::shut_down",
-            "UserSession::log_out",
-            "DarkMode::is_enabled",
-            "DarkMode::set_enabled true",
-            "Trash::empty",
-            "ScreenSaver::start",
-            "DiscDrive::eject",
-        ]
-    );
-}
-
-#[test]
-fn a_refused_action_fails_with_the_platforms_words() {
-    let fake = Fake::new();
-    fake.fail("Trash::empty");
-    let actions = actions_on(&fake, Features::ALL);
-
-    let error = actions
-        .run(SystemAction::EmptyTrash)
-        .expect_err("the fake refuses");
-
-    let text = format!("{error:#}");
-    assert!(text.contains("Trash::empty failed"), "{text}");
-    assert!(text.contains("set to fail by the test"), "{text}");
-}
-
-// ---- actions a gadget starts -----------------------------------
+// ---- starting an action ----------------------------------------
 
 #[expect(
     clippy::disallowed_methods,
@@ -280,30 +227,11 @@ fn answer(receiver: oneshot::Receiver<Result<(), HostError>>) -> Result<(), Host
 }
 
 #[test]
-fn a_platform_offers_a_gadget_the_actions_of_its_features_in_their_order() {
-    let fake = Fake::new();
-
-    assert_eq!(actions_on(&fake, Features::ALL).offered(), HostAction::ALL);
-    assert_eq!(
-        actions_on(
-            &fake,
-            Features {
-                log_out: true,
-                trash: true,
-                ..Features::NONE
-            }
-        )
-        .offered(),
-        [HostAction::LogOut, HostAction::EmptyTrash]
-    );
-}
-
-#[test]
 fn a_started_action_reaches_its_platform_service() {
     let fake = Fake::new();
     let actions = actions_on(&fake, Features::ALL);
 
-    for action in HostAction::ALL {
+    for action in SystemAction::ALL {
         answer(actions.start(action)).expect("the fake takes every request");
     }
 
@@ -315,8 +243,7 @@ fn a_started_action_reaches_its_platform_service() {
             "UserSession::restart",
             "UserSession::shut_down",
             "UserSession::log_out",
-            "DarkMode::is_enabled",
-            "DarkMode::set_enabled true",
+            "DarkMode::toggle",
             "Trash::empty",
             "ScreenSaver::start",
             "DiscDrive::eject",
@@ -329,7 +256,7 @@ fn a_started_action_the_system_refuses_answers_with_its_words() {
     let fake = Fake::new();
     fake.fail("Trash::empty");
 
-    let error = answer(actions_on(&fake, Features::ALL).start(HostAction::EmptyTrash))
+    let error = answer(actions_on(&fake, Features::ALL).start(SystemAction::EmptyTrash))
         .expect_err("the fake refuses");
 
     assert!(

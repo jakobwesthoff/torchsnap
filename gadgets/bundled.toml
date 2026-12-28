@@ -19,6 +19,7 @@ gadgets = [
     "app-torchsnap-dictionary",
     "app-torchsnap-calendar",
     "app-torchsnap-builtin-commands",
+    "app-torchsnap-system-commands",
 ]
 
 # The search and view prefixes of the bundled gadgets, by id: what each

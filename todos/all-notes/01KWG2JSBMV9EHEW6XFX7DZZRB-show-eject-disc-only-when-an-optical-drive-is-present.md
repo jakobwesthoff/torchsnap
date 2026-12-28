@@ -15,7 +15,7 @@ and running it calls `drutil eject` against nothing.
 
 ## Problem
 
-`PlatformSystemActions::available` in
+`PlatformSystemActions::offered` in
 `crates/torchsnap-app/src/adapters/system.rs` lists Eject Disc whenever
 the platform's `Features::disc_drive` is set, and macOS sets it always
 (`crates/torchsnap-platform/src/lib.rs`). The flag says whether the
@@ -23,9 +23,9 @@ system can drive an optical drive, not whether one is there. "eject" and
 "disk" are common search fragments, so the entry shows up for nearly
 every user, and running it calls `drutil eject` against nothing.
 
-`SystemCommandsGadget` reads the list once when it is built
-(`crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs`), so a
-check there costs no keystroke.
+The System Commands gadget reads the list once when it starts
+(`gadgets/app-torchsnap-system-commands/src/lib.rs`), so a check there
+costs no keystroke.
 
 ## Suggested fix
 
@@ -33,9 +33,9 @@ Ask for the drive when the list is built: a method on the `DiscDrive`
 service of `torchsnap-platform` that says whether a drive is there, on
 macOS through `drutil status` or an IOKit lookup
 (`crates/torchsnap-platform/src/macos/disc_drive.rs`), and
-`available` adds `EjectDisc` only then. An external USB drive plugged in
+`offered` adds `EjectDisc` only then. An external USB drive plugged in
 later is then missed until the next start. Decide whether that is
 acceptable or the list is read again now and then.
 
-Test it with the fake `DiscDrive`: without a drive `available` leaves
+Test it with the fake `DiscDrive`: without a drive `offered` leaves
 Eject Disc out, with one it lists it.

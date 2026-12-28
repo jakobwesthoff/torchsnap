@@ -58,29 +58,16 @@ impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps for NoApps 
     }
 }
 
-/// Registration needs a clipboard and a script runner too.
-struct NoSystem;
+/// Registration needs a clipboard too.
+struct NoClipboard;
 
-impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoSystem {
+impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoClipboard {
     fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
         Ok(WatchHandle::new(|| {}))
     }
 
     fn write(&self, contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
         anyhow::bail!("no paste expected, got {contents:?}")
-    }
-}
-
-impl torchsnap_builtin_gadgets::ports::system_actions::SystemActions for NoSystem {
-    fn available(&self) -> Vec<torchsnap_builtin_gadgets::ports::system_actions::SystemAction> {
-        Vec::new()
-    }
-
-    fn run(
-        &self,
-        action: torchsnap_builtin_gadgets::ports::system_actions::SystemAction,
-    ) -> anyhow::Result<()> {
-        anyhow::bail!("no system action expected, got {action:?}")
     }
 }
 
@@ -346,8 +333,7 @@ fn the_native_gadgets_register_as_builtin() {
         &fixture.context,
         NoApps,
         NoPanes,
-        Arc::new(NoSystem),
-        Arc::new(NoSystem),
+        Arc::new(NoClipboard),
     );
 
     let sources = fixture.host.gadget_sources();
@@ -358,7 +344,6 @@ fn the_native_gadgets_register_as_builtin() {
         [
             "app-torchsnap-clipboard-manager",
             "app-torchsnap-launcher",
-            "app-torchsnap-system-commands",
             "app-torchsnap-system-preferences",
         ]
     );
@@ -381,8 +366,7 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
         &fixture.context,
         NoApps,
         NoPanes,
-        Arc::new(NoSystem),
-        Arc::new(NoSystem),
+        Arc::new(NoClipboard),
     );
     let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
     ids.extend(bundled_gadget_ids());
@@ -395,10 +379,10 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     }
 }
 
-/// Every built-in gadget is either listed in Settings or left out on
-/// purpose, so a new one without a description is noticed here.
+/// Settings lists every built-in gadget, so a new one without a
+/// description is noticed here.
 #[test]
-fn every_built_in_gadget_is_listed_or_left_out_on_purpose() {
+fn every_built_in_gadget_is_listed() {
     let mut fixture = fixture();
 
     register_builtin_gadgets(
@@ -406,21 +390,16 @@ fn every_built_in_gadget_is_listed_or_left_out_on_purpose() {
         &fixture.context,
         NoApps,
         NoPanes,
-        Arc::new(NoSystem),
-        Arc::new(NoSystem),
+        Arc::new(NoClipboard),
     );
 
     let sources = fixture.host.gadget_sources();
     assert_eq!(
         sources.len(),
         torchsnap_builtin_gadgets::listed_metadata().len()
-            + torchsnap_builtin_gadgets::unlisted_ids().len()
     );
     for metadata in torchsnap_builtin_gadgets::listed_metadata() {
         assert!(sources.contains_key(metadata.id), "{}", metadata.id);
-    }
-    for id in torchsnap_builtin_gadgets::unlisted_ids() {
-        assert!(sources.contains_key(id.as_str()), "{id}");
     }
 }
 
@@ -432,8 +411,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
 
     let error = fixture
         .host
-        .register_with_caps::<system_commands::SystemCommandsGadget, _>(
-            system_commands::gadget_id(),
+        .register_with_caps::<app_launcher::AppLauncherGadget, _>(
+            app_launcher::gadget_id(),
             vec![torchsnap_gadget_services::caps::CapRequest::Filesystem {
                 permissions: torchsnap_gadget_manifest::permissions::FsPermissionsDef {
                     read: vec!["${nope}/x".to_owned()],
@@ -442,12 +421,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
             }],
             &fixture.context,
             None,
-            |caps| {
-                Ok(system_commands::SystemCommandsGadget::new(
-                    caps,
-                    Arc::new(NoSystem),
-                ))
-            },
+            |caps| Ok(app_launcher::AppLauncherGadget::new(caps, NoApps)),
             GadgetSourceKind::Builtin,
         )
         .expect_err("the pattern names no variable");
@@ -456,7 +430,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
     assert!(
         chain.starts_with(&format!(
             "provision the capabilities of `{}`: ",
-            system_commands::gadget_id()
+            app_launcher::gadget_id()
         )),
         "{chain}"
     );
@@ -1367,8 +1341,7 @@ fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
         "Clipboard",
         "App Launcher",
         "System Settings",
-        "System Commands",
-        "System C0mmands",
+        "C1ipboard",
     ] {
         let failure =
             failure_of_minimal_gadget_named(name).unwrap_or_else(|| panic!("{name} loaded"));
@@ -1688,7 +1661,6 @@ fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
         torchsnap_builtin_gadgets::app_launcher::metadata().label,
         torchsnap_builtin_gadgets::clipboard::metadata().label,
         torchsnap_builtin_gadgets::system_preferences::metadata().label,
-        torchsnap_builtin_gadgets::system_commands::LABEL,
     ];
     assert_eq!(
         torchsnap_gadget_services::host_api::gadget_name::NATIVE_GADGET_LABELS,

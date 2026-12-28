@@ -61,6 +61,18 @@ pub(super) fn commands() -> Result<Setup, String> {
     })
 }
 
+/// The System Commands gadget, which only lists what the made-up system
+/// offers.
+pub(super) fn system_commands() -> Result<Setup, String> {
+    Ok(Setup {
+        wasm: vec![WasmGadget::bundled(
+            "app-torchsnap-system-commands",
+            Edge::Host,
+        )?],
+        ..Setup::native()
+    })
+}
+
 /// Bangs, which finds no website to take a favicon from, so its rows keep
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
@@ -125,6 +137,12 @@ pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
 pub(super) fn commands_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-builtin-commands")
+}
+
+/// The System Commands gadget's rows are there once it started.
+pub(super) fn system_commands_is_done(rows: &[&SourcedEntry]) -> bool {
+    rows.iter()
+        .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
 }
 
 pub(super) fn bangs_is_done(rows: &[&SourcedEntry]) -> bool {

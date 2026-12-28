@@ -197,13 +197,6 @@ pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::native(
     Some(SYSTEM_ICONS),
 );
 
-pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::native(
-    "gadget-system-commands",
-    "light",
-    &SystemFixture::EMPTY,
-    Some("the System Commands gadget lists commands on macOS only"),
-);
-
 // =========================================================
 // The rows of the WASM gadgets
 //
@@ -271,6 +264,14 @@ pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::gadgets(
     gadget_rows::commands,
     |answer| gadget_rows::commands_is_done(&native_rows::rows_of(answer)),
     None,
+);
+
+pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::gadgets(
+    "gadget-system-commands",
+    "light",
+    gadget_rows::system_commands,
+    |answer| gadget_rows::system_commands_is_done(&native_rows::rows_of(answer)),
+    Some("the System Commands gadget lists commands on macOS only"),
 );
 
 pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
