@@ -14,7 +14,7 @@ Where a gadget's state is kept is a convention that several crates spell out on 
 The directory:
 
 - `GadgetHost::build_provisioned_caps` in `crates/torchsnap-gadget-host/src/lib.rs`, twice, the second time with `sql/storage.sqlite3`
-- `WasmGadgetBridge::new` in `crates/torchsnap-gadget-runtime/src/bridge.rs`, for a value only tests read
+- `WasmGadgetBridge::new` in `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`, for a value only tests read
 - `InstallPaths::new` in `crates/torchsnap-install/src/paths.rs`
 
 The keys:

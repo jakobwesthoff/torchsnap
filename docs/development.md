@@ -370,7 +370,7 @@ the crate that runs the step.
 | 1 | `start` in the app's `adapters/core.rs` calls `register_builtin_gadgets` and `load_wasm_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
 | 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build the gadget's capabilities. |
 | 3 | `gadget_loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
-| 4 | `open_database` in `bridge.rs` calls `SqlStorageCap::open_cut_by`. |
+| 4 | `open_database` in `bridge/start.rs` calls `SqlStorageCap::open_cut_by`. |
 | 5 | `GuestDatabase::open` in `guest_sql/mod.rs` runs the migrations and keeps the connection on a worker thread. |
 | 6 | `start_search` in `windows/launcher/mod.rs`. |
 | 7 | `CoreLauncher::search` in `adapters/launcher.rs` starts the search on the runtime of `torchsnap-base`. |

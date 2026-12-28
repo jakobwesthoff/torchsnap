@@ -186,7 +186,7 @@ the running start short, and the off follows once the start has ended.
 
 A built-in gadget stops in its own `disable`. A WASM gadget may still be
 running a call when the switch goes off, so the bridge stops it in steps
-(`disable_by` in `bridge.rs`).
+(`tear_down_by` in `bridge/teardown.rs`).
 
 First the bridge lets go of the gadget's instance, and the instance's
 lane closes. The lane is the queue that feeds events to the gadget one
@@ -404,7 +404,7 @@ long call holds a thread of the blocking pool for as long as it waits. So
 the bridge skips the search in two cases:
 
 - One of the gadget's calls has run for more than 500 ms
-  (`BusyTimes::skip_search` in `bridge.rs`).
+  (`BusyTimes::skip_search` in `bridge/mod.rs`).
 - The gadget is still starting.
 
 A skipped search answers nothing, and the bridge notes that it owes one.

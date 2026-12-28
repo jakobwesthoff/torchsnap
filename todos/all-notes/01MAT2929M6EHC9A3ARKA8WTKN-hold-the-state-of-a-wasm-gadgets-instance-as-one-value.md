@@ -13,7 +13,7 @@ Whether a WASM gadget is off, starting, running or crashed is spread over five l
 
 ## Today
 
-`InstanceSlot` in `crates/torchsnap-gadget-runtime/src/bridge.rs` holds the locks `instance`, `lane`, `prefixes`, `views` and `published`, and the flags `crashed`, `starting`, `start_failed`, `abort_requested` and `search_owed`. Most combinations cannot occur, and long comments explain the order in which the flags must be written and read.
+`InstanceSlot` in `crates/torchsnap-gadget-runtime/src/bridge/instance_slot.rs` holds the locks `instance`, `lane`, `prefixes`, `views` and `published`, and the flags `crashed`, `starting`, `start_failed`, `abort_requested` and `search_owed`. Most combinations cannot occur, and long comments explain the order in which the flags must be written and read.
 
 `ensure_instance` holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it. A comment in `enable` names two windows that are open today: a search that reaches an instance a turn-off just stopped counts as a crash, and a late cut can hit the gadget's own `disable`.
 
@@ -87,7 +87,6 @@ Effort: large.
 
 ## Relations
 
-- Depends on: [Keep each value of a WASM gadget once in the bridge and split `bridge.rs`](01MAT291R11QCA7TEC7R0W52SG-keep-each-value-of-a-wasm-gadget-once-in-the-bridge-and-split-bridge-rs.md)
 - Relates to: [Fail loudly when the WASM bridge is called while its gadget is disabled](01KNWQ80DHKS7HBVDNMQ5F8E0H-fail-loudly-when-the-wasm-bridge-is-called-while-its-gadget-is-disabled.md), which needs "off" and "crashed" kept apart
 - Relates to: [Mutex-poisoning `expect`s turn one panic into a permanent cascade](01KWFZ4KKAQ7SPWNM2NCKET1GE-mutex-poisoning-expect-s-turn-one-panic-into-a-permanent-cascade.md)
 

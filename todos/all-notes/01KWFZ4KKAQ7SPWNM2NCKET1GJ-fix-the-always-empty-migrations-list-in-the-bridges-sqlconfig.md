@@ -11,7 +11,7 @@ The bridge builds its `SqlConfig` with a `migrations` list that is always empty,
 ## Problem
 `WasmGadgetBridge::new` builds its `SqlConfig` with an
 always-empty migrations vector (`WasmGadgetBridge::new` in
-`crates/torchsnap-gadget-runtime/src/bridge.rs`; still so on 2026-11-20):
+`crates/torchsnap-gadget-runtime/src/bridge/mod.rs`; still so on 2026-11-20):
 
 ```rust
 let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
@@ -25,7 +25,7 @@ let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
 
 The real migration contents travel through
 `cap_requests_from_manifest` → `CapRequest::SqlStorage`
-(`bridge.rs`). The bridge-held `SqlConfig` is, per its
+(`bridge/mod.rs`). The bridge-held `SqlConfig` is, per its
 own comment, only "used by test helpers that verify
 SQL lifecycle" (`sql_config_for_tests`). The
 `migrations` field of `SqlConfig::Configured`

@@ -51,7 +51,7 @@ kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lib.rs`):
 the first `Start`, the host-managed `enabled.<id>` switch and the
 gadget's own `Setting(key)`. With R3 a WASM gadget's
 `setting_changed` no longer calls the guest: `WasmGadgetBridge`
-(`crates/torchsnap-gadget-runtime/src/bridge.rs`) queues a
+(`crates/torchsnap-gadget-runtime/src/bridge/mod.rs`) queues a
 `setting` event on the gadget's lane, and the lane coalesces again per
 key, keeping the newest value
 (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`, test
