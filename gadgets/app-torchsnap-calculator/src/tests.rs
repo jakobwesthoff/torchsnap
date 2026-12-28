@@ -67,12 +67,16 @@ fn answer(value: &str, expression: &str, boolean: bool) -> Tree {
     })
 }
 
-fn copy_message(expression: &str, result: &str, result_type: &str) -> CalcMsg {
-    CalcMsg::Copy {
+fn calculation(expression: &str, result: &str, kind: ResultKind) -> Calculation {
+    Calculation {
         expression: expression.into(),
         result: result.into(),
-        result_type: result_type.into(),
+        kind,
     }
+}
+
+fn copy_message(expression: &str, result: &str) -> CalcMsg {
+    CalcMsg::Copy(calculation(expression, result, ResultKind::Number))
 }
 
 /// Copy to Clipboard on Enter and on Cmd+C.
@@ -87,7 +91,7 @@ fn result_entry(value: &str, expression: &str) -> Tree {
     ui::list_entry(ui::ListEntry {
         icon: Some(hero("calculator")),
         subtitle: Some(ui::Subtitle::Text(expression.into())),
-        actions: copying(&copy_message(expression, value, "number")),
+        actions: copying(&copy_message(expression, value)),
         ..ui::ListEntry::new("result", value)
     })
 }
@@ -108,7 +112,7 @@ fn history_entry(
         accessories: vec![ui::Accessory::Time {
             unix_seconds: computed_at_unix_seconds,
         }],
-        actions: copying(&copy_message(expression, result, "number"))
+        actions: copying(&copy_message(expression, result))
             .secondary("Show Details", encoded(&CalcMsg::ShowEntry(id.into()))),
         title_highlights,
         subtitle_highlights,
@@ -220,91 +224,44 @@ fn history_titles(gadget: &testing::TestGadget<CalculatorGadget>) -> Vec<String>
 }
 
 fn copy(expression: &str, result: &str) -> GadgetEvent<Command> {
-    GadgetEvent::Msg(Command::Copy {
-        expression: expression.into(),
-        result: result.into(),
-        result_type: "number".into(),
-    })
+    GadgetEvent::Msg(Command::Copy(calculation(
+        expression,
+        result,
+        ResultKind::Number,
+    )))
 }
 
 fn errors() -> Vec<String> {
     Fakes::current().take_messages(Level::Error)
 }
 
-fn settings_of(gadget: &mut testing::TestGadget<CalculatorGadget>) -> (bool, bool, u32) {
-    testing::with_gadget(gadget, |calculator| {
-        (
-            calculator.heuristic_enabled,
-            calculator.history_enabled,
-            calculator.retention_days,
-        )
-    })
+#[test]
+fn a_setting_is_read_where_it_is_used() {
+    let mut gadget = started();
+    Fakes::current().set_setting("history_enabled", "false");
+    Fakes::current().set_setting("heuristic_enabled", "false");
+
+    let _ = testing::update(&mut gadget, copy("2+2", "4"));
+
+    assert_eq!(stats_facts(&gadget), counted("0"));
+    assert!(testing::query(&gadget, "6*7").0.is_nothing());
 }
 
 #[test]
-fn start_reads_the_settings_the_host_holds() {
-    assert_eq!(settings_of(&mut started()), (true, true, 30));
+fn a_setting_of_the_wrong_type_reads_as_its_default() {
     let mut gadget = testing::start_with::<CalculatorGadget>(|fakes| {
-        fakes.set_setting("history_enabled", "false");
-        fakes.set_setting("retention_days", "7");
+        fakes.set_setting("history_enabled", "\"yes\"");
+        fakes.set_setting("heuristic_enabled", "3");
     })
     .expect("starts");
-    assert_eq!(settings_of(&mut gadget), (true, false, 7));
-}
 
-#[test]
-fn a_changed_setting_reaches_the_value() {
-    let mut gadget = started();
-    for (key, value) in [
-        ("heuristic_enabled", serde_json::json!(false)),
-        ("history_enabled", serde_json::json!(false)),
-        ("retention_days", serde_json::json!(90)),
-    ] {
-        let cmd = testing::update(
-            &mut gadget,
-            GadgetEvent::SettingChanged {
-                key: key.into(),
-                value,
-            },
-        );
-        assert!(cmd.effects().is_empty());
-    }
-    assert_eq!(settings_of(&mut gadget), (false, false, 90));
-}
+    let _ = testing::update(&mut gadget, copy("2+2", "4"));
 
-#[test]
-fn a_setting_of_the_wrong_type_or_an_unknown_key_changes_nothing() {
-    let mut gadget = started();
-    for (key, value) in [
-        ("history_enabled", serde_json::json!("yes")),
-        ("retention_days", serde_json::json!(-3)),
-        ("somethingElse", serde_json::json!(true)),
-    ] {
-        let _ = testing::update(
-            &mut gadget,
-            GadgetEvent::SettingChanged {
-                key: key.into(),
-                value,
-            },
-        );
-    }
-    assert_eq!(settings_of(&mut gadget), (true, true, 30));
+    assert_eq!(stats_facts(&gadget), counted("1"));
+    assert!(!testing::query(&gadget, "6*7").0.is_nothing());
 }
 
 // ----- the inline view above the results -----------------
-
-#[test]
-fn a_search_behind_any_prefix_takes_no_part() {
-    let gadget = started();
-    for prefix in ["?", "="] {
-        assert!(
-            testing::query_with_prefix(&gadget, prefix, "6*7")
-                .0
-                .is_nothing(),
-            "{prefix}"
-        );
-    }
-}
 
 /// The inline view of the answer to `query`, as the host takes it.
 fn inline_of(
@@ -339,11 +296,7 @@ fn the_inline_view_copies_on_enter_and_cmd_c_and_opens_the_calculator_on_cmd_ent
 
     let inline = inline_of(&gadget, "2+2");
 
-    let copy = encoded(&Command::Copy {
-        expression: "2+2".into(),
-        result: "4".into(),
-        result_type: "number".into(),
-    });
+    let copy = encoded(&Command::Copy(calculation("2+2", "4", ResultKind::Number)));
     assert_eq!(
         inline.actions,
         Actions::new()
@@ -548,6 +501,7 @@ fn the_clear_action_empties_the_history_and_has_nothing_to_say() {
 fn the_clear_action_works_while_the_history_is_switched_off() {
     let mut gadget = started();
     let _ = testing::update(&mut gadget, copy("2+2", "4"));
+    Fakes::current().set_setting("history_enabled", "false");
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
@@ -698,18 +652,21 @@ fn a_retention_tick_that_cannot_run_reports_an_error() {
 // ----- the evaluator and the heuristic -------------------
 
 #[test]
-fn result_kind_keeps_booleans_and_treats_everything_else_as_number() {
-    assert_eq!(result_kind("boolean"), "boolean");
-    assert_eq!(result_kind("number"), "number");
-    assert_eq!(result_kind(""), "number");
-    assert_eq!(result_kind("Boolean"), "number");
+fn a_stored_kind_reads_back_and_anything_else_reads_as_a_number() {
+    for kind in [ResultKind::Number, ResultKind::Boolean] {
+        assert_eq!(ResultKind::from_stored(kind.stored()), kind);
+    }
+    assert_eq!(ResultKind::Boolean.stored(), "boolean");
+    assert_eq!(ResultKind::Number.stored(), "number");
+    assert_eq!(ResultKind::from_stored(""), ResultKind::Number);
+    assert_eq!(ResultKind::from_stored("Boolean"), ResultKind::Number);
 }
 
 #[test]
 fn basic_arithmetic() {
     let r = evaluate("2 + 3").unwrap();
-    assert_eq!(r.value, "5");
-    assert_eq!(r.result_type, "number");
+    assert_eq!(r.result, "5");
+    assert_eq!(r.kind, ResultKind::Number);
 }
 
 // The pinned evalexpr release parses hex literals but not binary or
@@ -718,7 +675,7 @@ fn basic_arithmetic() {
 #[test]
 fn hex_literals_evaluate() {
     let r = evaluate("0xff + 1").unwrap();
-    assert_eq!(r.value, "256");
+    assert_eq!(r.result, "256");
 }
 
 #[test]
@@ -734,32 +691,32 @@ fn octal_literals_are_rejected() {
 #[test]
 fn float_division() {
     let r = evaluate("1 / 2").unwrap();
-    assert_eq!(r.value, "0.5");
+    assert_eq!(r.result, "0.5");
 }
 
 #[test]
 fn integer_display() {
     let r = evaluate("2^3").unwrap();
-    assert_eq!(r.value, "8");
+    assert_eq!(r.result, "8");
 }
 
 #[test]
 fn boolean_comparison() {
     let r = evaluate("4 > 2").unwrap();
-    assert_eq!(r.value, "true");
-    assert_eq!(r.result_type, "boolean");
+    assert_eq!(r.result, "true");
+    assert_eq!(r.kind, ResultKind::Boolean);
 }
 
 #[test]
 fn intra_expression_variables() {
     let r = evaluate("a = 5; a + 1").unwrap();
-    assert_eq!(r.value, "6");
+    assert_eq!(r.result, "6");
 }
 
 #[test]
 fn math_function() {
     let r = evaluate("sqrt(144)").unwrap();
-    assert_eq!(r.value, "12");
+    assert_eq!(r.result, "12");
 }
 
 #[test]
@@ -790,9 +747,9 @@ fn scientific_notation_keeps_the_whole_exponent() {
 fn scientific_notation_large() {
     let r = evaluate("10^16").unwrap();
     assert!(
-        r.value.contains('e'),
+        r.result.contains('e'),
         "expected scientific notation: {}",
-        r.value
+        r.result
     );
 }
 
@@ -993,7 +950,7 @@ fn an_expression_that_does_not_evaluate_shows_why_above_the_list_and_is_no_stop(
     let gadget = started();
     let session = calc_view(&gadget, "2+");
 
-    let message = evaluate("2+").err().expect("2+ does not evaluate");
+    let message = evaluate("2+").expect_err("2+ does not evaluate");
     let parts = parts(session.tree());
     assert_eq!(parts[0], error_notice(&message, "2+"));
     assert!(session.stop_keys().is_empty(), "{:?}", session.stop_keys());
@@ -1250,9 +1207,7 @@ fn the_list_s_source_puts_the_result_before_the_matching_history() {
     let history: Vec<HistoryRow> = (0..600)
         .map(|index| HistoryRow {
             id: format!("id{index:04}"),
-            expression: "2+2".into(),
-            result: "4".into(),
-            result_type: "number",
+            calculation: calculation("2+2", "4", ResultKind::Number),
             computed_at_unix_seconds: SEEDED_AT,
         })
         .collect();
@@ -1295,11 +1250,11 @@ fn a_stored_boolean_copies_as_a_boolean() {
     let mut gadget = started();
     let _ = testing::update(
         &mut gadget,
-        GadgetEvent::Msg(Command::Copy {
-            expression: "2<3".into(),
-            result: "true".into(),
-            result_type: "boolean".into(),
-        }),
+        GadgetEvent::Msg(Command::Copy(calculation(
+            "2<3",
+            "true",
+            ResultKind::Boolean,
+        ))),
     );
     let mut session = calc_view(&gadget, "");
     let key = session.item_keys()[0].to_owned();
@@ -1347,6 +1302,7 @@ fn switching_the_history_off_empties_an_open_view() {
     assert_eq!(session.item_keys().len(), 1);
     assert_eq!(session.subscriptions(), [Sub::setting("history_enabled")]);
 
+    Fakes::current().set_setting("history_enabled", "false");
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
@@ -1392,6 +1348,7 @@ fn with_history_off_the_empty_list_says_so_and_where_to_turn_it_on() {
 fn switching_the_history_off_in_an_open_view_changes_its_empty_state() {
     let mut gadget = started();
     let mut session = calc_view(&gadget, "");
+    Fakes::current().set_setting("history_enabled", "false");
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
@@ -1433,7 +1390,7 @@ fn the_entry_view_shows_the_result_as_the_inline_view_does_in_one_stop() {
     let result = ui::Primitive::from(ActionableProps {
         key: "result".into(),
         label: "2".into(),
-        actions: copying(&copy_message("1+1", "2", "number")).delete(Action::labeled(
+        actions: copying(&copy_message("1+1", "2")).delete(Action::labeled(
             "Remove from History",
             encoded(&CalcMsg::Remove(key)),
         )),
@@ -1485,11 +1442,11 @@ fn a_boolean_entry_shows_its_value_in_the_accent_colour() {
     let mut gadget = started();
     let _ = testing::update(
         &mut gadget,
-        GadgetEvent::Msg(Command::Copy {
-            expression: "2<3".into(),
-            result: "true".into(),
-            result_type: "boolean".into(),
-        }),
+        GadgetEvent::Msg(Command::Copy(calculation(
+            "2<3",
+            "true",
+            ResultKind::Boolean,
+        ))),
     );
     let key = calc_view(&gadget, "").item_keys()[0].to_owned();
     let entry = testing::open::<EntryView>(&gadget, OpenRequest::new("").with_argument(key))

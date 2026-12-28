@@ -964,8 +964,8 @@ fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
         assert_eq!(
             collection_lines(&tree.tree, "history"),
             vec![
-                r#"01H0000000000000000000000B | 6*7 | ["6*7", "42"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"6*7","result":"42","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000B"} / Copy None {"Copy":{"expression":"6*7","result":"42","result_type":"number"}}"#.to_owned(),
-                r#"01H0000000000000000000000A | 2+2 | ["2+2", "4"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"2+2","result":"4","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000A"} / Copy None {"Copy":{"expression":"2+2","result":"4","result_type":"number"}}"#.to_owned(),
+                r#"01H0000000000000000000000B | 6*7 | ["6*7", "42"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"6*7","result":"42","kind":"Number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000B"} / Copy None {"Copy":{"expression":"6*7","result":"42","kind":"Number"}}"#.to_owned(),
+                r#"01H0000000000000000000000A | 2+2 | ["2+2", "4"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"2+2","result":"4","kind":"Number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000A"} / Copy None {"Copy":{"expression":"2+2","result":"4","kind":"Number"}}"#.to_owned(),
             ]
         );
     });

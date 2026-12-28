@@ -28,8 +28,8 @@
 // to run it otherwise.
 //
 // Settings (`heuristic_enabled`, `history_enabled`,
-// `retention_days`) are read in `start` and kept current by
-// `GadgetEvent::SettingChanged`.
+// `retention_days`) are read from the host's store where they are
+// used, with the defaults of `manifest.toml`.
 // =========================================================
 
 use std::ops::Range;
@@ -67,30 +67,58 @@ const MATH_PREFIX_FUNCTIONS: &[&str] = &[
 const PLAIN_FUNCTIONS: &[&str] = &["floor", "ceil", "round", "min", "max"];
 
 // =========================================================
+// A calculation
+// =========================================================
+
+/// What an expression evaluates to. The history table holds the kind as
+/// text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum ResultKind {
+    Number,
+    Boolean,
+}
+
+impl ResultKind {
+    fn stored(self) -> &'static str {
+        match self {
+            ResultKind::Number => "number",
+            ResultKind::Boolean => "boolean",
+        }
+    }
+
+    /// Only the two kinds exist, so anything but `boolean` is a number.
+    fn from_stored(text: &str) -> Self {
+        if text == "boolean" {
+            ResultKind::Boolean
+        } else {
+            ResultKind::Number
+        }
+    }
+}
+
+/// An expression with its result, formatted for display.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Calculation {
+    expression: String,
+    result: String,
+    kind: ResultKind,
+}
+
+// =========================================================
 // The gadget
 // =========================================================
 
-/// The settings the calculator reads on every call, kept in step with
-/// the host's store by `GadgetEvent::SettingChanged`. Both views get
-/// this value as their context.
-struct CalculatorGadget {
-    heuristic_enabled: bool,
-    history_enabled: bool,
-    retention_days: u32,
-}
+/// The calculator holds no state: settings and history are read where
+/// they are used. Both views get it as their context.
+struct CalculatorGadget;
 
 define_gadget!(CalculatorGadget, views: [CalcView, EntryView]);
 
 /// What the actions of the inline view in `query` do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
-    /// Copy the result and record it in the history. `result_type` is
-    /// `"number"` or `"boolean"`, what the history records the result as.
-    Copy {
-        expression: String,
-        result: String,
-        result_type: String,
-    },
+    /// Copy the result and record it in the history.
+    Copy(Calculation),
     /// Continue in the calculator view with this expression.
     OpenCalculator(String),
     /// The retention timer fired: delete the history rows past their
@@ -111,17 +139,8 @@ impl Gadget for CalculatorGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        // Seed the value from the settings store (or from the
-        // manifest defaults if the store has no user values yet).
-        // `GadgetEvent::SettingChanged` refreshes the fields when the user
-        // toggles a control in the settings panel.
-        let calculator = CalculatorGadget {
-            heuristic_enabled: settings::get_or("heuristic_enabled", true),
-            history_enabled: settings::get_or("history_enabled", true),
-            retention_days: settings::get_or::<u32>("retention_days", 30),
-        };
         info!("Calculator enabled");
-        Ok((calculator, Cmd::none()))
+        Ok((CalculatorGadget, Cmd::none()))
     }
 
     fn stop(self) {
@@ -143,34 +162,19 @@ impl Gadget for CalculatorGadget {
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
-            GadgetEvent::Msg(Command::Copy {
-                expression,
-                result,
-                result_type,
-            }) => {
-                let payload = CopyPayload {
-                    expression,
-                    result,
-                    result_type,
-                };
-                match copy_method(self.history_enabled, payload) {
-                    Ok(_) => Cmd::dismiss(),
-                    Err(failure) => Cmd::show_message(failure),
-                }
-            }
+            GadgetEvent::Msg(Command::Copy(calculation)) => match copy_method(&calculation) {
+                Ok(()) => Cmd::dismiss(),
+                Err(failure) => Cmd::show_message(failure),
+            },
             // The host writes `=` and the expression into the field, as
             // if typed, and opens the calculator view on it.
             GadgetEvent::Msg(Command::OpenCalculator(expression)) => {
                 Cmd::open_view(ViewRequest::new::<CalcView>().query(expression))
             }
-            GadgetEvent::SettingChanged { key, value } => {
-                self.apply_setting(&key, value);
-                Cmd::none()
-            }
             // A timer cannot ask the launcher for anything, so a failure
             // belongs in the console.
             GadgetEvent::Msg(Command::CleanUp) => {
-                match cleanup_expired_history(self.retention_days) {
+                match cleanup_expired_history(retention_days()) {
                     // An open calculator view may still list the rows
                     // that went.
                     Ok(()) => notify::<CalcView>(&CalcMsg::HistoryChanged),
@@ -209,67 +213,46 @@ impl Gadget for CalculatorGadget {
     }
 
     // The calculator keeps no catalog entries and has no query prefix:
-    // `=` belongs to its view, so `query` only ever sees queries
-    // without a prefix.
+    // `=` belongs to its view.
     fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
-        let query = request.query.as_str();
-        let matched_prefix = request.matched_prefix.as_deref();
-        let response = match matched_prefix {
-            None => heuristic_mode_search(self.heuristic_enabled, query),
-            Some(_) => QueryResponse::nothing(),
-        };
-        (response, Cmd::none())
+        (heuristic_mode_search(&request.query), Cmd::none())
     }
 }
 
-impl CalculatorGadget {
-    /// Take over a changed setting. A value of the wrong type, or a key
-    /// the calculator has no field for, changes nothing.
-    fn apply_setting(&mut self, key: &str, value: serde_json::Value) {
-        match key {
-            "heuristic_enabled" => {
-                if let Ok(enabled) = serde_json::from_value(value) {
-                    self.heuristic_enabled = enabled;
-                }
-            }
-            "history_enabled" => {
-                if let Ok(enabled) = serde_json::from_value(value) {
-                    self.history_enabled = enabled;
-                }
-            }
-            "retention_days" => {
-                if let Ok(days) = serde_json::from_value(value) {
-                    self.retention_days = days;
-                }
-            }
-            _ => {}
-        }
-    }
+// =========================================================
+// Settings
+// =========================================================
+
+fn heuristic_enabled() -> bool {
+    settings::get_or("heuristic_enabled", true)
+}
+
+fn history_enabled() -> bool {
+    settings::get_or("history_enabled", true)
+}
+
+fn retention_days() -> u32 {
+    settings::get_or("retention_days", 30)
 }
 
 /// Heuristic-mode query (no prefix). A math-looking query that
 /// evaluates is answered with its value above the results; anything
 /// else, a failed evaluation included, takes no part in the query.
-fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
-    if !enabled {
+fn heuristic_mode_search(query: &str) -> QueryResponse<Command> {
+    if !heuristic_enabled() {
         return QueryResponse::nothing();
     }
-    match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
-        Some((expr, Ok(result))) => {
-            let copy = Command::Copy {
-                expression: expr.to_owned(),
-                result: result.value.clone(),
-                result_type: result.result_type.to_owned(),
-            };
-            let actions = copy_actions(copy).secondary(
+    match try_extract_math(query).map(evaluate) {
+        Some(Ok(calculation)) => {
+            let actions = copy_actions(Command::Copy(calculation.clone())).secondary(
                 "Open in Calculator",
-                Command::OpenCalculator(expr.to_owned()),
+                Command::OpenCalculator(calculation.expression.clone()),
             );
             QueryResponse::inline(
                 ui::InlineTree::new(
                     RESULT_KEY,
-                    result.value.as_str(),
-                    result_content(expr, &result),
+                    calculation.result.as_str(),
+                    result_content(&calculation),
                 )
                 .with_actions(actions)
                 .scored(INLINE_SCORE),
@@ -290,26 +273,25 @@ fn copy_actions<M: Clone>(copy: M) -> Actions<M> {
         .copy(copy)
 }
 
-/// The value of `expression` large over the expression, the answer of
+/// The result large over the expression, the answer of
 /// the inline view and of the entry view. A comparison's `true` or
 /// `false` stands in the accent colour, so it does not read as a number.
-fn result_content<M>(expression: &str, result: &EvalResult) -> ui::Primitive<M> {
-    let value_colour = if result.result_type == "boolean" {
-        Color::Accent(Step::of(11))
-    } else {
-        Color::Text
+fn result_content<M>(calculation: &Calculation) -> ui::Primitive<M> {
+    let value_colour = match calculation.kind {
+        ResultKind::Boolean => Color::Accent(Step::of(11)),
+        ResultKind::Number => Color::Text,
     };
     ui::column(ui::Column {
         gap: 4.0,
         ..ui::Column::new(vec![
             text(
-                &result.value,
+                &calculation.result,
                 TextSize::ThreeXl,
                 Weight::Semibold,
                 value_colour,
             ),
             text(
-                expression,
+                &calculation.expression,
                 TextSize::Sm,
                 Weight::Regular,
                 Color::TextSecondary,
@@ -338,11 +320,7 @@ fn text<M>(content: &str, size: TextSize, weight: Weight, color: Color) -> ui::P
 /// outside a view, so they are apart from the gadget's `Command`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum CalcMsg {
-    Copy {
-        expression: String,
-        result: String,
-        result_type: String,
-    },
+    Copy(Calculation),
     /// Open one history entry on top of this view.
     ShowEntry(String),
     Remove(String),
@@ -350,31 +328,10 @@ enum CalcMsg {
     HistoryChanged,
 }
 
-fn calc_copy(copy: CopyPayload) -> CalcMsg {
-    CalcMsg::Copy {
-        expression: copy.expression,
-        result: copy.result,
-        result_type: copy.result_type,
-    }
-}
-
 /// Copies and records like the inline in `query`; Enter in a view is the
 /// user's, so the launcher closes.
-fn copy_from_view(calculator: &CalculatorGadget, message: CalcMsg) -> Cmd<CalcMsg> {
-    let CalcMsg::Copy {
-        expression,
-        result,
-        result_type,
-    } = message
-    else {
-        return Cmd::none();
-    };
-    let payload = CopyPayload {
-        expression,
-        result,
-        result_type,
-    };
-    match copy_method(calculator.history_enabled, payload) {
+fn copy_from_view(calculation: &Calculation) -> Cmd<CalcMsg> {
+    match copy_method(calculation) {
         Ok(()) => Cmd::dismiss(),
         Err(failure) => Cmd::show_message(failure),
     }
@@ -383,7 +340,7 @@ fn copy_from_view(calculator: &CalculatorGadget, message: CalcMsg) -> Cmd<CalcMs
 struct CalcView {
     query: String,
     /// `None` while the query is empty.
-    outcome: Option<Result<EvalResult, String>>,
+    outcome: Option<Result<Calculation, String>>,
     /// Shared with the list's row source, which builds the rows of the
     /// excerpt from it.
     history: Arc<[ShownRow]>,
@@ -395,9 +352,9 @@ struct CalcView {
 impl CalcView {
     /// The SQL query is local and synchronous: it blocks only this
     /// gadget's lane, never the launcher.
-    fn reload_history(&mut self, calculator: &CalculatorGadget) -> Cmd<CalcMsg> {
-        self.history_enabled = calculator.history_enabled;
-        if !calculator.history_enabled {
+    fn reload_history(&mut self) -> Cmd<CalcMsg> {
+        self.history_enabled = history_enabled();
+        if !self.history_enabled {
             self.history = Arc::default();
             return Cmd::none();
         }
@@ -429,10 +386,7 @@ impl View for CalcView {
     /// The host opens the view when `=` is typed, when "Open in
     /// Calculator" asks for it, and again when the user comes back from
     /// the entry view, with the query the field held then.
-    fn open(
-        calculator: &CalculatorGadget,
-        request: OpenRequest,
-    ) -> Result<(Self, Cmd<CalcMsg>), String> {
+    fn open(_: &CalculatorGadget, request: OpenRequest) -> Result<(Self, Cmd<CalcMsg>), String> {
         let mut view = CalcView {
             query: String::new(),
             outcome: None,
@@ -440,11 +394,11 @@ impl View for CalcView {
             history_enabled: true,
         };
         view.take_query(request.query);
-        let cmd = view.reload_history(calculator);
+        let cmd = view.reload_history();
         Ok((view, cmd))
     }
 
-    fn update(&mut self, calculator: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+    fn update(&mut self, _: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
         match event {
             // The history is matched against the query as `view` builds
             // the list, so only the result is computed here.
@@ -452,17 +406,14 @@ impl View for CalcView {
                 self.take_query(query);
                 Cmd::none()
             }
-            Event::Msg(copy @ CalcMsg::Copy { .. }) => copy_from_view(calculator, copy),
+            Event::Msg(CalcMsg::Copy(calculation)) => copy_from_view(&calculation),
             // The host remembers this view, its query and the selected
             // row, and opens the entry view on top.
             Event::Msg(CalcMsg::ShowEntry(id)) => {
                 Cmd::open_view(ViewRequest::new::<EntryView>().argument(id))
             }
-            Event::Msg(CalcMsg::HistoryChanged) => self.reload_history(calculator),
-            // `Gadget::update` stored the new value before this arrives.
-            Event::SettingChanged { key, .. } if key == "history_enabled" => {
-                self.reload_history(calculator)
-            }
+            Event::Msg(CalcMsg::HistoryChanged) => self.reload_history(),
+            Event::SettingChanged { key, .. } if key == "history_enabled" => self.reload_history(),
             _ => Cmd::none(),
         }
     }
@@ -475,7 +426,7 @@ impl View for CalcView {
         let mut result_row = None;
         match &self.outcome {
             None => parts.push(hint()),
-            Some(Ok(result)) => result_row = Some(result_entry(&self.query, result)),
+            Some(Ok(calculation)) => result_row = Some(result_entry(calculation)),
             Some(Err(message)) => parts.push(error_notice(message, &self.query)),
         }
 
@@ -570,17 +521,12 @@ fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
 }
 
 /// The current result above the history: the value over the expression.
-fn result_entry(expression: &str, result: &EvalResult) -> ui::Primitive<CalcMsg> {
-    let copy = CalcMsg::Copy {
-        expression: expression.to_owned(),
-        result: result.value.clone(),
-        result_type: result.result_type.to_owned(),
-    };
+fn result_entry(calculation: &Calculation) -> ui::Primitive<CalcMsg> {
     ui::list_entry(ui::ListEntry {
         icon: Some(Icon::HeroIcon("calculator".into())),
-        subtitle: Some(ui::Subtitle::Text(expression.into())),
-        actions: copy_actions(copy),
-        ..ui::ListEntry::new(RESULT_KEY, result.value.as_str())
+        subtitle: Some(ui::Subtitle::Text(calculation.expression.as_str().into())),
+        actions: copy_actions(CalcMsg::Copy(calculation.clone())),
+        ..ui::ListEntry::new(RESULT_KEY, calculation.result.as_str())
     })
 }
 
@@ -595,8 +541,8 @@ struct ShownRow {
 impl ShownRow {
     fn of(row: HistoryRow) -> Self {
         ShownRow {
-            expression: ui::Line::sanitized(&row.expression),
-            result: ui::Line::sanitized(&row.result),
+            expression: ui::Line::sanitized(&row.calculation.expression),
+            result: ui::Line::sanitized(&row.calculation.result),
             row,
         }
     }
@@ -613,7 +559,7 @@ fn history_entry(shown: &ShownRow, matcher: &ui::Matcher) -> ui::Primitive<CalcM
         accessories: vec![ui::Accessory::Time {
             unix_seconds: row.computed_at_unix_seconds,
         }],
-        actions: copy_actions(calc_copy(row.copy_payload()))
+        actions: copy_actions(CalcMsg::Copy(row.calculation.clone()))
             .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone())),
         title_highlights: matcher.highlights(shown.expression.as_str()),
         subtitle_highlights: matcher.highlights(shown.result.as_str()),
@@ -671,9 +617,9 @@ impl View for EntryView {
     }
 
     // The field filters nothing here, so `Event::Query` does nothing.
-    fn update(&mut self, calculator: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+    fn update(&mut self, _: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
         match event {
-            Event::Msg(copy @ CalcMsg::Copy { .. }) => copy_from_view(calculator, copy),
+            Event::Msg(CalcMsg::Copy(calculation)) => copy_from_view(&calculation),
             // Back to the calculator view, which reads the history again
             // when the host opens it once more. One entry can be copied
             // again, so removing it asks for no confirmation.
@@ -694,23 +640,24 @@ impl View for EntryView {
                 None,
             ));
         };
-        let kind = match row.result_type {
-            "boolean" => "Boolean",
-            _ => "Number",
+        let calculation = &row.calculation;
+        let kind = match calculation.kind {
+            ResultKind::Boolean => "Boolean",
+            ResultKind::Number => "Number",
         };
         // The result in the card the inline view above the results is
         // drawn in. A lone actionable never takes the search field's
         // Return, the tabgroup around it does, so Enter copies.
         let result = ui::Primitive::from(ActionableProps {
             key: RESULT_KEY.into(),
-            label: row.result.as_str().into(),
-            actions: copy_actions(calc_copy(row.copy_payload())).delete(Action::labeled(
+            label: calculation.result.as_str().into(),
+            actions: copy_actions(CalcMsg::Copy(calculation.clone())).delete(Action::labeled(
                 "Remove from History",
                 CalcMsg::Remove(row.id.clone()),
             )),
             disabled: false,
             query_preview: None,
-            child: ui::card(result_content(&row.expression, &row.as_result())),
+            child: ui::card(result_content(calculation)),
         });
         let stop = ui::Primitive::from(TabgroupProps {
             key: "entry".into(),
@@ -725,7 +672,7 @@ impl View for EntryView {
         let facts = ui::facts(ui::Facts::new(vec![
             fact(
                 "Expression",
-                ui::FactValue::Text(row.expression.as_str().into()),
+                ui::FactValue::Text(calculation.expression.as_str().into()),
             ),
             fact("Type", ui::FactValue::Text(kind.into())),
             fact(
@@ -752,37 +699,16 @@ impl View for EntryView {
 // Copying a result
 // =========================================================
 
-/// A result the user copies, with the expression that gave it.
-struct CopyPayload {
-    expression: String,
-    result: String,
-    result_type: String,
-}
-
-/// Anything other than an explicit `"boolean"` flag is rendered
-/// numerically, since only these two kinds exist.
-fn result_kind(result_type: &str) -> &'static str {
-    if result_type == "boolean" {
-        "boolean"
-    } else {
-        "number"
-    }
-}
-
-fn copy_method(history_enabled: bool, req: CopyPayload) -> Result<(), String> {
-    clipboard::write_text(&req.result).map_err(|e| format!("copy to clipboard: {e}"))?;
+fn copy_method(calculation: &Calculation) -> Result<(), String> {
+    clipboard::write_text(&calculation.result).map_err(|e| format!("copy to clipboard: {e}"))?;
 
     // The copy has already happened, so a failing history write
     // is logged instead of reported: the action would otherwise
     // fail and keep the launcher open although the result is on
     // the clipboard.
-    if history_enabled {
+    if history_enabled() {
         let db = sql_storage::connection();
-        let entry = EvalResult {
-            value: req.result,
-            result_type: result_kind(&req.result_type),
-        };
-        if let Err(e) = save_to_history(&db, &req.expression, &entry) {
+        if let Err(e) = save_to_history(&db, calculation) {
             torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "saving copied result to history failed");
         }
     }
@@ -835,16 +761,7 @@ fn cleanup_expired_history(retention_days: u32) -> Result<(), String> {
 // Expression evaluator
 // =========================================================
 
-/// The result of evaluating a math expression, ready to display.
-struct EvalResult {
-    /// Formatted display value (`"0.5"`, `"true"`, `"42"`).
-    value: String,
-    /// Type tag of the result: `"number"` or
-    /// `"boolean"`.
-    result_type: &'static str,
-}
-
-/// Evaluate a math expression. Returns `Ok(EvalResult)` on
+/// Evaluate a math expression. Returns the [`Calculation`] on
 /// success or `Err(message)` with a human-readable error
 /// from the parser or evaluator.
 ///
@@ -854,7 +771,7 @@ struct EvalResult {
 /// results from comparison operators are preserved because
 /// only `Const { Value::Int }` nodes are rewritten — the
 /// comparison operators themselves are untouched.
-fn evaluate(expr: &str) -> Result<EvalResult, String> {
+fn evaluate(expr: &str) -> Result<Calculation, String> {
     let preprocessed = preprocess_math_functions(expr);
     let mut tree = build_operator_tree(&preprocessed).map_err(|e| e.to_string())?;
     promote_ints_to_floats(&mut tree);
@@ -867,22 +784,18 @@ fn evaluate(expr: &str) -> Result<EvalResult, String> {
         .eval_with_context_mut(&mut context)
         .map_err(|e| e.to_string())?;
 
-    match value {
-        Value::Float(f) => Ok(EvalResult {
-            value: format_float(f),
-            result_type: "number",
-        }),
-        Value::Int(i) => Ok(EvalResult {
-            value: i.to_string(),
-            result_type: "number",
-        }),
-        Value::Boolean(b) => Ok(EvalResult {
-            value: b.to_string(),
-            result_type: "boolean",
-        }),
-        // String, Tuple, Empty — unsupported for display.
-        _ => Err("unsupported result type".to_string()),
-    }
+    let (result, kind) = match value {
+        Value::Float(f) => (format_float(f), ResultKind::Number),
+        Value::Int(i) => (i.to_string(), ResultKind::Number),
+        Value::Boolean(b) => (b.to_string(), ResultKind::Boolean),
+        // String, Tuple and Empty are unsupported for display.
+        _ => return Err("unsupported result type".to_string()),
+    };
+    Ok(Calculation {
+        expression: expr.to_owned(),
+        result,
+        kind,
+    })
 }
 
 /// Preprocess an expression to add `math::` prefix to known
@@ -1015,12 +928,13 @@ fn try_extract_math(query: &str) -> Option<&str> {
 // History storage
 // =========================================================
 
-/// Save an expression+result to history with deduplication.
+/// Save a calculation to history with deduplication.
 ///
 /// If the same expression already exists (by content hash),
 /// its timestamp and result are bumped. Otherwise a new row
 /// is inserted with a fresh ULID.
-fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Result<(), String> {
+fn save_to_history(db: &SqlHandle, calculation: &Calculation) -> Result<(), String> {
+    let expression = &calculation.expression;
     let content_hash = blake3::hash(expression.as_bytes()).to_hex().to_string();
 
     // Check for an existing entry with the same expression.
@@ -1039,8 +953,8 @@ fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Res
             &[
                 SqlValue::Text(id),
                 SqlValue::Text(expression.to_string()),
-                SqlValue::Text(result.value.clone()),
-                SqlValue::Text(result.result_type.to_string()),
+                SqlValue::Text(calculation.result.clone()),
+                SqlValue::Text(calculation.kind.stored().to_owned()),
                 SqlValue::Text(content_hash),
             ],
         )
@@ -1052,8 +966,8 @@ fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Res
                  computed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
              WHERE content_hash = ?",
             &[
-                SqlValue::Text(result.value.clone()),
-                SqlValue::Text(result.result_type.to_string()),
+                SqlValue::Text(calculation.result.clone()),
+                SqlValue::Text(calculation.kind.stored().to_owned()),
                 SqlValue::Text(content_hash),
             ],
         )
@@ -1067,39 +981,24 @@ fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Res
 // History storage
 // =========================================================
 
-/// One row of the history, with the kind its result was stored as.
+/// One row of the history.
 #[derive(Debug, Clone, PartialEq)]
 struct HistoryRow {
     id: String,
-    expression: String,
-    result: String,
-    result_type: &'static str,
+    calculation: Calculation,
     computed_at_unix_seconds: i64,
 }
 
 impl HistoryRow {
-    fn copy_payload(&self) -> CopyPayload {
-        CopyPayload {
-            expression: self.expression.clone(),
-            result: self.result.clone(),
-            result_type: self.result_type.to_owned(),
-        }
-    }
-
-    fn as_result(&self) -> EvalResult {
-        EvalResult {
-            value: self.result.clone(),
-            result_type: self.result_type,
-        }
-    }
-
     /// Columns in the order of [`HISTORY_COLUMNS`].
     fn from_row(row: &Row) -> Option<Self> {
         Some(HistoryRow {
             id: row.text(0)?.to_owned(),
-            expression: row.text(1)?.to_owned(),
-            result: row.text(2)?.to_owned(),
-            result_type: result_kind(row.text(3).unwrap_or_default()),
+            calculation: Calculation {
+                expression: row.text(1)?.to_owned(),
+                result: row.text(2)?.to_owned(),
+                kind: ResultKind::from_stored(row.text(3).unwrap_or_default()),
+            },
             computed_at_unix_seconds: row.integer(4).unwrap_or_default(),
         })
     }
