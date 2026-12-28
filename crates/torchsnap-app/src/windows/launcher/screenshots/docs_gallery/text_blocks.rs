@@ -318,7 +318,7 @@ fn backup() -> Tree {
                 when(minutes_ago(125), TimeStyle::Relative, Color::TextSecondary),
             ),
             entry(
-                "app-torchsnap-calendar",
+                "calendar",
                 "First backup",
                 when(CREATED, TimeStyle::Date, Color::TextSecondary),
             ),
