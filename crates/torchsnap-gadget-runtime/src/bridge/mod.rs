@@ -285,14 +285,12 @@ impl WasmGadgetBridge {
         let gadget_id = manifest.gadget.id.clone();
         let console = log.for_gadget(gadget_id.as_str());
 
-        let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
-
         // SqlConfig tracks whether SQL storage was configured,
         // used by test helpers that verify SQL lifecycle.
         let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
             None => SqlConfig::None,
             Some(_) => SqlConfig::Configured {
-                db_path: gadget_data.join("sql").join("storage.sqlite3"),
+                db_path: torchsnap_base::app_dirs::gadget_database_path(app_data_dir, &gadget_id),
                 migrations: Arc::new(vec![]),
             },
         };

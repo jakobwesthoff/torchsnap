@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Typed settings keys and their defaults: the one table of the host's
-//! own keys. Gadget keys (`gadgets.<id>.*`, `enabled.<id>`) are not here;
-//! they are read and written raw.
+//! own keys. Gadget keys (`gadgets.<id>.*`, `enabled.<id>`) are not here:
+//! their names are built by the functions of [`super`], and their values
+//! are read and written raw.
 //!
 //! A key that is missing from `settings.json` reads as its default. So
 //! does a value of the wrong type, which [`read`] reports so the caller

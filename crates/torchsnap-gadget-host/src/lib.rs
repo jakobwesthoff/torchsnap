@@ -27,7 +27,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::app_dirs::{AppDirs, gadget_database_path, gadget_home_dir};
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_ui_kit::Slot;
 
@@ -39,7 +39,10 @@ use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::coalescing_dispatcher::CoalescingDispatcher;
 use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
-use torchsnap_base::settings::{SettingsInit, SettingsStore};
+use torchsnap_base::settings::{
+    GadgetKey, SettingsInit, SettingsStore, enabled_key, gadget_key_prefix, gadget_setting_key,
+    parse_gadget_key,
+};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
@@ -866,7 +869,7 @@ fn crash_hook(
         // thread that saw the crash, once per crash: for a timer tick
         // that is a runtime worker whose guest call blocked it just the
         // same.
-        let key = format!("enabled.{id}");
+        let key = enabled_key(&id);
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
             torchsnap_base::record!(
@@ -893,27 +896,23 @@ fn crash_hook(
 enum SlotChange {
     /// The first start of a gadget whose switch was on at launch.
     Start,
-    /// The host-managed `enabled.<id>` switch.
+    /// The host-managed switch, [`enabled_key`].
     Enabled,
     /// One of the gadget's own settings, by its key relative to
-    /// `gadgets.<id>.`.
+    /// [`gadget_key_prefix`].
     Setting(String),
 }
 
 /// The gadget id a settings key belongs to and what it changes there;
 /// `None` for keys outside the gadget namespaces and for keys whose id
-/// breaks the id rule, which no gadget holds. A gadget settings key splits
-/// at the first dot after `gadgets.`, so the relative key may itself
-/// contain dots.
+/// breaks the id rule, which no gadget holds.
 fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
-    if let Some(gadget_id) = key.strip_prefix("enabled.") {
-        return Some((GadgetId::new(gadget_id).ok()?, SlotChange::Enabled));
-    }
-    let (gadget_id, setting_key) = key.strip_prefix("gadgets.")?.split_once('.')?;
-    Some((
-        GadgetId::new(gadget_id).ok()?,
-        SlotChange::Setting(setting_key.to_string()),
-    ))
+    let (gadget_id, kind) = parse_gadget_key(key)?;
+    let change = match kind {
+        GadgetKey::Enabled => SlotChange::Enabled,
+        GadgetKey::Setting(name) => SlotChange::Setting(name.to_string()),
+    };
+    Some((GadgetId::new(gadget_id).ok()?, change))
 }
 
 // =========================================================
@@ -1340,11 +1339,7 @@ impl GadgetHost {
 
         let gadget_paths = needs_paths.then(|| GadgetPaths {
             platform: Arc::clone(&ctx.paths),
-            gadget_data: ctx
-                .dirs
-                .app_data_dir
-                .join("gadget-home")
-                .join(gadget_id.as_str()),
+            gadget_data: gadget_home_dir(&ctx.dirs.app_data_dir, gadget_id),
             gadget_archive: source_path.map(PathBuf::from).unwrap_or_default(),
         });
 
@@ -1384,13 +1379,7 @@ impl GadgetHost {
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
-                    let db_path = ctx
-                        .dirs
-                        .app_data_dir
-                        .join("gadget-home")
-                        .join(gadget_id.as_str())
-                        .join("sql")
-                        .join("storage.sqlite3");
+                    let db_path = gadget_database_path(&ctx.dirs.app_data_dir, gadget_id);
                     // The database is opened, and migrated, by each
                     // instance as the gadget starts, not here: provisioning
                     // runs for every installed gadget while the app starts,
@@ -1517,7 +1506,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         for slot in &self.slots {
             let id = slot.gadget.id();
-            let prefix = format!("gadgets.{id}.");
+            let prefix = gadget_key_prefix(id);
             let current = SettingsInit::from_store(&self.store, &prefix);
             let initialized = slot.gadget.initialize_settings(current);
             initialized.apply(&self.store, &prefix);
@@ -1534,17 +1523,16 @@ impl GadgetHost {
             }
             slot.gadget.set_effect_sink(sink);
 
-            // Host-managed enabled key: `enabled.<id>`.
-            // Defaults to true if no value exists.
-            let enabled_key = format!("enabled.{id}");
-            if self.store.get(&enabled_key).is_none() {
-                self.store.set(&enabled_key, serde_json::Value::Bool(true));
+            // The host-managed switch is on where no value exists.
+            let switch = enabled_key(id);
+            if self.store.get(&switch).is_none() {
+                self.store.set(&switch, serde_json::Value::Bool(true));
             }
 
             // Read the current enabled state and apply to the slot.
             let enabled = self
                 .store
-                .get(&enabled_key)
+                .get(&switch)
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
             slot.enabled.store(enabled, Ordering::Relaxed);
@@ -1560,12 +1548,12 @@ impl GadgetHost {
             let id = slot.gadget.id();
 
             // Watch the host-managed enabled key for shortcut reactor.
-            keys_to_watch.push(format!("enabled.{id}"));
+            keys_to_watch.push(enabled_key(id));
 
             // Watch shortcut keys so the reactor re-registers when
             // a user changes a shortcut binding.
             for s in slot.gadget.shortcuts() {
-                keys_to_watch.push(format!("gadgets.{id}.{}", s.settings_key));
+                keys_to_watch.push(gadget_setting_key(id, &s.settings_key));
             }
         }
         self.watched_keys.extend(keys_to_watch);
@@ -1772,7 +1760,7 @@ impl GadgetHost {
         if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
             anyhow::bail!("unknown gadget source: {gadget_id}");
         }
-        let key = format!("enabled.{gadget_id}");
+        let key = enabled_key(gadget_id);
         retry_with(
             || self.store.get(&key),
             |on| self.handle_setting_changed(&key, serde_json::Value::Bool(on)),
@@ -1906,7 +1894,7 @@ impl GadgetHost {
         for slot in self.slots.iter().filter(|slot| slot.is_active()) {
             let gadget_id = slot.gadget.id().clone();
             for decl in slot.gadget.shortcuts() {
-                let settings_key = format!("gadgets.{gadget_id}.{}", decl.settings_key);
+                let settings_key = gadget_setting_key(&gadget_id, &decl.settings_key);
                 let combo = self
                     .stored_combo(&settings_key)
                     .unwrap_or_else(|| decl.default_shortcut.clone());

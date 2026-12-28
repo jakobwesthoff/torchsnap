@@ -4,6 +4,7 @@
 
 pub mod coalescing_dispatcher;
 pub mod console_start;
+mod gadget_keys;
 pub mod keys;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
@@ -11,6 +12,9 @@ mod migrations;
 pub mod notifier;
 pub mod store;
 
+pub use gadget_keys::{
+    GadgetKey, enabled_key, gadget_key_prefix, gadget_setting_key, is_key_of, parse_gadget_key,
+};
 pub use store::{
     Durability, FileSettingsStore, Recovered, SettingChange, SettingsStore, SettingsStoreError,
     WriteTag,
@@ -181,7 +185,7 @@ impl GadgetSettings {
     pub fn new(store: Arc<dyn SettingsStore>, gadget_id: &GadgetId) -> Self {
         Self {
             store,
-            prefix: format!("gadgets.{gadget_id}."),
+            prefix: gadget_key_prefix(gadget_id),
         }
     }
 

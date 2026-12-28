@@ -74,7 +74,7 @@ impl Gadget for ShortcutGadget {
 }
 
 struct Fixture {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     store: Arc<dyn SettingsStore>,
     services: Arc<RecordingHost>,
     host: GadgetHost,
@@ -102,10 +102,28 @@ fn fixture_in(dir: tempfile::TempDir) -> Fixture {
         Arc::clone(&services) as Arc<dyn HostServices>,
     );
     Fixture {
-        _dir: dir,
+        dir,
         store,
         services,
         host,
+    }
+}
+
+/// A host taken out of its fixture, together with the fixture's
+/// directory. The store creates that directory on a save, so a directory
+/// removed while the host lives comes back and stays in the temp
+/// directory.
+struct TestHost {
+    // Declared first, so the host is dropped before its directory.
+    host: Arc<GadgetHost>,
+    dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for TestHost {
+    type Target = Arc<GadgetHost>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.host
     }
 }
 
@@ -137,13 +155,13 @@ impl Fixture {
     fn context(&self) -> ProvisioningContext {
         let notifier = SettingsNotifier::new();
         ProvisioningContext {
-            dirs: Arc::new(dirs_below(self._dir.path())),
-            paths: Arc::new(dirs_below(self._dir.path()).platform_paths()),
+            dirs: Arc::new(dirs_below(self.dir.path())),
+            paths: Arc::new(dirs_below(self.dir.path()).platform_paths()),
             store: Arc::clone(&self.store),
             frecency: Arc::clone(&self.host.frecency),
-            icon_cache: Arc::new(IconCache::new(self._dir.path().join("icons"))),
+            icon_cache: Arc::new(IconCache::new(self.dir.path().join("icons"))),
             metadata_service: Arc::new(
-                WebsiteMetadataService::new(self._dir.path().join("metadata"), &notifier, 30)
+                WebsiteMetadataService::new(self.dir.path().join("metadata"), &notifier, 30)
                     .expect("metadata service"),
             ),
             migration_limit: super::MIGRATION_TIMEOUT,
@@ -452,11 +470,27 @@ fn an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_firs
 
 /// Runs `start` of a host over `fixture` the way the app does and
 /// returns the host.
-fn started(mut fixture: Fixture) -> Arc<GadgetHost> {
+fn started(mut fixture: Fixture) -> TestHost {
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
-    host
+    TestHost {
+        host,
+        dir: fixture.dir,
+    }
+}
+
+#[test]
+fn the_profile_of_a_test_host_lives_as_long_as_the_host() {
+    let fixture = fixture();
+    let profile = fixture.dir.path().to_path_buf();
+
+    let host = started(fixture);
+    assert!(profile.exists(), "{}", profile.display());
+    assert_eq!(host.dir.path(), profile);
+
+    drop(host);
+    assert!(!profile.exists(), "{}", profile.display());
 }
 
 #[test]
@@ -468,10 +502,10 @@ fn a_gadget_that_crashed_stays_off_when_the_host_starts_again() {
 
     // The next run reads the settings file the crash saved.
     let Fixture {
-        _dir, host, store, ..
+        dir, host, store, ..
     } = first;
     drop((host, store));
-    let mut second = fixture_in(_dir);
+    let mut second = fixture_in(dir);
     let again = register_crasher(&mut second);
     let _host = started(second);
 
@@ -746,7 +780,7 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
     )
     .expect("caps");
 
-    let database = dirs_below(fixture._dir.path())
+    let database = dirs_below(fixture.dir.path())
         .app_data_dir
         .join("gadget-home/notes/sql/storage.sqlite3");
     assert!(
@@ -776,7 +810,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
     // On a thread of its own, so a migration that nothing stops fails
     // the test after ten seconds instead of hanging it.
     let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let opening = std::thread::spawn(move || {
         let fixture = fixture();
         let context = ProvisioningContext {
             migration_limit: std::time::Duration::from_millis(200),
@@ -815,6 +849,9 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
     let result = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the migration ran past every bound");
+    // The thread drops the fixture, which removes its directory, only
+    // after it has sent the result.
+    opening.join().expect("the opening thread does not panic");
 
     let error = result.expect_err("the migration never finishes");
     assert!(error.contains("ran past the call's time limit"), "{error}");
@@ -1636,7 +1673,7 @@ fn titles(received: &Received) -> Vec<String> {
 /// slot, the search's sink, what the sink received, a signal per
 /// message and the host services.
 type RefreshRig = (
-    Arc<GadgetHost>,
+    TestHost,
     Arc<RefreshGadget>,
     SinkSlot,
     Arc<dyn ResultSink>,
@@ -1664,6 +1701,10 @@ fn refreshing_host_whose_gadget(query: &str, prepare: impl FnOnce(&RefreshGadget
     host.slots[0].running.store(true, Ordering::SeqCst);
     let (sink, received, arrived) = collecting_sink();
     torchsnap_base::runtime::block_on(host.search(query, Arc::clone(&sink)));
+    let host = TestHost {
+        host,
+        dir: fixture.dir,
+    };
     (host, gadget, sink_slot, sink, received, arrived, services)
 }
 
@@ -3020,7 +3061,7 @@ impl ErasedSearch for ScriptedGadget {
 fn inline_host(
     gadgets: Vec<(Arc<ScriptedGadget>, GadgetSourceKind)>,
 ) -> (
-    Arc<GadgetHost>,
+    TestHost,
     Arc<torchsnap_gadget_runtime::runtime::clock::FakeClock>,
     Arc<RecordingHost>,
 ) {
@@ -3039,6 +3080,10 @@ fn inline_host(
     for slot in &host.slots {
         slot.running.store(true, Ordering::SeqCst);
     }
+    let host = TestHost {
+        host,
+        dir: fixture.dir,
+    };
     (host, clock, services)
 }
 
@@ -3529,7 +3574,7 @@ fn every_inline_message_goes_out_under_the_lock_that_picked_it() {
 /// order, as gadgets that started do.
 fn started_inline_host(
     gadgets: Vec<(Arc<ScriptedGadget>, GadgetSourceKind)>,
-) -> (Arc<GadgetHost>, Arc<RecordingHost>) {
+) -> (TestHost, Arc<RecordingHost>) {
     let (host, _, services) = inline_host(gadgets);
     for slot in &host.slots {
         slot.note_start();
@@ -4669,6 +4714,8 @@ struct Reactor {
     host: Arc<GadgetHost>,
     signals: mpsc::Sender<()>,
     receiver: mpsc::Receiver<()>,
+    /// The directory of the host's fixture, see [`TestHost`].
+    _dir: tempfile::TempDir,
 }
 
 fn reactor_of(fixture: Fixture) -> (Reactor, Arc<RecordingHost>) {
@@ -4679,6 +4726,7 @@ fn reactor_of(fixture: Fixture) -> (Reactor, Arc<RecordingHost>) {
             host: Arc::new(fixture.host),
             signals,
             receiver,
+            _dir: fixture.dir,
         },
         recording,
     )

@@ -24,8 +24,9 @@ Most modules are small and stand on their own:
 - `recurring` runs repeated work, such as a gadget's timers or a cache
   cleanup, on fixed points of the wall clock.
 - `time` reads the clock as the integers the host stores.
-- `app_dirs` resolves the directories for settings, data, cache and logs,
-  and `paths` resolves the `${...}` tokens of permission patterns.
+- `app_dirs` resolves the directories for settings, data, cache and logs
+  and names the folders each gadget has in them, and `paths` resolves the
+  `${...}` tokens of permission patterns.
 - `fs_read` opens and reads a file without blocking and under a size cap.
 - `search` is the case-insensitive text search behind filtered lists such
   as the console's filter.
@@ -47,7 +48,8 @@ and writes one flat JSON object with dotted keys such as
 `control_channel.enabled` or `gadgets.<id>.<key>`. The rest of the host
 takes the `SettingsStore` trait, so a test can hand in another store. The
 host's own keys are typed and listed in `settings/keys.rs`. Gadget keys
-aren't in that table and are read and written raw. `SettingsNotifier` tells
+aren't in that table and are read and written raw. Their names come from
+`enabled_key` and `gadget_setting_key` in `settings`. `SettingsNotifier` tells
 subsystems about a change: whoever changed a setting calls `notify`, and a
 subsystem that cares watches the key.
 

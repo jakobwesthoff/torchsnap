@@ -6,24 +6,21 @@
 
 use anyhow::Context;
 
+use torchsnap_base::settings::is_key_of;
 use torchsnap_base::settings::store::SettingsStore;
 use torchsnap_gadget_manifest::GadgetId;
 
 /// Remove every setting the host writes for a gadget and persist the
 /// result.
 ///
-/// The host writes exactly two shapes of key per gadget: `enabled.<id>`
-/// and `gadgets.<id>.*`. Matching the exact key plus the prefix with
-/// its trailing dot keeps gadgets whose ids share a text prefix
-/// (`calc` and `calculator`) apart.
+/// Gadgets whose ids share a text prefix (`calc` and `calculator`) keep
+/// their own keys.
 pub fn strip_gadget_settings(
     settings: &dyn SettingsStore,
     gadget_id: &GadgetId,
 ) -> anyhow::Result<()> {
-    let enabled_key = format!("enabled.{gadget_id}");
-    let prefix = format!("gadgets.{gadget_id}.");
     for key in settings.keys() {
-        if key == enabled_key || key.starts_with(&prefix) {
+        if is_key_of(&key, gadget_id) {
             settings.delete(&key);
         }
     }

@@ -21,6 +21,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
+use torchsnap_base::settings::gadget_setting_key;
 use torchsnap_base::settings::page::{Item, SHORTCUT_KEY_PREFIX, SettingsPage as DeclaredPage};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
@@ -315,7 +316,7 @@ fn shortcut_spec(gadget: &GadgetId, item: &Item) -> Option<ShortcutSpec> {
         id: format!("gadget-shortcut-{gadget}-{key}").into(),
         label: label.clone().into(),
         show_label: false,
-        settings_key: format!("gadgets.{gadget}.{key}"),
+        settings_key: gadget_setting_key(gadget, key),
     })
 }
 
