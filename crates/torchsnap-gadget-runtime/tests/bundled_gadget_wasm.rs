@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake,
-//! dictionary, calendar and commands) as built `.wasm`, loaded through the host's
-//! bridge.
+//! dictionary, calendar and commands) as built `.wasm`, loaded through the
+//! host's bridge.
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
 //! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
@@ -31,10 +31,11 @@
 //!
 //! Capabilities are provisioned as the host does, with these doubles:
 //! frecency on a store in the test's temporary directory, a filesystem
-//! and an HTTP cap that permit nothing, an opener that goes nowhere and
-//! a clipboard that writes into a file of the test's temporary directory
-//! ([`clipboard_writes`]) and app commands that reach a recording host. Every domain a test searches is seeded into the
-//! website metadata cache first, so no test opens a network connection.
+//! and an HTTP cap that permit nothing, an opener that goes nowhere, a
+//! clipboard that writes into a file of the test's temporary directory
+//! ([`clipboard_writes`]) and app commands that reach a recording host.
+//! Every domain a test searches is seeded into the website metadata cache
+//! first, so no test opens a network connection.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

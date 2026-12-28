@@ -148,8 +148,8 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 //
 // Every host service has an SDK module of its own with the types it shows
 // (`app_commands`, `assets`, `clipboard`, `command`, `filesystem`,
-// `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform`, `settings`,
-// `sql_storage`, `time`, `website_metadata`). The modules call the
+// `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform`,
+// `settings`, `sql_storage`, `time`, `website_metadata`). The modules call the
 // generated imports through the alias below, and no generated item is
 // public API.
 // =========================================================
@@ -182,8 +182,8 @@ pub mod prelude {
     //! `define_gadget!` macro that wires a gadget up, the SDK's
     //! modules of the host services (`app_commands`, `assets`, `cache`,
     //! `clipboard`, `command`, `filesystem`, `frecency`, `http`, `logging`,
-    //! `opener`, `path_resolver`, `platform`, `settings`, `sql_storage`, `time`,
-    //! `website_metadata`) and the logging macros.
+    //! `opener`, `path_resolver`, `platform`, `settings`, `sql_storage`,
+    //! `time`, `website_metadata`) and the logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Favicon, Icon, Never, OpenRequest, QueryResponse,
         RequestError, Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,

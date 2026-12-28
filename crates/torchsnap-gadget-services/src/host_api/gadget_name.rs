@@ -50,8 +50,8 @@ pub enum DisplayNameError {
 }
 
 /// The labels of the native gadgets: the ones Settings lists, and the
-/// system commands gadget, which it does not. A WASM gadget may not take one as its
-/// display name.
+/// system commands gadget, which it does not. A WASM gadget may not take one
+/// as its display name.
 ///
 /// The list lives here, not with the gadgets, so that the name check and
 /// everything that installs gadgets need no knowledge of the native ones.
