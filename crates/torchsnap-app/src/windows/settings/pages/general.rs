@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The General page: launch at login, Show in Dock, the launcher shortcut,
-//! what Escape does in the launcher, updates, the About section with the acknowledgements, and below them
-//! the emblem, which links to torchsnap.app, with the build line.
+//! what Escape does in the launcher, updates, and the About section with
+//! the acknowledgements and the Quit button. Below them is the emblem, which
+//! links to torchsnap.app, with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
 //! so the page reads it from the platform and shows what it read. A change
@@ -16,8 +17,8 @@
 //! Where the app registers no global shortcut, the shortcut section
 //! explains the desktop's shortcut in place of the recorder.
 //!
-//! The three things that belong to other windows (build info, Check for
-//! Updates, Show Welcome) go through [`GeneralHost`], which tests and
+//! What belongs to other parts of the app (build info, Check for Updates,
+//! Show Welcome, Quit) goes through [`GeneralHost`], which tests and
 //! screenshots replace with a host of their own.
 
 use std::path::PathBuf;
@@ -59,6 +60,7 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;
+use crate::tray::QUIT_LABEL;
 use crate::windows::settings::page_frame::SettingsPage;
 
 use super::super::Settings;
@@ -70,6 +72,9 @@ const ACKNOWLEDGEMENTS_DESCRIPTION: &str = "The licences of the software Torchsn
 /// The name of the Open button for assistive technology: the row's label
 /// and description are not part of the button.
 const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
+
+/// Under the row that quits Torchsnap.
+const QUIT_DESCRIPTION: &str = "Ends Torchsnap until you start it again.";
 
 /// The name of the shortcut row, the recorder's or the explanation's.
 const SHORTCUT_LABEL: &str = "Global shortcut";
@@ -98,6 +103,8 @@ pub trait GeneralHost {
     fn check_for_updates(&self, cx: &mut App);
     /// Opens the welcome window.
     fn show_welcome(&self, cx: &mut App);
+    /// Quits Torchsnap.
+    fn quit(&self, cx: &mut App);
 }
 
 /// The host of the running app.
@@ -119,6 +126,10 @@ impl GeneralHost for AppHost {
         if let Err(error) = registry::open(OpenRequest::Welcome, cx) {
             log::warn!("cannot open the welcome window: {error:?}");
         }
+    }
+
+    fn quit(&self, cx: &mut App) {
+        app_state::quit(cx);
     }
 }
 
@@ -552,28 +563,43 @@ impl Render for General {
 
         // The row is left out without a file to open, as a button that does
         // nothing is worse than none.
-        let about = self.acknowledgements().map(|_| {
+        let acknowledgements = self.acknowledgements().map(|_| {
             let open_acknowledgements = {
                 let page = page.clone();
                 move |_: &mut Window, cx: &mut App| {
                     page.update(cx, |page, cx| page.open_acknowledgements(cx));
                 }
             };
-            let section = Section::new("general-about").title("About").child(
-                Row::new("general-acknowledgements-row", "Acknowledgements")
-                    .description(ACKNOWLEDGEMENTS_DESCRIPTION)
-                    .control(selectable(
-                        "general-acknowledgements",
-                        Button::new("general-acknowledgements-open", "Open")
-                            .aria_label(ACKNOWLEDGEMENTS_OPEN)
-                            .kind(ButtonKind::Outline)
-                            .small()
-                            .track_focus(&self.open_focus)
-                            .on_click(open_acknowledgements),
-                    )),
-            );
-            selectable("general-about", section)
+            Row::new("general-acknowledgements-row", "Acknowledgements")
+                .description(ACKNOWLEDGEMENTS_DESCRIPTION)
+                .control(selectable(
+                    "general-acknowledgements",
+                    Button::new("general-acknowledgements-open", "Open")
+                        .aria_label(ACKNOWLEDGEMENTS_OPEN)
+                        .kind(ButtonKind::Outline)
+                        .small()
+                        .track_focus(&self.open_focus)
+                        .on_click(open_acknowledgements),
+                ))
         });
+
+        // On Linux there is no tray icon to quit from, and the launcher
+        // entry goes with the gadget that brings it.
+        let host = self.services.host.clone();
+        let quit = Row::new("general-quit-row", QUIT_LABEL)
+            .description(QUIT_DESCRIPTION)
+            .control(selectable(
+                "general-quit",
+                Button::new("general-quit-button", "Quit")
+                    .aria_label(QUIT_LABEL)
+                    .kind(ButtonKind::Outline)
+                    .small()
+                    .on_click(move |_, cx| host.quit(cx)),
+            ));
+        let about = Section::new("general-about")
+            .title("About")
+            .children(acknowledgements)
+            .child(quit);
 
         // =====================================================
         // Footer
@@ -598,7 +624,7 @@ impl Render for General {
             .child(shortcut)
             .child(launcher)
             .child(updates)
-            .children(about)
+            .child(selectable("general-about", about))
             .child(footer)
     }
 }

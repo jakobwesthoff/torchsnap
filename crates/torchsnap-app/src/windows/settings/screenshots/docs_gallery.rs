@@ -171,6 +171,8 @@ impl GeneralHost for DocsBuild {
     fn check_for_updates(&self, _: &mut App) {}
 
     fn show_welcome(&self, _: &mut App) {}
+
+    fn quit(&self, _: &mut App) {}
 }
 
 /// One picture of the docs site: the Settings window on `section`.

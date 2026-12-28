@@ -49,6 +49,9 @@ impl GeneralHost for FakeHost {
     fn show_welcome(&self, _: &mut App) {
         self.calls.borrow_mut().push("welcome");
     }
+    fn quit(&self, _: &mut App) {
+        self.calls.borrow_mut().push("quit");
+    }
 }
 
 struct Rig {
@@ -657,8 +660,9 @@ fn the_buttons_call_the_host(cx: &mut TestAppContext) {
 
     click(cx, "general-show-welcome");
     click(cx, "general-check-updates");
+    click(cx, "general-quit");
 
-    assert_eq!(*rig.host.calls.borrow(), ["welcome", "check"]);
+    assert_eq!(*rig.host.calls.borrow(), ["welcome", "check", "quit"]);
 }
 
 #[gpui::test]
@@ -747,12 +751,12 @@ async fn a_panicking_opener_leaves_the_page_usable(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn without_a_file_to_open_the_about_section_is_left_out(cx: &mut TestAppContext) {
+fn without_a_file_to_open_the_acknowledgements_row_is_left_out(cx: &mut TestAppContext) {
     let (rig, cx) = rig(Fake::new(), &[], cx);
     cx.run_until_parked();
 
-    assert!(cx.debug_bounds("general-about").is_none());
     assert!(cx.debug_bounds("general-acknowledgements").is_none());
+    assert!(cx.debug_bounds("general-quit").is_some(), "Quit stays");
     assert!(
         cx.debug_bounds("general-emblem").is_some(),
         "the website link stays"
@@ -904,13 +908,13 @@ fn tab_visits_every_control_in_page_order_and_shift_tab_walks_back(cx: &mut Test
 
     // Launch at login, Show in Dock, the shortcut recorder, the confirm
     // switch, the Escape control, automatic checks, Show Welcome, Check
-    // for Updates, the emblem link.
-    assert_eq!(forward.len(), 9);
+    // for Updates, Quit, the emblem link.
+    assert_eq!(forward.len(), 10);
     assert_eq!(forward, backward);
 }
 
 #[gpui::test]
-fn the_open_button_and_then_the_emblem_close_the_tab_order(cx: &mut TestAppContext) {
+fn open_quit_and_then_the_emblem_close_the_tab_order(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("tempdir");
     let (rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
     cx.run_until_parked();
@@ -923,13 +927,13 @@ fn the_open_button_and_then_the_emblem_close_the_tab_order(cx: &mut TestAppConte
             page.emblem.read(cx).focus_handle().clone(),
         )
     });
-    assert_eq!(order.len(), 10);
+    assert_eq!(order.len(), 11);
     assert_eq!(order[8], open, "Open follows Check for Updates");
-    assert_eq!(order[9], emblem, "the emblem comes last");
+    assert_eq!(order[10], emblem, "the emblem comes last");
 }
 
 #[gpui::test]
-fn the_about_section_sits_between_the_updates_and_the_footer(cx: &mut TestAppContext) {
+fn about_ends_with_quit_between_the_updates_and_the_footer(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("tempdir");
     let (_rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
     cx.run_until_parked();
@@ -938,8 +942,14 @@ fn the_about_section_sits_between_the_updates_and_the_footer(cx: &mut TestAppCon
         .debug_bounds("general-check-updates")
         .expect("the updates buttons");
     let about = cx.debug_bounds("general-about").expect("about section");
+    let open = cx
+        .debug_bounds("general-acknowledgements")
+        .expect("the Open button");
+    let quit = cx.debug_bounds("general-quit").expect("the Quit button");
     let emblem = cx.debug_bounds("general-emblem").expect("emblem");
     assert!(updates.bottom() <= about.top());
+    assert!(open.bottom() <= quit.top());
+    assert!(quit.bottom() <= about.bottom());
     assert!(about.bottom() <= emblem.top());
 }
 
@@ -953,7 +963,7 @@ fn the_launch_switch_leaves_the_tab_order_while_the_system_answers(cx: &mut Test
     let (rig, cx) = rig(Fake::new(), &[], cx);
     cx.run_until_parked();
     rig.change(true, cx);
-    assert_eq!(tab_order(cx, true).len(), 8);
+    assert_eq!(tab_order(cx, true).len(), 9);
 }
 
 #[gpui::test]

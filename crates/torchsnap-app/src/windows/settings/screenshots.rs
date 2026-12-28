@@ -52,6 +52,8 @@ impl GeneralHost for FixedBuild {
     fn check_for_updates(&self, _: &mut App) {}
 
     fn show_welcome(&self, _: &mut App) {}
+
+    fn quit(&self, _: &mut App) {}
 }
 
 fn toggle(key: &str, label: &str, description: Option<&str>) -> Item {
@@ -594,7 +596,7 @@ fn settings_general() {
 /// below the About section.
 #[test]
 fn settings_general_footer() {
-    let height = WINDOW_SIZE.1 + 450.0;
+    let height = WINDOW_SIZE.1 + 530.0;
     check_both("settings-general-footer", |appearance| {
         whole_page_image(appearance, "general", height)
     });
