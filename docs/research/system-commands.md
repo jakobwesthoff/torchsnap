@@ -117,12 +117,20 @@ offer.
 
 ### What we tried
 
-- **Tried on all three:** Lock Screen, Sleep, Log Out, Empty Trash and Eject
-  Disc with an empty drive, a disc and a mounted disc.
-- **Tried:** the dark mode switch on GNOME and KDE Plasma, Restart and Shut
-  Down on all three, and the screen savers of GNOME and KDE Plasma.
-- **Not tried:** the built app's own calls. These runs used `busctl` and the
-  tools.
+First we made each call by hand, with `busctl` and the tools. Then we ran the
+built app in the same machines, typed each command into the launcher and pressed
+Return:
+
+- **All three desktops:** the launcher listed the commands of the table above,
+  and each one did what it says. The disc drive was tried with a disc in it.
+- **Restart with unsaved text in an editor:** GNOME and KDE Plasma asked, XFCE
+  did not. On GNOME we also cancelled the dialogs of Restart and Log Out, and
+  the launcher showed no error.
+- **Lock Screen on XFCE:** without a screen locker, the launcher said that the
+  command failed. We did not try it with one.
+
+XFCE has an app of its own named "Log Out", which opens XFCE's dialog. The App
+Launcher lists it, so the launcher shows two rows with that name there.
 
 After the machine slept, the guest did not answer and booted anew on GNOME.
 The virtual machine's firmware or graphics are the likely reason
