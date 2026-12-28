@@ -12,6 +12,8 @@ Amended by [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/
 
 Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
 
+Amended by [91. Keep the list of the macOS bundle's resources in the packaging file alone](0091-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md)
+
 ## Context
 
 The GPUI build read its fonts and icons from `crates/torchsnap-ui/assets/`
