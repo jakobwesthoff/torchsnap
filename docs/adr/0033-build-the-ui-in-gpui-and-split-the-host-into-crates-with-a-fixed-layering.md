@@ -18,6 +18,8 @@ Amended by [75. Watch and write the clipboard of macOS and Linux through one pla
 
 Amended by [76. Let the core crates use the shortcut type of global-hotkey for now](0076-let-the-core-crates-use-the-shortcut-type-of-global-hotkey-for-now.md)
 
+Amended by [85. Drop the list of allowed size constants and the ceiling on raw spacing](0085-drop-the-list-of-allowed-size-constants-and-the-ceiling-on-raw-spacing.md)
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a

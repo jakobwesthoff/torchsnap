@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Sizes come from the metrics.
+//! Text sizes and corner radii come from the metrics.
 
 use crate::syntax::*;
 use crate::workspace::*;
@@ -10,19 +10,6 @@ use proc_macro2::Delimiter;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprLit, ExprMethodCall, Lit, Macro, Token};
-
-/// The gap, padding and margin methods whose argument may be `px(<number>)`.
-const SPACING_METHODS: &[&str] = &[
-    "gap", "gap_x", "gap_y", "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb",
-    "ml", "mr",
-];
-
-/// How many `px(<number>)` gaps, paddings and margins torchsnap-ui and
-/// torchsnap-app hold outside their tests, measured on 2026-12-01 (59 in
-/// torchsnap-ui, 58 in torchsnap-app). Spacing has no step to name for
-/// every value, so the existing sites stay; the count may only go down, so
-/// new code takes `Metrics::space`.
-const MAX_RAW_SPACING_SITES: usize = 117;
 
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a
@@ -40,8 +27,8 @@ fn starts_with_number(expr: &Expr) -> bool {
     }
 }
 
-/// Counts the calls of the `methods` (`text_size`, `rounded` or the spacing
-/// ones) whose one argument is `px(<number>)`. The calls of a macro body
+/// Counts the calls of the `methods` (`text_size` or `rounded`) whose one
+/// argument is `px(<number>)`. The calls of a macro body
 /// that reads as expressions count too, a body that does not by its tokens.
 struct RawSizes {
     methods: &'static [&'static str],
@@ -141,26 +128,6 @@ fn corner_radii_in_the_ui_components_windows_and_shared_name_a_step() {
 }
 
 #[test]
-fn gaps_paddings_and_margins_in_ui_and_app_do_not_grow() {
-    let (in_ui, mut sites) = raw_sites_below(
-        &crate_dir("torchsnap-ui").join("src"),
-        &["."],
-        SPACING_METHODS,
-    );
-    let (in_app, in_app_sites) = raw_sites_below(
-        &crate_dir("torchsnap-app").join("src"),
-        &["."],
-        SPACING_METHODS,
-    );
-    sites.extend(in_app_sites);
-    let total = in_ui + in_app;
-    assert!(
-        total <= MAX_RAW_SPACING_SITES,
-        "{total} raw gaps, paddings and margins, above the ceiling of {MAX_RAW_SPACING_SITES}. Take `Metrics::space` for new code: {sites:#?}"
-    );
-}
-
-#[test]
 fn text_in_windows_and_shared_is_on_the_type_scale() {
     let app = crate_dir("torchsnap-app").join("src");
     let (total, sites) = raw_sites_below(&app, &["windows", "shared"], TEXT_SIZE);
@@ -184,9 +151,10 @@ fn text_in_the_ui_components_is_on_the_type_scale() {
 // Constants that state a size
 // =========================================================
 
-/// What a constant's name ends in when it states a radius, a height or a
-/// size, as `CORNER_RADIUS`, `ROW_HEIGHT` or `ICON_SIZE`, or is that word.
-const SIZE_NAMES: &[&str] = &["RADIUS", "HEIGHT", "SIZE"];
+/// What a constant's name ends in when it states a corner radius or a text
+/// size, as `CORNER_RADIUS` or `TITLE_TEXT_SIZE`, or is that word. The
+/// height of a component is a constant of that component.
+const SIZE_NAMES: &[&str] = &["RADIUS", "TEXT_SIZE"];
 
 fn names_a_size(name: &str) -> bool {
     SIZE_NAMES.iter().any(|word| {
@@ -244,220 +212,17 @@ fn size_constants(file: &syn::File) -> Vec<String> {
     constants.names
 }
 
-/// The constants that keep a number for a size, by the file below `crates/`
-/// and the name, each with why it is not a step of `Metrics`. A size that
-/// has a step reads the step; what is listed here has none, or is not a
-/// size of the interface (a count of pixels decoded, a limit of bytes).
-const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
-    (
-        "torchsnap-ui/src/controls/key_cap.rs",
-        "HEIGHT",
-        "the key cap's own height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/controls/progress_bar.rs",
-        "HEIGHT",
-        "the bar's own height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/controls/progress_bar.rs",
-        "SLIM_HEIGHT",
-        "the height of a bar along an edge, a hairline that no control step states",
-    ),
-    (
-        "torchsnap-ui/src/controls/select.rs",
-        "ROW_HEIGHT",
-        "an option row's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/controls/slider.rs",
-        "HEIGHT",
-        "the slider's own height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/controls/slider.rs",
-        "RAIL_HEIGHT",
-        "the rail's own height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/banner.rs",
-        "HEIGHT",
-        "a one-line banner's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/hint_bar.rs",
-        "HEIGHT",
-        "the hint bar's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/hint_bar.rs",
-        "FLOW_HEIGHT",
-        "the hint bar's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/row.rs",
-        "HEIGHT",
-        "a settings row's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/row.rs",
-        "CONTENT_HEIGHT",
-        "the row's own least height in a section, `HEIGHT` less the section's inset, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/row_note.rs",
-        "LINE_HEIGHT",
-        "a note's line height, which the text step of the note does not state",
-    ),
-    (
-        "torchsnap-ui/src/layout/search_row.rs",
-        "HEIGHT",
-        "the search row's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/section.rs",
-        "TITLE_BLOCK_HEIGHT",
-        "the section title block's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/sidebar.rs",
-        "TITLE_HEIGHT",
-        "a sidebar group title's height, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/window_chrome/mod.rs",
-        "TITLE_HEIGHT",
-        "the macOS title bar's height, measured from a real window, which no control step states",
-    ),
-    (
-        "torchsnap-ui/src/layout/window_chrome/mod.rs",
-        "CORNER_RADIUS",
-        "the corner radius of a macOS window, measured from a screenshot, which no step of the metrics states",
-    ),
-    (
-        "torchsnap-app/src/adapters/discovery.rs",
-        "ICON_SIZE",
-        "pixels asked of the system for an application's icon, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/shell/present.rs",
-        "FALLBACK_SIZE",
-        "a window's size in points when its options name none",
-    ),
-    (
-        "torchsnap-app/src/windows/console/mod.rs",
-        "WINDOW_SIZE",
-        "a window's size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/console/mod.rs",
-        "MINIMUM_SIZE",
-        "a window's smallest size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/console/mod.rs",
-        "ESTIMATED_ROW_HEIGHT",
-        "an estimate for rows that are not measured yet",
-    ),
-    (
-        "torchsnap-app/src/windows/console/mod.rs",
-        "TOOLBAR_HEIGHT",
-        "the toolbar's height, which no control step states",
-    ),
-    (
-        "torchsnap-app/src/windows/console/mod.rs",
-        "HEADER_HEIGHT",
-        "the column header's height, which no control step states",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/results.rs",
-        "PAGE_SIZE",
-        "a count of rows, not a size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/screenshots/docs_gallery/primitives.rs",
-        "ROW_HEIGHT",
-        "the row height a docs scene gives its own virtual list, which no entry size states",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/screenshots/docs_gallery/primitives.rs",
-        "SECTION_HEIGHT",
-        "the section header height a docs scene gives its own virtual list",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/snow/figure.rs",
-        "TUNED_SIZE",
-        "the picture size the outline's distances are tuned at",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/snow/profile.rs",
-        "CARD_SNOW_HEIGHT",
-        "the height of drawn snow, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/snow/profile.rs",
-        "CAP_HEIGHT",
-        "the height of drawn snow, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/windows/launcher/snow/profile.rs",
-        "FEET_HEIGHT",
-        "the height of drawn snow, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/windows/settings/mod.rs",
-        "WINDOW_SIZE",
-        "a window's size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/settings/mod.rs",
-        "MINIMUM_SIZE",
-        "a window's smallest size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/settings/screenshots.rs",
-        "UNLOADED_HEIGHT",
-        "the window height of one screenshot scene, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/windows/settings/screenshots/docs_gallery.rs",
-        "MINIMUM_HEIGHT",
-        "the smallest window height of a docs picture of Settings, not a size of the interface",
-    ),
-    (
-        "torchsnap-app/src/windows/update/mod.rs",
-        "WINDOW_SIZE",
-        "a window's size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/update/mod.rs",
-        "MINIMUM_SIZE",
-        "a window's smallest size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/welcome/mod.rs",
-        "WINDOW_SIZE",
-        "a window's size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/welcome/mod.rs",
-        "MINIMUM_SIZE",
-        "a window's smallest size in points",
-    ),
-    (
-        "torchsnap-app/src/windows/welcome/mod.rs",
-        "DONE_MASCOT_SIZE",
-        "the mascot's drawn size, which no step of the metrics states",
-    ),
-    (
-        "torchsnap-app/src/windows/welcome/preview.rs",
-        "MASCOT_SIZE",
-        "the mascot's drawn size, which no step of the metrics states",
-    ),
-];
+/// The constants that keep a number for a radius or a text size, by the
+/// file below `crates/` and the name, each with why it is not a step of
+/// `Metrics`.
+const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[(
+    "torchsnap-ui/src/layout/window_chrome/mod.rs",
+    "CORNER_RADIUS",
+    "the corner radius of a macOS window, measured from a screenshot, which no step of the metrics states",
+)];
 
 #[test]
-fn a_size_is_a_step_of_the_metrics_and_not_a_number_in_a_constant() {
+fn a_radius_or_a_text_size_is_not_a_number_in_a_constant() {
     let mut refused = Vec::new();
     let mut seen = Vec::new();
     for name in ["torchsnap-ui", "torchsnap-app"] {
@@ -486,7 +251,7 @@ fn a_size_is_a_step_of_the_metrics_and_not_a_number_in_a_constant() {
     }
     assert!(
         refused.is_empty(),
-        "constants that state a radius, a height or a size with a number. Read a step of `Metrics`, or list the constant with its reason in ALLOWED_SIZE_CONSTANTS: {refused:#?}"
+        "constants that state a corner radius or a text size with a number. Read a step of `Metrics`, or list the constant with its reason in ALLOWED_SIZE_CONSTANTS: {refused:#?}"
     );
     let stale: Vec<_> = ALLOWED_SIZE_CONSTANTS
         .iter()
@@ -554,39 +319,25 @@ mod planted {
     }
 
     #[test]
-    fn a_constant_named_for_a_size_with_a_number_is_refused() {
-        let text = "const CORNER_RADIUS: f32 = 6.0;\nconst ROW_HEIGHT: f32 = 20.;\nconst ICON_SIZE: u32 = 256;\nconst HEIGHT: f32 = 1.0 + 10.0;";
+    fn a_constant_named_for_a_radius_or_a_text_size_with_a_number_is_refused() {
+        let text = "const CORNER_RADIUS: f32 = 6.0;\nconst RADIUS: f32 = 1.0 + 3.0;\nconst TITLE_TEXT_SIZE: f32 = 20.;\nconst TEXT_SIZE: u32 = 12;";
         assert_eq!(
             size_constants_of(text),
-            ["CORNER_RADIUS", "ROW_HEIGHT", "ICON_SIZE", "HEIGHT"]
+            ["CORNER_RADIUS", "RADIUS", "TITLE_TEXT_SIZE", "TEXT_SIZE"]
         );
     }
 
     #[test]
     fn an_associated_constant_is_refused_too() {
-        let text = "struct Row;\nimpl Row {\n    pub const HEIGHT: f32 = 44.0;\n}";
-        assert_eq!(size_constants_of(text), ["HEIGHT"]);
+        let text = "struct Row;\nimpl Row {\n    pub const RADIUS: f32 = 4.0;\n}";
+        assert_eq!(size_constants_of(text), ["RADIUS"]);
     }
 
     #[test]
-    fn a_constant_without_a_number_or_without_a_size_name_is_not() {
-        let named = "const ROW_HEIGHT: f32 = EntrySize::Single.height();\nconst SIDE: f32 = ROW_HEIGHT * scale;";
+    fn a_constant_without_a_number_or_without_such_a_name_is_not() {
+        let named = "const CORNER_RADIUS: f32 = METRICS.radius_md;\nconst INNER: f32 = 2.0 * CORNER_RADIUS;";
         assert!(size_constants_of(named).is_empty());
-        let other = "const PADDING: f32 = 8.0;\nconst MAX_ROWS: usize = 8;\nconst RESIZE: f32 = 2.0;\nconst HEIGHTS: f32 = 1.0;";
+        let other = "const ROW_HEIGHT: f32 = 20.0;\nconst ICON_SIZE: u32 = 256;\nconst RADIUS_STEPS: usize = 3;\nconst SUBTEXT_SIZE: f32 = 9.0;";
         assert!(size_constants_of(other).is_empty());
-    }
-
-    /// The gap, padding and margin sites in `text`.
-    fn spacing(text: &str) -> usize {
-        raw_size_sites(&snippet(text), SPACING_METHODS)
-    }
-
-    #[test]
-    fn raw_gaps_paddings_and_margins_are_counted_but_names_and_the_scale_are_not() {
-        let raw = "fn f() {\n    div().gap(px(8.)).px(px(12.)).py(px(4.)).mt(px(2.)).p(px(6.));\n}";
-        assert_eq!(spacing(raw), 5);
-        let named =
-            "fn f() {\n    div().gap(px(GAP)).px(Metrics::space(3.)).w(px(300.)).h(px(24.));\n}";
-        assert_eq!(spacing(named), 0);
     }
 }

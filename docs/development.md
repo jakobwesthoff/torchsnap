@@ -429,9 +429,8 @@ The test checks more than dependencies. A few examples:
 - `torchsnap-ui` doesn't use product words such as Torchsnap, gadget or
   launcher outside a few files, such as its theme, so its components
   take their strings as parameters.
-- The app and the ui crate size things with the theme's tokens, such as
-  `Metrics::space` or a `Metrics.text_*` size, not with raw numbers. A
-  ceiling on the raw gaps and paddings that are left may only go down.
+- The app and the ui crate take text sizes and corner radii from the
+  theme's metrics, such as a `Metrics.text_*` size, not from raw numbers.
 - Every Rust file of the crates starts with the MPL header, and no
   source prints with `println!` or `dbg!`. Output goes through the `log`
   crate.
