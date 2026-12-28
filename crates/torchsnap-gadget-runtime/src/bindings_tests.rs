@@ -765,7 +765,7 @@ fn app_icon_never_survives_the_catalog_pass() {
             subtitle: None,
             icon: Some(torchsnap_ui_kit::Icon::AppIcon("com.if.Amphetamine".into())),
             keywords: vec![],
-            actions: native::EntryActions::new(),
+            actions: torchsnap_ui_kit::Actions::new(),
         }];
         let _warnings =
             resolve_catalog_entries_asset_icons(&mut catalog_entries, &gid("awake"), resolver_ref);

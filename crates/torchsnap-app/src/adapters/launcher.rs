@@ -491,7 +491,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
 
 /// The filled slots of an entry or an inline view in the launcher's
 /// terms; the commands stay with the host.
-fn convert_actions(actions: &core_types::EntryActions) -> Vec<Action> {
+fn convert_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
     actions
         .iter()
         .map(|(slot, action)| Action {

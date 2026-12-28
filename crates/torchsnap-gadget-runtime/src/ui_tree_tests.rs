@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Action, Icon};
 
 use super::*;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
@@ -32,16 +32,6 @@ fn inline_of(title: &str, content: Value) -> TreeJson {
 
 fn inline_tree(title: &str) -> TreeJson {
     inline_of(title, text("4"))
-}
-
-#[test]
-fn a_rows_action_that_cannot_be_undone_keeps_its_flag() {
-    let actions = torchsnap_ui_kit::Actions::new()
-        .primary("Open", "open".to_owned())
-        .delete(torchsnap_ui_kit::Action::new("remove".to_owned()).destructive());
-    let converted = entry_actions(actions);
-    assert!(!converted.primary.expect("filled").destructive);
-    assert!(converted.delete.expect("filled").destructive);
 }
 
 fn answer(results: Option<TreeJson>, inline: Option<TreeJson>) -> SearchAnswer {
@@ -97,7 +87,7 @@ fn rows_become_entries_with_every_field_and_the_commands_untouched() {
     );
     assert_eq!(
         entries[0].actions.copy,
-        Some(Action::unlabeled("copy-b".to_owned()))
+        Some(Action::new("copy-b".to_owned()))
     );
     assert_eq!(entries[1].id, "a");
     assert_eq!(entries[1].actions.iter().count(), 0);

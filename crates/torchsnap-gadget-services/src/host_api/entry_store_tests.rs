@@ -3,11 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::host_api::commands::types::EntryActions;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 fn entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {
@@ -18,7 +17,7 @@ fn entry(id: &str, score: u32) -> ScoredEntry {
         score,
         title_positions: Utf16Positions::empty(),
         subtitle_positions: Utf16Positions::empty(),
-        actions: EntryActions::new(),
+        actions: Actions::new(),
     }
 }
 
@@ -148,8 +147,7 @@ fn action_commands_round_trip() {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut e = entry("e1", 50);
-    e.actions =
-        EntryActions::new().primary("Open", r#"{"OpenUrl":"https://example.com"}"#.to_string());
+    e.actions = Actions::new().primary("Open", r#"{"OpenUrl":"https://example.com"}"#.to_string());
     store.insert(generation, &gid("gadget-a"), &[e]);
     let retrieved = store.get(&address("gadget-a", "e1")).expect("e1 present");
     assert_eq!(
@@ -160,8 +158,8 @@ fn action_commands_round_trip() {
 
 // ---- the inline view's slot ----------------------------
 
-fn commands(primary: &str) -> EntryActions {
-    EntryActions::new().primary("Do", primary.to_owned())
+fn commands(primary: &str) -> Actions<String> {
+    Actions::new().primary("Do", primary.to_owned())
 }
 
 #[test]
@@ -287,7 +285,7 @@ fn a_row_with_the_inlines_key_is_a_different_entry() {
             .expect("the row stays")
             .actions
             .primary,
-        Some(crate::host_api::commands::types::Action::labeled(
+        Some(torchsnap_ui_kit::Action::labeled(
             "Do",
             "row-command".to_owned()
         ))

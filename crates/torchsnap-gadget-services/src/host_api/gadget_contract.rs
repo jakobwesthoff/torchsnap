@@ -408,8 +408,8 @@ impl<T: Search> ErasedSearch for T {
     }
 }
 
-fn encode_command<C: Serialize>(command: C) -> Result<String, serde_json::Error> {
-    serde_json::to_string(&command)
+fn encode_command<C: Serialize>(command: &C) -> Result<String, serde_json::Error> {
+    serde_json::to_string(command)
 }
 
 /// The catalog `entries` as the host matches it, every command encoded

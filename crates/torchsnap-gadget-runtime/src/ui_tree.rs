@@ -25,12 +25,12 @@ use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::index::{TreeIndex, index};
 use torchsnap_gadget_ui_host::model::{Caps, validate_results_with};
 use torchsnap_gadget_ui_host::{FromWire, Root};
-use torchsnap_ui_kit::{Actions, Icon, InlineTree, Primitive};
+use torchsnap_ui_kit::{Icon, InlineTree, Primitive};
 
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, EntryActions, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
+    GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
 use torchsnap_gadget_services::host_api::views::{ParsedMarkdown, ViewTree};
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
@@ -107,24 +107,6 @@ fn gate_icons(
     gated
 }
 
-pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
-    let convert = |action: Option<torchsnap_ui_kit::Action<String>>| {
-        action.map(|action| Action {
-            label: action.label,
-            command: action.command,
-            destructive: action.destructive,
-        })
-    };
-    EntryActions {
-        primary: convert(actions.primary),
-        secondary: convert(actions.secondary),
-        copy: convert(actions.copy),
-        reveal: convert(actions.reveal),
-        delete: convert(actions.delete),
-        open_settings: convert(actions.open_settings),
-    }
-}
-
 /// Convert the tables of `gadget_id`'s answer.
 ///
 /// `inline_permitted` is the gadget's `inline-view` permission: an inline
@@ -162,7 +144,7 @@ pub(crate) fn convert_answer(
                             score: item.score,
                             title_positions: Utf16Positions(item.title_highlights),
                             subtitle_positions: Utf16Positions(item.subtitle_highlights),
-                            actions: entry_actions(item.actions),
+                            actions: item.actions,
                         }
                     })
                     .collect();
@@ -196,7 +178,7 @@ pub(crate) fn convert_answer(
                     key: inline.key,
                     title: inline.title.into_string(),
                     score: inline.score,
-                    actions: entry_actions(inline.actions),
+                    actions: inline.actions,
                     content: inline.content,
                     icons,
                     markdown: Default::default(),

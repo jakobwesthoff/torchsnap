@@ -7,6 +7,7 @@ use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissions
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Actions;
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
@@ -15,7 +16,7 @@ use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::caps::CapRequest;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
+    CatalogEntry, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
@@ -934,10 +935,7 @@ fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
     let (fixture, seen, _sink) = stamp_fixture();
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -1304,10 +1302,7 @@ fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)
     ));
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -2754,7 +2749,7 @@ fn a_panic_in_entries_keeps_the_catalog_of_the_others() {
         subtitle: None,
         icon: None,
         keywords: vec![],
-        actions: EntryActions::new(),
+        actions: Actions::new(),
     };
     let (fixture, collector) = running_host(vec![
         MockGadget::new("broken").panicking_in_entries(),
@@ -2797,7 +2792,7 @@ fn entry_of(id: &str) -> ScoredEntry {
         score: 1,
         title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-        actions: EntryActions::new().primary("Open", id.to_owned()),
+        actions: Actions::new().primary("Open", id.to_owned()),
     }
 }
 
@@ -2850,7 +2845,7 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         key: key.to_owned(),
         title: format!("{owner} says"),
         score,
-        actions: EntryActions::new().primary("Run", format!("{owner}-run")),
+        actions: Actions::new().primary("Run", format!("{owner}-run")),
         content: torchsnap_ui_kit::components::horizontal_divider(),
         icons: Default::default(),
         markdown: Default::default(),
@@ -3959,10 +3954,7 @@ fn execute_with(
     fixture.host.set_console(collector.log());
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -4021,10 +4013,9 @@ fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::co
     fixture.host.set_console(collector.log());
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry(item_id, 1);
-    entry.actions = EntryActions {
-        open_settings: Some(Action::unlabeled("settings".to_string())),
-        ..EntryActions::new().primary("Do", "do-it".to_string())
-    };
+    entry.actions = Actions::new()
+        .primary("Do", "do-it".to_string())
+        .open_settings("settings".to_string());
     fixture
         .host
         .entry_store

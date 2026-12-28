@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Mutex;
+use torchsnap_ui_kit::Action;
 
 use super::*;
-use torchsnap_gadget_services::host_api::commands::types::Action;
 
 const EVERY_ACTION: [SystemAction; 9] = [
     SystemAction::LockScreen,

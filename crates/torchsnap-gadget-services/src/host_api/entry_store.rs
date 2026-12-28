@@ -28,11 +28,11 @@
 
 use std::collections::HashMap;
 use std::sync::RwLock;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::host_api::commands::types::{EntryActions, ScoredEntry};
+use crate::host_api::commands::types::ScoredEntry;
 
 /// Identifies one `search()` call. Returned by
 /// [`EntryStore::begin_search`] and passed back with every
@@ -72,7 +72,7 @@ struct InlineSlot {
     owner: GadgetId,
     key: String,
     serial: u64,
-    actions: EntryActions,
+    actions: Actions<String>,
 }
 
 /// Why an inline action cannot run.
@@ -155,7 +155,7 @@ impl EntryStore {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        actions: EntryActions,
+        actions: Actions<String>,
     ) {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         if inner.generation != generation {

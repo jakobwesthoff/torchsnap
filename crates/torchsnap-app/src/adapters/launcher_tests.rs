@@ -6,7 +6,7 @@ use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
 use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 use super::*;
 use crate::ports::launcher::ViewTree;
@@ -15,10 +15,10 @@ use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 
 #[test]
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
-    let actions = core_types::EntryActions::new()
+    let mut actions = Actions::new()
         .primary("Empty", "empty".to_owned())
-        .destructive(Slot::Primary)
         .secondary("Show", "show".to_owned());
+    actions.primary = actions.primary.map(torchsnap_ui_kit::Action::destructive);
     assert_eq!(
         convert_actions(&actions),
         [
@@ -105,7 +105,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
+        actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("weather"),
@@ -131,7 +131,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions(vec![2, 3]),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions(vec![3]),
-        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
+        actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("smileys"),
@@ -171,10 +171,9 @@ fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMes
             key: "result".into(),
             title: "4".into(),
             score: 1000,
-            actions: EntryActions {
-                copy: Some(core_types::Action::unlabeled("copy-4".into())),
-                ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
-            },
+            actions: Actions::new()
+                .primary("Copy to Clipboard", "copy-4".to_owned())
+                .copy("copy-4".to_owned()),
             content,
             icons: Default::default(),
             markdown: Default::default(),
@@ -735,7 +734,7 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, GadgetResponse, NativeOutcome,
+    CatalogEntry, GadgetResponse, NativeOutcome,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget};
@@ -749,16 +748,17 @@ impl ErasedSearch for CommandGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
         ["fail", "pass"]
             .into_iter()
-            .map(|command| CatalogEntry {
-                id: ItemId::new(command),
-                title: format!("Run {command}"),
-                subtitle: None,
-                icon: None,
-                keywords: Vec::new(),
-                actions: EntryActions {
-                    primary: Some(Action::unlabeled(command.to_owned())),
-                    ..EntryActions::default()
-                },
+            .map(|command| {
+                let mut actions = Actions::new();
+                actions.primary = Some(torchsnap_ui_kit::Action::new(command.to_owned()));
+                CatalogEntry {
+                    id: ItemId::new(command),
+                    title: format!("Run {command}"),
+                    subtitle: None,
+                    icon: None,
+                    keywords: Vec::new(),
+                    actions,
+                }
             })
             .collect()
     }
@@ -883,7 +883,7 @@ impl ErasedSearch for InlineGadget {
             key: "answer".into(),
             title: "42".into(),
             score: 500,
-            actions: EntryActions::new()
+            actions: Actions::new()
                 .primary("Run", "pass".to_owned())
                 .secondary("Break", "fail".to_owned()),
             content: stacked_text("42"),
@@ -2006,7 +2006,7 @@ impl ErasedSearch for GatedGadget {
                 score: 10,
                 title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
                 subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-                actions: EntryActions::new(),
+                actions: Actions::new(),
             },
         ]))
     }

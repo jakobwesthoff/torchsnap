@@ -16,16 +16,15 @@ pub const LABEL: &str = "System Commands";
 
 use std::sync::{Arc, LazyLock};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Action, Actions};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_ui_kit::Icon;
 
 use crate::ports::system_actions::{SystemAction, SystemActions};
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 /// The id of the gadget, built once from a literal that follows the id rule.
@@ -164,7 +163,10 @@ fn is_destructive(action: SystemAction) -> bool {
 fn entry(action: SystemAction) -> CatalogEntry<RunCommand> {
     let id = command_id(action);
     let text = entry_text(action);
-    let actions = run_on_enter(id, text.label);
+    let mut actions = run_on_enter(id, text.label);
+    if is_destructive(action) {
+        actions.primary = actions.primary.map(Action::destructive);
+    }
     CatalogEntry {
         id: id.into(),
         title: text.title.into(),
@@ -175,11 +177,7 @@ fn entry(action: SystemAction) -> CatalogEntry<RunCommand> {
             .iter()
             .map(|&keyword| keyword.into())
             .collect(),
-        actions: if is_destructive(action) {
-            actions.destructive(Slot::Primary)
-        } else {
-            actions
-        },
+        actions,
     }
 }
 
@@ -215,8 +213,8 @@ impl SystemCommandsGadget {
 pub struct RunCommand(pub String);
 
 /// The actions of a system command entry: Enter runs it.
-pub(crate) fn run_on_enter(id: &str, label: &str) -> EntryActions<RunCommand> {
-    EntryActions::new().primary(label, RunCommand(id.to_string()))
+pub(crate) fn run_on_enter(id: &str, label: &str) -> Actions<RunCommand> {
+    Actions::new().primary(label, RunCommand(id.to_string()))
 }
 
 impl Gadget for SystemCommandsGadget {

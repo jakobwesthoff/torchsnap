@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_ui_kit::Actions;
 
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -17,7 +18,6 @@ use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;
 use torchsnap_base::console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::host_api::commands::types::{Action, EntryActions};
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 
 // ---- helpers ------------------------------------------------
@@ -105,14 +105,13 @@ fn a_published_tree_becomes_entries_with_every_field() {
     assert_eq!(greet.keywords, ["hello", "greet"]);
     assert_eq!(
         greet.actions,
-        EntryActions {
-            primary: Some(Action::labeled("Run", "run".to_owned())),
-            secondary: Some(Action::labeled("Again", "again".to_owned())),
-            copy: Some(Action::unlabeled("copy".to_owned())),
-            reveal: Some(Action::labeled("Show", "reveal".to_owned())),
-            delete: Some(Action::unlabeled("delete".to_owned())),
-            open_settings: Some(Action::unlabeled("settings".to_owned())),
-        }
+        Actions::new()
+            .primary("Run", "run".to_owned())
+            .secondary("Again", "again".to_owned())
+            .copy("copy".to_owned())
+            .reveal(UiAction::labeled("Show", "reveal".to_owned()))
+            .delete("delete".to_owned())
+            .open_settings("settings".to_owned())
     );
     let icons: Vec<Option<Icon>> = entries[1..].iter().map(|e| e.icon.clone()).collect();
     assert_eq!(

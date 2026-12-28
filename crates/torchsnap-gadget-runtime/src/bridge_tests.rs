@@ -4179,12 +4179,10 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     assert_eq!(greet.keywords, ["hello", "greet", "test"]);
     assert_eq!(
         greet.actions.primary,
-        Some(
-            torchsnap_gadget_services::host_api::commands::types::Action::labeled(
-                "Run",
-                "\"Greet\"".to_owned()
-            )
-        )
+        Some(torchsnap_ui_kit::Action::labeled(
+            "Run",
+            "\"Greet\"".to_owned()
+        ))
     );
     bridge.disable();
 }

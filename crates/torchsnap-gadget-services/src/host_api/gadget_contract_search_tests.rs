@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::host_api::commands::types::{Action, EntryActions, InlineAnswer};
+use crate::host_api::commands::types::InlineAnswer;
 use crate::host_api::entry_store::SearchOrder;
 use crate::host_api::user_stamp::UserStamp;
 use serde::{Deserialize, Serializer};
@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_ui_kit::Actions;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
@@ -29,7 +30,7 @@ impl Serialize for Unencodable {
     }
 }
 
-fn entry<C>(id: &str, actions: EntryActions<C>) -> ScoredEntry<C> {
+fn entry<C>(id: &str, actions: Actions<C>) -> ScoredEntry<C> {
     ScoredEntry {
         id: ItemId::new(id),
         title: id.to_string(),
@@ -54,7 +55,7 @@ impl Search for TypedGadget {
             subtitle: None,
             icon: None,
             keywords: vec!["exit".into()],
-            actions: EntryActions::new().primary("Quit", Command::Open("quit".into())),
+            actions: Actions::new().primary("Quit", Command::Open("quit".into())),
         }]
     }
 
@@ -66,10 +67,7 @@ impl Search for TypedGadget {
     ) -> Option<GadgetResponse<Command>> {
         Some(GadgetResponse::Results(vec![entry(
             query,
-            EntryActions {
-                copy: Some(Action::unlabeled(Command::Open(query.into()))),
-                ..EntryActions::new()
-            },
+            Actions::new().copy(Command::Open(query.into())),
         )]))
     }
 
@@ -97,14 +95,8 @@ impl Search for BrokenGadget {
         _order: SearchOrder,
     ) -> Option<GadgetResponse<Unencodable>> {
         Some(GadgetResponse::Results(vec![
-            entry(
-                "bad",
-                EntryActions {
-                    copy: Some(Action::unlabeled(Unencodable)),
-                    ..EntryActions::new()
-                },
-            ),
-            entry("good", EntryActions::new()),
+            entry("bad", Actions::new().copy(Unencodable)),
+            entry("good", Actions::new()),
         ]))
     }
 
@@ -157,10 +149,7 @@ fn cutting_the_calls_of_a_gadget_that_keeps_no_calls_changes_nothing() {
 fn an_inline_answer_keeps_its_offer_and_encodes_the_commands_of_its_rows() {
     let rows = vec![entry(
         "row",
-        EntryActions {
-            copy: Some(Action::unlabeled(Command::Open("row".into()))),
-            ..EntryActions::new()
-        },
+        Actions::new().copy(Command::Open("row".into())),
     )];
     let GadgetResponse::WithInline { inline, results } =
         encode_response(GadgetResponse::WithInline {
@@ -198,14 +187,8 @@ fn an_inline_answer_drops_the_rows_whose_command_does_not_encode() {
     let GadgetResponse::WithInline { results, .. } = encode_response(GadgetResponse::WithInline {
         inline: InlineAnswer::None,
         results: Some(vec![
-            entry(
-                "bad",
-                EntryActions {
-                    copy: Some(Action::unlabeled(Unencodable)),
-                    ..EntryActions::new()
-                },
-            ),
-            entry("good", EntryActions::new()),
+            entry("bad", Actions::new().copy(Unencodable)),
+            entry("good", Actions::new()),
         ]),
     }) else {
         panic!("an inline answer stays one");
@@ -237,8 +220,8 @@ fn a_catalog_drops_the_entries_whose_command_does_not_encode() {
         actions,
     };
     let catalog = encode_catalog(vec![
-        catalog_entry("bad", EntryActions::new().primary("Run", Unencodable)),
-        catalog_entry("good", EntryActions::new()),
+        catalog_entry("bad", Actions::new().primary("Run", Unencodable)),
+        catalog_entry("good", Actions::new()),
     ]);
     let ids: Vec<&str> = catalog.iter().map(|e| e.id.as_str()).collect();
     assert_eq!(ids, ["good"]);

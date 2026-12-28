@@ -38,7 +38,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use anyhow::Context;
 
@@ -48,9 +48,7 @@ use torchsnap_base::time::now_unix_seconds;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -544,8 +542,8 @@ pub enum Command {
 }
 
 /// Enter opens the app; Cmd+Enter reveals it in the file manager.
-fn app_actions(id: &str) -> EntryActions<Command> {
-    EntryActions::new()
+fn app_actions(id: &str) -> Actions<Command> {
+    Actions::new()
         .primary("Open", Command::Open(id.to_string()))
         .secondary("Reveal in Finder", Command::Reveal(id.to_string()))
 }

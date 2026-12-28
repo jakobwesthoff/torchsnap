@@ -2990,8 +2990,9 @@ fn resolve_command(store: &EntryStore, entry: &EntryRef, slot: Slot) -> Result<S
     let entry = store.get(entry).ok_or(Unresolved::UnknownEntry)?;
     entry
         .actions
-        .get(slot)
-        .map(|action| action.command.clone())
+        .iter()
+        .find(|(filled, _)| *filled == slot)
+        .map(|(_, action)| action.command.clone())
         .ok_or(Unresolved::EmptySlot)
 }
 

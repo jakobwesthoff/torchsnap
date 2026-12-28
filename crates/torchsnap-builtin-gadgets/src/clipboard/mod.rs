@@ -51,7 +51,7 @@ use std::time::Duration;
 use torchsnap_base::recurring::RecurringRun;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use anyhow::{Context, Result};
 use torchsnap_gadget_manifest::GadgetId;
@@ -61,9 +61,7 @@ use crate::ports::clipboard::SystemClipboard;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_services::host_api::clipboard::WatchHandle;
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
 
 use self::schema::PLUGIN_ID;
@@ -405,7 +403,7 @@ impl Search for ClipboardGadget {
                 "history".into(),
                 "copy".into(),
             ],
-            actions: EntryActions::new().primary("Open", Command::ShowHistory),
+            actions: Actions::new().primary("Open", Command::ShowHistory),
         }]
     }
 

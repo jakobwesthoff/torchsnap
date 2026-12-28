@@ -25,7 +25,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
@@ -34,9 +34,7 @@ use anyhow::Context;
 use crate::ports::icon::{entry_icon, icon_key};
 use crate::ports::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -255,8 +253,8 @@ pub enum Command {
 }
 
 /// Enter opens the pane.
-fn pane_actions(pane_id: &str) -> EntryActions<Command> {
-    EntryActions::new().primary("Open", Command::OpenPane(pane_id.to_string()))
+fn pane_actions(pane_id: &str) -> Actions<Command> {
+    Actions::new().primary("Open", Command::OpenPane(pane_id.to_string()))
 }
 
 impl Search for SystemPreferencesGadget {

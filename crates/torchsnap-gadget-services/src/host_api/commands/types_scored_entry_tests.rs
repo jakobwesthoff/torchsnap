@@ -4,7 +4,7 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Actions, Icon};
 
 fn sample_scored_entry() -> ScoredEntry {
     ScoredEntry {
@@ -15,10 +15,9 @@ fn sample_scored_entry() -> ScoredEntry {
         score: 42,
         title_positions: Utf16Positions(vec![0, 1, 2]),
         subtitle_positions: Utf16Positions::empty(),
-        actions: EntryActions {
-            copy: Some(Action::unlabeled("secret-copy".to_string())),
-            ..EntryActions::new().primary("Open", "secret-open".to_string())
-        },
+        actions: Actions::new()
+            .primary("Open", "secret-open".to_string())
+            .copy("secret-copy".to_string()),
     }
 }
 

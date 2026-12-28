@@ -12,8 +12,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_services::caps::OpenerCap;
-use torchsnap_gadget_services::host_api::commands::types::Action;
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
+use torchsnap_ui_kit::Action;
 
 #[test]
 fn app_opens_on_enter_and_reveals_on_cmd_enter() {
@@ -380,7 +380,7 @@ fn an_entry_carries_its_apps_texts_and_actions() {
     assert_eq!(entry.title, "Safari");
     assert_eq!(entry.subtitle.as_deref(), Some("/Applications/Safari.app"));
     let actions = app_actions("/Applications/Safari.app")
-        .try_map(|command| Ok::<_, serde_json::Error>(encoded(command)))
+        .try_map(&mut |command| Ok::<_, serde_json::Error>(encoded(command.clone())))
         .expect("the commands encode");
     assert_eq!(entry.actions, actions);
 }

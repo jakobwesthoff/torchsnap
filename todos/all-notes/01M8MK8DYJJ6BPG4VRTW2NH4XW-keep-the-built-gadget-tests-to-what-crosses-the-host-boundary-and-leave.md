@@ -16,7 +16,7 @@ The file (1576 lines and 32 tests on 2026-12-26; 26 tests took 2.9 s summed on 2
 
 Tests that pin a gadget's own logic, each with the gadget test that covers the same behaviour:
 
-- `open_url_answers_a_known_site_with_its_title` and `open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one`: full `Debug` rows with `EntryActions { primary: Some(Action { label: Some("Open in Browser"), ... }) ... }`. In `gadgets/app-torchsnap-open-url/src/tests.rs`: `a_site_the_host_knows_shows_its_title_and_favicon`, `an_unreachable_bare_domain_is_suppressed`, `an_unreachable_site_with_a_typed_scheme_still_gets_a_row`.
+- `open_url_answers_a_known_site_with_its_title` and `open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one`: full `Debug` rows with `Actions { primary: Some(Action { label: Some("Open in Browser"), ... }) ... }`. In `gadgets/app-torchsnap-open-url/src/tests.rs`: `a_site_the_host_knows_shows_its_title_and_favicon`, `an_unreachable_bare_domain_is_suppressed`, `an_unreachable_site_with_a_typed_scheme_still_gets_a_row`.
 - `bangs_answers_a_bang_from_its_database`: one row of about 600 characters with fourteen highlight offsets. In `gadgets/app-torchsnap-bangs/src/tests.rs`: `a_bang_query_answers_the_resolved_url_as_a_row` and the import tests from line 63.
 - `the_emoji_picker_view_shows_pizza_first_in_a_grid`: the first cell's text `🍕 | :pizza: | [] | Primary Some("Copy to Clipboard") {"Copy":"🍕"} / ...`, the grid's `min_cell_width` 64 and the caption. In `gadgets/app-torchsnap-emoji-picker/src/tests.rs`: the "pizza" cases around line 692.
 - `the_calculator_view_lists_the_history_newest_first_with_its_actions` against the calculator's history tests in `gadgets/app-torchsnap-calculator/src/tests.rs`.

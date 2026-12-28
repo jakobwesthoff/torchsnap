@@ -6,13 +6,11 @@ use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 // ---- LoadFailure -----------------------------------------
 
@@ -230,7 +228,7 @@ pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
         score,
         title_positions: Utf16Positions::empty(),
         subtitle_positions: Utf16Positions::empty(),
-        actions: EntryActions::new(),
+        actions: Actions::new(),
     }
 }
 
@@ -244,7 +242,7 @@ fn greeting_entry() -> CatalogEntry {
         subtitle: Some("Hello World WASM gadget".to_owned()),
         icon: Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".to_owned())),
         keywords: vec!["hello".into(), "greet".into(), "test".into()],
-        actions: EntryActions::new().primary("Run", "\"Greet\"".to_owned()),
+        actions: Actions::new().primary("Run", "\"Greet\"".to_owned()),
     }
 }
 
@@ -548,7 +546,7 @@ fn the_words_of_a_query_may_fall_into_the_title_and_a_keyword() {
 
 // ---- resolve_command -------------------------------------
 
-fn store_with_entry(actions: EntryActions) -> EntryStore {
+fn store_with_entry(actions: Actions<String>) -> EntryStore {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut entry = scored_entry("e1", 1);
@@ -559,10 +557,11 @@ fn store_with_entry(actions: EntryActions) -> EntryStore {
 
 #[test]
 fn resolve_command_returns_the_command_in_the_slot() {
-    let store = store_with_entry(EntryActions {
-        copy: Some(Action::unlabeled("copy".to_string())),
-        ..EntryActions::new().primary("Join", "join".to_string())
-    });
+    let store = store_with_entry(
+        Actions::new()
+            .primary("Join", "join".to_string())
+            .copy("copy".to_string()),
+    );
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "e1"), Slot::Copy),
         Ok("copy".to_string())
@@ -576,10 +575,11 @@ fn resolve_command_returns_the_command_in_the_slot() {
 // ---- resolve_and_record_use -------------------------------
 
 fn store_with_settings_entry() -> EntryStore {
-    store_with_entry(EntryActions {
-        open_settings: Some(Action::unlabeled("settings".to_string())),
-        ..EntryActions::new().primary("Join", "join".to_string())
-    })
+    store_with_entry(
+        Actions::new()
+            .primary("Join", "join".to_string())
+            .open_settings("settings".to_string()),
+    )
 }
 
 #[test]
@@ -603,7 +603,7 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut entry = scored_entry("view:picker:a", 1);
-    entry.actions = EntryActions::new().primary("Join", "join".to_string());
+    entry.actions = Actions::new().primary("Join", "join".to_string());
     store.insert(generation, &gid("gadget-a"), &[entry]);
 
     let command = resolve_and_record_use(
@@ -663,7 +663,7 @@ fn opening_settings_records_nothing() {
 
 #[test]
 fn resolve_command_reports_an_empty_slot() {
-    let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "e1"), Slot::Delete),
         Err(Unresolved::EmptySlot)
@@ -672,7 +672,7 @@ fn resolve_command_reports_an_empty_slot() {
 
 #[test]
 fn resolve_command_reports_an_unknown_entry() {
-    let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "missing"), Slot::Primary),
         Err(Unresolved::UnknownEntry)

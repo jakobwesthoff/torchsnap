@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use torchsnap_gadget_services::host_api::commands::types::Action;
 use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
+use torchsnap_ui_kit::Action;
 
 #[test]
 fn pane_opens_on_enter() {
