@@ -12,7 +12,7 @@
 //! footer's error line can be seen.
 
 use crate::ports::launcher::ResultSource;
-use std::collections::HashMap;
+use crate::test_support::views::{ViewCall, ViewRecorder};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,9 +26,9 @@ use crate::test_support::ids::gid;
 use torchsnap_platform::{ClipContent, OpenLimit, Platform, WriteMarks};
 
 use crate::ports::launcher::{
-    Action, CollectionExcerpt, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenView,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SessionId, SourcedEntry, ViewInput,
-    ViewMessage, ViewSession, ViewSink,
+    Action, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenView, PostAction, Route,
+    SearchHandle, SearchMessage, SearchSink, SessionId, SourcedEntry, ViewHandle, ViewMessage,
+    ViewSink,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -59,47 +59,13 @@ pub struct MockLauncher {
     views: Mutex<MockViews>,
 }
 
-/// A view call the mock received, in the order it came.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ViewCall {
-    Open(GadgetId, OpenView),
-    Send(ViewSession, ViewInput),
-    Activate {
-        session: ViewSession,
-        version: u64,
-        path: String,
-        slot: Slot,
-    },
-    Painted(ViewSession, u64),
-    /// The launcher asked for an excerpt of the view's long list or grid.
-    Excerpt(ViewSession, CollectionExcerpt),
-    /// The launcher asked the host to open link `index` of the markdown at
-    /// `path` of a view.
-    OpenLink {
-        session: ViewSession,
-        version: u64,
-        path: String,
-        index: usize,
-    },
-    /// The launcher asked the host to close the overlay at `path`.
-    Dismiss {
-        session: ViewSession,
-        version: u64,
-        path: String,
-    },
-    Close(ViewSession),
-}
-
-/// What the mock knows of views: the routes a test scripted, every call,
-/// and the sink of each session it opened, which a test drives.
+/// What the mock knows of views: the routes a test scripted and the
+/// record of the sessions it opened, which a test drives.
 #[derive(Default)]
 struct MockViews {
     /// Prefixes that lead to a view, as `(prefix, gadget, view)`.
     routes: Vec<(String, GadgetId, String)>,
-    calls: Vec<ViewCall>,
-    sinks: HashMap<u64, ViewSink>,
-    next_id: u64,
-    next_seq: u64,
+    recorder: ViewRecorder,
 }
 
 impl MockLauncher {
@@ -128,20 +94,18 @@ impl MockLauncher {
 
     /// Every view call so far, in order.
     pub fn view_calls(&self) -> Vec<ViewCall> {
-        self.views().calls.clone()
+        self.views().recorder.calls()
     }
 
     /// Hands `message` to the sink of session `id`, as the host would.
-    /// `false` when no session of that id was opened.
+    /// `false` when no session of that id is open.
     pub fn deliver(&self, id: u64, message: ViewMessage) -> bool {
-        let views = self.views();
-        match views.sinks.get(&id) {
-            Some(sink) => {
-                sink(message);
-                true
-            }
-            None => false,
-        }
+        let recorder = self.views().recorder.clone();
+        let open = recorder
+            .open_sessions()
+            .iter()
+            .any(|(session, _)| session.id.0 == id);
+        open && recorder.deliver(SessionId(id), message)
     }
 
     fn dismiss_after(
@@ -501,101 +465,8 @@ impl LauncherPort for MockLauncher {
         gadget: &GadgetId,
         request: OpenView,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
-        let mut views = self.views();
-        views.next_id += 1;
-        let session = ViewSession {
-            gadget: gadget.clone(),
-            id: SessionId(views.next_id),
-        };
-        views.calls.push(ViewCall::Open(gadget.clone(), request));
-        views.sinks.insert(session.id.0, sink);
-        Ok(session)
-    }
-
-    fn send(
-        &self,
-        session: &ViewSession,
-        input: ViewInput,
-        _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        let mut views = self.views();
-        if !views.sinks.contains_key(&session.id.0) {
-            return None;
-        }
-        views.calls.push(ViewCall::Send(session.clone(), input));
-        views.next_seq += 1;
-        Some(views.next_seq)
-    }
-
-    fn activate(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        _activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        let mut views = self.views();
-        views.calls.push(ViewCall::Activate {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-            slot,
-        });
-        views.sinks.contains_key(&session.id.0)
-    }
-
-    fn report_painted(&self, session: &ViewSession, version: u64) {
-        self.views()
-            .calls
-            .push(ViewCall::Painted(session.clone(), version));
-    }
-
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
-        self.views()
-            .calls
-            .push(ViewCall::Excerpt(session.clone(), excerpt));
-    }
-
-    fn open_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        _activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        let mut views = self.views();
-        views.calls.push(ViewCall::OpenLink {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-            index,
-        });
-        views.sinks.contains_key(&session.id.0)
-    }
-
-    fn dismiss_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        _activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        let mut views = self.views();
-        views.calls.push(ViewCall::Dismiss {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-        });
-        views.sinks.contains_key(&session.id.0)
-    }
-
-    fn close(&self, session: &ViewSession) {
-        let mut views = self.views();
-        views.calls.push(ViewCall::Close(session.clone()));
-        views.sinks.remove(&session.id.0);
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
+        Ok(self.views().recorder.open(gadget, request, sink))
     }
 }
 

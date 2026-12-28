@@ -960,8 +960,10 @@ would hold a thread of the runtime.
 
 Most models don't name the host logic at all. Each one reaches it
 through a trait of its own in `src/ports/`, its port. A port takes and
-returns plain data, never a GPUI type. The adapters in `src/adapters/`
-implement the ports over the host logic. In tests, a model gets a fake
+returns plain data, never a GPUI type. A call that opens something with a
+lifetime, a search or a view, returns a handle to it instead, and dropping
+the handle cancels the search or closes the view. The adapters in
+`src/adapters/` implement the ports over the host logic. In tests, a model gets a fake
 port from `src/test_support/` instead. Windows never name an adapter or
 the bridge, and the architecture test makes sure of it.
 

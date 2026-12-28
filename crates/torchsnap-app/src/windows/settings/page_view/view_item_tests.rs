@@ -15,6 +15,7 @@ use gpui::{
 };
 use serde_json::Value;
 use torchsnap_base::settings::page::{Item, Section, SettingsPage};
+use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{ListEntry, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, TabgroupProps};
 use torchsnap_ui_kit::text::Line;
@@ -26,6 +27,7 @@ use crate::ports::launcher::{
     EndReason, OpenRefused, SessionId, UpdateEntry, ViewImages, ViewMessage, ViewTree,
 };
 use crate::test_support::gadgets::FakeGadgets;
+use crate::test_support::views::ViewCall;
 use torchsnap_ui::layout::section::Section as Frame;
 
 // =========================================================
@@ -87,6 +89,15 @@ impl Render for Root {
             .w(px(640.))
             .children(self.page.clone())
     }
+}
+
+/// One action the page ran on a view's session.
+#[derive(Debug)]
+struct Activation {
+    session: SessionId,
+    version: u64,
+    path: String,
+    slot: Slot,
 }
 
 struct Rig {
@@ -173,6 +184,29 @@ impl Rig {
             .calls()
             .into_iter()
             .filter(|call| call.starts_with(prefix))
+            .collect()
+    }
+
+    /// The actions the page ran, in order.
+    fn activations(&self) -> Vec<Activation> {
+        self.host
+            .views()
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                ViewCall::Activate {
+                    session,
+                    version,
+                    path,
+                    slot,
+                } => Some(Activation {
+                    session: session.id,
+                    version,
+                    path,
+                    slot,
+                }),
+                _ => None,
+            })
             .collect()
     }
 
@@ -329,7 +363,14 @@ fn leaving_the_page_ends_its_sessions(cx: &mut TestAppContext) {
     assert_eq!(rig.host.open_settings_views(), 1);
     rig.leave_the_page();
     assert_eq!(rig.host.open_settings_views(), 0);
-    assert_eq!(rig.calls_with("close_settings_view").len(), 1);
+    let closes = rig
+        .host
+        .views()
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, ViewCall::Close(_)))
+        .count();
+    assert_eq!(closes, 1);
 }
 
 #[gpui::test]
@@ -443,13 +484,14 @@ fn the_tree_a_view_sends_is_drawn_and_a_click_runs_its_action(cx: &mut TestAppCo
     assert!(rig.has("a") && rig.has("b"));
 
     rig.click("b");
-    let ran = rig.calls_with("activate_settings_view");
+    let ran = rig.activations();
     assert_eq!(ran.len(), 1, "{ran:?}");
     assert!(
-        ran[0].starts_with(&format!("activate_settings_view {} 1 ", session.id.0))
-            && ran[0].contains("/b")
-            && ran[0].ends_with("Primary"),
-        "{}",
+        ran[0].session == session.id
+            && ran[0].version == 1
+            && ran[0].path.contains("/b")
+            && ran[0].slot == Slot::Primary,
+        "{:?}",
         ran[0]
     );
 }
@@ -460,12 +502,18 @@ fn the_host_hears_which_version_the_page_painted(cx: &mut TestAppContext) {
     let session = rig.host.settings_view_session("recent").expect("open");
     rig.send("recent", update(session.id, 1, Some(tools())));
     rig.send("recent", update(session.id, 2, Some(tools())));
-    let painted = rig.calls_with("settings_view_painted");
+    let painted: Vec<ViewCall> = rig
+        .host
+        .views()
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, ViewCall::Painted(..)))
+        .collect();
     assert_eq!(
         painted,
         [
-            format!("settings_view_painted {} 1", session.id.0),
-            format!("settings_view_painted {} 2", session.id.0)
+            ViewCall::Painted(session.clone(), 1),
+            ViewCall::Painted(session.clone(), 2)
         ]
     );
 }
@@ -609,11 +657,11 @@ fn return_runs_the_selected_action_of_the_focused_stop_and_the_arrows_move_it(
     rig.cx.run_until_parked();
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
-    let first = rig.calls_with("activate_settings_view");
+    let first = rig.activations();
     assert_eq!(first.len(), 1, "{first:?}");
     assert!(
-        first[0].contains("/a"),
-        "the first member runs: {}",
+        first[0].path.contains("/a"),
+        "the first member runs: {:?}",
         first[0]
     );
 
@@ -621,11 +669,11 @@ fn return_runs_the_selected_action_of_the_focused_stop_and_the_arrows_move_it(
     rig.cx.simulate_keystrokes("right");
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
-    let second = rig.calls_with("activate_settings_view");
+    let second = rig.activations();
     assert_eq!(second.len(), 2, "{second:?}");
     assert!(
-        second[1].contains("/b"),
-        "the arrow moved on: {}",
+        second[1].path.contains("/b"),
+        "the arrow moved on: {:?}",
         second[1]
     );
 }
@@ -637,7 +685,7 @@ fn the_keys_of_a_view_item_do_nothing_while_the_focus_is_elsewhere(cx: &mut Test
     rig.send("recent", update(session.id, 1, Some(tools())));
     rig.cx.simulate_keystrokes("enter down");
     rig.cx.run_until_parked();
-    assert!(rig.calls_with("activate_settings_view").is_empty());
+    assert!(rig.activations().is_empty());
 }
 
 // =========================================================

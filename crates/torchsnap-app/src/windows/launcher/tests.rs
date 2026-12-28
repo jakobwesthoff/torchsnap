@@ -104,33 +104,10 @@ impl LauncherPort for TestBackend {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// An entry titled `title` (also its id) that fills `slots`. Scores
@@ -1883,33 +1860,10 @@ impl LauncherPort for TwoGadgetBackend {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// Typing "orbstack" in the real app changes the row count with
@@ -2941,33 +2895,10 @@ impl LauncherPort for HeldSearches {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// A launcher over `port` whose search for "a" is running, with the

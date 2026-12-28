@@ -37,7 +37,7 @@ use super::{Message, PageView, Pos, note_under, selected_as};
 use crate::interaction::InteractionCounter;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::{
-    EndReason, OpenRefused, SessionId, ViewMessage, ViewSession, ViewTree,
+    EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
 };
 use crate::views::activation::UserActivation;
 use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
@@ -75,9 +75,9 @@ pub fn keys() -> KeyTable {
 /// One view item's session and what the page shows of it.
 pub(super) struct ViewBlock {
     view: String,
-    port: Arc<dyn GadgetsPort>,
-    /// `None` after the view failed to open or ended.
-    session: Option<ViewSession>,
+    /// `None` after the view failed to open or ended. Dropping it ends the
+    /// session.
+    session: Option<Box<dyn ViewHandle>>,
     /// The version and the tree of the last good answer.
     tree: Option<(u64, Arc<ViewTree>)>,
     keyboard: ViewKeyboard,
@@ -151,7 +151,6 @@ impl PageView {
         );
         let mut block = ViewBlock {
             view,
-            port,
             session: None,
             tree: None,
             keyboard: ViewKeyboard::new(0),
@@ -161,7 +160,7 @@ impl PageView {
         };
         match opened {
             Ok(session) => {
-                let id = session.id;
+                let id = session.id();
                 block.keyboard = ViewKeyboard::new(id.0);
                 block.session = Some(session);
                 block._pump = Some(cx.spawn(async move |this, cx| {
@@ -182,11 +181,7 @@ impl PageView {
 
     /// Ends every session of the page and forgets what it showed.
     pub(super) fn close_views(&mut self) {
-        for (_, block) in self.views.drain() {
-            if let Some(session) = &block.session {
-                block.port.close_settings_view(session);
-            }
-        }
+        self.views.clear();
     }
 
     fn view_message(
@@ -206,7 +201,7 @@ impl PageView {
             block
                 .session
                 .as_ref()
-                .is_some_and(|session| session.id == id)
+                .is_some_and(|session| session.id() == id)
         }) else {
             return;
         };
@@ -278,10 +273,7 @@ impl PageView {
         )]
         let activation =
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
-        let ran =
-            block
-                .port
-                .activate_settings_view(session, version, &ui_tree_path, slot, activation);
+        let ran = session.activate(version, &ui_tree_path, slot, activation);
         if !ran {
             log::debug!("the host dropped the action at {ui_tree_path} of version {version}");
         }
@@ -307,9 +299,8 @@ impl PageView {
         )]
         let activation =
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
-        block
-            .port
-            .open_settings_view_link(session, version, ui_tree_path, index, activation);
+        // The handle logs why the host refused a link.
+        session.open_link(version, ui_tree_path, index, activation);
     }
 
     /// Return or Space: the focused link opens, else the primary action of
@@ -358,7 +349,7 @@ impl PageView {
             && block.painted != Some(*version)
         {
             block.painted = Some(*version);
-            block.port.report_settings_view_painted(session, *version);
+            session.report_painted(*version);
         }
     }
 
@@ -393,7 +384,7 @@ impl PageView {
                 .map(|current| current.path);
             let owner = ViewOwner {
                 handler,
-                session: session.id,
+                session: session.id(),
                 version: *version,
                 tree: Arc::clone(tree),
                 root: block.keyboard.root().clone(),

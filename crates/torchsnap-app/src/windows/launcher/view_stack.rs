@@ -293,7 +293,7 @@ impl Launcher {
                 .overlay
                 .as_ref()
                 .filter(|overlay| overlay.dismiss.is_some())?;
-            Some((open.session.id, *version, overlay.path.clone()))
+            Some((open.session.id(), *version, overlay.path.clone()))
         });
         if let Some((session, version, path)) = dismissed {
             self.dismiss_view_overlay(session, version, &path, cx);
@@ -508,7 +508,7 @@ impl Launcher {
     fn view_level(&self, window: &Window) -> Option<StackLevel> {
         let open = self.view.as_ref()?;
         Some(StackLevel::View {
-            gadget: open.session.gadget.clone(),
+            gadget: open.session.gadget().clone(),
             view: open.view.clone(),
             argument: open.argument.clone(),
             text: self.query.clone(),

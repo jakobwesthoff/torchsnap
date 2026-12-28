@@ -57,6 +57,7 @@ use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
+use crate::test_support::views::ViewRecorder;
 
 /// Answers every query with the same fixed entries. Its one picture is
 /// [`GRADIENT_ICON`]; every other asset icon fails to load.
@@ -111,33 +112,10 @@ impl LauncherPort for FixtureBackend {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// Answers every query with the same rows and the same inline view.
@@ -187,33 +165,10 @@ impl LauncherPort for InlineFixtureBackend {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 // =========================================================
@@ -395,10 +350,10 @@ fn launcher_inline(
 /// Opens the view a scene's query names, the calculator's behind `=`, an
 /// emoji picker's behind `:` and a notes list behind `notes `, and the
 /// docs gallery's scenes behind their own prefixes.
-/// It keeps its sink for the scene to deliver the view's messages.
+/// The scene delivers the view's messages through the record.
 #[derive(Default)]
 struct ViewFixtureBackend {
-    sink: std::sync::Mutex<Option<crate::ports::launcher::ViewSink>>,
+    views: ViewRecorder,
     /// A query prefix that opens a view of its own, ahead of the gadgets'
     /// above. The docs gallery opens each scene's view by its own prefix.
     route_prefix: Option<&'static str>,
@@ -406,8 +361,11 @@ struct ViewFixtureBackend {
 
 impl ViewFixtureBackend {
     fn deliver(&self, message: crate::ports::launcher::ViewMessage) {
-        let sink = self.sink.lock().expect("the scene holds the lock alone");
-        sink.as_ref().expect("the view opened")(message);
+        assert!(
+            self.views
+                .deliver(crate::ports::launcher::SessionId(1), message),
+            "the view opened"
+        );
     }
 }
 
@@ -466,39 +424,12 @@ impl LauncherPort for ViewFixtureBackend {
     fn open_view(
         &self,
         gadget: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
+        request: crate::ports::launcher::OpenView,
         sink: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
-        *self.sink.lock().expect("the scene holds the lock alone") = Some(sink);
-        Ok(crate::ports::launcher::ViewSession {
-            gadget: gadget.clone(),
-            id: crate::ports::launcher::SessionId(1),
-        })
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
+        Ok(self.views.open(gadget, request, sink))
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        Some(1)
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// What a view scene shows.

@@ -41,7 +41,7 @@ use crate::ports::launcher::{
     CollectionExcerpt, IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle,
     SearchMessage, SearchSink, SessionId, SourcedEntry, UpdateEntry, ViewSink,
 };
-use crate::test_support::mock_launcher::ViewCall;
+use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
 use crate::windows::launcher::notice_bar;
 
 // =========================================================
@@ -66,27 +66,16 @@ struct ViewPort {
     /// live, as the host's lane does (`OpenRefused::AlreadyOpen`).
     one_live_session: bool,
     state: Mutex<PortState>,
+    /// The sessions opened and what the launcher asked of each.
+    views: ViewRecorder,
 }
 
 #[derive(Default)]
 struct PortState {
-    calls: Vec<ViewCall>,
     searches: Vec<String>,
-    sinks: HashMap<u64, ViewSink>,
-    /// The sessions opened and not closed yet.
-    live: Vec<u64>,
     /// Refuses every open from now on, as a gadget that stopped running.
     refusing: bool,
-    /// The stamp of each `activate`, in order.
-    activation_stamps: Vec<u64>,
-    /// The version each session reported painted last. As the host does,
-    /// the port drops an activation of an older version.
-    painted: HashMap<u64, u64>,
-    /// The stamp of each `send`, in order: its value, or `None`.
-    stamps: Vec<Option<u64>>,
     routes_asked: usize,
-    next_id: u64,
-    next_seq: u64,
 }
 
 impl ViewPort {
@@ -114,7 +103,7 @@ impl ViewPort {
     }
 
     fn calls(&self) -> Vec<ViewCall> {
-        std::mem::take(&mut self.state().calls)
+        self.views.take_calls()
     }
 
     fn searches(&self) -> Vec<String> {
@@ -122,9 +111,10 @@ impl ViewPort {
     }
 
     fn deliver(&self, id: u64, message: ViewMessage) {
-        let state = self.state();
-        let sink = state.sinks.get(&id).expect("the session was opened");
-        sink(message);
+        assert!(
+            self.views.deliver(SessionId(id), message),
+            "the session was opened"
+        );
     }
 }
 
@@ -195,121 +185,20 @@ impl LauncherPort for ViewPort {
         gadget: &GadgetId,
         request: OpenView,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
         if self.refuse_opens {
             return Err(OpenRefused::Closed);
         }
         if self.missing.contains(&request.view) {
             return Err(OpenRefused::NoSuchView(request.view.clone()));
         }
-        let mut state = self.state();
-        if state.refusing {
+        if self.state().refusing {
             return Err(OpenRefused::Closed);
         }
-        if self.one_live_session && !state.live.is_empty() {
+        if self.one_live_session && !self.views.open_sessions().is_empty() {
             return Err(OpenRefused::AlreadyOpen);
         }
-        state.next_id += 1;
-        let session = ViewSession {
-            gadget: gadget.clone(),
-            id: SessionId(state.next_id),
-        };
-        let id = state.next_id;
-        state.live.push(id);
-        state.calls.push(ViewCall::Open(gadget.clone(), request));
-        state.sinks.insert(session.id.0, sink);
-        Ok(session)
-    }
-
-    fn send(
-        &self,
-        session: &ViewSession,
-        input: ViewInput,
-        stamp: Option<UserStamp>,
-    ) -> Option<u64> {
-        let mut state = self.state();
-        state.calls.push(ViewCall::Send(session.clone(), input));
-        state.stamps.push(stamp.map(|stamp| stamp.value));
-        state.next_seq += 1;
-        Some(state.next_seq)
-    }
-
-    fn activate(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: UserActivation,
-    ) -> bool {
-        let mut state = self.state();
-        if state
-            .painted
-            .get(&session.id.0)
-            .is_some_and(|painted| version < *painted)
-        {
-            return false;
-        }
-        state.activation_stamps.push(activation.stamp().value);
-        state.calls.push(ViewCall::Activate {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-            slot,
-        });
-        true
-    }
-
-    fn report_painted(&self, session: &ViewSession, version: u64) {
-        let mut state = self.state();
-        state.painted.insert(session.id.0, version);
-        state
-            .calls
-            .push(ViewCall::Painted(session.clone(), version));
-    }
-
-    fn open_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        _activation: UserActivation,
-    ) -> bool {
-        self.state().calls.push(ViewCall::OpenLink {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-            index,
-        });
-        true
-    }
-
-    fn dismiss_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        _activation: UserActivation,
-    ) -> bool {
-        self.state().calls.push(ViewCall::Dismiss {
-            session: session.clone(),
-            version,
-            path: path.to_owned(),
-        });
-        true
-    }
-
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
-        self.state()
-            .calls
-            .push(ViewCall::Excerpt(session.clone(), excerpt));
-    }
-
-    fn close(&self, session: &ViewSession) {
-        let mut state = self.state();
-        state.live.retain(|id| *id != session.id.0);
-        state.calls.push(ViewCall::Close(session.clone()));
+        Ok(self.views.open(gadget, request, sink))
     }
 }
 
@@ -875,7 +764,7 @@ fn a_picture_the_session_sent_is_decoded_and_drawn_in_the_view(cx: &mut TestAppC
         let shown = launcher
             .content_images
             .read(cx)
-            .shown(&open.session.gadget, &open.images);
+            .shown(open.session.gadget(), &open.images);
         owner::FramePictures::new(requests, shown)
             .get("view:1/#0/photo/#0", &ImageSource::Key("photo".into()))
     });
@@ -997,7 +886,11 @@ fn an_ended_prefix_view_leaves_the_text_and_shows_the_plain_list_for_it(cx: &mut
         );
     });
     assert_eq!(port.searches(), ["=2"], "searched without routing again");
-    assert!(port.calls().is_empty(), "no new open");
+    assert_eq!(
+        port.calls(),
+        [ViewCall::Close(session(1))],
+        "the ended session's handle is let go, and no view opens"
+    );
 }
 
 #[gpui::test]
@@ -1203,9 +1096,8 @@ fn the_footer_shows_the_slots_of_the_selected_actionable(cx: &mut TestAppContext
 
 /// The selections sent since the last look, each with its stamp.
 fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> {
-    let mut state = port.state();
-    let calls = std::mem::take(&mut state.calls);
-    let stamps = std::mem::take(&mut state.stamps);
+    let calls = port.calls();
+    let stamps = port.views.take_send_stamps();
     calls
         .into_iter()
         .filter_map(|call| match call {
@@ -1223,9 +1115,8 @@ fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> {
 /// The selections sent since the last look, by their stop's key path and
 /// their key.
 fn told_selections(port: &ViewPort) -> Vec<Option<(String, String)>> {
-    let mut state = port.state();
-    state.stamps.clear();
-    std::mem::take(&mut state.calls)
+    port.views.take_send_stamps();
+    port.calls()
         .into_iter()
         .filter_map(|call| match call {
             ViewCall::Send(_, ViewInput::Selected(selection)) => {
@@ -1316,10 +1207,8 @@ fn the_selection_reaches_a_subscribed_view_after_it_rested_50_ms(cx: &mut TestAp
         tree_update(1, 1, calc_tree(&["apple", "banana"], true), 0),
     );
     cx.run_until_parked();
-    port.state().stamps.clear();
-    port.state()
-        .calls
-        .retain(|call| matches!(call, ViewCall::Send(..)));
+    port.views.take_send_stamps();
+    port.views.take_calls();
     cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(
@@ -2309,7 +2198,7 @@ fn typed_over<'a>(
         press(cx, "down");
     }
     type_query(&launcher, "=2", cx);
-    let covered = port.state().next_seq;
+    let covered = port.views.last_seq();
     port.deliver(1, update(1, 2, Some(answer), None, None, covered));
     cx.run_until_parked();
     (launcher, cx)
@@ -2360,7 +2249,7 @@ fn a_move_before_the_answer_keeps_the_users_row(cx: &mut TestAppContext) {
     cx.run_until_parked();
     type_query(&launcher, "=2", cx);
     press(cx, "down");
-    let covered = port.state().next_seq;
+    let covered = port.views.last_seq();
 
     port.deliver(
         1,
@@ -2405,7 +2294,7 @@ fn the_pointer_before_the_answer_keeps_the_pointed_row(cx: &mut TestAppContext) 
             cx,
         );
     });
-    let covered = port.state().next_seq;
+    let covered = port.views.last_seq();
 
     port.deliver(
         1,
@@ -2441,9 +2330,9 @@ fn a_tree_that_answers_an_older_query_leaves_the_reset_to_the_newest(cx: &mut Te
     );
     cx.run_until_parked();
     type_query(&launcher, "=2", cx);
-    let older = port.state().next_seq;
+    let older = port.views.last_seq();
     type_query(&launcher, "=23", cx);
-    let newest = port.state().next_seq;
+    let newest = port.views.last_seq();
 
     // A reset would select kiwi; the tree keeps the key instead.
     port.deliver(
@@ -2498,12 +2387,12 @@ fn a_click_on_an_actionable_selects_it_and_runs_its_primary(cx: &mut TestAppCont
 fn a_click_on_an_unselected_actionable_runs_with_the_latest_stamp(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
-    port.state().activation_stamps.clear();
+    port.views.take_activation_stamps();
 
     click(&launcher, (1, 1), "view:1/fruit/cherry", cx);
 
     let latest = latest(&launcher, cx);
-    assert_eq!(port.state().activation_stamps, [latest]);
+    assert_eq!(port.views.take_activation_stamps(), [latest]);
 }
 
 #[gpui::test]
@@ -2955,7 +2844,7 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
     let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
     let routes = port.state().routes_asked;
     let counter = latest(&launcher, cx);
-    port.state().stamps.clear();
+    port.views.take_send_stamps();
 
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
@@ -2972,7 +2861,11 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
 
     assert_eq!(field(&launcher, cx), "=2+");
     assert_eq!(sends(&port.calls()), [ViewInput::Query("2+".into())]);
-    assert_eq!(port.state().stamps, [None], "the echo carries no stamp");
+    assert_eq!(
+        port.views.take_send_stamps(),
+        [None],
+        "the echo carries no stamp"
+    );
     assert_eq!(latest(&launcher, cx), counter, "no interaction");
     assert_eq!(port.state().routes_asked, routes, "no route");
     launcher.read_with(cx, |launcher, _| {
@@ -3033,7 +2926,7 @@ fn a_set_query_with_a_control_character_is_no_interaction(cx: &mut TestAppContex
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
     let counter = latest(&launcher, cx);
-    port.state().stamps.clear();
+    port.views.take_send_stamps();
 
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
@@ -3049,7 +2942,11 @@ fn a_set_query_with_a_control_character_is_no_interaction(cx: &mut TestAppContex
     cx.run_until_parked();
 
     assert_eq!(field(&launcher, cx), "=a ");
-    assert_eq!(port.state().stamps, [None], "the echo carries no stamp");
+    assert_eq!(
+        port.views.take_send_stamps(),
+        [None],
+        "the echo carries no stamp"
+    );
     assert_eq!(latest(&launcher, cx), counter, "no interaction");
 }
 
@@ -3724,7 +3621,7 @@ fn a_view_hidden_and_shown_within_the_fade_opens_again_in_a_new_window_with_the_
         launcher
             .view
             .as_ref()
-            .is_some_and(|open| open.session.id == SessionId(2))
+            .is_some_and(|open| open.session.id() == SessionId(2))
     }));
 }
 
@@ -5249,95 +5146,17 @@ fn paint_link_view(port: &ViewPort, launcher: &Entity<Launcher>, cx: &mut Visual
     settle(cx);
 }
 
-/// A [`ViewPort`] that leaves the link, dismiss and excerpt hooks of
-/// [`LauncherPort`] at their defaults.
-struct DefaultViewHooks(Arc<ViewPort>);
-
-impl LauncherPort for DefaultViewHooks {
-    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
-        self.0.search(query, sink)
-    }
-
-    fn execute(
-        &self,
-        entry: &EntryRef,
-        slot: Slot,
-        stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        self.0.execute(entry, slot, stamp)
-    }
-
-    fn execute_inline(
-        &self,
-        owner: &GadgetId,
-        key: &str,
-        serial: u64,
-        slot: Slot,
-        stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        self.0.execute_inline(owner, key, serial, slot, stamp)
-    }
-
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
-        self.0.icon_bytes(icon)
-    }
-
-    fn route(&self, query: &str) -> Route {
-        self.0.route(query)
-    }
-
-    fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
-        self.0.view_prefix(gadget, view)
-    }
-
-    fn open_view(
-        &self,
-        gadget: &GadgetId,
-        request: OpenView,
-        sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
-        self.0.open_view(gadget, request, sink)
-    }
-
-    fn send(
-        &self,
-        session: &ViewSession,
-        input: ViewInput,
-        stamp: Option<UserStamp>,
-    ) -> Option<u64> {
-        self.0.send(session, input, stamp)
-    }
-
-    fn activate(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: UserActivation,
-    ) -> bool {
-        self.0.activate(session, version, path, slot, activation)
-    }
-
-    fn report_painted(&self, session: &ViewSession, version: u64) {
-        self.0.report_painted(session, version);
-    }
-
-    fn close(&self, session: &ViewSession) {
-        self.0.close(session);
-    }
-}
-
 #[gpui::test]
-fn a_link_click_on_a_port_without_link_handling_is_dropped_and_logged(cx: &mut TestAppContext) {
-    let inner = calc();
-    let (launcher, cx) = launcher_over(Arc::new(DefaultViewHooks(inner.clone())), cx);
-    paint_link_view(&inner, &launcher, cx);
-    inner.calls();
+fn a_link_click_the_host_refuses_is_dropped_and_logged(cx: &mut TestAppContext) {
+    let port = calc();
+    port.views.refuse_links();
+    let (launcher, cx) = launcher_over(port.clone(), cx);
+    paint_link_view(&port, &launcher, cx);
+    port.calls();
 
     let records = crate::test_support::log_capture::logged_during(|| click_second_link(cx));
 
-    assert!(opened_links(&inner.calls()).is_empty());
+    assert!(opened_links(&port.calls()).is_empty());
     let dropped: Vec<&str> = records
         .iter()
         .map(|record| record.message.as_str())
@@ -5393,7 +5212,7 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
     let (port, launcher, cx) = on_link_view(cx);
     port.calls();
     let shown = launcher.read_with(cx, |launcher, _| {
-        launcher.view.as_ref().expect("a view").session.id.0
+        launcher.view.as_ref().expect("a view").session.id().0
     });
 
     launcher.update(cx, |launcher, cx| {
@@ -7630,7 +7449,7 @@ fn on_two_lists<'a>(
     cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
-    port.state().stamps.clear();
+    port.views.take_send_stamps();
     (launcher, cx)
 }
 
@@ -8428,7 +8247,7 @@ fn a_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_the_swap(
         let shown = launcher
             .content_images
             .read(cx)
-            .shown(&open.session.gadget, &open.images);
+            .shown(open.session.gadget(), &open.images);
         let decoded = requests
             .iter()
             .find(|(path, _)| path.as_ref() == "view:1/#0/#1/#0")

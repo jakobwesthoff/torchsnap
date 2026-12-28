@@ -523,15 +523,11 @@ impl Launcher {
         let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
         // Runs as GPUI releases the view, whichever way the window went:
-        // the character on screen counts as shown, and the view's session
-        // ends, as the host refuses the gadget's next view while one is
-        // live.
+        // the character on screen counts as shown. An open view's session
+        // ends as its handle goes with the launcher.
         cx.on_release(|this, cx| {
             if let Some(shown) = &this.mascot {
                 mascot_lifecycle::remember(shown, cx);
-            }
-            if let Some(open) = this.view.take() {
-                session::services(cx).port.close(&open.session);
             }
         })
         .detach();
@@ -810,7 +806,7 @@ impl Launcher {
             inline_view,
             inline_view_selected: self.selected_inline().is_some(),
             gadget_view: self.view.as_ref().map(|open| SnapshotView {
-                gadget_id: open.session.gadget.clone(),
+                gadget_id: open.session.gadget().clone(),
                 view: open.view.clone(),
                 title: None,
             }),
@@ -1416,7 +1412,7 @@ impl Render for Launcher {
 
         // Painting first: a newly painted tree can end a waiting question,
         // and nothing below may draw one that ended.
-        self.paint_view(window, cx);
+        self.paint_view(window);
         let confirmation = self
             .confirm
             .as_ref()
@@ -1608,7 +1604,7 @@ impl Launcher {
             .flat_map(|shown| tree_assets(&shown.icons, &shown.view.icons, &shown.view.owner));
         let view = self.view.iter().flat_map(|open| {
             open.shown_tree()
-                .map(|tree| tree_assets(&open.tree_icons, &tree.icons, &open.session.gadget))
+                .map(|tree| tree_assets(&open.tree_icons, &tree.icons, open.session.gadget()))
                 .unwrap_or_default()
         });
         let inline = inline.chain(view);

@@ -10,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_ui_kit::Slot;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -26,7 +25,7 @@ use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_manifest::{GadgetIcon, PermissionsDef};
 
 use super::PortError;
-use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, ViewHandle, ViewSink};
 use crate::views::activation::UserActivation;
 
 /// How Settings present one gadget. Fixed for the process: the host's
@@ -103,47 +102,14 @@ pub trait GadgetsPort: Send + Sync + 'static {
         activation: UserActivation,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
 
-    // The calls of a `view` item of a gadget's settings page. Each changes
-    // the host's session table and returns at once, as the launcher's
-    // view calls do, so the page makes them on the main thread.
-
     /// Opens the gadget `id`'s view `view` for a view item of its settings
     /// page. Its messages go to `sink`. The gadget may hold one such
-    /// session per item beside the view it shows in the launcher.
+    /// session per item beside the view it shows in the launcher. In
+    /// memory, as the calls of the returned [`ViewHandle`] are.
     fn open_settings_view(
         &self,
         id: &GadgetId,
         view: &str,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused>;
-
-    /// Runs the action in `slot` of the actionable at `path` of the view's
-    /// tree `version`, as the user's key press or click `activation` asked.
-    /// `false` when the host dropped it: the version, the action or the
-    /// session is gone.
-    fn activate_settings_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: UserActivation,
-    ) -> bool;
-
-    /// The page painted the view's tree `version`.
-    fn report_settings_view_painted(&self, session: &ViewSession, version: u64);
-
-    /// Opens link `index` of the markdown at `path` of the view's tree
-    /// `version`, as `activation` asked. `false` when the host dropped it.
-    fn open_settings_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        activation: UserActivation,
-    ) -> bool;
-
-    /// Ends the view's session.
-    fn close_settings_view(&self, session: &ViewSession);
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused>;
 }

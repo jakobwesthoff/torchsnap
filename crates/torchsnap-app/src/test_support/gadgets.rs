@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
-use torchsnap_ui_kit::Slot;
 
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -26,10 +25,12 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::ports::launcher::{OpenRefused, SessionId, ViewMessage, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewMessage, ViewSink};
+use crate::test_support::views::{ViewRecorder, ViewSession};
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
+use torchsnap_gadget_ui::Surface;
 
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
 use crate::test_support::gate::Gate;
@@ -66,15 +67,8 @@ struct State {
     action_stamps: Vec<u64>,
     status: BTreeMap<GadgetId, GadgetStatus>,
     subscribers: Vec<mpsc::UnboundedSender<BTreeMap<GadgetId, GadgetStatus>>>,
-    /// The settings view sessions that are open, with the sink each sends
-    /// its messages to.
-    settings_views: Vec<(ViewSession, String, ViewSink)>,
     /// Why the next `open_settings_view` is refused, when a test scripts it.
     settings_view_refusal: Option<OpenRefused>,
-    next_session: u64,
-    /// Whether `activate_settings_view` runs what it is asked: false drops
-    /// it, as the host does for a version it no longer holds.
-    drop_activations: bool,
 }
 
 /// What a scripted call answers: at once, or when the test sends it.
@@ -96,6 +90,8 @@ async fn answered<T>(reply: Option<Reply<T>>, fallback: T) -> Result<T, PortErro
 
 #[derive(Default)]
 pub struct FakeGadgets {
+    /// The sessions of the views the settings page opened, and their calls.
+    views: ViewRecorder,
     state: Mutex<State>,
 }
 
@@ -417,30 +413,32 @@ pub fn install_models(ids: &[&str], cx: &mut App) -> Arc<FakeGadgets> {
 }
 
 impl FakeGadgets {
+    /// The record of the settings view sessions.
+    pub fn views(&self) -> &ViewRecorder {
+        &self.views
+    }
+
     /// What the page of an open settings view would be sent: `message` to
     /// the session of `view`. Panics when none is open.
     pub fn send_to_settings_view(&self, view: &str, message: ViewMessage) {
-        let state = self.lock();
-        let (_, _, sink) = state
-            .settings_views
-            .iter()
-            .find(|(_, name, _)| name == view)
+        let session = self
+            .settings_view_session(view)
             .unwrap_or_else(|| panic!("no open settings view {view}"));
-        sink(message);
+        self.views.deliver(session.id, message);
     }
 
     /// The session of the open settings view `view`.
     pub fn settings_view_session(&self, view: &str) -> Option<ViewSession> {
-        self.lock()
-            .settings_views
-            .iter()
-            .find(|(_, name, _)| name == view)
-            .map(|(session, _, _)| session.clone())
+        self.views
+            .open_sessions()
+            .into_iter()
+            .find(|(_, name)| name == view)
+            .map(|(session, _)| session)
     }
 
     /// How many settings views are open.
     pub fn open_settings_views(&self) -> usize {
-        self.lock().settings_views.len()
+        self.views.open_sessions().len()
     }
 
     /// Refuses the next `open_settings_view`.
@@ -448,9 +446,9 @@ impl FakeGadgets {
         self.lock().settings_view_refusal = Some(refusal);
     }
 
-    /// Makes `activate_settings_view` answer `false`.
+    /// Makes every `activate` of a settings view answer `false`.
     pub fn drop_settings_activations(&self) {
-        self.lock().drop_activations = true;
+        self.views.drop_activations();
     }
 }
 
@@ -563,67 +561,22 @@ impl GadgetsPort for FakeGadgets {
         id: &GadgetId,
         view: &str,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
         let mut state = self.lock();
         state.calls.push(format!("open_settings_view {id} {view}"));
         if let Some(refusal) = state.settings_view_refusal.take() {
             return Err(refusal);
         }
-        state.next_session += 1;
-        let session = ViewSession {
-            gadget: id.clone(),
-            id: SessionId(state.next_session),
+        drop(state);
+        let request = OpenView {
+            view: view.to_owned(),
+            surface: Surface::Settings,
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+            remembered: None,
         };
-        state
-            .settings_views
-            .push((session.clone(), view.to_owned(), sink));
-        Ok(session)
-    }
-
-    fn activate_settings_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        _activation: UserActivation,
-    ) -> bool {
-        let mut state = self.lock();
-        state.calls.push(format!(
-            "activate_settings_view {} {version} {path} {slot:?}",
-            session.id.0
-        ));
-        !state.drop_activations
-    }
-
-    fn report_settings_view_painted(&self, session: &ViewSession, version: u64) {
-        self.lock()
-            .calls
-            .push(format!("settings_view_painted {} {version}", session.id.0));
-    }
-
-    fn open_settings_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        _activation: UserActivation,
-    ) -> bool {
-        self.lock().calls.push(format!(
-            "open_settings_view_link {} {version} {path} {index}",
-            session.id.0
-        ));
-        true
-    }
-
-    fn close_settings_view(&self, session: &ViewSession) {
-        let mut state = self.lock();
-        state
-            .calls
-            .push(format!("close_settings_view {}", session.id.0));
-        state
-            .settings_views
-            .retain(|(open, _, _)| open.id != session.id);
+        Ok(self.views.open(id, request, sink))
     }
 }

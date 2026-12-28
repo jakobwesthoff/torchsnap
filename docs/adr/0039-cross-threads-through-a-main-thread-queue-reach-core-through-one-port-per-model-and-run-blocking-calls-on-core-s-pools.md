@@ -16,6 +16,8 @@ Amended by [48. Draw large collections, grids, details and images in launcher vi
 
 Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md)
 
+Amended by [95. Return a handle from a port call that opens something with a lifetime](0095-return-a-handle-from-a-port-call-that-opens-something-with-a-lifetime.md)
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is

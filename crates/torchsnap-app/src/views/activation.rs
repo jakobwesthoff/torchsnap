@@ -5,13 +5,13 @@
 //! The proof that the user ran a view's action or pressed a button of a
 //! gadget's settings page.
 //!
-//! A view's action runs only through [`LauncherPort::activate`], which takes
+//! A view's action runs only through [`ViewHandle::activate`], which takes
 //! a [`UserActivation`]. The one constructor takes the stamp of the user's
 //! input, and clippy's `disallowed-methods` allows it only where the
 //! launcher or a settings page handles a key press or a click, so no timer,
 //! effect or gadget message can run an action the user did not ask for.
 //!
-//! [`LauncherPort::activate`]: crate::ports::launcher::LauncherPort::activate
+//! [`ViewHandle::activate`]: crate::ports::launcher::ViewHandle::activate
 
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 

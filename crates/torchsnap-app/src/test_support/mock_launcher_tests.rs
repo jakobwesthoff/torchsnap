@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ports::launcher::ResultSource;
+use crate::ports::launcher::ViewInput;
 use crate::test_support::ids::{address, gid};
+use crate::test_support::views::{ViewCall, ViewSession};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui_kit::Slot;
 
@@ -203,12 +205,13 @@ fn view_calls_are_recorded_in_the_order_they_came() {
             Box::new(|_| {}),
         )
         .expect("the mock opens every view");
-    assert_eq!(
-        backend.send(&first, ViewInput::Query("2".into()), None),
-        Some(1)
-    );
-    backend.report_painted(&first, 1);
-    backend.close(&first);
+    let first_session = ViewSession {
+        gadget: first.gadget().clone(),
+        id: first.id(),
+    };
+    assert_eq!(first.send(ViewInput::Query("2".into()), None), Some(1));
+    first.report_painted(1);
+    drop(first);
     let second = backend
         .open_view(
             &gid("app-torchsnap-calculator"),
@@ -221,18 +224,14 @@ fn view_calls_are_recorded_in_the_order_they_came() {
         backend.view_calls(),
         [
             ViewCall::Open(gid("app-torchsnap-calculator"), calc_request()),
-            ViewCall::Send(first.clone(), ViewInput::Query("2".into())),
-            ViewCall::Painted(first.clone(), 1),
-            ViewCall::Close(first.clone()),
+            ViewCall::Send(first_session.clone(), ViewInput::Query("2".into())),
+            ViewCall::Painted(first_session.clone(), 1),
+            ViewCall::Close(first_session.clone()),
             ViewCall::Open(gid("app-torchsnap-calculator"), calc_request()),
         ],
         "close(old) then open(new) arrive in that order"
     );
-    assert!(second.id > first.id);
-    assert_eq!(
-        backend.send(&first, ViewInput::Query("x".into()), None),
-        None
-    );
+    assert!(second.id() > first_session.id);
 }
 
 #[test]
@@ -248,10 +247,11 @@ fn a_test_drives_a_session_through_its_sink() {
             }),
         )
         .expect("opens");
+    let id = session.id();
     assert!(backend.deliver(
-        session.id.0,
+        id.0,
         ViewMessage::Failed {
-            session: session.id,
+            session: id,
             reason: "no".into()
         }
     ));
@@ -259,11 +259,11 @@ fn a_test_drives_a_session_through_its_sink() {
         received.try_recv(),
         Ok(ViewMessage::Failed { reason, .. }) if reason == "no"
     ));
-    backend.close(&session);
+    drop(session);
     assert!(!backend.deliver(
-        session.id.0,
+        id.0,
         ViewMessage::Ended {
-            session: session.id,
+            session: id,
             reason: crate::ports::launcher::EndReason::Disabled
         }
     ));

@@ -189,10 +189,10 @@ impl Launcher {
         let shown = self
             .content_images
             .read(cx)
-            .shown(&open.session.gadget, &open.images);
+            .shown(open.session.gadget(), &open.images);
         ViewOwner {
             handler: Rc::new(LauncherHandler(launcher)),
-            session: open.session.id,
+            session: open.session.id(),
             version,
             root: keyboard.root().clone(),
             selection: Selection {

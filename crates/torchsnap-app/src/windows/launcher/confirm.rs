@@ -448,7 +448,7 @@ impl Launcher {
             return;
         };
         open.user_input(now);
-        let id = open.session.id;
+        let id = open.session.id();
         self.send_held_selection(id, cx);
         let Some(open) = self.view.as_ref() else {
             return;
@@ -458,10 +458,7 @@ impl Launcher {
             .as_ref()
             .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
             .map_or(version, |(painted, _)| *painted);
-        let ran =
-            session::services(cx)
-                .port
-                .activate(&open.session, version, &path, slot, activation);
+        let ran = open.session.activate(version, &path, slot, activation);
         if !ran {
             log::debug!(
                 "the host dropped the confirmed activation of {path} in view session {}",

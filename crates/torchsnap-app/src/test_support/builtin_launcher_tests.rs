@@ -177,7 +177,7 @@ fn listed_in_the_history(gadgets: &BuiltinLauncher) -> Vec<u32> {
             _ => continue,
         }
     };
-    launcher.close(&session);
+    drop(session);
     tree.collections.iter().map(|list| list.total).collect()
 }
 

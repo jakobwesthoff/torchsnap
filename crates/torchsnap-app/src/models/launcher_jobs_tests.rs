@@ -55,51 +55,10 @@ impl LauncherPort for Unreachable {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
-}
-
-#[test]
-fn a_port_without_excerpted_lists_ignores_the_excerpt_a_view_asks_for() {
-    let session = crate::ports::launcher::ViewSession {
-        gadget: gid("notes"),
-        id: crate::ports::launcher::SessionId(1),
-    };
-    let excerpt = crate::ports::launcher::CollectionExcerpt {
-        key_path: "rows".to_owned(),
-        start: 0,
-        count: 20,
-        selected: None,
-        visible: 0..10,
-    };
-
-    // The default has no result, so the call returning is the check.
-    Unreachable.collection_excerpt(&session, excerpt);
 }
 
 fn lost_jobs() -> LauncherJobs {
@@ -257,33 +216,10 @@ impl LauncherPort for HungIcons {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 fn png(edge: u32) -> Vec<u8> {
@@ -568,33 +504,10 @@ impl LauncherPort for SomeHung {
         _: &torchsnap_gadget_manifest::GadgetId,
         _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         Err(crate::ports::launcher::OpenRefused::Closed)
     }
-
-    fn send(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        None
-    }
-
-    fn activate(
-        &self,
-        _: &crate::ports::launcher::ViewSession,
-        _: u64,
-        _: &str,
-        _: Slot,
-        _: crate::views::activation::UserActivation,
-    ) -> bool {
-        false
-    }
-
-    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
-
-    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// The pool's only turn is held by gadget A's hung decode and gadget

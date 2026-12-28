@@ -1503,7 +1503,11 @@ type ViewMessages = std::sync::mpsc::Receiver<ViewMessage>;
 
 /// Opens `view` of the gadget `views` and returns the session with the
 /// receiver of its messages.
-fn open_view_of(launcher: &CoreLauncher, view: &str, query: &str) -> (ViewSession, ViewMessages) {
+fn open_view_of(
+    launcher: &CoreLauncher,
+    view: &str,
+    query: &str,
+) -> (Box<dyn ViewHandle>, ViewMessages) {
     let (sender, messages) = std::sync::mpsc::channel();
     let session = launcher
         .open_view(
@@ -1598,12 +1602,16 @@ fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() 
     let sink = || -> ViewSink { Box::new(|_| {}) };
 
     assert_eq!(
-        launcher.open_view(&gid("views"), view_request("nope", ""), sink()),
-        Err(OpenRefused::NoSuchView("nope".into()))
+        launcher
+            .open_view(&gid("views"), view_request("nope", ""), sink())
+            .err(),
+        Some(OpenRefused::NoSuchView("nope".into()))
     );
     assert_eq!(
-        launcher.open_view(&gid("ghost"), view_request("items", ""), sink()),
-        Err(OpenRefused::Closed)
+        launcher
+            .open_view(&gid("ghost"), view_request("items", ""), sink())
+            .err(),
+        Some(OpenRefused::Closed)
     );
 }
 
@@ -1613,7 +1621,7 @@ fn an_opened_view_sends_its_first_tree_as_the_open_the_user_asked_for() {
 
     let (session, messages) = open_view_of(&launcher, "items", "m");
 
-    assert_eq!(session.gadget, "views");
+    assert_eq!(*session.gadget(), "views");
     let (version, tree, entry, _) = next_update_of(&messages);
     assert_eq!(entry, UpdateEntry::OpenUser);
     assert!(version >= 1);
@@ -1627,8 +1635,8 @@ fn an_input_reaches_the_view_and_its_answer_is_an_update() {
     let (session, messages) = open_view_of(&launcher, "items", "");
     next_update_of(&messages);
 
-    let seq = launcher
-        .send(&session, ViewInput::Query("br".into()), None)
+    let seq = session
+        .send(ViewInput::Query("br".into()), None)
         .expect("the open session takes the input");
 
     let (_, tree, entry, covered) = next_update_of(&messages);
@@ -1642,17 +1650,14 @@ fn an_input_reaches_the_view_and_its_answer_is_an_update() {
 fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
     let (launcher, _heard, _dir) = launcher_with_items();
     let query = || ViewInput::Query("m".into());
-    let unknown_session = ViewSession {
-        gadget: gid("views"),
-        id: core_views::SessionId(99),
-    };
-    let unknown_gadget = ViewSession {
-        gadget: gid("ghost"),
-        id: core_views::SessionId(1),
+    let view_of = |gadget: &str, id| CoreView {
+        host: Arc::clone(&launcher.host),
+        gadget: gid(gadget),
+        id: core_views::SessionId(id),
     };
 
-    assert_eq!(launcher.send(&unknown_session, query(), None), None);
-    assert_eq!(launcher.send(&unknown_gadget, query(), None), None);
+    assert_eq!(view_of("views", 99).send(query(), None), None);
+    assert_eq!(view_of("ghost", 1).send(query(), None), None);
 }
 
 #[test]
@@ -1661,38 +1666,63 @@ fn the_excerpt_the_list_needs_makes_the_view_answer_again() {
     let (session, messages) = open_view_of(&launcher, "items", "");
     next_update_of(&messages);
 
-    launcher.collection_excerpt(
-        &session,
-        CollectionExcerpt {
-            key_path: "items".into(),
-            start: 0,
-            count: 50,
-            selected: None,
-            visible: 0..8,
-        },
-    );
+    session.want_excerpt(CollectionExcerpt {
+        key_path: "items".into(),
+        start: 0,
+        count: 50,
+        selected: None,
+        visible: 0..8,
+    });
 
     next_update_of(&messages);
 }
 
 #[test]
-fn a_closed_session_takes_no_more_input() {
+fn dropping_a_views_handle_ends_its_session() {
     let (launcher, heard, _dir) = launcher_with_items();
     let (session, messages) = open_view_of(&launcher, "items", "");
     next_update_of(&messages);
-    assert!(
-        launcher
-            .send(&session, ViewInput::Query("m".into()), None)
-            .is_some()
-    );
+    let id = session.id();
+    assert!(session.send(ViewInput::Query("m".into()), None).is_some());
 
-    launcher.close(&session);
+    drop(session);
 
+    let query = core_views::UiEvent::Query("m".into());
     assert_eq!(
-        launcher.send(&session, ViewInput::Query("m".into()), None),
+        launcher.host.send_view(&gid("views"), id, query, None),
         None
     );
     assert!(heard.hears("close"));
+}
+
+#[test]
+fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
+    let (launcher, _heard, _dir) = launcher_with_items();
+    let (old, old_messages) = open_view_of(&launcher, "items", "");
+    next_update_of(&old_messages);
+    let switch = |on: bool| {
+        launcher
+            .host
+            .handle_setting_changed("enabled.views", serde_json::json!(on));
+    };
+    switch(false);
+    assert!(matches!(
+        next_view_message(&old_messages),
+        ViewMessage::Ended {
+            reason: core_views::EndReason::Disabled,
+            ..
+        }
+    ));
+    switch(true);
+    wait_until_the_view_routes::<ItemsView>(&launcher);
+    let (new, new_messages) = open_view_of(&launcher, "items", "");
+    next_update_of(&new_messages);
+    assert_ne!(new.id(), old.id(), "the host never mints an id twice");
+
+    drop(old);
+
+    assert!(new.send(ViewInput::Query("br".into()), None).is_some());
+    next_update_of(&new_messages);
 }
 
 #[test]

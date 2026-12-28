@@ -31,5 +31,6 @@ pub mod settings;
 pub mod shortcuts;
 pub mod surface;
 pub mod update;
+pub mod views;
 #[cfg(test)]
 pub mod wasm_gadgets;

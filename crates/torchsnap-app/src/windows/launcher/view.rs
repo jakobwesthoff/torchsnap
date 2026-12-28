@@ -8,9 +8,10 @@
 //!
 //! The session lives in the host; the launcher keeps what it shows of
 //! it: the last good tree, what is wrong, and whether the view still
-//! works on something the user sent. Every port call of a session
-//! changes the host's table and returns, so the launcher makes them on
-//! the main thread in the order of the input.
+//! works on something the user sent. It reaches the session through the
+//! [`ViewHandle`] the open returned. Every call on the handle changes the
+//! host's table and returns, so the launcher makes them on the main
+//! thread in the order of the input.
 //!
 //! The renderer draws the tree (`view_panel`); the keyboard state, the
 //! selection and the report of the last frame are the view's
@@ -40,8 +41,8 @@ use super::view_stack::{OpenOrigin, RequestedView};
 use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
-    EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewImages, ViewInput,
-    ViewMessage, ViewSession, ViewTree,
+    EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
+    ViewInput, ViewMessage, ViewTree,
 };
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
@@ -158,7 +159,8 @@ pub(super) struct ViewOpening {
 
 /// The view the launcher shows.
 pub(super) struct OpenedView {
-    pub(super) session: ViewSession,
+    /// Dropping it ends the session.
+    pub(super) session: Box<dyn ViewHandle>,
     pub(super) view: String,
     pub(super) argument: Option<String>,
     pub(super) activation: Activation,
@@ -466,7 +468,7 @@ impl OpenedView {
             Stop::Scroller { .. } | Stop::Markdown { .. } => return None,
         };
         Some(ActiveOption {
-            key: format!("\u{0}view/{}/{}", self.session.id.0, current.path).into(),
+            key: format!("\u{0}view/{}/{}", self.session.id().0, current.path).into(),
             label: label.into(),
             position: position + 1,
             size,
@@ -684,7 +686,7 @@ impl Launcher {
                 let same = self
                     .view
                     .as_ref()
-                    .is_some_and(|open| open.session.gadget == gadget && open.view == view);
+                    .is_some_and(|open| *open.session.gadget() == gadget && open.view == view);
                 self.query = text;
                 if same {
                     self.send_view_query(after, window, cx);
@@ -798,7 +800,7 @@ impl Launcher {
                 return;
             }
         };
-        let id = session.id;
+        let id = session.id();
         let pump = cx.spawn_in(window, async move |this, cx| {
             use futures::StreamExt as _;
             while let Some(message) = receiver.next().await {
@@ -815,7 +817,7 @@ impl Launcher {
         // A question about what showed before ends unanswered.
         self.confirm = None;
         self.view = Some(OpenedView {
-            keyboard: ViewKeyboard::new(session.id.0),
+            keyboard: ViewKeyboard::new(id.0),
             hover: HoverGate::default(),
             session,
             view,
@@ -895,7 +897,7 @@ impl Launcher {
             _ => None,
         };
         let is_query = query.is_some();
-        let Some(seq) = session::services(cx).port.send(&open.session, input, stamp) else {
+        let Some(seq) = open.session.send(input, stamp) else {
             return;
         };
         open.outstanding
@@ -936,7 +938,7 @@ impl Launcher {
         }
         open.told_selection = Some(selection.clone());
         open.held_selection = Some((selection, stamp));
-        let id = open.session.id;
+        let id = open.session.id();
         // A newer selection drops the task of the older one.
         open.rest = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SELECTION_DELAY).await;
@@ -948,7 +950,7 @@ impl Launcher {
 
     /// Sends the selection that waits for its rest to session `id` now.
     pub(super) fn send_held_selection(&mut self, id: SessionId, cx: &mut Context<Self>) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id() == id) else {
             return;
         };
         open.rest = None;
@@ -1015,7 +1017,11 @@ impl Launcher {
         window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id() == session)
+        else {
             return;
         };
         let position = (position.x.into(), position.y.into());
@@ -1038,7 +1044,11 @@ impl Launcher {
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id() == session)
+        else {
             return;
         };
         // The pointer on the view overrides the item a rebuild remembered.
@@ -1071,7 +1081,11 @@ impl Launcher {
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
         self.select_view_actionable(session, path, Some(&*window), cx);
-        let Some(open) = self.view.as_ref().filter(|open| open.session.id == session) else {
+        let Some(open) = self
+            .view
+            .as_ref()
+            .filter(|open| open.session.id() == session)
+        else {
             return;
         };
         let ui_tree_path = open.keyboard.ui_tree_path(path).to_owned();
@@ -1107,7 +1121,11 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id() == session)
+        else {
             return;
         };
         open.user_input(now);
@@ -1119,10 +1137,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::services(cx)
-            .port
-            .dismiss_view(&open.session, version, path, activation)
-        {
+        if !open.session.dismiss(version, path, activation) {
             log::debug!(
                 "the host dropped the dismiss of {path} in view session {}",
                 session.0
@@ -1158,15 +1173,13 @@ impl Launcher {
                     count: Some(excerpt.count),
                     ..Detail::default()
                 });
-                session::services(cx)
-                    .port
-                    .collection_excerpt(&open.session, excerpt);
+                open.session.want_excerpt(excerpt);
             }
         }
         let requests = owner::image_requests(&open.keyboard.report, window.scale_factor());
         let pictures_late = self.content_images.update(cx, |images, cx| {
             images.sync_with_frame(
-                &open.session.gadget,
+                open.session.gadget(),
                 &open.images,
                 requests,
                 &mut open.drawn_images,
@@ -1185,8 +1198,10 @@ impl Launcher {
     /// Ends the view's session, if one shows.
     pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
         self.confirm = None;
-        if let Some(open) = self.view.take() {
-            session::services(cx).port.close(&open.session);
+        // Dropping the view's handle ends its session, which has to happen
+        // before the next view opens: the host refuses a second one of the
+        // same gadget.
+        if self.view.take().is_some() {
             cx.notify();
         }
     }
@@ -1200,11 +1215,11 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id() == id) else {
             log::debug!("dropped a message of the closed view session {}", id.0);
             return;
         };
-        let gadget = open.session.gadget.clone();
+        let gadget = open.session.gadget().clone();
         match message {
             ViewMessage::Update {
                 version,
@@ -1352,7 +1367,7 @@ impl Launcher {
         let latest = session::interaction(cx).current();
         let current = stamp.is_some_and(|stamp| stamp.value == latest);
         for effect in effects {
-            let Some(open) = self.view.as_ref().filter(|open| open.session.id == id) else {
+            let Some(open) = self.view.as_ref().filter(|open| open.session.id() == id) else {
                 log::debug!(
                     "dropped the {} of the closed view session {}",
                     effect.name(),
@@ -1360,7 +1375,7 @@ impl Launcher {
                 );
                 return;
             };
-            let gadget = open.session.gadget.clone();
+            let gadget = open.session.gadget().clone();
             match effect {
                 Effect::ShowMessage(text) if stamp.is_none() || current => {
                     let name = gadget_effects::gadget_name(&gadget, cx);
@@ -1583,18 +1598,14 @@ impl Launcher {
         let Some(open) = &self.view else {
             return;
         };
-        let id = open.session.id;
+        let id = open.session.id();
         self.send_held_selection(id, cx);
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        let ran = session::services(cx).port.activate(
-            &open.session,
-            version,
-            ui_tree_path,
-            slot,
-            activation,
-        );
+        let ran = open
+            .session
+            .activate(version, ui_tree_path, slot, activation);
         if !ran {
             log::debug!(
                 "the host dropped the activation of {ui_tree_path} in view session {}",
@@ -1622,7 +1633,11 @@ impl Launcher {
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id() == session)
+        else {
             return;
         };
         if open.in_dwell(now, window) {
@@ -1638,16 +1653,10 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::services(cx).port.open_view_link(
-            &open.session,
-            version,
-            path,
-            index,
-            activation,
-        ) {
+        if !open.session.open_link(version, path, index, activation) {
             log::debug!(
                 "the host did not open link {index} of {path} in view session {}",
-                open.session.id.0
+                open.session.id().0
             );
         }
     }
@@ -1655,7 +1664,7 @@ impl Launcher {
     /// The launcher paints the open view in `window`: a tree it did not
     /// paint before is reported, so the host drops the action tables of
     /// older ones.
-    pub(super) fn paint_view(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn paint_view(&mut self, window: &Window) {
         let Some(open) = &mut self.view else {
             return;
         };
@@ -1668,9 +1677,7 @@ impl Launcher {
             self.confirm = None;
         }
         if let Some(open) = self.view.as_ref() {
-            session::services(cx)
-                .port
-                .report_painted(&open.session, version);
+            open.session.report_painted(version);
         }
     }
 

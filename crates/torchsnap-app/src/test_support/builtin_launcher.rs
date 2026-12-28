@@ -133,10 +133,8 @@ impl BuiltinLauncher {
                 request,
                 Box::new(|_| {}),
             ) {
-                Ok(session) => {
-                    self.launcher.close(&session);
-                    return Ok(());
-                }
+                // The handle is dropped at once, which closes the view.
+                Ok(_) => return Ok(()),
                 Err(refused) if started.elapsed() > VIEW_TIMEOUT => {
                     return Err(format!(
                         "the view {view} of {gadget} did not open within {VIEW_TIMEOUT:?}: {refused:?}"

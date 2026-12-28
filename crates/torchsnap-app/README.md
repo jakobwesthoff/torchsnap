@@ -20,8 +20,11 @@ focuses and closes it.
 
 A window only shows what its models hold. A model talks to core through
 one trait in `src/ports/`, and that trait takes and returns plain data and
-core types, never GPUI types. The adapters in `src/adapters/` implement
-those traits over core's handles; they're the only code that names them.
+core types, never GPUI types. A call that opens something with a lifetime,
+a search or a view, returns a handle to it instead (`SearchHandle`,
+`ViewHandle`), and dropping the handle ends it. The adapters in
+`src/adapters/` implement those traits over core's handles; they're the
+only code that names them.
 
 Core runs on its own tokio runtime, so there are two crossings between it
 and the UI. A model starts work in core with `bridge::call`, which hands

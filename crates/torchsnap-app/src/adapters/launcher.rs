@@ -27,15 +27,17 @@ use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 
-use torchsnap_gadget_services::host_api::views::{self as core_views, UiEvent};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};
 
 use crate::ports::launcher::{
     Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewInput,
-    ViewSession, ViewSink,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewHandle,
+    ViewInput, ViewSink,
 };
 use crate::shared::gadget_icon;
 use crate::view_trace::{self, Detail, Step};
+use crate::views::activation::UserActivation;
 
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
@@ -98,7 +100,7 @@ impl LauncherPort for CoreLauncher {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+        stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -113,7 +115,7 @@ impl LauncherPort for CoreLauncher {
         key: &str,
         serial: u64,
         slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+        stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -148,96 +150,8 @@ impl LauncherPort for CoreLauncher {
         gadget: &GadgetId,
         request: OpenView,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
-        let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
-        let id = self.host.open_view(gadget, request, core_sink)?;
-        forward_view_messages(messages, sink);
-        Ok(ViewSession {
-            gadget: gadget.clone(),
-            id,
-        })
-    }
-
-    fn send(
-        &self,
-        session: &ViewSession,
-        input: ViewInput,
-        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        self.host
-            .send_view(&session.gadget, session.id, ui_event(input), stamp)
-    }
-
-    fn activate(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        self.host.activate_view(
-            &session.gadget,
-            session.id,
-            version,
-            path,
-            slot,
-            activation.stamp(),
-        )
-    }
-
-    fn report_painted(&self, session: &ViewSession, version: u64) {
-        self.host
-            .report_view_painted(&session.gadget, session.id, version);
-    }
-
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
-        self.host
-            .want_view_excerpt(&session.gadget, session.id, excerpt);
-    }
-
-    fn open_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        match self.host.open_view_link(
-            &session.gadget,
-            session.id,
-            version,
-            path,
-            index,
-            activation.stamp(),
-        ) {
-            Ok(_) => true,
-            Err(refused) => {
-                log::debug!("the host did not open link {index} of {path}: {refused}");
-                false
-            }
-        }
-    }
-
-    fn dismiss_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        self.host.dismiss_view_overlay(
-            &session.gadget,
-            session.id,
-            version,
-            path,
-            activation.stamp(),
-        )
-    }
-
-    fn close(&self, session: &ViewSession) {
-        self.host.close_view(&session.gadget, session.id);
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
+        open_core_view(&self.host, gadget, request, sink)
     }
 }
 
@@ -488,9 +402,105 @@ fn ui_event(input: ViewInput) -> UiEvent {
     }
 }
 
+/// An open view session of the real host.
+struct CoreView {
+    host: Arc<GadgetHost>,
+    gadget: GadgetId,
+    id: SessionId,
+}
+
+impl ViewHandle for CoreView {
+    fn gadget(&self) -> &GadgetId {
+        &self.gadget
+    }
+
+    fn id(&self) -> SessionId {
+        self.id
+    }
+
+    fn send(&self, input: ViewInput, stamp: Option<UserStamp>) -> Option<u64> {
+        self.host
+            .send_view(&self.gadget, self.id, ui_event(input), stamp)
+    }
+
+    fn activate(&self, version: u64, path: &str, slot: Slot, activation: UserActivation) -> bool {
+        self.host.activate_view(
+            &self.gadget,
+            self.id,
+            version,
+            path,
+            slot,
+            activation.stamp(),
+        )
+    }
+
+    fn report_painted(&self, version: u64) {
+        self.host
+            .report_view_painted(&self.gadget, self.id, version);
+    }
+
+    fn want_excerpt(&self, excerpt: CollectionExcerpt) {
+        self.host.want_view_excerpt(&self.gadget, self.id, excerpt);
+    }
+
+    fn open_link(
+        &self,
+        version: u64,
+        path: &str,
+        index: usize,
+        activation: UserActivation,
+    ) -> bool {
+        match self.host.open_view_link(
+            &self.gadget,
+            self.id,
+            version,
+            path,
+            index,
+            activation.stamp(),
+        ) {
+            Ok(_) => true,
+            Err(refused) => {
+                log::debug!("the host did not open link {index} of {path}: {refused}");
+                false
+            }
+        }
+    }
+
+    fn dismiss(&self, version: u64, path: &str, activation: UserActivation) -> bool {
+        self.host
+            .dismiss_view_overlay(&self.gadget, self.id, version, path, activation.stamp())
+    }
+}
+
+impl Drop for CoreView {
+    fn drop(&mut self) {
+        // The host looks the session up, so one that ended meanwhile is
+        // left alone; its id is never minted again.
+        self.host.close_view(&self.gadget, self.id);
+    }
+}
+
+/// Opens a view on `host` and hands back the handle that both windows hold
+/// it by. The session's messages go to `sink`.
+pub(super) fn open_core_view(
+    host: &Arc<GadgetHost>,
+    gadget: &GadgetId,
+    request: OpenView,
+    sink: ViewSink,
+) -> Result<Box<dyn ViewHandle>, OpenRefused> {
+    let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
+    let id = host.open_view(gadget, request, core_sink)?;
+    forward_view_messages(messages, sink);
+    Ok(Box::new(CoreView {
+        host: Arc::clone(host),
+        gadget: gadget.clone(),
+        id,
+    }))
+}
+
 /// Hands a session's messages to `sink` in the order the lane sent them.
 /// The lane drops its end when the session is gone, which ends the task.
-pub(super) fn forward_view_messages(
+fn forward_view_messages(
     mut messages: tokio::sync::mpsc::UnboundedReceiver<core_views::ViewMessage>,
     sink: ViewSink,
 ) {

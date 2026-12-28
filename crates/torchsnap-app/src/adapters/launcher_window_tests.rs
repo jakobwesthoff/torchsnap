@@ -22,7 +22,7 @@ use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     CollectionExcerpt, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
-    SearchSink, ViewMessage, ViewSession, ViewSink, ViewTree,
+    SearchSink, ViewHandle, ViewMessage, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::session::LauncherServices;
@@ -49,12 +49,14 @@ struct CorePort {
     core: Arc<CoreLauncher>,
     window_sink: Mutex<Option<ViewSink>>,
     inbox: Mutex<Option<std::sync::mpsc::Receiver<ViewMessage>>>,
-    session: Mutex<Option<ViewSession>>,
-    activations: Mutex<Vec<Call>>,
-    links: Mutex<Vec<Call>>,
+    /// The open view's handle, held weakly so that the window's drop of it
+    /// still closes the session.
+    view: Mutex<Option<std::sync::Weak<dyn ViewHandle>>>,
+    activations: Arc<Mutex<Vec<Call>>>,
+    links: Arc<Mutex<Vec<Call>>>,
     /// The activation of the window's last click, which a test hands to the
     /// adapter again to ask about trees the window never activated.
-    activation: Mutex<Option<crate::views::activation::UserActivation>>,
+    activation: Arc<Mutex<Option<crate::views::activation::UserActivation>>>,
 }
 
 impl CorePort {
@@ -63,19 +65,21 @@ impl CorePort {
             core: Arc::new(core),
             window_sink: Mutex::new(None),
             inbox: Mutex::new(None),
-            session: Mutex::new(None),
-            activations: Mutex::new(Vec::new()),
-            links: Mutex::new(Vec::new()),
-            activation: Mutex::new(None),
+            view: Mutex::new(None),
+            activations: Arc::default(),
+            links: Arc::default(),
+            activation: Arc::default(),
         })
     }
 
-    fn session(&self) -> ViewSession {
-        self.session
+    /// The handle the window holds, for a call of the test's own.
+    fn view(&self) -> Arc<dyn ViewHandle> {
+        self.view
             .lock()
             .expect("no test thread panics while holding the lock")
-            .clone()
-            .expect("the window opened a view")
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .expect("the window holds a view")
     }
 
     fn activation(&self) -> crate::views::activation::UserActivation {
@@ -177,9 +181,9 @@ impl LauncherPort for CorePort {
         gadget: &torchsnap_gadget_manifest::GadgetId,
         request: crate::ports::launcher::OpenView,
         sink: ViewSink,
-    ) -> Result<ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn ViewHandle>, crate::ports::launcher::OpenRefused> {
         let (sender, inbox) = std::sync::mpsc::channel();
-        let session = self.core.open_view(
+        let view: Arc<dyn ViewHandle> = Arc::from(self.core.open_view(
             gadget,
             request,
             Box::new(move |message| {
@@ -188,7 +192,7 @@ impl LauncherPort for CorePort {
                     "a finished test stops listening",
                 );
             }),
-        )?;
+        )?);
         *self
             .window_sink
             .lock()
@@ -198,83 +202,119 @@ impl LauncherPort for CorePort {
             .lock()
             .expect("no test thread panics while holding the lock") = Some(inbox);
         *self
-            .session
+            .view
             .lock()
-            .expect("no test thread panics while holding the lock") = Some(session.clone());
-        Ok(session)
+            .expect("no test thread panics while holding the lock") = Some(Arc::downgrade(&view));
+        Ok(Box::new(WatchedView {
+            view,
+            activations: Arc::clone(&self.activations),
+            links: Arc::clone(&self.links),
+            activation: Arc::clone(&self.activation),
+        }))
+    }
+}
+
+/// The real handle, with a note of each activation and link the window
+/// asked for.
+struct WatchedView {
+    view: Arc<dyn ViewHandle>,
+    activations: Arc<Mutex<Vec<Call>>>,
+    links: Arc<Mutex<Vec<Call>>>,
+    activation: Arc<Mutex<Option<crate::views::activation::UserActivation>>>,
+}
+
+impl WatchedView {
+    fn note(
+        &self,
+        calls: &Mutex<Vec<Call>>,
+        activation: crate::views::activation::UserActivation,
+        call: Call,
+    ) {
+        *self
+            .activation
+            .lock()
+            .expect("no test thread panics while holding the lock") = Some(activation);
+        calls
+            .lock()
+            .expect("no test thread panics while holding the lock")
+            .push(call);
+    }
+}
+
+impl ViewHandle for WatchedView {
+    fn gadget(&self) -> &GadgetId {
+        self.view.gadget()
+    }
+
+    fn id(&self) -> crate::ports::launcher::SessionId {
+        self.view.id()
     }
 
     fn send(
         &self,
-        session: &ViewSession,
         input: crate::ports::launcher::ViewInput,
         stamp: Option<UserStamp>,
     ) -> Option<u64> {
-        self.core.send(session, input, stamp)
+        self.view.send(input, stamp)
     }
 
     fn activate(
         &self,
-        session: &ViewSession,
         version: u64,
         path: &str,
         slot: Slot,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
-        let taken = self.core.activate(session, version, path, slot, activation);
-        *self
-            .activation
-            .lock()
-            .expect("no test thread panics while holding the lock") = Some(activation);
-        self.activations
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(Call {
+        let taken = self.view.activate(version, path, slot, activation);
+        self.note(
+            &self.activations,
+            activation,
+            Call {
                 version,
                 path: path.to_owned(),
                 index: None,
                 taken,
-            });
+            },
+        );
         taken
     }
 
-    fn report_painted(&self, session: &ViewSession, version: u64) {
-        self.core.report_painted(session, version);
+    fn report_painted(&self, version: u64) {
+        self.view.report_painted(version);
     }
 
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
-        self.core.collection_excerpt(session, excerpt);
+    fn want_excerpt(&self, excerpt: CollectionExcerpt) {
+        self.view.want_excerpt(excerpt);
     }
 
-    fn open_view_link(
+    fn open_link(
         &self,
-        session: &ViewSession,
         version: u64,
         path: &str,
         index: usize,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
-        let taken = self
-            .core
-            .open_view_link(session, version, path, index, activation);
-        *self
-            .activation
-            .lock()
-            .expect("no test thread panics while holding the lock") = Some(activation);
-        self.links
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(Call {
+        let taken = self.view.open_link(version, path, index, activation);
+        self.note(
+            &self.links,
+            activation,
+            Call {
                 version,
                 path: path.to_owned(),
                 index: Some(index),
                 taken,
-            });
+            },
+        );
         taken
     }
 
-    fn close(&self, session: &ViewSession) {
-        self.core.close(session);
+    fn dismiss(
+        &self,
+        version: u64,
+        path: &str,
+        activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        self.view.dismiss(version, path, activation)
     }
 }
 
@@ -380,8 +420,7 @@ fn the_host_drops_an_activation_of_a_tree_it_never_sent(cx: &mut TestAppContext)
     let first = CorePort::calls(&items.port.activations)[0].version;
     let milk = path_of_item(&items.tree, "milk");
 
-    assert!(!items.port.core.activate(
-        &items.port.session(),
+    assert!(!items.port.view().activate(
         first + 100,
         &milk,
         Slot::Primary,
@@ -398,13 +437,10 @@ fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
     let first = CorePort::calls(&items.port.activations)[0].version;
     let milk = path_of_item(&items.tree, "milk");
     assert!(
-        items.port.core.activate(
-            &items.port.session(),
-            first,
-            &milk,
-            Slot::Primary,
-            items.port.activation()
-        ),
+        items
+            .port
+            .view()
+            .activate(first, &milk, Slot::Primary, items.port.activation()),
         "the first tree is held until a later one is painted"
     );
 
@@ -416,13 +452,12 @@ fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 
-    assert!(!items.port.core.activate(
-        &items.port.session(),
-        first,
-        &milk,
-        Slot::Primary,
-        items.port.activation()
-    ));
+    assert!(
+        !items
+            .port
+            .view()
+            .activate(first, &milk, Slot::Primary, items.port.activation())
+    );
 }
 
 // =========================================================
@@ -460,13 +495,9 @@ fn a_click_on_a_link_opens_it_through_the_host_and_a_link_the_tree_lacks_is_refu
     assert!(links[0].taken);
     let mut opened_missing = true;
     let records = crate::test_support::log_capture::logged_during(|| {
-        opened_missing = port.core.open_view_link(
-            &port.session(),
-            links[0].version,
-            "/md/#0",
-            1,
-            port.activation(),
-        );
+        opened_missing = port
+            .view()
+            .open_link(links[0].version, "/md/#0", 1, port.activation());
     });
     assert!(!opened_missing);
     let refusal = records

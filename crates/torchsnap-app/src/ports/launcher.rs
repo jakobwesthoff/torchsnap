@@ -240,13 +240,6 @@ pub use torchsnap_gadget_services::host_api::views::{
 pub use torchsnap_gadget_host::Route;
 pub use torchsnap_gadget_services::host_api::commands::types::ResultSource;
 
-/// One open view: the gadget and the session id the host minted for it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ViewSession {
-    pub gadget: GadgetId,
-    pub id: SessionId,
-}
-
 /// What the launcher tells an open view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewInput {
@@ -260,6 +253,55 @@ pub enum ViewInput {
 /// Receives an open view's messages in the order the host sent them, on
 /// whatever thread the backend sends from.
 pub type ViewSink = Box<dyn Fn(ViewMessage) + Send + Sync>;
+
+/// One open view session, as the window that opened it holds it. The
+/// launcher and the settings page both get one from their port.
+///
+/// Dropping the handle ends the session, as dropping a [`SearchHandle`]
+/// cancels a search. After the session ended on its own, or its gadget was
+/// turned off, the drop does nothing.
+///
+/// Every call changes the host's session table and returns; none waits on
+/// a gadget, so a window makes them on the main thread in the order of the
+/// user's input.
+pub trait ViewHandle: Send + Sync {
+    /// The gadget whose view this is.
+    fn gadget(&self) -> &GadgetId;
+
+    /// The id the host minted, which the session's messages carry.
+    fn id(&self) -> SessionId;
+
+    /// Tells the view what changed and returns the input's number, `None`
+    /// when the session is gone.
+    fn send(&self, input: ViewInput, stamp: Option<UserStamp>) -> Option<u64>;
+
+    /// Runs the action in `slot` of the actionable at `path` of the view's
+    /// tree `version`, as the user's key press or click `activation` asked.
+    /// `false` when the host dropped it: the version, the action or the
+    /// session is gone.
+    fn activate(&self, version: u64, path: &str, slot: Slot, activation: UserActivation) -> bool;
+
+    /// The window painted the view's tree `version`.
+    fn report_painted(&self, version: u64);
+
+    /// The window needs `excerpt` of the view's long list or grid; the
+    /// host asks the view for it on its next call.
+    fn want_excerpt(&self, excerpt: CollectionExcerpt);
+
+    /// Opens link `index`, counted in reading order, of the markdown at
+    /// `path` of the view's tree `version`, as the user's click or key
+    /// press `activation` asked, if the gadget may open its scheme. `false`
+    /// when the host dropped it: the version, the link or the session is
+    /// gone, or the scheme is not the gadget's to open.
+    fn open_link(&self, version: u64, path: &str, index: usize, activation: UserActivation)
+    -> bool;
+
+    /// Closes the overlay at `path` of the view's tree `version` with its
+    /// dismiss command, as the user's Escape `activation` asked. `false`
+    /// when the host dropped it: the version, the overlay or the session
+    /// is gone.
+    fn dismiss(&self, version: u64, path: &str, activation: UserActivation) -> bool;
+}
 
 /// The host as the launcher UI sees it.
 ///
@@ -324,10 +366,6 @@ pub trait LauncherPort: Send + Sync + 'static {
         DecodeSource::Gadget(owner.clone())
     }
 
-    // The view calls change the host's session table and return; none
-    // waits on a gadget, so the launcher makes them on the main thread in
-    // the order of the user's input.
-
     /// Where `query` goes. In memory.
     fn route(&self, _query: &str) -> Route {
         Route::Plain
@@ -339,74 +377,12 @@ pub trait LauncherPort: Send + Sync + 'static {
         None
     }
 
-    /// Opens a view. Its messages go to `sink`.
+    /// Opens a view of `gadget`. Its messages go to `sink`. In memory, as
+    /// the calls of the returned [`ViewHandle`] are.
     fn open_view(
         &self,
         gadget: &GadgetId,
         request: OpenView,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused>;
-
-    /// Tells an open view what changed and returns the input's number,
-    /// `None` when the session is gone.
-    fn send(
-        &self,
-        session: &ViewSession,
-        input: ViewInput,
-        stamp: Option<UserStamp>,
-    ) -> Option<u64>;
-
-    /// Runs the action in `slot` of the actionable at `path` of the view's
-    /// tree `version`, as the user's key press or click `activation` asked.
-    /// `false` when the host dropped it: the version, the action or the
-    /// session is gone.
-    fn activate(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: UserActivation,
-    ) -> bool;
-
-    /// The launcher painted the view's tree `version`.
-    fn report_painted(&self, session: &ViewSession, version: u64);
-
-    /// The launcher needs `excerpt` of the view's long list or grid; the
-    /// host asks the view for it on its next call. A port without excerpted
-    /// collections ignores it.
-    fn collection_excerpt(&self, _session: &ViewSession, _excerpt: CollectionExcerpt) {}
-
-    /// Opens link `index`, counted in reading order, of the markdown at
-    /// `path` of the view's tree `version`, as the user's click or key
-    /// press `activation` asked, if the gadget may open its scheme. `false`
-    /// when the host dropped it: the version, the link or the session is
-    /// gone, or the scheme is not the gadget's to open.
-    fn open_view_link(
-        &self,
-        _session: &ViewSession,
-        _version: u64,
-        _path: &str,
-        _index: usize,
-        _activation: UserActivation,
-    ) -> bool {
-        false
-    }
-
-    /// Closes the overlay at `path` of the view's tree `version` with its
-    /// dismiss command, as the user's Escape `activation` asked. `false`
-    /// when the host dropped it: the version, the overlay or the session
-    /// is gone.
-    fn dismiss_view(
-        &self,
-        _session: &ViewSession,
-        _version: u64,
-        _path: &str,
-        _activation: UserActivation,
-    ) -> bool {
-        false
-    }
-
-    /// Ends the view's session.
-    fn close(&self, session: &ViewSession);
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused>;
 }

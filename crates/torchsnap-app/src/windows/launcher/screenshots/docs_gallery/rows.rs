@@ -395,37 +395,9 @@ impl LauncherPort for RowsBackend {
         gadget: &torchsnap_gadget_manifest::GadgetId,
         request: crate::ports::launcher::OpenView,
         sink: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
+    {
         self.rows.open_view(gadget, request, sink)
-    }
-
-    fn send(
-        &self,
-        session: &crate::ports::launcher::ViewSession,
-        input: crate::ports::launcher::ViewInput,
-        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> Option<u64> {
-        self.rows.send(session, input, stamp)
-    }
-
-    fn activate(
-        &self,
-        session: &crate::ports::launcher::ViewSession,
-        version: u64,
-        control: &str,
-        slot: Slot,
-        activation: crate::views::activation::UserActivation,
-    ) -> bool {
-        self.rows
-            .activate(session, version, control, slot, activation)
-    }
-
-    fn report_painted(&self, session: &crate::ports::launcher::ViewSession, version: u64) {
-        self.rows.report_painted(session, version);
-    }
-
-    fn close(&self, session: &crate::ports::launcher::ViewSession) {
-        self.rows.close(session);
     }
 }
 

@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use torchsnap_ui_kit::Slot;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -20,11 +19,11 @@ use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegis
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
-use crate::adapters::launcher::forward_view_messages;
+use crate::adapters::launcher::open_core_view;
 use crate::bridge::pump;
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
-use crate::ports::launcher::{OpenRefused, OpenView, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_ui::Surface;
@@ -180,8 +179,7 @@ impl GadgetsPort for CoreGadgets {
         id: &GadgetId,
         view: &str,
         sink: ViewSink,
-    ) -> Result<ViewSession, OpenRefused> {
-        let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
+    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
         let request = OpenView {
             view: view.to_owned(),
             surface: Surface::Settings,
@@ -191,59 +189,7 @@ impl GadgetsPort for CoreGadgets {
             rebuild: false,
             remembered: None,
         };
-        let session = self.host.open_view(id, request, core_sink)?;
-        forward_view_messages(messages, sink);
-        Ok(ViewSession {
-            gadget: id.clone(),
-            id: session,
-        })
-    }
-
-    fn activate_settings_view(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        slot: Slot,
-        activation: UserActivation,
-    ) -> bool {
-        self.host.activate_view(
-            &session.gadget,
-            session.id,
-            version,
-            path,
-            slot,
-            activation.stamp(),
-        )
-    }
-
-    fn report_settings_view_painted(&self, session: &ViewSession, version: u64) {
-        self.host
-            .report_view_painted(&session.gadget, session.id, version);
-    }
-
-    fn open_settings_view_link(
-        &self,
-        session: &ViewSession,
-        version: u64,
-        path: &str,
-        index: usize,
-        activation: UserActivation,
-    ) -> bool {
-        self.host
-            .open_view_link(
-                &session.gadget,
-                session.id,
-                version,
-                path,
-                index,
-                activation.stamp(),
-            )
-            .is_ok()
-    }
-
-    fn close_settings_view(&self, session: &ViewSession) {
-        self.host.close_view(&session.gadget, session.id);
+        open_core_view(&self.host, id, request, sink)
     }
 }
 
