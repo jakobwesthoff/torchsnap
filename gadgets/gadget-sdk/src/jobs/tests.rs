@@ -62,7 +62,7 @@ impl Job for Counting {
     const KEY: &'static str = "counting";
     type Checkpoint = Cursor;
 
-    fn step(cursor: &mut Cursor, tx: &Tx<'_>, budget: &Budget) -> Result<Step, JobError> {
+    fn step(cursor: &mut Cursor, tx: &Transaction<'_>, budget: &Budget) -> Result<Step, JobError> {
         while !budget.spent() && cursor.next < cursor.total {
             tx.execute(
                 "INSERT INTO numbers (n) VALUES (?1)",
@@ -88,7 +88,7 @@ impl Job for Counting {
 
     fn clean_up(
         cursor: &mut Cursor,
-        tx: &Tx<'_>,
+        tx: &Transaction<'_>,
         _budget: &Budget,
         why: &EndReason,
     ) -> Result<Step, JobError> {
@@ -229,7 +229,8 @@ fn send(gadget: &mut TestGadget<Runner>, message: Msg) {
 }
 
 fn count(sql: &str) -> i64 {
-    let row = sql_storage::query_one(&sql_storage::connection(), sql, &[])
+    let row = sql_storage::connection()
+        .query_one(sql, &[])
         .expect("the query runs")
         .expect("a count has a row");
     row.integer(0).expect("a count is an integer")
@@ -240,15 +241,12 @@ fn numbers() -> i64 {
 }
 
 fn cleanups() -> Vec<String> {
-    sql_storage::query_all(
-        &sql_storage::connection(),
-        "SELECT reason FROM cleanups ORDER BY rowid",
-        &[],
-    )
-    .expect("the query runs")
-    .iter()
-    .map(|row| row.text(0).expect("a text").to_owned())
-    .collect()
+    sql_storage::connection()
+        .query("SELECT reason FROM cleanups ORDER BY rowid", &[])
+        .expect("the query runs")
+        .iter()
+        .map(|row| row.text(0).expect("a text").to_owned())
+        .collect()
 }
 
 fn ended(gadget: &mut TestGadget<Runner>) -> Vec<JobOutcome> {
@@ -371,13 +369,13 @@ fn a_chunk_commits_its_rows_with_the_checkpoint() {
 
     send(&mut gadget, Msg::Start(Cursor::counting_to(20)));
 
-    let stored = sql_storage::query_one(
-        &sql_storage::connection(),
-        "SELECT checkpoint FROM _torchsnap_jobs WHERE key = 'counting'",
-        &[],
-    )
-    .expect("the query runs")
-    .expect("the job has a row");
+    let stored = sql_storage::connection()
+        .query_one(
+            "SELECT checkpoint FROM _torchsnap_jobs WHERE key = 'counting'",
+            &[],
+        )
+        .expect("the query runs")
+        .expect("the job has a row");
     let cursor: Cursor =
         serde_json::from_str(stored.text(0).expect("a text")).expect("the checkpoint decodes");
     assert_eq!(cursor.next, PER_CHUNK);
@@ -1024,13 +1022,13 @@ impl Job for Probe {
     const KEY: &'static str = "probe";
     type Checkpoint = ();
 
-    fn step(_: &mut (), tx: &Tx<'_>, _: &Budget) -> Result<Step, JobError> {
+    fn step(_: &mut (), tx: &Transaction<'_>, _: &Budget) -> Result<Step, JobError> {
         let rows: Vec<Vec<sql_storage::SqlValue>> = (0..5_i64).map(|n| vec![n.into()]).collect();
         let written = tx.execute_batch("INSERT INTO numbers (n) VALUES (?1)", &rows)?;
         let seen = tx.query("SELECT count(*) FROM numbers", &[])?;
         tx.execute(
             "INSERT INTO cleanups (reason) VALUES (?1)",
-            &[format!("wrote {written}, saw {:?}", seen[0][0]).into()],
+            &[format!("wrote {written}, saw {:?}", seen[0].0[0]).into()],
         )?;
         Ok(Step::Done)
     }

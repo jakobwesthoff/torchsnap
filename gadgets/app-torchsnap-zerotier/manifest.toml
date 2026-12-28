@@ -19,6 +19,7 @@ manual_token = ""
 [storage.sql]
 migrations = [
     "migrations/001_init.sql",
+    "migrations/002_drop_unused_columns.sql",
 ]
 
 [permissions]

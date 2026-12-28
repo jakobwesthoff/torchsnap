@@ -14,13 +14,14 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::jobs::{self, JobStatus, Phase};
+use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
 use crate::import::import_job::ImportJob;
 use crate::import::{
     META_ACTIVE_GEN, META_ENTRIES, META_FAILURE, META_FILE_NAME, META_FILE_SIZE, META_HEADWORDS,
     META_IMPORTED_AT, META_LICENSE, META_VERSION,
 };
-use crate::sql::{Sql, SqlError, SqlValue};
+use crate::sql::{SqlError, SqlValue};
 
 /// Where the last import took its text from, for a retry.
 pub const META_SOURCE: &str = "import_source";
@@ -124,14 +125,11 @@ pub struct Status {
 }
 
 /// The whole record, in one query.
-pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
+pub fn read_status(db: &SqlHandle) -> Result<Status, SqlError> {
     let rows = db.query("SELECT key, value FROM meta", &[])?;
     let facts: HashMap<&str, &str> = rows
         .iter()
-        .filter_map(|row| match (&row[0], &row[1]) {
-            (SqlValue::Text(key), SqlValue::Text(value)) => Some((key.as_str(), value.as_str())),
-            _ => None,
-        })
+        .filter_map(|row| Some((row.text(0)?, row.text(1)?)))
         .collect();
     let number = |key: &str| facts.get(key).and_then(|value| value.parse::<u64>().ok());
     let text = |key: &str| facts.get(key).map(|value| (*value).to_owned());
@@ -176,7 +174,7 @@ pub fn set_downloading(downloading: bool) {
 }
 
 /// Records why an import ended without data.
-pub fn record_failure(db: &impl Sql, reason: &str) -> Result<(), SqlError> {
+pub fn record_failure(db: &SqlHandle, reason: &str) -> Result<(), SqlError> {
     db.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
         &[
@@ -188,7 +186,7 @@ pub fn record_failure(db: &impl Sql, reason: &str) -> Result<(), SqlError> {
 }
 
 /// Records where the import that starts now takes its text from.
-pub fn write_source(db: &impl Sql, source: ImportSource) -> Result<(), SqlError> {
+pub fn write_source(db: &SqlHandle, source: ImportSource) -> Result<(), SqlError> {
     let name = match source {
         ImportSource::File => "file",
         ImportSource::Download => "download",
@@ -212,15 +210,15 @@ pub fn log_failure(what: &str, result: Result<(), SqlError>) {
 }
 
 /// The size of the gadget's database in bytes, the pages SQLite holds.
-pub fn store_bytes(db: &impl Sql) -> Result<u64, SqlError> {
-    let rows = db.query(
+pub fn store_bytes(db: &SqlHandle) -> Result<u64, SqlError> {
+    let row = db.query_one(
         "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
         &[],
     )?;
-    Ok(match rows.first().and_then(|row| row.first()) {
-        Some(SqlValue::Integer(bytes)) => u64::try_from(*bytes).unwrap_or(0),
-        _ => 0,
-    })
+    Ok(row
+        .and_then(|row| row.integer(0))
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .unwrap_or(0))
 }
 
 /// A size for people: "61 MB", "9.1 GB", "340 KB".

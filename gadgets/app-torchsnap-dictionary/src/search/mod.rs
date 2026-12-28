@@ -38,10 +38,12 @@ pub mod display;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use torchsnap_gadget_sdk::sql_storage::SqlHandle;
+
 use crate::input::fold::{fold, fold_unfiltered};
 use crate::input::parser::{collapse_whitespace, parse_side};
 use crate::input::rows::TermKind;
-use crate::sql::{Sql, SqlError, SqlValue, meta_get};
+use crate::sql::{SqlError, SqlValue, meta_get};
 
 /// The most hits a view shows.
 pub const MAX_HITS: usize = 1000;
@@ -172,7 +174,7 @@ struct Typed {
 
 /// The hits for `query`, at most `limit`. Empty when no dictionary is
 /// installed or the query has nothing to look up.
-pub fn search(db: &impl Sql, query: &str, limit: usize) -> Result<SearchResult, SqlError> {
+pub fn search(db: &SqlHandle, query: &str, limit: usize) -> Result<SearchResult, SqlError> {
     let mut result = SearchResult::default();
     let Some(folded) = fold(query) else {
         return Ok(result);
@@ -221,8 +223,8 @@ pub fn search(db: &impl Sql, query: &str, limit: usize) -> Result<SearchResult, 
 }
 
 /// What the classes of one search share.
-struct Lookup<'a, D: Sql> {
-    db: &'a D,
+struct Lookup<'a> {
+    db: &'a SqlHandle,
     generation: i64,
     limit: usize,
     typed: Typed,
@@ -242,7 +244,7 @@ struct Candidate {
     spelling: u8,
 }
 
-impl<D: Sql> Lookup<'_, D> {
+impl Lookup<'_> {
     /// Runs one class and adds its new hits. Returns the rows it read.
     fn run_class(
         &mut self,
@@ -326,23 +328,19 @@ impl<D: Sql> Lookup<'_, D> {
         let mut candidates: Vec<Candidate> = found
             .iter()
             .filter_map(|row| {
-                let (
-                    SqlValue::Integer(entry_id),
-                    SqlValue::Integer(part),
-                    SqlValue::Integer(language),
-                    SqlValue::Integer(synonym),
-                    SqlValue::Text(german),
-                    SqlValue::Text(english),
-                ) = (&row[0], &row[1], &row[2], &row[3], &row[4], &row[5])
-                else {
-                    return None;
-                };
-                let side = if *language == 0 { german } else { english };
+                let (entry_id, part, language, synonym) = (
+                    row.integer(0)?,
+                    row.integer(1)?,
+                    row.integer(2)?,
+                    row.integer(3)?,
+                );
+                let (german, english) = (row.text(4)?, row.text(5)?);
+                let side = if language == 0 { german } else { english };
                 Some(Candidate {
-                    entry_id: *entry_id,
-                    part: *part,
-                    language: *language,
-                    spelling: self.spelling(side, *part, *synonym),
+                    entry_id,
+                    part,
+                    language,
+                    spelling: self.spelling(side, part, synonym),
                 })
             })
             .collect();
@@ -419,36 +417,23 @@ impl<D: Sql> Lookup<'_, D> {
         )?;
         let candidates = found
             .iter()
-            .filter_map(|row| match (&row[0], &row[1], &row[2]) {
-                (
-                    SqlValue::Integer(entry_id),
-                    SqlValue::Integer(part),
-                    SqlValue::Integer(language),
-                ) => Some(Candidate {
-                    entry_id: *entry_id,
-                    part: *part,
-                    language: *language,
+            .filter_map(|row| {
+                Some(Candidate {
+                    entry_id: row.integer(0)?,
+                    part: row.integer(1)?,
+                    language: row.integer(2)?,
                     spelling: 2,
-                }),
-                _ => None,
+                })
             })
             .collect();
-        let last = found
-            .last()
-            .and_then(|row| match (&row[0], &row[1], &row[2], &row[3]) {
-                (
-                    SqlValue::Integer(entry_id),
-                    SqlValue::Integer(part),
-                    SqlValue::Integer(language),
-                    SqlValue::Text(key),
-                ) => Some(RangePosition {
-                    key: key.clone(),
-                    part: *part,
-                    entry_id: *entry_id,
-                    language: *language,
-                }),
-                _ => None,
-            });
+        let last = found.last().and_then(|row| {
+            Some(RangePosition {
+                entry_id: row.integer(0)?,
+                part: row.integer(1)?,
+                language: row.integer(2)?,
+                key: row.text(3)?.to_owned(),
+            })
+        });
         Ok((candidates, last))
     }
 }

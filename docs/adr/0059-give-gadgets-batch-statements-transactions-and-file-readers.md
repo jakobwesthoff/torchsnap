@@ -12,6 +12,8 @@ Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-ma
 
 Amended by [62. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it](0062-refuse-a-gadget-s-calls-after-sqlite-rolled-back-its-transaction-until-the-gadget-ends-it.md)
 
+Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md)
+
 ## Context
 
 A gadget that writes many rows made one `execute` call for each: one round

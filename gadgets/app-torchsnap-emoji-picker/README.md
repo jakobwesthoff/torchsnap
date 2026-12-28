@@ -15,7 +15,7 @@ the empty query shows the most used ones first.
 
 ## What it uses
 
-- Entry point: `src/lib.rs`. `define_gadget!(EmojiPickerPlugin, views:
+- Entry point: `src/lib.rs`. `define_gadget!(EmojiPickerGadget, views:
   [PickerView])` exports the gadget and its view.
 - Data: a copy of the `emojibase-data` package in `src/emojibase/`,
   embedded at compile time.

@@ -60,12 +60,12 @@ use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActio
 
 const ID_TEXT: &str = "app-torchsnap-launcher";
 
-/// How long before the cached app list is considered stale and
-/// a background refresh is triggered.
 /// The id of the gadget, built once from a literal that follows the id rule.
 static ID: LazyLock<GadgetId> =
     LazyLock::new(|| GadgetId::new(ID_TEXT).expect("a literal that follows the id rule"));
 
+/// How long before the cached app list is considered stale and
+/// a background refresh is triggered.
 const REFRESH_INTERVAL_SECS: i64 = 300; // 5 minutes
 
 /// How long after a failed refresh searches start no new one.
@@ -445,12 +445,12 @@ fn extract_icons(
     valid_keys
 }
 
-/// How Settings presents this gadget.
 /// The id the host registers the gadget under.
 pub fn gadget_id() -> &'static GadgetId {
     &ID
 }
 
+/// How Settings presents this gadget.
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: ID_TEXT,

@@ -18,9 +18,9 @@ use torchsnap_gadget_ui::Cmd;
 use super::store::{self, Stored};
 use super::{
     Budget, EndReason, Job, JobError, JobOptions, JobOutcome, JobStatus, Phase, Progress, Resume,
-    Step, Tx,
+    Step,
 };
-use crate::sql_storage::{self, SqlHandle};
+use crate::sql_storage::{self, BeginMode, SqlHandle, Transaction};
 use crate::time;
 
 /// Tells a view to look at the job's status again.
@@ -283,7 +283,7 @@ impl<J: Job> Driver<J> {
 
     fn try_chunk(&mut self, pacing: &Pacing) -> Result<Chunk, JobError> {
         let db = sql_storage::connection();
-        let tx = Tx::begin(&db)?;
+        let tx = db.begin(BeginMode::Immediate)?;
         if let Some(launch) = self.launch.take() {
             self.run = Some(match launch {
                 Launch::Fresh(checkpoint) => begin_fresh::<J>(&tx, checkpoint)?,
@@ -292,7 +292,7 @@ impl<J: Job> Driver<J> {
         }
         let run = self.run.as_mut().expect("the first chunk made the run");
         if !run.table_ready {
-            store::ensure_table(&|sql, params| tx.execute(sql, params))?;
+            store::ensure_table(&tx)?;
         }
 
         let budget = Budget::new(pacing.slice);
@@ -318,10 +318,13 @@ impl<J: Job> Driver<J> {
 
 /// The run of a start. What an earlier run of the job left in the table is
 /// cleaned up first, with the reason it was replaced.
-fn begin_fresh<J: Job>(tx: &Tx<'_>, checkpoint: J::Checkpoint) -> Result<Run<J>, JobError> {
-    store::ensure_table(&|sql, params| tx.execute(sql, params))?;
+fn begin_fresh<J: Job>(
+    tx: &Transaction<'_>,
+    checkpoint: J::Checkpoint,
+) -> Result<Run<J>, JobError> {
+    store::ensure_table(tx)?;
     let json = encode::<J>(&checkpoint)?;
-    let Some(left) = store::load(&|sql, params| tx.query(sql, params), J::KEY)? else {
+    let Some(left) = store::load(tx, J::KEY)? else {
         return Ok(Run::fresh(checkpoint, json));
     };
     let reason = match left.status.phase {
@@ -357,8 +360,7 @@ fn begin_fresh<J: Job>(tx: &Tx<'_>, checkpoint: J::Checkpoint) -> Result<Run<J>,
 /// Write the checkpoint and the status into the chunk's transaction and
 /// commit it. An error leaves the transaction dropped, so the host rolls
 /// the chunk back.
-fn commit<J: Job>(run: &mut Run<J>, tx: Tx<'_>, step: Step) -> Result<Chunk, JobError> {
-    let execute = |sql: &str, params: &[_]| tx.execute(sql, params);
+fn commit<J: Job>(run: &mut Run<J>, tx: Transaction<'_>, step: Step) -> Result<Chunk, JobError> {
     match (step, &run.work) {
         (Step::More(progress), work) => {
             let json = encode::<J>(&run.checkpoint)?;
@@ -369,7 +371,7 @@ fn commit<J: Job>(run: &mut Run<J>, tx: Tx<'_>, step: Step) -> Result<Chunk, Job
             run.progress = progress;
             run.attempts = 0;
             store::save(
-                &execute,
+                &tx,
                 J::KEY,
                 &Stored {
                     checkpoint: json.clone(),
@@ -387,7 +389,7 @@ fn commit<J: Job>(run: &mut Run<J>, tx: Tx<'_>, step: Step) -> Result<Chunk, Job
             run.progress.done = run.progress.total.unwrap_or(run.progress.done);
             run.attempts = 0;
             store::save(
-                &execute,
+                &tx,
                 J::KEY,
                 &Stored {
                     checkpoint: json,
@@ -406,7 +408,7 @@ fn commit<J: Job>(run: &mut Run<J>, tx: Tx<'_>, step: Step) -> Result<Chunk, Job
                     // run that replaces it.
                     let mut next = Run::<J>::fresh(checkpoint, json.clone());
                     store::save(
-                        &execute,
+                        &tx,
                         J::KEY,
                         &Stored {
                             checkpoint: json,
@@ -422,7 +424,7 @@ fn commit<J: Job>(run: &mut Run<J>, tx: Tx<'_>, step: Step) -> Result<Chunk, Job
                     let json = encode::<J>(&run.checkpoint)?;
                     run.attempts = 0;
                     store::save(
-                        &execute,
+                        &tx,
                         J::KEY,
                         &Stored {
                             checkpoint: json,
@@ -477,18 +479,21 @@ fn fail<J: Job>(run: &mut Run<J>, db: &SqlHandle, error: JobError) -> Chunk {
 /// this write has the job's last status, and the job's own outcome still
 /// reaches the gadget.
 fn end_without_clean_up<J: Job>(run: &mut Run<J>, db: &SqlHandle, reason: &EndReason) {
-    let written = Tx::begin(db).map_err(JobError::from).and_then(|tx| {
-        store::ensure_table(&|sql, params| tx.execute(sql, params))?;
-        store::save(
-            &|sql, params| tx.execute(sql, params),
-            J::KEY,
-            &Stored {
-                checkpoint: run.committed.clone(),
-                status: run.status(Phase::Ended(reason.clone())),
-            },
-        )?;
-        tx.commit().map_err(JobError::from)
-    });
+    let written = db
+        .begin(BeginMode::Immediate)
+        .map_err(JobError::from)
+        .and_then(|tx| {
+            store::ensure_table(&tx)?;
+            store::save(
+                &tx,
+                J::KEY,
+                &Stored {
+                    checkpoint: run.committed.clone(),
+                    status: run.status(Phase::Ended(reason.clone())),
+                },
+            )?;
+            tx.commit().map_err(JobError::from)
+        });
     if let Err(error) = written {
         crate::warn!("Could not record the end of the job {}: {error}", J::KEY);
     }
@@ -503,8 +508,8 @@ fn end_without_clean_up<J: Job>(run: &mut Run<J>, db: &SqlHandle, reason: &EndRe
 /// runs, so a chunk that takes the instance down is counted.
 pub(super) fn prepare_resume<J: Job>(policy: Resume) -> Result<Option<Run<J>>, JobError> {
     let db = sql_storage::connection();
-    let tx = Tx::begin(&db)?;
-    let Some(stored) = store::load(&|sql, params| tx.query(sql, params), J::KEY)? else {
+    let tx = db.begin(BeginMode::Immediate)?;
+    let Some(stored) = store::load(&tx, J::KEY)? else {
         return Ok(None);
     };
     let (work, interrupted_while_cleaning) = match &stored.status.phase {
@@ -517,7 +522,6 @@ pub(super) fn prepare_resume<J: Job>(policy: Resume) -> Result<Option<Run<J>>, J
 
     let mut status = stored.status;
     status.attempts = attempts;
-    let execute = |sql: &str, params: &[_]| tx.execute(sql, params);
 
     // A row that was cleaning when the gadget stopped, and whose clean-up
     // was interrupted too often, ends as it was heading to, without another try.
@@ -528,7 +532,7 @@ pub(super) fn prepare_resume<J: Job>(policy: Resume) -> Result<Option<Run<J>>, J
         status.phase = Phase::Ended(reason);
         status.updated_at_ms = time::now_unix_ms();
         store::save(
-            &execute,
+            &tx,
             J::KEY,
             &Stored {
                 checkpoint: stored.checkpoint,
@@ -554,7 +558,7 @@ pub(super) fn prepare_resume<J: Job>(policy: Resume) -> Result<Option<Run<J>>, J
             )));
             status.updated_at_ms = time::now_unix_ms();
             store::save(
-                &execute,
+                &tx,
                 J::KEY,
                 &Stored {
                     checkpoint: stored.checkpoint,
@@ -571,7 +575,7 @@ pub(super) fn prepare_resume<J: Job>(policy: Resume) -> Result<Option<Run<J>>, J
     };
     status.updated_at_ms = time::now_unix_ms();
     store::save(
-        &execute,
+        &tx,
         J::KEY,
         &Stored {
             checkpoint: stored.checkpoint.clone(),

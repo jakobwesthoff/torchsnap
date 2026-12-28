@@ -150,9 +150,9 @@ lies beside it.
 each part has a comment where it starts. A few places are worth knowing
 before you change things:
 
-- `TemplatePlugin` holds the gadget's state, and its `impl Gadget` is
+- `TemplateGadget` holds the gadget's state, and its `impl Gadget` is
   where Torchsnap's calls to the gadget arrive.
-  `define_gadget!(TemplatePlugin, views: [ToolsView])` above that block
+  `define_gadget!(TemplateGadget, views: [ToolsView])` above that block
   connects the gadget and its view to Torchsnap.
 - `query` answers what the user types behind the prefix. `catalog`
   returns the entry that is always in the launcher, here "Template
@@ -161,9 +161,9 @@ before you change things:
   picked, a timer, a changed setting, a finished task.
 - `subscriptions` returns the gadget's two timers, `heartbeat` and
   `trim-log`, whose messages reach `update`.
-- `manifest.toml` declares the permission to open `https` links, the
-  settings, the database migrations and the settings page. `ToolsView`
-  draws the buttons on that page, and `stats` fills its statistics.
+- `manifest.toml` declares the settings, the database migrations and the
+  settings page. `ToolsView` draws the buttons on that page, and `stats`
+  fills its statistics.
 
 The tests are in `src/tests.rs`. They run on your own machine through
 the SDK's `testing` feature, which answers every call to Torchsnap from

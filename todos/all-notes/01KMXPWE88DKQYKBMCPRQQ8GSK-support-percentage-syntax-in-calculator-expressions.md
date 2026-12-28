@@ -14,7 +14,7 @@ Users expect `100*5%` to evaluate as `100 * 0.05 = 5`, and `200 + 15%` possibly 
 
 ## Approach
 
-Expand percentages before `evaluate` (`gadgets/app-torchsnap-calculator/src/lib.rs`) passes the expression to `evalexpr`, next to the existing `preprocess_math_functions`. A `%` counts as a percent sign when no operand follows it (end of input, a closing parenthesis or an operator); otherwise it stays modulo.
+Expand percentages before `evaluate` (`gadgets/app-torchsnap-calculator/src/eval.rs`) passes the expression to `evalexpr`, next to the existing `preprocess_math_functions`. A `%` counts as a percent sign when no operand follows it (end of input, a closing parenthesis or an operator); otherwise it stays modulo.
 
 - Simple form: `N%` becomes `(N/100)`.
 - "Add N percent" form: `X + N%` becomes `X + X * (N/100)`, and `X - N%` likewise.

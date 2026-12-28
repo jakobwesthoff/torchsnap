@@ -13,9 +13,7 @@
 //! ```ignore
 //! use torchsnap_gadget_sdk::prelude::*;
 //!
-//! struct Pomodoro {
-//!     minutes: u32,
-//! }
+//! struct Pomodoro;
 //!
 //! #[derive(Serialize, Deserialize)]
 //! enum Msg {
@@ -26,12 +24,12 @@
 //!     type Msg = Msg;
 //!
 //!     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-//!         let minutes = settings::get_or("minutes", 25);
-//!         Ok((Pomodoro { minutes }, Cmd::none()))
+//!         Ok((Pomodoro, Cmd::none()))
 //!     }
 //!
-//!     fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
-//!         let row = ui::item("start", format!("Focus for {} minutes", self.minutes))
+//!     fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+//!         let minutes: u32 = settings::get_or("minutes", 25);
+//!         let row = ui::item("start", format!("Focus for {minutes} minutes"))
 //!             .primary("Start", Msg::Start)
 //!             .scored(500);
 //!         (QueryResponse::results(vec![row]), Cmd::none())
@@ -111,7 +109,7 @@ pub trait Gadget: Sized + 'static {
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.
     /// Answers from the state at once. The host honours no effect from
     /// here.
-    fn query(&self, _request: &QueryRequest) -> (QueryResponse<Self::Msg>, Cmd<Self::Msg>) {
+    fn query(&mut self, _request: &QueryRequest) -> (QueryResponse<Self::Msg>, Cmd<Self::Msg>) {
         (QueryResponse::nothing(), Cmd::none())
     }
 
@@ -144,39 +142,6 @@ pub trait Gadget: Sized + 'static {
     /// match the catalog again.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
-    }
-
-    /// What the host did with the list the SDK just published, when it
-    /// refused the list. The default writes a warn record. The
-    /// SDK passes an outcome only when it differs from the one it passed
-    /// last, so a catalog the host keeps refusing does not report itself
-    /// with every call.
-    fn catalog_published(&mut self, outcome: &CatalogOutcome) {
-        if !outcome.accepted {
-            let reason = outcome.reason.as_deref().unwrap_or("no reason given");
-            crate::warn!("The host refused the catalog and keeps the entries it had: {reason}");
-        }
-    }
-}
-
-/// What the host did with the catalog the SDK published for the gadget.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatalogOutcome {
-    /// The host took the catalog. When it did not, the entries it held
-    /// before stay and the SDK sends the same list again after the next
-    /// call that may have changed it.
-    pub accepted: bool,
-    /// Why the host refused the catalog.
-    pub reason: Option<String>,
-}
-
-impl CatalogOutcome {
-    pub(crate) fn from_wit(outcome: crate::wit_catalog::PublishOutcome) -> Self {
-        Self {
-            accepted: outcome.accepted,
-            reason: outcome.reason,
-        }
     }
 }
 

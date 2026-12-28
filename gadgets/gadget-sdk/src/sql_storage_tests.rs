@@ -200,11 +200,7 @@ fn count(db: &SqlHandle) -> i64 {
     db.query("SELECT count(*) FROM items", &[])
         .expect("counts")
         .first()
-        .and_then(|row| row.first())
-        .and_then(|value| match value {
-            SqlValue::Integer(count) => Some(*count),
-            _ => None,
-        })
+        .and_then(|row| row.integer(0))
         .expect("a count")
 }
 
@@ -445,7 +441,7 @@ fn a_committed_transaction_keeps_its_statements() {
         .expect("reads");
     transaction.commit().expect("commits");
 
-    assert_eq!(seen, [[SqlValue::Integer(1)]]);
+    assert_eq!(seen, [Row(vec![SqlValue::Integer(1)])]);
     assert_eq!(count(&db), 1);
 }
 

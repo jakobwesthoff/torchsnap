@@ -162,7 +162,7 @@ impl Gadget for Shop {
     }
 
     fn query(
-        &self,
+        &mut self,
         request: &crate::QueryRequest,
     ) -> (torchsnap_gadget_ui::QueryResponse<ShopMsg>, Cmd<ShopMsg>) {
         let query = request.query.as_str();

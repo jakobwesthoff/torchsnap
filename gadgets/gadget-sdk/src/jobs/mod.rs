@@ -24,8 +24,8 @@
 //! last committed chunk ([`resume`]).
 //!
 //! ```no_run
-//! use torchsnap_gadget_sdk::jobs::{self, Budget, Job, JobError, Progress, Step, Tx};
-//! use torchsnap_gadget_sdk::sql_storage::SqlValue;
+//! use torchsnap_gadget_sdk::jobs::{self, Budget, Job, JobError, Progress, Step};
+//! use torchsnap_gadget_sdk::sql_storage::{SqlValue, Transaction};
 //!
 //! #[derive(serde::Serialize, serde::Deserialize)]
 //! struct Cursor {
@@ -39,7 +39,11 @@
 //!     const KEY: &'static str = "numbering";
 //!     type Checkpoint = Cursor;
 //!
-//!     fn step(cursor: &mut Cursor, tx: &Tx<'_>, budget: &Budget) -> Result<Step, JobError> {
+//!     fn step(
+//!         cursor: &mut Cursor,
+//!         tx: &Transaction<'_>,
+//!         budget: &Budget,
+//!     ) -> Result<Step, JobError> {
 //!         // Each unit of work is small, so the step ends close to its slice.
 //!         while !budget.spent() && cursor.next <= cursor.last {
 //!             tx.execute("INSERT INTO numbers (n) VALUES (?1)", &[SqlValue::from(cursor.next)])?;
@@ -90,7 +94,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, View};
 
-use crate::sql_storage::{self, BatchError, BeginMode, SqlError, SqlHandle, SqlValue};
+use crate::sql_storage::{self, BatchError, SqlError, Transaction};
 use crate::time::Instant;
 
 mod card;
@@ -127,9 +131,23 @@ pub trait Job: 'static {
     /// rolls it back when the step returns `Err`: the rows of a failed
     /// chunk never reach the database, and the clean-up gets the checkpoint
     /// of the last committed chunk. Stop when `budget` is spent.
+    ///
+    /// A step cannot end the transaction: the driver writes the checkpoint
+    /// into it before it commits.
+    ///
+    /// ```compile_fail,E0507
+    /// // `commit` takes the transaction by value, and a step only borrows it.
+    /// use torchsnap_gadget_sdk::jobs::{Budget, JobError, Step};
+    /// use torchsnap_gadget_sdk::sql_storage::Transaction;
+    ///
+    /// fn step(tx: &Transaction<'_>, _budget: &Budget) -> Result<Step, JobError> {
+    ///     tx.commit()?;
+    ///     Ok(Step::Done)
+    /// }
+    /// ```
     fn step(
         checkpoint: &mut Self::Checkpoint,
-        tx: &Tx<'_>,
+        tx: &Transaction<'_>,
         budget: &Budget,
     ) -> Result<Step, JobError>;
 
@@ -139,7 +157,7 @@ pub trait Job: 'static {
     /// A job with nothing to undo keeps the default.
     fn clean_up(
         checkpoint: &mut Self::Checkpoint,
-        tx: &Tx<'_>,
+        tx: &Transaction<'_>,
         budget: &Budget,
         why: &EndReason,
     ) -> Result<Step, JobError> {
@@ -276,53 +294,8 @@ impl From<serde_json::Error> for JobError {
 }
 
 // =========================================================
-// What a step gets: a transaction and a budget
+// The time a step has
 // =========================================================
-
-/// The transaction of one chunk. The driver begins it (immediately, so a
-/// lock another connection holds fails the chunk at its start) and commits
-/// it after the step. A step reads and writes through it and cannot end it.
-///
-/// ```compile_fail
-/// // A step cannot commit: the commit belongs to the driver, which writes
-/// // the checkpoint into the same transaction first. `commit` is private.
-/// use torchsnap_gadget_sdk::jobs::{Budget, JobError, Step, Tx};
-///
-/// fn step(tx: &Tx<'_>, _budget: &Budget) -> Result<Step, JobError> {
-///     tx.commit()?;
-///     Ok(Step::Done)
-/// }
-/// ```
-pub struct Tx<'db> {
-    inner: sql_storage::Transaction<'db>,
-}
-
-impl<'db> Tx<'db> {
-    fn begin(db: &'db SqlHandle) -> Result<Self, SqlError> {
-        Ok(Self {
-            inner: db.begin(BeginMode::Immediate)?,
-        })
-    }
-
-    /// [`SqlHandle::execute`] in the chunk's transaction.
-    pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
-        self.inner.execute(sql, params)
-    }
-
-    /// [`SqlHandle::execute_batch`] in the chunk's transaction.
-    pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlValue>]) -> Result<u64, BatchError> {
-        self.inner.execute_batch(sql, rows)
-    }
-
-    /// [`SqlHandle::query`] in the chunk's transaction.
-    pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
-        self.inner.query(sql, params)
-    }
-
-    fn commit(self) -> Result<(), SqlError> {
-        self.inner.commit()
-    }
-}
 
 /// The time a chunk may take, measured on the monotonic clock
 /// ([`crate::time::Instant`]), which tests control.
@@ -496,7 +469,7 @@ pub fn resume<J: Job, M: 'static>(policy: Resume, options: JobOptions<M>) -> Cmd
 /// ran. A view calls it in `view` or after a notification.
 pub fn status<J: Job>() -> Option<JobStatus> {
     let db = sql_storage::connection();
-    match store::load(&|sql, params| db.query(sql, params), J::KEY) {
+    match store::load(&db, J::KEY) {
         Ok(stored) => stored.map(|stored| stored.status),
         Err(error) => {
             crate::warn!("Could not read the status of the job {}: {error}", J::KEY);

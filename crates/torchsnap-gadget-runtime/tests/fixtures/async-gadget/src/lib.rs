@@ -239,7 +239,7 @@ impl Gadget for AsyncGadget {
 
     /// The query `spin` starts a task that needs more rounds than one call
     /// runs, so the search answers with a wish to be called again.
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         let query = request.query.as_str();
         if query != "spin" {
             return (QueryResponse::nothing(), Cmd::none());

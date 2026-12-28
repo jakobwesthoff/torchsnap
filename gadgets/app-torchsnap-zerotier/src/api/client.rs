@@ -16,7 +16,7 @@ use torchsnap_gadget_sdk::http;
 use torchsnap_gadget_sdk::http::HttpMethod;
 
 use super::error::ApiError;
-use super::types::{Network, Status};
+use super::types::Network;
 
 /// Timeout for the list of networks, which the poll task reads
 /// whenever a query finds the list stale. The daemon on localhost
@@ -54,11 +54,10 @@ impl Client {
     /// actually accepted by the daemon (HTTP 200 means
     /// "auth works"; 401/403 means
     /// [`ApiError::AuthRejected`]).
-    pub async fn status(&self) -> Result<Status, ApiError> {
-        let body = self
-            .fetch(HttpMethod::Get, "/status", None, ACTION_TIMEOUT_MS)
+    pub async fn status(&self) -> Result<(), ApiError> {
+        self.fetch(HttpMethod::Get, "/status", None, ACTION_TIMEOUT_MS)
             .await?;
-        serde_json::from_slice(&body).map_err(|e| ApiError::MalformedResponse(e.to_string()))
+        Ok(())
     }
 
     /// Join a network. Empty body — the daemon picks defaults

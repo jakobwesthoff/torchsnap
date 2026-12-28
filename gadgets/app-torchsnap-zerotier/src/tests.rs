@@ -19,7 +19,7 @@ const JOINED_ID: &str = "8056c2e21c000001";
 const OTHER_ID: &str = "8056c2e21c000002";
 const STATUS_BODY: &str = r#"{"address":"abcdef1234","online":true}"#;
 
-type Started = testing::TestGadget<ZeroTierPlugin>;
+type Started = testing::TestGadget<ZeroTierGadget>;
 
 fn answer(status: u16, body: &str) -> Result<HttpResponse, HttpError> {
     Ok(HttpResponse::new(status, body))
@@ -48,7 +48,7 @@ fn waiting_urls() -> Vec<String> {
 /// A gadget with a manual token: its start asks the daemon for the
 /// status and for the networks, and nobody has answered yet.
 fn start_with_token() -> Started {
-    testing::start_with::<ZeroTierPlugin>(|fakes| {
+    testing::start_with::<ZeroTierGadget>(|fakes| {
         fakes.set_setting("manual_token", "\"secret\"");
     })
     .expect("zerotier starts")
@@ -63,18 +63,22 @@ fn start_validated() -> Started {
 }
 
 fn start_without_token() -> Started {
-    testing::start::<ZeroTierPlugin>().expect("zerotier starts")
+    testing::start::<ZeroTierGadget>().expect("zerotier starts")
 }
 
 fn auth_state_of(gadget: &mut Started) -> AuthState {
-    testing::with_gadget(gadget, |zerotier| zerotier.runtime.borrow().auth_state)
+    testing::with_gadget(gadget, |zerotier| zerotier.runtime.auth_state)
 }
 
 /// Make the list of networks `by` older than it is.
 fn age_networks(gadget: &mut Started, by: Duration) {
     testing::with_gadget(gadget, |zerotier| {
-        let mut runtime = zerotier.runtime.borrow_mut();
-        let (at, _) = runtime.networks.latest.as_mut().expect("a list was polled");
+        let (at, _) = zerotier
+            .runtime
+            .networks
+            .latest
+            .as_mut()
+            .expect("a list was polled");
         *at = at
             .checked_sub(by)
             .expect("the clock has run for longer than the age");
@@ -90,17 +94,8 @@ fn titles(gadget: &Started, query: &str) -> Vec<String> {
         .collect()
 }
 
-fn records_at(level: Level) -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == level as u8)
-        .map(|record| record.message)
-        .collect()
-}
-
 fn errors() -> Vec<String> {
-    records_at(Level::Error)
+    Fakes::current().take_messages(Level::Error)
 }
 
 // ----- start and the token check --------------------------
@@ -182,6 +177,15 @@ fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
 }
 
 #[test]
+fn an_accepted_token_validates_whatever_the_status_body_says() {
+    let mut gadget = start_with_token();
+
+    let _ = answer_status(&mut gadget, answer(200, ""));
+
+    assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+}
+
+#[test]
 fn a_request_the_host_refuses_leaves_the_daemon_unreachable() {
     let mut gadget = start_with_token();
 
@@ -230,7 +234,7 @@ fn a_search_about_zerotier_retries_auth_once_the_interval_has_passed() {
         let past = Instant::now()
             .checked_sub(AUTH_RETRY_INTERVAL * 2)
             .expect("the clock has run for more than the interval");
-        zerotier.runtime.borrow_mut().last_auth_attempt = Some(past);
+        zerotier.runtime.last_auth_attempt = Some(past);
     });
     let _ = titles(&gadget, "zerotier");
     assert!(waiting_urls().contains(&STATUS_URL.to_owned()));
@@ -425,7 +429,7 @@ fn forgetting_a_network_that_is_not_joined_only_drops_the_history_row() {
     let mut gadget = start_validated();
     let db = history::connection();
     db.execute(
-        "INSERT INTO networks (id, name, first_seen, last_seen) VALUES ('8056c2e21c000002', 'old', 1, 2)",
+        "INSERT INTO networks (id, name) VALUES ('8056c2e21c000002', 'old')",
         &[],
     )
     .expect("inserts");
@@ -493,10 +497,7 @@ fn toggling_a_network_that_is_not_joined_joins_it_and_records_a_placeholder() {
         .iter()
         .find(|row| row.id == OTHER_ID)
         .expect("placeholder row");
-    assert_eq!(
-        row.last_status.as_deref(),
-        Some("\"REQUESTING_CONFIGURATION\"")
-    );
+    assert_eq!(row.name, "", "the daemon has not named it yet");
 }
 
 #[test]

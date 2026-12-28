@@ -41,10 +41,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::filesystem::FileReader;
-use torchsnap_gadget_sdk::jobs::{
-    Budget, EndReason, Job, JobError, JobOptions, Progress, Step, Tx,
-};
+use torchsnap_gadget_sdk::jobs::{Budget, EndReason, Job, JobError, JobOptions, Progress, Step};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::sql_storage::{SqlHandle, Transaction};
 
 use crate::Msg;
 use crate::import::status::{ImportSource, headwords_line, record_failure};
@@ -56,7 +55,7 @@ use crate::import::{
 use crate::input::file_source::FileSource;
 use crate::input::parser::LineSplitter;
 use crate::input::source::{self, is_too_large};
-use crate::sql::{Sql, SqlError, SqlValue, meta_get};
+use crate::sql::{SqlError, SqlValue, meta_get};
 use crate::ui::settings_view::{StatusMsg, StatusView};
 use crate::ui::view::{DictView, ViewMsg};
 
@@ -230,7 +229,11 @@ impl Job for ImportJob {
     const KEY: &'static str = "import";
     type Checkpoint = Checkpoint;
 
-    fn step(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<Step, JobError> {
+    fn step(
+        checkpoint: &mut Checkpoint,
+        tx: &Transaction<'_>,
+        budget: &Budget,
+    ) -> Result<Step, JobError> {
         let started = Instant::now();
         let step = match checkpoint.phase {
             Phase::Prepare => prepare(checkpoint, tx, budget),
@@ -258,7 +261,7 @@ impl Job for ImportJob {
     /// user can tell: nothing is recorded, the cause only goes to the log.
     fn clean_up(
         checkpoint: &mut Checkpoint,
-        tx: &Tx<'_>,
+        tx: &Transaction<'_>,
         budget: &Budget,
         why: &EndReason,
     ) -> Result<Step, JobError> {
@@ -299,7 +302,7 @@ impl Job for ImportJob {
     }
 }
 
-fn stored_generation(db: &impl Sql) -> Result<i64, SqlError> {
+fn stored_generation(db: &SqlHandle) -> Result<i64, SqlError> {
     Ok(meta_get(db, META_ACTIVE_GEN)?
         .and_then(|text| text.parse().ok())
         .unwrap_or(0))
@@ -318,7 +321,11 @@ fn progress(checkpoint: &Checkpoint, detail: Option<String>) -> Step {
 
 // ---- prepare --------------------------------------------------
 
-fn prepare(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<Step, ImportError> {
+fn prepare(
+    checkpoint: &mut Checkpoint,
+    tx: &Transaction<'_>,
+    budget: &Budget,
+) -> Result<Step, ImportError> {
     // A replacing import has the generation of the one it replaces, and
     // must not read that one's text.
     LIVE.with_borrow_mut(|live| *live = None);
@@ -331,9 +338,9 @@ fn prepare(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<
             return Ok(progress(checkpoint, Some("Preparing".to_owned())));
         }
     }
-    let next = tx.query("SELECT COALESCE(MAX(id), 0) + 1 FROM entry", &[])?;
-    if let Some(SqlValue::Integer(next)) = next.first().and_then(|row| row.first()) {
-        checkpoint.parsing.next_entry_id = *next;
+    let next = tx.query_one("SELECT COALESCE(MAX(id), 0) + 1 FROM entry", &[])?;
+    if let Some(next) = next.and_then(|row| row.integer(0)) {
+        checkpoint.parsing.next_entry_id = next;
     }
     checkpoint.phase = Phase::Import;
     Ok(progress(checkpoint, Some("Preparing".to_owned())))
@@ -341,7 +348,11 @@ fn prepare(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<
 
 // ---- import ---------------------------------------------------
 
-fn import(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<Step, ImportError> {
+fn import(
+    checkpoint: &mut Checkpoint,
+    tx: &Transaction<'_>,
+    budget: &Budget,
+) -> Result<Step, ImportError> {
     LIVE.with_borrow_mut(|slot| {
         if slot
             .as_ref()
@@ -409,7 +420,7 @@ pub(crate) fn facts_of(checkpoint: &Checkpoint) -> [(&'static str, String); 8] {
 
 /// The new generation goes live in this chunk, together with the facts
 /// about it.
-fn switch(checkpoint: &mut Checkpoint, tx: &Tx<'_>) -> Result<Step, ImportError> {
+fn switch(checkpoint: &mut Checkpoint, tx: &Transaction<'_>) -> Result<Step, ImportError> {
     let rows: Vec<Vec<SqlValue>> = facts_of(checkpoint)
         .into_iter()
         .map(|(key, value)| vec![SqlValue::Text(key.to_owned()), SqlValue::Text(value)])
@@ -427,7 +438,11 @@ fn switch(checkpoint: &mut Checkpoint, tx: &Tx<'_>) -> Result<Step, ImportError>
 }
 
 /// Removes the old generation, a chunk at a time.
-fn finish(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<Step, ImportError> {
+fn finish(
+    checkpoint: &mut Checkpoint,
+    tx: &Transaction<'_>,
+    budget: &Budget,
+) -> Result<Step, ImportError> {
     while clean_up(tx, Leftovers::Below(checkpoint.generation))? > 0 {
         if budget.spent() {
             return Ok(progress(checkpoint, Some("Finishing".to_owned())));

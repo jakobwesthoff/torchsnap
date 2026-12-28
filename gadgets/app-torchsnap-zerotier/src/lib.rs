@@ -21,7 +21,6 @@
 //!   id, forget, or open the settings. Join, leave and forget
 //!   dismiss the launcher and run in a task.
 
-use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -37,32 +36,22 @@ mod query;
 use torchsnap_gadget_sdk::cache::DEFAULT_TTL;
 
 use api::{ApiError, Client, Network, NetworkStatus};
-use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
-/// The gadget's value. `query` takes `&self` and still has to retry a
-/// failed auth and start the poll of the networks, so the runtime sits
-/// in a `RefCell`: every borrow is released before the gadget calls the
-/// host again.
-struct ZeroTierPlugin {
-    runtime: RefCell<Runtime>,
+/// The gadget's value.
+struct ZeroTierGadget {
+    runtime: Runtime,
 }
 
-define_gadget!(ZeroTierPlugin);
+define_gadget!(ZeroTierGadget);
 
 // =========================================================
 // Runtime state
 //
-// The value `start` returns holds one `Runtime`. It sits in a
-// `RefCell` because `query` takes `&self` and still has to retry
-// a failed auth and start the poll of the networks.
+// The value `start` returns holds one `Runtime`.
 // =========================================================
 
 struct Runtime {
-    /// Resolved auth-token result. `None` until the first
-    /// `initialize`, which `start` runs, so it is always present on a
-    /// started gadget, possibly with `TokenSource::None`.
-    auth: Option<ResolvedToken>,
     /// API client built from the resolved token.
     client: Option<Client>,
     /// Last token-validation outcome (from `GET /status`).
@@ -114,7 +103,6 @@ impl NetworkList {
 impl Runtime {
     fn new() -> Self {
         Self {
-            auth: None,
             client: None,
             auth_state: AuthState::Unconfigured,
             last_auth_attempt: None,
@@ -185,16 +173,13 @@ enum AuthState {
 
 fn initialize(runtime: &mut Runtime) -> Option<Client> {
     runtime.last_auth_attempt = Some(Instant::now());
-    let resolved = auth::resolve();
-    runtime.auth = Some(resolved.clone());
-
-    if matches!(resolved.source, TokenSource::None) {
+    let Some(token) = auth::resolve() else {
         runtime.auth_state = AuthState::Unconfigured;
         runtime.client = None;
         return None;
-    }
+    };
 
-    let client = Client::new(resolved.token.clone());
+    let client = Client::new(token);
     runtime.auth_state = AuthState::Checking;
     runtime.client = Some(client.clone());
 
@@ -266,7 +251,7 @@ fn merge_saved_networks() -> Result<usize, String> {
         torchsnap_gadget_sdk::filesystem::read(&path).map_err(|e| format!("read: {e:?}"))?;
     let json = String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))?;
     let db = history::connection();
-    history::import_saved_networks(&db, &json, time::now_unix_ms())
+    history::import_saved_networks(&db, &json)
 }
 
 // =========================================================
@@ -297,7 +282,7 @@ enum Command {
 }
 
 // Query-only gadget: it keeps no catalog entries.
-impl Gadget for ZeroTierPlugin {
+impl Gadget for ZeroTierGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
@@ -308,9 +293,7 @@ impl Gadget for ZeroTierPlugin {
             tasks.push(check_auth(client.clone()));
             tasks.push(poll_networks(client));
         }
-        let zerotier = ZeroTierPlugin {
-            runtime: RefCell::new(runtime),
-        };
+        let zerotier = ZeroTierGadget { runtime };
         Ok((zerotier, Cmd::batch(tasks)))
     }
 
@@ -320,13 +303,13 @@ impl Gadget for ZeroTierPlugin {
             GadgetEvent::SettingChanged { key, .. } if key == "manual_token" => {
                 // The user pasted a new token; re-resolve and
                 // re-validate against the daemon.
-                begin_auth(self.runtime.get_mut())
+                begin_auth(&mut self.runtime)
             }
             _ => Cmd::none(),
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let intent = query::intent_for(query);
         if matches!(intent, Intent::None) {
@@ -340,16 +323,12 @@ impl Gadget for ZeroTierPlugin {
         let known_rows = merge_live_and_known(&[], &known);
 
         let mut tasks = Vec::new();
-        {
-            let mut runtime = self.runtime.borrow_mut();
-            if should_retry_auth(&runtime, &intent, &known_rows, Instant::now()) {
-                tasks.push(begin_auth(&mut runtime));
-            }
-            tasks.extend(poll_if_due(&mut runtime));
+        if should_retry_auth(&self.runtime, &intent, &known_rows, Instant::now()) {
+            tasks.push(begin_auth(&mut self.runtime));
         }
+        tasks.extend(poll_if_due(&mut self.runtime));
 
-        let runtime = self.runtime.borrow();
-        let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
+        let entries = build_search_entries(&self.runtime, &intent, &known, &known_rows);
         let response = if entries.is_empty() {
             QueryResponse::nothing()
         } else {
@@ -377,7 +356,7 @@ impl Change {
     }
 }
 
-impl ZeroTierPlugin {
+impl ZeroTierGadget {
     /// Run the action of a result row, or take the message of a task.
     fn run(&mut self, command: Command) -> Cmd<Command> {
         match command {
@@ -398,7 +377,7 @@ impl ZeroTierPlugin {
             Command::Forget(network_id) => self.change_membership(network_id, Change::Forget),
 
             Command::AuthChecked(state) => {
-                self.runtime.get_mut().auth_state = state;
+                self.runtime.auth_state = state;
                 Cmd::rerun_query()
             }
             Command::Polled(listed) => self.store_poll(listed),
@@ -408,7 +387,7 @@ impl ZeroTierPlugin {
                 }
                 // The daemon's networks differ from the list now, so read
                 // them again, and cancel the poll of before the change.
-                let runtime = self.runtime.get_mut();
+                let runtime = &mut self.runtime;
                 runtime.networks.polling = false;
                 runtime.networks.invalidate();
                 poll_if_due(runtime).unwrap_or_default()
@@ -425,12 +404,11 @@ impl ZeroTierPlugin {
             // one, so seeing every poll is safe, and polls come at most
             // once a second.
             let db = history::connection();
-            let now = time::now_unix_ms();
             for network in networks {
-                let _ = history::upsert_observed(&db, network, now);
+                let _ = history::upsert_observed(&db, &network.id, &network.name);
             }
         }
-        let list = &mut self.runtime.get_mut().networks;
+        let list = &mut self.runtime.networks;
         list.polling = false;
         list.expired = false;
         let changed = list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
@@ -446,7 +424,7 @@ impl ZeroTierPlugin {
     /// launcher closes at once; a failure reaches the console through
     /// the task's `Changed` message.
     fn change_membership(&mut self, network_id: String, change: Change) -> Cmd<Command> {
-        let runtime = self.runtime.get_mut();
+        let runtime = &mut self.runtime;
         let Some(client) = runtime.client.clone() else {
             return Cmd::show_message("ZeroTier auth not configured");
         };
@@ -474,7 +452,7 @@ async fn apply_change(client: Client, network_id: &str, change: Change) -> Resul
         Change::Toggle if joined => actions::disconnect(&client, network_id).await,
         Change::Toggle => {
             let name_hint = lookup_name_hint(&live, network_id);
-            actions::connect(&client, &db, network_id, &name_hint, time::now_unix_ms()).await
+            actions::connect(&client, &db, network_id, &name_hint).await
         }
         Change::Forget => actions::forget(&client, &db, network_id, joined).await,
     };

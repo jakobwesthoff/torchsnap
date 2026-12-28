@@ -44,7 +44,7 @@ impl Gadget for ViewsGadget {
         Cmd::none()
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         (QueryResponse::results(Vec::new()), Cmd::none())
     }
 }

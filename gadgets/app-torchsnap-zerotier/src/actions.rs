@@ -23,7 +23,7 @@
 
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::api::{ApiError, Client, Network, NetworkStatus};
+use crate::api::{ApiError, Client};
 use crate::history;
 
 /// Connect to a network. The daemon's `POST /network/{id}`
@@ -36,29 +36,12 @@ pub async fn connect(
     db: &SqlHandle,
     id: &str,
     name_hint: &str,
-    now_unix_ms: i64,
 ) -> Result<(), String> {
     client.join_network(id).await.map_err(|e| e.to_string())?;
-    // Seed a placeholder row so the launcher can show the
+    // Remember it at once so the launcher can show the
     // network as "joined, requesting configuration" before
     // the next live refresh confirms its `OK` status.
-    let placeholder = Network {
-        id: id.to_string(),
-        name: name_hint.to_string(),
-        status: NetworkStatus::RequestingConfiguration,
-        network_type: None,
-        mac: String::new(),
-        port_device_name: String::new(),
-        mtu: 0,
-        allow_managed: false,
-        allow_global: false,
-        allow_default: false,
-        allow_dns: false,
-        assigned_addresses: vec![],
-        routes: vec![],
-        dns: None,
-    };
-    history::upsert_observed(db, &placeholder, now_unix_ms)?;
+    history::upsert_observed(db, id, name_hint)?;
     Ok(())
 }
 

@@ -126,7 +126,7 @@ pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 pub use executor::{RequestError, StartError};
 #[doc(hidden)]
 pub use exports::torchsnap::gadget::query as wit_query;
-pub use gadget::{CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
+pub use gadget::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
 pub use query::MIN_KEYWORD_BYTES;
 pub use settings_page::StatsReply;
 #[doc(hidden)]
@@ -188,8 +188,8 @@ pub mod prelude {
         Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,
     };
     pub use super::{
-        CatalogOutcome, Gadget, GadgetEvent, MIN_KEYWORD_BYTES, QueryRequest, StartContext,
-        StatsReply, StatsRequest, ThenReply, ViewExt, notify, to_gadget,
+        Gadget, GadgetEvent, MIN_KEYWORD_BYTES, QueryRequest, StartContext, StatsReply,
+        StatsRequest, ThenReply, ViewExt, notify, to_gadget,
     };
     pub use super::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
     pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};

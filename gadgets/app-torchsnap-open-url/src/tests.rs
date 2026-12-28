@@ -7,11 +7,11 @@ use super::*;
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 use torchsnap_gadget_sdk::website_metadata::CacheEntry;
 
-fn started() -> testing::TestGadget<OpenUrlPlugin> {
-    testing::start::<OpenUrlPlugin>().expect("open-url starts")
+fn started() -> testing::TestGadget<OpenUrlGadget> {
+    testing::start::<OpenUrlGadget>().expect("open-url starts")
 }
 
-fn answer(gadget: &testing::TestGadget<OpenUrlPlugin>, query: &str) -> QueryResponse<Command> {
+fn answer(gadget: &testing::TestGadget<OpenUrlGadget>, query: &str) -> QueryResponse<Command> {
     testing::query(gadget, query).0
 }
 
@@ -21,10 +21,8 @@ fn hit(title: Option<&str>, favicon: Option<&str>) -> Metadata {
 
 fn error_records() -> usize {
     Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
-        .count()
+        .take_messages(torchsnap_gadget_sdk::logging::Level::Error)
+        .len()
 }
 
 #[test]
@@ -137,7 +135,7 @@ fn long_domain(tail: &str) -> String {
 }
 
 /// The row a typed URL to `domain` gets, as the host takes it.
-fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> String {
+fn validated_key(gadget: &testing::TestGadget<OpenUrlGadget>, domain: &str) -> String {
     use torchsnap_gadget_sdk::model;
 
     Fakes::current().set_website(domain, Metadata::Unreachable);

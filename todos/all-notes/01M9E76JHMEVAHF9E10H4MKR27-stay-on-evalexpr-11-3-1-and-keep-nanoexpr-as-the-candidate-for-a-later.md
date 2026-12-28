@@ -20,7 +20,7 @@ The best replacement is `nanoexpr` 0.2.1 (MIT; its one optional dependency `libm
 
 It covers `+ - * / ^`, unary minus precedence (`-2^2` is `-4`), comparisons, `&&`, `||`, `!`, `1e3`, `.5`, our function names and variadic `min` and `max`, and `log(x, base)` in the same argument order. Our 109-line corpus run and every existing gadget test expression passed in a prototype with glue.
 
-### Glue a switch needs (about 40 lines, plus 60 lines rewritten in `evaluate()` in `gadgets/app-torchsnap-calculator/src/lib.rs`)
+### Glue a switch needs (about 40 lines, plus 60 lines rewritten in `evaluate()` in `gadgets/app-torchsnap-calculator/src/eval.rs`)
 
 - Hex literals: a regex turns `0xff` into `255`.
 - Assignment: nanoexpr has none, so the gadget splits on `;`, treats `name = expr` as a variable and passes variables as a context slice (about 15 lines). Only the test `intra_expression_variables` relies on it.
@@ -56,7 +56,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ### Files a switch touches
 
-`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/lib.rs`, `src/tests.rs`, the README and CHANGELOG of the gadget, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
+`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/eval.rs`, `src/tests.rs`, the README and CHANGELOG of the gadget, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
 
 ## Alternatives that fell out
 

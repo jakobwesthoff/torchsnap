@@ -24,31 +24,8 @@ pub struct Network {
     #[serde(default)]
     pub name: String,
     pub status: NetworkStatus,
-    /// Network type as reported by the daemon (`PRIVATE`,
-    /// `PUBLIC`). Optional because some controllers omit it
-    /// from the response.
-    #[serde(default, rename = "type")]
-    pub network_type: Option<String>,
-    #[serde(default)]
-    pub mac: String,
-    #[serde(default)]
-    pub port_device_name: String,
-    #[serde(default)]
-    pub mtu: u32,
-    #[serde(default)]
-    pub allow_managed: bool,
-    #[serde(default)]
-    pub allow_global: bool,
-    #[serde(default)]
-    pub allow_default: bool,
-    #[serde(default, rename = "allowDNS")]
-    pub allow_dns: bool,
     #[serde(default)]
     pub assigned_addresses: Vec<String>,
-    #[serde(default)]
-    pub routes: Vec<Route>,
-    #[serde(default)]
-    pub dns: Option<Dns>,
 }
 
 /// Per-network status reported by the daemon. The connected
@@ -75,46 +52,6 @@ pub enum NetworkStatus {
     /// releases.
     #[serde(other)]
     Unknown,
-}
-
-/// Managed route entry — pushed by the controller, optionally
-/// installed into the host routing table when
-/// `allow_managed` is true.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Route {
-    pub target: String,
-    #[serde(default)]
-    pub via: Option<String>,
-    #[serde(default)]
-    pub flags: u32,
-    #[serde(default)]
-    pub metric: u32,
-}
-
-/// DNS configuration pushed by the controller. Empty when the
-/// network has no DNS settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Dns {
-    #[serde(default)]
-    pub domain: String,
-    #[serde(default)]
-    pub servers: Vec<String>,
-}
-
-/// Node-level status from `GET /status`. The gadget uses this
-/// to validate that the configured auth token is accepted by
-/// the daemon — a 200 response means the token works.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Status {
-    /// 10-char hex node address.
-    pub address: String,
-    /// Whether the node has at least one upstream peer.
-    #[serde(default)]
-    pub online: bool,
-    #[serde(default)]
-    pub version: String,
 }
 
 #[cfg(test)]

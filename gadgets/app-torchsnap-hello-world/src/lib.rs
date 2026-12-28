@@ -24,7 +24,7 @@ use torchsnap_gadget_sdk::ui::tokens::TextSize;
 mod petnames;
 
 /// The corpus is generated once, when the gadget starts, and searched on
-/// every keystroke without a prefix.
+/// every keystroke. `!` opens the echo view, so no search has it as a prefix.
 struct HelloWorld {
     petnames: Vec<String>,
 }
@@ -68,16 +68,12 @@ impl Gadget for HelloWorld {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
-        let matched_prefix = request.matched_prefix.as_deref();
-        // `!` belongs to the echo view, so `query` only ever runs
-        // without a prefix.
-        if query.is_empty() || matched_prefix.is_some() {
+        if query.is_empty() {
             return (QueryResponse::nothing(), Cmd::none());
         }
 
-        // Without a prefix, fuzzy-search the petname corpus.
         let results = petnames::fuzzy_search(query, &self.petnames);
         trace!(query = query, count = results.len(); "fuzzy search over the petnames");
 
@@ -171,12 +167,7 @@ impl View for EchoView {
 
     fn view(&self) -> ui::Primitive<EchoMsg> {
         let greeting = ui::column(ui::Column {
-            padding: ui::Edges {
-                top: 12.0,
-                right: 16.0,
-                bottom: 12.0,
-                left: 16.0,
-            },
+            padding: ui::Edges::symmetric(16.0, 12.0),
             ..ui::Column::new(vec![text("Hello from WASM gadget!", TextSize::Lg)])
         });
         let typed = self.query.trim();
@@ -209,12 +200,7 @@ impl View for EchoView {
             // The status line has no inset of its own. A launcher view
             // draws straight into the card, so the view pads the line.
             parts.push(ui::column(ui::Column {
-                padding: ui::Edges {
-                    top: 0.0,
-                    right: 16.0,
-                    bottom: 0.0,
-                    left: 16.0,
-                },
+                padding: ui::Edges::symmetric(16.0, 0.0),
                 ..ui::Column::new(vec![ui::status_line(ui::Line::sanitized(status))])
             }));
         }

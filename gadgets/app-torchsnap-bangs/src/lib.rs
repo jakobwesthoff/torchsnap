@@ -30,13 +30,12 @@
 use serde::{Deserialize, Serialize};
 
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
+use torchsnap_gadget_sdk::sql_storage::{BatchError, BeginMode, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// Score assigned to bang results. High enough to appear
 /// near the top (above mediocre fuzzy matches) but below a
-/// perfect title match + heavy frecency. Matches the native
-/// gadget's value 1:1.
+/// perfect title match + heavy frecency.
 const BANG_SCORE: u32 = 1000;
 
 /// Path inside the gadget archive where the bundled bang
@@ -52,8 +51,8 @@ const REFRESH_TASK: &str = "refresh";
 /// the one still running.
 const FAVICON_TASK: &str = "favicon";
 
-struct BangsPlugin;
-define_gadget!(BangsPlugin);
+struct BangsGadget;
+define_gadget!(BangsGadget);
 
 // =========================================================
 // The gadget
@@ -85,7 +84,7 @@ fn url_row(key: String, title: String, url: String) -> ui::Item<Command> {
         .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
 }
 
-impl Gadget for BangsPlugin {
+impl Gadget for BangsGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
@@ -114,7 +113,7 @@ impl Gadget for BangsPlugin {
                 Cmd::none()
             }
         };
-        Ok((BangsPlugin, cmd))
+        Ok((BangsGadget, cmd))
     }
 
     fn stop(self) {
@@ -162,7 +161,7 @@ impl Gadget for BangsPlugin {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let Some((bang_trigger, bang_token_idx)) = find_bang_token(query) else {
             return (QueryResponse::nothing(), Cmd::none());
@@ -243,12 +242,12 @@ struct BangRecord {
 /// Look up a bang trigger in the database. `Ok(None)` for a
 /// missing trigger, `Err` for a SQL-layer failure.
 fn lookup_bang(db: &SqlHandle, trigger: &str) -> Result<Option<BangRecord>, String> {
-    let row = query_one(
-        db,
-        "SELECT service_name, url_template, domain FROM bangs WHERE trigger = ?1",
-        &[SqlValue::Text(trigger.to_string())],
-    )
-    .map_err(|e| format!("lookup bang `{trigger}`: {e}"))?;
+    let row = db
+        .query_one(
+            "SELECT service_name, url_template, domain FROM bangs WHERE trigger = ?1",
+            &[SqlValue::Text(trigger.to_string())],
+        )
+        .map_err(|e| format!("lookup bang `{trigger}`: {e}"))?;
 
     let Some(row) = row else {
         return Ok(None);
@@ -277,75 +276,40 @@ fn lookup_bang(db: &SqlHandle, trigger: &str) -> Result<Option<BangRecord>, Stri
 // =========================================================
 // Query token parsing
 //
-// Pure functions, exhaustively unit-tested at the bottom of
-// the file. Ported verbatim from the native gadget; no host
-// dependencies.
+// Pure functions without host dependencies.
 // =========================================================
 
 /// Find the first bang token in the query. Returns the
-/// trigger (without the `!`) and the byte index of the `!`
-/// in the original query string.
+/// trigger (without the `!`) and the index of the token
+/// among the query's whitespace-separated tokens.
 fn find_bang_token(query: &str) -> Option<(&str, usize)> {
-    for (idx, token) in query.split_whitespace().enumerate() {
-        if let Some(trigger) = token.strip_prefix('!')
-            && !trigger.is_empty()
-        {
-            let byte_offset = byte_offset_of_token(query, idx);
-            return Some((trigger, byte_offset));
-        }
-    }
-    None
+    query
+        .split_whitespace()
+        .enumerate()
+        .find_map(|(index, token)| {
+            let trigger = token.strip_prefix('!')?;
+            (!trigger.is_empty()).then_some((trigger, index))
+        })
 }
 
-/// Compute the byte offset of the nth whitespace-delimited
-/// token in the string.
-fn byte_offset_of_token(s: &str, token_index: usize) -> usize {
-    let mut current_token = 0;
-    let mut in_token = false;
-
-    for (i, ch) in s.char_indices() {
-        if ch.is_whitespace() {
-            in_token = false;
-        } else if !in_token {
-            if current_token == token_index {
-                return i;
-            }
-            in_token = true;
-            current_token += 1;
-        }
-    }
-    0
-}
-
-/// Remove the bang token at the given byte offset. Collapses
-/// any resulting runs of whitespace into a single space and
-/// trims leading/trailing whitespace.
-fn remove_bang_token(query: &str, bang_byte_offset: usize) -> String {
-    let token_end = query[bang_byte_offset..]
-        .find(char::is_whitespace)
-        .map(|pos| bang_byte_offset + pos)
-        .unwrap_or(query.len());
-
-    let before = &query[..bang_byte_offset];
-    let after = &query[token_end..];
-
-    let mut result = String::with_capacity(before.len() + after.len());
-    result.push_str(before);
-    result.push_str(after);
-
-    result.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The query without the token at `bang_index`, its other
+/// tokens joined with one space each.
+fn remove_bang_token(query: &str, bang_index: usize) -> String {
+    query
+        .split_whitespace()
+        .enumerate()
+        .filter(|(index, _)| *index != bang_index)
+        .map(|(_, token)| token)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // =========================================================
 // Data import
 //
-// The bang database is (re-)populated via a single
-// `BEGIN` / `COMMIT` transaction bracket around ~13 000
-// INSERTs. Without the explicit transaction every INSERT is
-// auto-committed, which turns enable-time import into a
-// multi-second freeze on first launch. The WIT `sql`
-// interface does not expose a `transaction()` wrapper, so
-// the guest has to manage the bracket itself.
+// The bang database is replaced in one transaction, so a
+// failed import keeps the bangs there were. The ~13 000 rows
+// go in as one batch, which spares a host call for each.
 // =========================================================
 
 #[derive(Debug, Deserialize)]
@@ -362,92 +326,95 @@ struct BangEntry {
     r: i64,
 }
 
+impl BangEntry {
+    /// The values of `INSERT_BANG`, the trigger first.
+    fn into_row(self) -> Vec<SqlValue> {
+        vec![
+            self.t.into(),
+            self.s.into(),
+            self.u.into(),
+            self.d.into(),
+            self.c.map_or(SqlValue::Null, SqlValue::from),
+            self.sc.map_or(SqlValue::Null, SqlValue::from),
+            self.r.into(),
+        ]
+    }
+}
+
+const INSERT_BANG: &str = "INSERT OR IGNORE INTO bangs \
+    (trigger, service_name, url_template, domain, category, subcategory, rank) \
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+
+/// The text of a failed insert of `rows`, which names the bang of the
+/// failing row when the failure names a row.
+fn insert_failure(rows: &[Vec<SqlValue>], failure: &BatchError) -> String {
+    match failure.row.and_then(|row| rows.get(row)?.first()) {
+        Some(SqlValue::Text(trigger)) => format!("insert bang `{trigger}`: {}", failure.error),
+        _ => format!("insert bangs: {}", failure.error),
+    }
+}
+
 fn parse_bang_json(json: &str) -> Result<Vec<BangEntry>, String> {
     serde_json::from_str(json).map_err(|e| format!("parse bang.js JSON: {e}"))
 }
 
-fn import_bangs(db: &SqlHandle, entries: &[BangEntry], source: &str) -> Result<(), String> {
-    db.execute("BEGIN", &[])
+fn import_bangs(db: &SqlHandle, entries: Vec<BangEntry>, source: &str) -> Result<(), String> {
+    let rows: Vec<Vec<SqlValue>> = entries.into_iter().map(BangEntry::into_row).collect();
+
+    // Every `?` below drops the transaction, which rolls it back.
+    let transaction = db
+        .begin(BeginMode::Immediate)
         .map_err(|e| format!("begin transaction: {e}"))?;
 
-    let result = (|| -> Result<(), String> {
-        db.execute("DELETE FROM bangs", &[])
-            .map_err(|e| format!("clear bangs: {e}"))?;
-        db.execute("DELETE FROM metadata", &[])
-            .map_err(|e| format!("clear metadata: {e}"))?;
+    transaction
+        .execute("DELETE FROM bangs", &[])
+        .map_err(|e| format!("clear bangs: {e}"))?;
+    transaction
+        .execute("DELETE FROM metadata", &[])
+        .map_err(|e| format!("clear metadata: {e}"))?;
+    transaction
+        .execute_batch(INSERT_BANG, &rows)
+        .map_err(|failure| insert_failure(&rows, &failure))?;
 
-        for entry in entries {
-            db.execute(
-                "INSERT OR IGNORE INTO bangs \
-                    (trigger, service_name, url_template, domain, category, subcategory, rank) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                &[
-                    SqlValue::Text(entry.t.clone()),
-                    SqlValue::Text(entry.s.clone()),
-                    SqlValue::Text(entry.u.clone()),
-                    SqlValue::Text(entry.d.clone()),
-                    match &entry.c {
-                        Some(c) => SqlValue::Text(c.clone()),
-                        None => SqlValue::Null,
-                    },
-                    match &entry.sc {
-                        Some(sc) => SqlValue::Text(sc.clone()),
-                        None => SqlValue::Null,
-                    },
-                    SqlValue::Integer(entry.r),
-                ],
-            )
-            .map_err(|e| format!("insert bang `{}`: {e}", entry.t))?;
-        }
-
-        // Record metadata the settings UI surfaces. Import
-        // date uses SQLite's strftime for consistency with
-        // the native gadget and the calculator history.
-        db.execute(
+    // Record metadata the settings UI surfaces. SQLite's
+    // strftime gives the import date without a clock import.
+    transaction
+        .execute(
             "INSERT INTO metadata (key, value) \
              VALUES ('import_date', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
             &[],
         )
         .map_err(|e| format!("insert metadata import_date: {e}"))?;
 
-        let bang_count = count_rows(db, "SELECT COUNT(*) FROM bangs")
-            .map_err(|e| format!("count bangs: {e}"))?;
-        let domain_count = count_rows(db, "SELECT COUNT(DISTINCT domain) FROM bangs")
-            .map_err(|e| format!("count domains: {e}"))?;
+    // Statements on the handle run inside the open transaction.
+    let bang_count =
+        count_rows(db, "SELECT COUNT(*) FROM bangs").map_err(|e| format!("count bangs: {e}"))?;
+    let domain_count = count_rows(db, "SELECT COUNT(DISTINCT domain) FROM bangs")
+        .map_err(|e| format!("count domains: {e}"))?;
 
-        for (key, value) in [
-            ("source", source.to_string()),
-            ("bang_count", bang_count.to_string()),
-            ("domain_count", domain_count.to_string()),
-        ] {
-            db.execute(
+    for (key, value) in [
+        ("source", source.to_string()),
+        ("bang_count", bang_count.to_string()),
+        ("domain_count", domain_count.to_string()),
+    ] {
+        transaction
+            .execute(
                 "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
-                &[SqlValue::Text(key.to_string()), SqlValue::Text(value)],
+                &[key.into(), value.into()],
             )
             .map_err(|e| format!("insert metadata key `{key}`: {e}"))?;
-        }
-
-        Ok(())
-    })();
-
-    match result {
-        Ok(()) => db
-            .execute("COMMIT", &[])
-            .map(|_| ())
-            .map_err(|e| format!("commit transaction: {e}")),
-        Err(e) => {
-            // Best-effort rollback. If this itself fails
-            // the original error is still what matters.
-            let _ = db.execute("ROLLBACK", &[]);
-            Err(e)
-        }
     }
+
+    transaction
+        .commit()
+        .map_err(|e| format!("commit transaction: {e}"))
 }
 
 /// Run a scalar-count SELECT and return the result. Used
 /// for `SELECT COUNT(*)` / `SELECT COUNT(DISTINCT ...)`.
 fn count_rows(db: &SqlHandle, sql: &str) -> Result<i64, String> {
-    let row = query_one(db, sql, &[])
+    let row = db
+        .query_one(sql, &[])
         .map_err(|e| format!("scalar count query: {e}"))?
         .ok_or_else(|| "scalar count returned no rows".to_string())?;
     row.integer(0)
@@ -478,7 +445,7 @@ async fn refresh_from_network() -> Result<(), String> {
     let body = String::from_utf8(response.body)
         .map_err(|e| format!("bang.js response is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
-    import_bangs(&sql_storage::connection(), &entries, "network")
+    import_bangs(&sql_storage::connection(), entries, "network")
 }
 
 fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
@@ -487,7 +454,7 @@ fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
     let body =
         String::from_utf8(bytes).map_err(|e| format!("bundled bang.json is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
-    import_bangs(db, &entries, "builtin")
+    import_bangs(db, entries, "builtin")
 }
 
 // =========================================================
@@ -503,7 +470,7 @@ struct BangStats {
 }
 
 /// The rows of the host's settings page: only the figures the
-/// database holds, in the order the former React panel showed them.
+/// database holds.
 fn settings_stats_reply(stats: &BangStats) -> StatsReply {
     let mut reply = StatsReply::new();
     if let Some(count) = stats.bang_count {
@@ -553,7 +520,8 @@ fn import_date_text(stored: &str) -> String {
 }
 
 fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
-    let rows = query_all(db, "SELECT key, value FROM metadata", &[])
+    let rows = db
+        .query("SELECT key, value FROM metadata", &[])
         .map_err(|e| format!("query metadata: {e}"))?;
 
     let get = |key: &str| -> Option<String> {

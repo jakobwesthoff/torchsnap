@@ -8,6 +8,7 @@ use super::*;
 
 use torchsnap_gadget_sdk::http::{HttpError, HttpResponse};
 use torchsnap_gadget_sdk::logging::Level;
+use torchsnap_gadget_sdk::sql_storage::SqlError;
 use torchsnap_gadget_sdk::testing::{self, Fakes, Opened, RequestKind, http_ok, pending};
 use torchsnap_gadget_sdk::website_metadata::{CacheEntry, Metadata};
 
@@ -23,12 +24,12 @@ const NETWORK_URL: &str = "https://duckduckgo.com/bang.js";
 
 /// Start with the bundled file in the assets fake. The download the
 /// start began stays unanswered until a test answers it.
-fn started_offline() -> testing::TestGadget<BangsPlugin> {
-    testing::start_with::<BangsPlugin>(|fakes| fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes()))
+fn started_offline() -> testing::TestGadget<BangsGadget> {
+    testing::start_with::<BangsGadget>(|fakes| fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes()))
         .expect("bangs starts")
 }
 
-fn stats_rows(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
+fn stats_rows(gadget: &testing::TestGadget<BangsGadget>) -> Vec<(String, String)> {
     let reply = testing::stats(gadget, "stats").expect("the stats item answers");
     let value = serde_json::Value::from(reply);
     value["rows"]
@@ -48,15 +49,6 @@ fn row_value(rows: &[(String, String)], label: &str) -> Option<String> {
     rows.iter()
         .find(|(name, _)| name == label)
         .map(|(_, value)| value.clone())
-}
-
-fn records_at(level: Level) -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == level as u8)
-        .map(|record| record.message)
-        .collect()
 }
 
 #[test]
@@ -99,7 +91,7 @@ fn waiting_for() -> Vec<String> {
         .collect()
 }
 
-fn total_bangs(gadget: &testing::TestGadget<BangsPlugin>) -> Option<String> {
+fn total_bangs(gadget: &testing::TestGadget<BangsGadget>) -> Option<String> {
     row_value(&stats_rows(gadget), "Total bangs")
 }
 
@@ -129,7 +121,7 @@ fn the_network_answer_replaces_the_bundled_bangs() {
 #[test]
 fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         cmd.effects().is_empty(),
@@ -140,7 +132,7 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
         row_value(&stats_rows(&gadget), "Source").as_deref(),
         Some("Built-in fallback")
     );
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -152,7 +144,7 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
 #[test]
 fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(
         &mut gadget,
         NETWORK_URL,
@@ -160,7 +152,7 @@ fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
     );
     assert!(cmd.effects().is_empty(), "{cmd:?}");
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -172,12 +164,32 @@ fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
 #[test]
 fn an_answer_that_is_no_bang_list_keeps_the_bundled_bangs_and_warns() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok("<html>"));
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned.iter().any(|message| message.contains("refresh")),
+        "{warned:?}"
+    );
+}
+
+#[test]
+fn an_import_that_fails_part_way_keeps_the_rows_of_the_earlier_one() {
+    let mut gadget = started_offline();
+    let _ = Fakes::current().take_messages(Level::Warn);
+    // The begin and the two deletes pass, the first insert fails.
+    Fakes::current().fail_sql_after(3, SqlError::Full("the disk is full".into()));
+
+    let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+
+    assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+    assert_eq!(testing::query(&gadget, "!g rust").0.rows().len(), 1);
+    let warned = Fakes::current().take_messages(Level::Warn);
+    assert!(
+        warned
+            .iter()
+            .any(|message| message.contains("the disk is full")),
         "{warned:?}"
     );
 }
@@ -193,8 +205,8 @@ fn a_restart_with_data_asks_the_network_for_nothing() {
 
 #[test]
 fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
-    let mut gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
-    let errors = records_at(Level::Error);
+    let mut gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
         "{errors:?}"
@@ -220,8 +232,8 @@ fn the_refresh_asks_the_one_origin_the_manifest_grants() {
 
 #[test]
 fn without_network_and_without_the_bundled_file_the_gadget_starts_empty_and_says_so() {
-    let gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
-    let errors = records_at(Level::Error);
+    let gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
         "{errors:?}"
@@ -365,7 +377,7 @@ fn an_unknown_bang_and_a_query_without_one_take_no_part() {
     assert!(testing::query(&gadget, "rust").0.is_nothing());
 }
 
-fn settings_action(gadget: &mut testing::TestGadget<BangsPlugin>, action: &str) -> Cmd<Command> {
+fn settings_action(gadget: &mut testing::TestGadget<BangsGadget>, action: &str) -> Cmd<Command> {
     testing::update(gadget, GadgetEvent::SettingsAction(action.into()))
 }
 
@@ -407,7 +419,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
     let mut gadget = started_offline();
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
     let _ = settings_action(&mut gadget, "refresh");
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         matches!(
@@ -418,7 +430,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         "{cmd:?}"
     );
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -493,7 +505,7 @@ fn opening_and_copying_a_url_dismisses() {
 #[test]
 fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
     let mut gadget = started_offline();
-    records_at(Level::Error);
+    Fakes::current().take_messages(Level::Error);
     Fakes::current().fail_opener(true);
     Fakes::current().fail_clipboard(true);
     let opened = testing::update(
@@ -511,7 +523,7 @@ fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own
         }
         other => panic!("expected two failure messages, got {other:?}"),
     }
-    assert!(records_at(Level::Error).is_empty());
+    assert!(Fakes::current().take_messages(Level::Error).is_empty());
 }
 
 #[test]
@@ -566,7 +578,7 @@ fn rows_of(reply: StatsReply) -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_settings_stats_rows_read_as_the_react_panel_did() {
+fn the_settings_stats_rows_show_the_counts_and_the_import_date() {
     assert_eq!(
         rows_of(settings_stats_reply(&stats(Some("network")))),
         [
@@ -612,23 +624,23 @@ fn an_import_date_that_is_no_timestamp_shows_as_it_is() {
 
 #[test]
 fn find_bang_token_leading() {
-    let (trigger, offset) = find_bang_token("!g rust wasm").unwrap();
+    let (trigger, index) = find_bang_token("!g rust wasm").unwrap();
     assert_eq!(trigger, "g");
-    assert_eq!(offset, 0);
+    assert_eq!(index, 0);
 }
 
 #[test]
 fn find_bang_token_middle() {
-    let (trigger, offset) = find_bang_token("rust !g wasm").unwrap();
+    let (trigger, index) = find_bang_token("rust !g wasm").unwrap();
     assert_eq!(trigger, "g");
-    assert_eq!(offset, 5);
+    assert_eq!(index, 1);
 }
 
 #[test]
 fn find_bang_token_trailing() {
-    let (trigger, offset) = find_bang_token("rust wasm !crates").unwrap();
+    let (trigger, index) = find_bang_token("rust wasm !crates").unwrap();
     assert_eq!(trigger, "crates");
-    assert_eq!(offset, 10);
+    assert_eq!(index, 2);
 }
 
 #[test]
@@ -670,72 +682,53 @@ fn find_bang_token_preserves_trigger_case() {
 
 #[test]
 fn find_bang_token_works_with_unicode_before() {
-    let (trigger, offset) = find_bang_token("café !fr breakfast").unwrap();
-    assert_eq!(trigger, "fr");
-    // "café" is 5 bytes ("café" = c + a + f + é(2 bytes))
-    // plus a space = 6. Verify by slicing.
-    assert_eq!(&"café !fr breakfast"[offset..offset + 3], "!fr");
+    let (trigger, index) = find_bang_token("café !fr breakfast").unwrap();
+    assert_eq!((trigger, index), ("fr", 1));
+    assert_eq!(
+        remove_bang_token("café !fr breakfast", index),
+        "café breakfast"
+    );
 }
 
 // ---- remove_bang_token --------------------------------
 
 #[test]
 fn remove_bang_token_leading() {
-    let (_, offset) = find_bang_token("!g rust wasm").unwrap();
-    assert_eq!(remove_bang_token("!g rust wasm", offset), "rust wasm");
+    let (_, index) = find_bang_token("!g rust wasm").unwrap();
+    assert_eq!(remove_bang_token("!g rust wasm", index), "rust wasm");
 }
 
 #[test]
 fn remove_bang_token_middle_collapses_whitespace() {
-    let (_, offset) = find_bang_token("rust !g wasm").unwrap();
-    assert_eq!(remove_bang_token("rust !g wasm", offset), "rust wasm");
+    let (_, index) = find_bang_token("rust !g wasm").unwrap();
+    assert_eq!(remove_bang_token("rust !g wasm", index), "rust wasm");
 }
 
 #[test]
 fn remove_bang_token_trailing() {
-    let (_, offset) = find_bang_token("rust wasm !crates").unwrap();
-    assert_eq!(remove_bang_token("rust wasm !crates", offset), "rust wasm");
+    let (_, index) = find_bang_token("rust wasm !crates").unwrap();
+    assert_eq!(remove_bang_token("rust wasm !crates", index), "rust wasm");
 }
 
 #[test]
 fn remove_bang_token_only_bang() {
-    let (_, offset) = find_bang_token("!g").unwrap();
-    assert_eq!(remove_bang_token("!g", offset), "");
+    let (_, index) = find_bang_token("!g").unwrap();
+    assert_eq!(remove_bang_token("!g", index), "");
 }
 
 #[test]
 fn remove_bang_token_multi_space_collapse() {
     // Three spaces between "foo" and "bar" should
     // collapse to one even without a bang removal.
-    let (_, offset) = find_bang_token("foo   !g   bar").unwrap();
-    let out = remove_bang_token("foo   !g   bar", offset);
+    let (_, index) = find_bang_token("foo   !g   bar").unwrap();
+    let out = remove_bang_token("foo   !g   bar", index);
     assert_eq!(out, "foo bar");
 }
 
 #[test]
 fn remove_bang_token_leaves_tabs_and_newlines_collapsed() {
-    let (_, offset) = find_bang_token("rust\t!g\nwasm").unwrap();
-    assert_eq!(remove_bang_token("rust\t!g\nwasm", offset), "rust wasm");
-}
-
-// ---- byte_offset_of_token -----------------------------
-
-#[test]
-fn byte_offset_of_token_first() {
-    assert_eq!(byte_offset_of_token("one two three", 0), 0);
-}
-
-#[test]
-fn byte_offset_of_token_second() {
-    assert_eq!(byte_offset_of_token("one two three", 1), 4);
-}
-
-#[test]
-fn byte_offset_of_token_past_end() {
-    // Past the last token the helper returns 0 (the
-    // caller — find_bang_token — already iterated via
-    // split_whitespace so it won't hit this in practice).
-    assert_eq!(byte_offset_of_token("one two", 5), 0);
+    let (_, index) = find_bang_token("rust\t!g\nwasm").unwrap();
+    assert_eq!(remove_bang_token("rust\t!g\nwasm", index), "rust wasm");
 }
 
 // ---- parse_bang_json ----------------------------------
@@ -783,4 +776,31 @@ fn parse_bang_json_requires_string_t() {
     // missing field must error.
     let json = r#"[{"s":"Google","u":"https://g.co/","d":"g.co"}]"#;
     assert!(parse_bang_json(json).is_err());
+}
+
+// ---- insert_failure -----------------------------------
+
+#[test]
+fn a_failed_insert_names_the_bang_of_the_failing_row() {
+    let rows = vec![vec![SqlValue::from("g")], vec![SqlValue::from("yt")]];
+    let failure = BatchError {
+        row: Some(1),
+        error: SqlError::Full("the disk is full".into()),
+    };
+    assert_eq!(
+        insert_failure(&rows, &failure),
+        "insert bang `yt`: the disk is full"
+    );
+}
+
+#[test]
+fn a_failed_insert_before_any_row_names_no_bang() {
+    let failure = BatchError {
+        row: None,
+        error: SqlError::Full("the disk is full".into()),
+    };
+    assert_eq!(
+        insert_failure(&[], &failure),
+        "insert bangs: the disk is full"
+    );
 }

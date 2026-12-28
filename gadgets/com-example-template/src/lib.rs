@@ -60,31 +60,28 @@ use torchsnap_gadget_sdk::prelude::*;
 
 /// The gadget's state. Its data lives in the SQL table, except for the
 /// query the settle task last finished for.
-struct TemplatePlugin {
+struct TemplateGadget {
     /// The query the user stopped typing at, as the settle task reported
     /// it. `query` shows the settled row while the query on screen is
     /// this one.
     settled: Option<String>,
 }
 
-define_gadget!(TemplatePlugin, views: [ToolsView]);
+define_gadget!(TemplateGadget, views: [ToolsView]);
 
 // =========================================================
 // The gadget
 // =========================================================
 
-impl Gadget for TemplatePlugin {
+impl Gadget for TemplateGadget {
     type Msg = Command;
     const PREFIXES: &'static [&'static str] = &["tpl:"];
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        // Read each setting once at startup so internal state
-        // matches whatever the user configured (or whatever
-        // `manifest.toml`'s `[settings]` defaults set). For
-        // settings read frequently from a hot path, keep the
-        // parsed value in a field of the gadget and refresh it
-        // from `GadgetEvent::SettingChanged`; this example just logs
-        // the values to keep the wiring visible.
+        // A setting is what the user chose, or else the default in
+        // `manifest.toml`'s `[settings]`. Read one where the gadget
+        // uses it: the read is one line, and a copy kept in a field
+        // could go stale.
         let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
         let verbose: bool = settings::get_or("verbose", false);
 
@@ -100,8 +97,8 @@ impl Gadget for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        let plugin = TemplatePlugin { settled: None };
-        Ok((plugin, Cmd::none()))
+        let gadget = TemplateGadget { settled: None };
+        Ok((gadget, Cmd::none()))
     }
 
     fn stop(self) {
@@ -141,10 +138,6 @@ impl Gadget for TemplatePlugin {
                     Err(e) => Cmd::show_message(format!("add a row: {e}")),
                 }
             }
-            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
-                Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::show_message(format!("open URL: {e}")),
-            },
 
             // The message of the settle task `query` started. The
             // model keeps the answer and the launcher queries again, so
@@ -154,12 +147,12 @@ impl Gadget for TemplatePlugin {
                 Cmd::rerun_query()
             }
 
-            // The host coalesces rapid same-key writes (e.g. a
-            // slider being dragged) before this fires, so it is
-            // safe to react to every change; there is no need to
-            // debounce on the gadget side. Push the parsed value
-            // into a field here so later calls see the latest
-            // state. This example just logs the change.
+            // For a gadget that has to act on a change, as ZeroTier
+            // does when its token changes. The host coalesces rapid
+            // writes to one key, such as those of a dragged slider,
+            // before this fires, so the gadget needs no debounce. A
+            // gadget that only reads its settings ignores the event.
+            // The template logs it.
             GadgetEvent::SettingChanged { key, value } => {
                 info!(key = key, value = value.to_string(); "Setting `{key}` changed");
                 Cmd::none()
@@ -204,8 +197,8 @@ impl Gadget for TemplatePlugin {
         }
     }
 
-    // Answers the `stats` item of the settings page by its `message`
-    // value from `manifest.toml`; any other item is the default's error.
+    // Answers the `stats` item of the settings page by its `id` in
+    // `manifest.toml`; any other item is the default's error.
     fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
         let item = request.item.as_str();
         match item {
@@ -214,7 +207,7 @@ impl Gadget for TemplatePlugin {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let matched_prefix = request.matched_prefix.as_deref();
         if query.is_empty() {
@@ -278,7 +271,8 @@ fn trim_log() -> Result<(), String> {
 /// append one.
 fn logged_rows() -> Result<i64, String> {
     let db = sql_storage::connection();
-    let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
+    let row = db
+        .query_one("SELECT COUNT(*) FROM enable_log", &[])
         .map_err(|e| format!("query: {e}"))?;
     Ok(row.and_then(|r| r.integer(0)).unwrap_or(0))
 }
@@ -309,8 +303,6 @@ enum Command {
     Demo,
     /// A row for `enable_log`, from the settings page's view.
     AddRow,
-    /// Open a website.
-    OpenUrl(String),
     /// The settle task finished for this query.
     Settled(String),
     /// The heartbeat timer fired.
@@ -357,19 +349,19 @@ impl View for ToolsView {
     const NAME: &'static str = "tools";
     const TITLE: Option<&'static str> = Some("Tools");
 
-    type Context = TemplatePlugin;
+    type Context = TemplateGadget;
     type Msg = ToolsMsg;
 
     fn open(
-        _plugin: &TemplatePlugin,
+        _gadget: &TemplateGadget,
         _request: OpenRequest,
     ) -> Result<(Self, Cmd<ToolsMsg>), String> {
         Ok((ToolsView { greeted: false }, Cmd::none()))
     }
 
-    fn update(&mut self, _plugin: &TemplatePlugin, event: Event<ToolsMsg>) -> Cmd<ToolsMsg> {
+    fn update(&mut self, _gadget: &TemplateGadget, event: Event<ToolsMsg>) -> Cmd<ToolsMsg> {
         match event {
-            // `to_gadget` runs `TemplatePlugin::update` with the
+            // `to_gadget` runs `TemplateGadget::update` with the
             // message before the view draws again, so the statistics
             // the page reloads count the new row.
             Event::Msg(ToolsMsg::AddRow) => Self::to_gadget(Command::AddRow),

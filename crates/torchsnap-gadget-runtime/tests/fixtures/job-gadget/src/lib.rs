@@ -11,9 +11,9 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::jobs::{self, Budget, Job, JobError, JobOptions, Progress, Step, Tx};
+use torchsnap_gadget_sdk::jobs::{self, Budget, Job, JobError, JobOptions, Progress, Step};
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::SqlValue;
+use torchsnap_gadget_sdk::sql_storage::{SqlValue, Transaction};
 
 /// How many numbers the job writes.
 const TOTAL: i64 = 60_000;
@@ -29,7 +29,7 @@ impl Job for Fill {
     const KEY: &'static str = "fill";
     type Checkpoint = Cursor;
 
-    fn step(cursor: &mut Cursor, tx: &Tx<'_>, budget: &Budget) -> Result<Step, JobError> {
+    fn step(cursor: &mut Cursor, tx: &Transaction<'_>, budget: &Budget) -> Result<Step, JobError> {
         while !budget.spent() && cursor.next < TOTAL {
             tx.execute(
                 "INSERT INTO numbers (n) VALUES (?1)",
@@ -49,7 +49,7 @@ impl Job for Fill {
 
     fn clean_up(
         _cursor: &mut Cursor,
-        tx: &Tx<'_>,
+        tx: &Transaction<'_>,
         _budget: &Budget,
         _why: &jobs::EndReason,
     ) -> Result<Step, JobError> {

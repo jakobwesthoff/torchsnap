@@ -13,7 +13,7 @@ and starts a refresh from DuckDuckGo's download. The settings page has a
 
 ## What it uses
 
-- Entry point: `src/lib.rs`, with `define_gadget!(BangsPlugin)`.
+- Entry point: `src/lib.rs`, with `define_gadget!(BangsGadget)`.
 - Permissions in `manifest.toml`: `clipboard`, `website-metadata`,
   `opener` for `https` and `http`, and `http` for
   `https://duckduckgo.com`.

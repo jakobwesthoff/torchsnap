@@ -31,7 +31,7 @@ What would be lost: a helper an author could write in fifteen lines.
 
 Checked on 2026-12-26: two gadgets hand-write what took the cache's place, a value with its age and the fact that a refresh is running. They are awake (`Probe`, `store_probe`) and ZeroTier (`NetworkList`, `store_poll`). A type such as `Refreshed<T>` could serve both. They differ in one point: after an action awake drops the value, while ZeroTier keeps it and marks it as expired.
 
-Recommendation: delete, and add no replacement. Two users with different rules are too few for a public type. [Give `Gadget::query` a mutable receiver](01MAT292KBSJ2NM1ZGCX4XVP73-give-gadget-query-a-mutable-receiver.md), if it lands, removes the `RefCell` that makes both copies look heavier than they are.
+Recommendation: delete, and add no replacement. Two users with different rules are too few for a public type.
 
 ## Effort and risk
 

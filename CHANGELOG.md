@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Gadget SDK (Rust): `Edges::symmetric(x, y)` in the UI kit, and
+  `Fakes::take_messages(level)` for tests.
+
+### Changed
+
+- Gadget SDK (Rust): every query returns `Row`, a transaction dereferences to
+  its `SqlHandle`, and a job's step gets `&Transaction<'_>`. A gadget that
+  uses SQL changes its source when it moves to this SDK.
+- Gadget SDK (Rust): `Gadget::query` takes `&mut self`. A gadget with a
+  `query` changes its signature when it moves to this SDK.
+- ZeroTier gadget: it keeps only the id and the name of a remembered network,
+  and removes what else it had stored.
+- Gadget template: it reads a setting where it uses it, and it no longer asks
+  for the permission to open links, which it had no use for.
+
+### Removed
+
+- Gadget SDK (Rust): the hook `Gadget::catalog_published` with
+  `CatalogOutcome`, and `StatsReply::into_rows`. The SDK writes the warning
+  about a refused catalog itself.
+- Gadget SDK (Rust): `sql_storage::query_one` and `query_all`, now methods of
+  `SqlHandle`, and `jobs::Tx`.
+
 ### Fixed
 
 - A gadget that panics while you type no longer stops the search. The other

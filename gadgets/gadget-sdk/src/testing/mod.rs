@@ -391,6 +391,17 @@ impl Fakes {
         state::with(|s| std::mem::take(&mut s.logs))
     }
 
+    /// The messages of the records of `level`, oldest first. It takes the
+    /// records as [`Fakes::take_logs`] does, those of other levels included,
+    /// so they are gone for a later call.
+    pub fn take_messages(&self, level: crate::logging::Level) -> Vec<String> {
+        self.take_logs()
+            .into_iter()
+            .filter(|record| record.level == level)
+            .map(|record| record.message)
+            .collect()
+    }
+
     // ---- catalog ------------------------------------------
 
     /// Every catalog the gadget published, oldest first, as the host

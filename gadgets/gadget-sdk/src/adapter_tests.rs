@@ -177,7 +177,7 @@ impl Gadget for Probe {
         }
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
         let query = request.query.as_str();
         match query {
             "chain" => (

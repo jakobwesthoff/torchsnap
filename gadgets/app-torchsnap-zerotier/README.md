@@ -13,7 +13,7 @@ for when that fails.
 
 ## What it uses
 
-- Entry point: `src/lib.rs`, with `define_gadget!(ZeroTierPlugin)`.
+- Entry point: `src/lib.rs`, with `define_gadget!(ZeroTierGadget)`.
   `src/query.rs` holds the intent detection and ranking, `src/actions.rs`
   the actions, `src/auth.rs` the token lookup, `src/history.rs` the SQL
   history and `src/api/` the daemon's HTTP API.

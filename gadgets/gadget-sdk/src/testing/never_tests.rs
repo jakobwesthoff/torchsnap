@@ -24,7 +24,7 @@ impl Gadget for Quiet {
         Cmd::none()
     }
 
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Never>, Cmd<Never>) {
+    fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Never>, Cmd<Never>) {
         let query = request.query.as_str();
         let row = ui::item("found", format!("Found {query}")).scored(10);
         (QueryResponse::results(vec![row]), Cmd::none())

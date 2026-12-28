@@ -16,7 +16,7 @@ use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::catalog_import;
-use crate::{CatalogOutcome, Gadget, data, runtime};
+use crate::{Gadget, data, runtime};
 
 thread_local! {
     /// The tree the host holds, or `None` when this instance published
@@ -24,9 +24,9 @@ thread_local! {
     static PUBLISHED: RefCell<Option<TreeJson>> = const { RefCell::new(None) };
     /// Set by every call that leased the gadget's value mutably.
     static DIRTY: Cell<bool> = const { Cell::new(false) };
-    /// The outcome the gadget was last told of, so one that repeats is
-    /// not told again.
-    static REPORTED: RefCell<Option<CatalogOutcome>> = const { RefCell::new(None) };
+    /// Why the host refused the last catalog, so a refusal that repeats is
+    /// not written again. `None` when it took that catalog.
+    static REFUSAL: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// The gadget's value may have changed, so its catalog may have too.
@@ -37,16 +37,16 @@ pub(crate) fn mark_dirty() {
 /// A new instance on the host holds no catalog yet.
 pub(crate) fn forget_published() {
     PUBLISHED.with(|published| *published.borrow_mut() = None);
-    REPORTED.with(|reported| *reported.borrow_mut() = None);
+    REFUSAL.with(|refusal| *refusal.borrow_mut() = None);
 }
 
-/// Publish the catalog if the call that ends now may have changed it and
-/// it differs from the list the host holds.
 /// The tree of a catalog without an entry, which clears what the host holds.
 fn empty_catalog() -> TreeJson {
     model::encode_catalog::<()>(&[], |_| Ok(String::new())).tree
 }
 
+/// Publish the catalog if the call that ends now may have changed it and
+/// it differs from the list the host holds.
 pub(crate) fn sync<G: Gadget>() {
     if !DIRTY.with(|dirty| dirty.replace(false)) {
         return;
@@ -83,9 +83,7 @@ pub(crate) fn sync<G: Gadget>() {
     if unchanged {
         return;
     }
-    let outcome = CatalogOutcome::from_wit(catalog_import::publish(&crate::tree::to_wit(
-        encoded.tree.clone(),
-    )));
+    let outcome = catalog_import::publish(&crate::tree::to_wit(encoded.tree.clone()));
     // A catalog the host refused leaves its previous list in place, so what
     // the SDK holds as published stays what the host holds: the refused
     // list differs from it and goes out again after the next call that may
@@ -93,13 +91,16 @@ pub(crate) fn sync<G: Gadget>() {
     if outcome.accepted {
         PUBLISHED.with(|published| *published.borrow_mut() = Some(encoded.tree));
     }
-    let again = REPORTED.with(|reported| reported.borrow().as_ref() == Some(&outcome));
-    if !again {
-        // An accepted list is not worth the gadget's time.
-        if !outcome.accepted {
-            runtime::catalog_published::<G>(&outcome);
-        }
-        REPORTED.with(|reported| *reported.borrow_mut() = Some(outcome));
+    let refusal = (!outcome.accepted).then(|| {
+        outcome
+            .reason
+            .unwrap_or_else(|| "no reason given".to_owned())
+    });
+    let last_refusal = REFUSAL.with(|last| last.replace(refusal.clone()));
+    if let Some(reason) = refusal
+        && last_refusal.as_ref() != Some(&reason)
+    {
+        crate::warn!("The host refused the catalog and keeps the entries it had: {reason}");
     }
 }
 

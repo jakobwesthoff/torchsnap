@@ -20,10 +20,11 @@ pub mod status;
 pub mod tasks;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
 use crate::input::parser::{Header, LineError, ParsedLine, collapse_whitespace, parse_line};
 use crate::input::rows::{inner_words, terms_of};
-use crate::sql::{Sql, SqlError, SqlValue};
+use crate::sql::{SqlError, SqlValue};
 
 // =========================================================
 // Tunables
@@ -328,7 +329,7 @@ impl Statements {
     /// Writes the waiting rows, entries first, and empties `pending`.
     pub fn write(
         &self,
-        tx: &torchsnap_gadget_sdk::jobs::Tx<'_>,
+        tx: &torchsnap_gadget_sdk::sql_storage::Transaction<'_>,
         pending: &mut Pending,
     ) -> Result<(), ImportError> {
         for (sql, rows) in [
@@ -365,7 +366,7 @@ pub enum Leftovers {
 /// The tables with a composite key delete by the key as a row value, which
 /// SQLite answers from the primary key without a scan, and the bundled
 /// SQLite has no `DELETE ... LIMIT`.
-pub fn clean_up(db: &impl Sql, which: Leftovers) -> Result<u64, SqlError> {
+pub fn clean_up(db: &SqlHandle, which: Leftovers) -> Result<u64, SqlError> {
     let (comparison, bound) = match which {
         Leftovers::Above(generation) => (">", generation),
         Leftovers::Below(generation) => ("<", generation),
@@ -400,6 +401,6 @@ pub fn clean_up(db: &impl Sql, which: Leftovers) -> Result<u64, SqlError> {
 /// Makes the dictionary uninstalled: nothing is live from this statement
 /// on. The rows stay until [`clean_up`] removes them chunk by chunk, so
 /// no reader sees a half-removed generation.
-pub fn deactivate(db: &impl Sql) -> Result<(), SqlError> {
+pub fn deactivate(db: &SqlHandle) -> Result<(), SqlError> {
     db.execute("DELETE FROM meta", &[]).map(drop)
 }

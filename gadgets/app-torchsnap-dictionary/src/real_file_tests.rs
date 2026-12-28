@@ -143,18 +143,14 @@ fn every_query_of_the_latency_check_answers_in_under_twenty_milliseconds() {
         for hit in result.hits.iter().take(20) {
             let row = rows
                 .iter()
-                .find(|row| row[0] == SqlValue::Integer(hit.entry_id))
+                .find(|row| row.integer(0) == Some(hit.entry_id))
                 .expect("the hit's entry exists");
-            let (
-                SqlValue::Integer(id),
-                SqlValue::Integer(line),
-                SqlValue::Text(de),
-                SqlValue::Text(en),
-            ) = (&row[0], &row[1], &row[2], &row[3])
+            let (Some(id), Some(line), Some(de), Some(en)) =
+                (row.integer(0), row.integer(1), row.text(2), row.text(3))
             else {
                 panic!("an entry row has its columns");
             };
-            let entry = Entry::parse(*id, *line, de, en).expect("an entry parses");
+            let entry = Entry::parse(id, line, de, en).expect("an entry parses");
             row_text(
                 &entry,
                 hit.part as usize,
