@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows one line for each, and an action starts only after a key press or a
   click. In the Rust SDK they are the `system_actions` module.
 - Settings has a button that quits Torchsnap, on the General page under About.
+- On Linux, System Commands lists the commands your desktop can carry out, such
+  as **Lock Screen**, **Sleep** and **Restart**.
 - Gadget SDK (Rust): `Edges::symmetric(x, y)` in the UI kit, and
   `Fakes::take_messages(level)` for tests.
 

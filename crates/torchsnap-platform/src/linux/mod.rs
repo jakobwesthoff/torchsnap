@@ -14,6 +14,7 @@ mod launch;
 mod opener;
 mod overlay;
 mod session;
+mod system_actions;
 mod tray;
 mod window;
 mod x11_overlay;
@@ -25,7 +26,7 @@ use crate::{
     AppLauncher, InstallLayout, MainThreadPlatform, Platform, PlatformSinks, ResourceLookup,
 };
 
-pub use session::{DisplayServer, LinuxSession};
+pub use session::{DisplayServer, LinuxSession, LogindOffers};
 
 /// The Linux services, chosen once from `session`. The only place that
 /// chooses a Linux implementation.
@@ -36,7 +37,20 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
         None => none.app_launcher.clone(),
     };
     let entries = entries::DesktopEntries::from_session(session);
+    let system_calls = system_calls(session);
+    let mut features = none.features;
+    system_calls.turn_on(&mut features);
+    let system_actions = Arc::new(system_actions::LinuxSystemActions {
+        session_bus: session.session_bus.clone(),
+        calls: system_calls,
+    });
     let platform = Platform {
+        features,
+        session: system_actions.clone(),
+        dark_mode: system_actions.clone(),
+        trash: system_actions.clone(),
+        screen_saver: system_actions.clone(),
+        disc_drive: system_actions,
         clipboard: clipboard::from_session(session).unwrap_or_else(|| none.clipboard.clone()),
         app_discovery: Arc::new(entries::apps::DesktopApps::new(entries.clone())),
         system_settings: Arc::new(entries::panes::DesktopPanes::new(
@@ -60,6 +74,37 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
     }
     (platform, main_thread)
 }
+
+/// Picks the call of each system command: the first way of `session` that
+/// exists for it.
+fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
+    use system_actions::{
+        SystemCalls, eject::Eject, gio_trash::GioTrash, gnome_color_scheme::GnomeColorScheme,
+        gnome_screen_saver::GnomeScreenSaver, gnome_session::GnomeSessionManager, logind::Logind,
+    };
+
+    let logind = Logind::from_session(session);
+    // A session manager comes before logind, whose restart and shut down
+    // lose unsaved work without a question.
+    let end = GnomeSessionManager::from_session(session)
+        .map(|way| way.session_end())
+        .or_else(|| logind.as_ref().map(Logind::session_end))
+        .unwrap_or_default();
+    SystemCalls {
+        lock_screen: logind.as_ref().map(Logind::lock_call),
+        sleep: logind.as_ref().and_then(Logind::sleep_call),
+        restart: end.restart,
+        shut_down: end.shut_down,
+        log_out: end.log_out,
+        dark_mode: GnomeColorScheme::from_session(session).map(GnomeColorScheme::toggle_call),
+        empty_trash: GioTrash::from_session(session).map(|way| way.empty_call()),
+        screen_saver: GnomeScreenSaver::from_session(session).map(|way| way.start_call()),
+        eject_disc: Eject::from_session(session).map(|way| way.eject_call()),
+    }
+}
+
+#[cfg(test)]
+mod system_calls_tests;
 
 #[cfg(test)]
 mod tests;

@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use super::{DisplayServer, LinuxSession};
+use super::{DisplayServer, LinuxSession, can_work, optical_drive};
 
 /// A made-up environment of `variables`.
 fn session_of(variables: &[(&str, OsString)]) -> LinuxSession {
@@ -270,4 +270,37 @@ fn the_own_variables_are_those_that_start_with_torchsnap() {
     let mut own = session.own_variables;
     own.sort();
     assert_eq!(own, ["TORCHSNAP_PROFILE_DIR", "TORCHSNAP_TEST_INSTANCE"]);
+}
+
+// =========================================================
+// Buses and drives
+// =========================================================
+
+#[test]
+fn only_na_and_no_of_logind_rule_an_action_out() {
+    for answer in ["yes", "challenge", "inhibited"] {
+        assert!(can_work(answer), "{answer}");
+    }
+    assert!(!can_work("na"));
+    assert!(!can_work("no"));
+}
+
+#[test]
+fn the_optical_drive_is_the_first_sr_device() {
+    let folder = tempfile::tempdir().expect("create a temp dir");
+    for device in ["sda", "sr1", "sr0"] {
+        write_file(&folder.path().join(device), 0o600);
+    }
+    assert_eq!(
+        optical_drive(folder.path()),
+        Some(PathBuf::from("/dev/sr0"))
+    );
+}
+
+#[test]
+fn a_computer_without_an_sr_device_has_no_optical_drive() {
+    let folder = tempfile::tempdir().expect("create a temp dir");
+    write_file(&folder.path().join("nvme0n1"), 0o600);
+    assert_eq!(optical_drive(folder.path()), None);
+    assert_eq!(optical_drive(&folder.path().join("missing")), None);
 }

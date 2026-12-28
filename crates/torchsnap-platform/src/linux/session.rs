@@ -5,9 +5,13 @@
 //! What the desktop session offers this process, read once at start.
 //! [`super::build`] chooses every Linux service from it.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+
+use anyhow::Context as _;
+use ashpd::zbus;
 
 /// What the desktop session offers this process. The only Linux code that
 /// reads the desktop session's environment. A field is a fact or a usable
@@ -48,6 +52,23 @@ pub struct LinuxSession {
     /// Torchsnap only: an app it starts, Torchsnap itself among them,
     /// gets the environment without them.
     pub own_variables: Vec<OsString>,
+    /// The names programs hold on the session bus at start, such as
+    /// `org.gnome.Shell`. They tell which of a desktop's services run.
+    pub bus_names: BTreeSet<String>,
+    /// What logind, systemd's login manager, offers this user. `None`
+    /// without logind.
+    pub logind: Option<LogindOffers>,
+    /// The device of the first optical drive, such as `/dev/sr0`.
+    pub optical_drive: Option<PathBuf>,
+}
+
+/// Which actions logind can carry out, as its `CanSuspend`, `CanReboot`
+/// and `CanPowerOff` answer at start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LogindOffers {
+    pub suspend: bool,
+    pub reboot: bool,
+    pub power_off: bool,
 }
 
 /// The display server a process draws its windows on.
@@ -65,12 +86,23 @@ impl LinuxSession {
     /// session never repeats GPUI's rule for picking a display server.
     pub fn from_environment(display: DisplayServer) -> Self {
         let names: Vec<OsString> = std::env::vars_os().map(|(name, _)| name).collect();
-        Self::from_variables(display, &names, |name| std::env::var_os(name))
+        let session = Self::from_variables(display, &names, |name| std::env::var_os(name));
+        Self {
+            bus_names: session
+                .session_bus
+                .as_deref()
+                .map(bus_names)
+                .unwrap_or_default(),
+            logind: logind_offers(),
+            optical_drive: optical_drive(Path::new("/sys/class/block")),
+            ..session
+        }
     }
 
     /// The session of an environment that holds the variables `names`,
-    /// whose values `variable` answers by name. Tests hand in a made-up
-    /// environment.
+    /// whose values `variable` answers by name. It knows nothing of the
+    /// buses and the drives, which are no variables. Tests hand in a
+    /// made-up environment.
     fn from_variables(
         display: DisplayServer,
         names: &[OsString],
@@ -109,8 +141,97 @@ impl LinuxSession {
                 .cloned()
                 .collect(),
             program_folders,
+            bus_names: BTreeSet::new(),
+            logind: None,
+            optical_drive: None,
         }
     }
+}
+
+// =========================================================
+// Buses and drives
+// =========================================================
+
+/// The names held on the bus at `address`. Without an answer the session
+/// offers none of the services behind them.
+fn bus_names(address: &str) -> BTreeSet<String> {
+    let names = async_io::block_on(async {
+        let connection = zbus::connection::Builder::address(address)
+            .context("read the session bus address")?
+            .build()
+            .await
+            .context("connect to the session bus")?;
+        let reply = connection
+            .call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "ListNames",
+                &(),
+            )
+            .await
+            .context("list the names on the session bus")?;
+        reply
+            .body()
+            .deserialize::<BTreeSet<String>>()
+            .context("read the names on the session bus")
+    });
+    names.unwrap_or_else(|error: anyhow::Error| {
+        log::warn!("cannot tell which services the session runs: {error:#}");
+        BTreeSet::new()
+    })
+}
+
+/// What logind on the system bus offers, `None` when it does not answer.
+fn logind_offers() -> Option<LogindOffers> {
+    let offers = async_io::block_on(async {
+        let connection = zbus::Connection::system()
+            .await
+            .context("connect to the system bus")?;
+        let can = async |question: &str| -> anyhow::Result<bool> {
+            let reply = connection
+                .call_method(
+                    Some("org.freedesktop.login1"),
+                    "/org/freedesktop/login1",
+                    Some("org.freedesktop.login1.Manager"),
+                    question,
+                    &(),
+                )
+                .await
+                .with_context(|| format!("ask logind {question}"))?;
+            let answer: String = reply
+                .body()
+                .deserialize()
+                .with_context(|| format!("read the answer of logind to {question}"))?;
+            Ok(can_work(&answer))
+        };
+        anyhow::Ok(LogindOffers {
+            suspend: can("CanSuspend").await?,
+            reboot: can("CanReboot").await?,
+            power_off: can("CanPowerOff").await?,
+        })
+    });
+    offers
+        .inspect_err(|error| log::info!("logind offers nothing: {error:#}"))
+        .ok()
+}
+
+/// Whether an action logind answers `answer` for can work. Besides `na`
+/// (the computer can't) and `no` (the user may not), the answers can
+/// change while Torchsnap runs or lead to a password question.
+fn can_work(answer: &str) -> bool {
+    !matches!(answer, "na" | "no")
+}
+
+/// The device of the first drive for optical discs, which the kernel
+/// names `sr0`, `sr1` and so on below `block_devices`.
+fn optical_drive(block_devices: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(block_devices)
+        .ok()?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("sr"))
+        .min()
+        .map(|name| Path::new("/dev").join(name))
 }
 
 // =========================================================

@@ -19,13 +19,6 @@ use crate::{PlatformError, PlatformResult};
     clippy::disallowed_methods,
     reason = "the system action traits block until the system took the request on"
 )]
-// TODO: REMOVE the `expect(dead_code)` below with the first Linux system
-// action (todo `01M5Q6BWVG919KRWNQXR2T033N-add-system-commands-on-linux.md`).
-// It is an `expect`, so that action's build fails until it goes.
-#[cfg_attr(
-    not(any(target_os = "macos", test)),
-    expect(dead_code, reason = "only macOS runs system actions so far")
-)]
 pub(crate) fn run(operation: &'static str, mut command: Command) -> PlatformResult<String> {
     let program = command.get_program().to_string_lossy().into_owned();
     let output = command.output().map_err(|source| {
@@ -47,11 +40,6 @@ pub(crate) fn run(operation: &'static str, mut command: Command) -> PlatformResu
 /// The program and the arguments of `command`, for tests that pin what a
 /// service runs.
 #[cfg(test)]
-// Goes with the TODO on `run`.
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only macOS runs system actions so far")
-)]
 pub(crate) fn program_and_arguments(command: &Command) -> (String, Vec<String>) {
     (
         command.get_program().to_string_lossy().into_owned(),

@@ -822,9 +822,10 @@ field only when a row, a start step or a launcher entry reads it.
 macOS has every feature (`Features::ALL`). On Linux, `linux::build`
 starts from `Platform::unsupported()` and puts in each service that has
 a Linux implementation, such as the opener, the tray or the launcher
-window. It turns on none of the features yet. So on Linux, for example,
-the launcher offers none of the system commands, such as locking the
-screen or emptying the trash.
+window. The system commands, such as locking the screen or emptying the
+trash, depend on the desktop. There `linux::build` turns a feature on
+when the session has a way for that command, so the launcher only offers
+what works.
 
 The app compiles for macOS and Linux. Its code branches on
 `cfg(target_os = "macos")` and `cfg(target_os = "linux")`, with no
@@ -847,7 +848,9 @@ On Linux, a service can work differently from one desktop to the next.
 To keep that from spreading through the code, one function chooses:
 `linux::build` in `linux/mod.rs` is the only place that picks a Linux
 implementation (ADR 68). It reads what the desktop session offers from
-a `LinuxSession` (`linux/session.rs`), built once at start. Each
+a `LinuxSession` (`linux/session.rs`), built once at start. It holds
+facts such as the programs on `PATH` and the names that programs hold on
+the session's D-Bus. Each
 implementation that depends on the session has
 `fn from_session(&LinuxSession) -> Option<Self>`, which returns `Some`
 when the session has what it needs.
@@ -873,7 +876,8 @@ A few things never happen in this code:
   specification defines its use, and in logs;
 - a read of the session's environment outside `linux/session.rs`;
 - a check of what the session offers outside a `from_session`;
-- a `Features` field set from the session;
+- a `Features` field set from a field of the session. A feature is on
+  because `linux::build` found a way for it;
 - a trait whose implementations copy a method that doesn't differ
   between them.
 
@@ -886,12 +890,22 @@ which of the three it is.
 |---|---|---|
 | `OverlayWindow` | split | `X11Overlay` (X11), `DialogOverlay` (Wayland), `Unsupported` |
 | `Opener` | chain, when it reveals a file | `XdgOpener` |
+| `UserSession`, `DarkMode`, `Trash`, `ScreenSaver`, `DiscDrive` | split, for each command | one file per way in `linux/system_actions/` |
 | `Clipboard` | split | `DataControlClipboard` (Wayland with data-control), `X11Clipboard` (X11, and Xwayland on other Wayland desktops), `Unsupported` |
 
 The two clipboards, and the one of macOS, live in
 [`torchsnap-clipboard`](../crates/torchsnap-clipboard/README.md) (ADR 74),
 so the check of the session is a function in `linux/clipboard.rs` and not
 a `from_session` of theirs.
+
+The system commands are split further than the other services, because a
+desktop can lock the screen in one way and restart in another. Each file
+in `linux/system_actions/` is one way, such as logind or GNOME's session
+manager, and names the calls it makes. `system_calls` in `linux/mod.rs`
+takes the first way that exists for each command. To support another
+desktop, add a file for its way and pick it there. A test hands
+`system_calls` a made-up session and compares the calls, so nothing
+happens to your computer.
 
 ### The launcher window
 

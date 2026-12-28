@@ -10,6 +10,8 @@ Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run
 
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
+Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md)
+
 ## Context
 
 System Commands puts the actions of the computer into the launcher, such as
