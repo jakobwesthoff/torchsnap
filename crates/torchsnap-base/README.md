@@ -29,8 +29,8 @@ Most modules are small and stand on their own:
 - `fs_read` opens and reads a file without blocking and under a size cap.
 - `search` is the case-insensitive text search behind filtered lists such
   as the console's filter.
-- `unicode` keeps positions in grapheme clusters and in UTF-16 code units
-  apart as types.
+- `unicode` names the unit of highlight positions, UTF-16 code units, as a
+  type.
 
 Three parts are bigger. Each has its own folder under `src/`.
 

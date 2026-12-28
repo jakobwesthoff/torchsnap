@@ -33,13 +33,9 @@ The text field keeps its UTF-16 code, which the platform's text services require
 2. Change it now with its own cut.
 3. Keep UTF-16 and only fix the comments.
 
-Recommendation: 1, and 3 until then. The dead conversion in `torchsnap-base` can go without any of this, which leaves perhaps 50 lines and one unit to gain. That does not pay for a cut on its own.
+Recommendation: 1, and 3 until then. It leaves perhaps 50 lines and one unit to gain. That does not pay for a cut on its own.
 
 Effort: medium.
-
-## Relations
-
-- Relates to: [Remove the match position conversion that no caller uses](01MAT294TGCGV83JJP80SS6FAZ-remove-the-match-position-conversion-that-no-caller-uses.md)
 
 ## Revisit when
 
