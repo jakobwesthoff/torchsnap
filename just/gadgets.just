@@ -228,8 +228,9 @@ wit-gadget-package:
     #!/usr/bin/env bash
     set -euo pipefail
     wasm-tools component wit gadgets/gadget-sdk/wit/ | awk '
+        /^package torchsnap:host@.* \{$/ { host = 1 }
+        host { next }
         /^\/\/\// { held = held $0 "\n"; next }
-        /^package torchsnap:host@.* \{$/ { exit }
         { printf "%s", held; held = ""; print }'
 
 # The released copy of the gadget API, `gadgets/released-api/`, holds the
