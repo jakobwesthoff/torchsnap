@@ -2,6 +2,10 @@
 
 ## Workflow
 
+- Every change is checked against the documentation: `docs/`, the crate
+  READMEs, this file, `README.md`, torchsnap-docs and, less often,
+  torchsnap-web. What needs a change is changed and committed in the same
+  piece of work. State the result, also when nothing needs a change.
 - Run `just fullcycle` before code changes land on `main`. On a work
   branch, a commit whose change stays inside one or a few crates and
   changes no behaviour elsewhere may run only `just fmt-check` plus
