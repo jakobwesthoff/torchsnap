@@ -37,9 +37,7 @@ use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::{
-    CHANGE_DELAY, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
-};
+use super::{CHANGE_DELAY, FooterLine, Launcher, Runnable, gadget_effects, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
@@ -757,25 +755,20 @@ impl Launcher {
             Err(refused) => {
                 log::warn!("the view {view} of {gadget} did not open: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let line = match refused {
-                    OpenRefused::NoSuchView(_) => format!("{name}: this view is not available"),
-                    _ => format!("{name}: the view could not open"),
-                };
+                let line = FooterLine::from_gadget(
+                    &name,
+                    match refused {
+                        OpenRefused::NoSuchView(_) => "this view is not available",
+                        _ => "the view could not open",
+                    },
+                );
                 if rebuild || stacks(&activation) {
                     // The level below shows instead, as for a view that
                     // fails once open.
                     self.go_back(window, cx);
                 }
-                // A refusal can come within a key press, Escape's rebuild,
-                // and the footer clears itself once the key's action ran:
-                // the line is set after that.
-                cx.spawn(async move |this, cx| {
-                    torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                        this.footer_line = Some(FooterLine::error(line));
-                        cx.notify();
-                    }));
-                })
-                .detach();
+                // A refusal can come within a key press, Escape's rebuild.
+                self.show_footer_after_key(line, cx);
                 return;
             }
         };
@@ -1251,7 +1244,7 @@ impl Launcher {
                 let before = open.selected_ui_tree_path(Some(&*window));
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
-                    self.footer_line = Some(FooterLine::error(line));
+                    self.show_footer(FooterLine::error(line), cx);
                 }
                 self.arm_busy_timer(cx);
                 let Some(open) = self.view.as_mut() else {
@@ -1324,13 +1317,13 @@ impl Launcher {
                 // leaves the field its text.
                 self.view = None;
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let line = FooterLine::error(format!("{name}: {reason}"));
+                let line = FooterLine::from_gadget(&name, &reason);
                 if back {
                     // The level the view would have covered, or that a
                     // rebuild could not show, gives way to the one below.
                     self.go_back(window, cx);
                 }
-                self.footer_line = Some(line);
+                self.show_footer(line, cx);
             }
             ViewMessage::Ended { reason, .. } => {
                 self.confirm = None;
@@ -1374,7 +1367,7 @@ impl Launcher {
             match effect {
                 Effect::ShowMessage(text) if stamp.is_none() || current => {
                     let name = gadget_effects::gadget_name(&gadget, cx);
-                    self.footer_line = Some(FooterLine::error(format!("{name}: {text}")));
+                    self.show_footer(FooterLine::from_gadget(&name, &text), cx);
                 }
                 // The host judged `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.
@@ -1562,15 +1555,7 @@ impl Launcher {
             return;
         };
         if open.in_dwell(now, window) {
-            // The footer clears itself on a key press, after the action of
-            // the key ran, so the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         open.user_input(now);
@@ -1689,15 +1674,7 @@ impl Launcher {
             return;
         };
         if open.in_dwell(now, window) {
-            // The footer clears itself on input, after the input ran, so
-            // the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         open.user_input(now);

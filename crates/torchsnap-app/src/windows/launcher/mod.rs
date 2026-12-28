@@ -301,6 +301,11 @@ impl FooterLine {
             text: text.into(),
         }
     }
+
+    /// A gadget's trouble or message, headed by the gadget's `name`.
+    fn from_gadget(name: &str, text: &str) -> Self {
+        Self::error(format!("{name}: {text}"))
+    }
 }
 
 /// A gadget the launcher notice reports.
@@ -724,11 +729,29 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Shows `line` in the footer until the next key, as an action's
-    /// failure is shown.
-    fn show_footer_line(&mut self, line: String, cx: &mut Context<Self>) {
-        self.footer_line = Some(FooterLine::error(line));
+    /// Shows `line` in the footer until the next key.
+    fn show_footer(&mut self, line: FooterLine, cx: &mut Context<Self>) {
+        self.footer_line = Some(line);
         cx.notify();
+    }
+
+    /// Shows `line` once the key that is being handled is done with. Any
+    /// key clears the footer, through a keystroke observer that runs after
+    /// the key's action, so a line the action set directly would be gone
+    /// at once.
+    fn show_footer_after_key(&mut self, line: FooterLine, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.show_footer(line, cx)),
+            );
+        })
+        .detach();
+    }
+
+    /// Says that a key or click did nothing because what it meant had just
+    /// changed.
+    fn refuse_changed(&mut self, cx: &mut Context<Self>) {
+        self.show_footer_after_key(FooterLine::warning(CHANGED_NOTICE), cx);
     }
 
     /// What the status node says: "No results" for a search that found
@@ -961,8 +984,8 @@ impl Launcher {
     /// [`NOTE_DURATION`], or until the next key.
     fn show_note(&mut self, gadget: &GadgetId, text: &str, cx: &mut Context<Self>) {
         let name = gadget_effects::gadget_name(gadget, cx);
-        let line = FooterLine::error(format!("{name}: {text}"));
-        self.footer_line = Some(line.clone());
+        let line = FooterLine::from_gadget(&name, text);
+        self.show_footer(line.clone(), cx);
         self.note_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_DURATION).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
@@ -1120,15 +1143,7 @@ impl Launcher {
             return;
         };
         if self.changed_just_now(&target, cx) {
-            // The footer clears itself on a key press, after the action of
-            // the key ran, so the line is set once that is over.
-            cx.spawn(async move |this, cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
-                    cx.notify();
-                }));
-            })
-            .detach();
+            self.refuse_changed(cx);
             return;
         }
         // Read from the settings model, so a switch flipped a moment ago
@@ -1233,8 +1248,7 @@ impl Launcher {
                 Err(message) => format!("{} failed: {message}", target.title),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.footer_line = Some(FooterLine::error(footer_line));
-                cx.notify();
+                this.show_footer(FooterLine::error(footer_line), cx)
             }));
         })
         .detach();

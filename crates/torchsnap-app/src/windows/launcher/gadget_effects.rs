@@ -11,6 +11,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
+use super::FooterLine;
 use super::session;
 
 /// Acts on the effects of a background call of `gadget_id`, on the main
@@ -65,8 +66,8 @@ fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let Some(window) = session::launcher_window(cx) else {
         return;
     };
-    let line = format!("{name}: {text}");
+    let line = FooterLine::from_gadget(&name, &text);
     torchsnap_ui::released::ignore_released(
-        window.update(cx, |launcher, _, cx| launcher.show_footer_line(line, cx)),
+        window.update(cx, |launcher, _, cx| launcher.show_footer(line, cx)),
     );
 }
