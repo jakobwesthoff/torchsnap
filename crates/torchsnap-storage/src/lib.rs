@@ -16,12 +16,12 @@ mod guest_sql;
 mod sql_storage;
 
 pub use file_storage::{FileStorage, StorageKey};
-pub use guest_sql::LONG_SQL_TIMEOUT;
 pub use guest_sql::{
     BatchError, DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
     MAX_GADGET_MEMORY_BYTES, SqlMemoryBound, TransactionId, TransactionMode,
 };
+pub use guest_sql::{LONG_SQL_TIMEOUT, StatementBounds};
 pub use sql_storage::RowTooLarge;
 #[cfg(any(test, feature = "test-support"))]
 pub use sql_storage::raw_connection;
-pub use sql_storage::{SqlRow, SqlStorage, SqlTransaction, SqlValue, StatementBounds};
+pub use sql_storage::{SqlRow, SqlStorage, SqlTransaction, SqlValue};

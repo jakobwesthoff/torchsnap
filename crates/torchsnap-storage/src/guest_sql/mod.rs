@@ -30,18 +30,19 @@ use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 
 use super::SqlValue;
 use super::sql_storage::SchemaNotChecked;
-use super::sql_storage::{
-    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, WorkerSeams, execute_looking,
-    migrate_bounded, open_confined, query_map_looking,
-};
+use super::sql_storage::{execute_looking, open_confined, query_map_looking};
+use bounds::{BoundsGuard, ClockSlot, GuestStatement, migrate_bounded};
 
 pub(crate) mod alloc;
+pub(crate) mod bounds;
 mod busy;
 mod size;
 
 pub(crate) use busy::SleepStep;
 
 pub use alloc::MAX_GADGET_MEMORY_BYTES;
+pub use bounds::StatementBounds;
+pub(crate) use bounds::WorkerSeams;
 
 /// What one gadget's database may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
