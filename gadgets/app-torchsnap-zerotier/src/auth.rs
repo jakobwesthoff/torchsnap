@@ -23,26 +23,6 @@
 use torchsnap_gadget_sdk::platform::{self, Os};
 use torchsnap_gadget_sdk::{filesystem, settings};
 
-/// Source the resolved token came from. Used by the settings
-/// UI to decide whether to disable the manual-paste field
-/// (auto-detected) or to enable it with an explanatory info
-/// box (manual / failed).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokenSource {
-    /// Found via one of the per-OS canonical filesystem paths.
-    AutoDetected,
-    /// Picked up from the user's manually-pasted setting.
-    ManualPaste,
-    /// Neither path nor manual setting yielded a token.
-    None,
-}
-
-#[derive(Debug, Clone)]
-pub struct ResolvedToken {
-    pub token: String,
-    pub source: TokenSource,
-}
-
 /// Per-OS list of candidate auth-token paths. Order matters:
 /// the resolver tries them top-to-bottom, first readable wins.
 ///
@@ -96,32 +76,17 @@ fn bytes_to_token(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// Top-level resolver. Used by `enable()` and after the user
-/// edits the manual-paste setting.
-pub fn resolve() -> ResolvedToken {
+/// The token, or `None` when neither a file nor the setting holds one.
+/// Used by `start` and after the user edits the manual-paste setting.
+pub fn resolve() -> Option<String> {
     let os = platform::current_os();
     let user_config = paths_resolve("${xdg-config}");
     let candidates = candidate_paths(&os, &user_config);
-    if let Some(token) = read_first_readable(&candidates) {
-        return ResolvedToken {
-            token,
-            source: TokenSource::AutoDetected,
-        };
-    }
-
-    let manual: String = settings::get_or_else("manual_token", String::new);
-    let trimmed = manual.trim();
-    if !trimmed.is_empty() {
-        return ResolvedToken {
-            token: trimmed.to_string(),
-            source: TokenSource::ManualPaste,
-        };
-    }
-
-    ResolvedToken {
-        token: String::new(),
-        source: TokenSource::None,
-    }
+    read_first_readable(&candidates).or_else(|| {
+        let manual: String = settings::get_or_else("manual_token", String::new);
+        let trimmed = manual.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    })
 }
 
 /// Wrapper around `path_resolver::resolve` with a graceful fallback —

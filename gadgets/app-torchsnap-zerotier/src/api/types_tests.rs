@@ -34,8 +34,6 @@ fn parses_ok_status() {
     assert_eq!(net.status, NetworkStatus::Ok);
     assert_eq!(net.id, "abcdef0123456789");
     assert_eq!(net.assigned_addresses, vec!["10.147.17.42/24".to_string()]);
-    assert_eq!(net.routes.len(), 1);
-    assert_eq!(net.dns.as_ref().unwrap().servers, vec!["10.147.17.1"]);
 }
 
 #[test]
@@ -81,15 +79,4 @@ fn missing_optional_fields_default_cleanly() {
     let json = r#"{"id":"x","name":"","status":"REQUESTING_CONFIGURATION"}"#;
     let net: Network = serde_json::from_str(json).expect("parse");
     assert_eq!(net.assigned_addresses.len(), 0);
-    assert_eq!(net.routes.len(), 0);
-    assert!(net.dns.is_none());
-}
-
-#[test]
-fn parses_status_endpoint() {
-    let json = r#"{"address":"deadbeef01","online":true,"version":"1.14.2"}"#;
-    let s: Status = serde_json::from_str(json).expect("parse");
-    assert_eq!(s.address, "deadbeef01");
-    assert!(s.online);
-    assert_eq!(s.version, "1.14.2");
 }

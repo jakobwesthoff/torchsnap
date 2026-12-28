@@ -177,6 +177,15 @@ fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
 }
 
 #[test]
+fn an_accepted_token_validates_whatever_the_status_body_says() {
+    let mut gadget = start_with_token();
+
+    let _ = answer_status(&mut gadget, answer(200, ""));
+
+    assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+}
+
+#[test]
 fn a_request_the_host_refuses_leaves_the_daemon_unreachable() {
     let mut gadget = start_with_token();
 
@@ -420,7 +429,7 @@ fn forgetting_a_network_that_is_not_joined_only_drops_the_history_row() {
     let mut gadget = start_validated();
     let db = history::connection();
     db.execute(
-        "INSERT INTO networks (id, name, first_seen, last_seen) VALUES ('8056c2e21c000002', 'old', 1, 2)",
+        "INSERT INTO networks (id, name) VALUES ('8056c2e21c000002', 'old')",
         &[],
     )
     .expect("inserts");
@@ -488,10 +497,7 @@ fn toggling_a_network_that_is_not_joined_joins_it_and_records_a_placeholder() {
         .iter()
         .find(|row| row.id == OTHER_ID)
         .expect("placeholder row");
-    assert_eq!(
-        row.last_status.as_deref(),
-        Some("\"REQUESTING_CONFIGURATION\"")
-    );
+    assert_eq!(row.name, "", "the daemon has not named it yet");
 }
 
 #[test]

@@ -36,7 +36,6 @@ mod query;
 use torchsnap_gadget_sdk::cache::DEFAULT_TTL;
 
 use api::{ApiError, Client, Network, NetworkStatus};
-use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
 /// The gadget's value.
@@ -53,10 +52,6 @@ define_gadget!(ZeroTierGadget);
 // =========================================================
 
 struct Runtime {
-    /// Resolved auth-token result. `None` until the first
-    /// `initialize`, which `start` runs, so it is always present on a
-    /// started gadget, possibly with `TokenSource::None`.
-    auth: Option<ResolvedToken>,
     /// API client built from the resolved token.
     client: Option<Client>,
     /// Last token-validation outcome (from `GET /status`).
@@ -108,7 +103,6 @@ impl NetworkList {
 impl Runtime {
     fn new() -> Self {
         Self {
-            auth: None,
             client: None,
             auth_state: AuthState::Unconfigured,
             last_auth_attempt: None,
@@ -179,16 +173,13 @@ enum AuthState {
 
 fn initialize(runtime: &mut Runtime) -> Option<Client> {
     runtime.last_auth_attempt = Some(Instant::now());
-    let resolved = auth::resolve();
-    runtime.auth = Some(resolved.clone());
-
-    if matches!(resolved.source, TokenSource::None) {
+    let Some(token) = auth::resolve() else {
         runtime.auth_state = AuthState::Unconfigured;
         runtime.client = None;
         return None;
-    }
+    };
 
-    let client = Client::new(resolved.token.clone());
+    let client = Client::new(token);
     runtime.auth_state = AuthState::Checking;
     runtime.client = Some(client.clone());
 
@@ -260,7 +251,7 @@ fn merge_saved_networks() -> Result<usize, String> {
         torchsnap_gadget_sdk::filesystem::read(&path).map_err(|e| format!("read: {e:?}"))?;
     let json = String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))?;
     let db = history::connection();
-    history::import_saved_networks(&db, &json, time::now_unix_ms())
+    history::import_saved_networks(&db, &json)
 }
 
 // =========================================================
@@ -413,9 +404,8 @@ impl ZeroTierGadget {
             // one, so seeing every poll is safe, and polls come at most
             // once a second.
             let db = history::connection();
-            let now = time::now_unix_ms();
             for network in networks {
-                let _ = history::upsert_observed(&db, network, now);
+                let _ = history::upsert_observed(&db, &network.id, &network.name);
             }
         }
         let list = &mut self.runtime.networks;
@@ -462,7 +452,7 @@ async fn apply_change(client: Client, network_id: &str, change: Change) -> Resul
         Change::Toggle if joined => actions::disconnect(&client, network_id).await,
         Change::Toggle => {
             let name_hint = lookup_name_hint(&live, network_id);
-            actions::connect(&client, &db, network_id, &name_hint, time::now_unix_ms()).await
+            actions::connect(&client, &db, network_id, &name_hint).await
         }
         Change::Forget => actions::forget(&client, &db, network_id, joined).await,
     };

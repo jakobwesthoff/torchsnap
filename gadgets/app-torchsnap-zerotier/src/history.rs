@@ -12,78 +12,39 @@
 //! "Stored, not currently joined" so the launcher can
 //! still surface them as candidates for re-Connect.
 //!
-//! Schema: `id TEXT PRIMARY KEY, name TEXT, first_seen INTEGER,
-//! last_seen INTEGER, last_status TEXT NULL,
-//! last_snapshot TEXT NULL` (see `migrations/001_init.sql`).
+//! A remembered network is its id and its name (see `migrations/`).
 
 use serde::Deserialize;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle, SqlValue};
-
-use crate::api::Network;
 
 /// One row from the `networks` table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
     pub id: String,
     pub name: String,
-    pub first_seen: i64,
-    pub last_seen: i64,
-    pub last_status: Option<String>,
-    pub last_snapshot: Option<String>,
 }
 
-/// Insert or update a row from a live daemon observation.
-/// `now_unix_ms` is injected rather than read from a clock so tests
-/// stay deterministic and the gadget doesn't need a wall-clock
-/// host import for what is really just a free-running counter.
-pub fn upsert_observed(db: &SqlHandle, net: &Network, now_unix_ms: i64) -> Result<(), String> {
-    let snapshot =
-        serde_json::to_string(net).map_err(|e| format!("serialize network snapshot: {e}"))?;
-    // `INSERT ... ON CONFLICT(id) DO UPDATE` keeps `first_seen`
-    // pinned to the original timestamp and rolls forward only
-    // the live-state columns.
-    // The `CASE` on `name` preserves a previously-captured
-    // name when the current observation carries an empty one
-    // (typical right after a first-time Connect, when the
-    // daemon is still in `RequestingConfiguration` and hasn't
-    // pulled the network's config from the controller yet).
-    // Without it, every empty-name observation would erase a
-    // name we'd already learned, forcing the user back to
+/// Remember a network the daemon lists or was asked to join.
+pub fn upsert_observed(db: &SqlHandle, id: &str, name: &str) -> Result<(), String> {
+    // An empty name leaves a known one in place. It is what the daemon
+    // reports right after a first-time Connect, while it is still in
+    // `RequestingConfiguration` and has not pulled the network's config
+    // from the controller. Overwriting would force the user back to
     // searching by id.
     db.execute(
-        "INSERT INTO networks
-         (id, name, first_seen, last_seen, last_status, last_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-             name          = CASE WHEN excluded.name = ''
-                                  THEN name
-                                  ELSE excluded.name
-                             END,
-             last_seen     = excluded.last_seen,
-             last_status   = excluded.last_status,
-             last_snapshot = excluded.last_snapshot",
-        &[
-            SqlValue::from(net.id.as_str()),
-            SqlValue::from(net.name.as_str()),
-            SqlValue::from(now_unix_ms),
-            SqlValue::from(now_unix_ms),
-            SqlValue::from(serde_json::to_string(&net.status).unwrap_or_default()),
-            SqlValue::from(snapshot),
-        ],
+        "INSERT INTO networks (id, name) VALUES (?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name
+         WHERE excluded.name <> ''",
+        &[SqlValue::from(id), SqlValue::from(name)],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Read every row, newest-seen first.
+/// Read every row.
 pub fn list_all(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
     let rows = db
-        .query(
-            "SELECT id, name, first_seen, last_seen, last_status, last_snapshot
-         FROM networks
-         ORDER BY last_seen DESC",
-            &[],
-        )
+        .query("SELECT id, name FROM networks", &[])
         .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
@@ -91,10 +52,6 @@ pub fn list_all(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
             Some(HistoryRow {
                 id: row.text(0)?.to_string(),
                 name: row.text(1)?.to_string(),
-                first_seen: row.integer(2)?,
-                last_seen: row.integer(3)?,
-                last_status: row.text(4).map(|s| s.to_string()),
-                last_snapshot: row.text(5).map(|s| s.to_string()),
             })
         })
         .collect())
@@ -112,24 +69,16 @@ pub fn forget(db: &SqlHandle, id: &str) -> Result<(), String> {
 /// gadget already knows about are not overwritten so daemon
 /// observations remain authoritative once we have them.
 /// Returns the number of newly-inserted rows.
-pub fn import_saved_networks(
-    db: &SqlHandle,
-    json: &str,
-    now_unix_ms: i64,
-) -> Result<usize, String> {
+pub fn import_saved_networks(db: &SqlHandle, json: &str) -> Result<usize, String> {
     let entries = parse_saved_networks(json)?;
     let mut inserted = 0;
     for entry in entries {
         let result = db
             .execute(
-                "INSERT OR IGNORE INTO networks
-             (id, name, first_seen, last_seen, last_status, last_snapshot)
-             VALUES (?, ?, ?, ?, NULL, NULL)",
+                "INSERT OR IGNORE INTO networks (id, name) VALUES (?, ?)",
                 &[
                     SqlValue::from(entry.id.as_str()),
                     SqlValue::from(entry.name.as_str()),
-                    SqlValue::from(now_unix_ms),
-                    SqlValue::from(now_unix_ms),
                 ],
             )
             .map_err(|e| e.to_string())?;
