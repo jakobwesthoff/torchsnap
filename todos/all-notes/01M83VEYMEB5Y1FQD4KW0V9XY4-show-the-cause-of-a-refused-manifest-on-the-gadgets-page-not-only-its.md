@@ -14,7 +14,7 @@ Found on the manifest plan (2026-11-21). `LoadFailure::reason` (`crates/torchsna
 
 Pinned in `crates/torchsnap-gadget-host/src/error_texts.rs` (read 2026-11-23; the cron schedule error that was the second example is gone with the schedules, 2026-12-03):
 
-- A TOML parse error spans several lines. For `[permissions]\nsql_storage = true` the page shows `invalid manifest: TOML parse error at line 10, column 1`. The cause (`unknown field `sql_storage`, expected one of `opener`, `http`, ...`) is on a later line and is dropped.
+- A TOML parse error spans several lines. For `[permissions]\nsql_storage = true` the page shows `invalid manifest: TOML parse error at line <n>, column 1`. The cause (`unknown field `sql_storage`, expected one of `opener`, `http`, ...`) is on a later line and is dropped.
 
 The install review shows the whole chain (`rejected` in the same file), so the author sees the cause there but not on the Gadgets page.
 

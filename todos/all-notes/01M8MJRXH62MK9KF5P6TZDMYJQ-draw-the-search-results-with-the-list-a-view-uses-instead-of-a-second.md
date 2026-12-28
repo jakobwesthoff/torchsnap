@@ -31,7 +31,7 @@ The result list's own machinery, in `crates/torchsnap-app/src/windows/launcher/`
 - `actions.rs`: `move_selection` and `page_selection` (287 to 344) beside `move_view_selection`.
 - `confirm.rs`: `ConfirmTarget::Row` beside `ConfirmTarget::ViewActionable`.
 
-The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyboard` (selection by key, reveal generations), `primitive/collection.rs` and `primitive/lines.rs` (rows, wheel steps, scrollbar, rest), `view_keyboard.rs`, `view.rs` (`in_dwell`, `point_view`, `run_view_slot`).
+The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyboard` (selection by key, reveal generations), `primitive/collection.rs` and `primitive/lines.rs` (rows, wheel steps, scrollbar, rest), `views/keyboard.rs`, `view.rs` (`in_dwell`, `point_view`, `run_view_slot`).
 
 Branches on which of the two shows: `actions.rs` 275, 366; `mod.rs` 1545, 1606, 1620, 1635; `view_panel.rs`/`results_panel.rs` footers; `request_visible_icons` (1747 to 1773) gathers icons three ways.
 

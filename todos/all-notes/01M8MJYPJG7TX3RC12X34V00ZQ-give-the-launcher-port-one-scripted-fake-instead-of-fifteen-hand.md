@@ -33,7 +33,7 @@ The calls of an open view are not part of this. `test_support/views.rs` holds on
 - its module doc: "A stand-in launcher port over the real system but without the host crates. It searches the installed apps ... and answers the way the host does: a catalog batch first, then a slower "query gadget" batch from another thread";
 - it has its own `fuzzy_match`, `url_encode`, `APP_DIRS` over `/Applications`, and `std::thread::sleep` in its search thread;
 - its tests check that matcher, the URL encoding and the streaming order of the mock itself;
-- users: `windows/launcher/content_images_tests.rs` builds it seven times through `port()` only to have some port for `LauncherJobs::new`. No binary, example or doc names it.
+- users: `views/content_images_tests.rs` builds it seven times through `port()` only to have some port for `LauncherJobs::new`. No binary, example or doc names it.
 
 ## Why it is worth less than it costs
 

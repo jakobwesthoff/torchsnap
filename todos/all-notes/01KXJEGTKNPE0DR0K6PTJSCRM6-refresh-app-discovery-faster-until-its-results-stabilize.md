@@ -196,7 +196,7 @@ incident are gated behind stability.
   new path until stability is reached, because the old entry is never
   removed additively. Launching the old entry fails if the bundle is gone.
   `execute()` already returns an error result for that case
-  (`AppLauncherGadget::execute` via `opener.open_path`).
+  (`AppLauncherGadget::execute` via `InstalledApps::launch`).
 - Between searches nothing refreshes, warm-up or not. This is unchanged
   from today.
 

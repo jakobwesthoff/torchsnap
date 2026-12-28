@@ -13,7 +13,7 @@ The type-scale rule in `crates/torchsnap-architecture/tests/architecture/sizes.r
 is done: `6142bf190` moved the host's raw text sizes (`ROW_TEXT_SIZE`,
 `ADDRESS_TEXT_SIZE` and the like) onto the type scale, and `1a61aa5f7`
 makes the rule refuse constants named `*RADIUS`, `*HEIGHT` or `*SIZE` that
-hold a number, with planted tests (`sizes.rs`, module `planted`, around line 487). A size
+hold a number, with planted tests (`sizes.rs`, module `planted`). A size
 that arrives through a parameter or a variable still passes unseen:
 
 - `identity_block` in `crates/torchsnap-app/src/windows/settings/install/modal.rs`

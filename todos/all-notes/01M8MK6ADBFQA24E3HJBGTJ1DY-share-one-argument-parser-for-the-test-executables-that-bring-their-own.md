@@ -39,7 +39,7 @@ Small. One module moved, one inline parser replaced. Check on the Mac with `tool
 
 ## Also found by Fable
 
-A different view on the third executable: `trap_handler_signals` may not need a parser at all, because the test itself can go. Its module doc says what it guards: "wasmtime 49 aborted the whole process on an interrupted wait (`mach_msg failed ...`, wasmtime issue 14393); from 50 on the wait resumes." `Cargo.lock` holds wasmtime 51.0.0 and `crates/torchsnap-gadget-runtime/Cargo.toml` asks for `51.0`. So the 150 lines test a fix that lives in the dependency, on macOS only, with an executable of their own that links wasmtime and a hand-written command line. It is a regression test for someone else's code.
+A different view on the third executable: `trap_handler_signals` may not need a parser at all, because the test itself can go. Its module doc says what it guards: "wasmtime 49 aborted the whole process on an interrupted wait (`mach_msg failed ...`, wasmtime issue 14393); from 50 on the wait resumes." `Cargo.lock` holds wasmtime 52.0.1 and `crates/torchsnap-gadget-runtime/Cargo.toml` asks for `52.0.1`. So the 150 lines test a fix that lives in the dependency, on macOS only, with an executable of their own that links wasmtime and a hand-written command line. It is a regression test for someone else's code.
 
 What it costs to drop: if a later wasmtime broke the trap handler under SIGCHLD again, the command capability would abort the app on macOS and no test would say so first. That is the case to weigh. A comment at the wasmtime requirement ("not below 50: issue 14393") keeps the knowledge without the test.
 

@@ -13,7 +13,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, perfor
 ## Finding
 
 - `just/workspace.just`, `lint-workspace-release`: `cargo clippy --workspace --release -- -D warnings`, part of `lint-workspace` and so of `fullcycle`.
-- `docs/development.md` ("Lints") gives its two purposes: code and imports under `#[cfg(debug_assertions)]` or its negation ("Three places in the workspace have such code": `torchsnap-gadget-host/src/discovery.rs`, `torchsnap-platform/src/resources.rs` and its tests), and linting the libraries without the test features that `--all-targets` turns on. It names the price: "It checks the whole dependency graph in the release profile, the first time on a machine cold (153 s on that Linux machine)", and allows gates to skip it when no changed file names `debug_assertions`.
+- `docs/development.md` ("Lints") says the release pass "catches code under `cfg(debug_assertions)` and imports only one of the two profiles uses". The pass also lints the libraries without the test features that `--all-targets` turns on.
 - The sites today (`rg debug_assertions crates gadgets`):
   - `crates/torchsnap-platform/src/resources.rs`: two definitions of `checkout_root()`, the release one returns `None`.
   - `crates/torchsnap-gadget-host/src/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
@@ -29,7 +29,7 @@ The release profile is a second build universe: its check artifacts for gpui, wa
 
 1. Write the two sites as `if cfg!(debug_assertions) { ... }`. Both branches then type-check and lint in every build.
 2. Change `lint-workspace-release` to the debug profile (and rename it, for example `lint-workspace-plain`): libraries and binaries, no test targets, no test features.
-3. Delete `a_release_build_has_no_checkout_place`, which no run executes, and the skip rule for the release lint in the gate scripts and in `docs/development.md`.
+3. Delete `a_release_build_has_no_checkout_place`, which no run executes, and the skip rule for the release lint in the gate scripts; update `docs/development.md`.
 
 What would be lost: with `#[cfg]` the release binary provably holds no trace of the developer-only code; with `cfg!` the optimiser removes the dead branch, including the `CARGO_MANIFEST_DIR` string, but that is the optimiser's doing. `tools/verify-bundle --check-paths` already fails a release bundle that contains a path of the build machine, so a leak would stop the release. If that is not enough for `resources.rs` (its comment says "the binary carries no path of the machine that built it"), keep the attribute there and accept that the one-line `None` function is only compiled by `just bundle`.
 

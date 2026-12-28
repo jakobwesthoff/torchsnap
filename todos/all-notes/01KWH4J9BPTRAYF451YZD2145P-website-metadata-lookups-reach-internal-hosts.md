@@ -75,8 +75,8 @@ no IP filtering on either.
   host, port, or path, since reqwest rejects non-http(s) schemes. The only mitigations are a
   2 s timeout and a 256 KB cap. This path is **blind to the gadget**. The
   response is stored to disk (`FaviconStore`) and returned as an
-  `EntryIcon::AssetIcon(url)` string, not as bytes, so the guest never
-  reads the favicon body. At most it learns "image-shaped" (AssetIcon
+  `favicon` reference (`EntryIcon::Favicon` in the host), not as bytes, so the guest never
+  reads the favicon body. At most it learns "image-shaped" (a favicon
   versus the `globe-alt` HeroIcon). This is a blind internal GET, with side effects and port
   probing, and not a read primitive.
 - **(d) `data:` inline.** `decode_data_uri` (`metadata.rs`, around line 99)

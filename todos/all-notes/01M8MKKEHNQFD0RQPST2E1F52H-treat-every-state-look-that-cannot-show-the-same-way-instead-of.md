@@ -88,7 +88,7 @@ refused. No pixels change.
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: small. Holds against the code.
-- Correction: the review brief (`common.md`) records the round 82 decision as "a `pressed` look needs a `hover` look: documented and refused rather than supported". So the precedent is refusal, which also matches ADR 50 (the host repairs nothing). I would take option 1, refuse every state look or `color_in` state outside an actionable (with `selected` allowed in a placeholder), after the sweep of the kit and the bundled trees the todo asks for.
+- Correction: the review brief of that round records the round 82 decision as "a `pressed` look needs a `hover` look: documented and refused rather than supported". So the precedent is refusal, which also matches ADR 50 (the host repairs nothing). I would take option 1, refuse every state look or `color_in` state outside an actionable (with `selected` allowed in a placeholder), after the sweep of the kit and the bundled trees the todo asks for.
 - Do with 01M8MK95XH.
 - Sweep of 2026-12-05: `docs/spec/gadget-ui.md`, "States", now allows "a `pressed` look or colour with or without a `hover` one", so the round 82 precedent of refusing a `pressed` look without `hover` is no longer in the spec. Check the precedent before choosing option 1.
 

@@ -132,7 +132,7 @@ frecency history (`find` reads `used_emoji` twice per key).
 
 - `emoji-index-0001-*.patch`: the measured prototype with the `old-search` feature and the native bench (one commit).
 - `emoji-index-0002-*.patch`: work in progress on top of it, the `search` module as designed, with words, index, hits, order and highlights written and tested; `search::find`, which joins them, is a stub (33 of 70 tests passed). The renames of asqr 250 are not done yet. Not reviewed, stopped, not merged.
-- Both patches are made against `31fcafcf0` (main of 2026-12-07) and touch `gadgets/emoji-picker` and `gadgets/Cargo.lock` only. That directory is `gadgets/app-torchsnap-emoji-picker` since `cad360e65`, and the gadget has changed with the API cuts from 0.14 to 0.17, so change the paths in the patches first, then apply them with `git am --3way` and expect conflicts in `lib.rs` and `tests.rs`.
+- Both patches are made against `31fcafcf0` (main of 2026-12-07) and touch `gadgets/emoji-picker` and `gadgets/Cargo.lock` only. That directory is `gadgets/app-torchsnap-emoji-picker` since `cad360e65`, and the gadget has changed with the API cuts from 0.14 to 0.18, so change the paths in the patches first, then apply them with `git am --3way` and expect conflicts in `lib.rs` and `tests.rs`.
 - The full spec (`emoji-index-spec.md`), the review ledger (26 findings, 19 distinct, `emoji-index-review-ledger.md`) and the measurements (`emoji-index-mac-results.md`, `emoji-latency-report.md`) are attached to this todo.
 
 ## Revisit when

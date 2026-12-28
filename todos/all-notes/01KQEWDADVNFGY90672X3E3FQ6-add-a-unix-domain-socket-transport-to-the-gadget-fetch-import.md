@@ -10,7 +10,7 @@ origin: discussion
 
 Gadgets that integrate with a local daemon often expose that daemon's API over a Unix domain socket, and the fetch host import cannot reach such a socket today. Docker, Podman, pueue and similar daemons are examples. The matter needs heavy discussion before anyone implements it. It was spun off from the ZeroTier integration discussion. ZeroTier does not need it, since it uses TCP loopback to `localhost:9993`, but this is the single most likely future extension to the fetch host import.
 
-Since step R3 of the GPUI rewrite (2026-11-20) the "fetch host import" is `http.start`, which takes the `http-request` record of the `torchsnap:host` package (`gadgets/gadget-sdk/wit/deps/host/host.wit`) and runs on the host's request table; the blocking `http.fetch` is gone. Every shape below that changes `http-request` or adds an interface is a minor of `torchsnap:host`, and is cheapest before the gadget API is declared 1.0 (`gadgets/released-api/README.md`, "Before 1.0"; the package is at 0.17.0).
+Since step R3 of the GPUI rewrite (2026-11-20) the "fetch host import" is `http.start`, which takes the `http-request` record of the `torchsnap:host` package (`gadgets/gadget-sdk/wit/deps/host/host.wit`) and runs on the host's request table; the blocking `http.fetch` is gone. Every shape below that changes `http-request` or adds an interface is a minor of `torchsnap:host`, and is cheapest before the gadget API is declared 1.0 (`gadgets/released-api/README.md`, "Before 1.0"; the package is at 0.18.0).
 
 ## Why we need it
 

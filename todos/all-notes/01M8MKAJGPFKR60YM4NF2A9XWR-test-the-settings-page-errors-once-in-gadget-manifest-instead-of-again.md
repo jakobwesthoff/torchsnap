@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 ---
 # Test the settings page errors once in gadget-manifest instead of again in gadget-host
 
-`crates/torchsnap-gadget-host/src/page_error_texts.rs` holds 65 tests that pin the full text of each `[settings-page]` validation error. All but one call only `Manifest::parse` from `torchsnap-gadget-manifest` and format the error. So they test the manifest crate from the host crate, where `gadgets/gadget-manifest/src/settings_page_tests.rs` (31 tests) and `page_tests.rs` (44 tests) already check the same rules, many with the same full text. One place for the texts, a table there, and two host tests for what the host adds would cover the same.
+`crates/torchsnap-gadget-host/src/page_error_texts.rs` holds 65 tests that pin the full text of each `[settings-page]` validation error. All but one call only `Manifest::parse` from `torchsnap-gadget-manifest` and format the error. So they test the manifest crate from the host crate, where `gadgets/gadget-manifest/src/settings_page_tests.rs` and `page_tests.rs` already check the same rules, many with the same full text. One place for the texts, a table there, and two host tests for what the host adds would cover the same.
 
 ## Finding
 

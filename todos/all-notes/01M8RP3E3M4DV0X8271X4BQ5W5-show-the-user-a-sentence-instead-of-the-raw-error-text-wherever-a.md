@@ -15,8 +15,8 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 
 ## What the code shows (read 2026-12-01)
 
-- The sentence is built in `crates/torchsnap-app/src/models/login_item.rs` (`failure_sentence`, around line 90: `format!("Launch at login could not be changed: {error}")`) and again in `crates/torchsnap-app/src/windows/settings/pages/general.rs` (around line 254), shown by the Welcome window and the General page.
-- `{error}` is a `PlatformError::failed(operation, detail)` of `crates/torchsnap-platform`, whose text starts with the operation name, here `LoginItem::set_enabled`. The fake in `crates/torchsnap-platform/src/fake/mod.rs` (around line 267) supplies "set to fail by the test". A real macOS failure would show the same operation name with the system's detail.
+- The sentence is built in `crates/torchsnap-app/src/models/login_item.rs` (`failure_sentence`, around line 90: `format!("Launch at login could not be changed: {error}")`) and again in `login_error` in `crates/torchsnap-app/src/windows/settings/pages/general.rs`, shown by the Welcome window and the General page.
+- `{error}` is a `PlatformError::failed(operation, detail)` of `crates/torchsnap-platform`, whose text starts with the operation name, here `LoginItem::set_enabled`. The fake in `crates/torchsnap-platform/src/fake/mod.rs` (`record`) supplies "set to fail by the test". A real macOS failure would show the same operation name with the system's detail.
 - Other places show a platform error the same way, for example `SingleInstance::acquire failed: ...` (`crates/torchsnap-app/src/single_instance_tests.rs` shows the text).
 
 ## To discuss

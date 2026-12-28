@@ -6,7 +6,7 @@ impact: low
 ---
 # Fix the always-empty migrations list in the bridge's SqlConfig
 
-The bridge builds its `SqlConfig` with a `migrations` list that is always empty, even for gadgets that declare migrations. The field is dead data with a misleading name, and the test-only config repeats the db-path convention, so it can drift from the production path.
+The bridge builds its `SqlConfig` with a `migrations` list that is always empty, even for gadgets that declare migrations. The field is dead data with a misleading name, and only tests read the config, so they can drift from the production path.
 
 ## Problem
 `WasmGadgetBridge::new` builds its `SqlConfig` with an
@@ -17,7 +17,7 @@ always-empty migrations vector (`WasmGadgetBridge::new` in
 let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
     None => SqlConfig::None,
     Some(_) => SqlConfig::Configured {
-        db_path: gadget_data.join("sql").join("storage.sqlite3"),
+        db_path: torchsnap_base::app_dirs::gadget_database_path(app_data_dir, &gadget_id),
         migrations: Arc::new(vec![]),
     },
 };
@@ -34,11 +34,10 @@ misleading name: it always says "no migrations" even for gadgets
 that declare some. Both fields carry `#[allow(dead_code)]` there,
 which the project's rule against silencing lints also wants gone.
 
-There is also a second copy of the db-path convention here:
-`gadget_data.join("sql").join("storage.sqlite3")` must match
-whatever path the caps provisioning uses when it actually opens
-the database. If the two ever diverge, the tests validate a path
-production never touches.
+The bridge also computes its own database path. It uses
+`gadget_database_path`, as the caps provisioning does when it actually
+opens the database, but if the two calls ever diverge, the tests
+validate a path production never touches.
 
 ## Impact
 Misleading structure for future readers; a test-only shadow of

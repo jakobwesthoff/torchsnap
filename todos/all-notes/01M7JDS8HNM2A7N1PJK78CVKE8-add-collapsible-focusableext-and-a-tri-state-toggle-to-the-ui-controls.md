@@ -12,7 +12,7 @@ tags: [gpui-rewrite, api-design]
 
 ## Goal
 
-Controls share a collapsed state and a focus ring switch through traits, and `Checkbox` and `Switch` can show a mixed state, once a control needs one.
+Controls share a collapsed state and a focus ring switch through traits, and `Switch` and a checkbox (`torchsnap-ui` has none today) can show a mixed state, once a control needs one.
 
 ## Prior art
 
@@ -24,7 +24,7 @@ Controls share a collapsed state and a focus ring switch through traits, and `Ch
 - `Collapsible` and `FocusableExt` come later than the first round.
 - A tri-state toggle waits until a control needs a mixed state. A "select all" checkbox would be the first.
 - `Sizable` does not map to `Icon`: `Icon::size` takes a free pixel side, not a size class.
-- `Selectable` covers `SidebarItem` and `ListRow`. A segment option is data of `SegmentedControl`, and a segment's state is a toggle state, not a selection.
+- `Selectable` covers `SidebarItem` and `Accessible`. A segment option is data of `SegmentedControl`, and a segment's state is a toggle state, not a selection.
 - The controls offer shared states only through the traits, with no inherent copies.
 
 ## Revisit when

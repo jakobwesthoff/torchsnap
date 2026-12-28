@@ -22,7 +22,7 @@ When a gadget changes what the selected entry of its view shows or runs just bef
 - The confirmation: `ConfirmTarget::ViewActionable { version, path, shown: Primitive }` holds a clone of the actionable's subtree (1481 to 1487, with a default `div` when the node is not found), and `confirmation_holds_on_painted` (1678 to 1690) and the update handler (1167 to 1182) compare it against new trees with `node_at` again.
 - The result list's version of the same rule is two fields and one function: `rows_changed_at`, `inline_changed_at` and `same_row` (`mod.rs:170-176, 381-388, 1064-1075`), which compares source, id, title, subtitle and actions.
 
-The host's table: `ViewTree::actions.actionables` maps a host path to an entry with the actionable's `key`, `label`, `actions` and `disabled` (`view.rs:295-301` reads it; `tree.actions.action(host, slot)` at 1441). The host runs the command its table holds for the version and path, never the tree's (`view_owner.rs:249-251`).
+The host's table: `ViewTree::actions.actionables` maps a host path to an entry with the actionable's `key`, `label`, `actions` and `disabled` (`view.rs:295-301` reads it; `tree.actions.action(host, slot)` at 1441). The host runs the command its table holds for the version and path, never the tree's (`ViewOwner` in `views/owner.rs`).
 
 ## Why it is worth less than it costs
 

@@ -23,7 +23,7 @@ The checks that guard it:
 - Call time (`command/mod.rs`, around the `path_under_arguments` loop): the path the call passes must not lie in or contain those writable areas either, checked by `WritableAreas::deny_touching`.
 - Install review: the rule is shown, and `any-string` positions are marked "Any arguments".
 
-The reason for the writable-area checks: a file the gadget wrote must not reach a program as configuration (a `.git/config`, a dotfile), because that would turn a harmless command into one that runs gadget-chosen code. The same checks exist for `cwd` and `env`, which is why the review counted them together, about 8 100 lines of code and tests serve the whole model (`command.rs` 1626 plus tests 2999 in the `caps` module of `torchsnap-gadget-services`, `argv_matcher.rs` 401 plus 588, `path_safety.rs` 309 plus 412, the manifest side 814 plus 800, counted 2026-11-29). Nothing bundled uses `path-under`: the only command rule is awake's (`osascript`, one `literal`, one `regex`).
+The reason for the writable-area checks: a file the gadget wrote must not reach a program as configuration (a `.git/config`, a dotfile), because that would turn a harmless command into one that runs gadget-chosen code. The same checks exist for `cwd` and `env`, which is why the review counted them together, about 8 100 lines of code and tests serve the whole model (`command.rs`, since split into `caps/command/`, 1626 plus tests 2999 in the `caps` module of `torchsnap-gadget-services`, `argv_matcher.rs` 401 plus 588, `path_safety.rs` 309 plus 412, the manifest side 814 plus 800, counted 2026-11-29). Nothing bundled uses `path-under`: the only command rule is awake's (`osascript`, one `literal`, one `regex`).
 
 ## What the per-rule limits are
 

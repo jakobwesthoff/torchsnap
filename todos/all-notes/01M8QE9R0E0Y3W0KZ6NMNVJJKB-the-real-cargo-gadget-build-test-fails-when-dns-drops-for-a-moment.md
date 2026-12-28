@@ -16,7 +16,7 @@ The test gives its demo gadget a fresh target directory but lets cargo update th
 
 ## Suggested fix
 
-Let the test build offline from what the workspace already fetched: run its cargo with `--offline` (or `CARGO_NET_OFFLINE=true`) and the workspace's `Cargo.lock` copied into the demo, so it resolves the same versions from the local registry cache. If a dependency is missing from the cache, the test should say "run `cargo fetch` first" instead of failing on the network. Check that `just fullcycle` and `lead-full.sh` fetch before the test runs on a fresh machine.
+Let the test build offline from what the workspace already fetched: run its cargo with `--offline` (or `CARGO_NET_OFFLINE=true`) and the workspace's `Cargo.lock` copied into the demo, so it resolves the same versions from the local registry cache. If a dependency is missing from the cache, the test should say "run `cargo fetch` first" instead of failing on the network. Check that `just fullcycle` fetches before the test runs on a fresh machine.
 
 ## Workaround until then
 

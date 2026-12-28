@@ -27,14 +27,14 @@ only the availability probe is path-bound.
 Host-side, a bundle-identifier-to-path resolution already exists
 (`MacApplicationLookup::path_for_bundle_identifier` in `crates/torchsnap-platform/src/macos/application_lookup.rs`, via LaunchServices),
 but it is not exposed to gadgets as a queryable capability. The
-`app-icon` entry-icon variant added for real Amphetamine icons
+`Icon::App` entry-icon variant added for real Amphetamine icons
 (ADR 0014) deliberately returns no resolution outcome to the guest.
 A gadget cannot observe whether an application is installed through
 that variant, by design.
 
 Decided 2026-07-06: fixing the probe is out of scope for the app-icon
 work. Any fix needs its own design for a host-side app-presence
-surface usable from WASM gadgets, rather than reusing `app-icon`'s
+surface usable from WASM gadgets, rather than reusing `Icon::App`'s
 resolution path.
 
 ## References
@@ -47,5 +47,5 @@ resolution path.
   channel, location-independent
 - `crates/torchsnap-platform/src/macos/application_lookup.rs`: existing
   bundle-id to path resolution, not exposed to gadgets as a query
-- `docs/adr/0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md`: `app-icon` entry
+- `docs/adr/0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md`: `Icon::App` entry
   icon variant; resolution outcome is not observable by the guest

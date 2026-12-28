@@ -22,17 +22,16 @@ a reference count.
 - `crates/torchsnap-ui/src/primitive/text.rs` line 58 and
   `primitive/collection.rs` (section titles, `style_title`'s caller): `clone()` of the
   `String`, then `SharedString::from(String)`.
-- GPUI's `SharedString` at rev `2ef6b6b4` wraps a `SmolStr`
-  (`crates/gpui_shared_string/gpui_shared_string.rs` line 15);
-  `From<String>` (line 158) moves the bytes into a new heap `Arc<str>`
-  for any text over 23 bytes, while `From<Arc<str>>` (line 172) keeps
+- GPUI's `SharedString` of `gpui_shared_string` 0.3.0 wraps a `SmolStr`
+  (`gpui_shared_string.rs`);
+  `From<String>` moves the bytes into a new heap `Arc<str>`
+  for any text over 23 bytes, while `From<Arc<str>>` keeps
   the `Arc`.
 - `gadgets/ui-kit/src/text.rs` lines 112 and 161: `pub struct
   Line(String)`, `pub struct Block(String)`.
 - Why every frame: `Window::request_animation_frame` notifies the view
-  being drawn (`crates/gpui/src/window.rs` line 3327), and
-  `with_animation` calls it every frame (`elements/animation.rs` lines
-  374 and 507). The view being drawn is the `Launcher` entity, which
+  being drawn (`src/window.rs` of `gpui`), and
+  `with_animation` calls it every frame (`elements/animation.rs`). The view being drawn is the `Launcher` entity, which
   renders the whole view tree; nothing in the app uses GPUI's cached
   views (`rg '\.cached\(' crates` finds only image cache keys).
 

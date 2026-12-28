@@ -165,9 +165,9 @@ after the backfill. This is the single easiest thing to get wrong here.
 
 ## Test coverage
 
-Extend the suite added in `storage.rs` (41 tests on 2026-11-20
+Extend the suite in `storage_tests.rs` (41 tests on 2026-11-20
 against a real SQLite database with the production schema) and
-`search.rs` (20 unit tests).
+`search_tests.rs` (20 unit tests).
 
 Default cases:
 

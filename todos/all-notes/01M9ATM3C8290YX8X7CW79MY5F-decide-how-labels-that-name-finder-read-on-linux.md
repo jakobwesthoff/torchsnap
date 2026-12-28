@@ -21,7 +21,7 @@ Several labels the user sees name Finder, the macOS file manager. On Linux there
 - `crates/torchsnap-app/src/windows/settings/pages/developer.rs`: the Developer page's button "Show in Finder" next to the log file's path.
 - The docs say "Finder" in those places too (torchsnap-docs, for example `start/gadgets/app-launcher.mdx`).
 
-`utilities.rs` in the system commands also names Finder, but only in the AppleScript that empties the Trash, which is macOS code.
+`crates/torchsnap-platform/src/macos/trash.rs` also names Finder, but only in the AppleScript that empties the Trash, which is macOS code.
 
 ## Options
 

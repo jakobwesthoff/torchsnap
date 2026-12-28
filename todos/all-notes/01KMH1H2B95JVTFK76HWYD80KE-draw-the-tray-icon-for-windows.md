@@ -11,7 +11,7 @@ Torchsnap's visual identity exists: the app icon (ADR 0029), the macOS tray temp
 
 ## Scope
 
-- **Tray icon for Windows.** `assets/tray-icon/` holds the macOS tray template, and the tray of other platforms is the `unsupported` stub of `crates/torchsnap-platform`. Windows wants an `.ico` at 16x16 and 32x32.
+- **Tray icon for Windows.** `assets/tray-icon/` holds the macOS tray template, Linux's `LinuxTray` shows nothing, and the tray of other platforms is the `unsupported` stub of `crates/torchsnap-platform`. Windows wants an `.ico` at 16x16 and 32x32.
 
 ## Done when
 

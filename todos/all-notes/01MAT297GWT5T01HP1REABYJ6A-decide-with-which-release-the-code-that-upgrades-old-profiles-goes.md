@@ -15,7 +15,7 @@ From the cleanup review of 2026-12-26, found by one reviewer and corrected while
 ## What is there
 
 - The settings migrations `host_keys_0_16` and `gadget_keys_0_16` in `crates/torchsnap-base/src/settings/migrations/`, 159 lines and 263 of tests. For profiles written by 0.16. They run at every read of the file.
-- The move of the gadget ids: `crates/torchsnap-base/src/renamed_gadgets.rs` and `crates/torchsnap-install/src/renamed_gadgets.rs`, 214 lines and 432 of tests, with the refusal of the old ids in `gadget_loader.rs` and `decision.rs`. For profiles up to 0.18.0-beta.2, so for every user of 0.17.0. It runs at every start.
+- The move of the gadget ids: `crates/torchsnap-base/src/renamed_gadgets.rs` and `crates/torchsnap-install/src/renamed_gadgets.rs` with their tests, with the refusal of the old ids in `gadget_loader.rs` and `decision.rs`. For profiles up to 0.18.0-beta.2, so for every user of 0.17.0. It runs at every start.
 
 Three things look alike and are not part of this. What `tools/release-feed` and `tools/sign-update` write must stay readable for installed releases 0.12 to 0.16, which update through the Tauri plugin (`docs/releasing.md`, "The update archive and the feed"). The LaunchAgent format in `login_item.rs` is also what the app itself writes today. What our own feed parser accepts has a todo of its own.
 

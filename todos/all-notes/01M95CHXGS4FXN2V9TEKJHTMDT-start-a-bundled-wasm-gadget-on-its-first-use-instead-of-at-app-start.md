@@ -8,7 +8,7 @@ tags: [memory]
 ---
 # Start a bundled WASM gadget on its first use instead of at app start
 
-Every enabled WASM gadget is instantiated at app start and stays (ADR 0017 instantiates while enabled). Warm, the five bundled ones cost about 15 MB together (22 MB with every gadget off, 37-39 MB with all on), most of it heap that their start leaves behind rather than live data (only about 2.2 MB of the 15 MB are live blocks; linear memories are 1.1-2.1 MB each).
+Every enabled WASM gadget is instantiated at app start and stays (ADR 0017 instantiates while enabled). Warm, the five that were bundled at the measurement cost about 15 MB together (22 MB with every gadget off, 37-39 MB with all on), most of it heap that their start leaves behind rather than live data (only about 2.2 MB of the 15 MB are live blocks; linear memories are 1.1-2.1 MB each).
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 

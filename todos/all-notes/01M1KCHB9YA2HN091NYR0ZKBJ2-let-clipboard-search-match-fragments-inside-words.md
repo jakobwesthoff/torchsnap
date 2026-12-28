@@ -30,7 +30,7 @@ so a query matches only at a token *prefix*. Searching `board` does not
 find `ClipboardManager`; `clip` does.
 
 Verified against the live history snapshot and asserted in
-`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`
+`crates/torchsnap-builtin-gadgets/src/clipboard/storage_tests.rs`
 (`search_matches_token_prefixes_but_not_infixes`), which
 currently documents the limitation rather than fixing it.
 
@@ -115,8 +115,8 @@ edited in place.
 
 ## Test coverage
 
-Extend the existing suites (20 unit tests in `search.rs`, 41
-tests in `storage.rs` on 2026-11-20).
+Extend the existing suites (20 unit tests in `search_tests.rs`, 41
+tests in `storage_tests.rs` on 2026-11-20).
 
 Default cases:
 

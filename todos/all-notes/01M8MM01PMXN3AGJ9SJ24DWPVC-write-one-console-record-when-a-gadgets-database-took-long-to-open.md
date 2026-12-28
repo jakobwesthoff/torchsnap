@@ -16,7 +16,7 @@ While a gadget's database opens, which is when its migrations run, the bridge ar
 
 ## Why it is worth less than it costs
 
-The case: somebody has the developer console open while a gadget migrates a large database for more than 2 seconds and wants to see, before it ends, that it is the migration that takes the time. A migration may run up to 5 minutes (`LONG_SQL_TIME`), so the wish is fair, but it serves a developer watching a console during a rare event. The gadget's card in Settings is what a user sees, and it does not show these records.
+The case: somebody has the developer console open while a gadget migrates a large database for more than 2 seconds and wants to see, before it ends, that it is the migration that takes the time. A migration may run up to 5 minutes (`LONG_SQL_TIMEOUT`), so the wish is fair, but it serves a developer watching a console during a rare event. The gadget's card in Settings is what a user sees, and it does not show these records.
 
 The cost is about 130 lines with a timer, a mutex-guarded hand-over between two threads, a drop guard and a test seam, in a file that already holds the whole start and stop protocol of a gadget.
 

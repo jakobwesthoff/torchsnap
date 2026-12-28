@@ -62,11 +62,11 @@ Each file gets its part and, where needed, its own `impl GadgetHost` block. In t
 1. `provisioning.rs`: `ProvisioningContext`, `build_provisioned_caps`. The handwritten `Clone` of `ProvisioningContext` can be derived.
 2. `slot.rs`: `GadgetSlot`, `SlotLinks`, `SlotChange`, `route_setting_key`, `crash_hook`. Every other part uses the slot, so it comes before them. `GadgetSlot::new` unpacks the five fields of `SlotLinks` into fields of the same names; it can keep the struct.
 3. `effects.rs`: `ServicesSink`, `apply_effects`, `EntryPoint`.
-4. `shortcuts.rs`: `register_all_shortcuts` and what belongs to it.
+4. `shortcuts.rs` (exists, with `plan_shortcuts` and the shortcut problem state): `register_all_shortcuts` and what belongs to it.
 5. `search.rs` with `InlineState` and the catalog search, and `routing.rs` with the prefix functions.
 6. `views.rs`, `actions.rs` and `quit.rs`.
 
-`settings_dispatch.rs` and `lifecycle.rs` exist already. The functions in `lifecycle.rs` take four to six loose references that all come from one slot; once `slot.rs` exists they can take the slot.
+`settings_dispatch.rs`, `lifecycle.rs` and `shortcuts.rs` exist already. The functions in `lifecycle.rs` take four to six loose references that all come from one slot; once `slot.rs` exists they can take the slot.
 
 Watch out for `start_with` in `lifecycle.rs`: it stores `running` before it reads `active`. That order lets a switch that goes off during a start be seen and must stay.
 

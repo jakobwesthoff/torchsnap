@@ -15,7 +15,7 @@ Read in the code on 2026-11-16, not run; unchanged on 2026-11-20. `enumerate_sea
 
 The System root exists only when the platform has a resource directory with a `gadgets/` folder (`gadget_resource_dir` in `crates/torchsnap-app/src/adapters/core.rs`). `ResourceLookup::resource_dir` (`crates/torchsnap-platform/src/resources.rs`) returns the directory `TORCHSNAP_RESOURCE_DIR` names, or the resource directory of the install: `Contents/Resources` when the binary sits in `Contents/MacOS`, `share/torchsnap` when it sits in `bin/`. The checkout fallback of that type serves `resolve`, not `resource_dir`.
 
-So the problem does not occur under `just start` (`cargo run --package torchsnap-app --bin torchsnap`): no resource directory, no System root, and the Dev root loads from `gadgets/`. It occurs when a debug binary runs inside a bundle, such as the one `just bundle-smoke` assembles into `target/bundle-smoke/`, or when `TORCHSNAP_RESOURCE_DIR` points at a directory with `gadgets/`. There `calculator` and the other gadgets of `gadgets/bundled.toml` come from the staged archives in `target/bundled-gadgets/`, however stale.
+So the problem does not occur under `just start` (a `cargo build`, then `target/debug/torchsnap` run directly): no resource directory, no System root, and the Dev root loads from `gadgets/`. It occurs when a debug binary runs inside a bundle, such as the one `just bundle-smoke` assembles into `target/bundle-smoke/`, or when `TORCHSNAP_RESOURCE_DIR` points at a directory with `gadgets/`. There `calculator` and the other gadgets of `gadgets/bundled.toml` come from the staged archives in `target/bundled-gadgets/`, however stale.
 
 ## Impact
 

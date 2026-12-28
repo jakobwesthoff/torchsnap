@@ -41,7 +41,7 @@ Each item is small. Together they are an API that looks larger than it is: a rea
 
 ## Proposal
 
-Remove every attribute, lower `pub` to `pub(crate)` where the item has no user in another crate, and let the compiler list what is dead. Delete what it lists. Where only a test reads an item (`acquire`, `sql_config_for_tests`, `is_recognized`), either the test checks the same thing through the production entry point or the item moves behind `#[cfg(test)]`. Drop the attribute on `Icon::DataUrl`. The two existing todos close with this if their code goes.
+Remove every attribute, lower `pub` to `pub(crate)` where the item has no user in another crate, and let the compiler list what is dead. Delete what it lists. Where only a test reads an item (`acquire`, `sql_config_for_tests`, `is_recognized`), either the test checks the same thing through the production entry point or the item moves behind `#[cfg(test)]`. The two existing todos close with this if their code goes.
 
 What would be lost: the "verb-complete" HTTP client and the migration primitive, both for callers that do not exist. They are a few lines to write when a caller appears.
 

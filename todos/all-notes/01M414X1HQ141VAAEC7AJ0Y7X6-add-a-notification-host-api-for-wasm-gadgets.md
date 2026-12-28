@@ -25,10 +25,10 @@ Checked on 2026-11-20, the async step of the
 GPUI rewrite's gadget plan:
 
 - The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`,
-  checked again 2026-12-26) imports `logging`, `clipboard`, `sql-storage`,
+  checked again 2026-12-28) imports `logging`, `clipboard`, `sql-storage`,
   `frecency`, `settings`, `opener`, `requests`, `http`, `filesystem`,
-  `assets`, `command`, `platform`, `path-resolver` and `website-metadata`,
-  all as `torchsnap:host/...@0.17.0` from the `torchsnap:host` package
+  `assets`, `command`, `platform`, `path-resolver`, `website-metadata` and
+  `app-commands`, all as `torchsnap:host/...@0.18.0` from the `torchsnap:host` package
   (`gadgets/gadget-sdk/wit/deps/host/host.wit`), plus the interfaces of the
   gadget package itself (`tree`, `ui-types`, `catalog`, `ui-host`). None is
   a notification interface; `ui-host` has a `notify` function, which only

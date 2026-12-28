@@ -9,10 +9,9 @@ tags: [capabilities]
 The output path of `run_child_with_caps` and `read_capped` sends the wrong signal in two ways. Overflow does not stop the child, so it surfaces as a timeout. Read errors surface as a successful run with empty output. (A third finding, partial output collected on timeout and thrown away, is gone: since `92273751` the reader tasks are aborted on timeout, not awaited.)
 
 ## Problem
-Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24 and again at HEAD on 2026-12-05
-(line hints below are from the second check).
+Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24 and again at HEAD on 2026-12-05.
 The run is an awaited request (`CommandCap::start`, at
-`crates/torchsnap-gadget-services/src/caps/command/child.rs`) and the output path is
+`crates/torchsnap-gadget-services/src/caps/command/mod.rs`) and the output path is
 as below.
 
 Two related defects in the output path of
@@ -21,7 +20,7 @@ Two related defects in the output path of
 1. **Overflow doesn't terminate the child, and `Timeout` masks
    `OutputTooLarge`.** `read_capped` (`command/child.rs`) sets
    `overflowed` and returns `Ok` without killing the child. The wait
-   loop in `run_child_with_caps` (`run_child_with_caps`, around line 1220) does not
+   loop in `run_child_with_caps` (`command/child.rs`) does not
    check the flag, so a child producing far more output than the cap
    fills the now-undrained pipe, blocks, never exits, and the timeout
    elapses. `finished_call` (`command/child.rs`) reports
@@ -38,7 +37,7 @@ Two related defects in the output path of
    hint of trouble.
 
 The vestigial third tuple element of `read_capped` was removed: the
-output now goes into a shared `Captured` buffer (`Captured`, around line 1509).
+output now goes into a shared `Captured` buffer (`Captured` in `command/child.rs`).
 
 ## Impact
 Gadgets get wrong signals. Over-producing commands surface as

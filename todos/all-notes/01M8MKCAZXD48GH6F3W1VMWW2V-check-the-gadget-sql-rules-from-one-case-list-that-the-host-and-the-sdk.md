@@ -12,13 +12,13 @@ The rules a gadget's SQLite connection runs under (refused pragmas and functions
 
 ## Finding
 
-The SDK fake: `gadgets/gadget-sdk/src/testing/host.rs`, `shared_connection` (about line 920) opens an in-memory connection and applies `torchsnap_gadget_sql::confine::confine_connection`, `limits::value_limits(MAX_SQL_RESULT_BYTES)`, `size::bound(DEFAULT_DATABASE_BYTES)` and `torchsnap_gadget_sql::restrict`. The host: `crates/torchsnap-storage/src/sql_storage.rs` (about line 660) and `guest_sql/` apply `configure_connection`, `confine_connection` and the guest statement rules in their own sequence.
+The SDK fake: `gadgets/gadget-sdk/src/testing/host.rs`, `shared_connection` opens an in-memory connection and applies `torchsnap_gadget_sql::confine::confine_connection`, `limits::value_limits(MAX_SQL_RESULT_BYTES)`, `size::bound(DEFAULT_DATABASE_BYTES)` and `torchsnap_gadget_sql::restrict`. The host: `crates/torchsnap-storage/src/sql_storage.rs` and `guest_sql/` apply `configure_connection`, `confine_connection` and the guest statement rules in their own sequence.
 
 `gadgets/gadget-sdk/src/testing/tests.rs`, lines 379 to 1290: 45 tests of the fake's SQL, most of them one rule each. Pairs with a host test of the same rule (by name):
 
 | SDK fake (`testing/tests.rs`) | Host (`crates/torchsnap-storage/src/`) |
 | --- | --- |
-| `a_statement_of_more_than_2000_columns_is_refused` | `sql_storage_tests.rs`: `a_gadget_statement_holds_2000_columns_and_refuses_more`; `guest_sql/tests.rs`: `a_table_of_2000_columns_opens_and_a_statement_selects_them` |
+| `a_statement_of_more_than_2000_columns_is_refused` | `guest_sql/tests.rs`: `a_statement_with_more_than_2000_columns_is_refused`, `a_table_of_2000_columns_opens_and_a_statement_selects_them` |
 | `a_process_wide_pragma_is_refused` | `sql_storage_tests.rs`: `reading_a_process_wide_pragma_is_denied`, `..._through_its_table_function_is_denied` |
 | `recursive_triggers_can_be_turned_on` | `guest_sql/tests.rs`: `a_gadget_turns_recursive_triggers_on`, `a_gadget_connection_reads_recursive_triggers` |
 | `the_dbstat_table_is_refused` | `guest_sql/tests.rs`: `a_gadget_statement_refuses_reading_dbstat`, `..._a_table_of_the_dbstat_module` |

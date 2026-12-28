@@ -7,7 +7,7 @@ tags: [ci, linux]
 ---
 # Extend CI with full app builds on Linux and release builds on tag push
 
-`.github/workflows/ci.yml` has three jobs. `fullcycle` runs on `macos-latest` and ends in `just bundle-smoke`. `visual` runs `just test-visual` on `ubuntu-latest` with the system packages GPUI needs; it compiles the whole workspace, the app included, and runs the screenshot tests. `portable` runs `cargo check --locked --tests` over 11 portable crates (the same list as `just check-portable`) with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`, and the tests of `torchsnap-clipboard` on Ubuntu. What CI does not run on Linux is the rest of `just fullcycle`: the other tests, clippy and `just bundle-smoke`, which works on Linux too. The release files for Linux are built locally in a Debian 12 container (ADR 70). Windows is a todo of its own.
+`.github/workflows/ci.yml` has three jobs. `fullcycle` runs on `macos-latest` and ends in `just bundle-smoke`, then runs `just test-tools`. `visual` runs `just test-visual` on `ubuntu-latest` with the system packages GPUI needs; it compiles the whole workspace, the app included, and runs the screenshot tests. `portable` runs `cargo check --locked --tests` over 11 portable crates (the same list as `just check-portable`) with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`, and the tests of `torchsnap-clipboard` on Ubuntu. What CI does not run on Linux is the rest of `just fullcycle`: the other tests, clippy, `just bundle-smoke`, which works on Linux too, and `just test-tools`. The release files for Linux are built locally in a Debian 12 container (ADR 70). Windows is a todo of its own.
 
 ## Scope
 

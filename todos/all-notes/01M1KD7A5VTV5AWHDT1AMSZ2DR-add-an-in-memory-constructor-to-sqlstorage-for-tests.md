@@ -128,10 +128,10 @@ Candidates, in rough order of benefit:
 - `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs` `full_caps()`: the motivating case. Would
   drop the `TempDir` from the return type entirely and revert the
   signature back to `fn full_caps() -> ProvisionedCaps`, removing the
-  `let (caps, _dir) = ...` noise from five call sites.
-- `crates/torchsnap-gadget-services/src/caps/sql_storage.rs` tests: three call sites, all throwaway
-  schemas.
-- `crates/torchsnap-storage/src/sql_storage.rs` own tests: eight call sites.
+  `let (caps, _dir) = ...` noise from its call sites.
+- The tests of `SqlStorageCap` (`caps/sql_storage_tests.rs` in `torchsnap-gadget-services`) are no
+  candidate: the cap opens a `GuestDatabase`, not a `SqlStorage`.
+- The own tests in `crates/torchsnap-storage/src/sql_storage_tests.rs`.
 - `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`,
   `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`: check each; some may deliberately test on-disk
   behaviour.
@@ -141,8 +141,8 @@ persistence, file layout, WAL files, or reopening a database must keep
 using a real file. Grep for tests that call `open()` twice on the same
 path before converting anything.
 
-`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs` is a deliberate keep-on-disk case: its
-18 integration tests exercise FTS5 triggers and `ON DELETE CASCADE`
+`crates/torchsnap-builtin-gadgets/src/clipboard/storage_tests.rs` is a deliberate keep-on-disk case: its
+integration tests exercise FTS5 triggers and `ON DELETE CASCADE`
 against the production schema, and while those would work in memory,
 the suite is also the closest thing to a regression harness for real
 database behaviour. Converting it buys little and removes fidelity.

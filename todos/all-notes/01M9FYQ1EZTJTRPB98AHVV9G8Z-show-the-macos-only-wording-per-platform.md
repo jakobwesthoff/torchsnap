@@ -16,8 +16,8 @@ Several texts name macOS concepts that Linux does not have. Found in the survey 
 
 ## Scope
 
-- Welcome: "lives in your menu bar" (`crates/torchsnap-app/src/windows/welcome/pages.rs`, around line 44). The first Linux release has no tray, so the sentence is wrong there.
-- Settings, General: "Show in Dock" and "Keeps the Torchsnap icon in the Dock ... and shows a menu bar" (`windows/settings/pages/general.rs`, around lines 70 and 383). The Dock model (`dock.rs`) has no meaning without `NSApplication`.
+- Welcome: "lives in your menu bar" (`INTRO` in `crates/torchsnap-app/src/windows/welcome/pages.rs`). The first Linux release has no tray, so the sentence is wrong there.
+- Settings, General: "Show in Dock" and "Keeps the Torchsnap icon in the Dock ... and shows a menu bar" (`DOCK_DESCRIPTION` and the page's `render` in `windows/settings/pages/general.rs`). The Dock model (`dock.rs`) has no meaning without `NSApplication`.
 - Update window: "needs macOS", "This Mac cannot take the update" (`windows/update/words.rs`, around lines 111 to 113 and 143).
 - Welcome: the demo search shows macOS apps and paths (`/Applications/Ghostty.app`), seen in the GNOME VM on 2026-12-10.
 - System Settings gadget: the Rescan row reads "Look for new and removed System Settings panes, as after a macOS update" (`crates/torchsnap-builtin-gadgets/src/system_preferences.rs`, around line 149), also on Linux. Seen in the GNOME VM on 2026-12-11.

@@ -9,7 +9,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, api-design]
 # Replace the 0.9.0-against-live golden list of the API check with fixed fixtures
 
 One test of the gadget API check compares a frozen 0.9.0 WIT with the live
-WIT and asserts the exact list of 61 finding ids. Every change of the live
+WIT and asserts the exact list of finding ids. Every change of the live
 contract changes that list, so the test fails on every WIT change and the
 author pastes the new list in. It detects change, not a wrong rule: each
 rule already has its own small test in `wit.rs`.
@@ -21,7 +21,7 @@ rule already has its own small test in `wit.rs`.
   (about lines 242 to 323): copies
   `tests/api_compatibility/fixtures/wit-0.9.0/` (two WIT files) next to
   the live schema and corpus and asserts `ids(&found)` equals a literal
-  list of 61 `R1`/`R2`/`R3`/`R5` ids.
+  list of `R1`/`R2`/`R3`/`R5` ids.
 - `git log v0.16.0..HEAD -- .../api_compatibility/main.rs` shows 17
   commits on the file (2026-12-05); most of them only grow or shrink that
   list because the WIT changed (for example `e4f026c6d` adds
@@ -40,8 +40,8 @@ disk without crashing and finding something in each rule class. That is
 already covered by `a_changed_released_type_fails_the_check` (real files,
 one controlled change, exact expected id) and by
 `the_contract_is_compatible_with_the_released_copy` (real copy against
-live on every run). The 61-id list adds no rule the small tests miss; when
-it fails, nobody checks the 61 ids one by one against the rules, the new
+live on every run). The id list adds no rule the small tests miss; when
+it fails, nobody checks the ids one by one against the rules, the new
 list is pasted in. Cost: one edit per WIT change (11 so far), the `fixtures/wit-0.9.0/` tree kept only for this test, and a
 red test on unrelated WIT work. Since ADR 26 the 0.9 to live comparison
 is a hard cut anyway and no longer what the release check does.

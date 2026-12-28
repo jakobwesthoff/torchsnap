@@ -10,7 +10,7 @@ The clipboard history's detail pane shows text as plain monospace. For entries h
 
 ## Design considerations
 
-- **Language detection**: no metadata about the source app or content type is captured (see the source app icon todo). Detection is heuristic: JSON starts with `{` or `[`, XML and HTML with `<`, and so on, or a detector crate.
+- **Language detection**: no language or content subtype of the text is captured. Each entry stores its `primary_format` and, on macOS, its `source_app` (see the source app icon todo). Detection is heuristic: JSON starts with `{` or `[`, XML and HTML with `<`, and so on, or a detector crate.
 - **Where it runs**: the clipboard is a native gadget, so highlighting can run in core when the detail is built, on the gadget's side of the tree, not in the UI thread.
 - **How it reaches the view**: `code` carries no language or spans. Options: a `language` property on `code` that the host highlights, or highlighted spans as a new vocabulary entry. Either is an addition to the vocabulary (section 5.4), so WASM gadgets get it too.
 - **Library**: a Rust highlighter such as `syntect` or `tree-sitter` with grammars; check the licence and the binary size of the exact version first (project rule). The Tauri build's candidates (highlight.js, shiki) were JavaScript and no longer apply.

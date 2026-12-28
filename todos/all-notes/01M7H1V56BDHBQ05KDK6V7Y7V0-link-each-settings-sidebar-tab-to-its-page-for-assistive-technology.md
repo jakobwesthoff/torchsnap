@@ -12,7 +12,7 @@ The settings sidebar is a `TabList` with `Tab` items (`crates/torchsnap-ui/src/l
 
 ## Problem
 
-`aria_controls` from a tab to the page is impossible at the pinned GPUI (`faf8f0b`, and the same at `2ef6b6b4`, checked 2026-12-04): the page's AccessKit id is a hash that GPUI does not expose. Assistive technology therefore cannot jump from a tab to the page it opens.
+`aria_controls` from a tab to the page is impossible with `gpui` 0.3.0 (checked in its source 2026-12-28; the same at the Zed revisions `faf8f0b` and `2ef6b6b4`, checked 2026-12-04): the page's AccessKit id is a hash that GPUI does not expose. Assistive technology therefore cannot jump from a tab to the page it opens.
 
 ## Suggested fix
 
