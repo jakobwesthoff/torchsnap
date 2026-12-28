@@ -25,16 +25,12 @@ their tests assert on file size and WAL bounds.
 
 ## Background
 
-`SqlStorage` (`crates/torchsnap-storage/src/sql_storage.rs`) has
-two file-backed constructors, `open` and `open_bounded` (a gadget's
-migrations under statement bounds), both thin wrappers around the
-private `open_with`:
+`SqlStorage` (`crates/torchsnap-storage/src/sql_storage.rs`) has one
+constructor, which is file-backed:
 
 ```rust
 pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 ```
-
-[A cleanup planned on 2026-12-26](01MAT2912N88W7VTMB9AQB4PQ1-remove-the-bounded-half-of-sqlstorage-and-keep-the-statement-bounds.md) removes `open_bounded`, which only tests call, and folds `open_with` into `open`. If it has landed, split the body of `open` instead: one function that takes a connection and applies the settings, the confinement and the migrations, called by `open` and `open_in_memory`.
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
@@ -95,14 +91,12 @@ different build:
 pub fn open_in_memory(migrations: &[&str]) -> Result<Self>
 ```
 
-Implementation is `open_with` with `Connection::open_in_memory()`
-substituted for `Connection::open(&db_path)` and the `create_dir_all`
-step skipped; `configure_connection`, the `torchsnap_gadget_sql::confine`
-rules (as applied by `open_confined`) and the
-`rusqlite_migration` run are identical. `open_with` is already the one
-shared helper of the file-backed constructors; give it the connection
-(or a source for it) rather than duplicating its body, so the
-constructors cannot drift on pragma or migration handling.
+For the implementation, split the body of `open`: one function takes a
+connection and applies `configure_connection`, the
+`torchsnap_gadget_sql::confine` rules (as `open_confined` applies them) and
+the migrations, and both `open` and `open_in_memory` call it, so the two
+cannot drift. `open_in_memory` passes `Connection::open_in_memory()` and has
+no directory to create.
 
 Open questions to settle before implementing:
 

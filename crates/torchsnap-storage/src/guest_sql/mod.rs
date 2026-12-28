@@ -546,7 +546,7 @@ impl GuestDatabase {
             if let Some(answer) = shared.answer_rolled_back(&sql) {
                 return answer.map(|()| 0);
             }
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let guard = BoundsGuard::install(conn, bounds, guest)?;
             let executed = execute_looking(&guard, &sql, &params, guest.clock.schema_look());
             guard.report(executed)
         })
@@ -565,7 +565,7 @@ impl GuestDatabase {
         let shared = Arc::clone(&self.shared);
         let ran = self.run(bounds, move |conn, bounds, guest| {
             shared.refuse_rolled_back()?;
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let guard = BoundsGuard::install(conn, bounds, guest)?;
             let ran = torchsnap_gadget_sql::batch::execute_batch(
                 &guard,
                 &sql,
@@ -604,7 +604,7 @@ impl GuestDatabase {
                     "a transaction is already open: end it before beginning another",
                 )));
             }
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let guard = BoundsGuard::install(conn, bounds, guest)?;
             let began = guard.execute_batch(match mode {
                 TransactionMode::Deferred => "BEGIN DEFERRED",
                 TransactionMode::Immediate => "BEGIN IMMEDIATE",
@@ -655,7 +655,7 @@ impl GuestDatabase {
                     )),
                 };
             }
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let guard = BoundsGuard::install(conn, bounds, guest)?;
             let ended = guard.execute_batch(statement);
             guard.report(ended.with_context(|| format!("{statement} the transaction")))
         })
@@ -703,7 +703,7 @@ impl GuestDatabase {
             if let Some(answer) = shared.answer_rolled_back(&sql) {
                 return answer.map(|()| Vec::new());
             }
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let guard = BoundsGuard::install(conn, bounds, guest)?;
             let queried = query_map_looking(
                 &guard,
                 &sql,
@@ -723,7 +723,7 @@ impl GuestDatabase {
         let shared = Arc::clone(&self.shared);
         self.run(bounds, move |conn, bounds, guest| {
             shared.refuse_rolled_back()?;
-            let mut guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let mut guard = BoundsGuard::install(conn, bounds, guest)?;
             let vacuumed = torchsnap_gadget_sql::vacuum::vacuum(&mut guard);
             let vacuumed = guard.report(vacuumed);
             drop(guard);
@@ -1184,27 +1184,21 @@ fn open_and_migrate(
         .map(String::as_str)
         .zip(migrations.iter().map(String::as_str))
         .collect();
-    migrate_bounded(
-        &mut conn,
-        Some(bounds),
-        Some(GuestStatement { cut, clock }),
-        |conn| {
-            // The bounds of the migrations sit in `clock` while they run; one
-            // that ran out marks itself, so the error names the deadline or
-            // the turn-off as the progress handler's does.
-            let stop = || {
-                clock.current().is_some_and(|bounds| {
-                    let out = bounds.ran_out();
-                    if out {
-                        bounds.mark_interrupted();
-                    }
-                    out
-                })
-            };
-            torchsnap_gadget_sql::migrate::run(conn, &named, &stop)
-                .context("run database migrations")
-        },
-    )?;
+    migrate_bounded(&mut conn, bounds, GuestStatement { cut, clock }, |conn| {
+        // The bounds of the migrations sit in `clock` while they run; one
+        // that ran out marks itself, so the error names the deadline or
+        // the turn-off as the progress handler's does.
+        let stop = || {
+            clock.current().is_some_and(|bounds| {
+                let out = bounds.ran_out();
+                if out {
+                    bounds.mark_interrupted();
+                }
+                out
+            })
+        };
+        torchsnap_gadget_sql::migrate::run(conn, &named, &stop).context("run database migrations")
+    })?;
     // SQLite never lowers the bound below the pages the file has, so what
     // the migrations added stays and nothing more can be added.
     size::bound_as_host(&mut conn, limits.max_bytes)

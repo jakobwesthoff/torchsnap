@@ -350,26 +350,8 @@ impl SqlStorage {
     /// one forward migration step. They are applied in order and
     /// tracked by `rusqlite_migration` so each runs at most once.
     pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self> {
-        Self::open_with(db_path, migrations, None)
-    }
-
-    /// [`SqlStorage::open`] with the migrations under `bounds`, for a gadget
-    /// whose migrations come from its manifest.
-    pub fn open_bounded(
-        db_path: PathBuf,
-        migrations: &[&str],
-        bounds: &StatementBounds,
-    ) -> Result<Self> {
-        Self::open_with(db_path, migrations, Some(bounds))
-    }
-
-    fn open_with(
-        db_path: PathBuf,
-        migrations: &[&str],
-        bounds: Option<&StatementBounds>,
-    ) -> Result<Self> {
         let mut conn = open_confined(&db_path)?;
-        run_migrations(&mut conn, migrations, bounds)?;
+        run_migrations(&mut conn, migrations)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -407,34 +389,7 @@ impl SqlStorage {
         params: &[SqlValue],
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
-        query_map_on(&self.connection(), sql, params, None, f)
-    }
-
-    /// [`SqlStorage::execute`] under `bounds`.
-    pub fn execute_bounded(
-        &self,
-        sql: &str,
-        params: &[SqlValue],
-        bounds: &StatementBounds,
-    ) -> Result<usize> {
-        let mut conn = self.connection();
-        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
-        let result = execute_on(&guard, sql, params);
-        guard.report(result)
-    }
-
-    /// [`SqlStorage::query_map`] under `bounds`.
-    pub fn query_map_bounded<T>(
-        &self,
-        sql: &str,
-        params: &[SqlValue],
-        bounds: &StatementBounds,
-        f: impl FnMut(&SqlRow) -> Result<T>,
-    ) -> Result<Vec<T>> {
-        let mut conn = self.connection();
-        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
-        let result = query_map_on(&guard, sql, params, Some(bounds), f);
-        guard.report(result)
+        query_map_on(&self.connection(), sql, params, f)
     }
 
     // =========================================================
@@ -477,18 +432,6 @@ impl SqlStorage {
         let value = f(&handle)?;
         handle.tx.commit().context("commit transaction")?;
         Ok(value)
-    }
-
-    /// Rolls back a transaction that a caller began with its own `BEGIN`
-    /// and left open. Returns whether one was open.
-    pub fn rollback_open_transaction(&self) -> Result<bool> {
-        let conn = self.connection();
-        if conn.is_autocommit() {
-            return Ok(false);
-        }
-        conn.execute_batch("ROLLBACK")
-            .context("roll back the open transaction")?;
-        Ok(true)
     }
 }
 
@@ -636,7 +579,7 @@ impl SqlTransaction<'_> {
         params: &[SqlValue],
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
-        query_map_on(&self.tx, sql, params, None, f)
+        query_map_on(&self.tx, sql, params, f)
     }
 }
 
@@ -679,43 +622,26 @@ pub fn raw_connection(db_path: &std::path::Path) -> Connection {
     Connection::open(db_path).expect("open the database")
 }
 
-/// Run the `migrations` of a host store that have not run yet, under
-/// `bounds` when given.
-fn run_migrations(
-    conn: &mut Connection,
-    migrations: &[&str],
-    bounds: Option<&StatementBounds>,
-) -> Result<()> {
+/// Run the `migrations` of a host store that have not run yet.
+fn run_migrations(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
-    let migrations = Migrations::new(migration_set);
-    migrate_bounded(conn, bounds, None, |conn| {
-        migrations
-            .to_latest(conn)
-            .context("run database migrations")
-    })
+    Migrations::new(migration_set)
+        .to_latest(conn)
+        .context("run database migrations")
 }
 
-/// Runs `migrate` under `bounds` when given, with what a gadget's
-/// connection adds to them (`guest`).
+/// Runs the migrations of a gadget's database (`migrate`) under `bounds`.
 pub(super) fn migrate_bounded(
     conn: &mut Connection,
-    bounds: Option<&StatementBounds>,
-    guest: Option<GuestStatement<'_>>,
+    bounds: &StatementBounds,
+    guest: GuestStatement<'_>,
     migrate: impl FnOnce(&mut Connection) -> Result<()>,
 ) -> Result<()> {
-    let installed = bounds
-        .map(|bounds| InstalledBounds::install(conn, bounds, guest))
-        .transpose()
-        .context("bound the database migrations")?;
-    let migrated = migrate(conn);
-    match &installed {
-        Some(installed) => {
-            let migrated = installed.report(migrated);
-            installed.remove(conn);
-            migrated
-        }
-        None => migrated,
-    }
+    let installed =
+        InstalledBounds::install(conn, bounds, guest).context("bound the database migrations")?;
+    let migrated = installed.report(migrate(conn));
+    installed.remove(conn);
+    migrated
 }
 
 // =========================================================
@@ -781,18 +707,17 @@ fn refuse_a_schema_with_an_internal_index(conn: &Connection, look: SchemaLook) -
 #[error("the schema could not be checked after the statement")]
 pub(super) struct SchemaNotChecked;
 
-pub(super) fn query_map_on<T>(
+fn query_map_on<T>(
     conn: &Connection,
     sql: &str,
     params: &[SqlValue],
-    bounds: Option<&StatementBounds>,
     f: impl FnMut(&SqlRow) -> Result<T>,
 ) -> Result<Vec<T>> {
     query_map_looking(
         conn,
         sql,
         params,
-        bounds,
+        None,
         torchsnap_gadget_sql::internal_index::refuse_schema_after,
         f,
     )
@@ -890,7 +815,7 @@ struct InstalledBounds {
     previous_limits: Vec<(Limit, i32)>,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    clock: Option<std::sync::Arc<ClockSlot>>,
+    clock: std::sync::Arc<ClockSlot>,
 }
 
 impl InstalledBounds {
@@ -901,7 +826,7 @@ impl InstalledBounds {
     fn install(
         conn: &mut Connection,
         bounds: &StatementBounds,
-        guest: Option<GuestStatement<'_>>,
+        guest: GuestStatement<'_>,
     ) -> Result<Self> {
         let previous_limits = set_limits(conn, &limits::value_limits(bounds.max_result_bytes))?;
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -909,24 +834,22 @@ impl InstalledBounds {
         let flag = std::sync::Arc::clone(&interrupted);
         let abort = bounds.abort.clone();
         let watched = abort.clone();
-        let cut = guest.map(|guest| std::sync::Arc::clone(guest.cut));
-        let clock = guest.map(|guest| std::sync::Arc::clone(guest.clock));
-        if let Some(slot) = &clock {
-            slot.set(Some(StatementClock {
-                deadline,
-                stops: abort.iter().chain(cut.iter()).cloned().collect(),
-                interrupted: std::sync::Arc::clone(&interrupted),
-            }));
-        }
+        let cut = std::sync::Arc::clone(guest.cut);
+        let clock = std::sync::Arc::clone(guest.clock);
+        clock.set(Some(StatementClock {
+            deadline,
+            stops: abort.iter().chain([&cut]).cloned().collect(),
+            interrupted: std::sync::Arc::clone(&interrupted),
+        }));
         let installed = conn.progress_handler(
             PROGRESS_INTERVAL,
             Some(move || {
-                let raised = |flag: &Option<std::sync::Arc<std::sync::atomic::AtomicBool>>| {
-                    flag.as_ref()
-                        .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
+                let raised = |flag: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+                    flag.load(std::sync::atomic::Ordering::SeqCst)
                 };
-                let past =
-                    raised(&watched) || raised(&cut) || std::time::Instant::now() >= deadline;
+                let past = watched.as_ref().is_some_and(raised)
+                    || raised(&cut)
+                    || std::time::Instant::now() >= deadline;
                 if past {
                     flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -948,9 +871,7 @@ impl InstalledBounds {
 
     /// Put the connection's limits back and take the deadline off.
     fn remove(&self, conn: &mut Connection) {
-        if let Some(slot) = &self.clock {
-            slot.set(None);
-        }
+        self.clock.set(None);
         // Replaced by one that never interrupts, not cleared: rusqlite
         // keeps the handler in SQLite's client data, where setting one after
         // none allocates from the gadget's memory and fails for a gadget at
@@ -996,7 +917,7 @@ impl<'conn> BoundsGuard<'conn> {
     pub(super) fn install(
         conn: &'conn mut Connection,
         bounds: &StatementBounds,
-        guest: Option<GuestStatement<'_>>,
+        guest: GuestStatement<'_>,
     ) -> Result<Self> {
         let installed = InstalledBounds::install(conn, bounds, guest)?;
         let previous_limits = match set_limits(conn, &limits::STATEMENT_SIZE_LIMITS) {
@@ -1023,12 +944,7 @@ impl<'conn> BoundsGuard<'conn> {
     /// [`BoundsGuard::report`] then names the bound as it does for a
     /// statement.
     pub(super) fn stop_if_out(&self) -> Result<()> {
-        let Some(clock) = self
-            .installed
-            .clock
-            .as_ref()
-            .and_then(|slot| slot.current())
-        else {
+        let Some(clock) = self.installed.clock.current() else {
             return Ok(());
         };
         if clock.ran_out() {

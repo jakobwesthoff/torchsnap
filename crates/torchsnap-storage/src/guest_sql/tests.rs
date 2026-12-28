@@ -2578,6 +2578,21 @@ fn charged_connection(
     (conn, owner, charge)
 }
 
+/// A guard on `conn` with a cut and a clock of its own, as a statement of a
+/// gadget gets them.
+fn guard_on<'conn>(
+    conn: &'conn mut Connection,
+    bounds: &StatementBounds,
+) -> anyhow::Result<BoundsGuard<'conn>> {
+    let cut = Arc::default();
+    let clock = Arc::default();
+    let guest = GuestStatement {
+        cut: &cut,
+        clock: &clock,
+    };
+    BoundsGuard::install(conn, bounds, guest)
+}
+
 /// Runs `work` while the owner has no byte of its budget left.
 fn with_a_spent_budget<T>(owner: &alloc::Owner, work: impl FnOnce() -> T) -> T {
     let room = owner.budget() - owner.used();
@@ -2617,11 +2632,9 @@ fn a_statement_s_deadline_needs_no_memory_after_the_first() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut conn, owner, _charge) = charged_connection(&dir);
     let bounds = bounds_in(Duration::from_secs(10));
-    drop(BoundsGuard::install(&mut conn, &bounds, None).expect("the first guard"));
+    drop(guard_on(&mut conn, &bounds).expect("the first guard"));
 
-    let again = with_a_spent_budget(&owner, || {
-        BoundsGuard::install(&mut conn, &bounds, None).map(drop)
-    });
+    let again = with_a_spent_budget(&owner, || guard_on(&mut conn, &bounds).map(drop));
 
     again.expect("the next guard");
 }
@@ -2631,7 +2644,7 @@ fn a_dropped_guard_leaves_no_deadline_behind() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut conn, _owner, _charge) = charged_connection(&dir);
     let passed = bounds_in(Duration::ZERO);
-    drop(BoundsGuard::install(&mut conn, &passed, None).expect("the guard"));
+    drop(guard_on(&mut conn, &passed).expect("the guard"));
 
     // Far more instructions than lie between two looks at the clock.
     conn.execute_batch(
@@ -2774,7 +2787,7 @@ fn a_dropped_guard_puts_the_connection_s_limits_back() {
     };
     let before = limits_of(&conn);
 
-    let guard = BoundsGuard::install(&mut conn, &capped_at(4096), None).expect("the guard");
+    let guard = guard_on(&mut conn, &capped_at(4096)).expect("the guard");
     let during = limits_of(&guard);
     drop(guard);
 
