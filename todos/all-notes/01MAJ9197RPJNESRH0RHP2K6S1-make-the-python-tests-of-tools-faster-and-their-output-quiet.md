@@ -83,5 +83,6 @@ These are options, not a plan.
 - Which tests are the slowest on the Mac? Run the command above there first.
 - Is the same test slower on macOS than on Linux, or does macOS only run
   more of them?
-- Does every `just fullcycle` need all of them, or do the slow ones only
-  matter when their tool changed?
+
+Settled on 2026-12-27: `just fullcycle` does not run them any more, CI and
+`just release-build` do.
