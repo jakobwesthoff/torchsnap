@@ -1112,7 +1112,7 @@ fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
 
 // ---- views ----
 
-use crate::ports::launcher::{EndReason, OpenRefused, OpenViewRequest, UpdateEntry, ViewInput};
+use crate::ports::launcher::{OpenRefused, OpenView, UpdateEntry, ViewInput, ViewMessage};
 use torchsnap_gadget_services::host_api::views as core_views;
 
 fn stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
@@ -1120,32 +1120,6 @@ fn stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     }
-}
-
-#[test]
-fn an_open_request_reaches_the_host_with_every_field() {
-    let open = core_open(OpenViewRequest {
-        gadget: gid("app-torchsnap-calculator"),
-        view: "calc".into(),
-        argument: Some("h1".into()),
-        query: "2+".into(),
-        stamp: Some(stamp()),
-        rebuild: true,
-        remembered: Some(crate::ports::launcher::RememberedItem {
-            key_path: "notes".into(),
-            key: "h7".into(),
-        }),
-    });
-    let remembered = open.remembered.expect("the item goes along");
-    assert_eq!(
-        (remembered.key_path.as_str(), remembered.key.as_str()),
-        ("notes", "h7")
-    );
-    assert_eq!(open.view, "calc");
-    assert_eq!(open.argument.as_deref(), Some("h1"));
-    assert_eq!(open.query, "2+");
-    assert_eq!(open.stamp.map(|stamp| stamp.value), Some(7));
-    assert!(open.rebuild);
 }
 
 #[test]
@@ -1202,101 +1176,6 @@ fn update(session: u64, tree: bool) -> core_views::ViewMessage {
 }
 
 #[test]
-fn an_update_reaches_the_launcher_with_its_tree_and_its_fields() {
-    let ViewMessage::Update {
-        session,
-        version,
-        tree,
-        covered,
-        effects,
-        stamp,
-        gadget_initiated,
-        entry,
-        subscribes_selection,
-        ..
-    } = convert_view_message(update(4, true))
-    else {
-        panic!("an update");
-    };
-    assert_eq!((session, version, covered), (4, 1, 3));
-    assert_eq!(effects, [torchsnap_gadget_ui::Effect::Dismiss]);
-    assert_eq!(stamp.map(|stamp| stamp.value), Some(7));
-    assert!(gadget_initiated && subscribes_selection);
-    assert_eq!(entry, UpdateEntry::Rebuild);
-    let tree = tree.expect("a tree");
-    assert!(
-        Arc::ptr_eq(&tree, &tree.clone()),
-        "the tree arrives as core sent it"
-    );
-    let (_, entry) = tree
-        .actions
-        .action("/notes/c", torchsnap_ui_kit::Slot::Primary)
-        .expect("the row's action");
-    assert_eq!(entry.label.as_str(), "😀 é");
-}
-
-#[test]
-fn an_update_carries_its_image_bytes_by_the_models_names() {
-    use torchsnap_ui_kit::primitives::ImageSource;
-    let mut message = update(4, false);
-    if let core_views::ViewMessage::Update { images, .. } = &mut message {
-        *images = Arc::new(std::collections::HashMap::from([
-            (
-                ImageSource::Key("photo".into()),
-                Arc::<[u8]>::from(&[1u8, 2][..]),
-            ),
-            (
-                ImageSource::Asset("photo".into()),
-                Arc::<[u8]>::from(&[3u8][..]),
-            ),
-        ]));
-    }
-
-    let ViewMessage::Update { images, .. } = convert_view_message(message) else {
-        panic!("an update");
-    };
-
-    // A key that spells a package path names other bytes than the file.
-    assert_eq!(images.len(), 2);
-    assert_eq!(
-        images
-            .get(&ImageSource::Key("photo".into()))
-            .map(|bytes| &bytes[..]),
-        Some(&[1u8, 2][..])
-    );
-    assert_eq!(
-        images
-            .get(&ImageSource::Asset("photo".into()))
-            .map(|bytes| &bytes[..]),
-        Some(&[3u8][..])
-    );
-}
-
-#[test]
-fn a_failed_open_and_an_end_reach_the_launcher_with_their_reason() {
-    assert!(matches!(
-        convert_view_message(core_views::ViewMessage::Failed {
-            session: core_views::SessionId(2),
-            reason: "no notes".into(),
-        }),
-        ViewMessage::Failed { session: 2, reason } if reason == "no notes"
-    ));
-    for (core, ui) in [
-        (core_views::EndReason::Crashed, EndReason::Crashed),
-        (core_views::EndReason::Disabled, EndReason::Disabled),
-        (core_views::EndReason::Failed, EndReason::Failed),
-    ] {
-        assert!(matches!(
-            convert_view_message(core_views::ViewMessage::Ended {
-                session: core_views::SessionId(2),
-                reason: core,
-            }),
-            ViewMessage::Ended { session: 2, reason } if reason == ui
-        ));
-    }
-}
-
-#[test]
 fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
     let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
     let (seen, mut received) = tokio::sync::mpsc::unbounded_channel();
@@ -1304,9 +1183,9 @@ fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
         messages,
         Box::new(move |message| {
             let label = match message {
-                ViewMessage::Update { session, .. } => format!("update {session}"),
-                ViewMessage::Failed { session, .. } => format!("failed {session}"),
-                ViewMessage::Ended { session, .. } => format!("ended {session}"),
+                ViewMessage::Update { session, .. } => format!("update {}", session.0),
+                ViewMessage::Failed { session, .. } => format!("failed {}", session.0),
+                ViewMessage::Ended { session, .. } => format!("ended {}", session.0),
             };
             seen.send(label)
                 .expect("the test listens until it has all four");
@@ -1342,27 +1221,6 @@ fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
         order
     });
     assert_eq!(order, ["update 1", "update 2", "update 3", "ended 3"]);
-}
-
-#[test]
-fn an_excerpt_the_list_needs_reaches_the_host_in_its_terms() {
-    let excerpt = core_excerpt(ViewExcerpt {
-        key_path: "letters".into(),
-        start: 100,
-        count: 60,
-        selected: Some("l120".into()),
-        visible: 110..118,
-    });
-    assert_eq!(
-        (
-            excerpt.key_path.as_str(),
-            excerpt.start,
-            excerpt.count,
-            excerpt.selected.as_deref(),
-            excerpt.visible
-        ),
-        ("letters", 100, 60, Some("l120"), 110..118)
-    );
 }
 
 // ---------------------------------------------------------
@@ -1609,10 +1467,10 @@ fn the_pause_between_route_checks_works_on_a_thread_outside_the_runtime() {
     pause_between_route_checks();
 }
 
-fn view_request(gadget: &str, view: &str, query: &str) -> OpenViewRequest {
-    OpenViewRequest {
-        gadget: gid(gadget),
+fn view_request(view: &str, query: &str) -> OpenView {
+    OpenView {
         view: view.into(),
+        surface: torchsnap_gadget_ui::Surface::Launcher,
         argument: None,
         query: query.into(),
         stamp: None,
@@ -1629,7 +1487,8 @@ fn open_view_of(launcher: &CoreLauncher, view: &str, query: &str) -> (ViewSessio
     let (sender, messages) = std::sync::mpsc::channel();
     let session = launcher
         .open_view(
-            view_request("views", view, query),
+            &gid("views"),
+            view_request(view, query),
             Box::new(move |message| {
                 torchsnap_base::best_effort::discard(
                     sender.send(message),
@@ -1719,11 +1578,11 @@ fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() 
     let sink = || -> ViewSink { Box::new(|_| {}) };
 
     assert_eq!(
-        launcher.open_view(view_request("views", "nope", ""), sink()),
+        launcher.open_view(&gid("views"), view_request("nope", ""), sink()),
         Err(OpenRefused::NoSuchView("nope".into()))
     );
     assert_eq!(
-        launcher.open_view(view_request("ghost", "items", ""), sink()),
+        launcher.open_view(&gid("ghost"), view_request("items", ""), sink()),
         Err(OpenRefused::Closed)
     );
 }
@@ -1765,11 +1624,11 @@ fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
     let query = || ViewInput::Query("m".into());
     let unknown_session = ViewSession {
         gadget: gid("views"),
-        id: 99,
+        id: core_views::SessionId(99),
     };
     let unknown_gadget = ViewSession {
         gadget: gid("ghost"),
-        id: 1,
+        id: core_views::SessionId(1),
     };
 
     assert_eq!(launcher.send(&unknown_session, query(), None), None);
@@ -1784,7 +1643,7 @@ fn the_excerpt_the_list_needs_makes_the_view_answer_again() {
 
     launcher.collection_excerpt(
         &session,
-        ViewExcerpt {
+        CollectionExcerpt {
             key_path: "items".into(),
             start: 0,
             count: 50,
@@ -1833,26 +1692,6 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
         launcher.decode_source(&gid("views"), &Icon::Emoji("x".into())),
         image_pool::DecodeSource::Gadget(gid("views"))
     );
-}
-
-#[test]
-fn every_call_of_a_view_reaches_the_launcher_under_its_own_entry() {
-    for (core, ui) in [
-        (core_views::UpdateEntry::OpenUser, UpdateEntry::OpenUser),
-        (core_views::UpdateEntry::Rebuild, UpdateEntry::Rebuild),
-        (core_views::UpdateEntry::Update, UpdateEntry::Update),
-    ] {
-        let mut message = update(4, false);
-        if let core_views::ViewMessage::Update { entry, .. } = &mut message {
-            *entry = core;
-        }
-
-        let ViewMessage::Update { entry, .. } = convert_view_message(message) else {
-            panic!("an update");
-        };
-
-        assert_eq!(entry, ui);
-    }
 }
 
 // ---------------------------------------------------------

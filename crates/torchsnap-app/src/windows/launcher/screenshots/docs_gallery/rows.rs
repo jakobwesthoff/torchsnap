@@ -391,10 +391,11 @@ impl LauncherPort for RowsBackend {
 
     fn open_view(
         &self,
-        request: crate::ports::launcher::OpenViewRequest,
+        gadget: &torchsnap_gadget_manifest::GadgetId,
+        request: crate::ports::launcher::OpenView,
         sink: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
-        self.rows.open_view(request, sink)
+        self.rows.open_view(gadget, request, sink)
     }
 
     fn send(

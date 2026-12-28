@@ -26,7 +26,7 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::ports::launcher::{OpenRefused, ViewMessage, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, SessionId, ViewMessage, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
@@ -572,7 +572,7 @@ impl GadgetsPort for FakeGadgets {
         state.next_session += 1;
         let session = ViewSession {
             gadget: id.clone(),
-            id: state.next_session,
+            id: SessionId(state.next_session),
         };
         state
             .settings_views
@@ -591,7 +591,7 @@ impl GadgetsPort for FakeGadgets {
         let mut state = self.lock();
         state.calls.push(format!(
             "activate_settings_view {} {version} {path} {slot:?}",
-            session.id
+            session.id.0
         ));
         !state.drop_activations
     }
@@ -599,7 +599,7 @@ impl GadgetsPort for FakeGadgets {
     fn report_settings_view_painted(&self, session: &ViewSession, version: u64) {
         self.lock()
             .calls
-            .push(format!("settings_view_painted {} {version}", session.id));
+            .push(format!("settings_view_painted {} {version}", session.id.0));
     }
 
     fn open_settings_view_link(
@@ -612,7 +612,7 @@ impl GadgetsPort for FakeGadgets {
     ) -> bool {
         self.lock().calls.push(format!(
             "open_settings_view_link {} {version} {path} {index}",
-            session.id
+            session.id.0
         ));
         true
     }
@@ -621,7 +621,7 @@ impl GadgetsPort for FakeGadgets {
         let mut state = self.lock();
         state
             .calls
-            .push(format!("close_settings_view {}", session.id));
+            .push(format!("close_settings_view {}", session.id.0));
         state
             .settings_views
             .retain(|(open, _, _)| open.id != session.id);

@@ -9,7 +9,7 @@ use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 
 use super::*;
 use crate::ports::launcher::{
-    LauncherPort, OpenViewRequest, Route, SearchMessage, SourcedEntry, ViewMessage,
+    LauncherPort, OpenView, Route, SearchMessage, SourcedEntry, ViewMessage,
 };
 use crate::test_support::local_services::{Page, Site};
 use crate::test_support::wasm_gadgets::{Edge, build_for_test};
@@ -152,9 +152,10 @@ fn listed_in_the_history(gadgets: &BuiltinLauncher) -> Vec<u32> {
 
     let session = launcher
         .open_view(
-            OpenViewRequest {
-                gadget: crate::test_support::ids::gid("app-torchsnap-clipboard-manager"),
+            &crate::test_support::ids::gid("app-torchsnap-clipboard-manager"),
+            OpenView {
                 view: "history".to_owned(),
+                surface: torchsnap_gadget_ui::Surface::Launcher,
                 argument: None,
                 query: String::new(),
                 stamp: None,

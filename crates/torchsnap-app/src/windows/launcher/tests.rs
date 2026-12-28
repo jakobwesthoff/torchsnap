@@ -100,7 +100,8 @@ impl LauncherPort for TestBackend {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -1878,7 +1879,8 @@ impl LauncherPort for TwoGadgetBackend {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -2928,7 +2930,8 @@ impl LauncherPort for HeldSearches {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)

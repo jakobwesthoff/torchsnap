@@ -463,7 +463,10 @@ impl Launcher {
                 .port
                 .activate(&open.session, version, &path, slot, activation);
         if !ran {
-            log::debug!("the host dropped the confirmed activation of {path} in view session {id}");
+            log::debug!(
+                "the host dropped the confirmed activation of {path} in view session {}",
+                id.0
+            );
         }
     }
 

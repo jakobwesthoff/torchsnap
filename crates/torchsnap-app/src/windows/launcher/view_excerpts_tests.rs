@@ -35,7 +35,7 @@ fn asks(
     asked: &mut CollectionAsks,
     collections: &[CollectionEntry],
     report: &FrameReport,
-) -> Vec<ViewExcerpt> {
+) -> Vec<CollectionExcerpt> {
     asked.asks(collections, report, "view:1", |_| None)
 }
 
@@ -53,7 +53,7 @@ fn items_in_view_near_the_end_of_what_is_held_ask_a_page_around_them() {
     let excerpts = asks(&mut asked, &rows, &showing("rows", 44..52));
     assert_eq!(
         excerpts,
-        [ViewExcerpt {
+        [CollectionExcerpt {
             key_path: "rows".into(),
             start: 36,
             count: 24,
@@ -81,7 +81,7 @@ fn a_first_excerpt_filled_by_the_node_budget_asks_a_page_around_the_items_in_vie
     );
     assert_eq!(
         excerpts,
-        [ViewExcerpt {
+        [CollectionExcerpt {
             key_path: "rows".into(),
             start: first_page - 16,
             count: 24,

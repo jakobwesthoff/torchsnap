@@ -107,7 +107,8 @@ impl LauncherPort for FixtureBackend {
     // A fixture port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -182,7 +183,8 @@ impl LauncherPort for InlineFixtureBackend {
     // A fixture port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -462,13 +464,14 @@ impl LauncherPort for ViewFixtureBackend {
 
     fn open_view(
         &self,
-        request: crate::ports::launcher::OpenViewRequest,
+        gadget: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         sink: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         *self.sink.lock().expect("the scene holds the lock alone") = Some(sink);
         Ok(crate::ports::launcher::ViewSession {
-            gadget: request.gadget,
-            id: 1,
+            gadget: gadget.clone(),
+            id: crate::ports::launcher::SessionId(1),
         })
     }
 
@@ -1279,7 +1282,7 @@ fn scene_update(
     covered: u64,
 ) -> ViewMessage {
     ViewMessage::Update {
-        session: 1,
+        session: crate::ports::launcher::SessionId(1),
         version,
         tree,
         refused: refused.map(str::to_owned),

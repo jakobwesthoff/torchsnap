@@ -36,7 +36,9 @@ use torchsnap_ui::theme;
 use super::{Message, PageView, Pos, note_under, selected_as};
 use crate::interaction::InteractionCounter;
 use crate::ports::gadgets::GadgetsPort;
-use crate::ports::launcher::{EndReason, OpenRefused, ViewMessage, ViewSession, ViewTree};
+use crate::ports::launcher::{
+    EndReason, OpenRefused, SessionId, ViewMessage, ViewSession, ViewTree,
+};
 use crate::views::activation::UserActivation;
 use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::views::owner::{FramePictures, IconPictures, Selection, ViewHandler, ViewOwner};
@@ -160,7 +162,7 @@ impl PageView {
         match opened {
             Ok(session) => {
                 let id = session.id;
-                block.keyboard = ViewKeyboard::new(id);
+                block.keyboard = ViewKeyboard::new(id.0);
                 block.session = Some(session);
                 block._pump = Some(cx.spawn(async move |this, cx| {
                     while let Some(message) = receiver.next().await {
@@ -187,7 +189,13 @@ impl PageView {
         }
     }
 
-    fn view_message(&mut self, pos: Pos, id: u64, message: ViewMessage, cx: &mut Context<Self>) {
+    fn view_message(
+        &mut self,
+        pos: Pos,
+        id: SessionId,
+        message: ViewMessage,
+        cx: &mut Context<Self>,
+    ) {
         let (ViewMessage::Update { session, .. }
         | ViewMessage::Failed { session, .. }
         | ViewMessage::Ended { session, .. }) = &message;
@@ -467,7 +475,7 @@ struct PageHandler {
 impl ViewHandler for PageHandler {
     fn activate(
         &self,
-        _session: u64,
+        _session: SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -481,11 +489,11 @@ impl ViewHandler for PageHandler {
     }
 
     // A settings view holds no overlay, so no Escape closes one.
-    fn dismiss_overlay(&self, _: u64, _: u64, _: &str, _: &mut App) {}
+    fn dismiss_overlay(&self, _: SessionId, _: u64, _: &str, _: &mut App) {}
 
     fn open_link(
         &self,
-        _session: u64,
+        _session: SessionId,
         version: u64,
         path: &str,
         index: usize,
@@ -498,7 +506,7 @@ impl ViewHandler for PageHandler {
         }));
     }
 
-    fn point(&self, _: u64, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
+    fn point(&self, _: SessionId, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
 }
 
 #[cfg(test)]

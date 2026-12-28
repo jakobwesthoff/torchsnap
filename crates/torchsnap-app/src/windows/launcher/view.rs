@@ -27,7 +27,7 @@ use torchsnap_ui_kit::stops::Stop;
 use gpui::{App, Context, OperatingSystem, Pixels, Point, SharedString, Task, Window};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_gadget_ui::{SelectTarget, Selection};
+use torchsnap_gadget_ui::{SelectTarget, Selection, Surface};
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
 
@@ -40,7 +40,7 @@ use super::view_stack::{OpenOrigin, RequestedView};
 use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
-    EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
+    EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewImages, ViewInput,
     ViewMessage, ViewSession, ViewTree,
 };
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -466,7 +466,7 @@ impl OpenedView {
             Stop::Scroller { .. } | Stop::Markdown { .. } => return None,
         };
         Some(ActiveOption {
-            key: format!("\u{0}view/{}/{}", self.session.id, current.path).into(),
+            key: format!("\u{0}view/{}/{}", self.session.id.0, current.path).into(),
             label: label.into(),
             position: position + 1,
             size,
@@ -752,9 +752,9 @@ impl Launcher {
         }
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<ViewMessage>();
-        let request = OpenViewRequest {
-            gadget: gadget.clone(),
+        let request = OpenView {
             view: view.clone(),
+            surface: Surface::Launcher,
             argument: argument.clone(),
             query: query.clone(),
             stamp,
@@ -766,6 +766,7 @@ impl Launcher {
             ..Detail::default()
         });
         let opened = session::services(cx).port.open_view(
+            &gadget,
             request,
             Box::new(move |message| {
                 // A send error means the launcher closed the view.
@@ -814,7 +815,7 @@ impl Launcher {
         // A question about what showed before ends unanswered.
         self.confirm = None;
         self.view = Some(OpenedView {
-            keyboard: ViewKeyboard::new(session.id),
+            keyboard: ViewKeyboard::new(session.id.0),
             hover: HoverGate::default(),
             session,
             view,
@@ -946,7 +947,7 @@ impl Launcher {
     }
 
     /// Sends the selection that waits for its rest to session `id` now.
-    pub(super) fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn send_held_selection(&mut self, id: SessionId, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             return;
         };
@@ -1008,7 +1009,7 @@ impl Launcher {
     /// the pointer really moved onto it (see [`HoverGate`]).
     pub(super) fn point_view(
         &mut self,
-        session: u64,
+        session: SessionId,
         path: &str,
         position: Point<Pixels>,
         window: Option<&Window>,
@@ -1028,7 +1029,7 @@ impl Launcher {
     /// selection, as the pointer does.
     fn select_view_actionable(
         &mut self,
-        session: u64,
+        session: SessionId,
         path: &str,
         window: Option<&Window>,
         cx: &mut Context<Self>,
@@ -1056,7 +1057,7 @@ impl Launcher {
     /// click drew.
     pub(super) fn click_view_actionable(
         &mut self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -1100,7 +1101,7 @@ impl Launcher {
     /// `version` with Escape: the host runs its dismiss command.
     pub(super) fn dismiss_view_overlay(
         &mut self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         cx: &mut Context<Self>,
@@ -1122,7 +1123,10 @@ impl Launcher {
             .port
             .dismiss_view(&open.session, version, path, activation)
         {
-            log::debug!("the host dropped the dismiss of {path} in view session {session}");
+            log::debug!(
+                "the host dropped the dismiss of {path} in view session {}",
+                session.0
+            );
         }
     }
 
@@ -1191,13 +1195,13 @@ impl Launcher {
     /// launcher closed meanwhile is dropped.
     fn apply_view_message(
         &mut self,
-        id: u64,
+        id: SessionId,
         message: ViewMessage,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
-            log::debug!("dropped a message of the closed view session {id}");
+            log::debug!("dropped a message of the closed view session {}", id.0);
             return;
         };
         let gadget = open.session.gadget.clone();
@@ -1337,7 +1341,7 @@ impl Launcher {
     /// view that no longer shows and goes.
     fn apply_view_effects(
         &mut self,
-        id: u64,
+        id: SessionId,
         effects: Vec<torchsnap_gadget_ui::Effect>,
         stamp: Option<UserStamp>,
         gadget_initiated: bool,
@@ -1350,8 +1354,9 @@ impl Launcher {
         for effect in effects {
             let Some(open) = self.view.as_ref().filter(|open| open.session.id == id) else {
                 log::debug!(
-                    "dropped the {} of the closed view session {id}",
-                    effect.name()
+                    "dropped the {} of the closed view session {}",
+                    effect.name(),
+                    id.0
                 );
                 return;
             };
@@ -1591,7 +1596,10 @@ impl Launcher {
             activation,
         );
         if !ran {
-            log::debug!("the host dropped the activation of {ui_tree_path} in view session {id}");
+            log::debug!(
+                "the host dropped the activation of {ui_tree_path} in view session {}",
+                id.0
+            );
         }
     }
 
@@ -1601,7 +1609,7 @@ impl Launcher {
     /// holds it back as it holds the slots.
     pub(super) fn open_view_link(
         &mut self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         index: usize,
@@ -1639,7 +1647,7 @@ impl Launcher {
         ) {
             log::debug!(
                 "the host did not open link {index} of {path} in view session {}",
-                open.session.id
+                open.session.id.0
             );
         }
     }

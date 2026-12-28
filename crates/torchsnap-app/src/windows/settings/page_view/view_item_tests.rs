@@ -23,7 +23,7 @@ use torchsnap_ui_kit::{Actions, Primitive};
 use super::super::*;
 use super::keys;
 use crate::ports::launcher::{
-    EndReason, OpenRefused, UpdateEntry, ViewImages, ViewMessage, ViewTree,
+    EndReason, OpenRefused, SessionId, UpdateEntry, ViewImages, ViewMessage, ViewTree,
 };
 use crate::test_support::gadgets::FakeGadgets;
 use torchsnap_ui::layout::section::Section as Frame;
@@ -220,14 +220,14 @@ fn tools() -> Arc<ViewTree> {
     ))
 }
 
-fn update(session: u64, version: u64, tree: Option<Arc<ViewTree>>) -> ViewMessage {
+fn update(session: SessionId, version: u64, tree: Option<Arc<ViewTree>>) -> ViewMessage {
     update_with(session, version, tree, None, Vec::new())
 }
 
 /// An update that carries `refused`, the reason the host refused the tree
 /// of the call, and `effects`.
 fn update_with(
-    session: u64,
+    session: SessionId,
     version: u64,
     tree: Option<Arc<ViewTree>>,
     refused: Option<&str>,
@@ -446,7 +446,7 @@ fn the_tree_a_view_sends_is_drawn_and_a_click_runs_its_action(cx: &mut TestAppCo
     let ran = rig.calls_with("activate_settings_view");
     assert_eq!(ran.len(), 1, "{ran:?}");
     assert!(
-        ran[0].starts_with(&format!("activate_settings_view {} 1 ", session.id))
+        ran[0].starts_with(&format!("activate_settings_view {} 1 ", session.id.0))
             && ran[0].contains("/b")
             && ran[0].ends_with("Primary"),
         "{}",
@@ -464,8 +464,8 @@ fn the_host_hears_which_version_the_page_painted(cx: &mut TestAppContext) {
     assert_eq!(
         painted,
         [
-            format!("settings_view_painted {} 1", session.id),
-            format!("settings_view_painted {} 2", session.id)
+            format!("settings_view_painted {} 1", session.id.0),
+            format!("settings_view_painted {} 2", session.id.0)
         ]
     );
 }
@@ -585,7 +585,10 @@ fn a_view_that_failed_to_open_says_so(cx: &mut TestAppContext) {
 fn a_message_of_another_session_is_ignored(cx: &mut TestAppContext) {
     let mut rig = rig(vec![view_item(None, "recent")], cx);
     let session = rig.host.settings_view_session("recent").expect("open");
-    rig.send("recent", update(session.id + 100, 1, Some(tools())));
+    rig.send(
+        "recent",
+        update(SessionId(session.id.0 + 100), 1, Some(tools())),
+    );
     assert!(!rig.has("a"));
 }
 

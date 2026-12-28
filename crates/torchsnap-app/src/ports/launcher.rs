@@ -4,11 +4,10 @@
 
 //! What the launcher UI needs from the host, and nothing GPUI-specific.
 //!
-//! The routes, refusals and view enums are core's own types, re-exported
-//! here; slots and icons are the kit's. The other types are in the shape
-//! the UI consumes: the actions are the filled slots only, and post actions
-//! the launcher cannot show (settings windows) are folded into the ones it
-//! can.
+//! The routes and the view types are core's own, re-exported here; slots
+//! and icons are the kit's. The other types are in the shape the UI
+//! consumes: the actions are the filled slots only, and post actions the
+//! launcher cannot show (settings windows) are folded into the ones it can.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -234,7 +233,8 @@ pub struct IconBytes {
 // =========================================================
 
 pub use torchsnap_gadget_services::host_api::views::{
-    ActionableEntry, CollectionEntry, RememberedItem, ViewImages, ViewTree,
+    ActionableEntry, CollectionEntry, CollectionExcerpt, EndReason, OpenRefused, OpenView,
+    RememberedItem, SessionId, UpdateEntry, ViewImages, ViewMessage, ViewTree,
 };
 
 pub use torchsnap_gadget_host::Route;
@@ -243,43 +243,8 @@ pub use torchsnap_gadget_host::Route;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ViewSession {
     pub gadget: GadgetId,
-    pub id: u64,
+    pub id: SessionId,
 }
-
-/// What opens a view.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OpenViewRequest {
-    pub gadget: GadgetId,
-    pub view: String,
-    /// Free text from the `open-view` that asked for it.
-    pub argument: Option<String>,
-    /// The text after the prefix.
-    pub query: String,
-    /// The interaction that opened it; `None` for a rebuild.
-    pub stamp: Option<UserStamp>,
-    /// The view stack went back to the view, which opens again from its
-    /// gadget's state.
-    pub rebuild: bool,
-    /// The item the view had selected when the stack left it, with the key
-    /// path of the list, grid or tabgroup that held it: a long list opens
-    /// around it, so its first excerpt holds the item.
-    pub remembered: Option<RememberedItem>,
-}
-
-/// The part of a view's long list or grid the launcher needs: items
-/// `start..start + count`, counted over the whole collection, a page or so
-/// around the `visible` ones, with the key it has `selected`. `key_path`
-/// names the collection, as `CollectionEntry::key_path` does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ViewExcerpt {
-    pub key_path: String,
-    pub start: u32,
-    pub count: u32,
-    pub selected: Option<String>,
-    pub visible: std::ops::Range<u32>,
-}
-
-pub use torchsnap_gadget_services::host_api::views::OpenRefused;
 
 /// What the launcher tells an open view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,50 +254,6 @@ pub enum ViewInput {
     /// The resting selection moved to an actionable or row of a stop, or
     /// to none.
     Selected(Option<torchsnap_gadget_ui::Selection>),
-}
-
-pub use torchsnap_gadget_services::host_api::views::{EndReason, UpdateEntry};
-
-/// What an open view reports.
-#[derive(Debug, Clone)]
-pub enum ViewMessage {
-    /// A call of the view ended.
-    Update {
-        session: u64,
-        /// Grows with every new tree; an activation names it.
-        version: u64,
-        /// The new tree; `None` when it did not change, was refused or the
-        /// call failed.
-        tree: Option<Arc<ViewTree>>,
-        /// Why the host refused the tree the call sent.
-        refused: Option<String>,
-        /// The error the view's call returned; the session stays open.
-        failed: Option<String>,
-        /// The highest number of the inputs the call took.
-        covered: u64,
-        effects: Vec<torchsnap_gadget_ui::Effect>,
-        /// The newest interaction among the call's inputs.
-        stamp: Option<UserStamp>,
-        /// The gadget made the change on its own, a timer or a `notify`
-        /// say, also beside the user's events; the launcher holds it to
-        /// the dwell.
-        gadget_initiated: bool,
-        entry: UpdateEntry,
-        /// The view wants to hear where the selection rests.
-        subscribes_selection: bool,
-        /// Every image the session holds now; bytes can arrive with an
-        /// update that brings no new tree.
-        images: ViewImages,
-    },
-    /// The view did not open.
-    Failed {
-        session: u64,
-        reason: String,
-    },
-    Ended {
-        session: u64,
-        reason: EndReason,
-    },
 }
 
 /// Receives an open view's messages in the order the host sent them, on
@@ -420,7 +341,8 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// Opens a view. Its messages go to `sink`.
     fn open_view(
         &self,
-        request: OpenViewRequest,
+        gadget: &GadgetId,
+        request: OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused>;
 
@@ -452,7 +374,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// The launcher needs `excerpt` of the view's long list or grid; the
     /// host asks the view for it on its next call. A port without excerpted
     /// collections ignores it.
-    fn collection_excerpt(&self, _session: &ViewSession, _excerpt: ViewExcerpt) {}
+    fn collection_excerpt(&self, _session: &ViewSession, _excerpt: CollectionExcerpt) {}
 
     /// Opens link `index`, counted in reading order, of the markdown at
     /// `path` of the view's tree `version`, as the user's click or key

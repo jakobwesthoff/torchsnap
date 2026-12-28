@@ -126,7 +126,8 @@ impl LauncherPort for Probe {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         self.view_opens.fetch_add(1, Ordering::SeqCst);

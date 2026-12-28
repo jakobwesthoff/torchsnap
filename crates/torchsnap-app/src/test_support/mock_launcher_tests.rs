@@ -163,10 +163,10 @@ fn url_encoding_escapes_reserved_bytes() {
 
 // ---- views ----
 
-fn calc_request() -> OpenViewRequest {
-    OpenViewRequest {
-        gadget: gid("app-torchsnap-calculator"),
+fn calc_request() -> OpenView {
+    OpenView {
         view: "calc".into(),
+        surface: torchsnap_gadget_ui::Surface::Launcher,
         argument: None,
         query: String::new(),
         stamp: None,
@@ -196,7 +196,11 @@ fn a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins() {
 fn view_calls_are_recorded_in_the_order_they_came() {
     let backend = MockLauncher::new(Fake::new().platform());
     let first = backend
-        .open_view(calc_request(), Box::new(|_| {}))
+        .open_view(
+            &gid("app-torchsnap-calculator"),
+            calc_request(),
+            Box::new(|_| {}),
+        )
         .expect("the mock opens every view");
     assert_eq!(
         backend.send(&first, ViewInput::Query("2".into()), None),
@@ -205,17 +209,21 @@ fn view_calls_are_recorded_in_the_order_they_came() {
     backend.report_painted(&first, 1);
     backend.close(&first);
     let second = backend
-        .open_view(calc_request(), Box::new(|_| {}))
+        .open_view(
+            &gid("app-torchsnap-calculator"),
+            calc_request(),
+            Box::new(|_| {}),
+        )
         .expect("the mock opens every view");
 
     assert_eq!(
         backend.view_calls(),
         [
-            ViewCall::Open(calc_request()),
+            ViewCall::Open(gid("app-torchsnap-calculator"), calc_request()),
             ViewCall::Send(first.clone(), ViewInput::Query("2".into())),
             ViewCall::Painted(first.clone(), 1),
             ViewCall::Close(first.clone()),
-            ViewCall::Open(calc_request()),
+            ViewCall::Open(gid("app-torchsnap-calculator"), calc_request()),
         ],
         "close(old) then open(new) arrive in that order"
     );
@@ -232,6 +240,7 @@ fn a_test_drives_a_session_through_its_sink() {
     let (seen, received) = std::sync::mpsc::channel();
     let session = backend
         .open_view(
+            &gid("app-torchsnap-calculator"),
             calc_request(),
             Box::new(move |message| {
                 seen.send(message).expect("the test keeps its receiver");
@@ -239,7 +248,7 @@ fn a_test_drives_a_session_through_its_sink() {
         )
         .expect("opens");
     assert!(backend.deliver(
-        session.id,
+        session.id.0,
         ViewMessage::Failed {
             session: session.id,
             reason: "no".into()
@@ -251,7 +260,7 @@ fn a_test_drives_a_session_through_its_sink() {
     ));
     backend.close(&session);
     assert!(!backend.deliver(
-        session.id,
+        session.id.0,
         ViewMessage::Ended {
             session: session.id,
             reason: crate::ports::launcher::EndReason::Disabled

@@ -10,6 +10,7 @@ use gpui::{App, Pixels, Point, WeakEntity, Window};
 use torchsnap_ui_kit::Slot;
 
 use super::Launcher;
+use crate::ports::launcher::SessionId;
 use crate::views::owner::ViewHandler;
 
 pub(super) struct LauncherHandler(pub(super) WeakEntity<Launcher>);
@@ -17,7 +18,7 @@ pub(super) struct LauncherHandler(pub(super) WeakEntity<Launcher>);
 impl ViewHandler for LauncherHandler {
     fn activate(
         &self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -29,7 +30,7 @@ impl ViewHandler for LauncherHandler {
         }));
     }
 
-    fn dismiss_overlay(&self, session: u64, version: u64, path: &str, cx: &mut App) {
+    fn dismiss_overlay(&self, session: SessionId, version: u64, path: &str, cx: &mut App) {
         torchsnap_ui::released::ignore_released(self.0.update(cx, |this, cx| {
             this.dismiss_view_overlay(session, version, path, cx);
         }));
@@ -37,7 +38,7 @@ impl ViewHandler for LauncherHandler {
 
     fn open_link(
         &self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         index: usize,
@@ -51,7 +52,7 @@ impl ViewHandler for LauncherHandler {
 
     fn point(
         &self,
-        session: u64,
+        session: SessionId,
         path: &str,
         position: Point<Pixels>,
         window: &mut Window,

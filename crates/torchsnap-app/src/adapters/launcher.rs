@@ -29,13 +29,11 @@ use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 
-use torchsnap_gadget_services::host_api::views::{
-    self as core_views, OpenRefused, SessionId, UiEvent,
-};
+use torchsnap_gadget_services::host_api::views::{self as core_views, UiEvent};
 
 use crate::ports::launcher::{
-    Action, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewExcerpt, ViewInput, ViewMessage,
+    Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewInput,
     ViewSession, ViewSink,
 };
 use crate::shared::gadget_icon;
@@ -149,16 +147,17 @@ impl LauncherPort for CoreLauncher {
 
     fn open_view(
         &self,
-        request: OpenViewRequest,
+        gadget: &GadgetId,
+        request: OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
         let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
-        let gadget = request.gadget.clone();
-        let id = self
-            .host
-            .open_view(&gadget, core_open(request), core_sink)?;
+        let id = self.host.open_view(gadget, request, core_sink)?;
         forward_view_messages(messages, sink);
-        Ok(ViewSession { gadget, id: id.0 })
+        Ok(ViewSession {
+            gadget: gadget.clone(),
+            id,
+        })
     }
 
     fn send(
@@ -167,12 +166,8 @@ impl LauncherPort for CoreLauncher {
         input: ViewInput,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
-        self.host.send_view(
-            &session.gadget,
-            SessionId(session.id),
-            ui_event(input),
-            stamp,
-        )
+        self.host
+            .send_view(&session.gadget, session.id, ui_event(input), stamp)
     }
 
     fn activate(
@@ -185,7 +180,7 @@ impl LauncherPort for CoreLauncher {
     ) -> bool {
         self.host.activate_view(
             &session.gadget,
-            SessionId(session.id),
+            session.id,
             version,
             path,
             slot,
@@ -195,15 +190,12 @@ impl LauncherPort for CoreLauncher {
 
     fn report_painted(&self, session: &ViewSession, version: u64) {
         self.host
-            .report_view_painted(&session.gadget, SessionId(session.id), version);
+            .report_view_painted(&session.gadget, session.id, version);
     }
 
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
-        self.host.want_view_excerpt(
-            &session.gadget,
-            SessionId(session.id),
-            core_excerpt(excerpt),
-        );
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
+        self.host
+            .want_view_excerpt(&session.gadget, session.id, excerpt);
     }
 
     fn open_view_link(
@@ -216,7 +208,7 @@ impl LauncherPort for CoreLauncher {
     ) -> bool {
         match self.host.open_view_link(
             &session.gadget,
-            SessionId(session.id),
+            session.id,
             version,
             path,
             index,
@@ -239,7 +231,7 @@ impl LauncherPort for CoreLauncher {
     ) -> bool {
         self.host.dismiss_view_overlay(
             &session.gadget,
-            SessionId(session.id),
+            session.id,
             version,
             path,
             activation.stamp(),
@@ -247,7 +239,7 @@ impl LauncherPort for CoreLauncher {
     }
 
     fn close(&self, session: &ViewSession) {
-        self.host.close_view(&session.gadget, SessionId(session.id));
+        self.host.close_view(&session.gadget, session.id);
     }
 }
 
@@ -494,28 +486,6 @@ fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
     }
 }
 
-fn core_open(request: OpenViewRequest) -> core_views::OpenView {
-    core_views::OpenView {
-        surface: Default::default(),
-        view: request.view,
-        argument: request.argument,
-        query: request.query,
-        stamp: request.stamp,
-        rebuild: request.rebuild,
-        remembered: request.remembered,
-    }
-}
-
-fn core_excerpt(excerpt: ViewExcerpt) -> core_views::CollectionExcerpt {
-    core_views::CollectionExcerpt {
-        key_path: excerpt.key_path,
-        start: excerpt.start,
-        count: excerpt.count,
-        selected: excerpt.selected,
-        visible: excerpt.visible,
-    }
-}
-
 fn ui_event(input: ViewInput) -> UiEvent {
     match input {
         ViewInput::Query(query) => UiEvent::Query(query),
@@ -538,49 +508,9 @@ pub(super) fn forward_view_messages(
                 },
                 ..Detail::default()
             });
-            sink(convert_view_message(message));
+            sink(message);
         }
     });
-}
-
-fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
-    match message {
-        core_views::ViewMessage::Update {
-            session,
-            version,
-            tree,
-            refused,
-            failed,
-            subscribes_selection,
-            covered,
-            effects,
-            stamp,
-            entry,
-            gadget_initiated,
-            images,
-        } => ViewMessage::Update {
-            session: session.0,
-            version,
-            tree,
-            refused,
-            failed,
-            covered,
-            effects,
-            stamp,
-            gadget_initiated,
-            entry,
-            subscribes_selection,
-            images,
-        },
-        core_views::ViewMessage::Failed { session, reason } => ViewMessage::Failed {
-            session: session.0,
-            reason,
-        },
-        core_views::ViewMessage::Ended { session, reason } => ViewMessage::Ended {
-            session: session.0,
-            reason,
-        },
-    }
 }
 
 #[cfg(test)]

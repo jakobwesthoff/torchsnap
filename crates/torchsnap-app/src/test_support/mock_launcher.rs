@@ -25,9 +25,9 @@ use crate::test_support::ids::gid;
 use torchsnap_platform::{ClipContent, OpenLimit, Platform, WriteMarks};
 
 use crate::ports::launcher::{
-    Action, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenViewRequest, PostAction, Route,
-    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewExcerpt, ViewInput, ViewMessage,
-    ViewSession, ViewSink,
+    Action, CollectionExcerpt, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenView,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SessionId, SourcedEntry, ViewInput,
+    ViewMessage, ViewSession, ViewSink,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -61,7 +61,7 @@ pub struct MockLauncher {
 /// A view call the mock received, in the order it came.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCall {
-    Open(OpenViewRequest),
+    Open(GadgetId, OpenView),
     Send(ViewSession, ViewInput),
     Activate {
         session: ViewSession,
@@ -71,7 +71,7 @@ pub enum ViewCall {
     },
     Painted(ViewSession, u64),
     /// The launcher asked for an excerpt of the view's long list or grid.
-    Excerpt(ViewSession, ViewExcerpt),
+    Excerpt(ViewSession, CollectionExcerpt),
     /// The launcher asked the host to open link `index` of the markdown at
     /// `path` of a view.
     OpenLink {
@@ -495,17 +495,18 @@ impl LauncherPort for MockLauncher {
 
     fn open_view(
         &self,
-        request: OpenViewRequest,
+        gadget: &GadgetId,
+        request: OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
         let mut views = self.views();
         views.next_id += 1;
         let session = ViewSession {
-            gadget: request.gadget.clone(),
-            id: views.next_id,
+            gadget: gadget.clone(),
+            id: SessionId(views.next_id),
         };
-        views.calls.push(ViewCall::Open(request));
-        views.sinks.insert(session.id, sink);
+        views.calls.push(ViewCall::Open(gadget.clone(), request));
+        views.sinks.insert(session.id.0, sink);
         Ok(session)
     }
 
@@ -516,7 +517,7 @@ impl LauncherPort for MockLauncher {
         _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> Option<u64> {
         let mut views = self.views();
-        if !views.sinks.contains_key(&session.id) {
+        if !views.sinks.contains_key(&session.id.0) {
             return None;
         }
         views.calls.push(ViewCall::Send(session.clone(), input));
@@ -539,7 +540,7 @@ impl LauncherPort for MockLauncher {
             path: path.to_owned(),
             slot,
         });
-        views.sinks.contains_key(&session.id)
+        views.sinks.contains_key(&session.id.0)
     }
 
     fn report_painted(&self, session: &ViewSession, version: u64) {
@@ -548,7 +549,7 @@ impl LauncherPort for MockLauncher {
             .push(ViewCall::Painted(session.clone(), version));
     }
 
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
         self.views()
             .calls
             .push(ViewCall::Excerpt(session.clone(), excerpt));
@@ -569,7 +570,7 @@ impl LauncherPort for MockLauncher {
             path: path.to_owned(),
             index,
         });
-        views.sinks.contains_key(&session.id)
+        views.sinks.contains_key(&session.id.0)
     }
 
     fn dismiss_view(
@@ -585,13 +586,13 @@ impl LauncherPort for MockLauncher {
             version,
             path: path.to_owned(),
         });
-        views.sinks.contains_key(&session.id)
+        views.sinks.contains_key(&session.id.0)
     }
 
     fn close(&self, session: &ViewSession) {
         let mut views = self.views();
         views.calls.push(ViewCall::Close(session.clone()));
-        views.sinks.remove(&session.id);
+        views.sinks.remove(&session.id.0);
     }
 }
 

@@ -21,8 +21,8 @@ use super::launcher::CoreLauncher;
 use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage, SearchSink,
-    ViewExcerpt, ViewMessage, ViewSession, ViewSink, ViewTree,
+    CollectionExcerpt, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
+    SearchSink, ViewMessage, ViewSession, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::session::LauncherServices;
@@ -174,11 +174,13 @@ impl LauncherPort for CorePort {
 
     fn open_view(
         &self,
-        request: crate::ports::launcher::OpenViewRequest,
+        gadget: &torchsnap_gadget_manifest::GadgetId,
+        request: crate::ports::launcher::OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, crate::ports::launcher::OpenRefused> {
         let (sender, inbox) = std::sync::mpsc::channel();
         let session = self.core.open_view(
+            gadget,
             request,
             Box::new(move |message| {
                 torchsnap_base::best_effort::discard(
@@ -240,7 +242,7 @@ impl LauncherPort for CorePort {
         self.core.report_painted(session, version);
     }
 
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
         self.core.collection_excerpt(session, excerpt);
     }
 

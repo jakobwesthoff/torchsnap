@@ -24,10 +24,9 @@ use crate::adapters::launcher::forward_view_messages;
 use crate::bridge::pump;
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
-use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, OpenView, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
-use torchsnap_gadget_services::host_api::views::{OpenView, SessionId};
 use torchsnap_gadget_ui::Surface;
 
 pub struct CoreGadgets {
@@ -196,7 +195,7 @@ impl GadgetsPort for CoreGadgets {
         forward_view_messages(messages, sink);
         Ok(ViewSession {
             gadget: id.clone(),
-            id: session.0,
+            id: session,
         })
     }
 
@@ -210,7 +209,7 @@ impl GadgetsPort for CoreGadgets {
     ) -> bool {
         self.host.activate_view(
             &session.gadget,
-            SessionId(session.id),
+            session.id,
             version,
             path,
             slot,
@@ -220,7 +219,7 @@ impl GadgetsPort for CoreGadgets {
 
     fn report_settings_view_painted(&self, session: &ViewSession, version: u64) {
         self.host
-            .report_view_painted(&session.gadget, SessionId(session.id), version);
+            .report_view_painted(&session.gadget, session.id, version);
     }
 
     fn open_settings_view_link(
@@ -234,7 +233,7 @@ impl GadgetsPort for CoreGadgets {
         self.host
             .open_view_link(
                 &session.gadget,
-                SessionId(session.id),
+                session.id,
                 version,
                 path,
                 index,
@@ -244,7 +243,7 @@ impl GadgetsPort for CoreGadgets {
     }
 
     fn close_settings_view(&self, session: &ViewSession) {
-        self.host.close_view(&session.gadget, SessionId(session.id));
+        self.host.close_view(&session.gadget, session.id);
     }
 }
 

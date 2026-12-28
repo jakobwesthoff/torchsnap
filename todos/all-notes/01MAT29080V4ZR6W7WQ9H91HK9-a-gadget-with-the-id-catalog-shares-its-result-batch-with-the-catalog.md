@@ -29,7 +29,3 @@ Low. It needs a gadget with exactly that id. No shipped gadget has it.
 Test first: a `ResultSet` (or the adapter) test with a catalog batch and a batch of a gadget named `catalog`, expecting both. Then keep the source typed: `SearchMessage::Results.source` and the batch key are the host's `ResultSource` (it needs `PartialEq`), and `Refreshed` keeps its `GadgetId`. No reserved word is needed.
 
 Effort: small.
-
-## Relations
-
-- Relates to: [Use the host's view message, excerpt, open request and session id in the app's ports instead of copies of them](01MAT29046SB67EH54J0QYRYW6-use-the-hosts-view-message-excerpt-open-request-and-session-id-in-the.md), the same kind of change in the same files

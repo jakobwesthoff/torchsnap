@@ -116,19 +116,23 @@ impl BuiltinLauncher {
         reason = "waits for a gadget that starts on a thread of its own, bounded by VIEW_TIMEOUT"
     )]
     pub fn wait_until_view_opens(&self, gadget: &str, view: &str) -> Result<(), String> {
-        use crate::ports::launcher::{LauncherPort as _, OpenViewRequest};
+        use crate::ports::launcher::{LauncherPort as _, OpenView};
         let started = std::time::Instant::now();
         loop {
-            let request = OpenViewRequest {
-                gadget: crate::test_support::ids::gid(gadget),
+            let request = OpenView {
                 view: view.to_owned(),
+                surface: torchsnap_gadget_ui::Surface::Launcher,
                 argument: None,
                 query: String::new(),
                 stamp: None,
                 rebuild: false,
                 remembered: None,
             };
-            match self.launcher.open_view(request, Box::new(|_| {})) {
+            match self.launcher.open_view(
+                &crate::test_support::ids::gid(gadget),
+                request,
+                Box::new(|_| {}),
+            ) {
                 Ok(session) => {
                     self.launcher.close(&session);
                     return Ok(());

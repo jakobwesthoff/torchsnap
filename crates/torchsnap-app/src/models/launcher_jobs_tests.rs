@@ -52,7 +52,8 @@ impl LauncherPort for Unreachable {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -87,9 +88,9 @@ impl LauncherPort for Unreachable {
 fn a_port_without_excerpted_lists_ignores_the_excerpt_a_view_asks_for() {
     let session = crate::ports::launcher::ViewSession {
         gadget: gid("notes"),
-        id: 1,
+        id: crate::ports::launcher::SessionId(1),
     };
-    let excerpt = crate::ports::launcher::ViewExcerpt {
+    let excerpt = crate::ports::launcher::CollectionExcerpt {
         key_path: "rows".to_owned(),
         start: 0,
         count: 20,
@@ -253,7 +254,8 @@ impl LauncherPort for HungIcons {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)
@@ -563,7 +565,8 @@ impl LauncherPort for SomeHung {
     // A test port opens no view.
     fn open_view(
         &self,
-        _: crate::ports::launcher::OpenViewRequest,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: crate::ports::launcher::OpenView,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         Err(crate::ports::launcher::OpenRefused::Closed)

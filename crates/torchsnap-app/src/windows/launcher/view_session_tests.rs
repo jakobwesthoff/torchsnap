@@ -37,8 +37,8 @@ use super::super::session::LauncherServices;
 use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle, SearchMessage, SearchSink,
-    SourcedEntry, UpdateEntry, ViewExcerpt, ViewSink,
+    CollectionExcerpt, IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle,
+    SearchMessage, SearchSink, SessionId, SourcedEntry, UpdateEntry, ViewSink,
 };
 use crate::test_support::mock_launcher::ViewCall;
 use crate::windows::launcher::notice_bar;
@@ -191,7 +191,8 @@ impl LauncherPort for ViewPort {
 
     fn open_view(
         &self,
-        request: OpenViewRequest,
+        gadget: &GadgetId,
+        request: OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
         if self.refuse_opens {
@@ -209,13 +210,13 @@ impl LauncherPort for ViewPort {
         }
         state.next_id += 1;
         let session = ViewSession {
-            gadget: request.gadget.clone(),
-            id: state.next_id,
+            gadget: gadget.clone(),
+            id: SessionId(state.next_id),
         };
         let id = state.next_id;
         state.live.push(id);
-        state.calls.push(ViewCall::Open(request));
-        state.sinks.insert(session.id, sink);
+        state.calls.push(ViewCall::Open(gadget.clone(), request));
+        state.sinks.insert(session.id.0, sink);
         Ok(session)
     }
 
@@ -243,7 +244,7 @@ impl LauncherPort for ViewPort {
         let mut state = self.state();
         if state
             .painted
-            .get(&session.id)
+            .get(&session.id.0)
             .is_some_and(|painted| version < *painted)
         {
             return false;
@@ -260,7 +261,7 @@ impl LauncherPort for ViewPort {
 
     fn report_painted(&self, session: &ViewSession, version: u64) {
         let mut state = self.state();
-        state.painted.insert(session.id, version);
+        state.painted.insert(session.id.0, version);
         state
             .calls
             .push(ViewCall::Painted(session.clone(), version));
@@ -298,7 +299,7 @@ impl LauncherPort for ViewPort {
         true
     }
 
-    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: CollectionExcerpt) {
         self.state()
             .calls
             .push(ViewCall::Excerpt(session.clone(), excerpt));
@@ -306,7 +307,7 @@ impl LauncherPort for ViewPort {
 
     fn close(&self, session: &ViewSession) {
         let mut state = self.state();
-        state.live.retain(|id| *id != session.id);
+        state.live.retain(|id| *id != session.id.0);
         state.calls.push(ViewCall::Close(session.clone()));
     }
 }
@@ -366,7 +367,7 @@ fn calc() -> Arc<ViewPort> {
 fn session(id: u64) -> ViewSession {
     ViewSession {
         gadget: gid("calculator"),
-        id,
+        id: SessionId(id),
     }
 }
 
@@ -475,7 +476,7 @@ fn update(
     covered: u64,
 ) -> ViewMessage {
     ViewMessage::Update {
-        session,
+        session: SessionId(session),
         version,
         tree,
         refused: refused.map(str::to_owned),
@@ -494,7 +495,7 @@ fn opened_query(calls: &[ViewCall]) -> Vec<(String, String)> {
     calls
         .iter()
         .filter_map(|call| match call {
-            ViewCall::Open(request) => Some((request.view.clone(), request.query.clone())),
+            ViewCall::Open(_, request) => Some((request.view.clone(), request.query.clone())),
             _ => None,
         })
         .collect()
@@ -531,7 +532,7 @@ fn typing_the_prefix_opens_the_session_with_an_empty_query(cx: &mut TestAppConte
 
     let calls = port.calls();
     assert_eq!(opened_query(&calls), [("calc".to_owned(), String::new())]);
-    let ViewCall::Open(request) = &calls[0] else {
+    let ViewCall::Open(_, request) = &calls[0] else {
         panic!("an open");
     };
     assert!(request.stamp.is_some(), "the keystroke's stamp");
@@ -939,7 +940,7 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
     port.deliver(
         1,
         ViewMessage::Failed {
-            session: 1,
+            session: SessionId(1),
             reason: "no history".into(),
         },
     );
@@ -980,7 +981,7 @@ fn an_ended_prefix_view_leaves_the_text_and_shows_the_plain_list_for_it(cx: &mut
     port.deliver(
         1,
         ViewMessage::Ended {
-            session: 1,
+            session: SessionId(1),
             reason: EndReason::Failed,
         },
     );
@@ -1008,7 +1009,7 @@ fn a_message_of_a_closed_session_is_dropped(cx: &mut TestAppContext) {
     port.deliver(
         1,
         ViewMessage::Failed {
-            session: 1,
+            session: SessionId(1),
             reason: "late".into(),
         },
     );
@@ -1468,11 +1469,11 @@ fn open_from(
     cx.run_until_parked();
 }
 
-fn opened(calls: &[ViewCall]) -> Vec<OpenViewRequest> {
+fn opened(calls: &[ViewCall]) -> Vec<OpenView> {
     calls
         .iter()
         .filter_map(|call| match call {
-            ViewCall::Open(request) => Some(request.clone()),
+            ViewCall::Open(_, request) => Some(request.clone()),
             _ => None,
         })
         .collect()
@@ -1553,7 +1554,7 @@ fn a_view_that_ends_over_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &m
     port.deliver(
         1,
         ViewMessage::Ended {
-            session: 1,
+            session: SessionId(1),
             reason: EndReason::Crashed,
         },
     );
@@ -1574,7 +1575,7 @@ fn a_view_that_ends_over_a_prefix_view_shows_the_list_for_that_views_text(cx: &m
     port.deliver(
         2,
         ViewMessage::Ended {
-            session: 2,
+            session: SessionId(2),
             reason: EndReason::Crashed,
         },
     );
@@ -1886,7 +1887,13 @@ fn the_pointer_during_a_rebuild_overrides_the_remembered_item(cx: &mut TestAppCo
     let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
 
     launcher.update(cx, |launcher, cx| {
-        launcher.point_view(3, "view:3/fruit/apple", gpui::Point::default(), None, cx);
+        launcher.point_view(
+            SessionId(3),
+            "view:3/fruit/apple",
+            gpui::Point::default(),
+            None,
+            cx,
+        );
     });
     port.deliver(
         3,
@@ -1910,7 +1917,7 @@ fn a_rebuild_that_fails_goes_one_more_level_back_with_the_gadgets_reason(cx: &mu
     port.deliver(
         3,
         ViewMessage::Failed {
-            session: 3,
+            session: SessionId(3),
             reason: "no entry".into(),
         },
     );
@@ -2037,7 +2044,7 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
     port.deliver(
         2,
         ViewMessage::Ended {
-            session: 2,
+            session: SessionId(2),
             reason: EndReason::Crashed,
         },
     );
@@ -2089,7 +2096,7 @@ fn view_update(
         Origin::Mixed(stamp) => (Some(stamp), true),
     };
     ViewMessage::Update {
-        session,
+        session: SessionId(session),
         version,
         tree,
         refused: None,
@@ -2147,7 +2154,14 @@ fn click(
     cx: &mut VisualTestContext,
 ) {
     launcher.update_in(cx, |launcher, window, cx| {
-        launcher.click_view_actionable(session, version, path, Slot::Primary, window, cx);
+        launcher.click_view_actionable(
+            SessionId(session),
+            version,
+            path,
+            Slot::Primary,
+            window,
+            cx,
+        );
     });
     cx.run_until_parked();
 }
@@ -2382,7 +2396,13 @@ fn the_pointer_before_the_answer_keeps_the_pointed_row(cx: &mut TestAppContext) 
     cx.run_until_parked();
     type_query(&launcher, "=2", cx);
     launcher.update(cx, |launcher, cx| {
-        launcher.point_view(1, "view:1/fruit/banana", gpui::Point::default(), None, cx);
+        launcher.point_view(
+            SessionId(1),
+            "view:1/fruit/banana",
+            gpui::Point::default(),
+            None,
+            cx,
+        );
     });
     let covered = port.state().next_seq;
 
@@ -3379,7 +3399,7 @@ fn an_open_view_that_fails_in_the_gadget_goes_back_to_the_list_and_says_why(
     port.deliver(
         1,
         ViewMessage::Failed {
-            session: 1,
+            session: SessionId(1),
             reason: "no history".into(),
         },
     );
@@ -3703,7 +3723,7 @@ fn a_view_hidden_and_shown_within_the_fade_opens_again_in_a_new_window_with_the_
         launcher
             .view
             .as_ref()
-            .is_some_and(|open| open.session.id == 2)
+            .is_some_and(|open| open.session.id == SessionId(2))
     }));
 }
 
@@ -4192,10 +4212,17 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
             Vec::new(),
             Origin::Launcher,
         );
-        launcher.apply_view_message(1, changed, window, cx);
+        launcher.apply_view_message(SessionId(1), changed, window, cx);
         let painted = launcher.view.as_ref().and_then(|open| open.painted.clone());
         assert_eq!(painted.map(|(version, _)| version), Some(1), "no frame yet");
-        launcher.click_view_actionable(1, 1, "view:1/books/dune", Slot::Primary, window, cx);
+        launcher.click_view_actionable(
+            SessionId(1),
+            1,
+            "view:1/books/dune",
+            Slot::Primary,
+            window,
+            cx,
+        );
         assert!(launcher.confirm.is_some(), "the question opened");
     });
     for _ in 0..2 {
@@ -4394,7 +4421,7 @@ fn letters_list(start: u32, count: u32) -> Tree {
 }
 
 /// The excerpts the launcher asked for since the last look.
-fn excerpts_asked(port: &ViewPort) -> Vec<ViewExcerpt> {
+fn excerpts_asked(port: &ViewPort) -> Vec<CollectionExcerpt> {
     port.calls()
         .into_iter()
         .filter_map(|call| match call {
@@ -5264,10 +5291,11 @@ impl LauncherPort for DefaultViewHooks {
 
     fn open_view(
         &self,
-        request: OpenViewRequest,
+        gadget: &GadgetId,
+        request: OpenView,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
-        self.0.open_view(request, sink)
+        self.0.open_view(gadget, request, sink)
     }
 
     fn send(
@@ -5364,11 +5392,11 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
     let (port, launcher, cx) = on_link_view(cx);
     port.calls();
     let shown = launcher.read_with(cx, |launcher, _| {
-        launcher.view.as_ref().expect("a view").session.id
+        launcher.view.as_ref().expect("a view").session.id.0
     });
 
     launcher.update(cx, |launcher, cx| {
-        launcher.open_view_link(shown + 1, 1, NOTES, 1, None, cx)
+        launcher.open_view_link(SessionId(shown + 1), 1, NOTES, 1, None, cx)
     });
     assert!(
         opened_links(&port.calls()).is_empty(),
@@ -5376,7 +5404,7 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
     );
 
     launcher.update(cx, |launcher, cx| {
-        launcher.open_view_link(shown, 1, NOTES, 1, None, cx)
+        launcher.open_view_link(SessionId(shown), 1, NOTES, 1, None, cx)
     });
     assert_eq!(opened_links(&port.calls()).len(), 1);
 }
@@ -8636,7 +8664,13 @@ fn a_views_picture_icons_are_walked_once_per_tree(cx: &mut TestAppContext) {
 fn point_at(launcher: &Entity<Launcher>, key: &str, x: f32, y: f32, cx: &mut VisualTestContext) {
     let path = format!("view:1/fruit/{key}");
     launcher.update(cx, |launcher, cx| {
-        launcher.point_view(1, &path, gpui::point(gpui::px(x), gpui::px(y)), None, cx);
+        launcher.point_view(
+            SessionId(1),
+            &path,
+            gpui::point(gpui::px(x), gpui::px(y)),
+            None,
+            cx,
+        );
     });
 }
 

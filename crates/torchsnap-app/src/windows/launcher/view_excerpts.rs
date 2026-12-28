@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use torchsnap_ui::primitive::report::FrameReport;
 
-use crate::ports::launcher::{CollectionEntry, ViewExcerpt};
+use crate::ports::launcher::{CollectionEntry, CollectionExcerpt};
 
 /// What the launcher asked of one collection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,7 +72,7 @@ impl CollectionAsks {
         report: &FrameReport,
         root: &str,
         selected: impl Fn(&str) -> Option<String>,
-    ) -> Vec<ViewExcerpt> {
+    ) -> Vec<CollectionExcerpt> {
         let mut excerpts = Vec::new();
         for collection in collections {
             // The excerpt holds all the collection's items.
@@ -121,7 +121,7 @@ impl CollectionAsks {
                 continue;
             }
             asked.excerpt = Some((start, count));
-            excerpts.push(ViewExcerpt {
+            excerpts.push(CollectionExcerpt {
                 key_path: collection.key_path.clone(),
                 start,
                 count,

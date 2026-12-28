@@ -27,7 +27,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
 use super::content_images::{ImageRequest, ShownImage};
-use crate::ports::launcher::ViewTree;
+use crate::ports::launcher::{SessionId, ViewTree};
 
 // =========================================================
 // Pictures and icons
@@ -229,7 +229,7 @@ pub(crate) trait ViewHandler {
     /// The user ran the action in `slot` of the actionable at `path`.
     fn activate(
         &self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -238,12 +238,12 @@ pub(crate) trait ViewHandler {
     );
 
     /// The user closed the overlay at `path` with Escape.
-    fn dismiss_overlay(&self, session: u64, version: u64, path: &str, cx: &mut App);
+    fn dismiss_overlay(&self, session: SessionId, version: u64, path: &str, cx: &mut App);
 
     /// The user opened link `index` of the markdown at `path`.
     fn open_link(
         &self,
-        session: u64,
+        session: SessionId,
         version: u64,
         path: &str,
         index: usize,
@@ -254,7 +254,7 @@ pub(crate) trait ViewHandler {
     /// The pointer moved over the node at `path`.
     fn point(
         &self,
-        session: u64,
+        session: SessionId,
         path: &str,
         position: Point<Pixels>,
         window: &mut Window,
@@ -265,7 +265,7 @@ pub(crate) trait ViewHandler {
 /// The owner of a view's tree for one frame.
 pub(crate) struct ViewOwner {
     pub(crate) handler: Rc<dyn ViewHandler>,
-    pub(crate) session: u64,
+    pub(crate) session: SessionId,
     /// The version of the tree drawn, which a click runs on.
     pub(crate) version: u64,
     pub(crate) tree: Arc<ViewTree>,
