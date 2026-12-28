@@ -329,6 +329,31 @@ fn the_platform_values_of_the_schema_parse_and_no_other_does() {
     }
 }
 
+#[test]
+fn the_app_commands_of_the_schema_parse_under_their_own_names() {
+    let schema = schema();
+    let values: Vec<&str> = schema["values"]["permissions.app-commands"]
+        .as_array()
+        .expect("command names")
+        .iter()
+        .map(|value| value.as_str().expect("a string"))
+        .collect();
+    let names: Vec<String> = values.iter().map(|name| format!("\"{name}\"")).collect();
+    let manifest = Manifest::parse(&crate::test_helpers::minimal(&format!(
+        "[permissions]\napp-commands = [{}]",
+        names.join(", ")
+    )))
+    .expect("every listed command parses");
+    let parsed: Vec<&str> = manifest
+        .permissions
+        .expect("permissions")
+        .app_commands
+        .iter()
+        .map(|command| command.name())
+        .collect();
+    assert_eq!(parsed, values);
+}
+
 // ----- the manifest that uses every key -------------------------------
 
 fn all_keys() -> String {

@@ -68,7 +68,8 @@
         "clipboard": { "type": "boolean", "required": false },
         "app-icons": { "type": "boolean", "required": false },
         "path-resolver": { "type": "boolean", "required": false },
-        "inline-view": { "type": "boolean", "required": false }
+        "inline-view": { "type": "boolean", "required": false },
+        "app-commands": { "type": "array of string", "required": false }
       }
     },
     "permissions.opener": {
@@ -226,6 +227,7 @@
   },
   "values": {
     "gadget.platforms": ["macos", "linux"],
+    "permissions.app-commands": ["quit", "open-settings", "check-for-updates", "open-developer-tools"],
     "settings-items.action.style": ["normal", "destructive"]
   }
 }

@@ -33,6 +33,7 @@ clipboard = true
 app-icons = true
 path-resolver = true
 inline-view = true
+app-commands = ["quit", "open-settings", "check-for-updates", "open-developer-tools"]
 
 [permissions.opener]
 schemes = ["https"]

@@ -276,6 +276,39 @@ fn describes_each_entry_in_plain_words() {
 }
 
 #[test]
+fn each_app_command_is_an_entry_of_its_own() {
+    let commands = [
+        AppCommand::Quit,
+        AppCommand::OpenSettings,
+        AppCommand::CheckForUpdates,
+        AppCommand::OpenDeveloperTools,
+    ]
+    .map(|command| notice(Permission::AppCommand(command)));
+
+    let groups = group_permissions(&commands, &[], Platform::MacOs);
+
+    let [group] = groups.as_slice() else {
+        panic!("one group: {groups:?}");
+    };
+    assert_eq!(group.title, "Controls Torchsnap");
+    assert!(!group.broad);
+    let entries: Vec<&str> = group
+        .entries
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            "quit Torchsnap",
+            "open the settings",
+            "check for a new version",
+            "open the developer tools",
+        ]
+    );
+}
+
+#[test]
 fn describes_the_inline_view_in_its_own_group_after_the_others() {
     let groups = group_permissions(
         &[

@@ -43,6 +43,26 @@ fn the_inline_view_permission_takes_a_boolean_only() {
 }
 
 #[test]
+fn a_command_named_twice_is_granted_once() {
+    let manifest = Manifest::parse(&minimal(
+        "[permissions]\napp-commands = [\"quit\", \"quit\"]",
+    ))
+    .expect("should parse");
+    let commands = manifest.permissions.expect("permissions").app_commands;
+    assert_eq!(commands.len(), 1);
+}
+
+#[test]
+fn a_command_the_host_does_not_have_refuses_the_manifest() {
+    let error = Manifest::parse(&minimal(
+        "[permissions]\napp-commands = [\"quit\", \"restart\"]",
+    ))
+    .expect_err("there is no `restart`");
+    let chain = crate::chain::Chain(&error).to_string();
+    assert!(chain.contains("unknown variant `restart`"), "{chain}");
+}
+
+#[test]
 fn accept_permissions_section_with_no_sub_tables() {
     let m = Manifest::parse(&minimal("[permissions]")).expect("should parse");
     let p = m.permissions.expect("permissions present");

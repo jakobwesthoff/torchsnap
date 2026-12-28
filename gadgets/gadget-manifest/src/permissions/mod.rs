@@ -27,9 +27,14 @@
 // 0021 for the full trust-model rationale.
 // =========================================================
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 
 use super::error::PermissionError;
+
+mod app_commands;
+pub use app_commands::AppCommand;
 
 pub(super) mod opener;
 pub use opener::OpenerPermissionsDef;
@@ -87,6 +92,10 @@ pub struct PermissionsDef {
     /// an inline view above the results, without the user naming it.
     #[serde(default, rename = "inline-view")]
     pub inline_view: bool,
+    /// `permissions.app-commands` — the app's own commands the gadget
+    /// may run through the `app-commands` import.
+    #[serde(default, rename = "app-commands")]
+    pub app_commands: BTreeSet<AppCommand>,
 }
 
 // =========================================================
@@ -128,6 +137,7 @@ pub(super) fn validate_permissions(
         app_icons: permissions.app_icons,
         path_resolver: permissions.path_resolver,
         inline_view: permissions.inline_view,
+        app_commands: permissions.app_commands,
     })
 }
 

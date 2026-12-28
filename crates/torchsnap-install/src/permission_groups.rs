@@ -8,7 +8,8 @@
 //! The review lists every grant separately. For people the question is
 //! what a gadget touches, so grants are grouped: programs it runs,
 //! network it reaches, files it reads or opens, links it opens, the
-//! clipboard, and data that stays its own. A group counts as broad when
+//! clipboard, data that stays its own, what it shows in the launcher and
+//! which of Torchsnap's own commands it runs. A group counts as broad when
 //! any of its grants is.
 //!
 //! Manifests often list a path for every operating system (a token file
@@ -19,6 +20,8 @@
 //! The wording is the binding half of ADR 0021: the review describes a
 //! command rule's working directory and variables as written, so what a
 //! person reads bounds what the rule allows.
+
+use torchsnap_gadget_manifest::permissions::AppCommand;
 
 use super::review::{
     ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
@@ -35,6 +38,7 @@ pub enum GroupId {
     Clipboard,
     OwnData,
     Interface,
+    App,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +84,7 @@ pub struct PermissionGroup {
 /// describes every command grant the same way and names no programs:
 /// what a program does with its arguments and configuration is not
 /// something the review can judge.
-const GROUPS: [(GroupId, &str, &str, Option<&str>); 7] = [
+const GROUPS: [(GroupId, &str, &str, Option<&str>); 8] = [
     (
         GroupId::Programs,
         "Runs programs",
@@ -96,6 +100,12 @@ const GROUPS: [(GroupId, &str, &str, Option<&str>); 7] = [
         GroupId::Interface,
         "Shows content in the launcher",
         "heroicons:rectangle-stack",
+        None,
+    ),
+    (
+        GroupId::App,
+        "Controls Torchsnap",
+        "heroicons:cog-6-tooth",
         None,
     ),
 ];
@@ -356,6 +366,15 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
             ),
             None,
         ),
+        Permission::AppCommand(command) => {
+            let text = match command {
+                AppCommand::Quit => "quit Torchsnap",
+                AppCommand::OpenSettings => "open the settings",
+                AppCommand::CheckForUpdates => "check for a new version",
+                AppCommand::OpenDeveloperTools => "open the developer tools",
+            };
+            (GroupId::App, plain(item, text), None)
+        }
     };
     Described { group, entry, path }
 }
