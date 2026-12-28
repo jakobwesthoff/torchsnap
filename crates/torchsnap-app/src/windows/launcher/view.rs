@@ -479,6 +479,33 @@ impl OpenedView {
         self.host_moved = false;
     }
 
+    /// Takes up `query`, the view's new query, with what that ends.
+    fn take_query(&mut self, query: &str) {
+        // The new query's answer selects its own first members, not the
+        // item a rebuild remembered.
+        self.remembered = None;
+        query.clone_into(&mut self.query);
+        // A new query selects the first member of every stop again, and the
+        // host starts every collection at the top.
+        self.settle_selection(true);
+        self.excerpts.clear();
+        view_trace::record(Step::QuerySent, || Detail {
+            query: Some(query.to_owned()),
+            ..Detail::default()
+        });
+    }
+
+    /// The user moved the selection at `at`. Their choice overrides what
+    /// waits for a tree: the item a rebuild remembered and the first members
+    /// a query's answer would select.
+    fn user_moved_selection(&mut self, at: Instant) {
+        self.user_input(at);
+        self.remembered = None;
+        self.initial_for = None;
+        self.selection_moved = true;
+        self.preview_dismissed = false;
+    }
+
     /// The launcher paints the shown tree in `window`. Returns its version
     /// when the tree is one it did not paint before.
     fn paint(&mut self, window: &Window) -> Option<u64> {
@@ -852,31 +879,32 @@ impl Launcher {
         open.user_input(now);
         // Typing answers no confirmation: it goes unanswered.
         self.confirm = None;
-        // The new query's answer selects its own first members, not the item
-        // a rebuild remembered.
-        open.remembered = None;
-        open.query.clone_from(&query);
-        // A new query selects the first member of every stop again, and the
-        // host starts every collection at the top.
-        open.settle_selection(true);
-        open.excerpts.clear();
-        view_trace::record(Step::QuerySent, || Detail {
-            query: Some(query.clone()),
-            ..Detail::default()
-        });
-        let sent = session::services(cx).port.send(
-            &open.session,
-            ViewInput::Query(query.clone()),
-            Some(stamp),
-        );
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, Some(query));
-            open.initial_for = Some(seq);
-            self.arm_busy_timer(cx);
-        }
+        open.take_query(&query);
+        self.send_to_view(ViewInput::Query(query), Some(stamp), cx);
         self.tell_view_selection(None, Some(window), cx);
         cx.notify();
+    }
+
+    /// Sends `input` to the open view's session and records it as not yet
+    /// answered. The answer to a query selects the first members.
+    fn send_to_view(&mut self, input: ViewInput, stamp: Option<UserStamp>, cx: &mut Context<Self>) {
+        let Some(open) = self.view.as_mut() else {
+            return;
+        };
+        let query = match &input {
+            ViewInput::Query(query) => Some(query.clone()),
+            _ => None,
+        };
+        let is_query = query.is_some();
+        let Some(seq) = session::services(cx).port.send(&open.session, input, stamp) else {
+            return;
+        };
+        open.outstanding
+            .sent(seq, cx.background_executor().now(), query);
+        if is_query {
+            open.initial_for = Some(seq);
+        }
+        self.arm_busy_timer(cx);
     }
 
     /// Tells the view where the selection that counts in `window` rests,
@@ -928,15 +956,7 @@ impl Launcher {
         let Some((selection, stamp)) = open.held_selection.take() else {
             return;
         };
-        let sent =
-            session::services(cx)
-                .port
-                .send(&open.session, ViewInput::Selected(selection), stamp);
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, None);
-            self.arm_busy_timer(cx);
-        }
+        self.send_to_view(ViewInput::Selected(selection), stamp, cx);
     }
 
     /// Moves the view's selection by one key press: in the stop that has
@@ -962,8 +982,7 @@ impl Launcher {
         open.remembered = None;
         open.initial_for = None;
         if open.keyboard.step(step, window) {
-            open.selection_moved = true;
-            open.preview_dismissed = false;
+            open.user_moved_selection(now);
             self.tell_view_selection(Some(stamp), window, cx);
             cx.notify();
         }
@@ -981,11 +1000,7 @@ impl Launcher {
         let Some(open) = self.view.as_mut() else {
             return;
         };
-        open.user_input(now);
-        open.remembered = None;
-        open.initial_for = None;
-        open.selection_moved = true;
-        open.preview_dismissed = false;
+        open.user_moved_selection(now);
         self.tell_view_selection(Some(stamp), Some(window), cx);
         cx.notify();
     }
@@ -1032,10 +1047,7 @@ impl Launcher {
         if !open.keyboard.keyboard.select_path(path) {
             return;
         }
-        open.user_input(now);
-        open.initial_for = None;
-        open.selection_moved = true;
-        open.preview_dismissed = false;
+        open.user_moved_selection(now);
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), window, cx);
         cx.notify();
@@ -1449,20 +1461,9 @@ impl Launcher {
             return;
         };
         let text = single_line(text);
-        open.query.clone_from(&text);
+        open.take_query(&text);
         let field = open.shown_query();
-        open.settle_selection(true);
-        open.excerpts.clear();
-        let sent =
-            session::services(cx)
-                .port
-                .send(&open.session, ViewInput::Query(text.clone()), None);
-        if let Some(seq) = sent {
-            let now = cx.background_executor().now();
-            open.outstanding.sent(seq, now, Some(text));
-            open.initial_for = Some(seq);
-            self.arm_busy_timer(cx);
-        }
+        self.send_to_view(ViewInput::Query(text), None, cx);
         self.write_field(&field, window, cx);
         self.tell_view_selection(None, Some(&*window), cx);
         cx.notify();

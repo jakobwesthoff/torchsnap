@@ -1849,6 +1849,32 @@ fn typing_during_a_rebuild_overrides_the_remembered_item(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_query_the_gadget_sets_during_a_rebuild_overrides_the_remembered_item(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        3,
+        view_update(
+            3,
+            1,
+            None,
+            vec![Effect::SetQuery("an".into())],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+
+    // The answer to the new query still holds banana.
+    port.deliver(
+        3,
+        tree_update(3, 2, calc_tree(&["apple", "banana"], false), 1),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("result"));
+}
+
+#[gpui::test]
 fn a_move_during_a_rebuild_overrides_the_remembered_item(cx: &mut TestAppContext) {
     let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
 
