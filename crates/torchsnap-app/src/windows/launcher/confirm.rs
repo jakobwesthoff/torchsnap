@@ -29,7 +29,6 @@ use torchsnap_ui::primitive::{ActionableState, ModalArea, TreeElement, TreeOwner
 use torchsnap_ui::released::ignore_released;
 use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
-use torchsnap_ui_kit::primitives::DivProps;
 use torchsnap_ui_kit::stops::Stop;
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Scale;
@@ -50,6 +49,12 @@ pub(super) struct Confirmation {
     pub(super) label: String,
     pub(super) title: String,
     pub(super) target: ConfirmTarget,
+}
+
+/// A question that waits for its answer, with the keyboard of its dialog.
+pub(super) struct WaitingConfirmation {
+    pub(super) question: Confirmation,
+    pub(super) keys: ConfirmKeys,
 }
 
 /// What a confirmation runs its slot on.
@@ -134,30 +139,19 @@ pub(super) struct ConfirmKeys {
     focused_once: bool,
 }
 
-impl Default for ConfirmKeys {
-    fn default() -> Self {
-        Self {
-            dialog: Arc::new(Primitive::from(DivProps::default())),
-            keyboard: Keyboard::new(ROOT),
-            report: FrameReport::default(),
-            focused_once: false,
-        }
-    }
-}
-
 impl ConfirmKeys {
-    /// Takes up the dialog of `confirmation`, a new question. A new
-    /// keyboard starts the buttons on the dialog's initial one, the
-    /// action's.
-    pub(super) fn open(&mut self, confirmation: &Confirmation) {
+    /// The keyboard of the dialog that asks `confirmation`. It starts on
+    /// the dialog's initial button, the action's.
+    pub(super) fn new(confirmation: &Confirmation) -> Self {
         let dialog = confirmation.dialog();
         let mut keyboard = Keyboard::new(ROOT);
         keyboard.settle(&dialog, &|_, _| None, true);
-        *self = Self {
+        Self {
             dialog: Arc::new(dialog),
             keyboard,
-            ..Self::default()
-        };
+            report: FrameReport::default(),
+            focused_once: false,
+        }
     }
 
     /// The selected button's path, which draws it selected.
@@ -306,14 +300,15 @@ impl TreeOwner<Answer> for ConfirmOwner {
 }
 
 impl Launcher {
-    /// The waiting confirmation's dialog, to be drawn as the last child of
-    /// the element that holds the card.
+    /// The dialog of the `waiting` confirmation, to be drawn as the last
+    /// child of the element that holds the card.
     pub(super) fn confirmation_dialog(
         &self,
+        waiting: &WaitingConfirmation,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let keys = &self.confirm_keys;
+        let keys = &waiting.keys;
         let owner = ConfirmOwner {
             launcher: cx.weak_entity(),
             selected: keys.selected_path(),
@@ -339,7 +334,9 @@ impl Launcher {
             let launcher = cx.weak_entity();
             move |cx: &mut App| {
                 ignore_released(launcher.update(cx, |this, cx| {
-                    this.confirm_keys.step(forward);
+                    if let Some(waiting) = &mut this.confirm {
+                        waiting.keys.step(forward);
+                    }
                     cx.notify();
                 }));
             }
@@ -368,7 +365,11 @@ impl Launcher {
                         }
                         cx.stop_propagation();
                         ignore_released(pressed.update(cx, |this, cx| {
-                            if let Some(answer) = this.confirm_keys.selected() {
+                            let selected = this
+                                .confirm
+                                .as_ref()
+                                .and_then(|waiting| waiting.keys.selected());
+                            if let Some(answer) = selected {
                                 this.answer(answer, window, cx);
                             }
                         }));
@@ -381,8 +382,11 @@ impl Launcher {
     /// Asks `confirmation` before its destructive action runs. Its dialog
     /// opens with the action's button selected.
     pub(super) fn ask(&mut self, confirmation: Confirmation, cx: &mut Context<Self>) {
-        self.confirm_keys.open(&confirmation);
-        self.confirm = Some(confirmation);
+        let keys = ConfirmKeys::new(&confirmation);
+        self.confirm = Some(WaitingConfirmation {
+            question: confirmation,
+            keys,
+        });
         cx.notify();
     }
 
@@ -396,7 +400,11 @@ impl Launcher {
             cx.notify();
             return;
         }
-        let Some(confirmation) = self.confirm.take() else {
+        let Some(WaitingConfirmation {
+            question: confirmation,
+            ..
+        }) = self.confirm.take()
+        else {
             return;
         };
         match confirmation.target {
@@ -463,10 +471,10 @@ impl Launcher {
     /// the actionable as the painted tree has it. A question about a row,
     /// or none, holds.
     pub(super) fn confirmation_holds_on_painted(&self) -> bool {
-        let Some(Confirmation {
-            target: ConfirmTarget::ViewActionable { path, shown, .. },
-            ..
-        }) = &self.confirm
+        let Some(ConfirmTarget::ViewActionable { path, shown, .. }) = self
+            .confirm
+            .as_ref()
+            .map(|waiting| &waiting.question.target)
         else {
             return true;
         };
@@ -489,7 +497,11 @@ impl Launcher {
     /// as it opens, in a call deferred while it was drawn; this one is
     /// deferred later in the same frame, so it runs after it.
     fn confirmation_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(handle) = self.confirm_keys.first_focus() {
+        let handle = self
+            .confirm
+            .as_mut()
+            .and_then(|waiting| waiting.keys.first_focus());
+        if let Some(handle) = handle {
             window.defer(cx, move |window, cx| handle.focus(window, cx));
         }
     }

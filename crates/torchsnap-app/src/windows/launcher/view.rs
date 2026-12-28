@@ -1267,18 +1267,15 @@ impl Launcher {
                 // A tree that took the actionable away or changed what it
                 // shows or runs ends the confirmation unanswered; one that
                 // left it as it was, such as a timer's tick, keeps it.
-                let actionable_changed = match &self.confirm {
-                    Some(Confirmation {
-                        target: ConfirmTarget::ViewActionable { path, shown, .. },
-                        ..
-                    }) => open
+                let actionable_changed = match self
+                    .confirm
+                    .as_ref()
+                    .map(|waiting| &waiting.question.target)
+                {
+                    Some(ConfirmTarget::ViewActionable { path, shown, .. }) => open
                         .shown_tree()
                         .is_some_and(|tree| node_at(&tree.tree, path) != Some(shown)),
-                    Some(Confirmation {
-                        target: ConfirmTarget::Row(_),
-                        ..
-                    })
-                    | None => false,
+                    Some(ConfirmTarget::Row(_)) | None => false,
                 };
                 if actionable_changed {
                     self.confirm = None;

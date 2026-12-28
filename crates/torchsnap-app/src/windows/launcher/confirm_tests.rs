@@ -72,8 +72,7 @@ fn the_question_is_the_kits_dialog_in_danger_with_the_warning_icon_the_action_an
 
 #[test]
 fn the_buttons_open_on_the_action_and_a_step_goes_round_the_two_both_ways() {
-    let mut keys = ConfirmKeys::default();
-    keys.open(&delete_of("Trip ideas"));
+    let mut keys = ConfirmKeys::new(&delete_of("Trip ideas"));
     assert_eq!(keys.selected(), Some(Answer::Confirm));
     for (forward, expected) in [
         (true, Answer::Cancel),
@@ -87,6 +86,6 @@ fn the_buttons_open_on_the_action_and_a_step_goes_round_the_two_both_ways() {
 
     // A new question starts on its action again.
     keys.step(true);
-    keys.open(&delete_of("Dune"));
+    keys = ConfirmKeys::new(&delete_of("Dune"));
     assert_eq!(keys.selected(), Some(Answer::Confirm));
 }

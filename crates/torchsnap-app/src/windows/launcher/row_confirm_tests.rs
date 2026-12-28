@@ -66,7 +66,7 @@ fn question(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<S
         launcher
             .confirm
             .as_ref()
-            .map(confirm::Confirmation::question)
+            .map(|waiting| waiting.question.question())
     })
 }
 
@@ -80,8 +80,10 @@ fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> boo
 /// selected.
 fn action_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update_in(cx, |launcher, window, _| {
-        launcher.confirm_keys.focused(window)
-            && launcher.confirm_keys.selected() == Some(confirm::Answer::Confirm)
+        launcher.confirm.as_ref().is_some_and(|waiting| {
+            waiting.keys.focused(window)
+                && waiting.keys.selected() == Some(confirm::Answer::Confirm)
+        })
     })
 }
 

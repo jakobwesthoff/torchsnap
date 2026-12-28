@@ -333,13 +333,10 @@ pub struct Launcher {
     /// notice's buttons and what a view's content offers.
     trap: torchsnap_ui::overlay::focus_trap::FocusTrap,
     /// The destructive action that waits for the user's confirmation.
-    confirm: Option<confirm::Confirmation>,
+    confirm: Option<confirm::WaitingConfirmation>,
     /// Whether the last frame drew a confirmation. The frame after it
     /// closed, however it closed, gives focus back to the field.
     confirmation_drawn: bool,
-    /// The keyboard of the waiting confirmation's dialog: the selected
-    /// button and the focus of the two.
-    confirm_keys: confirm::ConfirmKeys,
     input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
@@ -586,7 +583,7 @@ impl Launcher {
                 let target = this
                     .confirm
                     .as_ref()
-                    .and_then(|_| this.confirm_keys.focus_handle())
+                    .and_then(|waiting| waiting.keys.focus_handle())
                     .unwrap_or_else(|| field.clone());
                 window.focus(&target, cx);
                 // The focus left the stop whose selection counted, so the
@@ -608,7 +605,6 @@ impl Launcher {
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
             confirm: None,
             confirmation_drawn: false,
-            confirm_keys: confirm::ConfirmKeys::default(),
             input,
             query: String::new(),
             results: ResultSet::default(),
@@ -966,10 +962,10 @@ impl Launcher {
         self.select_remembered_row();
         // A row's question ends unanswered once no row reads and runs as
         // the one it asks about.
-        if let Some(confirm::Confirmation {
-            target: confirm::ConfirmTarget::Row(asked),
-            ..
-        }) = &self.confirm
+        if let Some(confirm::ConfirmTarget::Row(asked)) = self
+            .confirm
+            .as_ref()
+            .map(|waiting| &waiting.question.target)
             && !self
                 .results
                 .entries()
@@ -1577,8 +1573,8 @@ impl Render for Launcher {
         self.paint_view(window, cx);
         let confirmation = self
             .confirm
-            .is_some()
-            .then(|| self.confirmation_dialog(window, cx));
+            .as_ref()
+            .map(|waiting| self.confirmation_dialog(waiting, window, cx));
         // Focus goes back to the field, also when the confirmation opened
         // from a control of the content: the field's keys answer next.
         let drawn = std::mem::replace(&mut self.confirmation_drawn, confirmation.is_some());

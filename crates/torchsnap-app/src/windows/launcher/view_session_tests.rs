@@ -3832,7 +3832,7 @@ fn a_destructive_slot_asks_first_with_focus_on_the_action_button(cx: &mut TestAp
         launcher.read_with(cx, |launcher, _| launcher
             .confirm
             .as_ref()
-            .map(|confirmation| confirmation.target.clone())),
+            .map(|waiting| waiting.question.target.clone())),
         Some(ConfirmTarget::ViewActionable {
             version: 1,
             path: book_row("dune"),
@@ -4835,7 +4835,9 @@ fn answer_focused(
     cx: &mut VisualTestContext,
 ) -> bool {
     launcher.update_in(cx, |launcher, window, _| {
-        launcher.confirm_keys.focused(window) && launcher.confirm_keys.selected() == Some(answer)
+        launcher.confirm.as_ref().is_some_and(|waiting| {
+            waiting.keys.focused(window) && waiting.keys.selected() == Some(answer)
+        })
     })
 }
 
@@ -5369,19 +5371,21 @@ fn link_view_asking(
     launcher.update(cx, |launcher, cx| {
         let tree = link_view("4");
         let path = "/#0/#0/fruit/result";
-        launcher.confirm = Some(Confirmation {
-            slot: Slot::Delete,
-            label: "Delete".into(),
-            title: "4".into(),
-            target: ConfirmTarget::ViewActionable {
-                version: 1,
-                path: path.into(),
-                shown: node_at(&tree.tree, path)
-                    .cloned()
-                    .expect("the tree holds the row"),
+        launcher.ask(
+            Confirmation {
+                slot: Slot::Delete,
+                label: "Delete".into(),
+                title: "4".into(),
+                target: ConfirmTarget::ViewActionable {
+                    version: 1,
+                    path: path.into(),
+                    shown: node_at(&tree.tree, path)
+                        .cloned()
+                        .expect("the tree holds the row"),
+                },
             },
-        });
-        cx.notify();
+            cx,
+        );
     });
     cx.run_until_parked();
     port.calls();
