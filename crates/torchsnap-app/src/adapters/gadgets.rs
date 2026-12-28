@@ -11,7 +11,6 @@ use torchsnap_ui_kit::Slot;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use tokio::sync::broadcast;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_host::{GadgetHost, LoadFailure};
@@ -19,14 +18,12 @@ use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
-use torchsnap_gadget_services::host_api::host::HostEvent;
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 use crate::adapters::launcher::forward_view_messages;
-use crate::bridge::pump::{self, Broadcast};
+use crate::bridge::pump;
 use crate::ports::PortError;
-use crate::ports::gadgets::{
-    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
-};
+use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
@@ -36,21 +33,11 @@ use torchsnap_gadget_ui::Surface;
 pub struct CoreGadgets {
     host: Arc<GadgetHost>,
     registry: GadgetSourceRegistry,
-    /// The host's events, as `HostServices::emit` sends them.
-    events: broadcast::Sender<HostEvent>,
 }
 
 impl CoreGadgets {
-    pub fn new(
-        host: Arc<GadgetHost>,
-        registry: GadgetSourceRegistry,
-        events: broadcast::Sender<HostEvent>,
-    ) -> Self {
-        Self {
-            host,
-            registry,
-            events,
-        }
+    pub fn new(host: Arc<GadgetHost>, registry: GadgetSourceRegistry) -> Self {
+        Self { host, registry }
     }
 }
 
@@ -102,15 +89,6 @@ pub(crate) fn describe(
     described
 }
 
-/// The host events the gadgets model reacts to.
-fn gadgets_change(item: Broadcast<HostEvent>) -> Option<GadgetsChange> {
-    match item {
-        Broadcast::Item(HostEvent::GadgetStatusChanged) => Some(GadgetsChange::StatusChanged),
-        Broadcast::Item(HostEvent::ShortcutProblemsChanged) => None,
-        Broadcast::Lagged(_) => Some(GadgetsChange::Resync),
-    }
-}
-
 /// The bytes of the image `source`'s manifest names as its icon: a file
 /// of the gadget, or the payload of a `data:` URL.
 fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
@@ -153,30 +131,12 @@ impl GadgetsPort for CoreGadgets {
         )
     }
 
-    fn changes(&self) -> BoxStream<'static, GadgetsChange> {
-        pump::broadcast_stream(self.events.subscribe())
-            .filter_map(|item| async move { gadgets_change(item) })
-            .boxed()
+    fn status(&self) -> BTreeMap<GadgetId, GadgetStatus> {
+        self.host.status().borrow().clone()
     }
 
-    fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
-        self.host.enable_failures()
-    }
-
-    fn crashes(&self) -> BTreeMap<GadgetId, String> {
-        self.host.crashes()
-    }
-
-    fn problems(&self) -> BTreeMap<GadgetId, String> {
-        self.host.problems()
-    }
-
-    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>> {
-        self.host
-            .host_notes()
-            .into_iter()
-            .map(|(id, notes)| (id, notes.into_iter().map(|note| note.text).collect()))
-            .collect()
+    fn status_changes(&self) -> BoxStream<'static, BTreeMap<GadgetId, GadgetStatus>> {
+        pump::watch_stream(self.host.status()).boxed()
     }
 
     fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {

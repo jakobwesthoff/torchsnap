@@ -230,9 +230,6 @@ impl HostServices for RecordingHost {
         }
         Ok(rejected)
     }
-    fn emit(&self, event: HostEvent) {
-        self.record(format!("emit {event:?}"));
-    }
     fn interaction_stamp(&self) -> Option<UserStamp> {
         *self.stamp.lock().expect("not poisoned")
     }

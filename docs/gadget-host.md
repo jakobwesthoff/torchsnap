@@ -149,11 +149,16 @@ Searches, shortcuts and actions reach a gadget only while it's active.
 Usually the flag follows the switch. The next two sections cover what
 happens when a gadget can't run: a failed start and a crash.
 
+The host keeps what is wrong with each gadget in one `GadgetStatus`
+record: why it failed to start, why it crashed, what it reported itself and
+the host's own notes. `GadgetHost::status` hands out a receiver of all
+records, which Settings and the launcher notice follow.
+
 ### When a start fails
 
 A start that fails clears the slot's flag and leaves the switch on. The
-host keeps the error in `EnableFailures`, and Settings shows it on the
-gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
+host keeps the error in the gadget's `GadgetStatus`, and Settings shows it
+on the gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
 which starts the gadget the same way turning the switch on does. When the
 user turns the gadget off instead, the error goes.
 
@@ -162,8 +167,8 @@ user turns the gadget off instead, the error goes.
 A gadget crashes when one of its calls traps or runs past one of its
 limits. The host then writes the switch off itself, so the gadget stays off
 after a restart. A crash is the only case in which the host changes a
-switch. The host keeps the cause in `CrashNotes`. The launcher and the
-gadget's page in Settings say that the gadget crashed until the user turns
+switch. The host keeps the cause in the gadget's `GadgetStatus`. The
+launcher and the gadget's page in Settings say that the gadget crashed until the user turns
 it on again or restarts the app.
 
 ### Starting at launch

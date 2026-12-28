@@ -746,7 +746,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
         .retry_enable(&gid("under-bundled-gadget"))
         .expect("the switch is on");
 
-    let failures = fixture.host.enable_failures();
+    let failures = fixture.host.status.enable_failures();
     let failure = failures
         .get("under-bundled-gadget")
         .expect("the gadget failed to start");
@@ -783,7 +783,7 @@ fn the_loader_compiles_with_the_compiler_it_is_given() {
         .retry_enable(&gid("minimal-gadget"))
         .expect("the switch is on");
 
-    let failures = fixture.host.enable_failures();
+    let failures = fixture.host.status.enable_failures();
     let failure = failures
         .get("minimal-gadget")
         .expect("the gadget failed to start");

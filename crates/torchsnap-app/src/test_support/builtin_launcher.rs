@@ -179,7 +179,6 @@ impl BuiltinLauncher {
         }
         let metadata = Arc::new(metadata);
         let (main_thread, recorder) = MainThread::recording();
-        let (events, _received) = tokio::sync::broadcast::channel(8);
         let app_discovery = PlatformApps::new(
             Arc::clone(&platform.app_discovery),
             Arc::clone(&platform.app_launcher),
@@ -199,7 +198,6 @@ impl BuiltinLauncher {
             main_thread,
             platform,
             Arc::new(HotkeyHandlers::default()),
-            events,
             crate::interaction::InteractionCounter::default(),
         ));
         let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));

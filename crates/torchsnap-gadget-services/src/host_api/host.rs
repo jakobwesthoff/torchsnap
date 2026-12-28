@@ -74,18 +74,6 @@ impl HostError {
 /// why no panel could be shown.
 pub type PickedPath = Result<Option<PathBuf>, HostError>;
 
-/// An event the host announces to its UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostEvent {
-    /// The shortcut problems Settings shows changed
-    /// (`GadgetHost::shortcut_problems`).
-    ShortcutProblemsChanged,
-    /// The gadgets that failed to start, crashed, reported a problem or
-    /// started or stopped running changed (`GadgetHost::enable_failures`,
-    /// `crashes`, `problems`, `prefixes`).
-    GadgetStatusChanged,
-}
-
 /// One shortcut to register with the OS.
 pub struct ShortcutRegistration {
     /// Where the combo is stored. The host reports a refusal by this
@@ -197,8 +185,6 @@ pub trait HostServices: Send + Sync + 'static {
         &self,
         registrations: Vec<ShortcutRegistration>,
     ) -> Result<BTreeMap<String, SharedError>, HostError>;
-
-    fn emit(&self, event: HostEvent);
 
     // -------------------------------------------------------
     // User interaction

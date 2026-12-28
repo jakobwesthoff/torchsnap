@@ -32,7 +32,7 @@ use torchsnap_base::paths::PlatformPaths;
 use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use torchsnap_base::console::{Collector, Log};
@@ -54,10 +54,8 @@ use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
 };
-use torchsnap_gadget_services::host_api::gadget_status::{
-    CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer,
-};
-use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
+use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
 use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
 use torchsnap_gadget_services::host_api::shortcuts::{
     LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
@@ -68,7 +66,7 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
+use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
 
 /// Registers the built-in gadgets and loads the WASM gadgets into a
@@ -198,7 +196,7 @@ where
 
 fn dispatch_shortcut(
     services: &dyn HostServices,
-    problems: &ProblemNotes,
+    status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
     target: &ShortcutTarget,
@@ -214,7 +212,7 @@ fn dispatch_shortcut(
                 apply_host_effect(services, outcome.host);
                 apply_effects(
                     services,
-                    problems,
+                    status,
                     refresh,
                     &console.with_op(outcome.op),
                     gadget_id,
@@ -242,17 +240,17 @@ fn dispatch_shortcut(
 /// Keeps what a gadget reported as wrong for Settings, cleaned of
 /// characters that do not belong in a line and cut to a length the page
 /// can show.
-fn report_problem(problems: &ProblemNotes, gadget_id: &GadgetId, text: String) {
-    problems.record(
+fn report_problem(status: &GadgetStatusStore, gadget_id: &GadgetId, text: String) {
+    status.set_problem(
         gadget_id,
-        torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text),
+        Some(torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text)),
     );
 }
 
 /// Hands the effects of a gadget's background calls to the host services.
 struct ServicesSink {
     services: Arc<dyn HostServices>,
-    problems: Arc<ProblemNotes>,
+    status: Arc<GadgetStatusStore>,
     refresh: Arc<RefreshHub>,
     console: Log,
 }
@@ -268,8 +266,8 @@ impl GadgetEffectSink for ServicesSink {
         let mut for_launcher = Vec::new();
         for effect in effects {
             match effect {
-                Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
-                Effect::ClearProblem => self.problems.clear(gadget_id),
+                Effect::ReportProblem(text) => report_problem(&self.status, gadget_id, text),
+                Effect::ClearProblem => self.status.set_problem(gadget_id, None),
                 Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     torchsnap_base::record!(
@@ -336,7 +334,7 @@ impl EntryPoint {
 /// are dropped with one warn.
 fn apply_effects(
     services: &dyn HostServices,
-    problems: &ProblemNotes,
+    status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
     gadget_id: &GadgetId,
@@ -357,8 +355,8 @@ fn apply_effects(
                 for_launcher.push(kept);
             }
             (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
-            (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
-            (_, Effect::ClearProblem) => problems.clear(gadget_id),
+            (_, Effect::ReportProblem(text)) => report_problem(status, gadget_id, text),
+            (_, Effect::ClearProblem) => status.set_problem(gadget_id, None),
             (_, Effect::RerunQuery) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
@@ -460,14 +458,9 @@ const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 /// What a slot reports to and writes through on the host that owns it.
 #[derive(Clone)]
 struct SlotLinks {
-    /// The host's record of enable failures.
-    failures: Arc<EnableFailures>,
-    /// Why gadgets that crashed were turned off.
-    crashes: Arc<CrashNotes>,
-    /// What running gadgets reported as wrong.
-    problems: Arc<ProblemNotes>,
-    /// Told when a gadget starts or stops running.
-    status: Arc<StatusAnnouncer>,
+    /// What is wrong with each gadget, and the announcement that a gadget
+    /// started or stopped.
+    status: Arc<GadgetStatusStore>,
     /// The settings a crash writes the gadget's switch to.
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
@@ -513,18 +506,9 @@ struct GadgetSlot {
     /// `submit` drains them all with one handler.
     dispatcher: CoalescingDispatcher<SlotChange>,
 
-    /// The host's record of enable failures. The slot holds it so the
+    /// What is wrong with each gadget. The slot holds the store so the
     /// handler does not depend on which caller drains the dispatcher.
-    failures: Arc<EnableFailures>,
-
-    /// Why gadgets that crashed were turned off.
-    crashes: Arc<CrashNotes>,
-
-    /// What running gadgets reported as wrong.
-    problems: Arc<ProblemNotes>,
-
-    /// Told when this gadget starts or stops running.
-    status: Arc<StatusAnnouncer>,
+    status: Arc<GadgetStatusStore>,
 
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
@@ -582,9 +566,6 @@ impl GadgetSlot {
         console: Log,
     ) -> Self {
         let SlotLinks {
-            failures,
-            crashes,
-            problems,
             status,
             store,
             shortcut_signal,
@@ -596,7 +577,7 @@ impl GadgetSlot {
         let shutting_down = Arc::new(AtomicBool::new(false));
         let host_notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             gadget.id(),
-            Arc::clone(&problems),
+            Arc::clone(&status),
             console.for_gadget(gadget.id().as_str()),
         );
         torchsnap_gadget_services::images::image_pool::ImagePool::shared()
@@ -609,8 +590,7 @@ impl GadgetSlot {
                 running: Arc::clone(&running),
                 shutting_down: Arc::clone(&shutting_down),
             },
-            Arc::clone(&crashes),
-            Arc::clone(&problems),
+            Arc::clone(&status),
             store,
             shortcut_signal.clone(),
             console.for_gadget(gadget.id().as_str()),
@@ -628,9 +608,6 @@ impl GadgetSlot {
             source_kind,
             enabled,
             dispatcher: CoalescingDispatcher::new(),
-            failures,
-            crashes,
-            problems,
             status,
             shortcut_signal,
             running,
@@ -793,12 +770,8 @@ impl GadgetSlot {
                             &*self.gadget,
                             &self.enabled,
                             &self.running,
-                            &self.failures,
-                            &StartRecords {
-                                pool: torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
-                                crashes: &self.crashes,
-                                problems: &self.problems,
-                            },
+                            &self.status,
+                            torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
                             new_enabled,
                         );
 
@@ -817,7 +790,7 @@ impl GadgetSlot {
                                 &*self.gadget,
                                 &self.enabled,
                                 &self.running,
-                                &self.failures,
+                                &self.status,
                             );
                             if failed {
                                 torchsnap_base::best_effort::discard(
@@ -865,8 +838,7 @@ struct CrashHookState {
 fn crash_hook(
     id: GadgetId,
     state: CrashHookState,
-    crashes: Arc<CrashNotes>,
-    problems: Arc<ProblemNotes>,
+    status: Arc<GadgetStatusStore>,
     store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
     console: Log,
@@ -884,8 +856,7 @@ fn crash_hook(
             return false;
         }
         state.running.store(false, Ordering::SeqCst);
-        crashes.record(&id, cause);
-        problems.clear(&id);
+        status.crashed(&id, cause);
 
         // A failed save leaves the switch in memory only, which keeps the
         // gadget off for this run, so it is a warning. The save runs on the
@@ -1005,10 +976,9 @@ pub struct GadgetHost {
     /// settings key. After a registration the host did not answer, it is
     /// what decides which keys kept their state.
     last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
-    enable_failures: Arc<EnableFailures>,
-    crash_notes: Arc<CrashNotes>,
-    problem_notes: Arc<ProblemNotes>,
-    status: Arc<StatusAnnouncer>,
+    /// What is wrong with each gadget, as Settings and the launcher
+    /// notice show it.
+    status: Arc<GadgetStatusStore>,
     /// The search on screen and when a gadget may refresh its part of it.
     refresh: Arc<RefreshHub>,
     /// Which gadget's inline view the launcher shows.
@@ -1105,10 +1075,7 @@ impl GadgetHost {
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
             shortcut_problems: ShortcutProblems::default(),
             last_registered: std::sync::Mutex::default(),
-            enable_failures: Arc::new(EnableFailures::default()),
-            crash_notes: Arc::new(CrashNotes::default()),
-            problem_notes: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             refresh: RefreshHub::new(),
             inline: std::sync::Mutex::default(),
             next_inline_serial: std::sync::atomic::AtomicU64::new(1),
@@ -1554,7 +1521,7 @@ impl GadgetHost {
 
             let sink: Arc<dyn GadgetEffectSink> = Arc::new(ServicesSink {
                 services: Arc::clone(&self.services),
-                problems: Arc::clone(&self.problem_notes),
+                status: Arc::clone(&self.status),
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
             });
@@ -1604,26 +1571,6 @@ impl GadgetHost {
         // Register initial shortcuts
         // -------------------------------------------------------
         self.register_all_shortcuts();
-
-        // -------------------------------------------------------
-        // Phase 2: announce failures
-        //
-        // The kept enable failures and crash notes tell the app when
-        // they change. The gadgets themselves start in `start_gadgets`,
-        // once the host is shared.
-        // -------------------------------------------------------
-        let services = Arc::clone(&self.services);
-        self.enable_failures
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&self.services);
-        self.crash_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&self.services);
-        self.problem_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&self.services);
-        self.status
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
     }
 
     /// The search that owns `sink` is over: its handle was dropped. A
@@ -1707,21 +1654,12 @@ impl GadgetHost {
         prefix_claims(&self.slots, id)
     }
 
-    /// What running gadgets reported as wrong, keyed by gadget id. Read by
-    /// the Settings gadget pages.
-    pub fn problems(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.problem_notes.snapshot()
-    }
-
-    /// What the host has to say about each gadget, by gadget id, in the
-    /// order of the notes' kinds. Read by the Settings gadget pages.
-    pub fn host_notes(
-        &self,
-    ) -> std::collections::BTreeMap<
-        GadgetId,
-        Vec<torchsnap_gadget_services::host_api::gadget_status::HostNote>,
-    > {
-        self.problem_notes.host_notes()
+    /// What is wrong with each gadget, now and after every change, for
+    /// the Settings gadget pages and the launcher notice. A gadget with
+    /// nothing to say has no record. The subscribers are also woken when a
+    /// gadget starts or stops, which decides who owns a prefix.
+    pub fn status(&self) -> watch::Receiver<BTreeMap<GadgetId, GadgetStatus>> {
+        self.status.subscribe()
     }
 
     /// Start the gadgets whose switch is on, in parallel and in the
@@ -1789,8 +1727,15 @@ impl GadgetHost {
     // Shortcut Registration
     // =========================================================
 
+    /// Why shortcuts from the latest registration are not active, keyed
+    /// by settings key, now and whenever that changes. Read by the Settings
+    /// shortcut rows.
+    pub fn shortcut_problem_changes(&self) -> watch::Receiver<BTreeMap<String, ShortcutProblem>> {
+        self.shortcut_problems.subscribe()
+    }
+
     /// Why shortcuts from the latest registration are not active,
-    /// keyed by settings key. Read by the Settings shortcut rows.
+    /// keyed by settings key.
     pub fn shortcut_problems(&self) -> std::collections::BTreeMap<String, ShortcutProblem> {
         self.shortcut_problems.snapshot()
     }
@@ -1806,29 +1751,14 @@ impl GadgetHost {
         &self.load_failures
     }
 
-    /// Why gadgets that are turned on failed to start, keyed by gadget
-    /// id. Read by the Settings gadget switches.
-    pub fn enable_failures(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.enable_failures.snapshot()
-    }
-
     fn slot_links(&self) -> SlotLinks {
         SlotLinks {
-            failures: Arc::clone(&self.enable_failures),
-            crashes: Arc::clone(&self.crash_notes),
-            problems: Arc::clone(&self.problem_notes),
             status: Arc::clone(&self.status),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
         }
-    }
-
-    /// Why gadgets that crashed were turned off, keyed by gadget id.
-    /// Read by the launcher notice and the Settings gadget switches.
-    pub fn crashes(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.crash_notes.snapshot()
     }
 
     /// Start a gadget that failed to start again, the way switching it
@@ -1868,7 +1798,7 @@ impl GadgetHost {
                 } = request;
                 let press_services = Arc::clone(&self.services);
                 let press_console = self.console.clone();
-                let press_problems = Arc::clone(&self.problem_notes);
+                let press_status = Arc::clone(&self.status);
                 let press_refresh = Arc::clone(&self.refresh);
                 ShortcutRegistration {
                     settings_key,
@@ -1876,7 +1806,7 @@ impl GadgetHost {
                     on_press: Arc::new(move || {
                         dispatch_shortcut(
                             &*press_services,
-                            &press_problems,
+                            &press_status,
                             &press_refresh,
                             &press_console,
                             &target,
@@ -1922,7 +1852,6 @@ impl GadgetHost {
             );
         }
         self.shortcut_problems.replace(problems);
-        self.services.emit(HostEvent::ShortcutProblemsChanged);
         outcome
     }
 
@@ -2018,7 +1947,7 @@ impl GadgetHost {
         };
         dispatch_shortcut(
             &*self.services,
-            &self.problem_notes,
+            &self.status,
             &self.refresh,
             &self.console,
             &ShortcutTarget::Gadget {
@@ -2646,7 +2575,7 @@ impl GadgetHost {
         }
         Ok(apply_effects(
             &*self.services,
-            &self.problem_notes,
+            &self.status,
             &self.refresh,
             &self.console.with_op(outcome.op),
             source,

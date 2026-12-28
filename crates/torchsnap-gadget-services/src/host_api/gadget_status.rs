@@ -3,172 +3,55 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Gadget enable failures
+// Gadget status
+//
+// What is wrong with each gadget: why it failed to start, why it
+// crashed, what it reported itself and what the host says about it.
+// The host keeps one record per gadget, and Settings and the launcher
+// notice follow it.
 //
 // The stored `enabled.<id>` setting is what the user chose; whether
 // the gadget runs is a separate, runtime fact. When `enable()` fails
 // the host deactivates the gadget but leaves the setting on, so a
-// passing failure does not switch the gadget off for good. The error
-// is kept here per gadget id, and Settings show it under the gadget's
-// switch until the gadget starts or the user turns it off.
+// passing failure does not switch the gadget off for good.
 // =========================================================
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
+use tokio::sync::watch;
 use torchsnap_base::console::{Level, Log};
 use torchsnap_gadget_manifest::GadgetId;
 
 /// The console target of the records host notes write.
 const HOST_NOTE_TARGET: &str = "gadget.host";
 
-/// Emitted to every window when a gadget's enable failure is recorded
-/// or cleared.
-pub const GADGET_ENABLE_FAILURES_CHANGED: &str = "gadget-enable-failures-changed";
+/// What is wrong with one gadget. A gadget with nothing to say has no
+/// record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GadgetStatus {
+    /// Why the gadget, turned on, failed to start.
+    pub enable_failure: Option<String>,
+    /// Why the gadget crashed and was turned off. A crash switches the
+    /// gadget off in the stored settings, so Settings show the cause
+    /// beside the off switch until the user turns it on again. It is not
+    /// stored: after a restart the gadget is still off, without a cause.
+    pub crash: Option<String>,
+    /// What the running gadget reported with `report-problem`, such as a
+    /// token that stopped working.
+    pub problem: Option<String>,
+    /// What the host does to the gadget or knows about it that the user
+    /// should see, such as calls that run long. Each kind's owner sets and
+    /// clears its note; neither the gadget's `clear-problem` nor turning it
+    /// off touches them, and a start clears only the kinds a restart ends.
+    pub host_notes: BTreeMap<HostNoteKind, String>,
+}
 
-/// Why gadgets that are turned on failed to start, keyed by gadget id.
+/// The status records of all gadgets. Every change that alters a record
+/// wakes the subscribers, and a change that alters none wakes nobody.
 #[derive(Default)]
-pub struct EnableFailures {
-    failures: Mutex<BTreeMap<GadgetId, String>>,
-    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
-}
-
-impl EnableFailures {
-    /// Run `on_change` after every change to the failures. Set once,
-    /// when the app handle that announces the change exists.
-    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.on_change.set(Box::new(on_change)),
-            "only the first value is kept",
-        );
-    }
-
-    pub fn record(&self, gadget_id: &GadgetId, reason: String) {
-        let previous = self.lock().insert(gadget_id.clone(), reason.clone());
-        let changed = previous.as_ref() != Some(&reason);
-        self.announce(changed);
-    }
-
-    pub fn clear(&self, gadget_id: &GadgetId) {
-        let changed = self.lock().remove(gadget_id).is_some();
-        self.announce(changed);
-    }
-
-    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
-        self.lock().clone()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
-        self.failures
-            .lock()
-            .expect("enable failures lock is never poisoned")
-    }
-
-    /// Runs after the lock is released, so `on_change` may read the
-    /// failures itself.
-    fn announce(&self, changed: bool) {
-        if changed && let Some(on_change) = self.on_change.get() {
-            on_change();
-        }
-    }
-}
-
-/// Why gadgets that crashed were turned off, keyed by gadget id.
-///
-/// A crash switches the gadget off in the stored settings, so Settings
-/// show the cause beside the off switch, and the launcher names the
-/// gadget in its notice, until the user turns the gadget on again. The
-/// notes are not stored: after a restart the gadget is still off, without
-/// a cause. They are kept apart from [`EnableFailures`] because turning a
-/// gadget off clears its enable failure, and a crash writes exactly that
-/// switch.
-#[derive(Default)]
-pub struct CrashNotes {
-    notes: Mutex<BTreeMap<GadgetId, String>>,
-    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
-}
-
-impl CrashNotes {
-    /// Run `on_change` after every change to the notes. Set once, when
-    /// the app handle that announces the change exists.
-    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.on_change.set(Box::new(on_change)),
-            "only the first value is kept",
-        );
-    }
-
-    pub fn record(&self, gadget_id: &GadgetId, cause: String) {
-        let previous = self.lock().insert(gadget_id.clone(), cause.clone());
-        self.announce(previous.as_ref() != Some(&cause));
-    }
-
-    pub fn clear(&self, gadget_id: &GadgetId) {
-        let removed = self.lock().remove(gadget_id).is_some();
-        self.announce(removed);
-    }
-
-    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
-        self.lock().clone()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
-        self.notes
-            .lock()
-            .expect("crash notes lock is never poisoned")
-    }
-
-    /// Runs after the lock is released, so `on_change` may read the
-    /// notes itself.
-    fn announce(&self, changed: bool) {
-        if changed && let Some(on_change) = self.on_change.get() {
-            on_change();
-        }
-    }
-}
-
-/// Tells the app that some gadget started or stopped running, so a page
-/// that lists what a running gadget claims (its prefixes) reads it again.
-#[derive(Default)]
-pub struct StatusAnnouncer {
-    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
-}
-
-impl StatusAnnouncer {
-    /// Run `on_change` at every announcement. Set once, when the services
-    /// that announce exist.
-    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.on_change.set(Box::new(on_change)),
-            "only the first value is kept",
-        );
-    }
-
-    pub fn announce(&self) {
-        if let Some(on_change) = self.on_change.get() {
-            on_change();
-        }
-    }
-}
-
-/// What a running gadget told the host is wrong, keyed by gadget id.
-///
-/// A gadget reports a problem with `report-problem` while it keeps
-/// running (a token that stopped working, a service that does not
-/// answer). Settings show the text under the gadget's switch until the
-/// gadget clears it with `clear-problem`, is turned off, crashes or
-/// starts again.
-///
-/// The host keeps notes of its own next to them ([`HostNoteKind`]): what
-/// it does to the gadget or knows about it that the user should see, such
-/// as calls that run long. Each kind's owner sets and clears its note;
-/// neither the gadget's `clear-problem` nor turning it off touches them,
-/// and a start clears only the kinds a restart ends.
-#[derive(Default)]
-pub struct ProblemNotes {
-    notes: Mutex<BTreeMap<GadgetId, String>>,
-    host: Mutex<BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>>,
-    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+pub struct GadgetStatusStore {
+    current: watch::Sender<BTreeMap<GadgetId, GadgetStatus>>,
 }
 
 /// What a host note is about. A gadget has at most one note of each kind.
@@ -196,21 +79,21 @@ impl HostNoteKind {
 }
 
 /// The host's notes about one gadget, for host code that runs inside the
-/// gadget's runtime and holds no [`ProblemNotes`] (its bridge, its SQL
+/// gadget's runtime and holds no [`GadgetStatusStore`] (its bridge, its SQL
 /// storage). Bound to the gadget's id and its console; a clone is the same
 /// handle.
 #[derive(Clone)]
 pub struct HostNotes {
     gadget_id: GadgetId,
-    notes: Arc<ProblemNotes>,
+    status: Arc<GadgetStatusStore>,
     console: Log,
 }
 
 impl HostNotes {
-    pub fn new(gadget_id: &GadgetId, notes: Arc<ProblemNotes>, console: Log) -> Self {
+    pub fn new(gadget_id: &GadgetId, status: Arc<GadgetStatusStore>, console: Log) -> Self {
         Self {
             gadget_id: gadget_id.clone(),
-            notes,
+            status,
             console,
         }
     }
@@ -219,9 +102,9 @@ impl HostNotes {
         &self.gadget_id
     }
 
-    /// Set or replace the note of `kind`, see [`ProblemNotes::set_host_note`].
+    /// Set or replace the note of `kind`, see [`GadgetStatusStore::set_host_note`].
     pub fn set(&self, kind: HostNoteKind, text: impl Into<String>) {
-        self.notes
+        self.status
             .set_host_note(&self.gadget_id, kind, text.into(), &self.console);
     }
 
@@ -230,9 +113,9 @@ impl HostNotes {
         &self.console
     }
 
-    /// Remove the note of `kind`, see [`ProblemNotes::clear_host_note`].
+    /// Remove the note of `kind`, see [`GadgetStatusStore::clear_host_note`].
     pub fn clear(&self, kind: HostNoteKind, resolved: &str) {
-        self.notes
+        self.status
             .clear_host_note(&self.gadget_id, kind, resolved, &self.console);
     }
 }
@@ -243,13 +126,6 @@ impl std::fmt::Debug for HostNotes {
             .field("gadget_id", &self.gadget_id.as_str())
             .finish_non_exhaustive()
     }
-}
-
-/// One note the host keeps about a gadget.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostNote {
-    pub kind: HostNoteKind,
-    pub text: String,
 }
 
 /// What Settings show when a note has no words.
@@ -269,28 +145,50 @@ pub fn clean_problem_text(text: &str) -> String {
     }
 }
 
-impl ProblemNotes {
-    /// Run `on_change` after every change to the notes. Set once, when
-    /// the services that announce the change exist.
-    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.on_change.set(Box::new(on_change)),
-            "only the first value is kept",
-        );
+impl GadgetStatusStore {
+    /// The records, now and after every change.
+    pub fn subscribe(&self) -> watch::Receiver<BTreeMap<GadgetId, GadgetStatus>> {
+        self.current.subscribe()
     }
 
-    pub fn record(&self, gadget_id: &GadgetId, text: String) {
-        let previous = self.lock().insert(gadget_id.clone(), text.clone());
-        self.announce(previous.as_ref() != Some(&text));
+    /// The user turns a gadget on that does not run: what an earlier run
+    /// left to say about it goes.
+    pub fn turned_on(&self, gadget_id: &GadgetId) {
+        self.change(gadget_id, |status| {
+            status.crash = None;
+            status.problem = None;
+        });
     }
 
-    pub fn clear(&self, gadget_id: &GadgetId) {
-        let removed = self.lock().remove(gadget_id).is_some();
-        self.announce(removed);
+    /// `enable()` is about to run. A retry in flight is not a failure.
+    pub fn starting(&self, gadget_id: &GadgetId) {
+        self.change(gadget_id, |status| status.enable_failure = None);
     }
 
-    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
-        self.lock().clone()
+    pub fn failed_to_start(&self, gadget_id: &GadgetId, reason: String) {
+        self.change(gadget_id, |status| status.enable_failure = Some(reason));
+    }
+
+    /// The user turned the gadget off. The crash cause stays, since a crash
+    /// writes exactly this switch.
+    pub fn turned_off(&self, gadget_id: &GadgetId) {
+        self.change(gadget_id, |status| {
+            status.enable_failure = None;
+            status.problem = None;
+        });
+    }
+
+    pub fn crashed(&self, gadget_id: &GadgetId, cause: String) {
+        self.change(gadget_id, |status| {
+            status.crash = Some(cause);
+            status.problem = None;
+        });
+    }
+
+    /// Keep what the running gadget reports as wrong, or with `None` drop
+    /// it.
+    pub fn set_problem(&self, gadget_id: &GadgetId, text: Option<String>) {
+        self.change(gadget_id, |status| status.problem = text);
     }
 
     /// Set or replace the host's note of `kind` about `gadget_id`. The
@@ -304,16 +202,12 @@ impl ProblemNotes {
         console: &Log,
     ) {
         let text = clean_problem_text(&text);
-        let previous = self
-            .host_lock()
-            .entry(gadget_id.clone())
-            .or_default()
-            .insert(kind, text.clone());
-        let changed = previous.as_ref() != Some(&text);
+        let changed = self.change(gadget_id, |status| {
+            status.host_notes.insert(kind, text.clone());
+        });
         if changed {
             console.write(Level::Warn, HOST_NOTE_TARGET, text, Vec::new(), None);
         }
-        self.announce(changed);
     }
 
     /// Remove the host's note of `kind` about `gadget_id`. The gadget's
@@ -325,89 +219,88 @@ impl ProblemNotes {
         resolved: &str,
         console: &Log,
     ) {
-        let removed = {
-            let mut host = self.host_lock();
-            let removed = host
-                .get_mut(gadget_id)
-                .and_then(|notes| notes.remove(&kind))
-                .is_some();
-            if host.get(gadget_id).is_some_and(BTreeMap::is_empty) {
-                host.remove(gadget_id);
-            }
-            removed
-        };
+        let removed = self.change(gadget_id, |status| {
+            status.host_notes.remove(&kind);
+        });
         if removed {
             console.write(Level::Info, HOST_NOTE_TARGET, resolved, Vec::new(), None);
         }
-        self.announce(removed);
-    }
-
-    /// The host's notes about each gadget, in the order of their kind.
-    pub fn host_notes(&self) -> BTreeMap<GadgetId, Vec<HostNote>> {
-        self.host_lock()
-            .iter()
-            .map(|(gadget, notes)| {
-                let notes = notes
-                    .iter()
-                    .map(|(kind, text)| HostNote {
-                        kind: *kind,
-                        text: text.clone(),
-                    })
-                    .collect();
-                (gadget.clone(), notes)
-            })
-            .collect()
     }
 
     /// The gadget starts: its host notes go that the start ends.
     pub fn clear_host_notes_on_start(&self, gadget_id: &GadgetId) {
-        let removed = {
-            let mut host = self.host_lock();
-            let Some(notes) = host.get_mut(gadget_id) else {
-                return;
-            };
-            let before = notes.len();
-            notes.retain(|kind, _| !kind.clears_on_start());
-            let removed = notes.len() != before;
-            if notes.is_empty() {
-                host.remove(gadget_id);
+        self.change(gadget_id, |status| {
+            status.host_notes.retain(|kind, _| !kind.clears_on_start());
+        });
+    }
+
+    /// Wake the subscribers although no record changed, for what they read
+    /// beside the records, such as which running gadget owns a prefix.
+    pub fn announce(&self) {
+        self.current.send_modify(|_| {});
+    }
+
+    /// Apply `change` to the record of `gadget_id` and return whether it
+    /// altered it. `change` runs under the channel's lock, so it may not
+    /// write to the console or call a gadget.
+    fn change(&self, gadget_id: &GadgetId, change: impl FnOnce(&mut GadgetStatus)) -> bool {
+        self.current.send_if_modified(|records| {
+            let before = records.get(gadget_id).cloned().unwrap_or_default();
+            let mut after = before.clone();
+            change(&mut after);
+            if after == before {
+                return false;
             }
-            removed
-        };
-        self.announce(removed);
+            if after == GadgetStatus::default() {
+                records.remove(gadget_id);
+            } else {
+                records.insert(gadget_id.clone(), after);
+            }
+            true
+        })
+    }
+}
+
+/// The enable failures, crash causes and problems by gadget, and the host
+/// notes of one gadget, for tests.
+#[cfg(any(test, feature = "test-support"))]
+impl GadgetStatusStore {
+    pub fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
+        self.texts(|status| status.enable_failure.as_ref())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
-        self.notes
-            .lock()
-            .expect("problem notes lock is never poisoned")
+    pub fn crashes(&self) -> BTreeMap<GadgetId, String> {
+        self.texts(|status| status.crash.as_ref())
     }
 
-    fn host_lock(
-        &self,
-    ) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>> {
-        self.host.lock().expect("host notes lock is never poisoned")
+    pub fn problems(&self) -> BTreeMap<GadgetId, String> {
+        self.texts(|status| status.problem.as_ref())
     }
 
-    /// Runs after the lock is released, so `on_change` may read the
-    /// notes itself.
-    fn announce(&self, changed: bool) {
-        if changed && let Some(on_change) = self.on_change.get() {
-            on_change();
-        }
+    fn texts(&self, text: fn(&GadgetStatus) -> Option<&String>) -> BTreeMap<GadgetId, String> {
+        self.current
+            .borrow()
+            .iter()
+            .filter_map(|(id, status)| Some((id.clone(), text(status)?.clone())))
+            .collect()
     }
 }
 
 /// The kinds and texts of the host notes of `gadget`, in order.
 #[cfg(any(test, feature = "test-support"))]
-pub fn notes_of(notes: &ProblemNotes, gadget: &GadgetId) -> Vec<(HostNoteKind, String)> {
-    notes
-        .host_notes()
-        .remove(gadget)
+pub fn notes_of(status: &GadgetStatusStore, gadget: &GadgetId) -> Vec<(HostNoteKind, String)> {
+    status
+        .current
+        .borrow()
+        .get(gadget)
+        .map(|status| {
+            status
+                .host_notes
+                .iter()
+                .map(|(kind, text)| (*kind, text.clone()))
+                .collect()
+        })
         .unwrap_or_default()
-        .into_iter()
-        .map(|note| (note.kind, note.text))
-        .collect()
 }
 
 #[cfg(test)]

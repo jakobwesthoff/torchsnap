@@ -65,7 +65,7 @@ use torchsnap_gadget_services::host_api::clipboard::{
 use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostEvent, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
+    HostError, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
 };
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -214,7 +214,6 @@ impl HostServices for HeadlessServices {
     ) -> Result<BTreeMap<String, SharedError>, HostError> {
         Ok(BTreeMap::new())
     }
-    fn emit(&self, _event: HostEvent) {}
     fn interaction_stamp(
         &self,
     ) -> Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp> {

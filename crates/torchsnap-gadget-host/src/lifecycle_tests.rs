@@ -116,8 +116,8 @@ impl Gadget for TestGadget {
     }
 }
 
-fn failure_of(failures: &EnableFailures) -> Option<String> {
-    failures.snapshot().get("broken").cloned()
+fn failure_of(status: &GadgetStatusStore) -> Option<String> {
+    status.enable_failures().get("broken").cloned()
 }
 
 // -----------------------------------------------------
@@ -128,10 +128,10 @@ fn failure_of(failures: &EnableFailures) -> Option<String> {
 fn a_failed_enable_is_logged_at_its_gadget() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
 
     let records = torchsnap_test_support::log_capture::capture(|| {
-        enable_gadget(&gadget, &active, &failures);
+        enable_gadget(&gadget, &active, &status);
     });
 
     let [record] = records.as_slice() else {
@@ -149,12 +149,12 @@ fn a_failed_enable_is_logged_at_its_gadget() {
 fn the_gadgets_own_message_is_recorded_without_the_bridge_prefix() {
     let gadget = TestGadget::failing_in_its_own_words("Amphetamine is not installed");
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
 
-    enable_gadget(&gadget, &active, &failures);
+    enable_gadget(&gadget, &active, &status);
 
     assert_eq!(
-        failure_of(&failures).as_deref(),
+        failure_of(&status).as_deref(),
         Some("Amphetamine is not installed")
     );
 }
@@ -163,14 +163,14 @@ fn the_gadgets_own_message_is_recorded_without_the_bridge_prefix() {
 fn a_failed_enable_deactivates_the_gadget_and_records_the_reason() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
 
-    let failed = enable_gadget(&gadget, &active, &failures);
+    let failed = enable_gadget(&gadget, &active, &status);
 
     assert!(failed);
     assert!(!active.load(Ordering::SeqCst));
     assert_eq!(
-        failures.snapshot(),
+        status.enable_failures(),
         BTreeMap::from([(gid("broken"), "start the gadget: no clipboard".to_string())])
     );
 }
@@ -179,14 +179,14 @@ fn a_failed_enable_deactivates_the_gadget_and_records_the_reason() {
 fn a_successful_enable_clears_an_earlier_failure() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
-    failures.record(&gid("broken"), "earlier".into());
+    let status = GadgetStatusStore::default();
+    status.failed_to_start(&gid("broken"), "earlier".into());
 
-    let failed = enable_gadget(&gadget, &active, &failures);
+    let failed = enable_gadget(&gadget, &active, &status);
 
     assert!(!failed);
     assert!(active.load(Ordering::SeqCst));
-    assert_eq!(failure_of(&failures), None);
+    assert_eq!(failure_of(&status), None);
 }
 
 #[test]
@@ -194,27 +194,27 @@ fn a_retry_clears_the_failure_while_enable_runs() {
     let (gadget, started, release) = TestGadget::failing("no clipboard").gated();
     let gadget = Arc::new(gadget);
     let active = Arc::new(AtomicBool::new(true));
-    let failures = Arc::new(EnableFailures::default());
-    failures.record(&gid("broken"), "earlier".into());
+    let status = Arc::new(GadgetStatusStore::default());
+    status.failed_to_start(&gid("broken"), "earlier".into());
 
     let worker = {
-        let (gadget, active, failures) = (
+        let (gadget, active, status) = (
             Arc::clone(&gadget),
             Arc::clone(&active),
-            Arc::clone(&failures),
+            Arc::clone(&status),
         );
-        std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
+        std::thread::spawn(move || enable_gadget(&*gadget, &active, &status))
     };
     started
         .recv_timeout(GATE_TIMEOUT)
         .expect("the gated enable did not start within 10 s");
-    let while_running = failure_of(&failures);
+    let while_running = failure_of(&status);
     release.send(()).expect("enable waits");
     worker.join().expect("enable finishes");
 
     assert_eq!(while_running, None);
     assert_eq!(
-        failure_of(&failures).as_deref(),
+        failure_of(&status).as_deref(),
         Some("start the gadget: no clipboard")
     );
 }
@@ -224,15 +224,15 @@ fn turning_a_gadget_off_while_its_enable_fails_records_nothing() {
     let (gadget, started, release) = TestGadget::failing("no clipboard").gated();
     let gadget = Arc::new(gadget);
     let active = Arc::new(AtomicBool::new(true));
-    let failures = Arc::new(EnableFailures::default());
+    let status = Arc::new(GadgetStatusStore::default());
 
     let worker = {
-        let (gadget, active, failures) = (
+        let (gadget, active, status) = (
             Arc::clone(&gadget),
             Arc::clone(&active),
-            Arc::clone(&failures),
+            Arc::clone(&status),
         );
-        std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
+        std::thread::spawn(move || enable_gadget(&*gadget, &active, &status))
     };
     started
         .recv_timeout(GATE_TIMEOUT)
@@ -241,12 +241,8 @@ fn turning_a_gadget_off_while_its_enable_fails_records_nothing() {
         &*gadget,
         &active,
         &AtomicBool::new(false),
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
+        &status,
+        &idle_pool(),
         false,
     );
     release.send(()).expect("enable waits");
@@ -254,7 +250,7 @@ fn turning_a_gadget_off_while_its_enable_fails_records_nothing() {
 
     assert!(failed);
     assert!(!active.load(Ordering::SeqCst));
-    assert_eq!(failure_of(&failures), None);
+    assert_eq!(failure_of(&status), None);
 }
 
 // -----------------------------------------------------
@@ -265,24 +261,13 @@ fn turning_a_gadget_off_while_its_enable_fails_records_nothing() {
 fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(false);
-    enable_gadget(&gadget, &active, &failures);
+    enable_gadget(&gadget, &active, &status);
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        false,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
 
-    assert_eq!(failure_of(&failures), None);
+    assert_eq!(failure_of(&status), None);
     assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
 }
 
@@ -326,12 +311,8 @@ fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
         &gadget,
         &AtomicBool::new(false),
         &AtomicBool::new(false),
-        &EnableFailures::default(),
-        &StartRecords {
-            pool: &pool,
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
+        &GadgetStatusStore::default(),
+        &pool,
         true,
     );
 
@@ -383,12 +364,8 @@ fn turning_a_gadget_on_leaves_the_hung_decodes_of_another_pool_held() {
         &TestGadget::new(),
         &AtomicBool::new(false),
         &AtomicBool::new(false),
-        &EnableFailures::default(),
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
+        &GadgetStatusStore::default(),
+        &idle_pool(),
         true,
     );
 
@@ -406,64 +383,31 @@ fn turning_a_gadget_on_leaves_the_hung_decodes_of_another_pool_held() {
 fn turning_a_failed_gadget_on_again_retries_enable() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(false);
-    enable_gadget(&gadget, &active, &failures);
+    enable_gadget(&gadget, &active, &status);
     gadget.fail_with(None);
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        false,
-    );
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
 
     assert_eq!(gadget.enables.load(Ordering::SeqCst), 2);
     assert!(active.load(Ordering::SeqCst));
-    assert_eq!(failure_of(&failures), None);
+    assert_eq!(failure_of(&status), None);
 }
 
 #[test]
 fn turning_a_failed_gadget_on_again_records_a_new_failure() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(false);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(false);
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
 
     assert!(!active.load(Ordering::SeqCst));
     assert_eq!(
-        failure_of(&failures).as_deref(),
+        failure_of(&status).as_deref(),
         Some("start the gadget: no clipboard")
     );
 }
@@ -472,21 +416,10 @@ fn turning_a_failed_gadget_on_again_records_a_new_failure() {
 fn turning_a_running_gadget_off_calls_disable() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(true);
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        false,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
 
     assert_eq!(gadget.disables.load(Ordering::SeqCst), 1);
     assert!(!active.load(Ordering::SeqCst));
@@ -496,21 +429,10 @@ fn turning_a_running_gadget_off_calls_disable() {
 fn turning_on_an_already_active_gadget_does_nothing() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(true);
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &ProblemNotes::default(),
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
 
     assert_eq!(gadget.enables.load(Ordering::SeqCst), 0);
     assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
@@ -605,25 +527,13 @@ fn a_retry_turns_the_gadget_off_again_when_it_was_switched_off_meanwhile() {
 fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(false);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(false);
-    let crashes = CrashNotes::default();
-    crashes.record(&gid("broken"), "unreachable".into());
+    status.crashed(&gid("broken"), "unreachable".into());
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &crashes,
-            problems: &ProblemNotes::default(),
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
 
-    assert!(crashes.snapshot().is_empty());
+    assert!(status.crashes().is_empty());
     assert_eq!(gadget.enables.load(Ordering::SeqCst), 1);
 }
 
@@ -631,25 +541,13 @@ fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
 fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(false);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(false);
-    let crashes = CrashNotes::default();
-    crashes.record(&gid("broken"), "unreachable".into());
+    status.crashed(&gid("broken"), "unreachable".into());
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &crashes,
-            problems: &ProblemNotes::default(),
-        },
-        false,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
 
-    assert_eq!(crashes.snapshot().len(), 1);
+    assert_eq!(status.crashes().len(), 1);
     assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
 }
 
@@ -658,25 +556,20 @@ fn turning_a_gadget_on_or_off_drops_its_problem_note() {
     for new_enabled in [true, false] {
         let gadget = TestGadget::new();
         let active = AtomicBool::new(!new_enabled);
-        let failures = EnableFailures::default();
+        let status = GadgetStatusStore::default();
         let running = AtomicBool::new(!new_enabled);
-        let problems = ProblemNotes::default();
-        problems.record(&gid("broken"), "token expired".into());
+        status.set_problem(&gid("broken"), Some("token expired".into()));
 
         apply_enabled_setting(
             &gadget,
             &active,
             &running,
-            &failures,
-            &StartRecords {
-                pool: &idle_pool(),
-                crashes: &CrashNotes::default(),
-                problems: &problems,
-            },
+            &status,
+            &idle_pool(),
             new_enabled,
         );
 
-        assert!(problems.snapshot().is_empty(), "switch to {new_enabled}");
+        assert!(status.problems().is_empty(), "switch to {new_enabled}");
     }
 }
 
@@ -684,25 +577,13 @@ fn turning_a_gadget_on_or_off_drops_its_problem_note() {
 fn a_gadget_that_keeps_running_keeps_its_problem_note() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
-    let failures = EnableFailures::default();
+    let status = GadgetStatusStore::default();
     let running = AtomicBool::new(true);
-    let problems = ProblemNotes::default();
-    problems.record(&gid("broken"), "token expired".into());
+    status.set_problem(&gid("broken"), Some("token expired".into()));
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &CrashNotes::default(),
-            problems: &problems,
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
 
-    assert_eq!(problems.snapshot().len(), 1);
+    assert_eq!(status.problems().len(), 1);
 }
 
 // -----------------------------------------------------
@@ -715,7 +596,7 @@ fn a_started_gadget_runs() {
     let active = AtomicBool::new(true);
     let running = AtomicBool::new(false);
 
-    let failed = start_gadget(&gadget, &active, &running, &EnableFailures::default());
+    let failed = start_gadget(&gadget, &active, &running, &GadgetStatusStore::default());
 
     assert!(!failed);
     assert!(running.load(Ordering::SeqCst));
@@ -727,7 +608,7 @@ fn a_gadget_whose_enable_failed_does_not_run() {
     let active = AtomicBool::new(true);
     let running = AtomicBool::new(false);
 
-    let failed = start_gadget(&gadget, &active, &running, &EnableFailures::default());
+    let failed = start_gadget(&gadget, &active, &running, &GadgetStatusStore::default());
 
     assert!(failed);
     assert!(!running.load(Ordering::SeqCst));
@@ -744,7 +625,7 @@ fn a_crash_right_after_enable_returned_leaves_the_gadget_not_running() {
         &gadget,
         &active,
         &running,
-        &EnableFailures::default(),
+        &GadgetStatusStore::default(),
         || {
             active.store(false, Ordering::SeqCst);
             running.store(false, Ordering::SeqCst);
@@ -768,7 +649,7 @@ fn a_gadget_switched_off_while_it_started_does_not_run() {
             Arc::clone(&running),
         );
         std::thread::spawn(move || {
-            start_gadget(&*gadget, &active, &running, &EnableFailures::default())
+            start_gadget(&*gadget, &active, &running, &GadgetStatusStore::default())
         })
     };
     started
@@ -784,52 +665,28 @@ fn a_gadget_switched_off_while_it_started_does_not_run() {
 #[test]
 fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
     let console = Collector::new(true).log().for_gadget("broken");
-    let notes = ProblemNotes::default();
+    let status = GadgetStatusStore::default();
     for kind in [
         HostNoteKind::Pictures,
         HostNoteKind::SqlWorker,
         HostNoteKind::SlowCall,
     ] {
-        notes.set_host_note(&gid("broken"), kind, format!("{kind:?}"), &console);
+        status.set_host_note(&gid("broken"), kind, format!("{kind:?}"), &console);
     }
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
     let running = AtomicBool::new(true);
-    let failures = EnableFailures::default();
-    let crashes = CrashNotes::default();
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &crashes,
-            problems: &notes,
-        },
-        false,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
     assert_eq!(
-        notes_of(&notes, &gid("broken")).len(),
+        notes_of(&status, &gid("broken")).len(),
         3,
         "turning off keeps every note"
     );
 
-    apply_enabled_setting(
-        &gadget,
-        &active,
-        &running,
-        &failures,
-        &StartRecords {
-            pool: &idle_pool(),
-            crashes: &crashes,
-            problems: &notes,
-        },
-        true,
-    );
+    apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), true);
     assert_eq!(
-        notes_of(&notes, &gid("broken")),
+        notes_of(&status, &gid("broken")),
         [(HostNoteKind::SqlWorker, "SqlWorker".to_owned())],
         "a worker that outlived the gadget runs on"
     );

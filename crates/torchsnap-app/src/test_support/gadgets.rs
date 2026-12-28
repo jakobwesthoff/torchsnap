@@ -29,10 +29,9 @@ use crate::ports::PortError;
 use crate::ports::launcher::{OpenRefused, ViewMessage, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
 
-use crate::ports::gadgets::{
-    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
-};
+use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
 use crate::test_support::gate::Gate;
 use crate::test_support::ids::gid;
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -40,10 +39,6 @@ use crate::test_support::settings::{FakeSettings, settings_model};
 #[derive(Default)]
 struct State {
     gadgets: Vec<GadgetDescription>,
-    failures: BTreeMap<GadgetId, String>,
-    crashes: BTreeMap<GadgetId, String>,
-    problems: BTreeMap<GadgetId, String>,
-    host_notes: BTreeMap<GadgetId, Vec<String>>,
     prefixes: BTreeMap<GadgetId, Vec<PrefixClaim>>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
@@ -69,7 +64,8 @@ struct State {
     actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
     /// The number of the user's interaction each `settings_action` came with.
     action_stamps: Vec<u64>,
-    subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
+    status: BTreeMap<GadgetId, GadgetStatus>,
+    subscribers: Vec<mpsc::UnboundedSender<BTreeMap<GadgetId, GadgetStatus>>>,
     /// The settings view sessions that are open, with the sink each sends
     /// its messages to.
     settings_views: Vec<(ViewSession, String, ViewSink)>,
@@ -101,6 +97,13 @@ async fn answered<T>(reply: Option<Reply<T>>, fallback: T) -> Result<T, PortErro
 #[derive(Default)]
 pub struct FakeGadgets {
     state: Mutex<State>,
+}
+
+/// Makes the app's gadgets model read the list and the skipped gadgets
+/// again, after a test changed what the fake lists.
+pub fn reread_list(cx: &mut gpui::App) {
+    let gadgets = crate::app_state::models(cx).gadgets;
+    gadgets.update(cx, |model, cx| model.reread_list(cx));
 }
 
 /// A native gadget's description as `FakeGadgets` lists it.
@@ -154,20 +157,23 @@ impl FakeGadgets {
         self.lock().calls.clone()
     }
 
-    /// Replaces the gadgets `list` returns. Announce a `Resync` for the
-    /// model to read them.
+    /// Replaces the gadgets `list` returns. A model that is already
+    /// running reads them with `reread_list`.
     pub fn set_gadgets(&self, gadgets: Vec<GadgetDescription>) {
         self.lock().gadgets = gadgets;
     }
 
-    /// Sets the failures and announces the change, as the host's
-    /// `GadgetStatusChanged` event does.
+    /// Sets the failures and announces the change, as the host does.
     pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
-        self.lock().failures = failures
-            .into_iter()
-            .map(|(id, reason)| (gid(id), reason.to_owned()))
-            .collect();
-        self.announce(GadgetsChange::StatusChanged);
+        self.set_status(|status| status.enable_failure = None);
+        for (id, reason) in failures {
+            self.lock()
+                .status
+                .entry(gid(id))
+                .or_default()
+                .enable_failure = Some(reason.to_owned());
+        }
+        self.announce();
     }
 
     /// Sets the search prefixes the gadget `id` claims, each with the
@@ -186,7 +192,7 @@ impl FakeGadgets {
                 })
                 .collect(),
         );
-        self.announce(GadgetsChange::StatusChanged);
+        self.announce();
     }
 
     /// Adds the view prefixes the gadget `id` claims to its search
@@ -203,17 +209,16 @@ impl FakeGadgets {
             view_title: None,
         }));
         drop(state);
-        self.announce(GadgetsChange::StatusChanged);
+        self.announce();
     }
 
-    /// Sets the problem notes and announces the change, as the host's
-    /// `GadgetStatusChanged` event does.
+    /// Sets the problem notes and announces the change, as the host does.
     pub fn set_problems(&self, problems: impl IntoIterator<Item = (&'static str, &'static str)>) {
-        self.lock().problems = problems
-            .into_iter()
-            .map(|(id, text)| (gid(id), text.to_owned()))
-            .collect();
-        self.announce(GadgetsChange::StatusChanged);
+        self.set_status(|status| status.problem = None);
+        for (id, text) in problems {
+            self.lock().status.entry(gid(id)).or_default().problem = Some(text.to_owned());
+        }
+        self.announce();
     }
 
     /// Sets the host's notes per gadget, texts in kind order, and
@@ -222,25 +227,33 @@ impl FakeGadgets {
         &self,
         notes: impl IntoIterator<Item = (&'static str, Vec<&'static str>)>,
     ) {
-        self.lock().host_notes = notes
-            .into_iter()
-            .map(|(id, texts)| (gid(id), texts.into_iter().map(str::to_owned).collect()))
-            .collect();
-        self.announce(GadgetsChange::StatusChanged);
+        self.set_status(|status| status.host_notes.clear());
+        for (id, texts) in notes {
+            let kinds = [
+                HostNoteKind::Pictures,
+                HostNoteKind::SqlWorker,
+                HostNoteKind::SlowCall,
+            ];
+            assert!(texts.len() <= kinds.len(), "a gadget has one note a kind");
+            self.lock().status.entry(gid(id)).or_default().host_notes = kinds
+                .into_iter()
+                .zip(texts.into_iter().map(str::to_owned))
+                .collect();
+        }
+        self.announce();
     }
 
-    /// Sets the crash notes and announces the change, as the host's
-    /// `GadgetStatusChanged` event does.
+    /// Sets the crash notes and announces the change, as the host does.
     pub fn set_crashes(&self, crashes: impl IntoIterator<Item = (&'static str, &'static str)>) {
-        self.lock().crashes = crashes
-            .into_iter()
-            .map(|(id, cause)| (gid(id), cause.to_owned()))
-            .collect();
-        self.announce(GadgetsChange::StatusChanged);
+        self.set_status(|status| status.crash = None);
+        for (id, cause) in crashes {
+            self.lock().status.entry(gid(id)).or_default().crash = Some(cause.to_owned());
+        }
+        self.announce();
     }
 
-    /// The gadgets `load_failures` reports. Announce a `Resync` for a
-    /// model that is already running to read them.
+    /// The gadgets `load_failures` reports. A model that is already
+    /// running reads them with `reread_list`.
     pub fn set_load_failures(&self, failures: Vec<LoadFailure>) {
         self.lock().load_failures = failures;
     }
@@ -342,14 +355,26 @@ impl FakeGadgets {
         sender
     }
 
-    pub fn announce(&self, change: GadgetsChange) {
-        let subscribers = self.lock().subscribers.clone();
+    pub fn announce(&self) {
+        let (subscribers, status) = {
+            let state = self.lock();
+            (state.subscribers.clone(), state.status.clone())
+        };
         for subscriber in subscribers {
             torchsnap_base::best_effort::discard(
-                subscriber.unbounded_send(change),
+                subscriber.unbounded_send(status.clone()),
                 "the receiver may be gone",
             );
         }
+    }
+
+    /// Applies `change` to every record.
+    fn set_status(&self, change: impl Fn(&mut GadgetStatus)) {
+        let mut state = self.lock();
+        state.status.values_mut().for_each(change);
+        state
+            .status
+            .retain(|_, status| *status != GadgetStatus::default());
     }
 
     /// How many subscribers still listen.
@@ -436,28 +461,16 @@ impl GadgetsPort for FakeGadgets {
         state.gadgets.clone()
     }
 
-    fn changes(&self) -> BoxStream<'static, GadgetsChange> {
+    fn status(&self) -> BTreeMap<GadgetId, GadgetStatus> {
+        let mut state = self.lock();
+        state.calls.push("status".to_owned());
+        state.status.clone()
+    }
+
+    fn status_changes(&self) -> BoxStream<'static, BTreeMap<GadgetId, GadgetStatus>> {
         let (sender, receiver) = mpsc::unbounded();
         self.lock().subscribers.push(sender);
         receiver.boxed()
-    }
-
-    fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
-        let mut state = self.lock();
-        state.calls.push("enable_failures".to_owned());
-        state.failures.clone()
-    }
-
-    fn crashes(&self) -> BTreeMap<GadgetId, String> {
-        self.lock().crashes.clone()
-    }
-
-    fn problems(&self) -> BTreeMap<GadgetId, String> {
-        self.lock().problems.clone()
-    }
-
-    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>> {
-        self.lock().host_notes.clone()
     }
 
     fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {
@@ -475,8 +488,14 @@ impl GadgetsPort for FakeGadgets {
         state.calls.push(format!("retry_enable {id}"));
         if let Some(failure) = state.failures_after_retry.remove(id.as_str()) {
             match failure {
-                Some(reason) => state.failures.insert(id.clone(), reason),
-                None => state.failures.remove(id),
+                Some(reason) => {
+                    state.status.entry(id.clone()).or_default().enable_failure = Some(reason);
+                }
+                None => {
+                    if let Some(status) = state.status.get_mut(id) {
+                        status.enable_failure = None;
+                    }
+                }
             };
         }
         state.retry_results.remove(id.as_str()).unwrap_or(Ok(()))

@@ -285,13 +285,13 @@ fn failed_gadgets_are_named_by_the_list_and_fall_back_to_the_id(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn the_gadgets_the_loader_skipped_come_from_the_port_and_a_resync_reads_them_again(
+fn the_gadgets_the_loader_skipped_come_from_the_port_and_reading_the_list_again_reads_them_again(
     cx: &mut TestAppContext,
 ) {
     let rig = rig(&[], cx);
     rig.gadgets
         .set_load_failures(vec![load_failure("Weather", "no such file")]);
-    rig.gadgets.announce(GadgetsChange::Resync);
+    rig.model.update(cx, |model, cx| model.reread_list(cx));
     cx.run_until_parked();
     let skipped: Vec<(String, String)> = rig.model.read_with(cx, |model, _| {
         model
@@ -425,6 +425,31 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn the_error_of_a_retry_joins_the_notice_and_goes_with_the_next_status(cx: &mut TestAppContext) {
+    let rig = rig(&[], cx);
+    rig.gadgets.script_retry(
+        "nonexistent",
+        Err(PortError::new("unknown gadget source: nonexistent")),
+        None,
+    );
+    rig.model
+        .update(cx, |model, cx| model.retry_enable(&gid("nonexistent"), cx));
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
+    cx.run_until_parked();
+    assert_eq!(
+        rig.model.read_with(cx, |model, _| model.problem_keys()),
+        [start_failure_key(&gid("nonexistent"))]
+    );
+
+    rig.gadgets.announce();
+    cx.run_until_parked();
+    rig.model.read_with(cx, |model, _| {
+        assert_eq!(model.enable_failure(&gid("nonexistent")), None);
+        assert!(model.problem_keys().is_empty());
+    });
+}
+
+#[gpui::test]
 fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAppContext) {
     let rig = rig_on(BlockingPool::FAILING, BlockingPool::TEST_EXECUTOR, cx);
     rig.model.update(cx, |model, cx| {
@@ -553,9 +578,9 @@ async fn a_stats_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_resync_reads_the_list_again(cx: &mut TestAppContext) {
+fn rereading_the_list_asks_the_port_again(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets.announce(GadgetsChange::Resync);
+    rig.model.update(cx, |model, cx| model.reread_list(cx));
     cx.run_until_parked();
     let lists = rig
         .gadgets

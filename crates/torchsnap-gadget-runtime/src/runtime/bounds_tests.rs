@@ -671,14 +671,13 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
     // The reports reach the card through the host's notes, whose changes
     // the test hears, so it waits for the report instead of for time.
     let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     let (changed, changes) = std::sync::mpsc::channel();
-    let changed = std::sync::Mutex::new(changed);
-    notes.set_on_change(move || {
-        torchsnap_base::best_effort::discard(
-            changed.lock().expect("not poisoned").send(()),
-            "the test may be over",
-        );
+    let mut records = notes.subscribe();
+    torchsnap_base::runtime::spawn(async move {
+        while records.changed().await.is_ok() {
+            torchsnap_base::best_effort::discard(changed.send(()), "the test may be over");
+        }
     });
     instance.set_host_notes(
         torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(

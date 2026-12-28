@@ -15,19 +15,13 @@ use super::*;
 use crate::bridge::main_thread::{BridgeError, Recorder};
 
 /// The adapter over a fake platform and a recording `MainThread`.
-fn services(
-    fake: &Fake,
-    main_thread: MainThread,
-) -> (Arc<GpuiHostServices>, broadcast::Receiver<HostEvent>) {
-    let (events, received) = broadcast::channel(8);
-    let services = Arc::new(GpuiHostServices::new(
+fn services(fake: &Fake, main_thread: MainThread) -> Arc<GpuiHostServices> {
+    Arc::new(GpuiHostServices::new(
         main_thread,
         fake.platform(),
         Arc::new(HotkeyHandlers::default()),
-        events,
         InteractionCounter::default(),
-    ));
-    (services, received)
+    ))
 }
 
 /// An opener that records the limit of each call.
@@ -65,12 +59,10 @@ fn every_open_hands_its_deadline_and_cancel_flag_to_the_platform() {
     let mut platform = fake.platform();
     platform.opener = Arc::clone(&recorder) as Arc<dyn torchsnap_platform::Opener>;
     let (main_thread, _main) = MainThread::recording();
-    let (events, _received) = broadcast::channel(8);
     let services = GpuiHostServices::new(
         main_thread,
         platform,
         Arc::new(HotkeyHandlers::default()),
-        events,
         InteractionCounter::default(),
     );
     let deadline = std::time::Instant::now();
@@ -98,7 +90,7 @@ fn every_open_hands_its_deadline_and_cancel_flag_to_the_platform() {
 #[test]
 fn a_shortcut_press_is_the_next_interaction() {
     let (main_thread, _recorder) = MainThread::recording();
-    let (services, _received) = services(&Fake::new(), main_thread);
+    let services = services(&Fake::new(), main_thread);
 
     let first = services.interaction_stamp().expect("the app keeps a count");
     let second = services.interaction_stamp().expect("the app keeps a count");
@@ -110,7 +102,7 @@ fn a_shortcut_press_is_the_next_interaction() {
 #[gpui::test]
 fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContext) {
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _received) = services(&Fake::new(), main_thread);
+    let services = services(&Fake::new(), main_thread);
 
     services.apply_gadget_effects(
         &gid("calc"),
@@ -246,7 +238,7 @@ fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
 fn check_for_updates_asks_the_main_thread_to_start_the_check(cx: &mut TestAppContext) {
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.check_for_updates();
 
@@ -261,7 +253,7 @@ fn the_launcher_shortcut_toggles_the_launcher_before_the_last_welcome_page(
     app_with_welcome(false, cx);
     let fake = Fake::new();
     let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.on_launcher_shortcut();
     cx.update(|cx| recorder.run_pending(cx));
@@ -298,7 +290,7 @@ fn the_launcher_shortcut_that_finishes_the_welcome_does_not_toggle_the_launcher(
     });
     let fake = Fake::new();
     let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.on_launcher_shortcut();
     cx.update(|cx| recorder.run_pending(cx));
@@ -314,7 +306,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
 ) {
     let fake = Fake::new();
     let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let host: Arc<dyn HostServices> = services.clone();
     let registration = ShortcutRegistration {
         settings_key: "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard".into(),
@@ -352,7 +344,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
 fn a_failing_platform_service_keeps_its_cause_and_its_text() {
     let fake = Fake::new();
     let (main_thread, _recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     for operation in [
         "Opener::open_url",
         "Opener::open_path",
@@ -407,7 +399,7 @@ fn register_shortcuts_on_the_main_thread_registers_directly(cx: &mut TestAppCont
     let fake = Fake::new();
     fake.main_thread().install();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
 
     let refused = services
@@ -429,7 +421,7 @@ fn register_shortcuts_registers_nothing_where_the_app_has_no_global_shortcut(
     fake.state().features.global_shortcut = false;
     fake.main_thread().install();
     let (main_thread, _recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
 
     let refused = services
@@ -449,7 +441,7 @@ fn a_refused_shortcut_reports_the_reason_of_the_os(_cx: &mut TestAppContext) {
         .insert("global_shortcut".into(), "HotKey already registered".into());
     fake.main_thread().install();
     let (main_thread, _recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
 
     let refused = services
@@ -473,7 +465,7 @@ fn a_round_during_a_recording_keeps_the_refusal_of_an_unchanged_shortcut(_cx: &m
         .insert("global_shortcut".into(), "HotKey already registered".into());
     fake.main_thread().install();
     let (main_thread, _recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
     let round = || {
         services
@@ -522,7 +514,7 @@ fn register_shortcuts_off_the_main_thread_asks_it(cx: &mut TestAppContext) {
     // The closure runs on this thread, which plays the main thread.
     fake.main_thread().install();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
     let registrations = vec![registration("global_shortcut", "Alt+Space", &presses)];
 
@@ -548,7 +540,7 @@ fn register_shortcuts_reports_a_closing_main_thread_as_one_error(cx: &mut TestAp
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
     main_thread.begin_closing();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
     let registrations = vec![
         registration("global_shortcut", "Alt+Space", &presses),
@@ -572,7 +564,7 @@ fn register_shortcuts_reports_a_timeout_as_one_error_and_cancels_the_closure(
     let fake = Fake::new();
     fake.main_thread().install();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(
+    let services = services(
         &fake,
         main_thread.with_timeout(std::time::Duration::from_millis(20)),
     );
@@ -612,7 +604,7 @@ fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppCo
     });
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.show_settings(None);
     services.show_settings(Some(&gid("app-torchsnap-calculator")));
@@ -634,7 +626,7 @@ fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppCo
 fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.show_launcher_with_gadget_view(
         &gid("app-torchsnap-calculator"),
@@ -650,7 +642,7 @@ fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
 fn show_devtools_asks_the_main_thread_to_open_the_console(cx: &mut TestAppContext) {
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.show_devtools();
 
@@ -684,21 +676,12 @@ fn the_launcher_shortcut_toggles_the_launcher_on_the_main_thread(cx: &mut TestAp
     });
     let fake = Fake::new();
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _events) = services(&fake, main_thread);
+    let services = services(&fake, main_thread);
 
     services.on_launcher_shortcut();
     assert_eq!(TOGGLES.get(), 0, "the call only posts");
     cx.update(|cx| recorder.run_pending(cx));
     assert_eq!(TOGGLES.get(), 1);
-}
-
-#[test]
-fn emit_reaches_the_models_broadcast() {
-    let fake = Fake::new();
-    let (main_thread, _recorder) = MainThread::recording();
-    let (services, mut events) = services(&fake, main_thread);
-    services.emit(HostEvent::GadgetStatusChanged);
-    assert_eq!(events.try_recv(), Ok(HostEvent::GadgetStatusChanged));
 }
 
 // =========================================================
@@ -711,7 +694,7 @@ fn ask_for_a_file(
     cx: &mut TestAppContext,
 ) -> tokio::sync::oneshot::Receiver<torchsnap_gadget_services::host_api::host::PickedPath> {
     let (main_thread, mut recorder) = MainThread::recording();
-    let (services, _received) = services(&Fake::new(), main_thread);
+    let services = services(&Fake::new(), main_thread);
     let panel = services.pick_file("Choose");
     assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);

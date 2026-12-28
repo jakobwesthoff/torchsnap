@@ -15,7 +15,6 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui::{App, Global};
-use tokio::sync::broadcast;
 use torchsnap_base::app_dirs::{AppDirs, test_instance_from_env};
 use torchsnap_base::console::Collector;
 use torchsnap_base::recurring::RecurringWork;
@@ -31,7 +30,7 @@ use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices};
+use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_install::RegisteredGadgets;
@@ -61,9 +60,6 @@ use torchsnap_builtin_gadgets::ports::system_actions::SystemActions;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
-
-/// How many host events a model may fall behind before it resyncs.
-const HOST_EVENT_CAPACITY: usize = 16;
 
 /// Keeps the tokio runtime alive for the process.
 struct CoreRuntime {
@@ -322,8 +318,6 @@ pub fn start(
         Arc::clone(&platform.applications),
         Arc::clone(&platform.icons),
     ));
-    let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
-
     // The launcher window counts the user's interactions, and the host
     // services judge a gadget's late effects against the same count.
     let interactions = crate::interaction::InteractionCounter::default();
@@ -332,7 +326,6 @@ pub fn start(
         main_thread.clone(),
         platform,
         hotkeys,
-        host_events.clone(),
         interactions,
     ));
 
@@ -458,13 +451,9 @@ pub fn start(
         provenance,
         relaunch,
     ));
-    let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(
-        Arc::clone(&host),
-        source_registry,
-        host_events.clone(),
-    ));
-    let shortcuts: Arc<dyn ShortcutsPort> =
-        Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));
+    let gadgets: Arc<dyn GadgetsPort> =
+        Arc::new(CoreGadgets::new(Arc::clone(&host), source_registry));
+    let shortcuts: Arc<dyn ShortcutsPort> = Arc::new(CoreShortcuts::new(Arc::clone(&host)));
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,

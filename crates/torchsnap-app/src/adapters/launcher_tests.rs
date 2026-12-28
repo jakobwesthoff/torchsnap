@@ -802,13 +802,11 @@ fn launcher_over<G: Gadget + 'static>(
     );
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
-    let (events, _received) = tokio::sync::broadcast::channel(8);
     let services: Arc<dyn HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
             main_thread,
             fake.platform(),
             Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-            events,
             crate::interaction::InteractionCounter::default(),
         ));
     let dirs = AppDirs {

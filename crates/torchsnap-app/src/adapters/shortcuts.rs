@@ -10,33 +10,21 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use futures::stream::BoxStream;
-use tokio::sync::broadcast;
+use tokio::sync::watch;
 use torchsnap_gadget_host::GadgetHost;
-use torchsnap_gadget_services::host_api::host::HostEvent;
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
-use crate::bridge::pump::{self, Broadcast};
+use crate::bridge::pump;
 use crate::ports::shortcuts::ShortcutsPort;
 
 pub struct CoreShortcuts {
     host: Arc<GadgetHost>,
-    /// The host's events, as `HostServices::emit` sends them.
-    events: broadcast::Sender<HostEvent>,
 }
 
 impl CoreShortcuts {
-    pub fn new(host: Arc<GadgetHost>, events: broadcast::Sender<HostEvent>) -> Self {
-        Self { host, events }
+    pub fn new(host: Arc<GadgetHost>) -> Self {
+        Self { host }
     }
-}
-
-/// Whether a host event means the problems may differ now. A lag may have
-/// swallowed such an event.
-fn affects_problems(item: &Broadcast<HostEvent>) -> bool {
-    matches!(
-        item,
-        Broadcast::Item(HostEvent::ShortcutProblemsChanged) | Broadcast::Lagged(_)
-    )
 }
 
 impl ShortcutsPort for CoreShortcuts {
@@ -45,7 +33,7 @@ impl ShortcutsPort for CoreShortcuts {
     }
 
     fn changes(&self) -> BoxStream<'static, ()> {
-        problem_changes(&self.events)
+        problem_changes(self.host.shortcut_problem_changes())
     }
 
     fn reregister(&self) {
@@ -61,13 +49,13 @@ impl ShortcutsPort for CoreShortcuts {
     }
 }
 
-/// The events that affect the problems, as one item each. `subscribe`
-/// runs when this is called, not when the stream is first polled.
-fn problem_changes(events: &broadcast::Sender<HostEvent>) -> BoxStream<'static, ()> {
-    pump::broadcast_stream(events.subscribe())
-        .filter(|item| std::future::ready(affects_problems(item)))
-        .map(|_| ())
-        .boxed()
+/// One item for the problems as they are and one for every change of them.
+/// The receiver exists before this is called, so no change is lost before
+/// the stream is first polled.
+fn problem_changes(
+    problems: watch::Receiver<BTreeMap<String, ShortcutProblem>>,
+) -> BoxStream<'static, ()> {
+    pump::watch_stream(problems).map(|_| ()).boxed()
 }
 
 #[cfg(test)]

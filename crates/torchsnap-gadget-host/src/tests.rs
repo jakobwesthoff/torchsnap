@@ -691,10 +691,7 @@ fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSl
         gadget,
         source_kind,
         SlotLinks {
-            failures: Arc::new(EnableFailures::default()),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -1123,20 +1120,21 @@ fn a_gadget_that_started_gets_an_order_and_one_that_stopped_loses_it() {
 #[test]
 fn a_gadget_that_starts_or_stops_announces_the_change_and_a_setting_change_does_not() {
     let slot = test_slot(Arc::new(MockGadget::new("g")), GadgetSourceKind::User);
-    let announced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counter = Arc::clone(&announced);
-    slot.status.set_on_change(move || {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
+    let mut records = slot.status.subscribe();
+    let mut announced = || {
+        let changed = records.has_changed().expect("the slot holds the store");
+        records.mark_unchanged();
+        changed
+    };
 
     slot.start();
-    assert_eq!(announced.load(Ordering::SeqCst), 1, "it runs now");
+    assert!(announced(), "it runs now");
 
     slot.submit(SlotChange::Setting("theme".into()), serde_json::Value::Null);
-    assert_eq!(announced.load(Ordering::SeqCst), 1, "it ran before");
+    assert!(!announced(), "it ran before");
 
     slot.submit(SlotChange::Enabled, serde_json::Value::Bool(false));
-    assert_eq!(announced.load(Ordering::SeqCst), 2, "it stopped");
+    assert!(announced(), "it stopped");
 }
 
 #[test]
@@ -1361,10 +1359,7 @@ fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
         |_caps| anyhow::bail!("compile WASM component"),
         GadgetSourceKind::User,
         SlotLinks {
-            failures: Arc::new(EnableFailures::default()),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -1382,7 +1377,7 @@ fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
 
 #[test]
 fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
-    let failures = Arc::new(EnableFailures::default());
+    let status = Arc::new(GadgetStatusStore::default());
     let (shortcut_signal, mut shortcut_signals) = mpsc::channel(1);
 
     let slot = build_slot(
@@ -1390,10 +1385,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
         |_caps| Ok(MockGadget::new("weather")),
         GadgetSourceKind::Dev,
         SlotLinks {
-            failures: Arc::clone(&failures),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::clone(&status),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -1405,7 +1397,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
 
     assert_eq!(slot.gadget.id(), "weather");
     assert_eq!(slot.source_kind, GadgetSourceKind::Dev);
-    assert!(Arc::ptr_eq(&slot.failures, &failures));
+    assert!(Arc::ptr_eq(&slot.status, &status));
     slot.shortcut_signal
         .try_send(())
         .expect("the slot holds the host's sender");
@@ -1899,8 +1891,7 @@ pub(crate) mod setting_dispatch {
     struct Fixture {
         slot: Arc<GadgetSlot>,
         gadget: Arc<RecordingGadget>,
-        failures: Arc<EnableFailures>,
-        crashes: Arc<CrashNotes>,
+        status: Arc<GadgetStatusStore>,
         store: Arc<MemorySettings>,
         shortcut_signals: mpsc::Receiver<()>,
     }
@@ -1932,18 +1923,14 @@ pub(crate) mod setting_dispatch {
         store: MemorySettings,
     ) -> Fixture {
         let gadget = Arc::new(gadget);
-        let failures = Arc::new(EnableFailures::default());
-        let crashes = Arc::new(CrashNotes::default());
+        let status = Arc::new(GadgetStatusStore::default());
         let store = Arc::new(store);
         let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
         let slot = GadgetSlot::new(
             Arc::clone(&gadget) as Arc<dyn Gadget>,
             GadgetSourceKind::Builtin,
             SlotLinks {
-                failures: Arc::clone(&failures),
-                crashes: Arc::clone(&crashes),
-                problems: Arc::new(ProblemNotes::default()),
-                status: Arc::new(StatusAnnouncer::default()),
+                status: Arc::clone(&status),
                 store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                 shortcut_signal,
                 bundled_dev_ids: BundledDevIds::default(),
@@ -1955,8 +1942,7 @@ pub(crate) mod setting_dispatch {
         Fixture {
             slot: Arc::new(slot),
             gadget,
-            failures,
-            crashes,
+            status,
             store,
             shortcut_signals,
         }
@@ -2069,6 +2055,24 @@ pub(crate) mod setting_dispatch {
     // ---------------------------------------------------
     // route_setting_key
     // ---------------------------------------------------
+
+    #[test]
+    fn a_launch_start_keeps_what_turning_a_gadget_on_clears() {
+        let f = fixture(RecordingGadget::default(), true);
+        f.status.crashed(&gid("recorder"), "unreachable".into());
+        f.status.set_problem(&gid("recorder"), Some("stale".into()));
+
+        f.slot.start();
+        assert_eq!(f.status.crashes().len(), 1);
+        assert_eq!(f.status.problems().len(), 1);
+
+        f.slot
+            .submit(SlotChange::Enabled, serde_json::Value::Bool(false));
+        f.slot
+            .submit(SlotChange::Enabled, serde_json::Value::Bool(true));
+        assert!(f.status.crashes().is_empty());
+        assert!(f.status.problems().is_empty());
+    }
 
     #[test]
     fn an_enabled_key_routes_to_the_gadgets_switch() {
@@ -2352,7 +2356,10 @@ pub(crate) mod setting_dispatch {
 
         assert!(!f.slot.is_active());
         assert_eq!(
-            f.failures.snapshot().get("recorder").map(String::as_str),
+            f.status
+                .enable_failures()
+                .get("recorder")
+                .map(String::as_str),
             Some("no display")
         );
     }
@@ -2576,7 +2583,7 @@ pub(crate) mod setting_dispatch {
         f.slot.start();
 
         assert!(!f.slot.is_active());
-        assert_eq!(f.failures.snapshot().len(), 1);
+        assert_eq!(f.status.enable_failures().len(), 1);
         assert_eq!(f.take_shortcut_signals(), 1);
     }
 
@@ -3244,7 +3251,7 @@ pub(crate) mod setting_dispatch {
 
         f.crash("unreachable");
 
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
     }
 
@@ -3263,7 +3270,7 @@ pub(crate) mod setting_dispatch {
         assert_eq!(f.store.save_count(), 1, "the switch is saved at once");
         assert_eq!(f.store.notified(), ["enabled.recorder"]);
         assert_eq!(
-            f.crashes.snapshot().get("recorder").map(String::as_str),
+            f.status.crashes().get("recorder").map(String::as_str),
             Some("call the gadget's search(): wasm trap: unreachable")
         );
         assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
@@ -3294,7 +3301,7 @@ pub(crate) mod setting_dispatch {
         f.slot.submit(SlotChange::Enabled, json!(false));
 
         assert_eq!(f.disables(), 0, "the crashed instance is already gone");
-        assert_eq!(f.crashes.snapshot().len(), 1);
+        assert_eq!(f.status.crashes().len(), 1);
     }
 
     #[test]
@@ -3303,7 +3310,7 @@ pub(crate) mod setting_dispatch {
 
         f.crash("unreachable");
 
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
         assert_eq!(f.store.save_count(), 0);
     }
@@ -3317,7 +3324,7 @@ pub(crate) mod setting_dispatch {
 
         assert!(f.slot.is_active());
         assert_eq!(f.enables(), 1);
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
     }
 
     #[test]
@@ -3394,7 +3401,7 @@ pub(crate) mod setting_dispatch {
 
         assert!(!f.slot.is_active());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(false)));
-        assert_eq!(f.crashes.snapshot().len(), 1);
+        assert_eq!(f.status.crashes().len(), 1);
         assert_eq!(f.store.save_count(), 1, "the save was tried once");
         assert!(
             f.store

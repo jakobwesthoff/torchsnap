@@ -25,12 +25,11 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use gpui::PathPromptOptions;
-use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
+    HostError, HostServices, PickedPath, ShortcutRegistration,
 };
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
@@ -69,7 +68,6 @@ pub struct GpuiHostServices {
     main_thread: MainThread,
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
-    events: broadcast::Sender<HostEvent>,
     interactions: InteractionCounter,
 }
 
@@ -78,14 +76,12 @@ impl GpuiHostServices {
         main_thread: MainThread,
         platform: Platform,
         hotkeys: Arc<HotkeyHandlers>,
-        events: broadcast::Sender<HostEvent>,
         interactions: InteractionCounter,
     ) -> Self {
         Self {
             main_thread,
             platform,
             hotkeys,
-            events,
             interactions,
         }
     }
@@ -274,12 +270,6 @@ impl HostServices for GpuiHostServices {
         self.main_thread
             .ask(move |_| replace_hotkeys(MainThreadPlatform::current(), &handlers, registrations))
             .map_err(|error| HostError::Shortcuts(Box::new(error)))
-    }
-
-    /// Nobody listening is not an error: the models subscribe after core
-    /// started.
-    fn emit(&self, event: HostEvent) {
-        torchsnap_base::best_effort::discard(self.events.send(event), "the receiver may be gone");
     }
 
     fn interaction_stamp(&self) -> Option<UserStamp> {

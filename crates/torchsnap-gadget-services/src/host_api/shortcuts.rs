@@ -14,7 +14,7 @@
 // =========================================================
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use tokio::sync::watch;
 
 pub use global_hotkey::hotkey::HotKey as Shortcut;
 
@@ -90,21 +90,26 @@ pub fn plan_shortcuts<T>(requests: Vec<ShortcutRequest<T>>) -> ShortcutPlan<T> {
 
 /// The problems of the latest registration, read by Settings.
 #[derive(Default)]
-pub struct ShortcutProblems(Mutex<BTreeMap<String, ShortcutProblem>>);
+pub struct ShortcutProblems(watch::Sender<BTreeMap<String, ShortcutProblem>>);
 
 impl ShortcutProblems {
+    /// Keep `problems` in place of the earlier ones. The subscribers are
+    /// woken only when they differ.
     pub fn replace(&self, problems: BTreeMap<String, ShortcutProblem>) {
-        *self
-            .0
-            .lock()
-            .expect("shortcut problems lock is never poisoned") = problems;
+        self.0.send_if_modified(|current| {
+            let changed = *current != problems;
+            *current = problems;
+            changed
+        });
     }
 
     pub fn snapshot(&self) -> BTreeMap<String, ShortcutProblem> {
-        self.0
-            .lock()
-            .expect("shortcut problems lock is never poisoned")
-            .clone()
+        self.0.borrow().clone()
+    }
+
+    /// The problems, now and after every change.
+    pub fn subscribe(&self) -> watch::Receiver<BTreeMap<String, ShortcutProblem>> {
+        self.0.subscribe()
     }
 }
 

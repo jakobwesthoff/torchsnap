@@ -76,4 +76,3 @@ Effort: medium.
 
 ## Relations
 
-- Relates to: [Keep what is wrong with a gadget in one status record instead of four stores](01M8MJPCFXNRKS3M85B8YX2A81-keep-what-is-wrong-with-a-gadget-in-one-status-record-instead-of-four.md), the same subject on the host's side. Either order works.

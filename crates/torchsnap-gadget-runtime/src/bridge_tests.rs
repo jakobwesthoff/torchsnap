@@ -6925,14 +6925,14 @@ fn noted_bridge(
     limits: crate::runtime::limits::GuestLimits,
 ) -> (
     Arc<WasmGadgetBridge>,
-    Arc<torchsnap_gadget_services::host_api::gadget_status::ProblemNotes>,
+    Arc<torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore>,
 ) {
     let (bridge, collector, _causes) = cutting_bridge_under(
         tmp,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
     );
     let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     Gadget::set_host_notes(
         &*bridge,
         torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
@@ -6945,16 +6945,17 @@ fn noted_bridge(
 }
 
 fn slow_note_of(
-    notes: &torchsnap_gadget_services::host_api::gadget_status::ProblemNotes,
+    notes: &torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore,
 ) -> Option<String> {
-    notes
-        .host_notes()
-        .get("bounds-gadget")
-        .and_then(|kept| {
-            kept.iter()
-                .find(|note| note.kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall)
-        })
-        .map(|note| note.text.clone())
+    torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        notes,
+        &torchsnap_gadget_manifest::test_support::gid("bounds-gadget"),
+    )
+    .into_iter()
+    .find(|(kind, _)| {
+        *kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall
+    })
+    .map(|(_, text)| text)
 }
 
 #[test]
@@ -7046,7 +7047,7 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     assert!(storage.host_notes().is_none());
 
     let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     Gadget::set_host_notes(
         &bridge,
         torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
@@ -7066,7 +7067,11 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
         torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
-    assert_eq!(notes.host_notes()["lifecycle-only-gadget"].len(), 2);
+    let kept = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        &notes,
+        &gid("lifecycle-only-gadget"),
+    );
+    assert_eq!(kept.len(), 2);
 }
 
 // ---- the host's own records and error texts --------------------------

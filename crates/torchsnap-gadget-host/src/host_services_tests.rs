@@ -19,6 +19,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_gadget_services::host_api::host::testing::{
     PickBehaviour, RecordingHost, dirs_below,
 };
@@ -123,10 +124,7 @@ impl Fixture {
             gadget,
             kind,
             SlotLinks {
-                failures: Arc::new(EnableFailures::default()),
-                crashes: Arc::new(CrashNotes::default()),
-                problems: Arc::new(ProblemNotes::default()),
-                status: Arc::new(StatusAnnouncer::default()),
+                status: Arc::default(),
                 store: Arc::clone(&self.store),
                 shortcut_signal,
                 bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
@@ -289,14 +287,13 @@ fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
         torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
-    let shown: Vec<String> = fixture
-        .host
-        .host_notes()
-        .remove("crasher")
-        .unwrap_or_default()
-        .into_iter()
-        .map(|note| note.text)
-        .collect();
+    let shown: Vec<String> = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        &fixture.host.status,
+        &gid("crasher"),
+    )
+    .into_iter()
+    .map(|(_, text)| text)
+    .collect();
     assert_eq!(shown, ["Its calls are slow"]);
 }
 
@@ -311,14 +308,19 @@ fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() 
     assert!(probe.crash("wasm trap: unreachable"));
 
     assert_eq!(
-        fixture.host.crashes().get("crasher").map(String::as_str),
+        fixture
+            .host
+            .status
+            .crashes()
+            .get("crasher")
+            .map(String::as_str),
         Some("wasm trap: unreachable")
     );
     assert_eq!(
         fixture.store.get("enabled.crasher"),
         Some(serde_json::json!(false))
     );
-    assert!(fixture.host.enable_failures().is_empty());
+    assert!(fixture.host.status.enable_failures().is_empty());
 }
 
 /// A gadget that claims the prefix `!`, reports that its `enable()`
@@ -375,8 +377,11 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
     let (started_tx, started) = std::sync::mpsc::channel();
     for slot in &fixture.host.slots {
         let started_tx = started_tx.clone();
-        slot.status.set_on_change(move || {
-            torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+        let mut records = slot.status.subscribe();
+        torchsnap_base::runtime::spawn(async move {
+            while records.changed().await.is_ok() {
+                torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+            }
         });
     }
     fixture.host.initialize_and_start();
@@ -1124,6 +1129,7 @@ fn started_sink(
 fn a_reported_problem_is_kept_for_settings_and_announced_and_goes_no_further() {
     let (mut fixture, _seen, sink) = stamp_fixture();
     let sink = started_sink(&mut fixture, &sink);
+    let mut status = fixture.host.status();
 
     sink.apply(
         &gid("stamper"),
@@ -1131,14 +1137,19 @@ fn a_reported_problem_is_kept_for_settings_and_announced_and_goes_no_further() {
         vec![Effect::ReportProblem("token expired".into())],
     );
 
+    assert!(woke(&mut status), "settings follow the status");
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("token expired")
     );
-    assert_eq!(
-        fixture.services.calls().last().map(String::as_str),
-        Some("emit GadgetStatusChanged"),
-        "settings re-read the notes, and the launcher is not asked to do anything"
+    assert!(
+        !launcher_was_asked(&fixture),
+        "the launcher is not asked to do anything"
     );
 }
 
@@ -1156,7 +1167,12 @@ fn a_reported_problem_is_cleaned_and_cut_at_500_characters() {
         ))],
     );
 
-    let kept = fixture.host.problems().remove("stamper").expect("kept");
+    let kept = fixture
+        .host
+        .status
+        .problems()
+        .remove("stamper")
+        .expect("kept");
     assert_eq!(kept.chars().count(), 500);
     assert!(kept.starts_with("xyz"), "{kept}");
 }
@@ -1173,19 +1189,22 @@ fn a_reported_problem_without_words_still_shows_a_text() {
     );
 
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("The gadget did not say what is wrong")
     );
 }
 
-/// How often the host told Settings that a gadget's status changed.
-fn status_announcements(fixture: &Fixture) -> usize {
-    fixture
-        .services
-        .calls()
-        .iter()
-        .filter(|call| *call == "emit GadgetStatusChanged")
-        .count()
+/// Whether the host woke the subscribers of its status since the last
+/// call.
+fn woke(status: &mut tokio::sync::watch::Receiver<BTreeMap<GadgetId, GadgetStatus>>) -> bool {
+    let changed = status.has_changed().expect("the host lives");
+    status.mark_unchanged();
+    changed
 }
 
 fn launcher_was_asked(fixture: &Fixture) -> bool {
@@ -1205,12 +1224,12 @@ fn a_cleared_problem_is_removed_and_announced_and_goes_no_further() {
         None,
         vec![Effect::ReportProblem("token expired".into())],
     );
-    let announced = status_announcements(&fixture);
+    let mut status = fixture.host.status();
 
     sink.apply(&gid("stamper"), None, vec![Effect::ClearProblem]);
 
-    assert_eq!(fixture.host.problems().get("stamper"), None);
-    assert_eq!(status_announcements(&fixture), announced + 1);
+    assert_eq!(fixture.host.status.problems().get("stamper"), None);
+    assert!(woke(&mut status));
     assert!(
         !launcher_was_asked(&fixture),
         "{:?}",
@@ -1222,11 +1241,11 @@ fn a_cleared_problem_is_removed_and_announced_and_goes_no_further() {
 fn clearing_without_a_problem_announces_nothing() {
     let (mut fixture, _seen, sink) = stamp_fixture();
     let sink = started_sink(&mut fixture, &sink);
-    let announced = status_announcements(&fixture);
+    let mut status = fixture.host.status();
 
     sink.apply(&gid("stamper"), None, vec![Effect::ClearProblem]);
 
-    assert_eq!(status_announcements(&fixture), announced);
+    assert!(!woke(&mut status));
     assert!(
         !launcher_was_asked(&fixture),
         "{:?}",
@@ -1244,7 +1263,7 @@ fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
         None,
         vec![Effect::ReportProblem("lost".into()), Effect::ClearProblem],
     );
-    assert_eq!(fixture.host.problems().get("stamper"), None);
+    assert_eq!(fixture.host.status.problems().get("stamper"), None);
 
     sink.apply(
         &gid("stamper"),
@@ -1252,7 +1271,12 @@ fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
         vec![Effect::ClearProblem, Effect::ReportProblem("lost".into())],
     );
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1287,12 +1311,12 @@ fn a_crash_drops_the_problem_note_of_the_gadget() {
         .set("enabled.crasher", serde_json::json!(true));
     fixture
         .host
-        .problem_notes
-        .record(&gid("crasher"), "lost".into());
+        .status
+        .set_problem(&gid("crasher"), Some("lost".into()));
 
     assert!(probe.crash("wasm trap: unreachable"));
 
-    assert!(fixture.host.problems().is_empty());
+    assert!(fixture.host.status.problems().is_empty());
 }
 
 /// A host over a gadget whose action answers `outcome`, after the
@@ -1328,7 +1352,12 @@ fn an_action_that_reports_a_problem_leaves_a_note() {
     let fixture = executed_fixture(outcome_of(vec![Effect::ReportProblem("lost".into())]));
 
     assert_eq!(
-        fixture.host.problems().get("gadget-a").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("gadget-a")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1339,7 +1368,12 @@ fn a_shortcut_that_reports_a_problem_leaves_a_note() {
         press_shortcut_answering_in(outcome_of(vec![Effect::ReportProblem("lost".into())]));
 
     assert_eq!(
-        fixture.host.problems().get("things").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("things")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1349,11 +1383,11 @@ fn an_action_that_clears_its_problem_removes_the_note() {
     let fixture = executed_fixture_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
         fixture
             .host
-            .problem_notes
-            .record(&gid("gadget-a"), "lost".into());
+            .status
+            .set_problem(&gid("gadget-a"), Some("lost".into()));
     });
 
-    assert_eq!(fixture.host.problems().get("gadget-a"), None);
+    assert_eq!(fixture.host.status.problems().get("gadget-a"), None);
 }
 
 #[test]
@@ -1362,11 +1396,11 @@ fn a_shortcut_that_clears_its_problem_removes_the_note() {
         press_shortcut_answering_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
             fixture
                 .host
-                .problem_notes
-                .record(&gid("things"), "lost".into());
+                .status
+                .set_problem(&gid("things"), Some("lost".into()));
         });
 
-    assert_eq!(fixture.host.problems().get("things"), None);
+    assert_eq!(fixture.host.status.problems().get("things"), None);
 }
 
 // -------------------------------------------------------
@@ -2194,7 +2228,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
     next_update(&mut messages);
 
     assert_eq!(
-        host.problems().get("docs").map(String::as_str),
+        host.status.problems().get("docs").map(String::as_str),
         Some("the docs are stale"),
         "the effects of the view reach the host's sink"
     );
@@ -3840,14 +3874,14 @@ fn an_action_that_asks_for_a_refresh_refreshes() {
     arrived.try_iter().for_each(drop);
     host.slots[0].gadget.set_effect_sink(Arc::new(ServicesSink {
         services: Arc::clone(&services) as Arc<dyn HostServices>,
-        problems: Arc::clone(&host.problem_notes),
+        status: Arc::clone(&host.status),
         refresh: Arc::clone(&host.refresh),
         console: host.console().clone(),
     }));
 
     let leftover = apply_effects(
         &*services,
-        &host.problem_notes,
+        &host.status,
         &host.refresh,
         &Collector::new(false).log(),
         &gid("refresher"),
@@ -3873,7 +3907,7 @@ fn a_shortcut_that_asks_for_a_refresh_refreshes() {
 
     let leftover = apply_effects(
         &*services,
-        &host.problem_notes,
+        &host.status,
         &host.refresh,
         &Collector::new(false).log(),
         &gid("refresher"),
@@ -4241,10 +4275,7 @@ fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
         registered_keys(&fixture.services),
         vec!["global_shortcut", "gadgets.things.openShortcut"]
     );
-    assert_eq!(
-        fixture.services.calls(),
-        vec!["emit ShortcutProblemsChanged"]
-    );
+    assert!(fixture.services.calls().is_empty());
     assert!(fixture.host.shortcut_problems().is_empty());
 }
 
@@ -4368,7 +4399,7 @@ fn a_shortcuts_view_keeps_the_argument_and_the_query_it_asked_for() {
 fn a_gadget_shortcut_without_effects_leaves_the_launcher_alone() {
     let (calls, records) = press_shortcut_answering(NativeOutcome::none());
 
-    assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+    assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
@@ -4447,13 +4478,7 @@ fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
     ] {
         let (calls, records) = press_shortcut_answering(outcome);
 
-        assert_eq!(
-            calls,
-            vec![
-                "emit ShortcutProblemsChanged".to_string(),
-                effect.to_string()
-            ],
-        );
+        assert_eq!(calls, vec![effect.to_string()],);
         assert_eq!(records.len(), 0, "{effect}: {records:#?}");
     }
 }
@@ -4474,7 +4499,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
         let name = effect.name();
         let (calls, records) = press_shortcut_answering(outcome_of(vec![effect]));
 
-        assert_eq!(calls, vec!["emit ShortcutProblemsChanged"], "{name}");
+        assert!(calls.is_empty(), "{name}: {calls:?}");
         assert_eq!(records.len(), 1, "{name}: {records:#?}");
         assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
         assert_eq!(records[0].gadget.as_deref(), Some("things"));
@@ -4490,7 +4515,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
 fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
     let (calls, records) = press_shortcut_answering(outcome_of(vec![Effect::CloseView; 1_000]));
 
-    assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+    assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(records.len(), 1, "{} records", records.len());
     assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
     assert!(
@@ -4533,10 +4558,7 @@ fn a_failing_gadget_shortcut_handler_does_not_reach_the_host() {
 
     press(&fixture.services, "gadgets.things.openShortcut");
 
-    assert_eq!(
-        fixture.services.calls(),
-        vec!["emit ShortcutProblemsChanged"]
-    );
+    assert!(fixture.services.calls().is_empty());
 }
 
 #[test]
@@ -4765,13 +4787,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
             "{changed} was not registered"
         );
     }
-    assert_eq!(
-        fixture.services.calls(),
-        vec![
-            "emit ShortcutProblemsChanged",
-            "emit ShortcutProblemsChanged"
-        ]
-    );
+    assert!(fixture.services.calls().is_empty());
 }
 
 #[test]
