@@ -477,8 +477,8 @@ pub trait ScreenSaver: Send + Sync {
 /// The optical disc drive. [`Features::disc_drive`] says whether the
 /// system can drive one, not whether a drive or a disc is there.
 pub trait DiscDrive: Send + Sync {
-    /// Ejects the disc. Blocks until the drive answered; fails when there
-    /// is no drive or no disc.
+    /// Ejects the disc, or opens an empty tray. Blocks until the drive
+    /// answered.
     fn eject(&self) -> PlatformResult<()>;
 }
 

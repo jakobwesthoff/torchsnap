@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Ejecting a disc through `drutil`, which fails when no drive or no disc
-//! is there.
+//! Ejecting a disc through `drutil`. With no disc in the drive, `drutil
+//! eject` opens the tray.
 
 use std::process::Command;
 

@@ -17,6 +17,14 @@ fn locking_turns_the_display_off_through_the_system_tool() {
 }
 
 #[test]
+fn sleep_goes_through_the_system_tool() {
+    assert_eq!(
+        program_and_arguments(&sleep_command()),
+        ("/usr/bin/pmset".to_owned(), vec!["sleepnow".to_owned()])
+    );
+}
+
+#[test]
 fn a_session_request_goes_to_system_events() {
     let (program, arguments) = program_and_arguments(&system_events("shut down"));
 

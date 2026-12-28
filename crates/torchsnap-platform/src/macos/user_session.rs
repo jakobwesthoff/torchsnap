@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The session through the system's own tools. Sleep, restart, shut down
-//! and log out are commands of System Events. Locking turns the display
-//! off, which locks the screen when the system asks for the password once
-//! the display is off, as it does by default.
+//! The session through the system's own tools. Restart, shut down and log
+//! out are commands of System Events. Sleep goes through `pmset`, which
+//! needs no consent to control another app. Locking turns the display off,
+//! which locks the screen when the system asks for the password once the
+//! display is off, as it does by default.
 
 use std::process::Command;
 
@@ -22,6 +23,13 @@ fn lock_screen_command() -> Command {
     command
 }
 
+/// `pmset sleepnow`.
+fn sleep_command() -> Command {
+    let mut command = Command::new("/usr/bin/pmset");
+    command.arg("sleepnow");
+    command
+}
+
 /// The AppleScript that hands `request` to System Events.
 fn system_events(request: &str) -> Command {
     apple_script(&format!(r#"tell application "System Events" to {request}"#))
@@ -33,7 +41,7 @@ impl UserSession for MacUserSession {
     }
 
     fn sleep(&self) -> PlatformResult<()> {
-        run("UserSession::sleep", system_events("sleep")).map(drop)
+        run("UserSession::sleep", sleep_command()).map(drop)
     }
 
     fn restart(&self) -> PlatformResult<()> {
