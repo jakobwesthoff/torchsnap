@@ -21,6 +21,7 @@ use torchsnap_ui::scroll::handle_steps;
 use torchsnap_ui_kit::stops::Stop;
 
 use crate::ports::launcher::{RememberedItem, ViewTree};
+use crate::views::owner::ui_tree_path;
 
 /// How far a selection move goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,12 +58,9 @@ impl ViewKeyboard {
         &self.root
     }
 
-    /// The UI tree path of the node the renderer names `path`: the path of
-    /// a node inside a view's UI tree, which is the renderer's path without
-    /// its root segment (`view:7/#0/rows/r1` gives `/#0/rows/r1`). The
-    /// tree's tables (actionables, markdown, overlays) look nodes up by it.
+    /// [`ui_tree_path`] under this view's root.
     pub(crate) fn ui_tree_path<'p>(&self, path: &'p str) -> &'p str {
-        path.strip_prefix(self.root.as_ref()).unwrap_or(path)
+        ui_tree_path(&self.root, path)
     }
 
     /// The renderer's path of the node at the UI tree path `ui_tree_path`.
@@ -75,8 +73,7 @@ impl ViewKeyboard {
     pub(crate) fn settle(&mut self, tree: &ViewTree, reset: bool) {
         let root = self.root.clone();
         let documents = |path: &str, _: &torchsnap_ui_kit::text::Block| {
-            let host = path.strip_prefix(root.as_ref()).unwrap_or(path);
-            tree.markdown.get(host).cloned()
+            tree.markdown.get(ui_tree_path(&root, path)).cloned()
         };
         self.keyboard.settle(&tree.tree, &documents, reset);
     }
