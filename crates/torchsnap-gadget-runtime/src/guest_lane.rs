@@ -586,8 +586,6 @@ impl LaneTarget for GuestTarget {
         self.table.is_done(id)
     }
 
-    fn end_call(&self) {}
-
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
         self.views.begin(id, request.surface);
         self.session_outcome(id, self.instance.ui_open_traced(id, request))

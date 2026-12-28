@@ -34,7 +34,6 @@ struct Hold {
 struct Fake {
     calls: Mutex<Vec<Vec<Event>>>,
     calls_changed: Condvar,
-    ends: AtomicUsize,
     settled: Mutex<Vec<Vec<Event>>>,
     gone: Mutex<HashSet<RequestId>>,
     hold: Mutex<Option<Hold>>,
@@ -339,10 +338,6 @@ impl LaneTarget for Fake {
 
     fn drop_completion(&self, request: RequestId) {
         self.dropped_completions.lock().unwrap().push(request);
-    }
-
-    fn end_call(&self) {
-        self.ends.fetch_add(1, Ordering::SeqCst);
     }
 
     fn warn(&self, message: &str) {
@@ -804,7 +799,6 @@ fn a_panic_in_the_target_answers_the_caller_and_the_next_job_still_runs() {
     assert_eq!(result.unwrap_err(), LaneError::Panicked);
     assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
-    assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
 }
 
 #[test]
@@ -3041,8 +3035,6 @@ impl LaneTarget for Bare {
         true
     }
 
-    fn end_call(&self) {}
-
     fn open_session(&self, _id: SessionId, _request: &OpenView) -> SessionOutcome {
         same()
     }
@@ -3190,7 +3182,6 @@ fn a_panic_in_a_stats_call_answers_the_caller_and_the_next_job_still_runs() {
     assert_eq!(result.unwrap_err(), LaneError::Panicked);
     assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
-    assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
 }
 
 #[test]
