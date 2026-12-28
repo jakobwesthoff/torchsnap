@@ -697,7 +697,7 @@ fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> Rgb
 /// Notes gadget's page is replaced for the scene, so the other pictures
 /// keep their fixture.
 fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
-    use super::page_view::{StatLine, stats_tree};
+    use super::page_view::stats_tree;
     use crate::ports::PortError;
     let stats_page = SettingsPage {
         sections: vec![Section {
@@ -715,10 +715,6 @@ fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
                 },
             ],
         }],
-    };
-    let fact = |label: &str, value: &str| StatLine {
-        label: label.to_owned(),
-        value: value.to_owned(),
     };
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
@@ -739,10 +735,10 @@ fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
     gadgets.script_stats(
         "notes",
         "library",
-        Ok(stats_tree(&[
-            fact("Notes", "42"),
-            fact("Tags", "7"),
-            fact("Last compacted", "yesterday"),
+        Ok(stats_tree([
+            ("Notes", "42"),
+            ("Tags", "7"),
+            ("Last compacted", "yesterday"),
         ])),
     );
     gadgets.script_stats(

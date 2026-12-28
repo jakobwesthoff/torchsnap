@@ -64,10 +64,7 @@ fn every_host_page_is_valid_against_the_hosts_keys() {
 fn the_statistics_of_a_host_page_are_set_in_the_statistics_size() {
     use torchsnap_ui_kit::Primitive;
     use torchsnap_ui_kit::components::STATS_TEXT_SIZE;
-    let tree = stats_tree(vec![Line {
-        label: "Entries".to_owned(),
-        value: "12".to_owned(),
-    }]);
+    let tree = stats_tree([("Entries", "12")]);
     let mut sizes = Vec::new();
     tree.walk(&mut |node| {
         if let Primitive::Text(text) = node {

@@ -66,17 +66,18 @@ pub struct StatLine {
     pub value: String,
 }
 
-/// The stats tree that shows `lines` as facts in rows, as a host page
-/// builds it.
-#[cfg(any(test, feature = "test-support"))]
-pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
+/// The stats tree that shows pairs of a label and its value as facts in
+/// rows, as a host page builds it.
+pub fn stats_tree<Label: AsRef<str>, Text: AsRef<str>>(
+    pairs: impl IntoIterator<Item = (Label, Text)>,
+) -> StatsTree {
     use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
     use torchsnap_ui_kit::text::Line;
-    let facts_of = lines
-        .iter()
-        .map(|line| Fact {
-            label: Line::sanitized(&line.label),
-            value: FactValue::Text(Line::sanitized(&line.value)),
+    let facts_of = pairs
+        .into_iter()
+        .map(|(label, value)| Fact {
+            label: Line::sanitized(label.as_ref()),
+            value: FactValue::Text(Line::sanitized(value.as_ref())),
         })
         .collect();
     facts(Facts {

@@ -51,7 +51,7 @@ use crate::test_support::repository_gadgets::{
 };
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
-use crate::windows::settings::page_view::{StatLine, stats_tree};
+use crate::windows::settings::page_view::stats_tree;
 
 // =========================================================
 // Which gadgets the pictures show
@@ -65,19 +65,12 @@ const INSTALLED_BY_THE_USER: [&str; 1] = ["app-torchsnap-zerotier"];
 // What the pages count
 // =========================================================
 
-fn fact(label: &str, value: &str) -> StatLine {
-    StatLine {
-        label: label.to_owned(),
-        value: value.to_owned(),
-    }
-}
-
 /// The rows the calculator's `stats` item answers with.
 pub(super) fn calculator_stats(gadgets: &FakeGadgets) {
     gadgets.script_stats(
         "app-torchsnap-calculator",
         "stats",
-        Ok(stats_tree(&[fact("History entries", "128")])),
+        Ok(stats_tree([("History entries", "128")])),
     );
 }
 
@@ -87,11 +80,11 @@ pub(super) fn bangs_stats(gadgets: &FakeGadgets) {
     gadgets.script_stats(
         "app-torchsnap-bangs",
         "stats",
-        Ok(stats_tree(&[
-            fact("Total bangs", "14,215"),
-            fact("Unique services", "12,873"),
-            fact("Source", "Downloaded from DuckDuckGo"),
-            fact("Imported", "2026-11-30 09:14"),
+        Ok(stats_tree([
+            ("Total bangs", "14,215"),
+            ("Unique services", "12,873"),
+            ("Source", "Downloaded from DuckDuckGo"),
+            ("Imported", "2026-11-30 09:14"),
         ])),
     );
 }
