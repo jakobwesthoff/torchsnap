@@ -25,7 +25,8 @@ Most modules are small and stand on their own:
   cleanup, on fixed points of the wall clock.
 - `time` reads the clock as the integers the host stores.
 - `app_dirs` resolves the directories for settings, data, cache and logs
-  and names the folders each gadget has in them, and `paths` resolves the `${...}` tokens of permission patterns.
+  and names the folders each gadget has in them, and `paths` resolves the
+  `${...}` tokens of permission patterns.
 - `fs_read` opens and reads a file without blocking and under a size cap.
 - `search` is the case-insensitive text search behind filtered lists such
   as the console's filter.
