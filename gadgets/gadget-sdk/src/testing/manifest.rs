@@ -85,6 +85,7 @@ fn seed_permissions(manifest: &Manifest) {
             filesystem: declared.filesystem.as_ref().map(|fs| fs.read.clone()),
             pick: declared.filesystem.as_ref().is_some_and(|fs| fs.pick),
             command: !declared.command.is_empty(),
+            app_commands: declared.app_commands.clone(),
             clipboard: declared.clipboard,
             sql_storage,
             website_metadata: declared.website_metadata,

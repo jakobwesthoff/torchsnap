@@ -10,9 +10,10 @@
 //! what it stored until the next fresh one on its thread.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+use torchsnap_gadget_manifest::permissions::AppCommand;
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::clipboard::{ClipContent, WriteMarks};
@@ -45,6 +46,16 @@ pub struct ClipboardWrite {
     pub marks: WriteMarks,
 }
 
+/// One command the app commands fake ran.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppCommandCall {
+    Quit,
+    OpenSettings,
+    CheckForUpdates,
+    OpenDeveloperTools,
+}
+
 /// One call the opener fake recorded.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +71,8 @@ pub enum Opened {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Permissions {
     pub opener: Option<OpenerGrant>,
+    /// The commands of `[permissions] app-commands`.
+    pub app_commands: BTreeSet<AppCommand>,
     /// The origins of `[permissions.http]`.
     pub http: Option<Vec<String>>,
     /// The patterns of `[permissions.filesystem] read`.
@@ -171,6 +184,8 @@ pub(crate) struct State {
     pub clipboard_fails: bool,
     pub opened: Vec<Opened>,
     pub opener_fails: bool,
+    pub app_commands: Vec<AppCommandCall>,
+    pub app_commands_fail: bool,
     pub settings: HashMap<String, String>,
     pub frecency_enabled: bool,
     pub frecency_items: Vec<FrecencyItem>,
@@ -241,6 +256,8 @@ impl Default for State {
             clipboard_fails: false,
             opened: Vec::new(),
             opener_fails: false,
+            app_commands: Vec::new(),
+            app_commands_fail: false,
             settings: HashMap::new(),
             frecency_enabled: true,
             frecency_items: Vec::new(),

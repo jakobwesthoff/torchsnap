@@ -268,6 +268,59 @@ pub mod frecency {
     }
 }
 
+pub mod app_commands {
+    pub use crate::torchsnap::host::app_commands::*;
+
+    use torchsnap_gadget_manifest::permissions::AppCommand;
+
+    use super::super::state::AppCommandCall;
+    use super::{not_declared, state};
+
+    /// The host's checks of a call: the manifest names some command, and
+    /// this one among them.
+    fn run(command: AppCommand, call: AppCommandCall) -> Result<(), AppCommandError> {
+        if let Some(granted) = super::limited(|p| p.app_commands.clone()) {
+            if granted.is_empty() {
+                return Err(AppCommandError::Denied(not_declared("app-commands")));
+            }
+            if !granted.contains(&command) {
+                return Err(AppCommandError::Denied(format!(
+                    "{} not granted",
+                    command.name()
+                )));
+            }
+        }
+        state::with(|s| {
+            if s.app_commands_fail {
+                return Err(AppCommandError::Other(
+                    "the test switched the app commands to fail".to_owned(),
+                ));
+            }
+            s.app_commands.push(call);
+            Ok(())
+        })
+    }
+
+    pub fn quit() -> Result<(), AppCommandError> {
+        run(AppCommand::Quit, AppCommandCall::Quit)
+    }
+
+    pub fn open_settings() -> Result<(), AppCommandError> {
+        run(AppCommand::OpenSettings, AppCommandCall::OpenSettings)
+    }
+
+    pub fn check_for_updates() -> Result<(), AppCommandError> {
+        run(AppCommand::CheckForUpdates, AppCommandCall::CheckForUpdates)
+    }
+
+    pub fn open_developer_tools() -> Result<(), AppCommandError> {
+        run(
+            AppCommand::OpenDeveloperTools,
+            AppCommandCall::OpenDeveloperTools,
+        )
+    }
+}
+
 pub mod opener {
     pub use crate::torchsnap::host::opener::*;
 

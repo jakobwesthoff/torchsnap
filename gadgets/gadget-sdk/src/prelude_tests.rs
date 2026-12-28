@@ -86,6 +86,7 @@ fn the_generated_bindings_are_in_a_hidden_module() {
 #[test]
 fn a_wrapper_module_re_exports_no_generated_or_raw_item() {
     let modules = [
+        ("app_commands", include_str!("app_commands.rs")),
         ("assets", include_str!("assets.rs")),
         ("clipboard", include_str!("clipboard.rs")),
         ("filesystem", include_str!("filesystem.rs")),

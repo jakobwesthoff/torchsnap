@@ -348,6 +348,51 @@ fn an_opener_scheme_in_capitals_grants_the_scheme() {
     crate::opener::open_url("https://example.com").expect("the scheme is granted");
 }
 
+#[test]
+fn an_app_command_runs_only_when_the_manifest_names_it() {
+    let dir = gadget_dir(
+        "app-commands",
+        &manifest("", "[permissions]\napp-commands = [\"quit\"]"),
+    );
+    let fakes = fakes();
+    let loaded = fakes.load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    crate::app_commands::quit().expect("quit is granted");
+    let denied = |why: &str| Err(crate::app_commands::AppCommandError::Denied(why.to_owned()));
+    assert_eq!(
+        crate::app_commands::open_settings(),
+        denied("open-settings not granted")
+    );
+    assert_eq!(
+        crate::app_commands::check_for_updates(),
+        denied("check-for-updates not granted")
+    );
+    assert_eq!(
+        crate::app_commands::open_developer_tools(),
+        denied("open-developer-tools not granted")
+    );
+    assert_eq!(fakes.app_commands(), [crate::testing::AppCommandCall::Quit]);
+}
+
+#[test]
+fn a_manifest_without_app_commands_denies_every_command() {
+    let dir = gadget_dir("no-app-commands", &manifest("", ""));
+    let fakes = fakes();
+    let loaded = fakes.load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    assert_eq!(
+        crate::app_commands::quit(),
+        Err(crate::app_commands::AppCommandError::Denied(
+            "gadget manifest does not declare permissions.app-commands".to_owned()
+        ))
+    );
+    assert!(fakes.app_commands().is_empty());
+}
+
 /// `Fakes::load_manifest` reads the manifest as `testing::start` does: a
 /// refused manifest is an error and seeds nothing.
 #[test]

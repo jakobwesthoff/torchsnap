@@ -63,6 +63,7 @@ mod wit_error;
 
 #[doc(hidden)]
 pub mod adapter;
+pub mod app_commands;
 pub mod assets;
 pub mod cache;
 mod catalog;
@@ -146,8 +147,8 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 // Host imports
 //
 // Every host service has an SDK module of its own with the types it shows
-// (`assets`, `clipboard`, `command`, `filesystem`, `frecency`, `http`,
-// `logging`, `opener`, `path_resolver`, `platform`, `settings`,
+// (`app_commands`, `assets`, `clipboard`, `command`, `filesystem`,
+// `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform`, `settings`,
 // `sql_storage`, `time`, `website_metadata`). The modules call the
 // generated imports through the alias below, and no generated item is
 // public API.
@@ -179,9 +180,9 @@ pub mod prelude {
     //! [`Cmd`] and the result and action types of the model crate
     //! (`ui`, [`QueryResponse`], [`Scored`], [`Slot`]), the
     //! `define_gadget!` macro that wires a gadget up, the SDK's
-    //! modules of the host services (`assets`, `cache`, `clipboard`,
-    //! `command`, `filesystem`, `frecency`, `http`, `logging`, `opener`,
-    //! `path_resolver`, `platform`, `settings`, `sql_storage`, `time`,
+    //! modules of the host services (`app_commands`, `assets`, `cache`,
+    //! `clipboard`, `command`, `filesystem`, `frecency`, `http`, `logging`,
+    //! `opener`, `path_resolver`, `platform`, `settings`, `sql_storage`, `time`,
     //! `website_metadata`) and the logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Favicon, Icon, Never, OpenRequest, QueryResponse,
@@ -191,7 +192,9 @@ pub mod prelude {
         Gadget, GadgetEvent, MIN_KEYWORD_BYTES, QueryRequest, StartContext, StatsReply,
         StatsRequest, ThenReply, ViewExt, notify, to_gadget,
     };
-    pub use super::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
+    pub use super::{
+        app_commands, assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
+    };
     pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
     pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single

@@ -77,7 +77,7 @@ pub use driver::*;
 pub use jobs::run_job;
 pub use session::{TestSession, open};
 use state::Held;
-pub use state::{ChosenFile, ClipboardWrite, LogRecord, Opened, StartedRequest};
+pub use state::{AppCommandCall, ChosenFile, ClipboardWrite, LogRecord, Opened, StartedRequest};
 pub use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 pub use torchsnap_gadget_ui_host::{FromWire, Root, index};
 
@@ -140,6 +140,18 @@ impl Fakes {
     /// Make clipboard writes fail (or work again).
     pub fn fail_clipboard(&self, fails: bool) {
         state::with(|s| s.clipboard_fails = fails);
+    }
+
+    // ---- app commands -------------------------------------
+
+    /// Every command that ran, oldest first.
+    pub fn app_commands(&self) -> Vec<AppCommandCall> {
+        state::with(|s| s.app_commands.clone())
+    }
+
+    /// Make app command calls fail (or work again).
+    pub fn fail_app_commands(&self, fails: bool) {
+        state::with(|s| s.app_commands_fail = fails);
     }
 
     // ---- opener -------------------------------------------
