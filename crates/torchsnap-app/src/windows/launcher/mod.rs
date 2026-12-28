@@ -24,7 +24,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, OperatingSystem,
-    Pixels, ScrollEvent, Subscription, Task, Window, canvas, prelude::*, px,
+    Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window, canvas, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
@@ -325,6 +325,14 @@ enum ProblemKind {
     Crash,
     /// The loader skipped it.
     Load,
+}
+
+/// Redraws the launcher once the frame being drawn is over. GPUI drops a
+/// notify made during a draw.
+fn notify_after_draw(launcher: WeakEntity<Launcher>, cx: &mut App) {
+    cx.defer(move |cx| {
+        torchsnap_ui::released::ignore_released(launcher.update(cx, |_, cx| cx.notify()));
+    });
 }
 
 pub struct Launcher {
@@ -1686,14 +1694,8 @@ impl Launcher {
         canvas(
             move |bounds, _, cx| {
                 let moved = recorded.replace(Some(bounds)) != Some(bounds);
-                // GPUI drops a notify made during a draw; the deferred one
-                // redraws once it is over.
                 if moved && view_shows {
-                    cx.defer(move |cx| {
-                        torchsnap_ui::released::ignore_released(
-                            launcher.update(cx, |_, cx| cx.notify()),
-                        );
-                    });
+                    notify_after_draw(launcher, cx);
                 }
             },
             |_, (), _, _| {},

@@ -25,7 +25,9 @@ use torchsnap_ui::theme;
 use super::inline_owner::InlineOwner;
 use super::inline_view::{self, InlineFrame};
 use super::results::{Hovered, ROW_HEIGHT};
-use super::{FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, session};
+use super::{
+    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
+};
 use crate::shared::launcher_parts::icons::{IconKey, IconState, template_icon_file};
 use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
 use crate::views::owner;
@@ -317,31 +319,18 @@ impl Launcher {
             return;
         };
         let requests = owner::image_requests(&self.inline_report, window.scale_factor());
-        let drawn = owner::drawn_by_path(&requests);
-        let late = {
-            let images = self.content_images.read(cx);
-            owner::drawn_late(&self.inline_drawn_images, &drawn, |request| {
-                images.holds(&view.owner, &view.images, request)
-            })
-        };
-        let late = !late.is_empty();
-        self.inline_drawn_images = drawn;
-        self.content_images.update(cx, |images, cx| {
-            images.want(
+        let late = self.content_images.update(cx, |images, cx| {
+            images.sync_with_frame(
                 &view.owner,
                 &view.images,
-                requests.into_iter().map(|(_, request)| request).collect(),
+                requests,
+                &mut self.inline_drawn_images,
                 window,
                 cx,
-            );
+            )
         });
-        // The frame is still being drawn, and GPUI drops a notify made
-        // during a draw; the deferred one redraws once it is over.
         if late {
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-            });
+            notify_after_draw(cx.weak_entity(), cx);
         }
     }
 

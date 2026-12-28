@@ -26,12 +26,13 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Task, Window};
+use gpui::{Context, SharedString, Task, Window};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
 use crate::ports::launcher::ViewImages;
+use crate::views::owner;
 
 /// A picture of a view as the launcher decodes it: from the bytes of
 /// `source`, fitted into a box of `box_px` device pixels as `fit` says.
@@ -255,6 +256,31 @@ impl ContentImages {
                 Some((request.clone(), shown))
             })
             .collect()
+    }
+
+    /// Takes over what a frame of `owner`'s view drew, `requests` by tree
+    /// path, and asks for the pictures it lacks. `last_drawn` holds what the
+    /// frame before drew and takes up this one's. Returns whether this frame
+    /// drew a picture as missing that the launcher holds, so that only
+    /// another frame shows it.
+    pub(crate) fn sync_with_frame(
+        &mut self,
+        owner: &GadgetId,
+        images: &ViewImages,
+        requests: Vec<(SharedString, ImageRequest)>,
+        last_drawn: &mut HashMap<SharedString, ImageRequest>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let drawn = owner::drawn_by_path(&requests);
+        let late = !owner::drawn_late(last_drawn, &drawn, |request| {
+            self.holds(owner, images, request)
+        })
+        .is_empty();
+        *last_drawn = drawn;
+        let requests = requests.into_iter().map(|(_, request)| request).collect();
+        self.want(owner, images, requests, window, cx);
+        late
     }
 
     /// A frame of `owner`'s view drew `requests`; the pictures it lacks are

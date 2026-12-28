@@ -37,7 +37,7 @@ use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, session};
+use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
@@ -1162,35 +1162,21 @@ impl Launcher {
             }
         }
         let requests = owner::image_requests(&open.keyboard.report, window.scale_factor());
-        let drawn = owner::drawn_by_path(&requests);
-        let late = {
-            let images = self.content_images.read(cx);
-            owner::drawn_late(&open.drawn_images, &drawn, |request| {
-                images.holds(&open.session.gadget, &open.images, request)
-            })
-        };
-        let pictures_late = !late.is_empty();
-        open.drawn_images = drawn;
-        let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
+        let pictures_late = self.content_images.update(cx, |images, cx| {
+            images.sync_with_frame(
+                &open.session.gadget,
+                &open.images,
+                requests,
+                &mut open.drawn_images,
+                window,
+                cx,
+            )
+        });
         let overflows = open.keyboard.detail_overflows();
         let overflow_changed =
             std::mem::replace(&mut open.detail_overflowed, overflows) != overflows;
-        self.content_images.update(cx, |images, cx| {
-            images.want(
-                &owner,
-                &held,
-                requests.into_iter().map(|(_, request)| request).collect(),
-                window,
-                cx,
-            );
-        });
-        // The frame is still being drawn, and GPUI drops a notify made
-        // during a draw; the deferred one redraws once it is over.
         if overflow_changed || pictures_late {
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-            });
+            notify_after_draw(cx.weak_entity(), cx);
         }
     }
 
