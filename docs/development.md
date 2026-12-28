@@ -158,9 +158,9 @@ don't match.
 
 ## Testing efficiently
 
-`just test` runs everything: the workspace tests under cargo-nextest, the
-doctests, and the gadget and tool tests. `just fullcycle` runs it too.
-That's the run you want once before a change lands. While you're working
+`just test` runs all tests of the Rust code: the workspace tests under
+cargo-nextest, the doctests and the gadget tests. `just fullcycle` runs it
+too. That's the run you want once before a change lands. While you're working
 on something, though, it's much faster to run only what answers your
 question:
 
@@ -172,6 +172,13 @@ question:
 | The same tests many times | `tools/test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `cargo test --no-run`, then the test executable once per run |
 | The tests of one gadget | `just test-gadget app-torchsnap-calculator` | `cargo test` of `gadgets/app-torchsnap-calculator/` on the host target |
 | Only the screenshot tests | `just test-visual` | the visual tests against the tracked references |
+| The tests of the tools | `just test-tools` | the Python tests in `tools/tests/` |
+
+The tool tests take minutes, and neither `just test` nor `just fullcycle`
+runs them. Run them once before you land a change to `tools/`, `just/`,
+`packaging/`, the CI workflow, a `Cargo.toml` or a lock file, or when you
+add or remove a crate. They check those files. CI and `just release-build`
+run them every time.
 
 Why it pays off: most of the time goes into linking.
 `cargo test --workspace` relinks every test executable downstream of
@@ -1243,11 +1250,11 @@ licences of the fonts and icons and the crate licences into one
 `packaging/linux/` holds the Linux counterparts, such as the desktop
 entry and the icons.
 
-`.github/workflows/ci.yml` runs `just fullcycle` on a macOS runner for
-every push to `main` and every pull request, and a second job checks
-that the crates without a UI toolkit compile on Linux and Windows. It
-runs only while the repository is public, and it needs no secrets,
-since releases are built on a maintainer's machine.
+`.github/workflows/ci.yml` runs `just fullcycle` and `just test-tools` on
+a macOS runner for every push to `main` and every pull request, and a
+second job checks that the crates without a UI toolkit compile on Linux
+and Windows. It runs only while the repository is public, and it needs no
+secrets, since releases are built on a maintainer's machine.
 
 ## Visual tests
 
