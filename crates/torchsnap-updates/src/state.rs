@@ -652,7 +652,7 @@ impl UpdateMachine {
                         &offer,
                         (self.config.pending_gadget_changes)(),
                     )),
-                    offer: Box::new(offer),
+                    offer,
                 }
             }
             Ok(CheckOutcome::UpToDate) => CheckEnd::NothingNew {

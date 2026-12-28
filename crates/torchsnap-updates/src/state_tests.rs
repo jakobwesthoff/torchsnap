@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::backend::{CheckError, InstallError};
 use super::super::download::DownloadError;
+use super::super::feed::Target;
 use super::super::{failure_detail, failure_sentence};
 use super::*;
 use torchsnap_base::settings::store::{Durability, FileSettingsStore};
@@ -59,7 +60,12 @@ fn offer(version: &str, feed: Value, location_problem: Option<LocationProblem>) 
         feed,
         location_problem,
         DOWNLOAD_URL.into(),
-        Arc::new(()),
+        Target {
+            url: "https://example.invalid/Torchsnap.app.tar.gz"
+                .parse()
+                .expect("the test URL is valid"),
+            signature: String::new(),
+        },
     )
 }
 
@@ -851,11 +857,11 @@ impl Rig {
     }
 
     fn offered(&self, version: &str) {
-        self.script_check(Ok(CheckOutcome::Available(offer(
+        self.script_check(Ok(CheckOutcome::Available(Box::new(offer(
             version,
             json!({ "releases": [{ "version": version, "notes": "n" }] }),
             None,
-        ))));
+        )))));
     }
 }
 
@@ -1217,11 +1223,11 @@ fn check_ends_during_an_install(end: Result<CheckOutcome, CheckError>) -> Rig {
 
 #[test]
 fn a_found_update_during_an_install_changes_nothing_visible() {
-    let rig = check_ends_during_an_install(Ok(CheckOutcome::Available(offer(
+    let rig = check_ends_during_an_install(Ok(CheckOutcome::Available(Box::new(offer(
         "0.13.0",
         Value::Null,
         None,
-    ))));
+    )))));
     assert_eq!(
         rig.settings.get(LAST_CHECK_KEY),
         Some(json!(NOW_UNIX_SECONDS + 100))
@@ -1807,11 +1813,11 @@ fn nothing_installs_without_an_offer() {
 #[test]
 fn a_copy_that_cannot_replace_itself_does_not_install() {
     let rig = rig();
-    rig.script_check(Ok(CheckOutcome::Available(offer(
+    rig.script_check(Ok(CheckOutcome::Available(Box::new(offer(
         "0.12.0",
         Value::Null,
         Some(LocationProblem::DiskImage),
-    ))));
+    )))));
     rig.machine.run_check(Trigger::Manual);
     assert_eq!(
         rig.machine.install(Some("0.12.0")),

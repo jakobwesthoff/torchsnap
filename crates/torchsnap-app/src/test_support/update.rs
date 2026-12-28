@@ -17,6 +17,7 @@ use semver::Version;
 use torchsnap_updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };
+use torchsnap_updates::feed::Target;
 use torchsnap_updates::state::{InstallOutcome, Phase, Trigger, UpdateEvent};
 
 use crate::ports::update::UpdatePort;
@@ -118,7 +119,12 @@ pub fn offer(version: &str) -> Offer {
         serde_json::Value::Null,
         None,
         "https://example.invalid/Torchsnap.dmg".to_string(),
-        Arc::new(()),
+        Target {
+            url: "https://example.invalid/Torchsnap.app.tar.gz"
+                .parse()
+                .expect("the test URL is valid"),
+            signature: String::new(),
+        },
     )
 }
 

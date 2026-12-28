@@ -34,7 +34,7 @@ use super::backend::{
 };
 use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
-use super::feed::{self, Decision, Target};
+use super::feed::{self, Decision};
 use super::location::{self, LocationProblem};
 use super::target::UpdateTarget;
 use super::verify;
@@ -84,11 +84,6 @@ pub enum SetupError {
 #[error("the archive URL {0} is not https")]
 struct InsecureArchiveUrl(Url);
 
-/// The offer an install got was made by another backend.
-#[derive(Debug, thiserror::Error)]
-#[error("the offer was not made by the feed backend")]
-struct ForeignOffer;
-
 /// The staging directory could not be created inside the staging root.
 /// The update window shows the chain as `<root>: <OS error>`, so `Display`
 /// is the root alone.
@@ -114,12 +109,6 @@ pub struct FeedBackend {
     /// volume cannot change while the app runs from it, so each bundle is
     /// asked about once, whatever the answer or failure was.
     disk_images: Mutex<HashMap<PathBuf, bool>>,
-}
-
-/// What the offer carries for the install: the archive and its
-/// signature, as the feed named them at check time.
-struct FeedToken {
-    target: Target,
 }
 
 // =========================================================
@@ -342,22 +331,19 @@ impl UpdateBackend for FeedBackend {
             Some(LocationProblem::NoInstaller)
         };
         let download_url = self.target.download_url(&feed.version);
-        Ok(CheckOutcome::Available(Offer::new(
+        Ok(CheckOutcome::Available(Box::new(Offer::new(
             feed.version,
             feed.notes,
             feed.pub_date,
             feed.raw,
             location_problem,
             download_url,
-            Arc::new(FeedToken { target }),
-        )))
+            target,
+        ))))
     }
 
     fn install(&self, offer: &Offer, progress: &dyn Fn(Progress)) -> Result<(), InstallError> {
-        let token = offer
-            .token::<FeedToken>()
-            .ok_or_else(|| InstallError::Staging(Box::new(ForeignOffer)))?;
-        let target = &token.target;
+        let target = &offer.archive;
         let version = offer.version.to_string();
         let thread = update_thread(&version);
 
