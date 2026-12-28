@@ -20,7 +20,7 @@ a reference count.
 ## Finding
 
 - `crates/torchsnap-ui/src/primitive/text.rs` line 58 and
-  `primitive/collection.rs` line 692 (section titles): `clone()` of the
+  `primitive/collection.rs` (section titles, `style_title`'s caller): `clone()` of the
   `String`, then `SharedString::from(String)`.
 - GPUI's `SharedString` at rev `2ef6b6b4` wraps a `SmolStr`
   (`crates/gpui_shared_string/gpui_shared_string.rs` line 15);
