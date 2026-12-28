@@ -563,6 +563,7 @@ impl TextField {
     /// where the spaces are.
     pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
         self.masked = masked;
+        self.state.set_masked(masked);
         cx.notify();
     }
 
@@ -731,20 +732,10 @@ impl TextField {
             }),
         )
         .on_action(cx.listener(|this, _: &DeleteWordBackward, window, cx| {
-            let operation = if this.masked {
-                EditorState::delete_to_start
-            } else {
-                EditorState::delete_word_backward
-            };
-            this.editing(window, cx, operation)
+            this.editing(window, cx, EditorState::delete_word_backward)
         }))
         .on_action(cx.listener(|this, _: &DeleteWordForward, window, cx| {
-            let operation = if this.masked {
-                EditorState::delete_to_end
-            } else {
-                EditorState::delete_word_forward
-            };
-            this.editing(window, cx, operation)
+            this.editing(window, cx, EditorState::delete_word_forward)
         }))
         .on_action(cx.listener(|this, _: &DeleteToStart, window, cx| {
             this.editing(window, cx, EditorState::delete_to_start)
@@ -754,12 +745,7 @@ impl TextField {
         }))
         .on_action(
             cx.listener(|this, _: &DeleteToPreviousWhitespace, window, cx| {
-                let operation = if this.masked {
-                    EditorState::delete_to_start
-                } else {
-                    EditorState::delete_unix_word_backward
-                };
-                this.editing(window, cx, operation)
+                this.editing(window, cx, EditorState::delete_unix_word_backward)
             }),
         )
         .on_action(
@@ -771,20 +757,10 @@ impl TextField {
             this.moving(window, cx, EditorState::move_right)
         }))
         .on_action(cx.listener(|this, _: &WordLeft, window, cx| {
-            let operation = if this.masked {
-                EditorState::move_to_start
-            } else {
-                EditorState::move_word_left
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::move_word_left)
         }))
         .on_action(cx.listener(|this, _: &WordRight, window, cx| {
-            let operation = if this.masked {
-                EditorState::move_to_end
-            } else {
-                EditorState::move_word_right
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::move_word_right)
         }))
         .on_action(cx.listener(|this, _: &Home, window, cx| {
             this.moving(window, cx, EditorState::move_to_start)
@@ -799,20 +775,10 @@ impl TextField {
             this.moving(window, cx, EditorState::select_right)
         }))
         .on_action(cx.listener(|this, _: &SelectWordLeft, window, cx| {
-            let operation = if this.masked {
-                EditorState::select_to_start
-            } else {
-                EditorState::select_word_left
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::select_word_left)
         }))
         .on_action(cx.listener(|this, _: &SelectWordRight, window, cx| {
-            let operation = if this.masked {
-                EditorState::select_to_end
-            } else {
-                EditorState::select_word_right
-            };
-            this.moving(window, cx, operation)
+            this.moving(window, cx, EditorState::select_word_right)
         }))
         .on_action(cx.listener(|this, _: &SelectToStart, window, cx| {
             this.moving(window, cx, EditorState::select_to_start)
@@ -891,8 +857,6 @@ impl TextField {
                     self.state.move_to(index);
                 }
             }
-            // Word boundaries of a secret would show where its spaces are.
-            2 if self.masked => self.state.select_all(),
             2 => self.state.select_word_at(index),
             _ => self.state.select_all(),
         }

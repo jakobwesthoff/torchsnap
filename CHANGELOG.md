@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- In a masked field, such as a secret in a gadget's settings, the keys that
+  delete a word now delete only the selection when there is one, as in other
+  fields. They deleted everything on one side of the cursor before.
+
 ## [0.18.0] - 2026-12-27
 
 Torchsnap 0.18 runs on Linux, in beta, and lets it snow in the launcher.

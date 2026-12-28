@@ -1195,6 +1195,23 @@ fn masked_positions_map_between_bullets_and_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_word_delete_in_a_masked_field_removes_only_the_selection(cx: &mut TestAppContext) {
+    let (_, field, cx) = masked(cx);
+    let mut failures = Vec::new();
+    for keys in ["alt-backspace", "alt-delete"] {
+        set_text(&field, "foo bar-baz", cx);
+        // Selects the "ar" of the text, with text on both sides.
+        cx.simulate_keystrokes("cmd-left right right right right right shift-right shift-right");
+        cx.simulate_keystrokes(keys);
+        let actual = read(&field, cx);
+        if actual != ("foo b-baz".to_string(), 5..5) {
+            failures.push(format!("{keys:?}: got {actual:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[gpui::test]
 fn a_masked_field_treats_its_whole_text_as_one_word(cx: &mut TestAppContext) {
     let (_, field, cx) = masked(cx);
     let mut failures = Vec::new();

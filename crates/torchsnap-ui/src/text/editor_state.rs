@@ -53,11 +53,18 @@ pub struct EditorState {
     /// The kind of the last edit while the next edit of the same kind
     /// still joins its undo step. A move or a selection change closes it.
     open_group: Option<EditKind>,
+    /// A secret: the whole text counts as one word, since its word
+    /// boundaries would show where its spaces are.
+    masked: bool,
 }
 
 impl EditorState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_masked(&mut self, masked: bool) {
+        self.masked = masked;
     }
 
     pub fn text(&self) -> &str {
@@ -225,6 +232,9 @@ impl EditorState {
     /// punctuation under `offset` (UAX 29 word segments). At the end of
     /// the text it takes the last segment.
     pub fn select_word_at(&mut self, offset: usize) {
+        if self.masked {
+            return self.select_all();
+        }
         let offset = self.char_boundary(offset);
         let segment = self
             .text
@@ -384,11 +394,15 @@ impl EditorState {
         let cursor = self.cursor();
         let before = &self.text[..cursor];
         let word_end = before.trim_end().len();
-        let start = before[..word_end]
-            .char_indices()
-            .rev()
-            .find(|(_, ch)| ch.is_whitespace())
-            .map_or(0, |(index, ch)| index + ch.len_utf8());
+        let start = if self.masked {
+            0
+        } else {
+            before[..word_end]
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| ch.is_whitespace())
+                .map_or(0, |(index, ch)| index + ch.len_utf8())
+        };
         self.edit(start..cursor, "", EditKind::Other)
     }
 
@@ -525,6 +539,9 @@ impl EditorState {
     /// Words are UAX 29 word segments holding a letter or digit, so
     /// "don't" is one word and punctuation and spaces are skipped.
     fn previous_word_start(&self, offset: usize) -> usize {
+        if self.masked {
+            return 0;
+        }
         self.text
             .unicode_word_indices()
             .map(|(start, _)| start)
@@ -534,6 +551,9 @@ impl EditorState {
     }
 
     fn next_word_end(&self, offset: usize) -> usize {
+        if self.masked {
+            return self.text.len();
+        }
         self.text
             .unicode_word_indices()
             .map(|(start, word)| start + word.len())
