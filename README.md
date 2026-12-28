@@ -94,7 +94,7 @@ steps in a fresh checkout. They are the same on macOS and Linux.
    install each missing one, and fails only for the required ones.
 2. `just install` generates the assets the build reads and fetches the
    crates of both workspaces.
-3. `just fullcycle` runs every quality gate, so you know the checkout is
+3. `just fullcycle` runs the quality gates, so you know the checkout is
    sound before you change anything.
 4. `just start` starts the app from the checkout as a debug build.
 
@@ -113,7 +113,10 @@ change lands. These recipes help:
   crate that depends on it.
 - `just test-gadget <name>` runs the tests of one gadget, and
   `just build-gadget <name>` rebuilds it.
-- `just fullcycle` runs formatting, lints, all tests and a bundle check.
+- `just fullcycle` runs formatting, lints, all tests of the Rust code and a
+  bundle check.
+- `just test-tools` runs the tests of the scripts in `tools/`. Run it when
+  you change them, a recipe, a packaging file or a manifest.
 
 `just --list` shows the other recipes, each with a line on what it does.
 

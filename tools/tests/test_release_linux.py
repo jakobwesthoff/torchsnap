@@ -38,6 +38,7 @@ BUNDLE_OUT := "target/bundle"
 import 'just/release.just'
 
 fullcycle:
+test-tools:
 update-archive:
 signed-dmg:
 """

@@ -12,6 +12,9 @@
   clippy and the tests of the crates it touches. The full run comes at
   least once before the branch lands, and after any step that touches
   many crates, `Cargo.lock`, a visual reference or shared test support.
+- Run `just test-tools` only when a change touches `tools/`, `just/`,
+  `Justfile`, `packaging/`, the CI workflow, a `Cargo.toml` or a lock file, or
+  adds or removes a crate. `just fullcycle` does not contain it.
 - Every user-visible change gets a `CHANGELOG.md` entry under
   `[Unreleased]` (Keep a Changelog: `Added`, `Changed`, `Removed`,
   `Fixed`).

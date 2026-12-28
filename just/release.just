@@ -466,12 +466,12 @@ release-check-credentials:
     [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
 
 # `release-check` runs first, then the dependencies build what a release
-# ships: the quality cycle, the update archive and the signed and notarized
+# ships: the quality cycle, the tool tests, the update archive and the signed and notarized
 # DMG. What is left here is staging: the files and the feed.
 
 # Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
 [macos]
-release-build version: (release-check version) (release-linux-files version) fullcycle update-archive signed-dmg
+release-build version: (release-check version) (release-linux-files version) fullcycle test-tools update-archive signed-dmg
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"

@@ -6,12 +6,16 @@
 # linting, shellcheck, formatting and tests. The `fullcycle` recipe runs
 # them all in sequence as a pre-push validation step.
 
-# Run all tests (root workspace + gadget workspace + tools)
-test: test-workspace test-gadgets test-tools
+# Run all tests of the Rust code (root workspace + gadget workspace)
+test: test-workspace test-gadgets
 
 # Tools under `tools/` that the release depends on carry unittest
 # suites in `tools/tests/`. They use only the Python standard library,
 # so the CI runner's `python3` is enough.
+
+# They take minutes and cover the tools, the recipes, the packaging files
+# and the manifests, which most changes leave alone. So they are not part
+# of `test` and `fullcycle`; CI and `release-build` run them each time.
 
 # Run the tests of the tools under tools/
 test-tools:
@@ -220,5 +224,5 @@ audit:
 # steps are dependencies, so they run in this order and a step that two
 # of them need runs once.
 
-# Run the full quality cycle: format check, lint, test, bundle smoke test
+# Run the full quality cycle: format check, lint, test, bundle smoke test (without `test-tools`)
 fullcycle: fmt-check lint test bundle-smoke

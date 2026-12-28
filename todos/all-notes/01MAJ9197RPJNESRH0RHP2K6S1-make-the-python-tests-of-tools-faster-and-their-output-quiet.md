@@ -9,9 +9,8 @@ tags: [tooling, testing, performance]
 ---
 # Make the Python tests of tools/ faster and their output quiet
 
-The Python tests of `tools/tests/` (`just test-tools`, part of
-`just fullcycle` and so of every `just release-build`) take minutes, and on
-macOS much longer than on Linux. Noticed on 2026-12-23 while building
+The Python tests of `tools/tests/` (`just test-tools`, part of CI and of every
+`just release-build`) take minutes, and on macOS much longer than on Linux. Noticed on 2026-12-23 while building
 0.18.0-beta.3 on the Mac. They also print lines that look like failures in a
 run that is green. The maintainer wants to go through both together before
 anything is built.

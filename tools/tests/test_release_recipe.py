@@ -70,6 +70,9 @@ fullcycle:
     #!/usr/bin/env bash
     echo "fullcycle api_key=${APPLE_API_KEY:-unset} password=${TORCHSNAP_UPDATER_KEY_PASSWORD:-unset}" >> "$STUB_LOG"
 
+test-tools:
+    @echo "test-tools" >> "$STUB_LOG"
+
 bundle:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -506,7 +509,7 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_steps_run_in_the_documented_order(self):
         self.build()
         order = [
-            "cargo-api-check", "fullcycle", "bundle ", "codesign", "notarize ", "cargo-run",
+            "cargo-api-check", "fullcycle", "test-tools", "bundle ", "codesign", "notarize ", "cargo-run",
             "verify-update", "build-dmg", "xcrun stapler validate -q target/bundle/Torchsnap.dmg",
             "diskutil image attach", "diskutil eject", "release-feed",
         ]
