@@ -356,7 +356,6 @@ fn the_native_gadgets_register_as_builtin() {
     assert_eq!(
         ids,
         [
-            "app-torchsnap-builtin-commands",
             "app-torchsnap-clipboard-manager",
             "app-torchsnap-launcher",
             "app-torchsnap-system-commands",
@@ -433,8 +432,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
 
     let error = fixture
         .host
-        .register_with_caps::<commands::BuiltInCommandsGadget, _>(
-            commands::gadget_id(),
+        .register_with_caps::<system_commands::SystemCommandsGadget, _>(
+            system_commands::gadget_id(),
             vec![torchsnap_gadget_services::caps::CapRequest::Filesystem {
                 permissions: torchsnap_gadget_manifest::permissions::FsPermissionsDef {
                     read: vec!["${nope}/x".to_owned()],
@@ -443,7 +442,12 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
             }],
             &fixture.context,
             None,
-            |_caps| Ok(commands::BuiltInCommandsGadget),
+            |caps| {
+                Ok(system_commands::SystemCommandsGadget::new(
+                    caps,
+                    Arc::new(NoSystem),
+                ))
+            },
             GadgetSourceKind::Builtin,
         )
         .expect_err("the pattern names no variable");
@@ -452,7 +456,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
     assert!(
         chain.starts_with(&format!(
             "provision the capabilities of `{}`: ",
-            commands::gadget_id()
+            system_commands::gadget_id()
         )),
         "{chain}"
     );
@@ -1363,9 +1367,8 @@ fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
         "Clipboard",
         "App Launcher",
         "System Settings",
-        "Commands",
         "System Commands",
-        "C0mmands",
+        "System C0mmands",
     ] {
         let failure =
             failure_of_minimal_gadget_named(name).unwrap_or_else(|| panic!("{name} loaded"));
@@ -1685,7 +1688,6 @@ fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
         torchsnap_builtin_gadgets::app_launcher::metadata().label,
         torchsnap_builtin_gadgets::clipboard::metadata().label,
         torchsnap_builtin_gadgets::system_preferences::metadata().label,
-        torchsnap_builtin_gadgets::commands::LABEL,
         torchsnap_builtin_gadgets::system_commands::LABEL,
     ];
     assert_eq!(

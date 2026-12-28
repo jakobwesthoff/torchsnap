@@ -89,16 +89,29 @@ fn a_seeded_clipboard_launcher_runs_the_clipboard_gadget_and_no_other_built_in_g
     let rows = rows_until(gadgets.launcher().as_ref(), "clipboard", |rows| {
         !rows.is_empty()
     });
-    let quit = rows_until(gadgets.launcher().as_ref(), "quit", |_| true);
+    let system = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
 
     assert!(
         rows.iter()
             .all(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
     );
     assert!(
-        quit.is_empty(),
-        "the built-in commands do not run: {quit:?}"
+        system.is_empty(),
+        "the system commands do not run: {system:?}"
     );
+}
+
+/// The control of the two tests around it: the word they search for does
+/// answer a row where the system commands run.
+#[test]
+fn a_launcher_with_every_native_gadget_answers_the_system_commands() {
+    let gadgets =
+        BuiltinLauncher::start_with(fake_platform(), Setup::native()).expect("the launcher starts");
+
+    rows_until(gadgets.launcher().as_ref(), "lock", |rows| {
+        rows.iter()
+            .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
+    });
 }
 
 #[test]
@@ -112,7 +125,7 @@ fn a_launcher_without_native_gadgets_answers_no_built_in_row() {
     )
     .expect("the launcher starts");
 
-    let rows = rows_until(gadgets.launcher().as_ref(), "quit", |_| true);
+    let rows = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
 
     assert!(rows.is_empty(), "{rows:?}");
 }

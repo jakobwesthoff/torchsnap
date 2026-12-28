@@ -106,7 +106,6 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         None,
     );
 
-    assert_eq!(outcome.host, None);
     assert_eq!(
         outcome.effects,
         [

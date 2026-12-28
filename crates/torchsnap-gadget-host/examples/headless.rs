@@ -11,7 +11,7 @@
 //! ```text
 //! cargo build -p torchsnap-gadget-host --example headless \
 //!     $(tools/list-helpers --cargo-args)
-//! target/debug/examples/headless --data-dir /tmp/headless Settings
+//! target/debug/examples/headless --data-dir /tmp/headless clipboard
 //! target/debug/examples/headless --data-dir /tmp/headless --serve
 //! ```
 //!

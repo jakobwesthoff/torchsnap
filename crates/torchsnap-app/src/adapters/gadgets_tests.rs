@@ -589,12 +589,8 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
 #[test]
 fn a_gadget_without_a_description_is_logged_and_the_internal_ones_are_not() {
     let sources = std::collections::HashMap::from(
-        [
-            "app-torchsnap-builtin-commands",
-            "app-torchsnap-system-commands",
-            "forgotten",
-        ]
-        .map(|id| (crate::test_support::ids::gid(id), GadgetSourceKind::Builtin)),
+        ["app-torchsnap-system-commands", "forgotten"]
+            .map(|id| (crate::test_support::ids::gid(id), GadgetSourceKind::Builtin)),
     );
 
     let records = torchsnap_test_support::log_capture::capture(|| {

@@ -94,7 +94,7 @@ capabilities that call into the system get the `HostServices` that
   them from the manifest, from `[permissions]` and `[storage.sql]`. It
   always adds the gadget's own settings and usage history, which need no
   permission because both are limited to the gadget's id.
-- **Built-in gadgets.** They have no manifest. Most have a function
+- **Built-in gadgets.** They have no manifest. Each has a function
   `cap_requests()` that returns the list, permission rules included.
 
 `inline-view` is a permission without a capability. The bridge reads it
@@ -458,20 +458,26 @@ share, such as opening Settings, and hands the rest to the launcher.
 
 ### Opening, copying and app commands
 
-The call carries the stamp of the key press or click that caused it, and so
-do the results of the requests it starts. A WASM gadget can open a URL or a
-path, reveal a path, write to the clipboard or run one of the app's commands
-only while that stamp is at most 30 seconds old
-(`UserStamp::ACTIVATION_WINDOW`). `GadgetState::require_user_action` checks
-this in the host imports of the opener, the clipboard and the app commands.
+Some calls of a WASM gadget act on the user's desktop: it opens a URL or a
+path, reveals a path, writes to the clipboard or runs an app command. An app
+command is something Torchsnap does when a gadget asks, such as `quit` or
+`open-settings`, and the bundled Commands gadget builds its entries from
+them. The `app-commands` interface in
+`gadgets/gadget-sdk/wit/deps/host/host.wit` lists them all.
+
+A gadget may run only the commands its manifest names under
+`[permissions] app-commands`. The interface gate asks whether the manifest
+names any, and `AppCommandsCap` checks the name on every call.
+
+Each of these calls also has to follow a user action. The gadget's call
+carries the stamp of the key press or click that caused it, and so do the
+results of the requests it starts. The call works only while that stamp is at
+most 30 seconds old (`UserStamp::ACTIVATION_WINDOW`), which
+`GadgetState::require_user_action` checks in the host imports.
+
 Without a recent stamp the call fails with `denied`, and the gadget's console
 gets a warning. A timer, a sleep and a setting change have no stamp, so a
 gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
-
-The app commands are the `app-commands` interface: `quit`, `open-settings`,
-`check-for-updates` and `open-developer-tools`. `[permissions] app-commands`
-names the ones a gadget may call, and `AppCommandsCap` checks the name on
-every call. The interface gate only asks whether the manifest names any.
 
 ## Setting changes
 

@@ -676,16 +676,14 @@ fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppCont
 }
 
 #[test]
-fn the_filtered_entry_is_the_one_the_core_ships() {
-    use torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget;
-    use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
-
-    assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
-    let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
-        .into_iter()
-        .map(|entry| String::from(entry.id))
-        .collect();
-    assert!(ids.contains(&DEVELOPER_TOOLS_ID.to_owned()), "{ids:?}");
+fn the_filtered_entry_belongs_to_the_bundled_commands_gadget() {
+    let manifest = crate::test_support::repository_gadgets::manifest_of(DEVELOPER_TOOLS_SOURCE);
+    assert_eq!(manifest.gadget.name, "Commands");
+    let source = include_str!("../../../../../gadgets/app-torchsnap-builtin-commands/src/lib.rs");
+    assert!(
+        source.contains(&format!("ui::item(\"{DEVELOPER_TOOLS_ID}\"")),
+        "the gadget declares the row"
+    );
 }
 
 #[gpui::test]

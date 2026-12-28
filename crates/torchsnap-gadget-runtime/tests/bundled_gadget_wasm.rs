@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake,
-//! dictionary and calendar) as built `.wasm`, loaded through the host's
+//! dictionary, calendar and commands) as built `.wasm`, loaded through the host's
 //! bridge.
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
@@ -33,7 +33,7 @@
 //! frecency on a store in the test's temporary directory, a filesystem
 //! and an HTTP cap that permit nothing, an opener that goes nowhere and
 //! a clipboard that writes into a file of the test's temporary directory
-//! ([`clipboard_writes`]). Every domain a test searches is seeded into the
+//! ([`clipboard_writes`]) and app commands that reach a recording host. Every domain a test searches is seeded into the
 //! website metadata cache first, so no test opens a network connection.
 
 use std::path::{Path, PathBuf};
@@ -53,8 +53,8 @@ use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_services::caps::{
-    CapRequest, ClipboardCap, CommandCap, CommandProfile, FilesystemCap, HttpCap, OpenerCap,
-    PathResolverCap, ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
+    AppCommandsCap, CapRequest, ClipboardCap, CommandCap, CommandProfile, FilesystemCap, HttpCap,
+    OpenerCap, PathResolverCap, ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
@@ -62,6 +62,7 @@ use torchsnap_gadget_services::gadget_source::source::{
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
+use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -330,12 +331,23 @@ fn provision(
                     .expect("a cap without rules compiles"),
                 ));
             }
+            CapRequest::AppCommands { permissions } => {
+                caps.app_commands = Some(Arc::new(AppCommandsCap::new(
+                    APP_COMMANDS_HOST.with(|host| Arc::clone(host) as _),
+                    permissions,
+                )));
+            }
             // The other interfaces of the host package a bundled gadget
             // imports are not gated, so it enables without a cap for them.
             _ => {}
         }
     }
     Arc::new(caps)
+}
+
+thread_local! {
+    /// The host the app commands of the test on this thread reach.
+    static APP_COMMANDS_HOST: Arc<RecordingHost> = Arc::default();
 }
 
 /// The file under a test's data directory that the clipboard double
@@ -673,7 +685,9 @@ use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
 /// The dictionary and the calendar have a view and no search, so their pin
 /// is that they answer none ([`the_dictionary_answers_no_search`],
-/// [`the_calendar_opens_its_view_behind_cal_and_answers_no_search`]).
+/// [`the_calendar_opens_its_view_behind_cal_and_answers_no_search`]). The
+/// commands gadget has a catalog and no search
+/// ([`each_row_of_the_commands_gadget_runs_its_command`]).
 const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-calculator",
     "app-torchsnap-emoji-picker",
@@ -682,6 +696,7 @@ const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-awake",
     "app-torchsnap-dictionary",
     "app-torchsnap-calendar",
+    "app-torchsnap-builtin-commands",
 ];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search
@@ -1581,4 +1596,64 @@ end if";
         drop(crashes);
         Gadget::disable(&bridge);
     }
+}
+
+// =========================================================
+// Commands
+// =========================================================
+
+/// The four rows in their order, and what each asks of the app for a key
+/// press. Without one the row asks for nothing and says why.
+#[test]
+fn each_row_of_the_commands_gadget_runs_its_command() {
+    use torchsnap_gadget_services::host_api::commands::types::Effect;
+    use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+
+    with_enabled_gadget("app-torchsnap-builtin-commands", |bridge| {
+        let entries = ErasedSearch::entries(bridge);
+        let rows: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.title.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("quit", "Quit Torchsnap"),
+                ("settings", "Settings"),
+                ("check-for-updates", "Check for Updates"),
+                ("devtools", "Developer Tools"),
+            ]
+        );
+
+        let calls = [
+            "quit",
+            "show_settings None",
+            "check_for_updates",
+            "show_devtools",
+        ];
+        let host = APP_COMMANDS_HOST.with(Arc::clone);
+        for (entry, call) in entries.iter().zip(calls) {
+            let (_, action) = entry.actions.iter().next().expect("the row has an action");
+            let stamp = UserStamp {
+                value: 1,
+                user_event_at: std::time::Instant::now(),
+            };
+
+            let outcome = ErasedSearch::execute(bridge, &action.command, Some(stamp))
+                .expect("the command runs");
+            assert_eq!(outcome.effects, [Effect::Dismiss], "{call}");
+            assert_eq!(host.calls().last().map(String::as_str), Some(call));
+
+            let asked = host.calls().len();
+            let refused =
+                ErasedSearch::execute(bridge, &action.command, None).expect("the gadget answers");
+            assert!(
+                matches!(&refused.effects[..], [Effect::ShowMessage(why)]
+                    if why.starts_with("not permitted: ")),
+                "{:?}",
+                refused.effects
+            );
+            assert_eq!(host.calls().len(), asked, "{call}");
+        }
+    });
 }

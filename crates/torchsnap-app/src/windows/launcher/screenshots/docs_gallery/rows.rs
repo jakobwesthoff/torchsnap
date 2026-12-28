@@ -197,13 +197,6 @@ pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::native(
     Some(SYSTEM_ICONS),
 );
 
-pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::native(
-    "gadget-builtin-commands",
-    "quit",
-    &SystemFixture::EMPTY,
-    None,
-);
-
 pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::native(
     "gadget-system-commands",
     "light",
@@ -270,6 +263,14 @@ pub(super) const GADGET_AWAKE: RowsScene = RowsScene::gadgets(
     gadget_rows::awake,
     |answer| gadget_rows::awake_is_done(&native_rows::rows_of(answer)),
     Some("Awake drives Amphetamine, which runs on a Mac only"),
+);
+
+pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::gadgets(
+    "gadget-builtin-commands",
+    "quit",
+    gadget_rows::commands,
+    |answer| gadget_rows::commands_is_done(&native_rows::rows_of(answer)),
+    None,
 );
 
 pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(

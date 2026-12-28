@@ -28,6 +28,7 @@ members = [
     "app-torchsnap-calculator",
     "app-torchsnap-dictionary",
     "app-torchsnap-calendar",
+    "app-torchsnap-builtin-commands",
     "app-torchsnap-bangs",
     "app-torchsnap-emoji-picker",
     "app-torchsnap-open-url",

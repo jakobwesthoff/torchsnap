@@ -13,23 +13,22 @@ Jakob's goal (asqr round 95, 2026-11-30) is to replace every native gadget with 
 
 ## The native gadgets today
 
-The five gadgets compiled into the app are in `crates/torchsnap-builtin-gadgets/src/`. What each uses that a WASM gadget cannot have yet, read from the code on 2026-11-30 and corrected on 2026-12-26 (to be verified in the session):
+The four gadgets compiled into the app are in `crates/torchsnap-builtin-gadgets/src/`. What each uses that a WASM gadget cannot have yet, read from the code on 2026-11-30 and corrected on 2026-12-26 (to be verified in the session):
 
 - Clipboard history (`clipboard/`, the only one with its own view): a pasteboard read and change event (writing every format with the own-write and concealed marks exists since gadget API 0.17, `clipboard.write`), image files and previews on the host's image pool, the native view host. Its own work package is in the todo linked below.
 - Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the `InstalledApps` port, which the app implements over the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. A WASM gadget has the `opener` capability and `command`, and timers (`tick`), but no application listing and no icon of a path.
 - System preferences (`system_preferences.rs`, id `app-torchsnap-system-preferences`): lists the settings panes through `SettingsDiscovery`, with their icons, and opens a pane through the same trait. Same gap: pane discovery, icons and opening a pane.
-- Commands (`commands.rs`, id `app-torchsnap-builtin-commands`): Quit, Settings and Developer Tools. They answer with host effects (`NativeOutcome::quit`, `show_settings`, `show_devtools`) that no WASM effect expresses, and the gadget reserves the name "Commands" against WASM gadgets. This one may stay native by nature, since it is the app's own command table.
 - System commands (`system_commands/`, id `app-torchsnap-system-commands`): lock, sleep, restart, shut down, log out, display sleep, appearance toggle, empty trash, screen saver and eject disc on macOS, through the `SystemActions` port (`ports/system_actions.rs`). Behind it `torchsnap-platform` runs `osascript`, `pmset`, `drutil` and `open -a ScreenSaverEngine`. A WASM gadget can run `osascript`, `pmset` and `drutil` through `command` rules, as awake does for `osascript`; `open` is an opener-class binary that the command permission refuses, so the screen saver needs the opener capability for an application, which may not exist. The port also says once at start which commands the system offers.
 
 All of them also take host services through traits (`crates/torchsnap-builtin-gadgets/src/ports/`); a WASM gadget gets the same through capabilities, so each trait is a candidate for a capability or a reason to stay.
 
 ## Context for the session
 
-- The WASM gadgets in the repository: calculator, bangs, emoji-picker, open-url, awake, dictionary and calendar (bundled), plus hello-world, zerotier and the template `com-example-template` under `gadgets/`.
-- The WIT interfaces a gadget can import are in `gadgets/gadget-sdk/wit/deps/host/host.wit`: logging, clipboard (write only), sql-storage, frecency, settings, opener, requests, http, filesystem, assets, command, platform, path-resolver, website-metadata, and the `ui-host` import.
+- The WASM gadgets in the repository: calculator, bangs, emoji-picker, open-url, awake, dictionary, calendar and commands (bundled), plus hello-world, zerotier and the template `com-example-template` under `gadgets/`.
+- The WIT interfaces a gadget can import are in `gadgets/gadget-sdk/wit/deps/host/host.wit`: logging, clipboard (write only), app-commands, sql-storage, frecency, settings, opener, requests, http, filesystem, assets, command, platform, path-resolver, website-metadata, and the `ui-host` import.
 - Open work that bears on it: the native view host and `ui-host.notify` (clipboard todo below), the twin platform traits (`01M8MJN4F1P8QYT5VGHECMVA8G-move-the-service-traits-the-built-in-gadgets-and-the-platform-crate.md`), the notification host API for WASM gadgets (`01M414X1HQ141VAAEC7AJ0Y7X6-add-a-notification-host-api-for-wasm-gadgets.md`).
 - If many native gadgets move, the traits of `crates/torchsnap-builtin-gadgets/src/ports/` and the adapters over them in `torchsnap-app` shrink or go, which changes the weighing of the platform-traits todo.
-- What the shared trait costs (counted outside tests on 2026-12-26, cleanup review): of the methods of `Gadget` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`, nine are overridden by the WASM bridge alone (`abort_start`, `abort_calls`, `begin_shutdown` apart from the native view wrapper, `disable_by`, `set_crash_hook`, `set_host_notes`, `set_effect_sink`, `may_offer_inline`, `answers_root_query`); `has_disable` is overridden by four native gadgets only to say "skip me at quit"; `ui()` by the clipboard gadget alone. If every native gadget but the commands gadget moves, the trait can shrink to what the bridge needs, or the host can hold the bridge type directly and treat the app's commands separately. That weighs on the answer for the commands gadget.
+- What the shared trait costs (counted outside tests on 2026-12-26, cleanup review): of the methods of `Gadget` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`, nine are overridden by the WASM bridge alone (`abort_start`, `abort_calls`, `begin_shutdown` apart from the native view wrapper, `disable_by`, `set_crash_hook`, `set_host_notes`, `set_effect_sink`, `may_offer_inline`, `answers_root_query`); `has_disable` is overridden by three native gadgets only to say "skip me at quit"; `ui()` by the clipboard gadget alone. If every native gadget moves, the trait can shrink to what the bridge needs, or the host can hold the bridge type directly.
 - The application launcher and the system preferences gadget repeat each other (read on 2026-12-26): the settings page with one "Rescan now" button, the reply of `rescan`, the text that counts what was found, and the loop that draws and caches icons (`extract_icons` and `cache_pane_icons`). A shared helper was considered and left out, as both gadgets may move. If they stay native, reconsider it.
 
 ## Changes a decision
@@ -38,14 +37,13 @@ Noted in the cleanup review of 2026-12-26. The goal of 2026-11-30 stands in this
 
 The investigation ends in an ADR that amends these three. If its result confirms the goal, the text could be:
 
-"A gadget is a WASM gadget. A native gadget stays only while it needs a capability that WASM gadgets do not have, and its module documentation names that capability. The app's own commands are the exception. A new gadget feature is built for WASM gadgets, and for native ones only when a native gadget that stays needs it. The native view host goes with the last native gadget that has a view."
+"A gadget is a WASM gadget. A native gadget stays only while it needs a capability that WASM gadgets do not have, and its module documentation names that capability. A new gadget feature is built for WASM gadgets, and for native ones only when a native gadget that stays needs it. The native view host goes with the last native gadget that has a view."
 
-If most of the five have to stay, the ADR says that instead. Lost would be the freedom to write a quick gadget in the app itself.
+If most of the four have to stay, the ADR says that instead. Lost would be the freedom to write a quick gadget in the app itself.
 
 ## Open questions
 
 - Which gadget needs which new capability, and which capabilities serve more than one (an icon of a path serves both discovery gadgets)?
-- Should the app's own command table (Commands) be a gadget at all?
 - What does each move cost in start time and memory, as a WASM instance per gadget replaces a Rust struct?
 - Which order moves the most for the least capability work?
 - Should some capabilities be open only to gadgets we have signed? See the idea below.

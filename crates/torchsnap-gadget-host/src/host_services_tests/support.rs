@@ -613,11 +613,7 @@ pub(super) fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received,
 // =========================================================
 
 pub(super) fn outcome_of(effects: Vec<Effect>) -> NativeOutcome {
-    NativeOutcome {
-        effects,
-        host: None,
-        op: None,
-    }
+    NativeOutcome { effects, op: None }
 }
 
 pub(super) fn open_view(view: &str) -> Effect {

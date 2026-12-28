@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod capabilities_tests;
 #[cfg(test)]
+mod commands_gadget_tests;
+#[cfg(test)]
 mod effects_tests;
 #[cfg(test)]
 mod inline_tests;

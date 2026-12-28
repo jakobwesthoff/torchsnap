@@ -144,6 +144,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "commands-gadget"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "torchsnap-gadget-sdk",
+]
+
+[[package]]
 name = "constant_time_eq"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

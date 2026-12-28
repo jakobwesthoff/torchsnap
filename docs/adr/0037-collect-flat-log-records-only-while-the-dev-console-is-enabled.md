@@ -12,6 +12,8 @@ Amended by [56. Run a gadget's periodic work from its timer subscriptions on one
 
 Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
 
+Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span

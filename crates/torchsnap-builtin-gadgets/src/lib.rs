@@ -11,7 +11,6 @@
 
 pub mod app_launcher;
 pub mod clipboard;
-pub mod commands;
 pub mod ports;
 pub mod system_commands;
 pub mod system_preferences;
@@ -30,8 +29,8 @@ pub fn listed_metadata() -> [GadgetMetadata; 3] {
 
 /// The built-in gadgets Settings leaves out on purpose. They are internal
 /// and always on.
-pub fn unlisted_ids() -> [&'static GadgetId; 2] {
-    [commands::gadget_id(), system_commands::gadget_id()]
+pub fn unlisted_ids() -> [&'static GadgetId; 1] {
+    [system_commands::gadget_id()]
 }
 
 #[cfg(test)]

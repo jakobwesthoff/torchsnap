@@ -168,8 +168,7 @@ const MAX_KIND_TEXT_BYTES: usize = 64;
 /// action or a shortcut: the effects of the gadget's own UI, in order. The
 /// host knows no extension, so every `extension` effect is dropped on its
 /// own and the others stay. The drops of one call are one warn record with
-/// their count and the first kind. A gadget has no way to ask for the host's
-/// own share (quit, devtools).
+/// their count and the first kind.
 ///
 /// `op` is the console operation of the call that answered. The record of
 /// the drops joins it, and the outcome carries it on for what the host
@@ -203,11 +202,7 @@ pub(crate) fn outcome_of(
             torchsnap_base::console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
         );
     }
-    native::NativeOutcome {
-        effects,
-        host: None,
-        op,
-    }
+    native::NativeOutcome { effects, op }
 }
 
 /// The two trees of a search response and whether it asks the host to

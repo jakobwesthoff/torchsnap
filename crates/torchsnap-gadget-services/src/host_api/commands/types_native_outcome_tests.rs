@@ -5,39 +5,17 @@
 use super::*;
 
 #[test]
-fn native_outcome_constructors_set_effects_and_host_share() {
+fn native_outcome_constructors_set_their_effects() {
     let cases = [
-        (NativeOutcome::none(), vec![], None),
-        (NativeOutcome::dismiss(), vec![Effect::Dismiss], None),
-        (
-            NativeOutcome::open_settings(),
-            vec![Effect::OpenSettings],
-            None,
-        ),
+        (NativeOutcome::none(), vec![]),
+        (NativeOutcome::dismiss(), vec![Effect::Dismiss]),
+        (NativeOutcome::open_settings(), vec![Effect::OpenSettings]),
         (
             NativeOutcome::open_view("history"),
             vec![Effect::OpenView(ViewRequest::named("history"))],
-            None,
-        ),
-        (NativeOutcome::quit(), vec![], Some(HostEffect::Quit)),
-        (
-            NativeOutcome::show_settings(),
-            vec![],
-            Some(HostEffect::ShowSettings),
-        ),
-        (
-            NativeOutcome::show_devtools(),
-            vec![],
-            Some(HostEffect::ShowDevtools),
-        ),
-        (
-            NativeOutcome::check_for_updates(),
-            vec![],
-            Some(HostEffect::CheckForUpdates),
         ),
     ];
-    for (outcome, effects, host) in cases {
+    for (outcome, effects) in cases {
         assert_eq!(outcome.effects, effects);
-        assert_eq!(outcome.host, host);
     }
 }

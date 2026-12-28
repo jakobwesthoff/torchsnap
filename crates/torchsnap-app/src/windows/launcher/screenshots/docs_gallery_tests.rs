@@ -454,7 +454,12 @@ fn the_system_settings_scene_finds_the_sound_pane() {
 }
 
 #[test]
-fn the_built_in_commands_scene_finds_quit_without_a_system() {
+fn the_commands_scene_finds_quit_without_a_system() {
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-builtin-commands", Edge::Host).is_none() {
+        return;
+    }
     let prepared = rows::prepare(
         &rows::GADGET_BUILTIN_COMMANDS,
         Err("no system icons".to_owned()),

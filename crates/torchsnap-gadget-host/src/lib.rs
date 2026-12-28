@@ -48,8 +48,8 @@ use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
-    ScoredEntry, SearchMessage, SourcedEntry,
+    Effect, GadgetResponse, InlineAnswer, InlineOffer, InlineView, ResultSource, ScoredEntry,
+    SearchMessage, SourcedEntry,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{
@@ -215,7 +215,6 @@ fn dispatch_shortcut(
             owner,
         } => match owner.handle_shortcut(shortcut_id, services.interaction_stamp()) {
             Ok(outcome) => {
-                apply_host_effect(services, outcome.host);
                 apply_effects(
                     services,
                     status,
@@ -291,21 +290,6 @@ impl GadgetEffectSink for ServicesSink {
             self.services
                 .apply_gadget_effects(gadget_id, stamp, for_launcher);
         }
-    }
-}
-
-// =========================================================
-// What a native gadget's outcome asks of the host
-// =========================================================
-
-/// Do the host's share of a gadget's outcome.
-fn apply_host_effect(services: &dyn HostServices, effect: Option<HostEffect>) {
-    match effect {
-        Some(HostEffect::Quit) => services.quit(),
-        Some(HostEffect::ShowSettings) => services.show_settings(None),
-        Some(HostEffect::ShowDevtools) => services.show_devtools(),
-        Some(HostEffect::CheckForUpdates) => services.check_for_updates(),
-        None => {}
     }
 }
 
@@ -2564,12 +2548,6 @@ impl GadgetHost {
     ) -> anyhow::Result<Vec<Effect>> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        apply_host_effect(&*self.services, outcome.host);
-        // The host's share leaves the launcher nothing to show.
-        let mut effects = outcome.effects;
-        if outcome.host.is_some() {
-            effects.push(Effect::Dismiss);
-        }
         Ok(apply_effects(
             &*self.services,
             &self.status,
@@ -2577,7 +2555,7 @@ impl GadgetHost {
             &self.console.with_op(outcome.op),
             source,
             EntryPoint::Result,
-            effects,
+            outcome.effects,
         ))
     }
 

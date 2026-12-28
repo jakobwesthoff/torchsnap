@@ -44,8 +44,8 @@ use super::GadgetState;
 
 impl GadgetState {
     /// Refuses a call that does not answer a recent user interaction, which
-    /// an open, a clipboard write and an app command need (ADR 77). The error is the reason
-    /// the gadget reads.
+    /// an open, a clipboard write and an app command need (ADR 77). The
+    /// error is the reason the gadget reads.
     pub(crate) fn require_user_action(&self) -> Result<(), String> {
         let now = Instant::now();
         if self.call_stamp.is_some_and(|stamp| stamp.is_recent(now)) {

@@ -125,8 +125,8 @@ fn unplaced_window_height() -> f32 {
     CARD_TOP_OFFSET + full_page_card(0.0, PAGE_SIZE) + SHADOW_PADDING
 }
 
-/// The built-in entry that opens the console, as the core's commands
-/// gadget names it.
+/// The entry that opens the console, as the bundled Commands gadget names
+/// it.
 const DEVELOPER_TOOLS_SOURCE: &str = "app-torchsnap-builtin-commands";
 const DEVELOPER_TOOLS_ID: &str = "devtools";
 

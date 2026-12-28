@@ -14,11 +14,9 @@ is still open.
 
 ## How it fits together
 
-There are five gadgets, one module each. Each of them puts entries into
-the launcher that you can search for and run:
+Each gadget is a module of its own, and it puts entries into the launcher
+that you can search for and run:
 
-- `commands` offers the app's own commands: Quit, Settings, Check for
-  Updates and Developer Tools.
 - `system_commands` offers the actions of the system, such as lock
   screen, sleep, dark mode or empty trash, as far as this system has
   them.

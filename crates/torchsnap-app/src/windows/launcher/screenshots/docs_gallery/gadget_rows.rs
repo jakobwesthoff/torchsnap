@@ -50,6 +50,17 @@ pub(super) fn awake() -> Result<Setup, String> {
     })
 }
 
+/// The Commands gadget, which reaches nothing while it only answers.
+pub(super) fn commands() -> Result<Setup, String> {
+    Ok(Setup {
+        wasm: vec![WasmGadget::bundled(
+            "app-torchsnap-builtin-commands",
+            Edge::Host,
+        )?],
+        ..Setup::native()
+    })
+}
+
 /// Bangs, which finds no website to take a favicon from, so its rows keep
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
@@ -108,6 +119,12 @@ pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter().any(|row| {
         row.source.as_str() == "app-torchsnap-awake" && row.title == "Keep Mac awake for 4 hours"
     })
+}
+
+/// The Commands gadget's rows are there once it started.
+pub(super) fn commands_is_done(rows: &[&SourcedEntry]) -> bool {
+    rows.iter()
+        .any(|row| row.source.as_str() == "app-torchsnap-builtin-commands")
 }
 
 pub(super) fn bangs_is_done(rows: &[&SourcedEntry]) -> bool {

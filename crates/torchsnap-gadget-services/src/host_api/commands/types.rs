@@ -23,23 +23,12 @@ use crate::host_api::entry_icon::EntryIcon;
 
 pub use torchsnap_gadget_ui::{Effect, ViewRequest};
 
-/// Work a gadget asks the host to do outside the launcher.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostEffect {
-    Quit,
-    ShowSettings,
-    ShowDevtools,
-    CheckForUpdates,
-}
-
 /// What a native gadget's `execute` and `handle_shortcut` return: the
 /// effects on the gadget's own UI, which the host holds against the
-/// entry point they came from, and the host's own share, which it
-/// carries out first.
+/// entry point they came from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeOutcome {
     pub effects: Vec<Effect>,
-    pub host: Option<HostEffect>,
     /// The console operation of the call that answered, so the records the
     /// host writes about these effects join it. `None` for a gadget that
     /// has no such call and while the console is off.
@@ -51,7 +40,6 @@ impl NativeOutcome {
     pub fn none() -> Self {
         Self {
             effects: Vec::new(),
-            host: None,
             op: None,
         }
     }
@@ -60,7 +48,6 @@ impl NativeOutcome {
     pub fn dismiss() -> Self {
         Self {
             effects: vec![Effect::Dismiss],
-            host: None,
             op: None,
         }
     }
@@ -69,7 +56,6 @@ impl NativeOutcome {
     pub fn open_settings() -> Self {
         Self {
             effects: vec![Effect::OpenSettings],
-            host: None,
             op: None,
         }
     }
@@ -78,36 +64,8 @@ impl NativeOutcome {
     pub fn open_view(view: &str) -> Self {
         Self {
             effects: vec![Effect::OpenView(ViewRequest::named(view))],
-            host: None,
             op: None,
         }
-    }
-
-    // The host hides the launcher when it runs a result action's host
-    // share, so the effects stay empty here and a shortcut press, which
-    // has no launcher to hide, drops nothing.
-    fn host_effect(host: HostEffect) -> Self {
-        Self {
-            effects: Vec::new(),
-            host: Some(host),
-            op: None,
-        }
-    }
-
-    pub fn quit() -> Self {
-        Self::host_effect(HostEffect::Quit)
-    }
-
-    pub fn show_settings() -> Self {
-        Self::host_effect(HostEffect::ShowSettings)
-    }
-
-    pub fn show_devtools() -> Self {
-        Self::host_effect(HostEffect::ShowDevtools)
-    }
-
-    pub fn check_for_updates() -> Self {
-        Self::host_effect(HostEffect::CheckForUpdates)
     }
 }
 

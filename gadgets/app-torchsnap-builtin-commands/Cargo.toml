@@ -1,0 +1,18 @@
+[package]
+name = "commands-gadget"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+
+# This crate targets wasm32-wasip2 and is built with
+# `cargo build --target wasm32-wasip2`, not the host target.
+
+[dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+
+[lib]
+crate-type = ["cdylib"]

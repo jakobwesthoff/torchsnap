@@ -12,6 +12,8 @@ Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 
 
 Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release-the-linux-files-for-aarch64-next-to-x86-64.md)
 
+Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md)
+
 ## Context
 
 Torchsnap updates itself from a feed that torchsnap.app serves. The Tauri build

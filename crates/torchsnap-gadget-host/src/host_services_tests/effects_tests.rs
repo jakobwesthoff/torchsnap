@@ -184,39 +184,6 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget
 }
 
 #[test]
-fn a_quit_outcome_quits_the_host_and_dismisses_the_launcher() {
-    let (calls, effects, records) = execute_with(NativeOutcome::quit());
-
-    assert_eq!(calls, vec!["quit"]);
-    assert_eq!(effects, [Effect::Dismiss]);
-    assert_eq!(records.len(), 0, "{records:#?}");
-}
-
-#[test]
-fn a_show_settings_outcome_opens_settings_without_a_section() {
-    let (calls, effects, _) = execute_with(NativeOutcome::show_settings());
-
-    assert_eq!(calls, vec!["show_settings None"]);
-    assert_eq!(effects, [Effect::Dismiss]);
-}
-
-#[test]
-fn a_check_for_updates_outcome_starts_an_update_check() {
-    let (calls, effects, _) = execute_with(NativeOutcome::check_for_updates());
-
-    assert_eq!(calls, vec!["check_for_updates"]);
-    assert_eq!(effects, [Effect::Dismiss]);
-}
-
-#[test]
-fn a_show_devtools_outcome_opens_the_developer_tools() {
-    let (calls, effects, _) = execute_with(NativeOutcome::show_devtools());
-
-    assert_eq!(calls, vec!["show_devtools"]);
-    assert_eq!(effects, [Effect::Dismiss]);
-}
-
-#[test]
 fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
     let (calls, effects, records) = execute_with(NativeOutcome::open_settings());
 
@@ -333,17 +300,4 @@ fn the_drop_records_of_a_result_action_join_the_operation_of_the_call_that_answe
         .collect();
     assert_eq!(drops.len(), 1, "{drops:?}");
     assert_eq!(drops[0].op, op);
-}
-
-#[test]
-fn the_host_share_runs_before_the_effects_and_both_reach_their_targets() {
-    let outcome = NativeOutcome {
-        effects: Vec::new(),
-        host: Some(HostEffect::ShowDevtools),
-        op: None,
-    };
-    let (calls, effects, _) = execute_with(outcome);
-
-    assert_eq!(calls, vec!["show_devtools"]);
-    assert_eq!(effects, [Effect::Dismiss]);
 }

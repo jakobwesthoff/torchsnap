@@ -49,6 +49,9 @@ pub struct RecordingHost {
     pub register_calls: std::sync::atomic::AtomicUsize,
     /// What `interaction_stamp` answers.
     pub stamp: Mutex<Option<UserStamp>>,
+    /// Runs inside `quit`, after the call is recorded and before it
+    /// returns, for a test of what happens to the caller meanwhile.
+    pub on_quit: Mutex<Option<QuitHook>>,
     /// What the next `pick_file` calls do, first to last. An empty script
     /// answers with a cancel.
     pub pick_script: Mutex<VecDeque<PickBehaviour>>,
@@ -71,6 +74,9 @@ pub enum PickBehaviour {
 }
 
 pub type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
+
+/// What `quit` runs before it returns.
+pub type QuitHook = Box<dyn FnMut() + Send>;
 
 /// What one `register_shortcuts` call does.
 pub enum RegisterBehaviour {
@@ -161,6 +167,9 @@ impl HostServices for RecordingHost {
     }
     fn quit(&self) {
         self.record("quit");
+        if let Some(hook) = self.on_quit.lock().expect("not poisoned").as_mut() {
+            hook();
+        }
     }
     fn show_settings(&self, gadget_id: Option<&GadgetId>) {
         self.record(format!(

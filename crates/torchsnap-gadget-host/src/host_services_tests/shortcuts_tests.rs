@@ -190,22 +190,11 @@ fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
 }
 
 #[test]
-fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
-    for (outcome, effect) in [
-        (NativeOutcome::quit(), "quit"),
-        (NativeOutcome::show_settings(), "show_settings None"),
-        (
-            NativeOutcome::open_settings(),
-            "show_settings Some(\"things\")",
-        ),
-        (NativeOutcome::show_devtools(), "show_devtools"),
-        (NativeOutcome::check_for_updates(), "check_for_updates"),
-    ] {
-        let (calls, records) = press_shortcut_answering(outcome);
+fn a_gadget_shortcut_opens_the_settings_section_of_its_gadget() {
+    let (calls, records) = press_shortcut_answering(NativeOutcome::open_settings());
 
-        assert_eq!(calls, vec![effect.to_string()],);
-        assert_eq!(records.len(), 0, "{effect}: {records:#?}");
-    }
+    assert_eq!(calls, ["show_settings Some(\"things\")"]);
+    assert_eq!(records.len(), 0, "{records:#?}");
 }
 
 #[test]

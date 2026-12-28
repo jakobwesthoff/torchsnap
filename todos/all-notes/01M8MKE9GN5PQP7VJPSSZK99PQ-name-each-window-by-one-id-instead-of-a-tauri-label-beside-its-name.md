@@ -54,9 +54,9 @@ What breaks: any local script that calls the control channel with
 
 ## Effort and risk
 
-Small. Check `crates/torchsnap-builtin-gadgets/src/commands.rs` line 68
-(a command with id `devtools`), which may be unrelated to the window id
-but reads like it.
+Small. The Commands gadget has an entry with id `devtools`
+(`gadgets/app-torchsnap-builtin-commands/src/lib.rs`), which may be
+unrelated to the window id but reads like it.
 
 ## To assess
 
