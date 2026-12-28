@@ -84,13 +84,6 @@ impl Utf16Positions {
         Self(Vec::new())
     }
 
-    /// Convenience constructor that converts grapheme-cluster indices
-    /// to UTF-16 offsets in one step, without requiring an intermediate
-    /// `GraphemePositions` binding at the call site.
-    pub fn from_graphemes(positions: Vec<u32>, text: &str) -> Self {
-        GraphemePositions(positions).into_utf16(text)
-    }
-
     /// Compute UTF-16 highlight positions for occurrences of a
     /// substring within a text.
     ///
@@ -100,10 +93,6 @@ impl Utf16Positions {
     ///
     /// Returns an empty `Utf16Positions` if the substring is not
     /// found.
-    // Sibling constructor to `empty` and `from_graphemes` above, both of
-    // which gadget_host and entry_store use for grapheme-index-based
-    // highlighting; this substring-based form is exercised only by this
-    // module's tests.
     #[allow(dead_code)]
     pub fn from_substring(text: &str, substring: &str, all: bool) -> Self {
         if substring.is_empty() {

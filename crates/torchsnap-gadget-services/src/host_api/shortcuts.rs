@@ -23,9 +23,6 @@ use torchsnap_base::error::SharedError;
 /// Settings key of the launcher toggle shortcut.
 pub const LAUNCHER_SETTINGS_KEY: &str = "global_shortcut";
 
-/// Emitted to every window after the shortcuts were registered again.
-pub const SHORTCUT_PROBLEMS_CHANGED: &str = "shortcut-problems-changed";
-
 /// A shortcut the host wants registered.
 pub struct ShortcutRequest<T> {
     /// Where the combo is stored, which is also how Settings finds

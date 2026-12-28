@@ -28,13 +28,6 @@ No caller outside tests, or none at all:
 - `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs:76`: the `caps` field of the system commands gadget.
 - Fields nobody reads: `crates/torchsnap-storage/src/file_storage.rs:83` (`size`), `crates/torchsnap-gadget-services/src/network/website_metadata/metadata.rs` (`url`), `favicon_store.rs` (`path`).
 
-Found on 2026-12-26 without the attribute, so a search for it misses them (each was searched over the whole repository):
-
-- `installed_gadget_permissions` in `crates/torchsnap-install/src/review.rs`: only its own test calls it. The settings use `declared_permission_items`.
-- `SHORTCUT_PROBLEMS_CHANGED` in `crates/torchsnap-gadget-services/src/host_api/shortcuts.rs`: nothing reads it, a leftover of the Tauri events.
-- `fades_out` in `crates/torchsnap-app/src/shell/fade.rs`: no caller.
-- `Utf16Positions::from_graphemes` in `crates/torchsnap-base/src/unicode.rs`: no caller; one comment names it.
-
 The five accessors of `ProvisionedCaps` stay out of this todo until [Treat an import without its capability in one way](01MAT291MDDASS2GR1F2FV6DQM-treat-an-import-without-its-capability-in-one-way.md) is decided. Its recommended option uses them.
 
 Removing `sql_config` from the bridge also removes the only use of the parameter `app_data_dir` of `WasmGadgetBridge::new`.

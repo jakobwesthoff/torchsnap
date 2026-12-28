@@ -22,7 +22,7 @@ ADR 33 needs no change. Its table already gives the shortcuts and the search rou
 
 ## Proposal
 
-Move the four to `torchsnap-gadget-host` with their tests. `SearchOrder`, `SearchGeneration`, `Shortcut` and `ShortcutProblem` stay in `host_api`. Delete `SHORTCUT_PROBLEMS_CHANGED`, which nothing reads.
+Move the four to `torchsnap-gadget-host` with their tests. `SearchOrder`, `SearchGeneration`, `Shortcut` and `ShortcutProblem` stay in `host_api`.
 
 ## Watch out for
 

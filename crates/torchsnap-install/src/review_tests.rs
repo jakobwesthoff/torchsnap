@@ -2,16 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::gadget_source::source::{ArchiveSource, GadgetSource};
-use torchsnap_gadget_services::gadget_source::test_helpers::archive_with_manifest;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
     Manifest::parse(&format!(
@@ -1011,23 +1007,8 @@ fn a_replace_review_lists_the_asked_and_the_removed_permissions() {
 }
 
 // =========================================================
-// Installed gadget permissions
+// Declared permissions
 // =========================================================
-
-#[test]
-fn installed_gadget_permissions_cover_every_loaded_source() {
-    let (_dir, archive) =
-        archive_with_manifest("weather", "1.0.0", "[permissions]\nclipboard = true\n");
-    let source: Arc<dyn GadgetSource> =
-        Arc::new(ArchiveSource::open(&archive).expect("archive opens"));
-    let sources = HashMap::from([("weather".to_string(), source)]);
-
-    let permissions = installed_gadget_permissions(&sources);
-
-    let items = &permissions["weather"];
-    assert_eq!(kinds(items), vec![&Permission::Clipboard]);
-    assert_eq!(items[0].change, Change::Unchanged);
-}
 
 #[test]
 fn a_manifests_declared_grants_list_as_unchanged_items() {

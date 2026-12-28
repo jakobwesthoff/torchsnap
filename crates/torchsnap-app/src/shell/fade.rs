@@ -66,12 +66,6 @@ pub fn close_faded(id: WindowId, cx: &mut App) {
     registry::close_after(id, wait + duration, cx);
 }
 
-/// Whether [`close_faded`] fades the window `id` out, as opposed to
-/// closing it at once.
-pub fn fades_out(id: WindowId, cx: &mut App) -> bool {
-    fade_out_duration(id, cx).is_some()
-}
-
 /// How long the window `id` fades out for. `None` for a window without a
 /// fade and under Reduce motion.
 fn fade_out_duration(id: WindowId, cx: &mut App) -> Option<Duration> {

@@ -12,14 +12,11 @@
 //! Wording is left to the install review window; this module fixes the
 //! structure.
 
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
 use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
-use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 
 // =========================================================
 // Permissions
@@ -455,25 +452,6 @@ pub fn declared_permission_items(
     declared_permissions(declared, database_bytes)
         .into_iter()
         .map(|permission| item(permission, Change::Unchanged))
-        .collect()
-}
-
-/// Permissions of every loaded WASM gadget, for the gadget cards in
-/// the settings. Nothing is being compared there, so every item is
-/// `Unchanged`.
-pub fn installed_gadget_permissions(
-    sources: &HashMap<String, Arc<dyn GadgetSource>>,
-) -> HashMap<String, Vec<PermissionItem>> {
-    sources
-        .iter()
-        .map(|(id, source)| {
-            let manifest = source.manifest();
-            let items = declared_permission_items(
-                manifest.permissions.as_ref(),
-                self::database_bytes(manifest),
-            );
-            (id.clone(), items)
-        })
         .collect()
 }
 
