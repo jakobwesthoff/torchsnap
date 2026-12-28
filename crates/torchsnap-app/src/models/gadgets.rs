@@ -446,11 +446,6 @@ pub fn crash_notice_text(name: &str) -> String {
     format!("{name} crashed and was turned off")
 }
 
-/// What the launcher notice says about several gadgets that crashed.
-pub fn crash_notice_plural_text(count: usize) -> String {
-    format!("{count} gadgets crashed and were turned off")
-}
-
 /// What Settings say under a gadget's switch, and on its page, after
 /// it crashed. The cause is technical and stays in the log file and the
 /// developer console.

@@ -255,10 +255,6 @@ fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
         "Clipboard crashed and was turned off"
     );
     assert_eq!(
-        crash_notice_plural_text(3),
-        "3 gadgets crashed and were turned off"
-    );
-    assert_eq!(
         crash_banner_text("Clipboard"),
         "Clipboard crashed and was turned off. Details in the log file."
     );

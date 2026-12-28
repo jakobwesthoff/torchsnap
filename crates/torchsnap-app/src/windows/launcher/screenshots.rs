@@ -1868,6 +1868,8 @@ fn launcher_crash_notice(
             let fake = FakeGadgets::new(vec![
                 native("clipboard-manager", "Clipboard"),
                 native("app-launcher", "App Launcher"),
+                native("weather", "Weather"),
+                native("notes", "Notes"),
             ]);
             fake.set_crashes(crashed.iter().copied());
             let gadgets = gadgets_model(fake, settings.clone(), cx);
@@ -1900,6 +1902,13 @@ const ONE_CRASH: &[(&str, &str)] = &[(
     "app-launcher",
     "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
 )];
+
+const FOUR_CRASHES: &[(&str, &str)] = &[
+    ("app-launcher", "wasm trap"),
+    ("clipboard-manager", "wasm trap"),
+    ("notes", "wasm trap"),
+    ("weather", "wasm trap"),
+];
 
 const TWO_CRASHES: &[(&str, &str)] = &[
     (
@@ -2239,6 +2248,14 @@ fn launcher_crash_notice_without_results() {
 fn launcher_crash_notice_plural() {
     check_both("launcher-crash-notice-plural", |appearance| {
         launcher_crash_notice(appearance, TWO_CRASHES, true)
+    });
+}
+
+/// More notices than have rows: the third row counts the rest.
+#[test]
+fn launcher_crash_notice_more() {
+    check_both("launcher-crash-notice-more", |appearance| {
+        launcher_crash_notice(appearance, FOUR_CRASHES, true)
     });
 }
 

@@ -41,6 +41,7 @@ use crate::ports::launcher::{
     SourcedEntry, UpdateEntry, ViewExcerpt, ViewSink,
 };
 use crate::test_support::mock_launcher::ViewCall;
+use crate::windows::launcher::notice_bar;
 
 // =========================================================
 // A port with views
@@ -959,19 +960,11 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
 }
 
 #[test]
-fn an_ended_session_says_what_happened_unless_the_user_did_it() {
+fn an_ended_session_says_what_happened_unless_the_user_did_it_or_a_notice_says_it() {
+    assert_eq!(end_line(EndReason::Crashed, "Calculator"), None);
+    assert_eq!(end_line(EndReason::Disabled, "Calculator"), None);
     assert_eq!(
-        end_line(EndReason::Crashed, "Calculator", false).as_deref(),
-        Some("Calculator: stopped working")
-    );
-    assert_eq!(
-        end_line(EndReason::Crashed, "Calculator", true),
-        None,
-        "the notice says it"
-    );
-    assert_eq!(end_line(EndReason::Disabled, "Calculator", false), None);
-    assert_eq!(
-        end_line(EndReason::Failed, "Calculator", false).as_deref(),
+        end_line(EndReason::Failed, "Calculator").as_deref(),
         Some("Calculator: could not continue")
     );
 }
@@ -2053,10 +2046,9 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
     launcher.read_with(cx, |launcher, _| {
         assert!(launcher.view.is_none());
         assert!(launcher.stack.is_empty());
-        assert_eq!(
-            launcher.footer_text().as_deref(),
-            Some("calculator: stopped working")
-        );
+        // The crash's record arrives after the end of its view, and the
+        // notice made from it names the gadget.
+        assert_eq!(launcher.footer_text(), None);
     });
     assert_eq!(field(&launcher, cx), "a");
     assert_eq!(port.searches(), ["a"]);
@@ -4020,7 +4012,7 @@ fn cancel_hands_focus_to_the_field_also_when_a_control_of_the_card_had_it(cx: &m
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
     launcher.update(cx, |launcher, cx| {
-        launcher.notice = Some("Clipboard could not start".to_owned());
+        launcher.notices = vec![clipboard_notice()];
         cx.notify();
     });
     cx.run_until_parked();
@@ -4928,7 +4920,7 @@ fn calc_with_notice<'a>(
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = on_fruit(port, false, cx);
     launcher.update(cx, |launcher, cx| {
-        launcher.notice = Some("Clipboard could not start".to_owned());
+        launcher.notices = vec![clipboard_notice()];
         cx.notify();
     });
     cx.run_until_parked();
@@ -5066,7 +5058,7 @@ fn a_focused_button_that_leaves_the_card_hands_focus_to_the_field(cx: &mut TestA
     assert!(in_content(&launcher, cx));
 
     launcher.update(cx, |launcher, cx| {
-        launcher.notice = None;
+        launcher.notices.clear();
         cx.notify();
     });
     cx.run_until_parked();
@@ -5121,7 +5113,7 @@ fn the_delete_key_with_a_control_of_the_card_focused_asks_and_return_confirms(
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
     launcher.update(cx, |launcher, cx| {
-        launcher.notice = Some("Clipboard could not start".to_owned());
+        launcher.notices = vec![clipboard_notice()];
         cx.notify();
     });
     cx.run_until_parked();
@@ -9127,4 +9119,14 @@ fn nothing_is_recorded_while_the_view_trace_is_off(cx: &mut TestAppContext) {
 
     assert!(recorded().is_empty());
     assert_eq!(crate::view_trace::read(None).expect("reads").next, 0);
+}
+
+/// The notice of a gadget, for tests of the card's controls.
+fn clipboard_notice() -> notice_bar::Notice {
+    notice_bar::Notice::Gadget(notice_bar::GadgetProblem {
+        key: "clipboard-manager".to_owned(),
+        name: "Clipboard".to_owned(),
+        line: "Clipboard could not start".to_owned(),
+        crashed: false,
+    })
 }

@@ -22,8 +22,8 @@ A single gadget that fails to load or enable is already visible:
 - A load failure reaches the host as an `Err` from `Gadget::enable`. The
   host keeps it per gadget and shows it under the gadget's switch in
   Settings with a Retry button (ADR 0012). The launcher shows
-  a notice under the search row ("Clipboard failed to start", "2 gadgets
-  failed to start") with buttons to open the Gadgets page and to dismiss it.
+  a notice under the search row ("Clipboard failed to start") with
+  buttons to open the Gadgets page and to dismiss it.
 - A gadget the loader skips is recorded in `GadgetHost::load_failures()`
   and shown as "<name> could not be loaded: <reason>" in the notice and
   on the Gadgets page.
@@ -31,17 +31,15 @@ A single gadget that fails to load or enable is already visible:
   followed by a failing recompile, fails `enable()` with one message,
   "<name> could not be compiled: <reason>" (`CachedComponent`).
 
-The launcher notice is built in `Launcher::gadget_problems` and
-`Launcher::refresh_notice` (`crates/torchsnap-app/src/windows/launcher/mod.rs`,
-checked on 2026-11-20). Several problems fold
-into one line by kind: "N gadgets could not be loaded", "N gadgets
-failed to start", "N gadgets failed to start or load", the crash text,
-or "N gadgets have a problem".
+The launcher's notices are computed by `notices` in
+`crates/torchsnap-app/src/windows/launcher/notice_bar.rs` (checked on
+2026-12-27). Each gadget with a problem has a notice of its own. Up to
+three show as rows; with more, the third row reads "and N more".
 
 ## Remaining
 
 Every gadget failing at once is still reported like any other count of
-failures ("6 gadgets failed to start"), with no sign that the whole host
+failures (two notices and "and 4 more"), with no sign that the whole host
 is broken and no comparison with how many gadgets there are. Add a check after
 startup that compares the number of gadgets loaded with the number
 enabled. When all, or an unusually large share, failed, say so once and

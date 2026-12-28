@@ -633,14 +633,12 @@ pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t P
     find(tree, &path::child("", path::key_of(tree), 0), at)
 }
 
-/// The footer line for a session that ended without the launcher
-/// closing it. A gadget turned off by the user says nothing; a crash the
-/// launcher's notice already names needs no second line.
-pub(super) fn end_line(reason: EndReason, name: &str, crash_noticed: bool) -> Option<String> {
+/// The footer line for a session that ended without the launcher closing
+/// it. A gadget turned off by the user says nothing, and a crash has its
+/// own notice.
+pub(super) fn end_line(reason: EndReason, name: &str) -> Option<String> {
     match reason {
-        EndReason::Crashed if crash_noticed => None,
-        EndReason::Crashed => Some(format!("{name}: stopped working")),
-        EndReason::Disabled => None,
+        EndReason::Crashed | EndReason::Disabled => None,
         EndReason::Failed => Some(format!("{name}: could not continue")),
     }
 }
@@ -1324,8 +1322,7 @@ impl Launcher {
                 self.confirm = None;
                 let ended = self.view.take();
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let noticed = self.crash_noticed(&gadget, cx);
-                let line = end_line(reason, &name, noticed).map(FooterLine::error);
+                let line = end_line(reason, &name).map(FooterLine::error);
                 self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
             }
@@ -1667,17 +1664,6 @@ impl Launcher {
                 .port
                 .report_painted(&open.session, version);
         }
-    }
-
-    /// Whether the launcher's notice already names `gadget`'s crash.
-    fn crash_noticed(&self, gadget: &GadgetId, cx: &Context<Self>) -> bool {
-        self.notice.is_some()
-            && self
-                .gadgets
-                .read(cx)
-                .crashed_gadgets()
-                .iter()
-                .any(|(id, _)| id == gadget)
     }
 
     /// Whether the view shows as busy now.

@@ -13,9 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows: a failed start together with a reported problem, and the notes about
   slow or stuck calls. When a change waits for a restart, the page names it
   under the gadget's switch.
+- The launcher shows several notices at once, each with its own **Dismiss**,
+  instead of one line that counts the gadgets with a problem. From four
+  notices on, the third line reads "and 2 more" and leads to the gadget
+  settings. Crashed gadgets come first.
 
 ### Fixed
 
+- A crash of a gadget was named nowhere in the launcher while another notice
+  covered the gadget's one.
 - In a masked field, such as a secret in a gadget's settings, the keys that
   delete a word now delete only the selection when there is one, as in other
   fields. They deleted everything on one side of the cursor before.
