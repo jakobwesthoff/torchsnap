@@ -5,7 +5,7 @@
 use std::sync::{LazyLock, Mutex};
 use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
 
@@ -3085,7 +3085,7 @@ fn the_best_inline_of_all_gadgets_is_the_last_one_sent() {
 /// A gadget that claims `o:` and writes down the order of every search
 /// call it gets.
 struct OrderRecorder {
-    orders: Mutex<Vec<torchsnap_gadget_services::host_api::entry_store::SearchOrder>>,
+    orders: Mutex<Vec<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
 }
 
 impl ErasedSearch for OrderRecorder {
@@ -3093,7 +3093,7 @@ impl ErasedSearch for OrderRecorder {
         &self,
         _query: &str,
         _matched_prefix: Option<&str>,
-        order: torchsnap_gadget_services::host_api::entry_store::SearchOrder,
+        order: torchsnap_gadget_services::host_api::search_order::SearchOrder,
     ) -> Option<GadgetResponse> {
         self.orders.lock().expect("not poisoned").push(order);
         Some(GadgetResponse::Results(Vec::new()))

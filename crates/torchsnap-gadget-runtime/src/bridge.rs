@@ -27,8 +27,8 @@ use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, GadgetResponse, NativeOutcome,
 };
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
 use torchsnap_base::console::{Level, Log};

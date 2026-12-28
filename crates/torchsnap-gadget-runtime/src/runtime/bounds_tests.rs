@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use torchsnap_base::console::testing::{collecting_console, quiet_console};
 

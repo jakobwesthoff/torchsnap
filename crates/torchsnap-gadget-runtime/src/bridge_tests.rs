@@ -2584,9 +2584,9 @@ fn answered(response: &Option<GadgetResponse>) -> bool {
 /// The orders of three searches of the host, oldest first: two of one
 /// generation, then the keystroke search of the next one.
 fn three_host_orders() -> [SearchOrder; 3] {
-    let store = torchsnap_gadget_services::host_api::entry_store::EntryStore::new();
-    let earlier = store.begin_search();
-    let later = store.begin_search();
+    let earlier =
+        torchsnap_gadget_services::host_api::search_order::SearchGeneration::default().next();
+    let later = earlier.next();
     [
         SearchOrder {
             generation: earlier,

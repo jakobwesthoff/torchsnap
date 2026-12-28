@@ -7,8 +7,8 @@ use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};
 

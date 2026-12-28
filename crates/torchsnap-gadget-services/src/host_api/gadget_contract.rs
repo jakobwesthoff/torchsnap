@@ -37,7 +37,7 @@
 // via the factory-based registration API.
 // =========================================================
 
-use crate::host_api::entry_store::SearchOrder;
+use crate::host_api::search_order::SearchOrder;
 use std::sync::Arc;
 
 use anyhow::Context as _;

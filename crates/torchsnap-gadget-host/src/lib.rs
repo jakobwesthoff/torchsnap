@@ -47,9 +47,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
     ScoredEntry, SearchMessage, SourcedEntry,
 };
-use torchsnap_gadget_services::host_api::entry_store::{
-    EntryStore, InlineUnresolved, SearchGeneration, SearchOrder,
-};
+use torchsnap_gadget_services::host_api::entry_store::{EntryStore, InlineUnresolved};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
@@ -57,6 +55,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::{
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
 use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
 use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
+use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
 use torchsnap_gadget_services::host_api::shortcuts::{
     LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
     ShortcutRequest, plan_shortcuts,

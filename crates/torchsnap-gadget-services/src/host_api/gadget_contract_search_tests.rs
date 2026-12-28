@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::host_api::commands::types::InlineAnswer;
-use crate::host_api::entry_store::SearchOrder;
+use crate::host_api::search_order::SearchOrder;
 use crate::host_api::user_stamp::UserStamp;
 use serde::{Deserialize, Serializer};
 use std::sync::LazyLock;

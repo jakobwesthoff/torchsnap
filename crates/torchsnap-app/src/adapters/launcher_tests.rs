@@ -4,7 +4,7 @@
 
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};
 

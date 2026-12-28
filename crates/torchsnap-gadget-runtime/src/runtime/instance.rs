@@ -67,7 +67,7 @@ pub struct WasmGadgetInstance {
     /// The newest search call in host order this instance was asked. An
     /// order has two parts, which cannot be raised atomically, so a lock
     /// holds it.
-    newest_search: Mutex<Option<torchsnap_gadget_services::host_api::entry_store::SearchOrder>>,
+    newest_search: Mutex<Option<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
     /// Told when a search has compared its order with the newest one,
     /// before it waits for the store. Set by the slot that builds the
     /// instance.
@@ -1198,7 +1198,7 @@ impl WasmGadgetInstance {
         &self,
         query: &str,
         matched_prefix: Option<&str>,
-        order: torchsnap_gadget_services::host_api::entry_store::SearchOrder,
+        order: torchsnap_gadget_services::host_api::search_order::SearchOrder,
     ) -> anyhow::Result<Option<(crate::ui_tree::SearchAnswer, bool)>> {
         use crate::ui_tree::SearchAnswer;
 

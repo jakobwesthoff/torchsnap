@@ -33,37 +33,7 @@ use torchsnap_ui_kit::{Actions, Slot};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
 use crate::host_api::commands::types::ScoredEntry;
-
-/// Identifies one `search()` call. Returned by
-/// [`EntryStore::begin_search`] and passed back with every
-/// insert for that search.
-/// A later search has a greater generation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SearchGeneration(u64);
-
-/// Where a call of a gadget's `search` stands among the searches of the
-/// host, so a gadget that answers one call at a time can skip a call that a
-/// newer one overtook. The later call compares as greater.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SearchOrder {
-    /// The search the call is made for.
-    pub generation: SearchGeneration,
-    /// Orders the calls of one generation: the keystroke search before its
-    /// refreshes, and two refreshes by when the host made them.
-    pub sequence: u64,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl SearchOrder {
-    /// The order of the first search of a host, for a test that makes no
-    /// other: calls that carry it are never skipped for one another.
-    pub fn of_a_first_search() -> Self {
-        Self {
-            generation: SearchGeneration(1),
-            sequence: 0,
-        }
-    }
-}
+use crate::host_api::search_order::SearchGeneration;
 
 /// The one inline view on screen, kept apart from the rows: a row whose
 /// id equals the inline's key must neither replace nor run the other's
@@ -105,7 +75,7 @@ impl EntryStore {
     pub fn new() -> Self {
         Self {
             inner: RwLock::new(Inner {
-                generation: SearchGeneration(0),
+                generation: SearchGeneration::default(),
                 entries: HashMap::new(),
                 inline: None,
             }),
@@ -116,7 +86,7 @@ impl EntryStore {
     /// returned generation the only one whose inserts are kept.
     pub fn begin_search(&self) -> SearchGeneration {
         let mut inner = self.inner.write().expect("entry store not poisoned");
-        inner.generation = SearchGeneration(inner.generation.0 + 1);
+        inner.generation = inner.generation.next();
         inner.entries.clear();
         inner.inline = None;
         inner.generation

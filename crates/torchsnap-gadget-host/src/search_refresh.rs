@@ -27,7 +27,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_runtime::RuntimeTimers;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_runtime::runtime::lane::Timers;
-use torchsnap_gadget_services::host_api::entry_store::SearchGeneration;
+use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
 /// How long a gadget waits between two refresh runs.

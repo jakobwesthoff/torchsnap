@@ -23,7 +23,7 @@ use crate::runtime::WasmRuntime;
 use torchsnap_base::console::Level;
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
-use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
 use crate::runtime::requests::{MAX_RUNNING_NETWORK_REQUESTS, MAX_WAITING_NETWORK_REQUESTS};
