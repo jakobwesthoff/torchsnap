@@ -554,6 +554,25 @@ fn settings_gadgets_problem() {
     check_prepared("gadgets-problem", "gadgets", a_problem_of_the_calculator);
 }
 
+fn a_problem_and_a_host_note_of_the_calculator(gadgets: &FakeGadgets) {
+    a_problem_of_the_calculator(gadgets);
+    gadgets.set_host_notes([(
+        "calculator",
+        vec!["A call to this gadget took more than 10 seconds"],
+    )]);
+}
+
+/// The page of the calculator with the problem it reported and a note of
+/// the host, one banner each.
+#[test]
+fn settings_gadget_page_notes() {
+    check_prepared(
+        "gadget-page-notes",
+        "calculator",
+        a_problem_and_a_host_note_of_the_calculator,
+    );
+}
+
 fn check(section: &'static str) {
     check_named(section, section, WINDOW_SIZE.1);
 }

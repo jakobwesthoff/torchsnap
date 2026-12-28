@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A gadget's page in Settings shows everything its row on the Gadgets page
+  shows: a failed start together with a reported problem, and the notes about
+  slow or stuck calls. When a change waits for a restart, the page names it
+  under the gadget's switch.
+
 ### Fixed
 
 - In a masked field, such as a secret in a gadget's settings, the keys that

@@ -434,6 +434,59 @@ fn the_page_of_a_running_gadget_shows_the_problem_it_reported_and_offers_no_retr
 }
 
 #[gpui::test]
+fn the_page_of_a_gadget_shows_every_notice_of_it(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_failures([("calculator", "no memory")]);
+    fake.set_problems([("calculator", "the token expired")]);
+    fake.set_host_notes([(
+        "calculator",
+        vec!["a call took too long", "a picture hangs"],
+    )]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    for card in [
+        "start-failure-calculator",
+        "problem-calculator",
+        "host-note-calculator-0",
+        "host-note-calculator-1",
+    ] {
+        assert!(cx.debug_bounds(card).is_some(), "{card}");
+    }
+}
+
+#[gpui::test]
+fn the_page_of_a_switched_off_gadget_shows_the_hosts_notes(cx: &mut TestAppContext) {
+    let fake = app_over(
+        cx,
+        &[("calculator", "Calculator")],
+        FakeSettings::new([("enabled.calculator", serde_json::json!(false))]),
+    );
+    fake.set_crashes([("calculator", "wasm trap")]);
+    fake.set_host_notes([("calculator", vec!["the SQL worker gave up"])]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("crash-calculator").is_some());
+    assert!(cx.debug_bounds("host-note-calculator-0").is_some());
+}
+
+#[gpui::test]
+fn the_page_of_a_gadget_says_what_waits_for_a_restart(cx: &mut TestAppContext) {
+    use crate::test_support::install::{FakeInstall, install_model, pending_gadget};
+    let _fake = app(cx, &[("calculator", "Calculator")]);
+    cx.update(|cx| {
+        let removal = pending_gadget(torchsnap_install::pending::PendingKind::Uninstalled);
+        let installs = FakeInstall::new(Vec::new(), vec![("calculator", removal)]);
+        crate::install::provide(install_model(installs, cx), cx);
+    });
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("gadget-restart-reason").is_some());
+}
+
+#[gpui::test]
 fn the_page_of_a_gadget_lists_its_prefixes_and_marks_the_one_it_lost(cx: &mut TestAppContext) {
     let fake = app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
     fake.set_prefixes("calculator", &[("=", None), ("!", Some("bangs"))]);

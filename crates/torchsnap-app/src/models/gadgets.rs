@@ -324,20 +324,27 @@ impl GadgetsModel {
     pub fn crashed_gadgets(&self) -> Vec<(GadgetId, String)> {
         self.crashes
             .keys()
-            .map(|id| {
-                let name = self
-                    .gadgets
-                    .iter()
-                    .find(|gadget| &gadget.id == id)
-                    .map_or(id.as_str().to_owned(), |gadget| gadget.name.clone());
-                (id.clone(), name)
-            })
+            .map(|id| (id.clone(), self.name_of(id)))
             .collect()
     }
 
     /// The gadgets the loader skipped.
     pub fn load_failures(&self) -> &[LoadFailure] {
         &self.load_failures
+    }
+
+    /// Whether the host loaded the gadget `id`.
+    pub fn is_loaded(&self, id: &GadgetId) -> bool {
+        self.gadgets.iter().any(|gadget| gadget.id == *id)
+    }
+
+    /// The name of the gadget `id`, or its id when the list does not know
+    /// it.
+    pub fn name_of(&self, id: &GadgetId) -> String {
+        self.gadgets
+            .iter()
+            .find(|gadget| gadget.id == *id)
+            .map_or_else(|| id.to_string(), |gadget| gadget.name.clone())
     }
 
     /// The keys of every problem the launcher notice reports now, under
