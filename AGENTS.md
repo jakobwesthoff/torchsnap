@@ -14,10 +14,14 @@
 
 ## Tests and quality gates
 
-- At the start of a session, before the first change that can affect
-  the gates' outcome, run `just fullcycle` once to get a baseline. If
-  the baseline already fails, tell the user what fails and propose
+- Work that starts from `main` needs no full run before the first
+  change, as every code change there has passed `just fullcycle`. Run
+  it once first when you start from a branch whose last full run you
+  don't know, or on a machine or toolchain that has not built this
+  repository before. If it fails, tell the user what fails and propose
   fixing it before starting the other work.
+- When a test fails that your change should not touch, run that test on
+  the commit you started from before you look for the cause.
 - Every piece of code you touch gets thorough test coverage, edited code
   as much as new code. Cover the behavior of each changed path,
   including its error and edge cases, not just the happy path.
