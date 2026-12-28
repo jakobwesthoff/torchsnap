@@ -224,6 +224,85 @@ fn a_disc_is_ejected_from_the_drive_the_computer_has() {
     assert_eq!(system_calls(&session).eject_disc, None, "without the tool");
 }
 
+const PLASMA: [&str; 2] = ["org.kde.ksmserver", "org.freedesktop.ScreenSaver"];
+
+#[test]
+fn plasma_restarts_shuts_down_and_logs_out_with_its_own_service() {
+    let (_folder, mut session) = session(&PLASMA, &[]);
+    session.logind = Some(ALL_OF_LOGIND);
+
+    let calls = system_calls(&session);
+
+    let expected = |method| {
+        (
+            Bus::Session,
+            "org.kde.Shutdown",
+            "/Shutdown",
+            "org.kde.Shutdown",
+            method,
+            Arguments::None,
+        )
+    };
+    assert_eq!(bus_call(&calls.restart), expected("logoutAndReboot"));
+    assert_eq!(bus_call(&calls.shut_down), expected("logoutAndShutdown"));
+    assert_eq!(bus_call(&calls.log_out), expected("logout"));
+}
+
+#[test]
+fn plasma_switches_its_theme_and_starts_its_screen_saver() {
+    let (_folder, session) = session(&PLASMA, &["kreadconfig6", "plasma-apply-lookandfeel"]);
+
+    let calls = system_calls(&session);
+
+    assert!(
+        matches!(calls.dark_mode, Some(Call::TogglePlasmaTheme(_))),
+        "{:?}",
+        calls.dark_mode
+    );
+    let name = "org.freedesktop.ScreenSaver";
+    assert_eq!(
+        bus_call(&calls.screen_saver),
+        (
+            Bus::Session,
+            name,
+            "/org/freedesktop/ScreenSaver",
+            name,
+            "SetActive",
+            Arguments::Flag(true)
+        )
+    );
+}
+
+#[test]
+fn the_freedesktop_screen_saver_of_another_desktop_is_not_started() {
+    let (_folder, session) = session(&["org.freedesktop.ScreenSaver"], &[]);
+    assert_eq!(system_calls(&session).screen_saver, None);
+}
+
+#[test]
+fn plasma_empties_the_trash_with_its_own_tool_also_where_gio_is_installed() {
+    let (folder, mut session) = session(&PLASMA, &["ktrash6"]);
+    session.gio = Some(PathBuf::from("/usr/bin/gio"));
+
+    assert_eq!(
+        system_calls(&session).empty_trash,
+        Some(Call::Tool {
+            program: folder.path().join("ktrash6"),
+            arguments: vec!["--empty".to_owned()],
+        })
+    );
+}
+
+/// KDE's tools can be installed next to another desktop.
+#[test]
+fn without_a_running_plasma_its_tools_are_not_used() {
+    let (_folder, session) = session(
+        &[],
+        &["ktrash6", "kreadconfig6", "plasma-apply-lookandfeel"],
+    );
+    assert_eq!(system_calls(&session), SystemCalls::default());
+}
+
 #[test]
 fn each_call_turns_on_its_feature() {
     let (_folder, mut session) = session(&GNOME, &["gsettings", "eject"]);

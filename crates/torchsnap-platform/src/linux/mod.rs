@@ -80,7 +80,9 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
 fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
     use system_actions::{
         SystemCalls, eject::Eject, gio_trash::GioTrash, gnome_color_scheme::GnomeColorScheme,
-        gnome_screen_saver::GnomeScreenSaver, gnome_session::GnomeSessionManager, logind::Logind,
+        gnome_screen_saver::GnomeScreenSaver, gnome_session::GnomeSessionManager, ktrash::Ktrash,
+        logind::Logind, plasma_dark_mode::PlasmaDarkMode, plasma_screen_saver::PlasmaScreenSaver,
+        plasma_shutdown::PlasmaShutdown,
     };
 
     let logind = Logind::from_session(session);
@@ -88,6 +90,7 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
     // lose unsaved work without a question.
     let end = GnomeSessionManager::from_session(session)
         .map(|way| way.session_end())
+        .or_else(|| PlasmaShutdown::from_session(session).map(|way| way.session_end()))
         .or_else(|| logind.as_ref().map(Logind::session_end))
         .unwrap_or_default();
     SystemCalls {
@@ -96,9 +99,16 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
         restart: end.restart,
         shut_down: end.shut_down,
         log_out: end.log_out,
-        dark_mode: GnomeColorScheme::from_session(session).map(GnomeColorScheme::toggle_call),
-        empty_trash: GioTrash::from_session(session).map(|way| way.empty_call()),
-        screen_saver: GnomeScreenSaver::from_session(session).map(|way| way.start_call()),
+        dark_mode: GnomeColorScheme::from_session(session)
+            .map(GnomeColorScheme::toggle_call)
+            .or_else(|| PlasmaDarkMode::from_session(session).map(PlasmaDarkMode::toggle_call)),
+        // Plasma's tool comes first: `gio` is installed there too and fails.
+        empty_trash: Ktrash::from_session(session)
+            .map(|way| way.empty_call())
+            .or_else(|| GioTrash::from_session(session).map(|way| way.empty_call())),
+        screen_saver: GnomeScreenSaver::from_session(session)
+            .map(|way| way.start_call())
+            .or_else(|| PlasmaScreenSaver::from_session(session).map(|way| way.start_call())),
         eject_disc: Eject::from_session(session).map(|way| way.eject_call()),
     }
 }

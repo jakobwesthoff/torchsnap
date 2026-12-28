@@ -14,7 +14,12 @@ pub(super) mod gio_trash;
 pub(super) mod gnome_color_scheme;
 pub(super) mod gnome_screen_saver;
 pub(super) mod gnome_session;
+pub(super) mod ktrash;
 pub(super) mod logind;
+mod plasma;
+pub(super) mod plasma_dark_mode;
+pub(super) mod plasma_screen_saver;
+pub(super) mod plasma_shutdown;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -39,6 +44,8 @@ pub(super) enum Call {
     Bus(BusCall),
     /// Reading GNOME's colour scheme and writing the other one.
     ToggleColorScheme(gnome_color_scheme::GnomeColorScheme),
+    /// Reading KDE Plasma's global theme and applying the other one.
+    TogglePlasmaTheme(plasma_dark_mode::PlasmaDarkMode),
 }
 
 impl Call {
@@ -52,6 +59,7 @@ impl Call {
             Self::Bus(call) => async_io::block_on(call.send(session_bus))
                 .map_err(|source| PlatformError::failed(operation, source)),
             Self::ToggleColorScheme(scheme) => scheme.toggle(operation),
+            Self::TogglePlasmaTheme(theme) => theme.toggle(operation),
         }
     }
 }
