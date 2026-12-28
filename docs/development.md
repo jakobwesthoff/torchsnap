@@ -258,11 +258,21 @@ tests with full debug info for that run:
 `CARGO_PROFILE_DEV_DEBUG=true` adds variable info to a debug build
 (`.cargo/config.toml`).
 
-The tests of a module live in a file next to it, `<module>_tests.rs`,
-which the module declares with
-`#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`. A `tests.rs`
-holds the tests of a directory module. No production file has its tests
-inline. The architecture test tells test code by these names.
+## Where the tests of a module live
+
+We keep tests out of the production files. When you write the first test
+of a module, put it into a file next to it, `<module>_tests.rs`, and
+declare that file in the module:
+
+```rust
+#[cfg(test)]
+#[path = "<module>_tests.rs"]
+mod tests;
+```
+
+A module that is a directory has its tests in a `tests.rs` inside it.
+Please stick to these names, as the architecture test uses them to tell
+test code from production code.
 
 ## Other recipes
 
@@ -969,10 +979,12 @@ Most models don't name the host logic at all. Each one reaches it
 through a trait of its own in `src/ports/`, its port. A port takes and
 returns plain data, never a GPUI type. A call that opens something with a
 lifetime, a search or a view, returns a handle to it instead, and dropping
-the handle cancels the search or closes the view. The adapters in
-`src/adapters/` implement the ports over the host logic. In tests, a model gets a fake
-port from `src/test_support/` instead. Windows never name an adapter or
-the bridge, and the architecture test makes sure of it.
+the handle cancels the search or closes the view.
+
+The adapters in `src/adapters/` implement the ports over the host logic. In
+tests, a model gets a fake port from `src/test_support/` instead. Windows
+never name an adapter or the bridge, and the architecture test makes sure
+of it.
 
 The maintenance model and the Welcome window's model are the
 exceptions. They hold the stores of the host logic they show and have no
