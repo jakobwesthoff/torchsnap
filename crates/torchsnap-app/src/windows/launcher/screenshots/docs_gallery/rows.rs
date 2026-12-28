@@ -271,7 +271,7 @@ pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::gadgets(
     "light",
     gadget_rows::system_commands,
     |answer| gadget_rows::system_commands_is_done(&native_rows::rows_of(answer)),
-    Some("the System Commands gadget lists commands on macOS only"),
+    Some("only some Linux desktops have the command the scene shows"),
 );
 
 pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
