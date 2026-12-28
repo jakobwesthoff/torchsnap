@@ -1,0 +1,28 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the host asks of `HostServices`.
+
+#[cfg(test)]
+mod capabilities_tests;
+#[cfg(test)]
+mod effects_tests;
+#[cfg(test)]
+mod inline_tests;
+#[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
+mod native_views_tests;
+#[cfg(test)]
+mod problems_tests;
+#[cfg(test)]
+mod refresh_tests;
+#[cfg(test)]
+mod search_tests;
+#[cfg(test)]
+mod shortcuts_tests;
+#[cfg(test)]
+mod stamps_tests;
+#[cfg(test)]
+mod support;

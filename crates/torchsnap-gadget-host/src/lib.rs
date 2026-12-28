@@ -3113,5 +3113,4 @@ pub(crate) mod tests;
 // =========================================================
 
 #[cfg(test)]
-#[path = "host_services_tests.rs"]
 mod host_services_tests;

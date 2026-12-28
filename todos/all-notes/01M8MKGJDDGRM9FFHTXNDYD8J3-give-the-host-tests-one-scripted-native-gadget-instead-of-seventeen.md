@@ -14,7 +14,7 @@ The tests of the gadget host and of the app's adapters implement the `Gadget` an
 
 Types that implement `Gadget` in test code (`rg 'impl .*Gadget for'` over `crates/`, 2026-11-29):
 
-- `crates/torchsnap-gadget-host/src/host_services_tests.rs` (4526 lines on 2026-12-05), nine: `ShortcutGadget` (line 22), `CrashingGadget` (146), `GatedStart` (296), `StampGadget` (723), `RefreshGadget` (1245), `NativeGadget` (1666), `ScriptedGadget` (2467), `OrderRecorder` (2650), `FailingStart` (3270). Together about 575 lines of struct, constructor and the two trait impls.
+- `crates/torchsnap-gadget-host/src/host_services_tests/`, nine: `ShortcutGadget`, `CrashingGadget`, `StampGadget`, `RefreshGadget` (`support.rs`), `GatedStart` (`lifecycle_tests.rs`), `NativeGadget` (`native_views_tests.rs`), `ScriptedGadget`, `FailingStart` (`inline_tests.rs`), `OrderRecorder` (`search_tests.rs`). Together about 575 lines of struct, constructor and the two trait impls.
 - `crates/torchsnap-gadget-host/src/tests.rs`: `MockGadget` (62) and `RecordingGadget`, the latter used 96 times in that file.
 - `crates/torchsnap-gadget-host/src/lifecycle_tests.rs`: `TestGadget`.
 - `crates/torchsnap-app/src/adapters/launcher_tests.rs`: `CommandGadget`, `InlineGadget`, `ViewGadget`, `GatedGadget` (from line 772).
@@ -34,7 +34,7 @@ What would be lost: nothing in coverage.
 
 ## Effort and risk
 
-Medium, mechanical, test code only. `host_services_tests.rs` first, since it holds nine of them. The launcher port todo `01M8MJYPJG7TX3RC12X34V00ZQ` is the same change one layer up; doing both gives the app's adapter tests one fake on each side.
+Medium, mechanical, test code only. `host_services_tests/` first, since it holds nine of them. The launcher port todo `01M8MJYPJG7TX3RC12X34V00ZQ` is the same change one layer up; doing both gives the app's adapter tests one fake on each side.
 
 ## To assess
 
