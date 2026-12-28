@@ -1182,7 +1182,7 @@ Most are for development and tests.
 
 | Variable | Effect |
 |----------|--------|
-| `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascots and the bundled gadgets from, by default the one it was built from. |
+| `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascots from, by default the one it was built from. |
 | `TORCHSNAP_RESOURCE_DIR` | A directory laid out like the resource directory of an install, read before the install's own. For a binary that runs outside an install. |
 | `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: tests that load the built gadgets fail for a gadget without a build instead of skipping it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
 | `TORCHSNAP_BANG_URL` | The URL `just asset-bang-data` downloads the bang database from. |

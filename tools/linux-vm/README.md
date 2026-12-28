@@ -133,11 +133,14 @@ built image reaches the desktop in 20 to 40 seconds.
 
 ## Running Torchsnap in the guest
 
-A debug build reads the mascot export, the bundled gadgets and
-`THIRD-PARTY-NOTICES` from a checkout, by default the one it was built
-from, which the guest does not have. `TORCHSNAP_REPO_ROOT` names a copy
-of those files in the guest. The compile helper must sit next to the
-binary, since the app looks for it only there.
+A debug build reads the mascot export and `THIRD-PARTY-NOTICES` from a
+checkout, by default the one it was built from, which the guest does not
+have. `TORCHSNAP_REPO_ROOT` names a copy of those files in the guest.
+
+The bundled gadgets come from the folder `gadgets/` in the directory that
+`TORCHSNAP_RESOURCE_DIR` names. Without that variable the app starts with
+its built-in gadgets only. The compile helper must sit next to the binary,
+since the app looks for it only there.
 
 Build on the host:
 
@@ -146,19 +149,21 @@ cargo build -p torchsnap-app -p torchsnap-helper-compile
 just stage-bundled-gadgets
 ```
 
-Copy the build to `~/ts` in the guest, and the checkout files to
-`~/ts/repo`, each at its path in the checkout:
+Copy the build to `~/ts` in the guest, the checkout files to `~/ts/repo`,
+each at its path in the checkout, and the gadgets to
+`~/ts/resources/gadgets`:
 
 ```
 stage=$(mktemp -d)
-mkdir -p "$stage/repo/assets" "$stage/repo/target"
+mkdir -p "$stage/repo/assets" "$stage/resources"
 cp -R assets/mascot "$stage/repo/assets/"
-cp -R target/bundled-gadgets "$stage/repo/target/"
 cp THIRD-PARTY-NOTICES "$stage/repo/"
+cp -R target/bundled-gadgets "$stage/resources/gadgets"
 vm ssh 'mkdir -p ~/ts'
 vm copy-in target/debug/torchsnap ts/
 vm copy-in target/debug/torchsnap-helper-compile ts/
 vm copy-in "$stage/repo" ts/
+vm copy-in "$stage/resources" ts/
 ```
 
 Every start goes through one script, `~/ts/torchsnap-run`, since the
@@ -171,6 +176,7 @@ vm ssh 'cat > ~/ts/torchsnap-run && chmod +x ~/ts/torchsnap-run' <<'EOF'
 set -euo pipefail
 export TORCHSNAP_PROFILE_DIR="$HOME/ts/profile"
 export TORCHSNAP_REPO_ROOT="$HOME/ts/repo"
+export TORCHSNAP_RESOURCE_DIR="$HOME/ts/resources"
 exec "$HOME/ts/torchsnap" "$@"
 EOF
 ```
