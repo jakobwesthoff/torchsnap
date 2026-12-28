@@ -13,13 +13,13 @@ use torchsnap_gadget_sdk::ui::primitives::VirtualGridProps;
 /// A tree as the host takes it: every command the JSON the SDK sends.
 type Tree = ui::Primitive<String>;
 
-fn started() -> testing::TestGadget<EmojiPickerPlugin> {
-    testing::start::<EmojiPickerPlugin>().expect("the emoji picker starts")
+fn started() -> testing::TestGadget<EmojiPickerGadget> {
+    testing::start::<EmojiPickerGadget>().expect("the emoji picker starts")
 }
 
 /// A picker session opened on `query`, as typing ":" and the query
 /// opens it.
-fn picker(gadget: &testing::TestGadget<EmojiPickerPlugin>, query: &str) -> TestSession<PickerView> {
+fn picker(gadget: &testing::TestGadget<EmojiPickerGadget>, query: &str) -> TestSession<PickerView> {
     testing::open::<PickerView>(gadget, OpenRequest::new(query)).expect("the picker opens")
 }
 
@@ -118,7 +118,7 @@ fn used(id: &str, score: u32) -> FrecencyItem {
 }
 
 /// The emoji of every entry with a shortcode, in the browse order.
-fn browse_order(gadget: &mut testing::TestGadget<EmojiPickerPlugin>) -> Vec<String> {
+fn browse_order(gadget: &mut testing::TestGadget<EmojiPickerGadget>) -> Vec<String> {
     testing::with_gadget(gadget, |picker| {
         picker
             .catalogue
@@ -217,8 +217,8 @@ fn every_grouped_emoji_has_shortcodes() {
 
 #[test]
 fn the_colon_belongs_to_the_picker_view_and_no_search_runs_behind_it() {
-    assert!(<EmojiPickerPlugin as Gadget>::PREFIXES.is_empty());
-    let views = EmojiPickerPlugin::views();
+    assert!(<EmojiPickerGadget as Gadget>::PREFIXES.is_empty());
+    let views = EmojiPickerGadget::views();
     assert_eq!(views.len(), 1);
     assert_eq!(
         (

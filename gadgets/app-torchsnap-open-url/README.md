@@ -13,7 +13,7 @@ answered.
 
 ## What it uses
 
-- Entry point: `src/lib.rs`, with `define_gadget!(OpenUrlPlugin)`.
+- Entry point: `src/lib.rs`, with `define_gadget!(OpenUrlGadget)`.
 - Permissions in `manifest.toml`: `clipboard`, `website-metadata` and
   `opener` for `https` and `http`.
 - Tests: `src/tests.rs`.

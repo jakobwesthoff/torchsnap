@@ -45,11 +45,11 @@ use torchsnap_gadget_sdk::ui::tokens::{
 /// picker shares. It is parsed again at every start: the host releases
 /// the component when the gadget is switched off, so nothing carries over
 /// to keep.
-struct EmojiPickerPlugin {
+struct EmojiPickerGadget {
     catalogue: Arc<Catalogue>,
 }
 
-define_gadget!(EmojiPickerPlugin, views: [PickerView]);
+define_gadget!(EmojiPickerGadget, views: [PickerView]);
 
 // =========================================================
 // Tunables
@@ -418,11 +418,11 @@ impl View for PickerView {
     const PREFIX: Option<&'static str> = Some(":");
     const RECORD_FRECENCY: bool = true;
 
-    type Context = EmojiPickerPlugin;
+    type Context = EmojiPickerGadget;
     type Msg = PickerMsg;
 
     fn open(
-        picker: &EmojiPickerPlugin,
+        picker: &EmojiPickerGadget,
         request: OpenRequest,
     ) -> Result<(Self, Cmd<PickerMsg>), String> {
         let catalogue = Arc::clone(&picker.catalogue);
@@ -436,7 +436,7 @@ impl View for PickerView {
         Ok((view, Cmd::none()))
     }
 
-    fn update(&mut self, _: &EmojiPickerPlugin, event: Event<PickerMsg>) -> Cmd<PickerMsg> {
+    fn update(&mut self, _: &EmojiPickerGadget, event: Event<PickerMsg>) -> Cmd<PickerMsg> {
         match event {
             Event::Query(query) => {
                 self.matcher = Arc::new(ui::Matcher::new(&query));
@@ -644,14 +644,14 @@ fn cell(entry: &EmojiData, matcher: &ui::Matcher) -> ui::Primitive<PickerMsg> {
 // The gadget
 // =========================================================
 
-impl Gadget for EmojiPickerPlugin {
+impl Gadget for EmojiPickerGadget {
     // Every action belongs to a cell of the view.
     type Msg = Never;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Never>), String> {
         let catalogue = Arc::new(Catalogue::new(parse_emoji_data()));
         info!("Emoji picker enabled");
-        Ok((EmojiPickerPlugin { catalogue }, Cmd::none()))
+        Ok((EmojiPickerGadget { catalogue }, Cmd::none()))
     }
 
     fn stop(self) {

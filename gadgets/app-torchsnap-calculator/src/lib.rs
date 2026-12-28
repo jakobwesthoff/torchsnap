@@ -73,13 +73,13 @@ const PLAIN_FUNCTIONS: &[&str] = &["floor", "ceil", "round", "min", "max"];
 /// The settings the calculator reads on every call, kept in step with
 /// the host's store by `GadgetEvent::SettingChanged`. Both views get
 /// this value as their context.
-struct CalculatorPlugin {
+struct CalculatorGadget {
     heuristic_enabled: bool,
     history_enabled: bool,
     retention_days: u32,
 }
 
-define_gadget!(CalculatorPlugin, views: [CalcView, EntryView]);
+define_gadget!(CalculatorGadget, views: [CalcView, EntryView]);
 
 /// What the actions of the inline view in `query` do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,7 +107,7 @@ const RETENTION_CLEANUP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// month of history at once and leave a file that stays large.
 const VACUUM_AFTER_DELETED_ROWS: u64 = 500;
 
-impl Gadget for CalculatorPlugin {
+impl Gadget for CalculatorGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
@@ -115,7 +115,7 @@ impl Gadget for CalculatorPlugin {
         // manifest defaults if the store has no user values yet).
         // `GadgetEvent::SettingChanged` refreshes the fields when the user
         // toggles a control in the settings panel.
-        let calculator = CalculatorPlugin {
+        let calculator = CalculatorGadget {
             heuristic_enabled: settings::get_or("heuristic_enabled", true),
             history_enabled: settings::get_or("history_enabled", true),
             retention_days: settings::get_or::<u32>("retention_days", 30),
@@ -222,7 +222,7 @@ impl Gadget for CalculatorPlugin {
     }
 }
 
-impl CalculatorPlugin {
+impl CalculatorGadget {
     /// Take over a changed setting. A value of the wrong type, or a key
     /// the calculator has no field for, changes nothing.
     fn apply_setting(&mut self, key: &str, value: serde_json::Value) {
@@ -370,7 +370,7 @@ fn calc_copy(copy: CopyPayload) -> CalcMsg {
 
 /// Copies and records like the inline in `query`; Enter in a view is the
 /// user's, so the launcher closes.
-fn copy_from_view(calculator: &CalculatorPlugin, message: CalcMsg) -> Cmd<CalcMsg> {
+fn copy_from_view(calculator: &CalculatorGadget, message: CalcMsg) -> Cmd<CalcMsg> {
     let CalcMsg::Copy {
         expression,
         result,
@@ -405,7 +405,7 @@ struct CalcView {
 impl CalcView {
     /// The SQL query is local and synchronous: it blocks only this
     /// gadget's lane, never the launcher.
-    fn reload_history(&mut self, calculator: &CalculatorPlugin) -> Cmd<CalcMsg> {
+    fn reload_history(&mut self, calculator: &CalculatorGadget) -> Cmd<CalcMsg> {
         self.history_enabled = calculator.history_enabled;
         if !calculator.history_enabled {
             self.history = Arc::default();
@@ -433,14 +433,14 @@ impl View for CalcView {
     /// then on routes every query starting with `=` here.
     const PREFIX: Option<&'static str> = Some("=");
 
-    type Context = CalculatorPlugin;
+    type Context = CalculatorGadget;
     type Msg = CalcMsg;
 
     /// The host opens the view when `=` is typed, when "Open in
     /// Calculator" asks for it, and again when the user comes back from
     /// the entry view, with the query the field held then.
     fn open(
-        calculator: &CalculatorPlugin,
+        calculator: &CalculatorGadget,
         request: OpenRequest,
     ) -> Result<(Self, Cmd<CalcMsg>), String> {
         let mut view = CalcView {
@@ -454,7 +454,7 @@ impl View for CalcView {
         Ok((view, cmd))
     }
 
-    fn update(&mut self, calculator: &CalculatorPlugin, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+    fn update(&mut self, calculator: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
         match event {
             // The history is matched against the query as `view` builds
             // the list, so only the result is computed here.
@@ -671,17 +671,17 @@ struct EntryView {
 impl View for EntryView {
     const NAME: &'static str = "entry";
 
-    type Context = CalculatorPlugin;
+    type Context = CalculatorGadget;
     type Msg = CalcMsg;
 
-    fn open(_: &CalculatorPlugin, request: OpenRequest) -> Result<(Self, Cmd<CalcMsg>), String> {
+    fn open(_: &CalculatorGadget, request: OpenRequest) -> Result<(Self, Cmd<CalcMsg>), String> {
         let id = request.argument.ok_or("no history entry named")?;
         let entry = load_history_row(&sql_storage::connection(), &id)?;
         Ok((EntryView { entry }, Cmd::none()))
     }
 
     // The field filters nothing here, so `Event::Query` does nothing.
-    fn update(&mut self, calculator: &CalculatorPlugin, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+    fn update(&mut self, calculator: &CalculatorGadget, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
         match event {
             Event::Msg(copy @ CalcMsg::Copy { .. }) => copy_from_view(calculator, copy),
             // Back to the calculator view, which reads the history again

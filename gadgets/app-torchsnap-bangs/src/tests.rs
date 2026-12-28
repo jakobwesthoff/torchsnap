@@ -23,12 +23,12 @@ const NETWORK_URL: &str = "https://duckduckgo.com/bang.js";
 
 /// Start with the bundled file in the assets fake. The download the
 /// start began stays unanswered until a test answers it.
-fn started_offline() -> testing::TestGadget<BangsPlugin> {
-    testing::start_with::<BangsPlugin>(|fakes| fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes()))
+fn started_offline() -> testing::TestGadget<BangsGadget> {
+    testing::start_with::<BangsGadget>(|fakes| fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes()))
         .expect("bangs starts")
 }
 
-fn stats_rows(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
+fn stats_rows(gadget: &testing::TestGadget<BangsGadget>) -> Vec<(String, String)> {
     let reply = testing::stats(gadget, "stats").expect("the stats item answers");
     let value = serde_json::Value::from(reply);
     value["rows"]
@@ -99,7 +99,7 @@ fn waiting_for() -> Vec<String> {
         .collect()
 }
 
-fn total_bangs(gadget: &testing::TestGadget<BangsPlugin>) -> Option<String> {
+fn total_bangs(gadget: &testing::TestGadget<BangsGadget>) -> Option<String> {
     row_value(&stats_rows(gadget), "Total bangs")
 }
 
@@ -193,7 +193,7 @@ fn a_restart_with_data_asks_the_network_for_nothing() {
 
 #[test]
 fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
-    let mut gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
+    let mut gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
     let errors = records_at(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
@@ -220,7 +220,7 @@ fn the_refresh_asks_the_one_origin_the_manifest_grants() {
 
 #[test]
 fn without_network_and_without_the_bundled_file_the_gadget_starts_empty_and_says_so() {
-    let gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
+    let gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
     let errors = records_at(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
@@ -365,7 +365,7 @@ fn an_unknown_bang_and_a_query_without_one_take_no_part() {
     assert!(testing::query(&gadget, "rust").0.is_nothing());
 }
 
-fn settings_action(gadget: &mut testing::TestGadget<BangsPlugin>, action: &str) -> Cmd<Command> {
+fn settings_action(gadget: &mut testing::TestGadget<BangsGadget>, action: &str) -> Cmd<Command> {
     testing::update(gadget, GadgetEvent::SettingsAction(action.into()))
 }
 

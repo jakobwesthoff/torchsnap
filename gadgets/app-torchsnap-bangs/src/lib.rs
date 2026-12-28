@@ -52,8 +52,8 @@ const REFRESH_TASK: &str = "refresh";
 /// the one still running.
 const FAVICON_TASK: &str = "favicon";
 
-struct BangsPlugin;
-define_gadget!(BangsPlugin);
+struct BangsGadget;
+define_gadget!(BangsGadget);
 
 // =========================================================
 // The gadget
@@ -85,7 +85,7 @@ fn url_row(key: String, title: String, url: String) -> ui::Item<Command> {
         .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
 }
 
-impl Gadget for BangsPlugin {
+impl Gadget for BangsGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
@@ -114,7 +114,7 @@ impl Gadget for BangsPlugin {
                 Cmd::none()
             }
         };
-        Ok((BangsPlugin, cmd))
+        Ok((BangsGadget, cmd))
     }
 
     fn stop(self) {

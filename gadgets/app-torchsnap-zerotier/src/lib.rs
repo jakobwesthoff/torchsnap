@@ -44,11 +44,11 @@ use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 /// failed auth and start the poll of the networks, so the runtime sits
 /// in a `RefCell`: every borrow is released before the gadget calls the
 /// host again.
-struct ZeroTierPlugin {
+struct ZeroTierGadget {
     runtime: RefCell<Runtime>,
 }
 
-define_gadget!(ZeroTierPlugin);
+define_gadget!(ZeroTierGadget);
 
 // =========================================================
 // Runtime state
@@ -297,7 +297,7 @@ enum Command {
 }
 
 // Query-only gadget: it keeps no catalog entries.
-impl Gadget for ZeroTierPlugin {
+impl Gadget for ZeroTierGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
@@ -308,7 +308,7 @@ impl Gadget for ZeroTierPlugin {
             tasks.push(check_auth(client.clone()));
             tasks.push(poll_networks(client));
         }
-        let zerotier = ZeroTierPlugin {
+        let zerotier = ZeroTierGadget {
             runtime: RefCell::new(runtime),
         };
         Ok((zerotier, Cmd::batch(tasks)))
@@ -377,7 +377,7 @@ impl Change {
     }
 }
 
-impl ZeroTierPlugin {
+impl ZeroTierGadget {
     /// Run the action of a result row, or take the message of a task.
     fn run(&mut self, command: Command) -> Cmd<Command> {
         match command {

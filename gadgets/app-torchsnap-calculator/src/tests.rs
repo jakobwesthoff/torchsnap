@@ -207,12 +207,12 @@ fn parts(tree: &Tree) -> &[Tree] {
 
 // ----- the gadget against the fakes ----------------------
 
-fn started() -> testing::TestGadget<CalculatorPlugin> {
-    testing::start::<CalculatorPlugin>().expect("the calculator starts")
+fn started() -> testing::TestGadget<CalculatorGadget> {
+    testing::start::<CalculatorGadget>().expect("the calculator starts")
 }
 
 /// The titles of the calculator view's history, as a fresh `=` lists it.
-fn history_titles(gadget: &testing::TestGadget<CalculatorPlugin>) -> Vec<String> {
+fn history_titles(gadget: &testing::TestGadget<CalculatorGadget>) -> Vec<String> {
     let session = calc_view(gadget, "");
     let titles = session.item_titles();
     session.close();
@@ -236,7 +236,7 @@ fn errors() -> Vec<String> {
         .collect()
 }
 
-fn settings_of(gadget: &mut testing::TestGadget<CalculatorPlugin>) -> (bool, bool, u32) {
+fn settings_of(gadget: &mut testing::TestGadget<CalculatorGadget>) -> (bool, bool, u32) {
     testing::with_gadget(gadget, |calculator| {
         (
             calculator.heuristic_enabled,
@@ -249,7 +249,7 @@ fn settings_of(gadget: &mut testing::TestGadget<CalculatorPlugin>) -> (bool, boo
 #[test]
 fn start_reads_the_settings_the_host_holds() {
     assert_eq!(settings_of(&mut started()), (true, true, 30));
-    let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+    let mut gadget = testing::start_with::<CalculatorGadget>(|fakes| {
         fakes.set_setting("history_enabled", "false");
         fakes.set_setting("retention_days", "7");
     })
@@ -313,7 +313,7 @@ fn a_search_behind_any_prefix_takes_no_part() {
 
 /// The inline view of the answer to `query`, as the host takes it.
 fn inline_of(
-    gadget: &testing::TestGadget<CalculatorPlugin>,
+    gadget: &testing::TestGadget<CalculatorGadget>,
     query: &str,
 ) -> ui::InlineTree<String> {
     let (response, _) = testing::query(gadget, query);
@@ -383,7 +383,7 @@ fn text_that_is_no_math_or_does_not_evaluate_takes_no_part() {
 
 #[test]
 fn with_the_heuristic_off_math_takes_no_part() {
-    let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+    let gadget = testing::start_with::<CalculatorGadget>(|fakes| {
         fakes.set_setting("heuristic_enabled", "false");
     })
     .expect("starts");
@@ -452,7 +452,7 @@ fn copying_a_history_row_writes_the_clipboard_records_it_and_dismisses() {
 
 #[test]
 fn with_history_off_a_copy_is_not_recorded_and_the_view_lists_nothing() {
-    let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+    let mut gadget = testing::start_with::<CalculatorGadget>(|fakes| {
         fakes.set_setting("history_enabled", "false");
     })
     .expect("starts");
@@ -480,7 +480,7 @@ fn a_failing_clipboard_shows_the_error_and_records_nothing() {
 // ----- the statistics on the settings page ---------------
 
 /// The facts of the statistics item, as the settings page reads its tree.
-fn stats_facts(gadget: &testing::TestGadget<CalculatorPlugin>) -> Vec<(String, String)> {
+fn stats_facts(gadget: &testing::TestGadget<CalculatorGadget>) -> Vec<(String, String)> {
     let reply = testing::stats(gadget, "stats").expect("the stats item answers");
     testing::facts_of(&reply.into_tree()).expect("the host takes the stats tree")
 }
@@ -863,7 +863,7 @@ fn heuristic_no_match_version_string() {
 // ----- the calculator view --------------------------------
 
 fn calc_view(
-    gadget: &testing::TestGadget<CalculatorPlugin>,
+    gadget: &testing::TestGadget<CalculatorGadget>,
     query: &str,
 ) -> testing::TestSession<CalcView> {
     testing::open::<CalcView>(gadget, OpenRequest::new(query)).expect("the view opens")
@@ -906,8 +906,8 @@ fn seed_history(count: usize) {
 
 #[test]
 fn the_calculator_has_no_search_prefix_and_its_view_takes_equals() {
-    assert!(<CalculatorPlugin as Gadget>::PREFIXES.is_empty());
-    let views = <CalculatorPlugin as torchsnap_gadget_sdk::GadgetViews>::views();
+    assert!(<CalculatorGadget as Gadget>::PREFIXES.is_empty());
+    let views = <CalculatorGadget as torchsnap_gadget_sdk::GadgetViews>::views();
     let prefixes: Vec<(&str, Option<&str>)> = views
         .iter()
         .map(|view| (view.name.as_str(), view.prefix.as_deref()))
@@ -1377,7 +1377,7 @@ fn an_empty_history_says_where_copied_results_go() {
 
 #[test]
 fn with_history_off_the_empty_list_says_so_and_where_to_turn_it_on() {
-    let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+    let gadget = testing::start_with::<CalculatorGadget>(|fakes| {
         fakes.set_setting("history_enabled", "false");
     })
     .expect("starts");
@@ -1417,7 +1417,7 @@ fn switching_the_history_off_in_an_open_view_changes_its_empty_state() {
 
 /// The entry view of the one row a copy of `expression` wrote.
 fn entry_of(
-    gadget: &mut testing::TestGadget<CalculatorPlugin>,
+    gadget: &mut testing::TestGadget<CalculatorGadget>,
     expression: &str,
     result: &str,
 ) -> (String, testing::TestSession<EntryView>) {

@@ -45,7 +45,7 @@ const URL_SCORE: u32 = 500;
 /// map full empties it first.
 const MAX_REMEMBERED_SITES: usize = 64;
 
-struct OpenUrlPlugin {
+struct OpenUrlGadget {
     /// What the lookups found, by domain. Answers the query when
     /// the host's cache is cold again.
     looked_up: HashMap<String, Site>,
@@ -53,7 +53,7 @@ struct OpenUrlPlugin {
     /// and starts the lookup, so this is where it records that.
     pending: RefCell<Option<String>>,
 }
-define_gadget!(OpenUrlPlugin);
+define_gadget!(OpenUrlGadget);
 
 // =========================================================
 // URL detection
@@ -257,12 +257,12 @@ fn site_icon(favicon: Option<String>) -> Icon {
     favicon.map_or_else(|| Icon::HeroIcon("globe-alt".to_string()), Icon::AssetIcon)
 }
 
-impl Gadget for OpenUrlPlugin {
+impl Gadget for OpenUrlGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         info!("Open URL enabled");
-        let gadget = OpenUrlPlugin {
+        let gadget = OpenUrlGadget {
             looked_up: HashMap::new(),
             pending: RefCell::new(None),
         };
@@ -363,7 +363,7 @@ impl Gadget for OpenUrlPlugin {
     }
 }
 
-impl OpenUrlPlugin {
+impl OpenUrlGadget {
     /// The task that looks `domain` up, unless that lookup runs already.
     fn start_lookup(&self, domain: &str) -> Cmd<Command> {
         let mut pending = self.pending.borrow_mut();

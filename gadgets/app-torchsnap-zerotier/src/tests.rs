@@ -19,7 +19,7 @@ const JOINED_ID: &str = "8056c2e21c000001";
 const OTHER_ID: &str = "8056c2e21c000002";
 const STATUS_BODY: &str = r#"{"address":"abcdef1234","online":true}"#;
 
-type Started = testing::TestGadget<ZeroTierPlugin>;
+type Started = testing::TestGadget<ZeroTierGadget>;
 
 fn answer(status: u16, body: &str) -> Result<HttpResponse, HttpError> {
     Ok(HttpResponse::new(status, body))
@@ -48,7 +48,7 @@ fn waiting_urls() -> Vec<String> {
 /// A gadget with a manual token: its start asks the daemon for the
 /// status and for the networks, and nobody has answered yet.
 fn start_with_token() -> Started {
-    testing::start_with::<ZeroTierPlugin>(|fakes| {
+    testing::start_with::<ZeroTierGadget>(|fakes| {
         fakes.set_setting("manual_token", "\"secret\"");
     })
     .expect("zerotier starts")
@@ -63,7 +63,7 @@ fn start_validated() -> Started {
 }
 
 fn start_without_token() -> Started {
-    testing::start::<ZeroTierPlugin>().expect("zerotier starts")
+    testing::start::<ZeroTierGadget>().expect("zerotier starts")
 }
 
 fn auth_state_of(gadget: &mut Started) -> AuthState {

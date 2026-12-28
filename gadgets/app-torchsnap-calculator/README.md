@@ -16,7 +16,7 @@ rows older than the `retention_days` setting.
 
 ## What it uses
 
-- Entry point: `src/lib.rs`. `define_gadget!(CalculatorPlugin, views:
+- Entry point: `src/lib.rs`. `define_gadget!(CalculatorGadget, views:
   [CalcView, EntryView])` exports the gadget and its two views. The
   expressions are evaluated with `evalexpr`.
 - Permissions in `manifest.toml`: `clipboard` and `inline-view`.
