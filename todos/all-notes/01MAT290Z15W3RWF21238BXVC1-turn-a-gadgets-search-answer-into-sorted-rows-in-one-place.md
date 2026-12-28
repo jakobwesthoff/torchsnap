@@ -47,6 +47,3 @@ Against it: the three places are close together and each reads from top to botto
 
 Effort: small.
 
-## Relations
-
-- Relates to: [Keep a panicking gadget from aborting the whole search and execute pipeline](01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md), which changes the lines just before these steps

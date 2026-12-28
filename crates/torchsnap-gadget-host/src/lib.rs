@@ -1675,11 +1675,16 @@ impl GadgetHost {
         let prefix_mode = searched.prefix.is_some();
         let Searched { query, prefix } = searched;
         let order = self.search_order(generation);
-        let response = tokio::task::spawn_blocking(move || {
-            gadget.search_ordered(&query, prefix.as_deref(), order)
+        let console = self.console.clone();
+        let source = gadget_id.clone();
+        let response = torchsnap_base::runtime::spawn_blocking(move || {
+            call_in_search(&console, &source, "search", || {
+                gadget.search_ordered(&query, prefix.as_deref(), order)
+            })
         })
         .await
-        .expect("refresh search task not panicked");
+        .expect("the refresh task catches the gadget's panic")
+        .flatten();
 
         // The gadget took its time: the user may have typed on.
         if !self.entry_store.is_current(generation) {
@@ -2111,11 +2116,16 @@ impl GadgetHost {
             let keystroke = self.refresh.keystroke(&source);
             let searched_text = stripped.clone();
             let order = self.search_order(generation);
-            let response = tokio::task::spawn_blocking(move || {
-                gadget.search_ordered(&stripped, Some(&prefix_for_search), order)
+            let console = self.console.clone();
+            let searched_gadget = source.clone();
+            let response = torchsnap_base::runtime::spawn_blocking(move || {
+                call_in_search(&console, &searched_gadget, "search", || {
+                    gadget.search_ordered(&stripped, Some(&prefix_for_search), order)
+                })
             })
             .await
-            .expect("prefix search task not panicked");
+            .expect("the prefix search task catches the gadget's panic")
+            .flatten();
 
             let mut entries = Vec::new();
             let mut inline = InlineAnswer::None;
@@ -2173,13 +2183,14 @@ impl GadgetHost {
         let frecency = self.frecency.clone();
         let query_owned = query.to_string();
 
-        let catalog_results = tokio::task::spawn_blocking({
+        let catalog_results = torchsnap_base::runtime::spawn_blocking({
             let query = query_owned.clone();
             let frecency = frecency.clone();
-            move || Self::search_catalogs_static(&gadgets, &frecency, &query)
+            let console = self.console.clone();
+            move || Self::search_catalogs_static(&console, &gadgets, &frecency, &query)
         })
         .await
-        .expect("catalog search task not panicked");
+        .expect("the catalog search task catches each gadget's panic");
 
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
@@ -2220,12 +2231,13 @@ impl GadgetHost {
             inline_pending += usize::from(may_offer);
 
             let order = self.search_order(generation);
+            let console = self.console.clone();
             join_set.spawn_blocking(move || {
-                (
-                    source,
-                    may_offer,
-                    gadget.search_ordered(&query, None, order),
-                )
+                let response = call_in_search(&console, &source, "search", || {
+                    gadget.search_ordered(&query, None, order)
+                })
+                .flatten();
+                (source, may_offer, response)
             });
         }
         if inline_pending == 0 {
@@ -2235,7 +2247,8 @@ impl GadgetHost {
         // Drain the JoinSet — each completed task yields one
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
-            let (source, may_offer, response) = result.expect("query search task not panicked");
+            let (source, may_offer, response) =
+                result.expect("a query search task catches the gadget's panic");
             // Recorded whatever it answered: a gadget that skipped the search
             // (busy or starting) answers nothing and asks for this search
             // again once it can answer.
@@ -2506,6 +2519,7 @@ impl GadgetHost {
     /// own and the best wins; when none holds every word of the query,
     /// the texts joined score once more.
     fn search_catalogs_static(
+        console: &Log,
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
         query: &str,
@@ -2521,7 +2535,10 @@ impl GadgetHost {
             // apply frecency scores to just this slice afterwards.
             let gadget_start = results.len();
 
-            let entries = gadget.entries();
+            let Some(entries) = call_in_search(console, &source, "entries", || gadget.entries())
+            else {
+                continue;
+            };
             // The row draws the title cleaned. Highlight offsets must
             // count the characters it keeps, so the match runs on the
             // cleaned title. A plain title, as nearly all are, is
@@ -2863,6 +2880,30 @@ fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::
         quit_call(slot, "disable", || slot.gadget.disable_by(deadline));
     }
     disabling.store(false, Ordering::SeqCst);
+}
+
+/// Run one call of a search into `gadget`'s code. A panic of it is recorded
+/// on the gadget's console and answers `None`: the gadget has no part in
+/// this search, and the other gadgets' answers reach the launcher.
+fn call_in_search<T>(
+    console: &Log,
+    gadget: &GadgetId,
+    call: &str,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        torchsnap_base::panics::recovering(work)
+    }))
+    .map_err(|payload| {
+        torchsnap_base::record!(
+            console.for_gadget(gadget.as_str()),
+            Error,
+            "gadget.search";
+            "The gadget panicked in {call}(): {}",
+            torchsnap_base::panics::panic_message(payload.as_ref())
+        );
+    })
+    .ok()
 }
 
 /// Run one call of the quit into `slot`'s gadget, and record a panic of it

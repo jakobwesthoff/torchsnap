@@ -67,6 +67,9 @@ pub(super) struct MockGadget {
     prefixes: Vec<String>,
     views: Vec<torchsnap_gadget_ui::ViewInfo>,
     searches: std::sync::atomic::AtomicUsize,
+    /// `search` panics from this call on, counted from 1.
+    panics_from_search: Option<usize>,
+    panics_in_entries: bool,
     catalog_entries: Vec<CatalogEntry>,
     search_response: Option<GadgetResponse>,
     may_offer_inline: bool,
@@ -83,6 +86,8 @@ impl MockGadget {
             prefixes: vec![],
             views: vec![],
             searches: std::sync::atomic::AtomicUsize::new(0),
+            panics_from_search: None,
+            panics_in_entries: false,
             catalog_entries: vec![],
             search_response: None,
             may_offer_inline: false,
@@ -110,6 +115,21 @@ impl MockGadget {
                 torchsnap_gadget_ui::ViewInfo::new(*name, prefix.map(str::to_owned), false)
             })
             .collect();
+        self
+    }
+
+    pub(super) fn panicking_from_search(mut self, call: usize) -> Self {
+        self.panics_from_search = Some(call);
+        self
+    }
+
+    pub(super) fn panicking_in_entries(mut self) -> Self {
+        self.panics_in_entries = true;
+        self
+    }
+
+    pub(super) fn with_catalog_entries(mut self, entries: Vec<CatalogEntry>) -> Self {
+        self.catalog_entries = entries;
         self
     }
 
@@ -175,11 +195,16 @@ impl Gadget for MockGadget {
 
 impl ErasedSearch for MockGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
+        assert!(!self.panics_in_entries, "gadget bug in entries");
         Arc::from(self.catalog_entries.as_slice())
     }
 
     fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
-        self.searches.fetch_add(1, Ordering::SeqCst);
+        let call = self.searches.fetch_add(1, Ordering::SeqCst) + 1;
+        assert!(
+            self.panics_from_search.is_none_or(|first| call < first),
+            "gadget bug in search"
+        );
         self.search_response.clone()
     }
 
@@ -278,8 +303,12 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     frecency.record(&address("catalog-gadget", "greet"));
 
     let search = |gadget: &Arc<dyn Gadget>, query: &str| {
-        let hits =
-            GadgetHost::search_catalogs_static(std::slice::from_ref(gadget), &frecency, query);
+        let hits = GadgetHost::search_catalogs_static(
+            &torchsnap_base::console::testing::quiet_console(),
+            std::slice::from_ref(gadget),
+            &frecency,
+            query,
+        );
         // Everything a row shows. The commands are left out: the two
         // gadgets encode them differently.
         hits.iter()
@@ -311,18 +340,33 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     // The values the native path gives, pinned: a title match is
     // highlighted, a keyword match is not, and the use above lifts the
     // score.
-    let hits = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "hello");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[Arc::clone(&wasm)],
+        &frecency,
+        "hello",
+    );
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].source, "catalog-gadget");
     assert_eq!(hits[0].inner.title_positions.0, vec![4, 5, 6, 7, 8]);
     let unlifted = {
         let (fresh, _fresh_dir) = FrecencyStore::for_tests();
-        GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &fresh, "hello")[0]
-            .inner
-            .score
+        GadgetHost::search_catalogs_static(
+            &torchsnap_base::console::testing::quiet_console(),
+            &[Arc::clone(&wasm)],
+            &fresh,
+            "hello",
+        )[0]
+        .inner
+        .score
     };
     assert!(hits[0].inner.score > unlifted, "the use lifts the score");
-    let keyword = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "test");
+    let keyword = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[Arc::clone(&wasm)],
+        &frecency,
+        "test",
+    );
     assert_eq!(keyword.len(), 1);
     assert!(keyword[0].inner.title_positions.0.is_empty());
     wasm.disable();
@@ -340,7 +384,12 @@ fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "saf");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        "saf",
+    );
 
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].inner.title, "Safari");
@@ -360,7 +409,12 @@ fn a_decomposed_title_lights_the_letters_the_query_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "noir");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        "noir",
+    );
 
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].inner.title_positions.0, vec![6, 7, 8, 9]);
@@ -382,16 +436,21 @@ fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Ve
     native.catalog_entries = entries;
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
-    GadgetHost::search_catalogs_static(&[native], &frecency, query)
-        .into_iter()
-        .map(|hit| {
-            (
-                hit.inner.id.as_str().to_owned(),
-                hit.inner.score,
-                hit.inner.title_positions.0,
-            )
-        })
-        .collect()
+    GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        query,
+    )
+    .into_iter()
+    .map(|hit| {
+        (
+            hit.inner.id.as_str().to_owned(),
+            hit.inner.score,
+            hit.inner.title_positions.0,
+        )
+    })
+    .collect()
 }
 
 #[test]

@@ -13,7 +13,7 @@ use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::caps::CapRequest;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
+    Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
@@ -2649,6 +2649,132 @@ fn a_refresh_after_the_search_ended_is_dropped() {
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
+}
+
+// ---- a gadget that panics while it is searched --------
+
+/// A started host over `gadgets`, all running, with the collector its
+/// console writes to.
+fn running_host(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
+    let mut fixture = fixture();
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+    for gadget in gadgets {
+        fixture.add_gadget(Arc::new(gadget));
+    }
+    let context = fixture.context();
+    fixture.host.initialize_and_start(context);
+    for slot in &fixture.host.slots {
+        slot.running.store(true, Ordering::SeqCst);
+    }
+    (fixture, collector)
+}
+
+/// The gadget and message of every error record about a search.
+fn search_errors(collector: &Collector) -> Vec<(Option<String>, String)> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.target == "gadget.search"
+                && record.level == torchsnap_base::console::Level::Error
+        })
+        .map(|record| {
+            (
+                record.gadget.as_deref().map(str::to_owned),
+                record.message.to_string(),
+            )
+        })
+        .collect()
+}
+
+fn panic_record(gadget: &str, call: &str) -> (Option<String>, String) {
+    (
+        Some(gadget.to_owned()),
+        format!("The gadget panicked in {call}(): gadget bug in {call}"),
+    )
+}
+
+fn answering(id: &str) -> MockGadget {
+    MockGadget::new(id).with_search_response(GadgetResponse::Results(vec![scored_entry(id, 100)]))
+}
+
+#[test]
+fn a_panic_behind_a_prefix_ends_the_search_without_rows() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_prefixes(&["b "])
+            .panicking_from_search(1),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("b milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_of_one_gadget_keeps_the_rows_of_the_others() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_inline_permission()
+            .panicking_from_search(1),
+        answering("sound"),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "results sound", "done"]);
+    assert!(messages_of(&received).contains(&"inline none".to_owned()));
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_in_entries_keeps_the_catalog_of_the_others() {
+    let catalog_entry = |title: &str| CatalogEntry {
+        id: ItemId::new(title),
+        title: title.to_owned(),
+        subtitle: None,
+        icon: None,
+        keywords: vec![],
+        actions: EntryActions::new(),
+    };
+    let (fixture, collector) = running_host(vec![
+        MockGadget::new("broken").panicking_in_entries(),
+        MockGadget::new("sound").with_catalog_entries(vec![catalog_entry("milk")]),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results milk", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "entries")]
+    );
+}
+
+#[test]
+fn a_panic_in_a_refresh_leaves_the_shown_rows() {
+    let (fixture, collector) = running_host(vec![answering("broken").panicking_from_search(2)]);
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    torchsnap_base::runtime::block_on(fixture.host.refresh_run(&gid("broken")));
+
+    assert_eq!(titles(&received), ["results ", "results broken", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
 }
 
 // ---- what a search answer without rows means ----------

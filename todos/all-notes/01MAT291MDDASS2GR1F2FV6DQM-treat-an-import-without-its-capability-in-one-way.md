@@ -29,7 +29,7 @@ So a reader cannot tell whether the case can happen. It cannot: a teardown relea
 ## To decide
 
 1. **The accessors everywhere (recommended).** The gate is the check; behind it the code says `caps.filesystem()` and a missing capability is a bug of the host. The branches, their constants (`NO_PERMISSION`, `NO_ORIGINS`, `NO_RULES`, `NOT_DECLARED`) and four tests that build an instance past the gate go. The five accessors that carry `#[allow(dead_code)]` get their callers.
-   The price: if the gate ever had a gap, the import would panic. A panic inside an import poisons the gadget's store, and one in a direct search ends the search of all gadgets, until the two todos below are done.
+   The price: if the gate ever had a gap, the import would panic. A panic inside an import poisons the gadget's store, and one in a direct search ends only that gadget's part of the search.
 2. **One error everywhere.** Each import records the case and answers its interface's error, through one helper. No panic, but branches that never run stay in every import, with their texts and tests.
 
 I recommend 1, because one check that always runs is easier to trust than one repeated in every import. Do it after the panic todos if the price seems too high.
@@ -59,4 +59,3 @@ Effort: small.
 
 - Relates to: [Remove the code that only `#[allow(dead_code)]` keeps alive](01M8MJT4T2TVB1QS3KVK4AC97Q-remove-the-code-that-only-allow-dead-code-keeps-alive.md), which would delete the five accessors that option 1 uses
 - Relates to: [Mutex-poisoning `expect`s turn one panic into a permanent cascade](01KWFZ4KKAQ7SPWNM2NCKET1GE-mutex-poisoning-expect-s-turn-one-panic-into-a-permanent-cascade.md)
-- Relates to: [Keep a panicking gadget from aborting the whole search and execute pipeline](01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md)

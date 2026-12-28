@@ -312,6 +312,11 @@ it. Each answer goes out as its own batch as soon as it arrives, so a slow
 gadget doesn't hold back the fast ones. An answer that offers only an
 inline view and no list sends no batch. After the last answer the host sends `Done`.
 
+A gadget that panics in `search` or `entries`, behind a prefix, in the root
+search or in a refresh, has no part in that search. The host logs the panic
+on the gadget's console, delivers the other gadgets' answers and sends
+`Done`. The gadget stays on.
+
 ### The order of the rows
 
 The host sorts each batch before it sends it. A catalog batch and a
