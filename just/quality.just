@@ -148,7 +148,8 @@ lint: lint-workspace lint-gadgets lint-shell
 
 # Both clippy recipes deny warnings. Every crate in the repo lints
 # clean, so anything new is a regression rather than noise added to a
-# backlog; deliberately kept items carry a targeted `#[allow(...)]`.
+# backlog. A justified exception is an `#[expect(lint, reason = "...")]`,
+# never an `#[allow]` (docs/development.md, "Lints").
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`. Clippy runs on the host triple instead, the

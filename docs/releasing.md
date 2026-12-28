@@ -15,19 +15,19 @@ download. For everyday work on the code, see
 
 ## Releasing
 
-A release on GitHub carries ten files:
+A release on GitHub carries these files:
 
 - `Torchsnap.dmg`, the Apple silicon disk image people download.
 - `Torchsnap.app.tar.gz` and its `.sig`, the update archive installed Macs
   fetch.
 - `Torchsnap-x86_64.AppImage` with its `.sig`, and
   `Torchsnap-x86_64.tar.gz`, the Linux files for x86_64.
-- The same three files for `aarch64`.
+- The same files for `aarch64`.
 - `release.json`, the update feed, with one entry each for
   `darwin-aarch64`, `linux-x86_64` and `linux-aarch64`.
 
 Two recipes do the work. `just release-build <version>` builds, signs and
-stages all ten files, and `just release-publish <version>` puts them on
+stages them all, and `just release-publish <version>` puts them on
 GitHub. In between you get to try the staged DMG before anything is
 public. Before you run them the first time, your Mac needs some setup.
 
@@ -123,7 +123,7 @@ Each step checks what the earlier ones left, so run them in this order.
    Then it gets the Linux files (see [The Linux files](#the-linux-files)),
    runs `just fullcycle`, builds, signs and notarizes the app, packs and
    signs the update archive, and builds, signs and notarizes the DMG. It
-   ends by staging the seven files in `target/release-dist/`.
+   ends by staging the release files in `target/release-dist/`.
 
    Leave the working tree alone while it runs. It refuses to stage a
    build that changed a tracked file.
@@ -133,7 +133,7 @@ Each step checks what the earlier ones left, so run them in this order.
 8. **Publish:** `just release-publish <version>`. It checks that the
    staged files are the ones `release-build` made, tags `v<version>`,
    pushes the tag and creates the GitHub release "Torchsnap <version>"
-   with the seven files. Its notes are the CHANGELOG section, a link to
+   with the staged files. Its notes are the CHANGELOG section, a link to
    the installation guide and the SHA-256 of the DMG, the AppImage and the
    tarball.
 

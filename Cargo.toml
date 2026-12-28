@@ -1,8 +1,7 @@
-# The GPUI build of Torchsnap: four crates and the Markdown parser they
-# share, with a fixed dependency direction (ADR 0033). `gadgets/` is a
-# workspace of its own with its
-# own lockfile; the core fixture crates are
-# standalone wasm crates, each with an empty `[workspace]` of its own,
+# The root workspace of Torchsnap: the app, its crates and its tools, with
+# a fixed dependency direction (ADR 0033). `gadgets/` is a workspace of
+# its own with its own lockfile; the core fixture crates are standalone
+# wasm crates, each with an empty `[workspace]` of its own,
 # that `just build-test-fixtures` builds one by one.
 [workspace]
 resolver = "3"
