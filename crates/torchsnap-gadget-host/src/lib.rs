@@ -2138,7 +2138,6 @@ impl GadgetHost {
                 on_results.send(SearchMessage::SearchResults {
                     source: ResultSource::Gadget { id: source.clone() },
                     entries,
-                    matched_prefix: Some(prefix_owned.clone()),
                 }),
                 "the receiver may be gone",
             );
@@ -2188,7 +2187,6 @@ impl GadgetHost {
             on_results.send(SearchMessage::SearchResults {
                 source: ResultSource::Catalog,
                 entries: catalog_results,
-                matched_prefix: None,
             }),
             "the receiver may be gone",
         );
@@ -2267,7 +2265,6 @@ impl GadgetHost {
                     on_results.send(SearchMessage::SearchResults {
                         source: ResultSource::Gadget { id: source.clone() },
                         entries,
-                        matched_prefix: None,
                     }),
                     "the receiver may be gone",
                 );

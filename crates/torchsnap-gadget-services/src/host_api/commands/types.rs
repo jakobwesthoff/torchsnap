@@ -520,10 +520,6 @@ pub enum SearchMessage {
         /// later keystroke can evict its prior entries.
         source: ResultSource,
         entries: Vec<SourcedEntry>,
-        /// The prefix that triggered exclusive routing. Sent to the
-        /// launcher so it knows which prefix was
-        /// matched. `None` when no prefix routing occurred.
-        matched_prefix: Option<String>,
     },
     /// The inline view that wins for the search on screen, or `None` when
     /// no gadget offers one. The first one of a search is definitive: the

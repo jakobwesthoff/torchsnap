@@ -283,9 +283,8 @@ calls its `search` on the blocking pool, with the query minus the
 prefix and with the prefix itself. Then it adds frecency to the rows'
 scores, the bonus a row earns when the user runs it often and recently.
 
-The host sends the rows as one `SearchResults` batch with
-`matched_prefix` set. Then it offers the gadget's inline view and sends
-`Done`. No catalog is searched.
+The host sends the rows as one `SearchResults` batch. Then it offers the
+gadget's inline view and sends `Done`. No catalog is searched.
 
 ### Without a prefix
 
