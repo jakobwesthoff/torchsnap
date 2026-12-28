@@ -280,7 +280,6 @@ impl ControlHost for HeadlessControl {
             visible: self.visible.load(Ordering::SeqCst),
             focused: self.visible.load(Ordering::SeqCst),
             ready: true,
-            target_monitor: None,
         })
     }
     fn show(&self) -> Result<(), ControlError> {

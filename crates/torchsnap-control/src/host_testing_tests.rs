@@ -76,7 +76,6 @@ impl ControlHost for MockControlHost {
                 visible: false,
                 focused: false,
                 ready: true,
-                target_monitor: None,
             }))
     }
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The `status` answer of the control API no longer has `target_monitor`,
+  which was always `null`.
+
 ## [0.18.0] - 2026-12-27
 
 Torchsnap 0.18 runs on Linux, in beta, and lets it snow in the launcher.

@@ -125,24 +125,6 @@ pub struct StatusReport {
     pub focused: bool,
     /// Whether `show`, `query` and `dismiss` can drive the launcher.
     pub ready: bool,
-    /// Where the launcher was aimed, not where the compositor put it;
-    /// `None` before the first placement.
-    pub target_monitor: Option<TargetMonitor>,
-}
-
-/// The monitor the launcher was last placed on, in the logical units
-/// the placement computes with: the reported position and size divided
-/// by the monitor's scale factor. `name` and `scale_factor` are the
-/// windowing toolkit's; on Linux the name is GTK's model string, which
-/// may be missing or repeat for identical panels.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TargetMonitor {
-    pub name: Option<String>,
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-    pub scale_factor: f64,
 }
 
 /// One kind of window, open or not, for the `windows` answer.

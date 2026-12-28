@@ -244,7 +244,6 @@ pub fn status(cx: &mut App) -> StatusReport {
         visible: is_visible(cx),
         focused: is_visible(cx) && focused,
         ready: true,
-        target_monitor: None,
     }
 }
 

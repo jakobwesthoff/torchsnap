@@ -281,7 +281,6 @@ fn status_after_registration_is_the_launchers(cx: &mut TestAppContext) {
                     visible: true,
                     focused: false,
                     ready: true,
-                    target_monitor: None,
                 },
                 snapshot: |_| unreachable!("status takes no snapshot"),
             },

@@ -238,13 +238,7 @@ fn status_and_info_answer_with_todays_shapes() {
     let status = app.call("status", Value::Null);
     assert_eq!(
         keys(&status),
-        [
-            "focused",
-            "ready",
-            "shown_count",
-            "target_monitor",
-            "visible"
-        ]
+        ["focused", "ready", "shown_count", "visible"]
     );
     assert_eq!(status["ready"], true);
     assert_eq!(status["visible"], false);
