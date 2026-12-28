@@ -39,12 +39,7 @@ pub fn centred_text<A>(content: &str, size: TextSize, color: Color) -> ui::Primi
 }
 
 pub fn padding(x: f32, y: f32) -> Edges<Space> {
-    Edges {
-        top: Space::Points(y),
-        right: Space::Points(x),
-        bottom: Space::Points(y),
-        left: Space::Points(x),
-    }
+    Edges::symmetric(x, y).map(Space::Points)
 }
 
 pub fn stack<A>(gap: f32, children: Vec<ui::Primitive<A>>) -> DivProps<ui::Primitive<A>> {

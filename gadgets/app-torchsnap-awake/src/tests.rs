@@ -27,10 +27,8 @@ fn has_backend(gadget: &mut testing::TestGadget<AwakeGadget>) -> bool {
 
 fn error_records() -> usize {
     Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
-        .count()
+        .take_messages(torchsnap_gadget_sdk::logging::Level::Error)
+        .len()
 }
 
 #[test]
@@ -83,12 +81,7 @@ fn script_of(index: usize) -> String {
 }
 
 fn warnings() -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Warn))
-        .map(|record| record.message)
-        .collect()
+    Fakes::current().take_messages(torchsnap_gadget_sdk::logging::Level::Warn)
 }
 
 fn row_keys(gadget: &testing::TestGadget<AwakeGadget>, query: &str) -> Vec<String> {

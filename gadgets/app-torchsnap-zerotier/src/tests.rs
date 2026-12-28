@@ -94,17 +94,8 @@ fn titles(gadget: &Started, query: &str) -> Vec<String> {
         .collect()
 }
 
-fn records_at(level: Level) -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == level as u8)
-        .map(|record| record.message)
-        .collect()
-}
-
 fn errors() -> Vec<String> {
-    records_at(Level::Error)
+    Fakes::current().take_messages(Level::Error)
 }
 
 // ----- start and the token check --------------------------

@@ -305,12 +305,7 @@ fn centred(width: f32, height: f32, children: Vec<Node>) -> DivProps<Node> {
 }
 
 fn padding(x: f32, y: f32) -> Edges<Space> {
-    Edges {
-        top: Space::Points(y),
-        right: Space::Points(x),
-        bottom: Space::Points(y),
-        left: Space::Points(x),
-    }
+    Edges::symmetric(x, y).map(Space::Points)
 }
 
 // =========================================================

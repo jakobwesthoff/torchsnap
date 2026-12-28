@@ -21,10 +21,8 @@ fn hit(title: Option<&str>, favicon: Option<&str>) -> Metadata {
 
 fn error_records() -> usize {
     Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
-        .count()
+        .take_messages(torchsnap_gadget_sdk::logging::Level::Error)
+        .len()
 }
 
 #[test]

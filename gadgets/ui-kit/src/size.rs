@@ -84,6 +84,16 @@ impl<T: Copy> Edges<T> {
         }
     }
 
+    /// `x` on the left and right, `y` on the top and bottom.
+    pub fn symmetric(x: T, y: T) -> Self {
+        Self {
+            top: y,
+            right: x,
+            bottom: y,
+            left: x,
+        }
+    }
+
     /// Each side turned by `side`, such as points into `Space::Points`.
     pub fn map<U>(self, mut side: impl FnMut(T) -> U) -> Edges<U> {
         Edges {
@@ -102,5 +112,18 @@ impl<T: Copy> Edges<T> {
             ("bottom", self.bottom),
             ("left", self.left),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symmetric_edges_give_x_to_the_sides_and_y_to_top_and_bottom() {
+        assert_eq!(
+            Edges::symmetric(1, 2).sides(),
+            [("top", 2), ("right", 1), ("bottom", 2), ("left", 1)]
+        );
     }
 }

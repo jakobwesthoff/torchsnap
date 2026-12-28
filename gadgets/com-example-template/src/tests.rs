@@ -11,15 +11,6 @@ fn started() -> testing::TestGadget<TemplatePlugin> {
     testing::start::<TemplatePlugin>().expect("the template starts")
 }
 
-fn records_at(level: Level) -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == level as u8)
-        .map(|record| record.message)
-        .collect()
-}
-
 /// The count the settings page shows under Statistics, asked as the
 /// page asks it.
 fn counted_rows(gadget: &testing::TestGadget<TemplatePlugin>) -> String {
@@ -131,7 +122,7 @@ fn a_log_trim_that_cannot_run_reports_an_error_and_does_not_panic() {
 
     let _ = testing::tick(&mut gadget, "trim-log");
 
-    let errors = records_at(Level::Error);
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(errors.iter().any(|m| m.contains("Log trim")), "{errors:?}");
 }
 
@@ -150,7 +141,7 @@ fn a_heartbeat_that_cannot_write_reports_an_error_and_does_not_panic() {
         .execute("DROP TABLE enable_log", &[])
         .expect("drops");
     let _ = testing::tick(&mut gadget, "heartbeat");
-    let errors = records_at(Level::Error);
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(errors.iter().any(|m| m.contains("Heartbeat")), "{errors:?}");
 }
 
@@ -165,7 +156,7 @@ fn a_setting_change_is_logged_with_its_key() {
         },
     );
     assert!(cmd.effects().is_empty());
-    let infos = records_at(Level::Info);
+    let infos = Fakes::current().take_messages(Level::Info);
     assert!(
         infos.iter().any(|m| m.contains("`greeting` changed")),
         "{infos:?}"
@@ -223,7 +214,7 @@ fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
         [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
         other => panic!("expected the failure message, got {other:?}"),
     }
-    assert!(records_at(Level::Error).is_empty());
+    assert!(Fakes::current().take_messages(Level::Error).is_empty());
 }
 
 #[test]

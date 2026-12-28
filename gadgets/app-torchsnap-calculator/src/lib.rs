@@ -330,16 +330,6 @@ fn text<M>(content: &str, size: TextSize, weight: Weight, color: Color) -> ui::P
     })
 }
 
-/// Padding of `x` points at the sides and `y` above and below.
-fn inset(x: f32, y: f32) -> ui::Edges<f32> {
-    ui::Edges {
-        top: y,
-        right: x,
-        bottom: y,
-        left: x,
-    }
-}
-
 // =========================================================
 // The calculator view, behind `=`
 // =========================================================
@@ -534,7 +524,7 @@ impl View for CalcView {
 /// What the view shows behind a bare `=`.
 fn hint() -> ui::Primitive<CalcMsg> {
     ui::column(ui::Column {
-        padding: inset(16.0, 12.0),
+        padding: ui::Edges::symmetric(16.0, 12.0),
         ..ui::Column::new(vec![text(
             "Type a math expression, such as 2 + 3 * 4 or sqrt(144)",
             TextSize::Sm,
@@ -571,7 +561,7 @@ fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
             axis: Axis::Horizontal,
             align: Align::Start,
             gap: ui::Space::Points(10.0),
-            padding: inset(16.0, 12.0).map(ui::Space::Points),
+            padding: ui::Edges::symmetric(16.0, 12.0).map(ui::Space::Points),
             ..Layout::default()
         },
         children: vec![icon, texts],
@@ -750,7 +740,7 @@ impl View for EntryView {
             ..ui::Column::new(vec![
                 stop,
                 ui::column(ui::Column {
-                    padding: inset(16.0, 0.0),
+                    padding: ui::Edges::symmetric(16.0, 0.0),
                     ..ui::Column::new(vec![facts])
                 }),
             ])

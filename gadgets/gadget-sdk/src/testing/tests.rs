@@ -402,6 +402,19 @@ fn a_record_keeps_its_level_message_fields_and_duration() {
 }
 
 #[test]
+fn taking_the_messages_of_a_level_takes_every_record() {
+    use crate::logging::Level;
+
+    let fakes = fakes();
+    crate::warn!("first");
+    crate::error!("other");
+    crate::warn!("second");
+
+    assert_eq!(fakes.take_messages(Level::Warn), ["first", "second"]);
+    assert!(fakes.take_logs().is_empty(), "the error record is gone too");
+}
+
+#[test]
 fn the_host_takes_only_the_levels_the_test_allows() {
     let fakes = fakes();
     fakes.set_log_level(Some(crate::logging::Level::Warn));

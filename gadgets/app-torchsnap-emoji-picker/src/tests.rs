@@ -603,10 +603,8 @@ fn a_failing_clipboard_shows_the_error_and_writes_no_error_record() {
         other => panic!("expected the failure message, got {other:?}"),
     }
     let errors = Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
-        .count();
+        .take_messages(torchsnap_gadget_sdk::logging::Level::Error)
+        .len();
     assert_eq!(errors, 0);
 }
 

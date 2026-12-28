@@ -167,12 +167,7 @@ impl View for EchoView {
 
     fn view(&self) -> ui::Primitive<EchoMsg> {
         let greeting = ui::column(ui::Column {
-            padding: ui::Edges {
-                top: 12.0,
-                right: 16.0,
-                bottom: 12.0,
-                left: 16.0,
-            },
+            padding: ui::Edges::symmetric(16.0, 12.0),
             ..ui::Column::new(vec![text("Hello from WASM gadget!", TextSize::Lg)])
         });
         let typed = self.query.trim();
@@ -205,12 +200,7 @@ impl View for EchoView {
             // The status line has no inset of its own. A launcher view
             // draws straight into the card, so the view pads the line.
             parts.push(ui::column(ui::Column {
-                padding: ui::Edges {
-                    top: 0.0,
-                    right: 16.0,
-                    bottom: 0.0,
-                    left: 16.0,
-                },
+                padding: ui::Edges::symmetric(16.0, 0.0),
                 ..ui::Column::new(vec![ui::status_line(ui::Line::sanitized(status))])
             }));
         }

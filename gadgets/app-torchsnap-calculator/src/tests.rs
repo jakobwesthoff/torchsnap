@@ -228,12 +228,7 @@ fn copy(expression: &str, result: &str) -> GadgetEvent<Command> {
 }
 
 fn errors() -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == Level::Error as u8)
-        .map(|record| record.message)
-        .collect()
+    Fakes::current().take_messages(Level::Error)
 }
 
 fn settings_of(gadget: &mut testing::TestGadget<CalculatorGadget>) -> (bool, bool, u32) {

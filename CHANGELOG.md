@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Gadget SDK (Rust): `Edges::symmetric(x, y)` in the UI kit, and
+  `Fakes::take_messages(level)` for tests.
+
 ### Changed
 
 - Gadget SDK (Rust): every query returns `Row`, a transaction dereferences to

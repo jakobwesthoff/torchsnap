@@ -51,15 +51,6 @@ fn row_value(rows: &[(String, String)], label: &str) -> Option<String> {
         .map(|(_, value)| value.clone())
 }
 
-fn records_at(level: Level) -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| record.level as u8 == level as u8)
-        .map(|record| record.message)
-        .collect()
-}
-
 #[test]
 fn an_empty_database_without_network_imports_the_bundled_bangs() {
     let gadget = started_offline();
@@ -130,7 +121,7 @@ fn the_network_answer_replaces_the_bundled_bangs() {
 #[test]
 fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         cmd.effects().is_empty(),
@@ -141,7 +132,7 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
         row_value(&stats_rows(&gadget), "Source").as_deref(),
         Some("Built-in fallback")
     );
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -153,7 +144,7 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
 #[test]
 fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(
         &mut gadget,
         NETWORK_URL,
@@ -161,7 +152,7 @@ fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
     );
     assert!(cmd.effects().is_empty(), "{cmd:?}");
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -173,10 +164,10 @@ fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
 #[test]
 fn an_answer_that_is_no_bang_list_keeps_the_bundled_bangs_and_warns() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok("<html>"));
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned.iter().any(|message| message.contains("refresh")),
         "{warned:?}"
@@ -186,7 +177,7 @@ fn an_answer_that_is_no_bang_list_keeps_the_bundled_bangs_and_warns() {
 #[test]
 fn an_import_that_fails_part_way_keeps_the_rows_of_the_earlier_one() {
     let mut gadget = started_offline();
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     // The begin and the two deletes pass, the first insert fails.
     Fakes::current().fail_sql_after(3, SqlError::Full("the disk is full".into()));
 
@@ -194,7 +185,7 @@ fn an_import_that_fails_part_way_keeps_the_rows_of_the_earlier_one() {
 
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
     assert_eq!(testing::query(&gadget, "!g rust").0.rows().len(), 1);
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -215,7 +206,7 @@ fn a_restart_with_data_asks_the_network_for_nothing() {
 #[test]
 fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
     let mut gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
-    let errors = records_at(Level::Error);
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
         "{errors:?}"
@@ -242,7 +233,7 @@ fn the_refresh_asks_the_one_origin_the_manifest_grants() {
 #[test]
 fn without_network_and_without_the_bundled_file_the_gadget_starts_empty_and_says_so() {
     let gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
-    let errors = records_at(Level::Error);
+    let errors = Fakes::current().take_messages(Level::Error);
     assert!(
         errors.iter().any(|m| m.contains("bundled import failed")),
         "{errors:?}"
@@ -428,7 +419,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
     let mut gadget = started_offline();
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
     let _ = settings_action(&mut gadget, "refresh");
-    let _ = records_at(Level::Warn);
+    let _ = Fakes::current().take_messages(Level::Warn);
     let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         matches!(
@@ -439,7 +430,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         "{cmd:?}"
     );
     assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
-    let warned = records_at(Level::Warn);
+    let warned = Fakes::current().take_messages(Level::Warn);
     assert!(
         warned
             .iter()
@@ -514,7 +505,7 @@ fn opening_and_copying_a_url_dismisses() {
 #[test]
 fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
     let mut gadget = started_offline();
-    records_at(Level::Error);
+    Fakes::current().take_messages(Level::Error);
     Fakes::current().fail_opener(true);
     Fakes::current().fail_clipboard(true);
     let opened = testing::update(
@@ -532,7 +523,7 @@ fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own
         }
         other => panic!("expected two failure messages, got {other:?}"),
     }
-    assert!(records_at(Level::Error).is_empty());
+    assert!(Fakes::current().take_messages(Level::Error).is_empty());
 }
 
 #[test]
