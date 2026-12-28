@@ -47,19 +47,14 @@ use torchsnap_gadget_services::host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
     ScoredEntry, SearchMessage, SourcedEntry,
 };
-use torchsnap_gadget_services::host_api::entry_store::{EntryStore, InlineUnresolved};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
 };
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
 use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
-use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
 use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
-use torchsnap_gadget_services::host_api::shortcuts::{
-    LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
-    ShortcutRequest, plan_shortcuts,
-};
+use torchsnap_gadget_services::host_api::shortcuts::{Shortcut, ShortcutProblem};
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -70,10 +65,20 @@ use search_refresh::{RefreshHub, Searched};
 
 /// Registers the built-in gadgets and loads the WASM gadgets into a
 /// [`GadgetHost`].
+mod discovery;
+mod entry_store;
 pub mod gadget_loader;
+mod inline_pool;
 mod lifecycle;
 mod search_refresh;
 pub mod settings_dispatch;
+mod shortcuts;
+
+use entry_store::{EntryStore, InlineUnresolved};
+use inline_pool::InlinePool;
+use shortcuts::{
+    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts,
+};
 
 #[cfg(test)]
 mod error_texts;

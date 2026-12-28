@@ -40,7 +40,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 /// Build the ordered list of `(kind, path)` roots the loader
 /// should scan. Caller passes the resolved `resource_dir` and

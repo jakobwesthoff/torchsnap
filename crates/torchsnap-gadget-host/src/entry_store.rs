@@ -32,8 +32,8 @@ use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::host_api::commands::types::ScoredEntry;
-use crate::host_api::search_order::SearchGeneration;
+use torchsnap_gadget_services::host_api::commands::types::ScoredEntry;
+use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 
 /// The one inline view on screen, kept apart from the rows: a row whose
 /// id equals the inline's key must neither replace nor run the other's

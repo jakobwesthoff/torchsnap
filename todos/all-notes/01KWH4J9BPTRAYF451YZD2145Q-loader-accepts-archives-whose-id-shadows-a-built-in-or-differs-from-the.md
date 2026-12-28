@@ -24,7 +24,7 @@ Built-in gadgets register first, and `register_with_caps` (`GadgetHost` in `crat
 
 ### File name and manifest id can differ
 
-The runtime id comes from the manifest inside the archive. The file stem is only used for archive-over-directory shadowing (`crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`). A hand-placed `old-id.torchsnap` containing id `new-id` loads as `new-id`. Uninstalling `new-id` looks for `gadgets/new-id.torchsnap`, finds nothing to move aside (the uninstall logs this), and the gadget comes back on the next start with fresh data.
+The runtime id comes from the manifest inside the archive. The file stem is only used for archive-over-directory shadowing (`crates/torchsnap-gadget-host/src/discovery.rs`). A hand-placed `old-id.torchsnap` containing id `new-id` loads as `new-id`. Uninstalling `new-id` looks for `gadgets/new-id.torchsnap`, finds nothing to move aside (the uninstall logs this), and the gadget comes back on the next start with fresh data.
 
 ## Impact
 

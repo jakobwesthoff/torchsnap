@@ -42,7 +42,7 @@ A WASM gadget comes either as a `.torchsnap` archive or as a plain
 directory. When one directory holds both forms under the same name, only
 one of them loads. In the app's and the user's directory the archive wins.
 In the checkout the directory wins, since it's the working copy that
-`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-services`
+`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-host`
 has these rules.
 
 Two directories can also offer the same gadget id. The earlier directory

@@ -30,8 +30,7 @@ notes about gadget problems that Settings shows.
 `gadget_source` is where a gadget's files come from. `ArchiveSource`
 reads a `.torchsnap` archive, and `DirectorySource` reads a plain
 directory, so you don't have to pack a gadget on every change during
-development. `discovery` lists the directories the host scans for
-gadgets, and `path_safety` checks that a path a gadget names stays inside
+development. `path_safety` checks that a path a gadget names stays inside
 its root.
 
 `caps` holds the capabilities. A capability is a type that holds both
@@ -97,7 +96,5 @@ archives. The feature's comment in `Cargo.toml` lists the rest.
 
 - `src/host_api/gadget_contract.rs` describes the kinds of search a
   gadget can offer.
-- `src/gadget_source/discovery.rs` lists the gadget directories in the
-  order the host scans them.
 - `src/network/destination.rs` explains how the address check holds
   when a name resolves differently from one lookup to the next.

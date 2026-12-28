@@ -4,14 +4,12 @@
 
 use std::sync::Arc;
 
+use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
 use torchsnap_builtin_gadgets::{
     app_launcher, clipboard, commands, system_commands, system_preferences,
 };
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
-use torchsnap_gadget_services::gadget_source::discovery::{
-    enumerate_search_roots, scan_gadget_entries,
-};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
 };
