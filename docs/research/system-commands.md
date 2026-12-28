@@ -2,13 +2,12 @@
 
 System Commands is the gadget that locks the screen, puts the computer to
 sleep, restarts it, shuts it down, logs the user out, switches between dark and
-light, empties the trash, starts the screen saver and ejects a disc. It is
-compiled into the app and has entries on macOS only.
+light, empties the trash, starts the screen saver and ejects a disc. It has
+entries on macOS only.
 
-This document collects what we need to know to turn it into a WASM gadget and
-to bring it to Linux: how it works today, which ways macOS and the Linux
-desktops offer for each command, and what we tried. It ends with a proposal
-for the structure. Nothing in the proposal is decided.
+This document collects what we need to know to bring it to Linux: how it works,
+which ways macOS and the Linux desktops offer for each command, and what we
+tried. It ends with what is decided about the structure.
 
 Researched on 2026-12-28 against Torchsnap `627ba23d7`. Statements marked
 _(unverified)_ were not tried and have no primary source. _(field report)_
@@ -17,10 +16,11 @@ refer to the sources at the end.
 
 ## 1. The gadget today
 
-The gadget knows the entries and their texts. For the work it calls a port with
-two functions, `available` and `run`. The app's adapter
-(`crates/torchsnap-app/src/adapters/system.rs`) maps each action to one of five
-platform services, and only this gadget uses them:
+System Commands is a WASM gadget that ships with the app. It knows the entries
+and their texts. For the work it uses the host's interface `system-actions`,
+which lists what this computer offers and starts one action (ADR 99). The
+app's adapter (`crates/torchsnap-app/src/adapters/system.rs`) maps each action
+to one of five platform services:
 
 | Service | Commands |
 |---|---|
@@ -33,9 +33,9 @@ platform services, and only this gadget uses them:
 On macOS each service runs a command line tool and waits for it without a
 limit. On Linux all five answer "unsupported", so the gadget lists nothing.
 
-Every service has a trait, an implementation for macOS, one that refuses, a
-fake for the tests and a flag in `Features`. A flag speaks for a whole service.
-That doesn't fit Linux, where a desktop can offer Log Out and no Lock Screen.
+Every service has a trait, an implementation for macOS, one that refuses and a
+fake for the tests. `Features` has a flag for each command of `UserSession` and
+one for each other service, so a desktop can offer Log Out and no Lock Screen.
 
 ## 2. macOS
 
@@ -63,12 +63,12 @@ again.
 | Command | Today | Finding |
 |---|---|---|
 | Lock Screen | `pmset displaysleepnow` | Change |
-| Sleep | System Events | Change to `pmset sleepnow` |
+| Sleep | `pmset sleepnow` | Keep |
 | Restart, Shut Down, Log Out | System Events | Keep |
 | Toggle Dark / Light Mode | System Events | Keep |
 | Empty Trash | Finder | Keep |
 | Start Screen Saver | `open -a ScreenSaverEngine` | Keep |
-| Eject Disc | `drutil eject` | Keep, correct a comment |
+| Eject Disc | `drutil eject` | Keep |
 
 **Lock Screen** only turns the display off [6]. When the Mac locks after that
 depends on the setting "Require password after screen saver begins or display is
@@ -94,8 +94,7 @@ find. Switching by hand probably ends the setting "Auto" _(unverified)_.
 Whether the warning also appears for this command, and what happens with locked
 items, is _(unverified)_.
 
-**Eject Disc** opens the tray when no disc is in the drive [14]. The comment in
-`disc_drive.rs` says it fails.
+**Eject Disc** opens the tray when no disc is in the drive [14].
 
 ### To try on a Mac
 
@@ -203,7 +202,7 @@ logind refuses instead of asking.
 GNOME's `Logout` takes a mode. Mode 0 shows the desktop's dialog, mode 1 shows
 none, and mode 2 also ignores apps that want to stop it [17].
 
-## 4. As a WASM gadget
+## 4. Why the host offers the actions
 
 A gadget can already run commands that its manifest names. That is not enough
 here:
@@ -215,34 +214,20 @@ here:
 - `open` is refused, so the screen saver would not start.
 - The install review would show command lines instead of "restart the computer".
 
-So the gadget needs an interface of the host, as Torchsnap Commands has for the
-app's own commands (ADR 97).
+So the host has an interface for them, as it has one for the app's own commands
+(ADR 97). An action can wait for a person, for longer than a call into a gadget
+may run, so the gadget starts it and takes the result later (ADR 44).
 
-An action can wait for a person: for a password, for the consent on macOS or
-for the desktop's dialog. A call into a gadget may run for 120 seconds, and the
-host turns the gadget off after that. The interface therefore has to let the
-gadget start an action and take the result later, as `http` and `command` do
-(ADR 44), or stop waiting well before the limit.
+## 5. What is decided, and what comes next
 
-## 5. Proposal
+ADR 99 records the gadget and the interface. Lock Screen stays
+`pmset displaysleepnow`.
 
-This is where the discussion starts.
-
-**The interface** has `available`, which lists what this computer offers, and a
-request that starts one action. Each action is a permission of its own in the
-manifest and one line in the install review.
-
-**The platform** gets one service `SystemActions` with `available` and `run`
-instead of the five services and their flags. macOS is one file. Linux is split
-by the way a command goes, not by desktop: the session manager, logind, the
-colour scheme and the trash. Each part says at the start whether its way
-exists. A new desktop adds a part and changes none of the others.
-
-**The order** would be:
-
-1. Move the gadget to WASM with today's commands on macOS.
-2. Add Linux with GNOME's ways and logind.
-3. Add KDE Plasma and XFCE.
+For Linux, the five services stay, and each way a command goes gets its own
+implementation behind them: the session manager, logind, the colour scheme and
+the trash. Each part says at the start whether its way exists. A new desktop
+adds a part and changes none of the others. The order is GNOME's ways and
+logind first, then KDE Plasma and XFCE.
 
 These have to stay the same, or users lose their usage history: the gadget id
 `app-torchsnap-system-commands` and the ids of its entries. Two entry ids read

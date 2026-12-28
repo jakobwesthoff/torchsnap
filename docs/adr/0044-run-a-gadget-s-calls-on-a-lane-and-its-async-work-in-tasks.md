@@ -14,6 +14,8 @@ Amended by [56. Run a gadget's periodic work from its timer subscriptions on one
 
 Amended by [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
+Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

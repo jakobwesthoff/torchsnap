@@ -10,6 +10,8 @@ Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run
 
 Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md)
 
+Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
+
 ## Context
 
 A gadget with `schemes = ["https"]` under `[permissions.opener]` and a 50 ms
