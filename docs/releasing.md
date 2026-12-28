@@ -121,9 +121,10 @@ Each step checks what the earlier ones left, so run them in this order.
      [The real-archive check](#the-real-archive-check).
 
    Then it gets the Linux files (see [The Linux files](#the-linux-files)),
-   runs `just fullcycle` and `just test-tools`, builds, signs and notarizes the app, packs and
-   signs the update archive, and builds, signs and notarizes the DMG. It
-   ends by staging the release files in `target/release-dist/`.
+   runs `just fullcycle` and `just test-tools`, and builds, signs and
+   notarizes the app. After that it packs and signs the update archive, and
+   builds, signs and notarizes the DMG. It ends by staging the release files
+   in `target/release-dist/`.
 
    Leave the working tree alone while it runs. It refuses to stage a
    build that changed a tracked file.

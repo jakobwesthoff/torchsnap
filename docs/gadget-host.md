@@ -158,9 +158,9 @@ records, which Settings and the launcher notice follow.
 
 A start that fails clears the slot's flag and leaves the switch on. The
 host keeps the error in the gadget's `GadgetStatus`, and Settings shows it
-on the gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
-which starts the gadget the same way turning the switch on does. When the
-user turns the gadget off instead, the error goes.
+on the gadget's page with a Retry button. Retry calls
+`GadgetHost::retry_enable`, which starts the gadget the same way turning the
+switch on does. When the user turns the gadget off instead, the error goes.
 
 ### When a gadget crashes
 
@@ -168,8 +168,8 @@ A gadget crashes when one of its calls traps or runs past one of its
 limits. The host then writes the switch off itself, so the gadget stays off
 after a restart. A crash is the only case in which the host changes a
 switch. The host keeps the cause in the gadget's `GadgetStatus`. The
-launcher and the gadget's page in Settings say that the gadget crashed until the user turns
-it on again or restarts the app.
+launcher and the gadget's page in Settings say that the gadget crashed until
+the user turns it on again or restarts the app.
 
 ### Starting at launch
 
@@ -322,10 +322,10 @@ it. Each answer goes out as its own batch as soon as it arrives, so a slow
 gadget doesn't hold back the fast ones. An answer that offers only an
 inline view and no list sends no batch. After the last answer the host sends `Done`.
 
-A gadget that panics in `search` or `entries`, behind a prefix, in the root
-search or in a refresh, has no part in that search. The host logs the panic
-on the gadget's console, delivers the other gadgets' answers and sends
-`Done`. The gadget stays on.
+One broken gadget doesn't stop the search of the others. When a gadget
+panics while it answers, the host leaves it out of that search, logs the
+panic on the gadget's console and delivers the other gadgets' answers. The
+gadget stays on.
 
 ### The order of the rows
 

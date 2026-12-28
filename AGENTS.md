@@ -6,6 +6,12 @@
   READMEs, this file, `README.md`, torchsnap-docs and, less often,
   torchsnap-web. What needs a change is changed and committed in the same
   piece of work. State the result, also when nothing needs a change.
+- Every document you write or change follows
+  `docs/documentation-writing-howto.md` of torchsnap-docs, the docs in this
+  repository included: say what a thing is before what limits it, explain
+  a term at its first use, and leave out history and lists or counts that
+  grow. Its parts on callout components, links and screenshots hold for
+  the docs site only.
 - Run `just fullcycle` before code changes land on `main`. On a work
   branch, a commit whose change stays inside one or a few crates and
   changes no behaviour elsewhere may run only `just fmt-check` plus
