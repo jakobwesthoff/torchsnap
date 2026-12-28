@@ -40,6 +40,7 @@ use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::console::Collector;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
+use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
@@ -270,7 +271,6 @@ impl ControlHost for HeadlessControl {
             visible: self.visible.load(Ordering::SeqCst),
             focused: self.visible.load(Ordering::SeqCst),
             ready: true,
-            target_monitor: None,
         })
     }
     fn show(&self) -> Result<(), ControlError> {
@@ -364,7 +364,7 @@ fn main() -> anyhow::Result<()> {
         Durability::Synced,
     )?);
     SettingsInit::from_store(&settings, "")
-        .ensure("global_shortcut", "CmdOrCtrl+Shift+Space")
+        .ensure(GlobalShortcut::KEY, "CmdOrCtrl+Shift+Space")
         .ensure("control_channel.enabled", serve)
         .ensure("frecency.enabled", true)
         .ensure("website_metadata.cache_ttl_days", 30)

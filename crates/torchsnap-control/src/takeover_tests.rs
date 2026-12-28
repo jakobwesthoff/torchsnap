@@ -6,8 +6,9 @@ use std::os::unix::net::UnixListener as StdListener;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use super::host::testing::MockControlHost;
 use super::*;
+use crate::handlers;
+use crate::host::testing::MockControlHost;
 
 fn server(socket: &std::path::Path) -> (ControlServer, Arc<dyn ControlHost>) {
     let host = Arc::new(MockControlHost::default());

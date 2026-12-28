@@ -30,6 +30,7 @@ pub trait HotkeyRegistrar {
 /// empty and a replacement set only lands in `wanted`. No combination is
 /// in `live` twice, because the OS manager overwrites the reference of
 /// the first registration and nothing can unregister it again.
+#[derive(Debug)]
 pub struct HotkeyLedger<R: HotkeyRegistrar> {
     registrar: R,
     wanted: Vec<HotkeyBinding>,
@@ -42,6 +43,7 @@ pub struct HotkeyLedger<R: HotkeyRegistrar> {
 
 /// A key the OS refused, with the reason, so a `replace` while paused can
 /// repeat it.
+#[derive(Debug)]
 struct Refusal {
     key: String,
     accelerator: HotKey,
@@ -88,6 +90,36 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
             refused: Vec::new(),
             paused: false,
         }
+    }
+
+    /// The registrar, for one that is told what to refuse.
+    pub(crate) fn registrar_mut(&mut self) -> &mut R {
+        &mut self.registrar
+    }
+
+    /// The bindings the next judgement is about.
+    pub(crate) fn wanted(&self) -> &[HotkeyBinding] {
+        &self.wanted
+    }
+
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// The bindings the OS holds now: the accepted ones, none while paused.
+    pub(crate) fn live_bindings(&self) -> Vec<HotkeyBinding> {
+        if self.paused {
+            return Vec::new();
+        }
+        self.wanted
+            .iter()
+            .filter(|binding| {
+                self.refused
+                    .iter()
+                    .all(|refusal| refusal.key != binding.key)
+            })
+            .cloned()
+            .collect()
     }
 
     /// Replaces every registration at once. Returns the keys the OS

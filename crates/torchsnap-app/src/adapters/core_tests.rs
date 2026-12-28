@@ -203,10 +203,10 @@ fn a_recovered_profile_does_not_get_the_welcome_again() {
     let (store, _) = open_store_in(&dirs, false).expect("the start goes on");
 
     assert!(!torchsnap_updates::welcome::welcome_due(
-        store.get(SEEN_REVISION_KEY).as_ref()
+        store.get(WelcomeSeenRevision::KEY).as_ref()
     ));
     assert_eq!(
-        file_entries(&dirs.app_config_dir.join("settings.json")).get(SEEN_REVISION_KEY),
+        file_entries(&dirs.app_config_dir.join("settings.json")).get(WelcomeSeenRevision::KEY),
         Some(&json!(WELCOME_REVISION)),
         "the answer is written, not only held"
     );
@@ -220,7 +220,7 @@ fn a_new_profile_still_gets_the_welcome_and_reports_no_recovery() {
 
     assert!(recovered.is_none());
     assert!(torchsnap_updates::welcome::welcome_due(
-        store.get(SEEN_REVISION_KEY).as_ref()
+        store.get(WelcomeSeenRevision::KEY).as_ref()
     ));
 }
 

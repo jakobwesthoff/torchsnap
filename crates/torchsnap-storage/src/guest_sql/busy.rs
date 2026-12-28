@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, ffi};
 
-use super::super::sql_storage::{ClockSlot, LockWait};
+use super::bounds::{ClockSlot, LockWait};
 
 /// How long a statement waits for a lock in all, as long as the host's own
 /// stores wait.

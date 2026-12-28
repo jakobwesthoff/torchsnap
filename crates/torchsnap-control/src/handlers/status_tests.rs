@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::host::StatusReport;
 use crate::host::testing::MockControlHost;
-use crate::host::{StatusReport, TargetMonitor};
 
 #[test]
 fn status_field_names() {
@@ -13,7 +13,6 @@ fn status_field_names() {
         visible: true,
         focused: false,
         ready: true,
-        target_monitor: None,
     });
 
     assert_eq!(
@@ -22,7 +21,6 @@ fn status_field_names() {
             "visible": true,
             "focused": false,
             "ready": true,
-            "target_monitor": null,
         })
     );
 }
@@ -44,38 +42,6 @@ fn status_has_no_shown_count_when_the_host_does_not_count() {
         .expect("answers");
 
     assert!(answer.get("shown_count").is_none(), "{answer}");
-}
-
-#[test]
-fn status_carries_the_target_monitor() {
-    let host = MockControlHost::default();
-    *host.status.lock().expect("not poisoned") = Some(StatusReport {
-        visible: true,
-        focused: true,
-        ready: true,
-        target_monitor: Some(TargetMonitor {
-            name: Some("Built-in Retina Display".into()),
-            x: 0.0,
-            y: 0.0,
-            width: 1512.0,
-            height: 982.0,
-            scale_factor: 2.0,
-        }),
-    });
-
-    let answer = StatusHandler.handle(Value::Null, &host).expect("answers");
-
-    assert_eq!(
-        answer["target_monitor"],
-        serde_json::json!({
-            "name": "Built-in Retina Display",
-            "x": 0.0,
-            "y": 0.0,
-            "width": 1512.0,
-            "height": 982.0,
-            "scale_factor": 2.0,
-        })
-    );
 }
 
 #[test]

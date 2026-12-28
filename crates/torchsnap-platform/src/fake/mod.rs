@@ -41,10 +41,11 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::hotkey_ledger::HotkeyLedger;
 use crate::{
-    Alert, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding, IconImage, InstanceRole,
-    KeyCode, MainThreadPlatform, OnChange, OverlayCreation, Platform, PlatformError,
-    PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+    Alert, DiscoveredApp, DownloadOrigin, Features, IconImage, InstanceRole, KeyCode,
+    MainThreadPlatform, OnChange, OverlayCreation, Platform, PlatformError, PlatformResult, Rect,
+    Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -138,17 +139,10 @@ pub struct FakeState {
     pub download_origins: HashMap<PathBuf, DownloadOrigin>,
     pub locale: Option<String>,
     pub os_version: (u32, u32, u32),
-    /// The bindings `Hotkeys::replace` accepted last.
-    pub hotkeys: Vec<HotkeyBinding>,
-    /// The set `Hotkeys::replace` got last, refused bindings included.
-    /// `resume` judges it again.
-    pub hotkeys_wanted: Vec<HotkeyBinding>,
-    /// The bindings the last judgement refused, with the accelerator they
-    /// had and the reason.
-    pub hotkeys_refusals: BTreeMap<String, (HotKey, String)>,
     /// Keys `Hotkeys::replace` refuses, with the reason.
     pub refused_hotkeys: BTreeMap<String, String>,
-    pub hotkeys_paused: bool,
+    /// The shortcuts as the real platforms keep them.
+    hotkey_ledger: HotkeyLedger<hotkeys::FakeRegistrar>,
     pub tray_menu: Vec<TrayMenuItem>,
     pub hidden_tray_items: BTreeSet<String>,
     /// Set by `Tray::show`.
@@ -204,11 +198,8 @@ impl Default for FakeState {
             download_origins: HashMap::new(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
-            hotkeys: Vec::new(),
-            hotkeys_wanted: Vec::new(),
-            hotkeys_refusals: BTreeMap::new(),
             refused_hotkeys: BTreeMap::new(),
-            hotkeys_paused: false,
+            hotkey_ledger: HotkeyLedger::new(hotkeys::FakeRegistrar::default()),
             tray_menu: Vec::new(),
             hidden_tray_items: BTreeSet::new(),
             tray_id: None,

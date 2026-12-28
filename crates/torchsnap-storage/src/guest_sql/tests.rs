@@ -5,7 +5,7 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
-use crate::sql_storage::LockWait;
+use bounds::{BoundsGuard, GuestStatement, LockWait};
 
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
@@ -2578,6 +2578,21 @@ fn charged_connection(
     (conn, owner, charge)
 }
 
+/// A guard on `conn` with a cut and a clock of its own, as a statement of a
+/// gadget gets them.
+fn guard_on<'conn>(
+    conn: &'conn mut Connection,
+    bounds: &StatementBounds,
+) -> anyhow::Result<BoundsGuard<'conn>> {
+    let cut = Arc::default();
+    let clock = Arc::default();
+    let guest = GuestStatement {
+        cut: &cut,
+        clock: &clock,
+    };
+    BoundsGuard::install(conn, bounds, guest)
+}
+
 /// Runs `work` while the owner has no byte of its budget left.
 fn with_a_spent_budget<T>(owner: &alloc::Owner, work: impl FnOnce() -> T) -> T {
     let room = owner.budget() - owner.used();
@@ -2617,11 +2632,9 @@ fn a_statement_s_deadline_needs_no_memory_after_the_first() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut conn, owner, _charge) = charged_connection(&dir);
     let bounds = bounds_in(Duration::from_secs(10));
-    drop(BoundsGuard::install(&mut conn, &bounds, None).expect("the first guard"));
+    drop(guard_on(&mut conn, &bounds).expect("the first guard"));
 
-    let again = with_a_spent_budget(&owner, || {
-        BoundsGuard::install(&mut conn, &bounds, None).map(drop)
-    });
+    let again = with_a_spent_budget(&owner, || guard_on(&mut conn, &bounds).map(drop));
 
     again.expect("the next guard");
 }
@@ -2631,7 +2644,7 @@ fn a_dropped_guard_leaves_no_deadline_behind() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (mut conn, _owner, _charge) = charged_connection(&dir);
     let passed = bounds_in(Duration::ZERO);
-    drop(BoundsGuard::install(&mut conn, &passed, None).expect("the guard"));
+    drop(guard_on(&mut conn, &passed).expect("the guard"));
 
     // Far more instructions than lie between two looks at the clock.
     conn.execute_batch(
@@ -2639,4 +2652,145 @@ fn a_dropped_guard_leaves_no_deadline_behind() {
          SELECT sum(i) FROM n",
     )
     .expect("nothing interrupts the statement");
+}
+
+// =========================================================
+// The bounds of a statement
+// =========================================================
+
+/// Bounds with `max_result_bytes` as the cap on values and results.
+fn capped_at(max_result_bytes: usize) -> StatementBounds {
+    StatementBounds {
+        max_result_bytes,
+        ..bounds_in(Duration::from_secs(10))
+    }
+}
+
+fn query_capped(
+    database: &GuestDatabase,
+    sql: &str,
+    max_result_bytes: usize,
+) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
+    database.query(sql.to_owned(), vec![], capped_at(max_result_bytes))
+}
+
+fn assert_failed_with<T: std::fmt::Debug>(result: Result<T, GuestSqlError>, text: &str) {
+    match result {
+        Err(GuestSqlError::Failed(error)) => {
+            assert!(format!("{error:#}").contains(text), "{error:#}");
+        }
+        other => panic!("expected {text:?}, got {other:?}"),
+    }
+}
+
+/// An integer takes as much room in a row as any value, so a result of
+/// integers only is no smaller than its cells.
+#[test]
+fn many_small_rows_count_with_the_room_their_cells_take() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let numbers = |rows: usize| {
+        format!(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT {rows}) \
+             SELECT x FROM c"
+        )
+    };
+
+    let fits = query_capped(&database, &numbers(1_000), 64 * 1024).expect("the rows fit");
+    let too_many = query_capped(&database, &numbers(1_500), 64 * 1024);
+
+    assert_eq!(fits.len(), 1_000);
+    assert_failed_with(too_many, "larger than 65536 bytes");
+}
+
+#[test]
+fn a_value_over_the_cap_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let result = query_capped(&open_in(&dir), "SELECT zeroblob(2000000)", 1 << 20);
+
+    assert_failed_with(result, "too big");
+}
+
+/// The value limit applies to what a gadget reads as well: a value stored
+/// under a larger cap cannot be read back under a smaller one.
+#[test]
+fn a_stored_value_over_the_cap_cannot_be_read() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    database
+        .execute(
+            "INSERT INTO items (name) VALUES (?)".to_owned(),
+            vec![SqlValue::Text("n".repeat(2_000_000))],
+            capped_at(4 << 20),
+        )
+        .expect("store a 2 MB value");
+
+    let result = query_capped(&database, "SELECT name FROM items", 1 << 20);
+
+    assert_failed_with(result, "too big");
+}
+
+#[test]
+fn a_statement_with_more_than_2000_columns_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let columns = vec!["1"; 2_001].join(", ");
+
+    let result = run(&open_in(&dir), &format!("SELECT {columns}"));
+
+    assert_failed_with(result, "too many columns");
+}
+
+/// A variadic call does as much work as its arguments, so a gadget's
+/// statement gets fewer of them than SQLite allows.
+#[test]
+fn a_function_call_takes_at_most_127_arguments() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let call = |arguments: usize| format!("SELECT max({})", vec!["1"; arguments].join(", "));
+
+    run(&database, &call(127)).expect("127 arguments are allowed");
+    let refused = run(&database, &call(128));
+
+    assert_failed_with(refused, "too many arguments on function max");
+}
+
+#[test]
+fn without_an_open_transaction_the_rollback_changes_nothing() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    insert(&database, "committed");
+
+    let rolled_back = database
+        .rollback_open_transaction()
+        .expect("nothing to roll back is no error");
+
+    assert!(!rolled_back, "no transaction was open");
+    assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
+}
+
+#[test]
+fn a_dropped_guard_puts_the_connection_s_limits_back() {
+    use rusqlite::limits::Limit;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (mut conn, _owner, _charge) = charged_connection(&dir);
+    let limits_of = |conn: &Connection| {
+        [
+            Limit::SQLITE_LIMIT_LENGTH,
+            Limit::SQLITE_LIMIT_SQL_LENGTH,
+            Limit::SQLITE_LIMIT_COLUMN,
+            Limit::SQLITE_LIMIT_FUNCTION_ARG,
+            Limit::SQLITE_LIMIT_VDBE_OP,
+        ]
+        .map(|limit| conn.limit(limit).expect("read the limit"))
+    };
+    let before = limits_of(&conn);
+
+    let guard = guard_on(&mut conn, &capped_at(4096)).expect("the guard");
+    let during = limits_of(&guard);
+    drop(guard);
+
+    assert_ne!(during, before);
+    assert_eq!(limits_of(&conn), before);
 }

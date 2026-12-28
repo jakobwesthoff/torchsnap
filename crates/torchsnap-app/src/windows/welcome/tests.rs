@@ -12,13 +12,12 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use serde_json::{Value, json};
+use torchsnap_base::settings::keys::WelcomeSeenRevision;
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::Features;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::{Metrics, Theme};
-use torchsnap_updates::welcome::{
-    AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState,
-};
+use torchsnap_updates::welcome::{WELCOME_REVISION, WelcomeState};
 
 use super::*;
 use crate::app_state::{AppState, Models};
@@ -605,7 +604,7 @@ fn without_a_global_shortcut_the_last_page_asks_for_the_desktop_shortcut(cx: &mu
     app_on(
         fake_with(features),
         &[],
-        &[(SHORTCUT_KEY, ShortcutProblem::Missing)],
+        &[(GlobalShortcut::KEY, ShortcutProblem::Missing)],
         cx,
     );
     let (handle, mut cx) = open(cx);
@@ -796,7 +795,7 @@ fn automatic_checks_are_on_for_someone_never_asked(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_stored_answer_prefills_automatic_checks(cx: &mut TestAppContext) {
-    app(&[(AUTOMATIC_CHECKS_KEY, json!(false))], &[], cx);
+    app(&[(UpdatesAutomaticChecks::KEY, json!(false))], &[], cx);
     let (handle, mut cx) = open(cx);
     assert_eq!(snapshot(handle, &mut cx)["automatic_checks"], false);
 }
@@ -996,9 +995,12 @@ fn the_open_launcher_link_finishes_the_welcome(cx: &mut TestAppContext) {
 
     assert!(!is_open(cx));
     assert_eq!(LAUNCHER_SHOWN.get(), 1);
-    assert_eq!(rig.settings.stored(AUTOMATIC_CHECKS_KEY), Some(json!(true)));
     assert_eq!(
-        rig.settings.stored(SEEN_REVISION_KEY),
+        rig.settings.stored(UpdatesAutomaticChecks::KEY),
+        Some(json!(true))
+    );
+    assert_eq!(
+        rig.settings.stored(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
 }
@@ -1015,7 +1017,7 @@ fn the_launcher_shortcut_finishes_the_welcome_from_the_last_page(cx: &mut TestAp
 
     assert!(!is_open(cx));
     assert_eq!(
-        rig.settings.stored(SEEN_REVISION_KEY),
+        rig.settings.stored(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
 }

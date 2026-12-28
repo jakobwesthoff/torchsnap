@@ -52,23 +52,6 @@ impl ResourceName {
     }
 }
 
-/// Every path below `Contents/Resources` the app depends on. Equal to
-/// `packaging/macos/required-resources.txt`, which `tools/verify-bundle`
-/// checks against a built bundle.
-pub const REQUIRED_RESOURCES: &[&str] = &[
-    "icon.icns",
-    "Assets.car",
-    "gadget-document.icns",
-    "gadgets/",
-    "mascots.pack",
-    "licenses/Inter-OFL.txt",
-    "licenses/GeistMono-OFL.txt",
-    "licenses/Heroicons-MIT.txt",
-    "licenses/Rust-crates.txt",
-    "THIRD-PARTY-NOTICES",
-    "ACKNOWLEDGEMENTS.txt",
-];
-
 #[cfg(test)]
 #[path = "resource_name_tests.rs"]
 mod tests;

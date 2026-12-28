@@ -30,7 +30,7 @@ use gpui::{
     FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     RenderImage, Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
-use torchsnap_base::settings::keys::UpdatesAutomaticChecks;
+use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _, UpdatesAutomaticChecks};
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::{Features, MainThreadPlatform};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -78,9 +78,6 @@ pub const CONTEXT: &str = "Welcome";
 /// The window's size and the smallest it can be resized to.
 pub const WINDOW_SIZE: (f32, f32) = (640.0, 520.0);
 pub const MINIMUM_SIZE: (f32, f32) = (560.0, 480.0);
-
-/// The settings key of the launcher shortcut.
-const SHORTCUT_KEY: &str = "global_shortcut";
 
 /// The space around the page, below the title strip.
 const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);
@@ -145,7 +142,7 @@ impl Welcome {
                 id: "welcome-shortcut".into(),
                 label: "Global Shortcut".into(),
                 show_label: true,
-                settings_key: SHORTCUT_KEY.to_owned(),
+                settings_key: GlobalShortcut::KEY.to_owned(),
             };
             let section = settings.clone();
             let section_shortcuts = shortcuts_model.clone();
@@ -214,7 +211,7 @@ impl Welcome {
     fn shortcut(&self, cx: &App) -> String {
         self.settings
             .read(cx)
-            .get_raw(SHORTCUT_KEY)
+            .get_raw(GlobalShortcut::KEY)
             .and_then(|value| value.as_str())
             .unwrap_or_default()
             .to_owned()
@@ -233,7 +230,7 @@ impl Welcome {
         if !self.features.global_shortcut {
             return None;
         }
-        match self.shortcuts.read(cx).problem(SHORTCUT_KEY) {
+        match self.shortcuts.read(cx).problem(GlobalShortcut::KEY) {
             Some(problem) => Some(problem_sentence(problem)),
             None if self.shortcut_caps(cx).is_empty() => {
                 Some(problem_sentence(&ShortcutProblem::Missing))

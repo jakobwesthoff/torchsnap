@@ -2,59 +2,67 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+//! Global shortcuts of the fake: the ledger of the real platforms over an
+//! operating system that refuses what a test scripted.
+
 use std::collections::BTreeMap;
 
-use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult, Resumed};
+use crate::hotkey_ledger::HotkeyRegistrar;
+use crate::{HotKey, HotkeyBinding, Hotkeys, PlatformError, PlatformResult, Resumed};
 
 use super::{Fake, FakeState};
+
+/// The OS side of the fake. It refuses the scripted accelerators and takes
+/// every other one.
+#[derive(Debug, Default)]
+pub(super) struct FakeRegistrar {
+    /// The reason of each refused accelerator, by `HotKey::id`.
+    refusals: BTreeMap<u32, String>,
+}
+
+impl HotkeyRegistrar for FakeRegistrar {
+    fn start(&self) -> global_hotkey::Result<()> {
+        Ok(())
+    }
+
+    fn register(&self, hotkey: HotKey) -> global_hotkey::Result<()> {
+        match self.refusals.get(&hotkey.id()) {
+            // This variant shows the reason as it is, which tests compare.
+            Some(reason) => Err(global_hotkey::Error::OsError(std::io::Error::other(
+                reason.clone(),
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    fn unregister(&self, _hotkey: HotKey) -> global_hotkey::Result<()> {
+        Ok(())
+    }
+}
 
 impl FakeState {
     /// The bindings the OS holds now: the accepted set, except while
     /// paused.
-    pub fn live_hotkeys(&self) -> &[HotkeyBinding] {
-        if self.hotkeys_paused {
-            &[]
-        } else {
-            &self.hotkeys
-        }
+    pub fn live_hotkeys(&self) -> Vec<HotkeyBinding> {
+        self.hotkey_ledger.live_bindings()
     }
 
-    /// Registers the wanted set against `refused_hotkeys`. Returns the
-    /// refusals and the keys an earlier judgement refused that work now.
-    fn judge_hotkeys(
-        &mut self,
-        operation: &'static str,
-    ) -> (BTreeMap<String, PlatformError>, Vec<String>) {
-        let before = std::mem::take(&mut self.hotkeys_refusals);
-        for binding in &self.hotkeys_wanted {
-            if let Some(reason) = self.refused_hotkeys.get(&binding.key) {
-                self.hotkeys_refusals
-                    .insert(binding.key.clone(), (binding.accelerator, reason.clone()));
-            }
-        }
-        self.hotkeys = self
-            .hotkeys_wanted
-            .iter()
-            .filter(|binding| !self.hotkeys_refusals.contains_key(&binding.key))
-            .cloned()
-            .collect();
-        let recovered = before
-            .into_keys()
-            .filter(|key| !self.hotkeys_refusals.contains_key(key))
-            .collect();
-        (self.refusals(operation), recovered)
+    pub fn hotkeys_paused(&self) -> bool {
+        self.hotkey_ledger.is_paused()
     }
 
-    fn refusals(&self, operation: &'static str) -> BTreeMap<String, PlatformError> {
-        self.hotkeys_refusals
+    /// Tests script `refused_hotkeys` by the name of a binding, the OS
+    /// refuses an accelerator. Called before each judgement, since a test
+    /// may change the script between two of them.
+    fn script_refusals(&mut self, bindings: &[HotkeyBinding]) {
+        let refusals = bindings
             .iter()
-            .map(|(key, (_, reason))| {
-                (
-                    key.clone(),
-                    PlatformError::failed(operation, reason.clone()),
-                )
+            .filter_map(|binding| {
+                let reason = self.refused_hotkeys.get(&binding.key)?;
+                Some((binding.accelerator.id(), reason.clone()))
             })
-            .collect()
+            .collect();
+        self.hotkey_ledger.registrar_mut().refusals = refusals;
     }
 }
 
@@ -67,34 +75,23 @@ impl Hotkeys for Fake {
         // A refused registration is the result, not a failure of the call.
         self.record_infallible("Hotkeys::replace", keys.join(","));
         let mut state = self.state();
-        state.hotkeys_wanted = bindings;
-        // While paused the OS is not asked: a key refused before keeps its
-        // refusal while its accelerator is unchanged, and the rest waits
-        // for `resume`.
-        if state.hotkeys_paused {
-            let wanted = state.hotkeys_wanted.clone();
-            state.hotkeys_refusals.retain(|key, (accelerator, _)| {
-                wanted
-                    .iter()
-                    .any(|binding| binding.key == *key && binding.accelerator == *accelerator)
-            });
-            return state.refusals("Hotkeys::replace");
-        }
-        state.judge_hotkeys("Hotkeys::replace").0
+        state.script_refusals(&bindings);
+        state.hotkey_ledger.replace(bindings)
     }
+
     fn pause(&self) -> PlatformResult<()> {
-        self.record("Hotkeys::pause", "")?;
-        self.state().hotkeys_paused = true;
-        Ok(())
+        let injected = self.record("Hotkeys::pause", "");
+        // A pause that fails on the real platforms has paused all the
+        // same, so the injected failure does not keep the ledger from it.
+        let paused = self.state().hotkey_ledger.pause();
+        injected.and(paused)
     }
+
     fn resume(&self) -> PlatformResult<Resumed> {
         self.record("Hotkeys::resume", "")?;
         let mut state = self.state();
-        if !state.hotkeys_paused {
-            return Ok(Resumed::default());
-        }
-        state.hotkeys_paused = false;
-        let (refused, recovered) = state.judge_hotkeys("Hotkeys::resume");
-        Ok(Resumed { refused, recovered })
+        let wanted = state.hotkey_ledger.wanted().to_vec();
+        state.script_refusals(&wanted);
+        Ok(state.hotkey_ledger.resume())
     }
 }

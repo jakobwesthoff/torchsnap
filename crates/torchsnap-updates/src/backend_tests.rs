@@ -4,30 +4,6 @@
 
 use super::*;
 
-fn offer_with_token(token: Arc<dyn Any + Send + Sync>) -> Offer {
-    Offer::new(
-        Version::new(0, 17, 0),
-        None,
-        None,
-        serde_json::Value::Null,
-        None,
-        String::new(),
-        token,
-    )
-}
-
-#[test]
-fn offer_hands_its_token_back_to_the_backend_that_made_it() {
-    let offer = offer_with_token(Arc::new(String::from("archive")));
-    assert_eq!(offer.token::<String>().map(String::as_str), Some("archive"));
-}
-
-#[test]
-fn offer_token_of_another_type_is_none() {
-    let offer = offer_with_token(Arc::new(42_u32));
-    assert_eq!(offer.token::<String>(), None);
-}
-
 fn transport(detail: &str) -> DownloadError {
     DownloadError::Transport(detail.into())
 }

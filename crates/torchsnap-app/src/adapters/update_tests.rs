@@ -4,11 +4,12 @@
 
 use serde_json::json;
 use torchsnap_base::error::find_source;
+use torchsnap_base::settings::keys::{SettingKey as _, UpdatesSkippedVersion};
 use torchsnap_base::settings::store::{Durability, FileSettingsStore};
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::failure_sentence;
 use torchsnap_updates::marker;
-use torchsnap_updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
+use torchsnap_updates::state::{Available, FailedStep};
 
 use super::*;
 use crate::test_support::update::{FakeBackend, offer};
@@ -71,7 +72,7 @@ fn phases(events: &[UpdateEvent]) -> Vec<Phase> {
 fn a_manual_check_that_finds_a_release_announces_checking_then_available() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     let mut changes = rig.update.changes();
 
     rig.update.check(Trigger::Manual);
@@ -109,7 +110,7 @@ fn a_check_without_a_release_ends_up_to_date() {
 fn install_reports_progress_writes_the_marker_and_relaunches() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     rig.backend.script_install(
         vec![
             Progress::Downloading {
@@ -155,7 +156,7 @@ fn install_reports_progress_writes_the_marker_and_relaunches() {
 fn a_failed_install_ends_in_failed_without_a_marker() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     rig.backend.script_install(
         vec![],
         Err(InstallError::Replace("Operation not permitted".into())),
@@ -220,13 +221,16 @@ fn an_unavailable_backend_keeps_the_setup_error_as_the_cause_of_each_failure() {
 fn skip_stores_the_version_and_returns_to_idle() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     rig.update.check(Trigger::Manual);
 
     rig.update.skip("0.17.0");
 
     assert_eq!(rig.update.phase(), Phase::Idle);
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.17.0")));
+    assert_eq!(
+        rig.settings.get(UpdatesSkippedVersion::KEY),
+        Some(json!("0.17.0"))
+    );
 }
 
 #[test]
@@ -256,7 +260,7 @@ fn a_lag_becomes_the_current_phase() {
 fn closing_the_window_keeps_an_offer_that_waits() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     rig.update.check(Trigger::Manual);
     assert!(matches!(rig.update.phase(), Phase::Available(_)));
     rig.update.window_closed();
@@ -272,7 +276,7 @@ fn closing_the_window_keeps_an_offer_that_waits() {
 fn a_manual_check_while_an_offer_waits_shows_the_window_and_asks_the_feed_nothing() {
     let rig = rig();
     rig.backend
-        .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        .push_check(Ok(CheckOutcome::Available(Box::new(offer("0.17.0")))));
     rig.update.check(Trigger::Manual);
     let mut changes = rig.update.changes();
     let waiting = rig.update.phase();

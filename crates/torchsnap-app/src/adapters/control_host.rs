@@ -276,7 +276,6 @@ impl ControlHost for GpuiControl {
                     visible: false,
                     focused: false,
                     ready: false,
-                    target_monitor: None,
                 },
                 |launcher| (launcher.status)(cx),
             )

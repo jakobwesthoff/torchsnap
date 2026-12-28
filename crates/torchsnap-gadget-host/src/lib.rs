@@ -38,6 +38,7 @@ use tokio::task::JoinSet;
 use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::coalescing_dispatcher::CoalescingDispatcher;
+use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::{SettingsInit, SettingsStore};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
@@ -76,9 +77,7 @@ mod shortcuts;
 
 use entry_store::{EntryStore, InlineUnresolved};
 use inline_pool::InlinePool;
-use shortcuts::{
-    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts,
-};
+use shortcuts::{ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts};
 
 #[cfg(test)]
 mod error_texts;
@@ -1554,7 +1553,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         // Collect watched keys for reactive re-registration
         // -------------------------------------------------------
-        self.watched_keys.insert(LAUNCHER_SETTINGS_KEY.to_string());
+        self.watched_keys.insert(GlobalShortcut::KEY.to_string());
 
         let mut keys_to_watch = Vec::new();
         for slot in &self.slots {
@@ -1898,9 +1897,9 @@ impl GadgetHost {
     /// settings defaults always store one.
     fn shortcut_requests(&self) -> Vec<ShortcutRequest<ShortcutTarget>> {
         let mut requests = vec![ShortcutRequest {
-            settings_key: LAUNCHER_SETTINGS_KEY.to_string(),
+            settings_key: GlobalShortcut::KEY.to_string(),
             label: LAUNCHER_SHORTCUT_LABEL.to_string(),
-            combo: self.stored_combo(LAUNCHER_SETTINGS_KEY),
+            combo: self.stored_combo(GlobalShortcut::KEY),
             target: ShortcutTarget::Launcher,
         }];
 

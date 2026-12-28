@@ -10,6 +10,8 @@ Amended by [33. Build the UI in GPUI and split the host into crates with a fixed
 
 Amended by [66. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0066-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
 
+Amended by [93. Report no target monitor in the control status](0093-report-no-target-monitor-in-the-control-status.md)
+
 ## Context
 
 The benches and the integration tests of the GPUI build need to start the

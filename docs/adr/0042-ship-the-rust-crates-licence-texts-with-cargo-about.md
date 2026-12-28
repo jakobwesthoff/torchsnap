@@ -8,6 +8,8 @@ Accepted
 
 Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
 
+Amended by [94. Keep the list of the macOS bundle's resources in the packaging file alone](0094-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md)
+
 ## Context
 
 MIT, BSD, Apache-2.0 and similar licences ask for their copyright and

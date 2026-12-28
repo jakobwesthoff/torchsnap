@@ -30,17 +30,13 @@ use anyhow::Context;
 use serde_json::Value;
 
 use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::keys::{
+    SettingKey as _, UpdatesAutomaticChecks, WelcomeSeenRevision,
+};
 
 /// Bumped when the welcome changes enough to be shown again to
 /// everyone who saw an earlier one.
 pub const WELCOME_REVISION: u64 = 1;
-
-/// Settings key of the revision the user last finished.
-pub const SEEN_REVISION_KEY: &str = "welcome.seen_revision";
-
-/// The welcome answers the updater's automatic-check switch for the
-/// user, so it writes the key the update state machine reads.
-pub use crate::state::AUTOMATIC_CHECKS_KEY;
 
 /// Pause between finishing the welcome and the first automatic update
 /// check, so an update window does not jump in right as the launcher
@@ -66,8 +62,11 @@ impl Finish {
     /// Write the update answer and the seen revision and save the
     /// store.
     pub fn store(&self, settings: &dyn SettingsStore) -> anyhow::Result<()> {
-        settings.set(AUTOMATIC_CHECKS_KEY, Value::Bool(self.automatic_checks));
-        settings.set(SEEN_REVISION_KEY, Value::from(WELCOME_REVISION));
+        settings.set(
+            UpdatesAutomaticChecks::KEY,
+            Value::Bool(self.automatic_checks),
+        );
+        settings.set(WelcomeSeenRevision::KEY, Value::from(WELCOME_REVISION));
         settings.save().context("save the welcome answers")
     }
 
@@ -102,7 +101,7 @@ impl WelcomeState {
 
     /// Whether the welcome has to be shown at startup.
     pub fn is_due(&self, settings: &dyn SettingsStore) -> bool {
-        welcome_due(settings.get(SEEN_REVISION_KEY).as_ref())
+        welcome_due(settings.get(WelcomeSeenRevision::KEY).as_ref())
     }
 
     /// The last step is showing, with the answer to automatic updates.

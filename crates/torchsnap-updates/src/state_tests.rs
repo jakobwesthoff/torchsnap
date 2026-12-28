@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::backend::{CheckError, InstallError};
 use super::super::download::DownloadError;
+use super::super::feed::Target;
 use super::super::{failure_detail, failure_sentence};
 use super::*;
 use torchsnap_base::settings::store::{Durability, FileSettingsStore};
@@ -59,7 +60,12 @@ fn offer(version: &str, feed: Value, location_problem: Option<LocationProblem>) 
         feed,
         location_problem,
         DOWNLOAD_URL.into(),
-        Arc::new(()),
+        Target {
+            url: "https://example.invalid/Torchsnap.app.tar.gz"
+                .parse()
+                .expect("the test URL is valid"),
+            signature: String::new(),
+        },
     )
 }
 
@@ -75,9 +81,9 @@ fn automatic_checks_need_an_explicit_true() {
 
 #[test]
 fn setting_keys_match_the_tauri_build() {
-    assert_eq!(AUTOMATIC_CHECKS_KEY, "updates.automatic_checks");
-    assert_eq!(LAST_CHECK_KEY, "updates.last_check");
-    assert_eq!(SKIPPED_VERSION_KEY, "updates.skipped_version");
+    assert_eq!(UpdatesAutomaticChecks::KEY, "updates.automatic_checks");
+    assert_eq!(UpdatesLastCheck::KEY, "updates.last_check");
+    assert_eq!(UpdatesSkippedVersion::KEY, "updates.skipped_version");
 }
 
 #[test]
@@ -851,11 +857,11 @@ impl Rig {
     }
 
     fn offered(&self, version: &str) {
-        self.script_check(Ok(CheckOutcome::Available(offer(
+        self.script_check(Ok(CheckOutcome::Available(Box::new(offer(
             version,
             json!({ "releases": [{ "version": version, "notes": "n" }] }),
             None,
-        ))));
+        )))));
     }
 }
 
@@ -893,7 +899,7 @@ fn a_manual_check_without_news_walks_checking_then_up_to_date() {
         ]
     );
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS))
     );
 }
@@ -912,7 +918,7 @@ fn a_found_update_is_offered_with_its_notes_and_the_gadget_hint() {
     assert_eq!(available.releases.len(), 1);
     assert!(rig.events().contains(&UpdateEvent::ShowWindow));
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS))
     );
 }
@@ -920,7 +926,8 @@ fn a_found_update_is_offered_with_its_notes_and_the_gadget_hint() {
 #[test]
 fn an_automatic_check_skips_the_skipped_version_but_a_manual_one_does_not() {
     let rig = rig();
-    rig.settings.set(SKIPPED_VERSION_KEY, json!("0.12.0"));
+    rig.settings
+        .set(UpdatesSkippedVersion::KEY, json!("0.12.0"));
     rig.offered("0.12.0");
     rig.machine.run_check(Trigger::Automatic);
     assert_eq!(rig.machine.phase(), Phase::Idle);
@@ -949,7 +956,7 @@ fn a_manual_check_shows_the_failure_worded_for_the_window() {
         ),
         "the phase keeps the typed error: {error:?}"
     );
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), None);
+    assert_eq!(rig.settings.get(UpdatesLastCheck::KEY), None);
 }
 
 #[test]
@@ -981,7 +988,7 @@ fn an_unsupported_release_is_reported_manually_and_never_installable() {
         InstallOutcome::NothingToInstall
     );
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS))
     );
 }
@@ -1217,13 +1224,13 @@ fn check_ends_during_an_install(end: Result<CheckOutcome, CheckError>) -> Rig {
 
 #[test]
 fn a_found_update_during_an_install_changes_nothing_visible() {
-    let rig = check_ends_during_an_install(Ok(CheckOutcome::Available(offer(
+    let rig = check_ends_during_an_install(Ok(CheckOutcome::Available(Box::new(offer(
         "0.13.0",
         Value::Null,
         None,
-    ))));
+    )))));
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS + 100))
     );
 }
@@ -1232,7 +1239,7 @@ fn a_found_update_during_an_install_changes_nothing_visible() {
 fn a_check_without_news_during_an_install_changes_nothing_visible() {
     let rig = check_ends_during_an_install(Ok(CheckOutcome::UpToDate));
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS + 100))
     );
 }
@@ -1241,7 +1248,7 @@ fn a_check_without_news_during_an_install_changes_nothing_visible() {
 fn a_failed_check_during_an_install_changes_nothing_visible() {
     let rig = check_ends_during_an_install(Err(unreachable_feed()));
     assert_eq!(
-        rig.settings.get(LAST_CHECK_KEY),
+        rig.settings.get(UpdatesLastCheck::KEY),
         Some(json!(NOW_UNIX_SECONDS))
     );
 }
@@ -1265,7 +1272,7 @@ fn skipping_during_a_download_is_ignored() {
     });
 
     assert!(matches!(during, Phase::Downloading { .. }), "{during:?}");
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
+    assert_eq!(rig.settings.get(UpdatesSkippedVersion::KEY), None);
 }
 
 #[test]
@@ -1294,7 +1301,7 @@ struct HoldsTheSkippedVersionRead {
 impl SettingsStore for HoldsTheSkippedVersionRead {
     fn get(&self, key: &str) -> Option<Value> {
         let value = self.store.get(key);
-        if key == SKIPPED_VERSION_KEY {
+        if key == UpdatesSkippedVersion::KEY {
             let gate = self.gate.lock().unwrap().take();
             if let Some(gate) = gate {
                 gate.pass();
@@ -1404,7 +1411,7 @@ fn a_skip_for_a_replaced_offer_skips_nothing() {
 
     rig.machine.skip("0.12.0");
 
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
+    assert_eq!(rig.settings.get(UpdatesSkippedVersion::KEY), None);
     assert!(matches!(rig.machine.phase(), Phase::Available(_)));
 }
 
@@ -1807,11 +1814,11 @@ fn nothing_installs_without_an_offer() {
 #[test]
 fn a_copy_that_cannot_replace_itself_does_not_install() {
     let rig = rig();
-    rig.script_check(Ok(CheckOutcome::Available(offer(
+    rig.script_check(Ok(CheckOutcome::Available(Box::new(offer(
         "0.12.0",
         Value::Null,
         Some(LocationProblem::DiskImage),
-    ))));
+    )))));
     rig.machine.run_check(Trigger::Manual);
     assert_eq!(
         rig.machine.install(Some("0.12.0")),
@@ -1827,7 +1834,10 @@ fn skip_stores_the_version_and_returns_to_idle() {
     rig.machine.run_check(Trigger::Manual);
     rig.machine.skip("0.12.0");
     assert_eq!(rig.machine.phase(), Phase::Idle);
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.12.0")));
+    assert_eq!(
+        rig.settings.get(UpdatesSkippedVersion::KEY),
+        Some(json!("0.12.0"))
+    );
     assert_eq!(
         rig.machine.install(Some("0.12.0")),
         InstallOutcome::NothingToInstall
@@ -1846,7 +1856,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     assert_eq!(
         announced.try_recv().expect("lastCheck announced"),
         torchsnap_base::settings::store::SettingChange {
-            key: LAST_CHECK_KEY.to_string(),
+            key: UpdatesLastCheck::KEY.to_string(),
             value: json!(NOW_UNIX_SECONDS),
             writer: None,
         }
@@ -1856,7 +1866,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     assert_eq!(
         announced.try_recv().expect("skippedVersion announced"),
         torchsnap_base::settings::store::SettingChange {
-            key: SKIPPED_VERSION_KEY.to_string(),
+            key: UpdatesSkippedVersion::KEY.to_string(),
             value: json!("0.12.0"),
             writer: None,
         }
@@ -1867,7 +1877,7 @@ fn a_check_and_a_skip_announce_their_keys() {
 fn skip_without_an_offer_stores_nothing() {
     let rig = rig();
     rig.machine.skip("0.12.0");
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
+    assert_eq!(rig.settings.get(UpdatesSkippedVersion::KEY), None);
 }
 
 #[test]
@@ -1889,7 +1899,7 @@ fn closing_the_window_keeps_an_offer_and_settles_a_result() {
 fn the_scheduler_needs_the_user_to_have_agreed() {
     let rig = rig();
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
-    rig.settings.set(AUTOMATIC_CHECKS_KEY, json!(false));
+    rig.settings.set(UpdatesAutomaticChecks::KEY, json!(false));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
     assert_eq!(rig.checks_made(), 0);
 }
@@ -1897,7 +1907,7 @@ fn the_scheduler_needs_the_user_to_have_agreed() {
 #[test]
 fn the_scheduler_checks_when_due_and_waits_out_the_interval_after() {
     let rig = rig();
-    rig.settings.set(AUTOMATIC_CHECKS_KEY, json!(true));
+    rig.settings.set(UpdatesAutomaticChecks::KEY, json!(true));
     rig.script_check(Ok(CheckOutcome::UpToDate));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
     assert_eq!(rig.checks_made(), 1);
@@ -1915,7 +1925,7 @@ fn the_scheduler_checks_when_due_and_waits_out_the_interval_after() {
 #[test]
 fn the_scheduler_holds_back_for_an_hour_after_a_failure() {
     let rig = rig();
-    rig.settings.set(AUTOMATIC_CHECKS_KEY, json!(true));
+    rig.settings.set(UpdatesAutomaticChecks::KEY, json!(true));
     rig.script_check(Err(unreachable_feed()));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
 
@@ -1932,9 +1942,9 @@ fn the_scheduler_holds_back_for_an_hour_after_a_failure() {
 #[test]
 fn a_stored_last_check_postpones_the_first_scheduled_check() {
     let rig = rig();
-    rig.settings.set(AUTOMATIC_CHECKS_KEY, json!(true));
+    rig.settings.set(UpdatesAutomaticChecks::KEY, json!(true));
     rig.settings
-        .set(LAST_CHECK_KEY, json!(NOW_UNIX_SECONDS - 3600));
+        .set(UpdatesLastCheck::KEY, json!(NOW_UNIX_SECONDS - 3600));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
     assert_eq!(rig.checks_made(), 0);
 }
@@ -1944,9 +1954,9 @@ fn the_update_keys_are_the_update_machines() {
     use torchsnap_base::settings::keys::{
         SettingKey, UpdatesAutomaticChecks, UpdatesLastCheck, UpdatesSkippedVersion,
     };
-    assert_eq!(UpdatesAutomaticChecks::KEY, AUTOMATIC_CHECKS_KEY);
-    assert_eq!(UpdatesLastCheck::KEY, LAST_CHECK_KEY);
-    assert_eq!(UpdatesSkippedVersion::KEY, SKIPPED_VERSION_KEY);
+    assert_eq!(UpdatesAutomaticChecks::KEY, UpdatesAutomaticChecks::KEY);
+    assert_eq!(UpdatesLastCheck::KEY, UpdatesLastCheck::KEY);
+    assert_eq!(UpdatesSkippedVersion::KEY, UpdatesSkippedVersion::KEY);
 }
 
 // ---- console threads ----

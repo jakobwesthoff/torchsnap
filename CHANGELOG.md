@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   about a refused catalog itself.
 - Gadget SDK (Rust): `sql_storage::query_one` and `query_all`, now methods of
   `SqlHandle`, and `jobs::Tx`.
+- The `status` answer of the control API no longer has `target_monitor`,
+  which was always `null`.
 
 ### Fixed
 

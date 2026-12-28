@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::{RawWindowHandle, Screens as _};
+use crate::{HotKey, HotkeyBinding, RawWindowHandle, Screens as _};
 
 #[test]
 fn the_cursor_display_is_the_screen_under_the_cursor_and_none_off_every_screen() {
@@ -86,7 +86,7 @@ fn hotkey_binding(key: &str, letter: char) -> HotkeyBinding {
 }
 
 #[test]
-fn hotkeys_keep_the_accepted_bindings_and_report_refused_ones() {
+fn a_scripted_refusal_reaches_the_caller() {
     let fake = Fake::new();
     fake.state()
         .refused_hotkeys
@@ -108,58 +108,10 @@ fn hotkeys_keep_the_accepted_bindings_and_report_refused_ones() {
         std::error::Error::source(reason).map(ToString::to_string),
         Some("taken".to_owned())
     );
-    assert_eq!(fake.state().hotkeys, vec![hotkey_binding("gadget.a", 'A')]);
-}
-
-#[test]
-fn a_replace_while_paused_is_live_and_judged_only_after_the_resume() {
-    let fake = Fake::new();
-    fake.state()
-        .refused_hotkeys
-        .insert("gadget.b".into(), "taken".into());
-    let hotkeys = fake.main_thread().hotkeys;
-    hotkeys.pause().expect("fake pauses");
-
-    let refused = hotkeys.replace(vec![
-        hotkey_binding("gadget.a", 'A'),
-        hotkey_binding("gadget.b", 'B'),
-    ]);
-
-    assert!(refused.is_empty(), "the OS is not asked while paused");
-    assert!(fake.state().live_hotkeys().is_empty());
-
-    let resumed = hotkeys.resume().expect("fake resumes");
-
-    assert_eq!(resumed.refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
-    assert!(matches!(
-        resumed.refused["gadget.b"],
-        PlatformError::Failed {
-            operation: "Hotkeys::resume",
-            ..
-        }
-    ));
     assert_eq!(
         fake.state().live_hotkeys(),
         [hotkey_binding("gadget.a", 'A')]
     );
-    assert_eq!(fake.state().hotkeys_wanted.len(), 2);
-}
-
-#[test]
-fn a_replace_while_paused_repeats_the_refusal_of_an_unchanged_binding() {
-    let fake = Fake::new();
-    fake.state()
-        .refused_hotkeys
-        .insert("gadget.b".into(), "taken".into());
-    let hotkeys = fake.main_thread().hotkeys;
-    hotkeys.replace(vec![hotkey_binding("gadget.b", 'B')]);
-    hotkeys.pause().expect("fake pauses");
-
-    let unchanged = hotkeys.replace(vec![hotkey_binding("gadget.b", 'B')]);
-    let changed = hotkeys.replace(vec![hotkey_binding("gadget.b", 'C')]);
-
-    assert_eq!(unchanged.keys().collect::<Vec<_>>(), ["gadget.b"]);
-    assert!(changed.is_empty());
 }
 
 #[test]
@@ -180,16 +132,30 @@ fn a_resume_reports_a_key_that_was_refused_and_works_now() {
 }
 
 #[test]
-fn a_resume_without_a_pause_refuses_nothing() {
+fn a_repeated_combination_is_refused_for_the_second_key() {
     let fake = Fake::new();
+    let refused = fake.main_thread().hotkeys.replace(vec![
+        hotkey_binding("gadget.a", 'A'),
+        hotkey_binding("gadget.b", 'A'),
+    ]);
+    assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
+}
+
+#[test]
+fn a_pause_that_fails_leaves_the_hotkeys_paused() {
+    let fake = Fake::new();
+    let hotkeys = fake.main_thread().hotkeys;
+    hotkeys.replace(vec![hotkey_binding("gadget.a", 'A')]);
+    fake.fail("Hotkeys::pause");
+    hotkeys.pause().expect_err("set to fail");
     fake.state()
         .refused_hotkeys
-        .insert("gadget.b".into(), "taken".into());
+        .insert("gadget.a".into(), "taken".into());
 
-    let resumed = fake.main_thread().hotkeys.resume().expect("fake resumes");
+    // Only a resume that follows a pause asks the OS again.
+    let resumed = hotkeys.resume().expect("fake resumes");
 
-    assert!(resumed.refused.is_empty());
-    assert!(resumed.recovered.is_empty());
+    assert_eq!(resumed.refused.keys().collect::<Vec<_>>(), ["gadget.a"]);
 }
 
 #[test]

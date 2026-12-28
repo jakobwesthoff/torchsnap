@@ -71,7 +71,7 @@ fn pausing_stops_the_hotkeys_and_starts_the_capture() {
     let fake = Fake::new();
     source(&fake).pause_hotkeys();
     assert_eq!(fake.calls(), ["Hotkeys::pause", "KeyCapture::begin"]);
-    assert!(fake.state().hotkeys_paused);
+    assert!(fake.state().hotkeys_paused());
     assert!(fake.state().capturing);
 }
 
@@ -81,7 +81,7 @@ fn resuming_stops_the_capture_and_restores_the_hotkeys() {
     let source = source(&fake);
     source.pause_hotkeys();
     source.resume_hotkeys();
-    assert!(!fake.state().hotkeys_paused);
+    assert!(!fake.state().hotkeys_paused());
     assert!(!fake.state().capturing);
     assert_eq!(
         fake.calls(),
@@ -109,7 +109,7 @@ fn a_failing_capture_end_still_resumes_the_hotkeys() {
     let source = source(&fake);
     source.pause_hotkeys();
     source.resume_hotkeys();
-    assert!(!fake.state().hotkeys_paused);
+    assert!(!fake.state().hotkeys_paused());
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn a_failing_capture_begin_keeps_the_hotkeys_paused() {
     let fake = Fake::new();
     fake.fail("KeyCapture::begin");
     source(&fake).pause_hotkeys();
-    assert!(fake.state().hotkeys_paused);
+    assert!(fake.state().hotkeys_paused());
     assert_eq!(fake.state().captured_key, None);
 }
 

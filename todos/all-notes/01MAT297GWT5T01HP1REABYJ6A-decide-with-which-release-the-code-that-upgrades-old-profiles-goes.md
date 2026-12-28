@@ -4,6 +4,7 @@ kind: investigation
 component: backend
 status: needs-discussion
 impact: low
+horizon: someday
 origin: review
 tags: [cleanup, migration]
 ---
@@ -32,6 +33,14 @@ ADR 0003 (Keep settings in one store that announces every change, and migrate ol
 2. An end some months after 0.18.0. Earlier, with a larger chance to lose somebody's settings, for a small gain.
 3. No end. Honest as well: the code is tested and works.
 
+## The refusal of the old ids should stay
+
+Without the move, a profile that never ran it keeps `gadget-home/<old id>/` and the gadget's settings under the old id. If the refusal went with the move, a gadget from elsewhere that takes an old id would pick up both. The refusal is short, so the option above would keep it and delete only the migrations and the move.
+
+## Decisions
+
+- 2026-12-27: Parked. Jakob wants to discuss it later.
+
 ## Done when
 
 The answer stands in an ADR, or this todo is dropped with option 3.
@@ -41,3 +50,7 @@ Effort: small.
 ## Relations
 
 - Relates to: [Read only the feed form our release tool writes, not every form the Tauri updater accepted](01M8MJQX24SRRYZHJ6S1EPHXJX-read-only-the-feed-form-our-release-tool-writes-not-every-form-the.md), which does not depend on this answer
+
+## Revisit when
+
+Torchsnap 1.0 is being prepared.

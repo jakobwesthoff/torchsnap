@@ -44,7 +44,3 @@ A first impression, not a decision: option 1 fits the wish best, since it needs 
 A change needs a new version of the gadget API with a rebuild of all gadgets, an ADR that amends ADR 0050, `docs/spec/gadget-ui.md`, `CHANGELOG.md`, and in torchsnap-docs `development/search.mdx`, `development/ui-kit/text.mdx` and `collections.mdx`. The tree travels as JSON, so the check of the released API copy does not notice the change, and the version has to be raised by hand. The text field keeps its UTF-16 code, which the platform's text services require.
 
 Effort: medium.
-
-## Relations
-
-- Relates to: [Remove the match position conversion that no caller uses](01MAT294TGCGV83JJP80SS6FAZ-remove-the-match-position-conversion-that-no-caller-uses.md)

@@ -5,28 +5,14 @@
 use super::*;
 
 #[test]
-fn required_resources_equal_the_packaging_list() {
-    let file = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../packaging/macos/required-resources.txt"
-    ))
-    .expect("the packaging list exists in the checkout");
-    let listed: Vec<&str> = file
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    assert_eq!(listed, REQUIRED_RESOURCES);
-}
-
-#[test]
 fn every_name_is_required_by_the_bundle_check() {
+    let required = packaging_lines("macos/required-resources.txt");
     for name in ResourceName::ALL {
-        let covered = REQUIRED_RESOURCES.iter().any(|required| {
-            required.trim_end_matches('/') == name.bundle_path()
-                || required.starts_with(&format!("{}/", name.bundle_path()))
+        let covered = required.iter().any(|entry| {
+            entry.trim_end_matches('/') == name.bundle_path()
+                || entry.starts_with(&format!("{}/", name.bundle_path()))
         });
-        assert!(covered, "{name:?} is not in REQUIRED_RESOURCES");
+        assert!(covered, "{name:?} is not in required-resources.txt");
     }
 }
 
@@ -58,7 +44,7 @@ fn bundle_paths_equal_the_destinations_of_the_manifest() {
 /// The lines of a packaging list or manifest without comments and blanks.
 fn packaging_lines(path: &str) -> Vec<String> {
     std::fs::read_to_string(format!(
-        "{}/../../packaging/linux/{path}",
+        "{}/../../packaging/{path}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .expect("the packaging file exists in the checkout")
@@ -77,7 +63,7 @@ fn linux_path(name: ResourceName) -> String {
 
 #[test]
 fn every_name_is_required_by_the_linux_bundle_check() {
-    let required = packaging_lines("required-files.txt");
+    let required = packaging_lines("linux/required-files.txt");
     for name in [ResourceName::EmojiFont]
         .into_iter()
         .chain(ResourceName::ALL)
@@ -92,7 +78,7 @@ fn every_name_is_required_by_the_linux_bundle_check() {
 
 #[test]
 fn every_name_has_a_destination_in_the_linux_manifest() {
-    let destinations: Vec<String> = packaging_lines("resources.manifest")
+    let destinations: Vec<String> = packaging_lines("linux/resources.manifest")
         .iter()
         .filter_map(|line| line.split_whitespace().nth(1).map(str::to_owned))
         .collect();

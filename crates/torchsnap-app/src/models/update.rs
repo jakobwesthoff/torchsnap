@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use serde_json::Value;
+use torchsnap_base::settings::keys::{SettingKey as _, UpdatesAutomaticChecks};
 use torchsnap_markdown::{Document, parse};
 use torchsnap_updates::state::{
-    AUTOMATIC_CHECKS_KEY, InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled,
-    tray_text,
+    InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled, tray_text,
 };
 
 use crate::bridge::call::BlockingPool;
@@ -177,7 +177,7 @@ impl UpdateModel {
 
     /// Whether the user agreed to automatic checks.
     pub fn automatic_checks(&self, cx: &App) -> bool {
-        automatic_checks_enabled(self.settings.read(cx).get_raw(AUTOMATIC_CHECKS_KEY))
+        automatic_checks_enabled(self.settings.read(cx).get_raw(UpdatesAutomaticChecks::KEY))
     }
 
     // =========================================================
@@ -235,7 +235,7 @@ impl UpdateModel {
     /// Writes the user's answer about automatic checks.
     pub fn set_automatic_checks(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.settings.update(cx, |settings, cx| {
-            settings.set_raw(AUTOMATIC_CHECKS_KEY, Value::Bool(enabled), cx);
+            settings.set_raw(UpdatesAutomaticChecks::KEY, Value::Bool(enabled), cx);
         });
         cx.notify();
     }

@@ -34,7 +34,6 @@ mod clipboard_backend;
 mod error_summary;
 pub mod fake;
 pub mod geometry;
-#[cfg(any(test, target_os = "macos"))]
 mod hotkey_ledger;
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -66,7 +65,7 @@ pub use torchsnap_clipboard::{
 
 pub use geometry::{Rect, Screen, screen_at};
 pub use mascot_store::{MascotStore, MascotStoreError};
-pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
+pub use resource_name::ResourceName;
 pub use resources::{InstallLayout, ResourceLookup};
 
 // =========================================================

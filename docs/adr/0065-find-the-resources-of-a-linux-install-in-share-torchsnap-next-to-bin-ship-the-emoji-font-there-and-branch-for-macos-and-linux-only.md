@@ -14,6 +14,8 @@ Amends [14. Embed the fonts and the Heroicons, resolve shipped files by name and
 
 Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
 
+Amended by [94. Keep the list of the macOS bundle's resources in the packaging file alone](0094-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md)
+
 ## Context
 
 Under ADR 14 the macOS implementation of `Resources` finds the shipped

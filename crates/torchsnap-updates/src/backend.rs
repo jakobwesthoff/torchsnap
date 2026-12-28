@@ -7,9 +7,7 @@
 //!
 //! The state machine and the update window see only [`UpdateBackend`]
 //! and the types here. `FeedBackend` (`engine.rs`) is the one backend:
-//! Torchsnap's feed, its minisign key and a bundle swap. A Sparkle
-//! backend could implement the same trait later without changes to the
-//! window or the model.
+//! Torchsnap's feed, its minisign key and a bundle swap.
 //!
 //! The engine lives in core, but replacing the running `.app` and
 //! starting it again need the operating system. The engine reaches those
@@ -19,14 +17,13 @@
 //! Every call here blocks on network or disk. Callers run them off the
 //! main thread.
 
-use std::any::Any;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use semver::Version;
 
 use super::download::DownloadError;
+use super::feed::Target;
 use super::location::LocationProblem;
 use torchsnap_base::error::{Cause, Chain};
 
@@ -61,7 +58,7 @@ pub struct CheckContext {
 #[derive(Debug, Clone)]
 pub enum CheckOutcome {
     UpToDate,
-    Available(Offer),
+    Available(Box<Offer>),
     /// A newer release exists, but it needs a newer macOS than this Mac
     /// runs. It is never offered for install.
     Unsupported {
@@ -77,11 +74,8 @@ pub(crate) fn update_thread(version: impl std::fmt::Display) -> String {
     format!("update:{version}")
 }
 
-/// A release the user can install.
-///
-/// The token is the backend's own data (for `FeedBackend` the archive
-/// URL and its signature). The state machine passes the offer back to
-/// [`UpdateBackend::install`] unchanged and never looks inside.
+/// A release the user can install. The state machine passes the offer
+/// back to [`UpdateBackend::install`] unchanged.
 #[derive(Clone)]
 pub struct Offer {
     pub version: Version,
@@ -95,7 +89,9 @@ pub struct Offer {
     pub location_problem: Option<LocationProblem>,
     /// Where the window's "Download" goes.
     pub download_url: String,
-    token: Arc<dyn Any + Send + Sync>,
+    /// What the install downloads and checks, as the feed named it at
+    /// check time.
+    pub archive: Target,
 }
 
 impl Offer {
@@ -106,7 +102,7 @@ impl Offer {
         feed: serde_json::Value,
         location_problem: Option<LocationProblem>,
         download_url: String,
-        token: Arc<dyn Any + Send + Sync>,
+        archive: Target,
     ) -> Self {
         Self {
             version,
@@ -115,14 +111,8 @@ impl Offer {
             feed,
             location_problem,
             download_url,
-            token,
+            archive,
         }
-    }
-
-    /// The backend's token, if it has type `T`. An offer made by another
-    /// backend yields `None`.
-    pub fn token<T: Any>(&self) -> Option<&T> {
-        self.token.downcast_ref()
     }
 }
 

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 
 fn request(settings_key: &str, label: &str, combo: Option<&str>) -> ShortcutRequest<&'static str> {
     ShortcutRequest {
@@ -14,7 +15,7 @@ fn request(settings_key: &str, label: &str, combo: Option<&str>) -> ShortcutRequ
 }
 
 fn launcher(combo: Option<&str>) -> ShortcutRequest<&'static str> {
-    request(LAUNCHER_SETTINGS_KEY, "Global Shortcut", combo)
+    request(GlobalShortcut::KEY, "Global Shortcut", combo)
 }
 
 fn accepted_keys<T>(plan: &ShortcutPlan<T>) -> Vec<&str> {
@@ -43,7 +44,7 @@ fn valid_distinct_shortcuts_are_all_accepted_in_order() {
     assert_eq!(
         accepted_keys(&plan),
         vec![
-            LAUNCHER_SETTINGS_KEY,
+            GlobalShortcut::KEY,
             "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard",
             "gadgets.notes.shortcut.new",
         ]
@@ -68,7 +69,7 @@ fn a_missing_launcher_shortcut_is_skipped_and_reported() {
 
     assert_eq!(accepted_keys(&plan), vec!["gadgets.notes.shortcut.new"]);
     assert_eq!(
-        plan.problems.get(LAUNCHER_SETTINGS_KEY),
+        plan.problems.get(GlobalShortcut::KEY),
         Some(&ShortcutProblem::Missing)
     );
 }
@@ -87,7 +88,7 @@ fn an_invalid_shortcut_is_skipped_and_the_others_still_register() {
 
     assert_eq!(accepted_keys(&plan), vec!["gadgets.notes.shortcut.new"]);
     assert_eq!(
-        plan.problems.get(LAUNCHER_SETTINGS_KEY),
+        plan.problems.get(GlobalShortcut::KEY),
         Some(&ShortcutProblem::Invalid {
             combo: "Shift+NotAKey".to_string()
         })
@@ -111,7 +112,7 @@ fn the_launcher_keeps_a_combo_a_gadget_repeats() {
         ),
     ]);
 
-    assert_eq!(accepted_keys(&plan), vec![LAUNCHER_SETTINGS_KEY]);
+    assert_eq!(accepted_keys(&plan), vec![GlobalShortcut::KEY]);
     assert_eq!(
         plan.problems.get("gadgets.notes.shortcut.new"),
         Some(&ShortcutProblem::TakenBy {
@@ -138,7 +139,7 @@ fn the_first_gadget_keeps_a_combo_a_later_gadget_repeats() {
 
     assert_eq!(
         accepted_keys(&plan),
-        vec![LAUNCHER_SETTINGS_KEY, "gadgets.notes.shortcut.new"]
+        vec![GlobalShortcut::KEY, "gadgets.notes.shortcut.new"]
     );
     assert_eq!(
         plan.problems.get("gadgets.news.shortcut.open"),
@@ -161,7 +162,7 @@ fn different_spellings_of_one_combo_collide() {
         ),
     ]);
 
-    assert_eq!(accepted_keys(&plan), vec![LAUNCHER_SETTINGS_KEY]);
+    assert_eq!(accepted_keys(&plan), vec![GlobalShortcut::KEY]);
     assert!(matches!(
         plan.problems.get("gadgets.notes.shortcut.new"),
         Some(ShortcutProblem::TakenBy { .. })
@@ -190,11 +191,11 @@ fn the_problem_store_hands_out_the_latest_problems() {
     assert!(store.snapshot().is_empty());
 
     store.replace(BTreeMap::from([(
-        LAUNCHER_SETTINGS_KEY.to_string(),
+        GlobalShortcut::KEY.to_string(),
         ShortcutProblem::Missing,
     )]));
     assert_eq!(
-        store.snapshot().get(LAUNCHER_SETTINGS_KEY),
+        store.snapshot().get(GlobalShortcut::KEY),
         Some(&ShortcutProblem::Missing)
     );
 
@@ -206,7 +207,7 @@ fn the_problem_store_hands_out_the_latest_problems() {
 fn the_subscribers_of_the_problem_store_wake_only_when_the_problems_differ() {
     let store = ShortcutProblems::default();
     let mut problems = store.subscribe();
-    let missing = BTreeMap::from([(LAUNCHER_SETTINGS_KEY.to_string(), ShortcutProblem::Missing)]);
+    let missing = BTreeMap::from([(GlobalShortcut::KEY.to_string(), ShortcutProblem::Missing)]);
 
     store.replace(BTreeMap::new());
     assert!(!problems.has_changed().expect("the store lives"));

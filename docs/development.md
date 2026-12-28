@@ -1196,12 +1196,11 @@ lists:
    list ship on Linux too.
 2. If the code looks the file up, its path in
    `packaging/macos/required-resources.txt` and
-   `packaging/linux/required-files.txt`, and in `REQUIRED_RESOURCES` of
-   `crates/torchsnap-platform/src/resource_name.rs`. A unit test compares
-   the macOS list with `REQUIRED_RESOURCES`, and `tools/verify-bundle`
-   checks each listed path in a built bundle.
-3. A new directory the app resolves by name gets a `ResourceName` in the
-   same Rust file.
+   `packaging/linux/required-files.txt`. `tools/verify-bundle` checks
+   each listed path in a built bundle.
+3. A new directory the app resolves by name gets a `ResourceName` in
+   `crates/torchsnap-platform/src/resource_name.rs`. A unit test checks
+   that the lists name it.
 
 The mascots are the exception to one file per line. A bundle holds them
 as the single file `mascots.pack` (ADR 27), which `just stage-mascot-pack`

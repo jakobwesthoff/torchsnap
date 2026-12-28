@@ -326,7 +326,7 @@ impl Harness {
 
     fn offer(&self) -> Offer {
         match self.check() {
-            Ok(CheckOutcome::Available(offer)) => offer,
+            Ok(CheckOutcome::Available(offer)) => *offer,
             other => panic!("expected an offer, got {other:?}"),
         }
     }
@@ -492,6 +492,7 @@ fn check_offers_a_newer_release() {
     assert_eq!(offer.pub_date.as_deref(), Some("2026-11-20T10:00:00Z"));
     assert!(offer.feed["releases"].is_array());
     assert_eq!(offer.location_problem, None);
+    assert_eq!(offer.archive.url.as_str(), ARCHIVE_URL);
     assert_eq!(
         harness.network.requested(),
         vec![(
@@ -1241,23 +1242,6 @@ fn a_swap_the_volume_refuses_ends_in_the_location_problem_and_deletes_the_stagin
 }
 
 #[test]
-fn install_refuses_an_offer_from_another_backend() {
-    let harness = Harness::new();
-    let foreign = Offer::new(
-        Version::new(0, 17, 0),
-        None,
-        None,
-        serde_json::Value::Null,
-        None,
-        String::new(),
-        Arc::new(()),
-    );
-    let (result, _) = harness.install(&foreign);
-    assert!(result.is_err());
-    assert!(harness.network.requested().is_empty());
-}
-
-#[test]
 fn relaunch_starts_the_located_bundle() {
     let harness = Harness::new();
     harness.backend.relaunch().expect("the relaunch succeeds");
@@ -1394,29 +1378,6 @@ fn a_copy_on_a_disk_image_shows_the_location_sentence_alone() {
         "{sentence}"
     );
     assert_eq!(detail, sentence);
-}
-
-#[test]
-fn an_offer_of_another_backend_is_a_staging_failure() {
-    let harness = Harness::new();
-    let foreign = Offer::new(
-        Version::new(0, 17, 0),
-        None,
-        None,
-        serde_json::Value::Null,
-        None,
-        String::new(),
-        Arc::new(()),
-    );
-    let (result, _) = harness.install(&foreign);
-    assert_eq!(
-        install_texts(&result.unwrap_err()),
-        texts(
-            "Torchsnap could not prepare the update: \
-             the offer was not made by the feed backend",
-            "the offer was not made by the feed backend"
-        )
-    );
 }
 
 #[test]

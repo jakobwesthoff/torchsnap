@@ -18,9 +18,6 @@ use tokio::sync::watch;
 
 use torchsnap_gadget_services::host_api::shortcuts::{Shortcut, ShortcutProblem};
 
-/// Settings key of the launcher toggle shortcut.
-pub const LAUNCHER_SETTINGS_KEY: &str = "global_shortcut";
-
 /// A shortcut the host wants registered.
 pub struct ShortcutRequest<T> {
     /// Where the combo is stored, which is also how Settings finds

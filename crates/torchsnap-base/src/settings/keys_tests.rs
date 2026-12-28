@@ -148,6 +148,13 @@ fn the_levels_map_onto_the_consoles_in_the_same_order_and_off_comes_last() {
 }
 
 #[test]
+fn the_welcome_counts_as_never_seen_until_it_stored_its_revision() {
+    assert_eq!(WelcomeSeenRevision::KEY, "welcome.seen_revision");
+    assert_eq!(read::<WelcomeSeenRevision>(None), Ok(None));
+    assert_eq!(read::<WelcomeSeenRevision>(Some(&json!(1))), Ok(Some(1)));
+}
+
+#[test]
 fn a_stored_value_of_the_right_type_is_read() {
     assert_eq!(read::<FrecencyEnabled>(Some(&json!(false))), Ok(false));
     assert_eq!(
