@@ -12,26 +12,26 @@ The output path of `run_child_with_caps` and `read_capped` sends the wrong signa
 Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24 and again at HEAD on 2026-12-05
 (line hints below are from the second check).
 The run is an awaited request (`CommandCap::start`, at
-`crates/torchsnap-gadget-services/src/caps/command.rs`) and the output path is
+`crates/torchsnap-gadget-services/src/caps/command/child.rs`) and the output path is
 as below.
 
 Two related defects in the output path of
 `run_child_with_caps` / `read_capped`:
 
 1. **Overflow doesn't terminate the child, and `Timeout` masks
-   `OutputTooLarge`.** `read_capped` (`command.rs`, around lines 1533-1555) sets
+   `OutputTooLarge`.** `read_capped` (`command/child.rs`) sets
    `overflowed` and returns `Ok` without killing the child. The wait
    loop in `run_child_with_caps` (`run_child_with_caps`, around line 1220) does not
    check the flag, so a child producing far more output than the cap
    fills the now-undrained pipe, blocks, never exits, and the timeout
-   elapses. `finished_call` (`command.rs`, around lines 1439-1456) reports
+   elapses. `finished_call` (`command/child.rs`) reports
    `OutputTooLarge` only after the wait, so the caller receives
    `CommandCapError::Timeout` after the full timeout, when the true
    condition was "output too large". `OutputTooLarge` is only
    reachable when the child's total output fits between `cap + 1` and
    roughly the pipe buffer size above the cap.
 2. **Reader errors collapse into "success with empty output".**
-   `take_capture` (`command.rs`, around line 1522) returns an empty `Captured`
+   `take_capture` (`command/child.rs`) returns an empty `Captured`
    when the reader ended with an error. A failed stdout read therefore
    yields `Ok(CommandResult { exit_code: Some(0), stdout: [], .. })`:
    the gadget observes a successful command with empty output and no
@@ -52,7 +52,7 @@ Readers can signal via a shared flag or channel selected
 alongside `child.wait()`, and the call returns `OutputTooLarge`
 distinctly. Propagate reader errors as an error variant instead
 of an empty success.
-Tests next to the existing stdin tests in `command.rs`
+Tests next to the existing stdin tests in `command/child_tests.rs`
 (`a_child_that_never_reads_stdin_is_stopped_at_the_timeout` and its
 neighbours): a child that writes far more than `max-output-bytes` and
 never exits returns `OutputTooLarge` long before the timeout; a reader

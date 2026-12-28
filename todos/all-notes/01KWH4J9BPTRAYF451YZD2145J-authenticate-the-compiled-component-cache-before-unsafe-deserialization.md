@@ -66,10 +66,10 @@ Every capability audited:
   gadget-chosen path under gadget-home.
 - **command** is the gadget-reachable write vector. `CommandCap::start`
   spawns a native subprocess as the user, outside the sandbox
-  (`run_child_with_caps` in `crates/torchsnap-gadget-services/src/caps/command.rs`), gated only by the
+  (`run_child_with_caps` in `crates/torchsnap-gadget-services/src/caps/command/child.rs`), gated only by the
   `[[permissions.command]]` matcher. Since ADR 0021 the host keeps the
   working directory and path arguments out of Torchsnap's own
-  directories, the cache directory among them (`WritableAreas` in `crates/torchsnap-gadget-services/src/caps/command.rs`), so a call cannot name
+  directories, the cache directory among them (`WritableAreas` in `crates/torchsnap-gadget-services/src/caps/command/writable_areas.rs`), so a call cannot name
   `compile-cache/` itself. That does not stop a granted program that
   writes files on its own terms. Any command grant broad enough to write
   a file (a shell, `python`, `cp`, `tee`, `dd`, or a granted helper) can
@@ -182,7 +182,7 @@ Checked on 2026-12-26.
 - `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::load` (load,
   corrupt-only recompile, directory creation) and `cache_filename`
   (filename derivation).
-- `crates/torchsnap-gadget-services/src/caps/command.rs`, `run_child_with_caps` and `WritableAreas`: the
+- `crates/torchsnap-gadget-services/src/caps/command/child.rs` (`run_child_with_caps`) and `crates/torchsnap-gadget-services/src/caps/command/writable_areas.rs` (`WritableAreas`): the
   gadget-reachable native-subprocess write vector.
 - `crates/torchsnap-gadget-services/src/caps/filesystem.rs`: read-only fs cap (no write path).
 - `crates/torchsnap-storage/src/sql_storage.rs` and the `sql-storage` interface in
