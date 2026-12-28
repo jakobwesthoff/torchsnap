@@ -1580,7 +1580,7 @@ end if";
             .as_ref()
             .expect("the row starts a session")
             .command;
-        let outcome = ErasedSearch::execute(&bridge, start).expect("the start command runs");
+        let outcome = ErasedSearch::execute(&bridge, start, None).expect("the start command runs");
         assert_eq!(outcome.effects, [Effect::Dismiss]);
         assert_eq!(
             calls
