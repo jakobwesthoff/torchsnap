@@ -77,7 +77,7 @@ I recommend 1, but not as a task of its own. Do it when work on starting or stop
 
 ## The tests that hold it
 
-In `bridge_tests.rs`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours; also `hostile_tests.rs`. Some set `crashed` and `abort_requested` or call `fail_start` directly and have to be rewritten to reach the state through calls.
+In `bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours; also `hostile_tests.rs`. Some set `crashed` and `abort_requested` or call `fail_start` directly and have to be rewritten to reach the state through calls.
 
 Write a test for each of the two open windows first and see it fail. The probe points of `StartProbe` can stop a start where that needs it.
 

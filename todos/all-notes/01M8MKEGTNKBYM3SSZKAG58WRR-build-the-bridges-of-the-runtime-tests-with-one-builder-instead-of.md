@@ -8,11 +8,11 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Build the bridges of the runtime tests with one builder instead of forty constructor functions
 
-`bridge_tests.rs` of the gadget runtime defines 39 functions whose name contains `bridge` (40 on 2026-11-29), and about 28 of them spell out the same seven-argument call of `WasmGadgetBridge::new` after the same four lines that open the fixture. Each exists because one input differs: the fixture, the time limits, the console, the capabilities, a probe, a crash hook, an edited manifest. A builder with those seven knobs would replace them, and a test would say which knob it turns.
+`bridge_tests/` of the gadget runtime defines 39 functions whose name contains `bridge` (40 on 2026-11-29), and about 28 of them spell out the same seven-argument call of `WasmGadgetBridge::new` after the same four lines that open the fixture. Each exists because one input differs: the fixture, the time limits, the console, the capabilities, a probe, a crash hook, an edited manifest. A builder with those seven knobs would replace them, and a test would say which knob it turns.
 
 ## Finding
 
-`crates/torchsnap-gadget-runtime/src/bridge_tests.rs` (7492 lines, 247 tests on 2026-12-05):
+`crates/torchsnap-gadget-runtime/src/bridge_tests/` (7492 lines and 247 tests on 2026-12-05, then in one file):
 
 - `WasmGadgetBridge::new(manifest, runtime, console, source, dir, compile_cache, caps)` appears 29 times, `DirectorySource::open(...)` 32 times (2026-12-05; 28 and 31 on 2026-11-29).
 - The constructors, by what they vary:
@@ -59,10 +59,10 @@ Found by Fable in the review of 2026-11-29 (tests).
 
 ## Also found by Opus
 
-I read the bodies of `bridge_tests.rs` independently and agree that the constructors are the one real cost. What I add:
+I read the bodies of the bridge tests independently and agree that the constructors are the one real cost. What I add:
 
 - Past their first lines the bodies are in good shape. Shared assertions already exist and are used (`assert_turned_off` with the `a_trap_turns_the_gadget_off(call)` wrapper behind four one-line tests from about line 3390, `assert_start_was_cut`, `assert_refresh_asked`, `assert_no_more_ticks`), and only one real `std::thread::sleep` is left (line 6602, inside `eventually`). The builder therefore changes the setup and nothing else, which keeps the churn mechanical.
-- The bridge tests barely repeat the lane's tests. I compared the 240 function names of `bridge_tests.rs` with those of `runtime/lane_tests.rs` and `runtime/lane_sessions_tests.rs`, and the only behaviour pair is `open_then_update_then_close_reach_the_gadget_in_order` against `open_then_update_then_close_reach_the_target_in_order`, where the bridge test adds the real guest. So I found nothing to delete next to the builder.
+- The bridge tests barely repeat the lane's tests. I compared the 240 function names of the bridge tests with those of `runtime/lane_tests.rs` and `runtime/lane_sessions_tests.rs`, and the only behaviour pair is `open_then_update_then_close_reach_the_gadget_in_order` against `open_then_update_then_close_reach_the_target_in_order`, where the bridge test adds the real guest. So I found nothing to delete next to the builder.
 - The knobs the builder needs come from what the constructors vary: fixture, `GuestLimits`, console (quiet or collecting), caps, manifest edit, crash hook, enabled or not. I would leave out the probe and the held-lane variants (`bridge_behind_a_busy_lane`, `bridge_whose_start_loops`). They do work after construction and read better as functions that take a built bridge.
 
 Found by Opus in the review of 2026-11-29 (tests).

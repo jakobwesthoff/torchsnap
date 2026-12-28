@@ -904,5 +904,5 @@ impl WasmGadgetBridge {
 mod hostile_tests;
 
 #[cfg(test)]
-#[path = "../bridge_tests.rs"]
+#[path = "../bridge_tests/mod.rs"]
 mod tests;

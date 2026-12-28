@@ -14,10 +14,10 @@ A handful of small test helpers and no-op fakes exist as identical copies in thr
 
 Counted with `rg` over the test files on 2026-11-29:
 
-- `shared_compile_cache(source)`: the same 14 lines (read the wasm, `compile_cache::dir_for`, build a `CachedComponent`, `acquire`) in `crates/torchsnap-gadget-runtime/src/bridge_tests.rs` (line 100), `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` (333) and `crates/torchsnap-gadget-host/src/tests.rs` (208). They differ only in how they get a quiet console.
-- `next_view_message(messages)`: wait up to ten seconds for the next `ViewMessage`. `torchsnap-gadget-runtime/src/bridge_tests.rs` (1247), `torchsnap-gadget-host/src/host_services_tests/native_views_tests.rs`, `torchsnap-gadget-host/src/tests.rs` (2293), and a fourth over another channel type in `torchsnap-app/src/adapters/launcher_tests.rs` (1618).
-- `eventually(limit, condition)`: the same polling loop in `bridge_tests.rs` (6489) and `hostile_tests.rs` (115) of one crate.
-- `test_runtime()` four times and `test_caps()` three times inside `torchsnap-gadget-runtime` (`bridge_tests.rs`, `interface_gate_tests.rs`, `runtime/cached_component_tests.rs`, `runtime/tests.rs`).
+- `shared_compile_cache(source)`: the same 14 lines (read the wasm, `compile_cache::dir_for`, build a `CachedComponent`, `acquire`) in `crates/torchsnap-gadget-runtime/src/bridge_tests/support.rs`, `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` (333) and `crates/torchsnap-gadget-host/src/tests.rs` (208). They differ only in how they get a quiet console.
+- `next_view_message(messages)`: wait up to ten seconds for the next `ViewMessage`. `torchsnap-gadget-runtime/src/bridge_tests/support.rs`, `torchsnap-gadget-host/src/host_services_tests/native_views_tests.rs`, `torchsnap-gadget-host/src/tests.rs` (2293), and a fourth over another channel type in `torchsnap-app/src/adapters/launcher_tests.rs` (1618).
+- `eventually(limit, condition)`: the same polling loop in `bridge_tests/limits_tests.rs` and `hostile_tests.rs` (115) of one crate.
+- `test_runtime()` four times and `test_caps()` three times inside `torchsnap-gadget-runtime` (`bridge_tests/support.rs`, `interface_gate_tests.rs`, `runtime/cached_component_tests.rs`, `runtime/tests.rs`).
   `ProvisionedCaps` derives `Default`, so a copy that grants little needs no shared definition: a literal with `..Default::default()` does.
 - `make_fifo(path)` in `torchsnap-gadget-services/src/caps/filesystem_tests.rs` (770), `torchsnap-gadget-services/src/caps/command_tests.rs` (2346) and `torchsnap-gadget-services/src/gadget_source/source_tests.rs` (1358).
 - A clipboard that does nothing: `NoSystem` implements `SystemClipboard` in `torchsnap-gadget-host/src/gadget_loader_tests.rs`, `NoDesktop` in `torchsnap-gadget-host/examples/headless.rs`. The clipboard gadget's own tests share one `FakeClipboard` (`torchsnap-builtin-gadgets/src/clipboard/test_rig.rs`).
