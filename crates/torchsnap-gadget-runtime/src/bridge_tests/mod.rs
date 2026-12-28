@@ -2,14 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Bridge-level tests.
-//!
-//! These exercise the `ensure_instance`/`take_instance`
-//! lifecycle and the constructor's fail-fast behavior
-//! directly. The full `Gadget::enable` path is not
-//! covered because `GadgetContext.settings` needs a
-//! real settings store; the primitives it composes are
-//! driven directly instead.
+//! Tests of the bridge, one module per group of behaviour. `support`
+//! holds the bridges, fakes and trees they share.
 
 #[cfg(test)]
 mod capabilities_tests;
