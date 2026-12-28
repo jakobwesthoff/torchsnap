@@ -7,19 +7,15 @@
 
 import base64
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import json
 import pathlib
 import tempfile
 import unittest
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "release-feed"
-_loader = importlib.machinery.SourceFileLoader("release_feed", str(_path))
-_spec = importlib.util.spec_from_loader("release_feed", _loader)
-release_feed = importlib.util.module_from_spec(_spec)
-_loader.exec_module(release_feed)
+from support import load_tool
+
+release_feed = load_tool("release-feed")
 
 CHANGELOG = """# Changelog
 

@@ -7,10 +7,7 @@
 # and the phase polling. The tool has no `.py` suffix, so it is loaded
 # by path. The full rehearsal itself is `tools/update-rehearsal`.
 
-import importlib.machinery
-import importlib.util
 import json
-import pathlib
 import socket
 import socketserver
 import subprocess
@@ -18,11 +15,9 @@ import tempfile
 import threading
 import unittest
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "update-rehearsal"
-_loader = importlib.machinery.SourceFileLoader("update_rehearsal", str(_path))
-_spec = importlib.util.spec_from_loader("update_rehearsal", _loader)
-rehearsal = importlib.util.module_from_spec(_spec)
-_loader.exec_module(rehearsal)
+from support import TOOLS, load_tool
+
+rehearsal = load_tool("update-rehearsal")
 
 FEED = {
     "version": "9.0.1",
@@ -37,7 +32,7 @@ FEED = {
 
 class SocketLocationTest(unittest.TestCase):
     def test_the_control_socket_is_the_one_the_helper_names_for_the_profile(self):
-        helper = _path.parent / "test-instance-socket"
+        helper = TOOLS / "test-instance-socket"
         profile = "/tmp/ts-rehearsal.abc/profile"
         expected = subprocess.check_output([str(helper), profile], text=True).strip()
         self.assertEqual(rehearsal.control_socket(profile), expected)

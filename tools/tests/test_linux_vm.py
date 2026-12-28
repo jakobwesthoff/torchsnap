@@ -7,8 +7,6 @@
 # unix socket) and the argument checks of the `vm` entry script, which run
 # before anything touches QEMU or the VM directory.
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 import pathlib
@@ -19,20 +17,14 @@ import threading
 import unittest
 import xml.etree.ElementTree as ET
 
+from support import load_tool
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 QMP = REPO / "tools/linux-vm/qmp"
 VM = REPO / "tools/linux-vm/vm"
 
 
-def load():
-    loader = importlib.machinery.SourceFileLoader("qmp", str(QMP))
-    spec = importlib.util.spec_from_loader("qmp", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
-qmp = load()
+qmp = load_tool("linux-vm/qmp")
 
 
 def qcodes(keys):

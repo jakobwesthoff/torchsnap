@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 import unittest
 
+from support import write_executable
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 
 STUBS = {
@@ -68,12 +70,6 @@ case "$1" in
 esac
 [ -z "${STUB_VERIFY_BUNDLE_FAIL:-}" ]
 """
-
-
-def write_executable(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o755)
 
 
 class CheckNotarizedCase(unittest.TestCase):

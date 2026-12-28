@@ -18,6 +18,8 @@ import subprocess
 import tempfile
 import unittest
 
+from support import scratch_git, write_executable
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 
 VERSION = "0.17.0"
@@ -64,16 +66,6 @@ printf '{"packages":[{"name":"torchsnap-app","version":"%s"}]}' "$STUB_APP_VERSI
 """
 
 
-def write_executable(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o755)
-
-
-def git(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
-
-
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -101,14 +93,14 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
         )
         (self.repo / ".gitignore").write_text("target/\n")
 
-        git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
-        git(self.repo, "init", "-b", "main")
-        git(self.repo, "config", "user.email", "test@example.com")
-        git(self.repo, "config", "user.name", "Test")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-m", "release candidate")
-        git(self.repo, "remote", "add", "origin", str(self.origin))
-        git(self.repo, "push", "-u", "origin", "main")
+        scratch_git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
+        scratch_git(self.repo, "init", "-b", "main")
+        scratch_git(self.repo, "config", "user.email", "test@example.com")
+        scratch_git(self.repo, "config", "user.name", "Test")
+        scratch_git(self.repo, "add", "-A")
+        scratch_git(self.repo, "commit", "-m", "release candidate")
+        scratch_git(self.repo, "remote", "add", "origin", str(self.origin))
+        scratch_git(self.repo, "push", "-u", "origin", "main")
 
         self.key_path = self.scratch / "updater.key"
         self.key_path.write_text(KEY_TEXT)
@@ -160,7 +152,7 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
             checksums[f"Torchsnap-{arch}.tar.gz"] = sha256(f"tarball {arch}")
         self.assertEqual(receipt, {
             "version": VERSION,
-            "commit": git(self.repo, "rev-parse", "HEAD").strip(),
+            "commit": scratch_git(self.repo, "rev-parse", "HEAD").strip(),
             "sha256": checksums,
         })
 
@@ -209,7 +201,7 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
         self.assert_fails_before_the_build(self.run_recipe("v1"), "")
 
     def test_a_branch_other_than_main_is_refused(self):
-        git(self.repo, "checkout", "-q", "-b", "topic")
+        scratch_git(self.repo, "checkout", "-q", "-b", "topic")
         self.assert_fails_before_the_build(self.run_recipe(), "not on main")
 
     def test_a_dirty_tree_is_refused(self):
@@ -218,8 +210,8 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
 
     def test_a_head_that_is_not_origin_main_is_refused(self):
         (self.repo / "more").write_text("x")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-m", "not pushed")
+        scratch_git(self.repo, "add", "-A")
+        scratch_git(self.repo, "commit", "-m", "not pushed")
         self.assert_fails_before_the_build(self.run_recipe(), "differs from origin/main")
 
     def test_a_missing_release_file_is_refused(self):

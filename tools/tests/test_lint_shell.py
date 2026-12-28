@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 import unittest
 
+from support import scratch_git
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "tools/lint-shell"
 CI_WORKFLOW = REPO / ".github/workflows/ci.yml"
@@ -88,8 +90,7 @@ def scratch_env(base):
 
 
 def git(base, cwd, *args):
-    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                    *args], cwd=cwd, env=scratch_env(base), check=True, capture_output=True)
+    scratch_git(cwd, *args, env=scratch_env(base))
 
 
 def write(root, relative, text):

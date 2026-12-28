@@ -7,8 +7,6 @@
 # so no Torchsnap build has to run.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import json
 import os
@@ -18,11 +16,10 @@ import tempfile
 import threading
 import unittest
 
+from support import load_tool
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
-loader = importlib.machinery.SourceFileLoader("bench_view", str(TOOLS / "bench-view"))
-spec = importlib.util.spec_from_loader("bench_view", loader)
-view = importlib.util.module_from_spec(spec)
-loader.exec_module(view)
+view = load_tool("bench-view")
 
 
 def step(seq, at_us, name, **detail):

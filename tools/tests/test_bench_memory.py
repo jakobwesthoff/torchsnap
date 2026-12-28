@@ -15,12 +15,13 @@ import os
 import pathlib
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+
+from support import write_executable
 
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
@@ -102,11 +103,6 @@ echo '{"processes":[{"auxiliary":{"phys_footprint":104857600}}]}' >>"$out"
 REPORT_STUB = """#!/bin/sh
 echo "stub report $*"
 """
-
-
-def write_executable(path, text):
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
 @unittest.skipUnless(shutil.which("jq"), "needs jq")

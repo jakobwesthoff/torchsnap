@@ -7,8 +7,6 @@
 # directory; one test packs the real assets/mascot/.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import os
 import pathlib
@@ -17,11 +15,9 @@ import time
 import unittest
 import zipfile
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "build-mascot-pack"
-_loader = importlib.machinery.SourceFileLoader("build_mascot_pack", str(_path))
-_spec = importlib.util.spec_from_loader("build_mascot_pack", _loader)
-pack_tool = importlib.util.module_from_spec(_spec)
-_loader.exec_module(pack_tool)
+from support import load_tool
+
+pack_tool = load_tool("build-mascot-pack")
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 

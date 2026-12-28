@@ -37,7 +37,7 @@ Also lost: clippy lints that fire only on release-profile code paths. With no `#
 
 ## Effort and risk
 
-Small. Two code sites (product code, behaviour unchanged), one recipe, one docs paragraph, `tools/tests/test_cutover_recipes.py::ReleaseLintTest`. Check with `strings` on a release binary that the checkout path is gone, and that `verify-bundle --check-paths` still passes.
+Small. Two code sites (product code, behaviour unchanged), one recipe, one docs paragraph, `tools/tests/test_root_recipes.py::ReleaseLintTest`. Check with `strings` on a release binary that the checkout path is gone, and that `verify-bundle --check-paths` still passes.
 
 ## To assess
 

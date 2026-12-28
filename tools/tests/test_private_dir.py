@@ -8,8 +8,6 @@
 # parameter of the functions), never by changing ownership. Fixture modes
 # are set with chmod because mkdir's mode argument is masked by the umask.
 
-import importlib.machinery
-import importlib.util
 import os
 import pathlib
 import stat
@@ -18,17 +16,11 @@ import sys
 import tempfile
 import unittest
 
+from support import load_tool
+
 TOOL = pathlib.Path(__file__).resolve().parent.parent / "private-dir"
 ME = os.geteuid()
 SOMEONE_ELSE = ME + 1
-
-
-def load():
-    loader = importlib.machinery.SourceFileLoader("private_dir", str(TOOL))
-    spec = importlib.util.spec_from_loader("private_dir", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
 
 
 class PrivateDirCase(unittest.TestCase):
@@ -38,7 +30,7 @@ class PrivateDirCase(unittest.TestCase):
         # realpath: the temporary directory of macOS lies below the /var link.
         self.base = pathlib.Path(os.path.realpath(self._tmp.name))
         os.chmod(self.base, 0o700)
-        self.mod = load()
+        self.mod = load_tool("private-dir")
 
     def make(self, name, mode=0o700):
         path = self.base / name

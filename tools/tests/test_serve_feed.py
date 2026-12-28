@@ -5,8 +5,6 @@
 # Tests for tools/serve-feed. The tool has no `.py` suffix, so it is
 # loaded by path.
 
-import importlib.machinery
-import importlib.util
 import pathlib
 import tempfile
 import threading
@@ -14,11 +12,9 @@ import unittest
 import urllib.error
 import urllib.request
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "serve-feed"
-_loader = importlib.machinery.SourceFileLoader("serve_feed", str(_path))
-_spec = importlib.util.spec_from_loader("serve_feed", _loader)
-serve_feed = importlib.util.module_from_spec(_spec)
-_loader.exec_module(serve_feed)
+from support import load_tool
+
+serve_feed = load_tool("serve-feed")
 
 
 class ServeFeedTest(unittest.TestCase):

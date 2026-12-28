@@ -24,6 +24,8 @@ import sys
 import tempfile
 import unittest
 
+from support import scratch_git, write_executable
+
 MACOS_ONLY = "the release and bundle recipes are macOS-only ([macos] in just/)"
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -273,16 +275,6 @@ esac
 }
 
 
-def write_executable(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o755)
-
-
-def git(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
-
-
 class ReleaseCase(unittest.TestCase):
     """A scratch repository on `main`, in sync with its bare remote."""
 
@@ -329,14 +321,14 @@ class ReleaseCase(unittest.TestCase):
         self.write_contract()
         self.snapshot()
 
-        git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
-        git(self.repo, "init", "-b", "main")
-        git(self.repo, "config", "user.email", "test@example.com")
-        git(self.repo, "config", "user.name", "Test")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-m", "release candidate")
-        git(self.repo, "remote", "add", "origin", str(self.origin))
-        git(self.repo, "push", "-u", "origin", "main")
+        scratch_git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
+        scratch_git(self.repo, "init", "-b", "main")
+        scratch_git(self.repo, "config", "user.email", "test@example.com")
+        scratch_git(self.repo, "config", "user.name", "Test")
+        scratch_git(self.repo, "add", "-A")
+        scratch_git(self.repo, "commit", "-m", "release candidate")
+        scratch_git(self.repo, "remote", "add", "origin", str(self.origin))
+        scratch_git(self.repo, "push", "-u", "origin", "main")
 
         self.key_path = self.scratch / "updater.key"
         self.key_path.write_text(KEY_TEXT)
@@ -384,9 +376,9 @@ class ReleaseCase(unittest.TestCase):
         (self.repo / "CHANGELOG.md").write_text(text)
 
     def commit_and_push(self, message="more"):
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-m", message)
-        git(self.repo, "push", "origin", "main")
+        scratch_git(self.repo, "add", "-A")
+        scratch_git(self.repo, "commit", "-m", message)
+        scratch_git(self.repo, "push", "origin", "main")
 
     def write_env_file(self, drop=(), **override):
         values = {
@@ -455,7 +447,7 @@ class ReleaseCase(unittest.TestCase):
             (directory / name).write_text(text)
         (directory / "linux.json").write_text(json.dumps({
             "version": version,
-            "commit": git(self.repo, "rev-parse", "HEAD").strip(),
+            "commit": scratch_git(self.repo, "rev-parse", "HEAD").strip(),
             "sha256": {
                 name: hashlib.sha256(text.encode()).hexdigest()
                 for name, text in self.LINUX_FILES.items()
@@ -588,7 +580,7 @@ class BuildHappyPathTest(ReleaseCase):
         sha = subprocess.run(
             ["shasum", "-a", "256", str(self.dist / "Torchsnap.dmg")], capture_output=True, text=True, check=True
         ).stdout.split()[0]
-        self.assertEqual(feed, [VERSION, git(self.repo, "rev-parse", "HEAD").strip(), sha])
+        self.assertEqual(feed, [VERSION, scratch_git(self.repo, "rev-parse", "HEAD").strip(), sha])
 
     def test_a_prerelease_version_is_accepted(self):
         self.write_changelog(version="0.17.0-beta.1")
@@ -737,7 +729,7 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(self.build().returncode, 0)
 
     def test_the_check_runs_against_the_copy_of_the_previous_tag(self):
-        git(self.repo, "tag", "v0.16.0")
+        scratch_git(self.repo, "tag", "v0.16.0")
         # A later commit changes the copy together with the live contract.
         self.write_contract(schema='{"level": 2}')
         self.snapshot()
@@ -763,7 +755,7 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(self.calls_starting("fullcycle"), [])
 
     def test_a_failing_check_names_the_tag_whose_copy_it_used(self):
-        git(self.repo, "tag", "v0.16.0")
+        scratch_git(self.repo, "tag", "v0.16.0")
         result = self.build(STUB_API_CHECK_EXIT="1")
         self.assert_build_fails(result, "the gadget API breaks the copy of v0.16.0")
 
@@ -776,7 +768,7 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), [])
 
     def test_a_tree_without_a_released_copy_skips_the_check_with_one_line(self):
-        git(self.repo, "rm", "-q", "-r", "gadgets/released-api")
+        scratch_git(self.repo, "rm", "-q", "-r", "gadgets/released-api")
         self.commit_and_push("the copy is gone")
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -785,7 +777,7 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(self.calls_starting("cargo-api-check"), [])
 
     def test_a_copy_directory_without_its_list_of_breaks_is_not_skipped(self):
-        git(self.repo, "rm", "-q", "gadgets/released-api/accepted-breaks.toml")
+        scratch_git(self.repo, "rm", "-q", "gadgets/released-api/accepted-breaks.toml")
         self.commit_and_push("the list of accepted breaks is gone")
         result = self.build()
         self.assertNotIn("no gadgets/released-api in this tree", result.stdout)
@@ -984,7 +976,7 @@ class BuildPreconditionsTest(ReleaseCase):
         self.assert_build_fails(self.build("0.17"), "is not a semver version")
 
     def test_not_on_main_fails(self):
-        git(self.repo, "checkout", "-b", "feature")
+        scratch_git(self.repo, "checkout", "-b", "feature")
         self.assert_build_fails(self.build(), "not on main")
 
     def test_a_dirty_tree_fails(self):
@@ -993,18 +985,18 @@ class BuildPreconditionsTest(ReleaseCase):
 
     def test_a_main_that_differs_from_origin_fails(self):
         (self.repo / "more.txt").write_text("x")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-m", "unpushed")
+        scratch_git(self.repo, "add", "-A")
+        scratch_git(self.repo, "commit", "-m", "unpushed")
         self.assert_build_fails(self.build(), "main differs from origin/main")
 
     def test_an_existing_tag_fails(self):
-        git(self.repo, "tag", f"v{VERSION}")
+        scratch_git(self.repo, "tag", f"v{VERSION}")
         self.assert_build_fails(self.build(), f"tag v{VERSION} already exists")
 
     def test_a_tag_only_on_the_remote_fails(self):
-        git(self.repo, "tag", f"v{VERSION}")
-        git(self.repo, "push", "origin", f"v{VERSION}")
-        git(self.repo, "tag", "-d", f"v{VERSION}")
+        scratch_git(self.repo, "tag", f"v{VERSION}")
+        scratch_git(self.repo, "push", "origin", f"v{VERSION}")
+        scratch_git(self.repo, "tag", "-d", f"v{VERSION}")
         self.assert_build_fails(self.build(), f"tag v{VERSION} already exists")
 
     def test_a_crate_version_other_than_the_requested_one_fails(self):
@@ -1201,7 +1193,7 @@ class PublishTest(ReleaseCase):
     def test_the_staged_release_is_tagged_pushed_and_created(self):
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"v{VERSION}", git(self.origin, "tag"))
+        self.assertIn(f"v{VERSION}", scratch_git(self.origin, "tag"))
         [create] = self.calls_starting("gh release create")
         for asset in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json",
                       *self.LINUX_FILES):
@@ -1249,7 +1241,7 @@ class PublishTest(ReleaseCase):
         result = self.publish()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("HEAD moved", result.stderr)
-        self.assertEqual(git(self.origin, "tag").strip(), "")
+        self.assertEqual(scratch_git(self.origin, "tag").strip(), "")
 
     def test_a_changed_dmg_fails(self):
         (self.dist / "Torchsnap.dmg").write_text("tampered")
@@ -1295,7 +1287,7 @@ class PublishTest(ReleaseCase):
         self.assertIn("Torchsnap-x86_64.tar.gz is missing", result.stderr)
 
     def test_an_existing_tag_fails(self):
-        git(self.repo, "tag", f"v{VERSION}")
+        scratch_git(self.repo, "tag", f"v{VERSION}")
         result = self.publish()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("already exists", result.stderr)

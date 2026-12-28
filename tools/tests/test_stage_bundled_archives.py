@@ -8,8 +8,6 @@
 # for the clock.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import os
 import pathlib
@@ -17,11 +15,9 @@ import tempfile
 import unittest
 import zipfile
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "stage-bundled-archives"
-_loader = importlib.machinery.SourceFileLoader("stage_bundled_archives", str(_path))
-_spec = importlib.util.spec_from_loader("stage_bundled_archives", _loader)
-stage_tool = importlib.util.module_from_spec(_spec)
-_loader.exec_module(stage_tool)
+from support import load_tool
+
+stage_tool = load_tool("stage-bundled-archives")
 
 OLD = 978307200  # 2001-01-01T00:00:00Z
 ENTRIES = {"manifest.toml": b'[gadget]\nid = "app-torchsnap-calculator"\n', "calculator.wasm": b"\0asm" + b"x" * 64}

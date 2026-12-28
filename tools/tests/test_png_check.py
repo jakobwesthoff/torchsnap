@@ -6,8 +6,6 @@
 # tools/bench-memory-windows. The PNGs are built here and the app is a
 # stub script, so no Torchsnap build has to run.
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 import shutil
@@ -20,11 +18,10 @@ import tempfile
 import unittest
 import zlib
 
+from support import load_tool
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
-loader = importlib.machinery.SourceFileLoader("png_check", str(TOOLS / "png-check"))
-spec = importlib.util.spec_from_loader("png_check", loader)
-png_check = importlib.util.module_from_spec(spec)
-loader.exec_module(png_check)
+png_check = load_tool("png-check")
 
 
 def chunk(kind, body):

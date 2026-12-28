@@ -7,17 +7,16 @@
 # fixture crates without dependencies, so they need no network; they
 # skip when the pinned cargo-about is not installed.
 
-import importlib.machinery
 import pathlib
 import re
 import shutil
 import subprocess
 import tempfile
 import tomllib
-import types
 import unittest
 
 from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries, recipe_dependencies
+from support import load_tool
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "tools/generate-licences"
@@ -197,10 +196,7 @@ class GenerateTest(unittest.TestCase):
 
 class ToolArgumentsTest(unittest.TestCase):
     def test_the_app_target_defaults_to_the_host_triple(self):
-        loader = importlib.machinery.SourceFileLoader("generate_licences", str(TOOL))
-        module = types.ModuleType(loader.name)
-        module.__file__ = str(TOOL)
-        loader.exec_module(module)
+        module = load_tool("generate-licences")
         report = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True)
         self.assertIn("host: " + module.host_triple() + "\n", report.stdout)
 

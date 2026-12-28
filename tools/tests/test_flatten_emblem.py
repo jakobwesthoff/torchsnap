@@ -8,28 +8,19 @@
 # `just test-app-icon-tools` runs them with both.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import pathlib
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
+from support import load_tool
+
 try:
     import pathops
     from fontTools.svgLib.path import parse_path
 except ImportError:
     pathops = None
-
-
-def load_tool():
-    path = pathlib.Path(__file__).resolve().parent.parent / "flatten-emblem"
-    loader = importlib.machinery.SourceFileLoader("flatten_emblem", str(path))
-    spec = importlib.util.spec_from_loader("flatten_emblem", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
 
 
 def area(d):
@@ -47,7 +38,7 @@ def paths_of(svg_text):
 class Flatten(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tool = load_tool()
+        cls.tool = load_tool("flatten-emblem")
 
     def test_later_shapes_cut_their_area_out_of_earlier_ones(self):
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'

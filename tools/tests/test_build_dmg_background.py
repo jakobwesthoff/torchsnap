@@ -8,8 +8,6 @@
 # macOS's tools are missing.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import pathlib
 import shutil
@@ -20,11 +18,9 @@ import unittest
 import xml.etree.ElementTree as ET
 import zlib
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "build-dmg-background"
-_loader = importlib.machinery.SourceFileLoader("build_dmg_background", str(_path))
-_spec = importlib.util.spec_from_loader("build_dmg_background", _loader)
-dmg = importlib.util.module_from_spec(_spec)
-_loader.exec_module(dmg)
+from support import load_tool
+
+dmg = load_tool("build-dmg-background")
 
 SVG = "{http://www.w3.org/2000/svg}"
 ASSET_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "assets/dmg-background"

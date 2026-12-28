@@ -6,8 +6,6 @@
 # runs with the standard library. The render tests need `rsvg-convert`
 # and skip without it, as the tracked PNGs are checked without it.
 
-import importlib.machinery
-import importlib.util
 import pathlib
 import re
 import shutil
@@ -17,20 +15,14 @@ import unittest
 import xml.etree.ElementTree as ET
 import zlib
 
+from support import load_tool
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 REPO = TOOLS.parent
 
 
-def load(name, file):
-    loader = importlib.machinery.SourceFileLoader(name, str(TOOLS / file))
-    spec = importlib.util.spec_from_loader(name, loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
-icon = load("build_linux_icon", "build-linux-icon")
-png_check = load("png_check", "png-check")
+icon = load_tool("build-linux-icon")
+png_check = load_tool("png-check")
 
 SVG = "{http://www.w3.org/2000/svg}"
 TRACKED = REPO / "packaging/linux/icons"

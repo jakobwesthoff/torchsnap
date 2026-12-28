@@ -8,8 +8,6 @@
 # it without those tools.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import json
 import pathlib
@@ -17,11 +15,9 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-_path = pathlib.Path(__file__).resolve().parent.parent / "build-app-icons"
-_loader = importlib.machinery.SourceFileLoader("build_app_icons", str(_path))
-_spec = importlib.util.spec_from_loader("build_app_icons", _loader)
-icons = importlib.util.module_from_spec(_spec)
-_loader.exec_module(icons)
+from support import load_tool
+
+icons = load_tool("build-app-icons")
 
 # A stand-in for the flattened emblem: the head's black, the cream face,
 # and the white eye highlight, as the real file has them.

@@ -5,8 +5,6 @@
 # Tests for tools/bench-speed. The script talks to a fake control
 # server on a unix socket, so no Torchsnap build has to run.
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 import pathlib
@@ -21,13 +19,12 @@ import textwrap
 import threading
 import unittest
 
+from support import load_tool
+
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = TOOLS / "bench-speed"
-loader = importlib.machinery.SourceFileLoader("bench_speed", str(SCRIPT))
-spec = importlib.util.spec_from_loader("bench_speed", loader)
-bench = importlib.util.module_from_spec(spec)
-loader.exec_module(bench)
+bench = load_tool("bench-speed")
 
 
 class FakeLauncher:

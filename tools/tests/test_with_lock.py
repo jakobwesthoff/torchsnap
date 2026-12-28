@@ -8,8 +8,6 @@
 # waiter prints "waiting" before it blocks. No test sleeps.
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import os
 import pathlib
@@ -20,18 +18,12 @@ import sys
 import tempfile
 import unittest
 
+from support import load_tool
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 WITH_LOCK = REPO / "tools/with-lock"
 
 ME = os.geteuid()
-
-
-def load():
-    loader = importlib.machinery.SourceFileLoader("with_lock", str(WITH_LOCK))
-    spec = importlib.util.spec_from_loader("with_lock", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
 
 
 HOLD = "import os, sys; print('held', os.getpid(), flush=True); sys.stdin.read()"
@@ -222,7 +214,7 @@ class OpenTest(WithLockCase):
 
     def test_a_file_of_another_user_is_refused_and_not_truncated(self):
         self.lock.write_text("123\n")
-        module = load()
+        module = load_tool("with-lock")
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
             module.open_lock(str(self.lock), uid=ME + 1)

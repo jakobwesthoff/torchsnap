@@ -16,7 +16,7 @@ The roughly two dozen tests that load the gadgets as built pass with a note on s
 - `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`, `every_built_workspace_gadget_loads_on_the_hosts_track`: reads the variable again and `continue`s over a gadget without a build.
 - `crates/torchsnap-app/src/test_support/wasm_gadgets.rs`, `build_for_test` and `build_or_skip`: the app's tests that run a built gadget read the variable a third time and skip with a warning in the log.
 - `just/workspace.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`; the lead's gate script exports it.
-- `tools/tests/test_cutover_recipes.py`, `GadgetBuildGateTest` (about 60 lines): a stub cargo records the variable to prove the recipes set it.
+- `tools/tests/test_root_recipes.py`, `GadgetBuildGateTest` (about 60 lines): a stub cargo records the variable to prove the recipes set it.
 - `docs/development.md`: a row of the environment table and the section "Gadget builds in the tests".
 
 ## Why it is worth less than it costs

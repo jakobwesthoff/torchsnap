@@ -15,6 +15,8 @@ import sys
 import tempfile
 import unittest
 
+from support import write_executable
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 JUST = shutil.which("just")
 BASE_TIME = 1_000_000
@@ -36,9 +38,7 @@ def restricted_bin(directory):
 
 
 def write_stub(path, body):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/usr/bin/env bash\n" + body)
-    path.chmod(0o755)
+    write_executable(path, "#!/usr/bin/env bash\n" + body)
 
 
 def run_just(bin_dir, working_directory, recipe):

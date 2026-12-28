@@ -5,18 +5,15 @@
 # Tests for tools/draw-crates, which writes the DOT source of the crate
 # picture in docs/development.md.
 
-import importlib.machinery
-import importlib.util
 import pathlib
 import tomllib
 import unittest
 
+from support import load_tool
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 REPO = TOOLS.parent
-loader = importlib.machinery.SourceFileLoader("draw_crates", str(TOOLS / "draw-crates"))
-spec = importlib.util.spec_from_loader("draw_crates", loader)
-draw_crates = importlib.util.module_from_spec(spec)
-loader.exec_module(draw_crates)
+draw_crates = load_tool("draw-crates")
 
 
 class DrawCratesTest(unittest.TestCase):
