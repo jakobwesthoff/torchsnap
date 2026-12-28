@@ -278,7 +278,8 @@ fn trim_log() -> Result<(), String> {
 /// append one.
 fn logged_rows() -> Result<i64, String> {
     let db = sql_storage::connection();
-    let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
+    let row = db
+        .query_one("SELECT COUNT(*) FROM enable_log", &[])
         .map_err(|e| format!("query: {e}"))?;
     Ok(row.and_then(|r| r.integer(0)).unwrap_or(0))
 }

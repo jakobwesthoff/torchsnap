@@ -17,7 +17,7 @@
 //! last_snapshot TEXT NULL` (see `migrations/001_init.sql`).
 
 use serde::Deserialize;
-use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle, SqlValue, query_all};
+use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle, SqlValue};
 
 use crate::api::Network;
 
@@ -77,14 +77,14 @@ pub fn upsert_observed(db: &SqlHandle, net: &Network, now_unix_ms: i64) -> Resul
 
 /// Read every row, newest-seen first.
 pub fn list_all(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
-    let rows = query_all(
-        db,
-        "SELECT id, name, first_seen, last_seen, last_status, last_snapshot
+    let rows = db
+        .query(
+            "SELECT id, name, first_seen, last_seen, last_status, last_snapshot
          FROM networks
          ORDER BY last_seen DESC",
-        &[],
-    )
-    .map_err(|e| e.to_string())?;
+            &[],
+        )
+        .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {

@@ -5,7 +5,7 @@
 //! The table that holds each job's checkpoint and status.
 
 use super::{EndReason, JobError, JobStatus, Phase, Progress};
-use crate::sql_storage::{Row, SqlError, SqlValue};
+use crate::sql_storage::{Row, SqlError, SqlHandle, SqlValue};
 
 /// The table's name. The prefix is the SDK's; SQLite itself reserves only
 /// `sqlite_`.
@@ -33,33 +33,26 @@ pub(super) struct Stored {
     pub status: JobStatus,
 }
 
-/// Runs one query, on a connection or inside a transaction.
-pub(super) type RunQuery<'a> =
-    &'a dyn Fn(&str, &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError>;
-
-/// Runs one statement, on a connection or inside a transaction.
-pub(super) type RunExecute<'a> = &'a dyn Fn(&str, &[SqlValue]) -> Result<u64, SqlError>;
-
-pub(super) fn ensure_table(execute: RunExecute<'_>) -> Result<(), SqlError> {
-    execute(CREATE_TABLE, &[]).map(|_| ())
+pub(super) fn ensure_table(db: &SqlHandle) -> Result<(), SqlError> {
+    db.execute(CREATE_TABLE, &[]).map(|_| ())
 }
 
 /// The row of `key`. A database without the table has no row, and a row
 /// whose phase or end reason this version does not know is not one either:
 /// a later version of the SDK may have written it.
-pub(super) fn load(query: RunQuery<'_>, key: &str) -> Result<Option<Stored>, SqlError> {
+pub(super) fn load(db: &SqlHandle, key: &str) -> Result<Option<Stored>, SqlError> {
     let sql = format!(
         "SELECT checkpoint, phase, end_reason, done, total, detail, attempts, started_at, \
          updated_at FROM {TABLE} WHERE key = ?1"
     );
-    let rows = match query(&sql, &[key.into()]) {
-        Ok(rows) => rows,
+    let row = match db.query_one(&sql, &[key.into()]) {
+        Ok(row) => row,
         Err(SqlError::InvalidStatement(text)) if text.contains("no such table") => {
             return Ok(None);
         }
         Err(error) => return Err(error),
     };
-    let Some(row) = rows.into_iter().next().map(Row) else {
+    let Some(row) = row else {
         return Ok(None);
     };
     let decoded = decode(&row);
@@ -98,7 +91,7 @@ fn decode(row: &Row) -> Option<Stored> {
 }
 
 /// Write the row of `key`, replacing the one there.
-pub(super) fn save(execute: RunExecute<'_>, key: &str, stored: &Stored) -> Result<(), JobError> {
+pub(super) fn save(db: &SqlHandle, key: &str, stored: &Stored) -> Result<(), JobError> {
     let (phase, end) = match &stored.status.phase {
         Phase::Running => ("running", None),
         Phase::CleaningUp(reason) => ("cleaning", Some(reason)),
@@ -114,7 +107,7 @@ pub(super) fn save(execute: RunExecute<'_>, key: &str, stored: &Stored) -> Resul
         "INSERT OR REPLACE INTO {TABLE} (key, checkpoint, phase, end_reason, done, total, \
          detail, attempts, started_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
     );
-    execute(
+    db.execute(
         &sql,
         &[
             key.into(),

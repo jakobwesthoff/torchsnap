@@ -11,15 +11,15 @@
 //! layers:
 //!
 //! - A `Row` newtype with `integer` / `text` / `real` / `blob`
-//!   / `is_null` accessors.
-//! - `query_one` / `query_all` helpers that hand back `Row`s.
+//!   / `is_null` accessors, which every query returns.
 //! - `From` conversions for `SqlValue`, so
 //!   `vec![SqlValue::from("x"), SqlValue::from(42_i64)]` works
 //!   without hand-written `Text(..)` / `Integer(..)` calls.
 //!
 //! - `SqlHandle::execute_batch` runs one statement for many rows in one
 //!   host call, and `SqlHandle::begin` starts a [`Transaction`] that the
-//!   host rolls back when it is dropped.
+//!   host rolls back when it is dropped. A `Transaction` dereferences to
+//!   its handle, so a function that takes `&SqlHandle` runs in one too.
 //!
 //! Higher-level patterns (`derive(FromRow)`, named bind parameters) are
 //! left for a future iteration once gadget authors actually motivate
@@ -144,18 +144,23 @@ impl SqlHandle {
         self.open()?.execute(sql, &params).map_err(Into::into)
     }
 
-    /// Execute a SELECT and return all matching rows, each a list of
-    /// column values in the order of the SELECT.
-    pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
+    /// Execute a SELECT and return all matching rows, each with its column
+    /// values in the order of the SELECT.
+    pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqlError> {
         let params = to_host(params);
         self.open()?
             .query(sql, &params)
             .map(|rows| {
                 rows.into_iter()
-                    .map(|row| row.into_iter().map(Into::into).collect())
+                    .map(|row| Row(row.into_iter().map(Into::into).collect()))
                     .collect()
             })
             .map_err(Into::into)
+    }
+
+    /// The first row of [`SqlHandle::query`], or `None` if there is none.
+    pub fn query_one(&self, sql: &str, params: &[SqlValue]) -> Result<Option<Row>, SqlError> {
+        Ok(self.query(sql, params)?.into_iter().next())
     }
 
     /// Run the one statement `sql`, an INSERT, UPDATE, DELETE or REPLACE,
@@ -238,27 +243,27 @@ impl From<BeginMode> for wit::BeginMode {
 }
 
 /// A transaction on the gadget's connection, from [`SqlHandle::begin`].
-/// Its statements are those of the handle, which it borrows. End it with
-/// [`Transaction::commit`] or [`Transaction::rollback`]; dropping it does
-/// the second.
+/// It dereferences to the handle it borrows, whose statements run inside it,
+/// so a function that takes `&SqlHandle` takes `&Transaction` too. End it
+/// with [`Transaction::commit`] or [`Transaction::rollback`]; dropping it
+/// does the second.
+///
+/// The handle's `begin` and `vacuum` are reachable as well, and the host
+/// refuses both while the transaction is open.
 pub struct Transaction<'handle> {
     handle: &'handle SqlHandle,
     inner: host::Transaction,
 }
 
+impl std::ops::Deref for Transaction<'_> {
+    type Target = SqlHandle;
+
+    fn deref(&self) -> &SqlHandle {
+        self.handle
+    }
+}
+
 impl Transaction<'_> {
-    /// [`SqlHandle::execute`], inside the transaction. A failing statement
-    /// leaves the transaction open, unless SQLite rolled it back (see
-    /// [`SqlHandle::execute`]).
-    pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
-        self.handle.execute(sql, params)
-    }
-
-    /// [`SqlHandle::query`], inside the transaction.
-    pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
-        self.handle.query(sql, params)
-    }
-
     /// [`SqlHandle::execute_batch`], inside the transaction: it joins it
     /// and never ends it. A failing row stops the batch and the rows before
     /// it stay for the gadget to keep or roll back.
@@ -414,6 +419,7 @@ fn run_calls(host: &host::SqlHandle, sql: &str, rows: &[Vec<SqlValue>]) -> Resul
 /// gadgets that need to distinguish "missing column" from
 /// "wrong type" can match on the underlying `Vec<SqlValue>`
 /// directly (it's a public field).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Row(pub Vec<SqlValue>);
 
 impl Row {
@@ -500,26 +506,6 @@ impl From<Vec<u8>> for SqlValue {
     fn from(b: Vec<u8>) -> Self {
         SqlValue::Blob(b)
     }
-}
-
-// =========================================================
-// Query helpers
-//
-// `query_all` / `query_one` wrap the raw handle call and
-// collect rows into the `Row` newtype so column access goes
-// through the typed accessors above.
-// =========================================================
-
-/// Run a SELECT and collect every row.
-pub fn query_all(db: &SqlHandle, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqlError> {
-    db.query(sql, params)
-        .map(|rows| rows.into_iter().map(Row).collect())
-}
-
-/// Run a SELECT and return the first row (or `None` if
-/// empty). Convenience wrapper around [`query_all`].
-pub fn query_one(db: &SqlHandle, sql: &str, params: &[SqlValue]) -> Result<Option<Row>, SqlError> {
-    Ok(query_all(db, sql, params)?.into_iter().next())
 }
 
 #[cfg(test)]

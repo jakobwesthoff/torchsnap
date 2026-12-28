@@ -40,7 +40,7 @@ use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::sql_storage::{Row, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::ui::primitives::{
     ActionableProps, DivProps, IconProps, Layout, TabgroupProps, TextProps,
 };
@@ -801,13 +801,10 @@ fn copy_method(history_enabled: bool, req: CopyPayload) -> Result<(), String> {
 
 fn history_entry_count() -> Result<i64, String> {
     let db = sql_storage::connection();
-    let rows = db
-        .query("SELECT COUNT(*) FROM calc_history", &[])
+    let row = db
+        .query_one("SELECT COUNT(*) FROM calc_history", &[])
         .map_err(|e| format!("count: {e}"))?;
-    Ok(match rows.first().and_then(|row| row.first()) {
-        Some(SqlValue::Integer(n)) => *n,
-        _ => 0,
-    })
+    Ok(row.and_then(|row| row.integer(0)).unwrap_or(0))
 }
 
 /// The rows the host's settings page shows under Statistics.
@@ -1107,17 +1104,13 @@ impl HistoryRow {
     }
 
     /// Columns in the order of [`HISTORY_COLUMNS`].
-    fn from_columns(columns: &[SqlValue]) -> Option<Self> {
-        let integer = |value: Option<&SqlValue>| match value? {
-            SqlValue::Integer(number) => Some(*number),
-            _ => None,
-        };
+    fn from_row(row: &Row) -> Option<Self> {
         Some(HistoryRow {
-            id: expect_text(columns.first())?,
-            expression: expect_text(columns.get(1))?,
-            result: expect_text(columns.get(2))?,
-            result_type: result_kind(&expect_text(columns.get(3)).unwrap_or_default()),
-            computed_at_unix_seconds: integer(columns.get(4)).unwrap_or_default(),
+            id: row.text(0)?.to_owned(),
+            expression: row.text(1)?.to_owned(),
+            result: row.text(2)?.to_owned(),
+            result_type: result_kind(row.text(3).unwrap_or_default()),
+            computed_at_unix_seconds: row.integer(4).unwrap_or_default(),
         })
     }
 }
@@ -1154,10 +1147,7 @@ fn read_history(db: &SqlHandle, page_size: usize) -> Result<Vec<HistoryRow>, Str
                 &[SqlValue::Integer(limit), SqlValue::Integer(seen)],
             )
             .map_err(|e| format!("read the history: {e}"))?;
-        history.extend(
-            rows.iter()
-                .filter_map(|columns| HistoryRow::from_columns(columns)),
-        );
+        history.extend(rows.iter().filter_map(HistoryRow::from_row));
         if rows.len() < page_size {
             return Ok(history);
         }
@@ -1167,15 +1157,13 @@ fn read_history(db: &SqlHandle, page_size: usize) -> Result<Vec<HistoryRow>, Str
 
 /// One history row by its id; `None` when it is gone.
 fn load_history_row(db: &SqlHandle, id: &str) -> Result<Option<HistoryRow>, String> {
-    let rows = db
-        .query(
+    let row = db
+        .query_one(
             &format!("SELECT {HISTORY_COLUMNS} FROM calc_history WHERE id = ?"),
             &[SqlValue::Text(id.to_owned())],
         )
         .map_err(|e| format!("read a history entry: {e}"))?;
-    Ok(rows
-        .first()
-        .and_then(|columns| HistoryRow::from_columns(columns)))
+    Ok(row.as_ref().and_then(HistoryRow::from_row))
 }
 
 fn delete_history_row(db: &SqlHandle, id: &str) -> Result<(), String> {
@@ -1185,13 +1173,6 @@ fn delete_history_row(db: &SqlHandle, id: &str) -> Result<(), String> {
     )
     .map_err(|e| format!("remove a history entry: {e}"))?;
     Ok(())
-}
-
-fn expect_text(value: Option<&SqlValue>) -> Option<String> {
-    match value? {
-        SqlValue::Text(s) => Some(s.clone()),
-        _ => None,
-    }
 }
 
 // The tests run the gadget on the SDK's fakes (`testing`), its SQL on

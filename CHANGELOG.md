@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Gadget SDK (Rust): every query returns `Row`, a transaction dereferences to
+  its `SqlHandle`, and a job's step gets `&Transaction<'_>`. A gadget that
+  uses SQL changes its source when it moves to this SDK.
+
+### Removed
+
+- Gadget SDK (Rust): `sql_storage::query_one` and `query_all`, now methods of
+  `SqlHandle`, and `jobs::Tx`.
+
 ## [0.18.0] - 2026-12-27
 
 Torchsnap 0.18 runs on Linux, in beta, and lets it snow in the launcher.

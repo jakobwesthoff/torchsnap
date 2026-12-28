@@ -58,7 +58,7 @@ pub fn import_into(db: &SqlHandle, lines: &[&str]) {
     let next_id = db
         .query("SELECT COALESCE(MAX(id), 0) + 1 FROM entry", &[])
         .expect("ids read");
-    if let SqlValue::Integer(next) = next_id[0][0] {
+    if let Some(next) = next_id[0].integer(0) {
         checkpoint.parsing.next_entry_id = next;
     }
 
@@ -131,38 +131,32 @@ pub fn numbered_list(lines: usize) -> String {
 
 /// How many rows a table holds.
 pub fn count(table: &str) -> i64 {
-    match sql_storage::connection()
+    sql_storage::connection()
         .query(&format!("SELECT COUNT(*) FROM {table}"), &[])
-        .expect("counts")[0][0]
-    {
-        SqlValue::Integer(count) => count,
-        ref other => panic!("not a count: {other:?}"),
-    }
+        .expect("counts")[0]
+        .integer(0)
+        .expect("a count")
 }
 
 /// How many rows of a generation a table holds.
 pub fn count_of(table: &str, generation: i64) -> i64 {
-    match sql_storage::connection()
+    sql_storage::connection()
         .query(
             &format!("SELECT COUNT(*) FROM {table} WHERE gen = ?"),
             &[SqlValue::Integer(generation)],
         )
-        .expect("counts")[0][0]
-    {
-        SqlValue::Integer(count) => count,
-        ref other => panic!("not a count: {other:?}"),
-    }
+        .expect("counts")[0]
+        .integer(0)
+        .expect("a count")
 }
 
 /// How many pages of the database file are free.
 pub fn free_pages() -> i64 {
-    match sql_storage::connection()
+    sql_storage::connection()
         .query("SELECT freelist_count FROM pragma_freelist_count()", &[])
-        .expect("reads the free pages")[0][0]
-    {
-        SqlValue::Integer(count) => count,
-        ref other => panic!("not a count: {other:?}"),
-    }
+        .expect("reads the free pages")[0]
+        .integer(0)
+        .expect("a count")
 }
 
 /// The active generation, if a dictionary is installed.

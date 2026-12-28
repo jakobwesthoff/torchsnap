@@ -12,6 +12,8 @@ Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest
 
 Builds on [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
+Amended by [90. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0090-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md)
+
 ## Context
 
 A gadget's calls run one at a time on its lane, each under a time limit

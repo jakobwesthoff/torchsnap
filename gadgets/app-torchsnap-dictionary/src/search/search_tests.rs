@@ -41,10 +41,7 @@ fn entry_of(db: &SqlHandle, id: i64) -> String {
             &[SqlValue::Integer(id)],
         )
         .expect("reads");
-    match &rows[0][0] {
-        SqlValue::Text(text) => text.clone(),
-        other => panic!("{other:?}"),
-    }
+    rows[0].text(0).expect("a text").to_owned()
 }
 
 fn german_of(db: &SqlHandle, query: &str) -> Vec<String> {

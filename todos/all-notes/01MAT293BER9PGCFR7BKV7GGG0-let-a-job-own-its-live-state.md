@@ -51,7 +51,6 @@ Effort: medium.
 
 ## Relations
 
-- Relates to: [Let SQL transactions lend the `SqlHandle` and return `Row` from every query](01MAT292G5SQQPWD7D1VSV1NEP-let-sql-transactions-lend-the-sqlhandle-and-return-row-from-every-query.md), changes the same trait
 - Relates to: [Let the host run a gadget's long work as jobs with progress, cancel and resume in Settings](01M984RPGPM0NN47H6SWPKHFAW-let-the-host-run-a-gadgets-long-work-as-jobs-with-progress-cancel-and.md), which counts on the trait keeping its shape
 
 ## Revisit when

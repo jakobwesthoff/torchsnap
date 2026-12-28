@@ -410,7 +410,12 @@ fn enter_on_a_comparison_copies_it_and_records_it_as_a_boolean() {
         .expect("the history reads");
     let recorded: Vec<(Option<String>, Option<String>)> = rows
         .iter()
-        .map(|columns| (expect_text(columns.first()), expect_text(columns.get(1))))
+        .map(|row| {
+            (
+                row.text(0).map(str::to_owned),
+                row.text(1).map(str::to_owned),
+            )
+        })
         .collect();
     assert_eq!(
         recorded,
@@ -634,10 +639,7 @@ fn free_pages() -> i64 {
     let rows = sql_storage::connection()
         .query("PRAGMA freelist_count", &[])
         .expect("reads the free page count");
-    match rows[0][0] {
-        SqlValue::Integer(pages) => pages,
-        ref other => panic!("a page count, not {other:?}"),
-    }
+    rows[0].integer(0).expect("a page count")
 }
 
 #[test]
@@ -1312,7 +1314,7 @@ fn a_stored_boolean_copies_as_a_boolean() {
     let rows = sql_storage::connection()
         .query("SELECT result_type FROM calc_history", &[])
         .expect("the history reads");
-    assert_eq!(expect_text(rows[0].first()).as_deref(), Some("boolean"));
+    assert_eq!(rows[0].text(0), Some("boolean"));
 }
 
 #[test]

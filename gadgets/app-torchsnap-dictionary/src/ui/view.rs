@@ -19,6 +19,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::jobs::{self, JobStatus};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
 use torchsnap_gadget_sdk::ui::tokens::{
     Align, Axis, Color, Family, IconSize, Justify, TextSize, Weight,
@@ -32,7 +33,7 @@ use crate::search::display::{
     DetailText, Entry, PairText, Query, RowText, Side, copy_texts, detail_text, row_text,
 };
 use crate::search::{Hit, MAX_HITS, SEARCH_LIMIT, search};
-use crate::sql::{Sql, SqlValue};
+use crate::sql::SqlValue;
 use crate::ui::parts::{
     accent, centred_text, flex_row, icon, inset, padding, scale_of, stack, text,
 };
@@ -227,7 +228,7 @@ fn hit_key(hit: &Hit) -> String {
 }
 
 /// The entries of `ids`, as the database holds them, parsed.
-fn load_entries(db: &impl Sql, ids: &[i64]) -> Result<Vec<Entry>, crate::sql::SqlError> {
+fn load_entries(db: &SqlHandle, ids: &[i64]) -> Result<Vec<Entry>, crate::sql::SqlError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -239,14 +240,8 @@ fn load_entries(db: &impl Sql, ids: &[i64]) -> Result<Vec<Entry>, crate::sql::Sq
     )?;
     Ok(rows
         .iter()
-        .filter_map(|row| match (&row[0], &row[1], &row[2], &row[3]) {
-            (
-                SqlValue::Integer(id),
-                SqlValue::Integer(line),
-                SqlValue::Text(german),
-                SqlValue::Text(english),
-            ) => Entry::parse(*id, *line, german, english),
-            _ => None,
+        .filter_map(|row| {
+            Entry::parse(row.integer(0)?, row.integer(1)?, row.text(2)?, row.text(3)?)
         })
         .collect())
 }

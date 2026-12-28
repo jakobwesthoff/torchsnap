@@ -434,7 +434,8 @@ fn the_sql_fake_runs_statements_and_hands_back_typed_rows() {
         )
         .expect("inserts");
     assert_eq!(changed, 1);
-    let row = sql_storage::query_one(&db, "SELECT a, b, c, d, e FROM t", &[])
+    let row = db
+        .query_one("SELECT a, b, c, d, e FROM t", &[])
         .expect("selects")
         .expect("one row");
     assert_eq!(row.integer(0), Some(1));
@@ -484,7 +485,7 @@ fn two_connections_see_the_same_database() {
         .execute("INSERT INTO t VALUES (1)", &[])
         .expect("inserts");
     let second = sql_storage::connection();
-    let rows = sql_storage::query_all(&second, "SELECT a FROM t", &[]).expect("selects");
+    let rows = second.query("SELECT a FROM t", &[]).expect("selects");
     assert_eq!(rows.len(), 1);
 }
 
@@ -534,21 +535,20 @@ fn a_result_over_the_hosts_cap_is_too_large() {
     let db = sql_storage::connection();
     // Twenty rows of a million bytes each: every value is far below the
     // cap, the result is over it.
-    let error = refused(sql_storage::query_all(
-        &db,
+    let error = refused(db.query(
         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 20) \
          SELECT zeroblob(1000000) FROM c",
         &[],
     ));
     assert_too_large(&error, "query: ");
 
-    let rows = sql_storage::query_all(
-        &db,
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 10) \
+    let rows = db
+        .query(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 10) \
          SELECT zeroblob(1000000) FROM c",
-        &[],
-    )
-    .expect("10 MB of rows is within the cap");
+            &[],
+        )
+        .expect("10 MB of rows is within the cap");
     assert_eq!(rows.len(), 10);
 }
 
@@ -556,8 +556,7 @@ fn a_result_over_the_hosts_cap_is_too_large() {
 fn a_value_over_the_hosts_cap_is_refused() {
     fakes();
     let db = sql_storage::connection();
-    let error = refused(sql_storage::query_all(
-        &db,
+    let error = refused(db.query(
         &format!("SELECT zeroblob({})", limits::MAX_SQL_RESULT_BYTES + 1),
         &[],
     ));
@@ -585,12 +584,9 @@ fn a_statement_of_more_than_2000_columns_is_refused() {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    sql_storage::query_all(&db, &format!("SELECT {}", columns(2_000)), &[]).expect("2 000 columns");
-    let error = refused(sql_storage::query_all(
-        &db,
-        &format!("SELECT {}", columns(2_001)),
-        &[],
-    ));
+    db.query(&format!("SELECT {}", columns(2_000)), &[])
+        .expect("2 000 columns");
+    let error = refused(db.query(&format!("SELECT {}", columns(2_001)), &[]));
     assert!(error.contains("too many columns"), "{error}");
 }
 
@@ -613,7 +609,7 @@ fn a_fresh_state_has_an_empty_database() {
 /// "not authorized" as on the host.
 #[track_caller]
 fn assert_not_authorized(sql: &str) {
-    let error = refused(sql_storage::query_all(&sql_storage::connection(), sql, &[]));
+    let error = refused(sql_storage::connection().query(sql, &[]));
     assert!(error.contains("not authorized"), "{sql}: {error}");
 }
 
@@ -629,7 +625,8 @@ fn a_pragma_the_host_refuses_is_refused() {
 fn recursive_triggers_can_be_turned_on() {
     fakes();
     let db = sql_storage::connection();
-    let row = sql_storage::query_one(&db, "PRAGMA recursive_triggers", &[])
+    let row = db
+        .query_one("PRAGMA recursive_triggers", &[])
         .expect("reads the setting")
         .expect("one row");
     assert_eq!(row.integer(0), Some(0));
@@ -644,7 +641,8 @@ fn recursive_triggers_can_be_turned_on() {
     .expect("creates the trigger");
     db.execute("INSERT INTO t VALUES (0)", &[])
         .expect("the trigger fires itself");
-    let row = sql_storage::query_one(&db, "SELECT count(*) FROM t", &[])
+    let row = db
+        .query_one("SELECT count(*) FROM t", &[])
         .expect("counts")
         .expect("one row");
     assert_eq!(row.integer(0), Some(4));
@@ -692,7 +690,7 @@ fn a_statement_that_names_an_alter_function_is_refused() {
         "SELECT sqlite_add_constraint(NULL, NULL, NULL)",
         "SELECT sqlite_find_constraint(NULL, NULL)",
     ] {
-        let error = refused(sql_storage::query_all(&sql_storage::connection(), sql, &[]));
+        let error = refused(sql_storage::connection().query(sql, &[]));
         assert!(
             error.contains("a gadget's SQL may not name SQLite's internal function"),
             "{sql}: {error}"
@@ -798,7 +796,7 @@ fn a_vacuum_drops_the_free_pages() {
     .expect("fills");
     db.execute("DELETE FROM notes", &[]).expect("empties");
     let free = |db: &sql_storage::SqlHandle| {
-        sql_storage::query_one(db, "PRAGMA freelist_count", &[])
+        db.query_one("PRAGMA freelist_count", &[])
             .expect("reads")
             .expect("one row")
             .integer(0)
@@ -854,14 +852,14 @@ fn a_refused_function_that_reaches_sqlite_fails_with_the_hosts_text() {
 #[test]
 fn json_patch_json_pretty_and_unhex_run() {
     fakes();
-    let row = sql_storage::query_one(
-        &sql_storage::connection(),
-        "SELECT json_patch('{\"a\": 1}', '{\"b\": 2}'), json_pretty('[1]', '-'), \
+    let row = sql_storage::connection()
+        .query_one(
+            "SELECT json_patch('{\"a\": 1}', '{\"b\": 2}'), json_pretty('[1]', '-'), \
          unhex('6869')",
-        &[],
-    )
-    .expect("the functions run")
-    .expect("one row");
+            &[],
+        )
+        .expect("the functions run")
+        .expect("one row");
     assert_eq!(row.text(0), Some("{\"a\":1,\"b\":2}"));
     assert_eq!(row.text(1), Some("[\n-1\n]"));
     assert_eq!(row.blob(2), Some(&b"hi"[..]));
@@ -885,8 +883,8 @@ fn coalesce_of(count: usize) -> String {
 fn a_function_takes_at_most_127_arguments() {
     fakes();
     let db = sql_storage::connection();
-    sql_storage::query_all(&db, &coalesce_of(127), &[]).expect("127 arguments");
-    let error = refused(sql_storage::query_all(&db, &coalesce_of(128), &[]));
+    db.query(&coalesce_of(127), &[]).expect("127 arguments");
+    let error = refused(db.query(&coalesce_of(128), &[]));
     assert!(error.contains("too many arguments"), "{error}");
 }
 
@@ -894,11 +892,7 @@ fn a_function_takes_at_most_127_arguments() {
 fn a_statement_takes_at_most_one_mib_of_sql() {
     fakes();
     let padding = " ".repeat(1024 * 1024);
-    let error = refused(sql_storage::query_all(
-        &sql_storage::connection(),
-        &format!("SELECT 1{padding}"),
-        &[],
-    ));
+    let error = refused(sql_storage::connection().query(&format!("SELECT 1{padding}"), &[]));
     assert_too_large(&error, "query: ");
 }
 
@@ -920,8 +914,8 @@ fn a_statement_of_more_than_16_384_instructions_is_too_large() {
     fakes();
     let db = sql_storage::connection();
     let count = |rows| format!("SELECT count(*) FROM ({})", values(rows));
-    sql_storage::query_all(&db, &count(6000), &[]).expect("below the limit");
-    let error = refused(sql_storage::query_all(&db, &count(20_000), &[]));
+    db.query(&count(6000), &[]).expect("below the limit");
+    let error = refused(db.query(&count(20_000), &[]));
     assert_too_large(
         &error,
         &format!("query: {}", torchsnap_gadget_sql::limits::TOO_LARGE),
@@ -939,12 +933,12 @@ fn a_like_or_glob_of_a_prefix_searches_an_index() {
             .expect("creates the table");
         db.execute("CREATE INDEX named_name ON named (name)", &[])
             .expect("creates the index");
-        let plan = sql_storage::query_all(
-            &db,
-            &format!("EXPLAIN QUERY PLAN SELECT name FROM named WHERE name {condition}"),
-            &[],
-        )
-        .expect("the plan");
+        let plan = db
+            .query(
+                &format!("EXPLAIN QUERY PLAN SELECT name FROM named WHERE name {condition}"),
+                &[],
+            )
+            .expect("the plan");
         assert!(
             plan.iter()
                 .any(|step| step
@@ -978,7 +972,8 @@ fn rtreecheck_runs() {
         .expect("creates the index");
     db.execute("INSERT INTO boxes VALUES (1, 0, 1)", &[])
         .expect("inserts a box");
-    let row = sql_storage::query_one(&db, "SELECT rtreecheck('boxes')", &[])
+    let row = db
+        .query_one("SELECT rtreecheck('boxes')", &[])
         .expect("allowed")
         .expect("one row");
     assert_eq!(row.text(0), Some("ok"));
@@ -997,7 +992,8 @@ fn quick_check_and_integrity_check_run() {
         "PRAGMA integrity_check(1)",
         "SELECT * FROM pragma_integrity_check('items')",
     ] {
-        let row = sql_storage::query_one(&db, sql, &[])
+        let row = db
+            .query_one(sql, &[])
             .unwrap_or_else(|error| panic!("{sql}: {error}"))
             .expect("one row");
         assert_eq!(row.text(0), Some("ok"), "{sql}");
@@ -1013,7 +1009,7 @@ fn many_statements_in_one_call_are_refused_and_the_connection_goes_on() {
     let many = "SELECT(1);".repeat(100_000);
 
     let executed = db.execute(&many, &[]).expect_err("refused");
-    let queried = refused(sql_storage::query_all(&db, &many, &[]));
+    let queried = refused(db.query(&many, &[]));
 
     assert!(
         executed.contains("Multiple statements provided"),
@@ -1023,7 +1019,8 @@ fn many_statements_in_one_call_are_refused_and_the_connection_goes_on() {
         queried.contains("Multiple statements provided"),
         "{queried}"
     );
-    let row = sql_storage::query_one(&db, "SELECT 7", &[])
+    let row = db
+        .query_one("SELECT 7", &[])
         .expect("the connection goes on")
         .expect("one row");
     assert_eq!(row.integer(0), Some(7));
@@ -1166,8 +1163,7 @@ fn load_migrations(name: &str, migrations: &[&str]) -> Result<(), String> {
 /// The tables the fake's database holds.
 fn table_names() -> Vec<String> {
     let db = sql_storage::connection();
-    sql_storage::query_all(
-        &db,
+    db.query(
         "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
         &[],
     )
@@ -1293,7 +1289,8 @@ fn migrations_that_ran_are_counted_in_user_version() {
         .expect("both apply");
 
     let db = sql_storage::connection();
-    let version = sql_storage::query_one(&db, "PRAGMA user_version", &[])
+    let version = db
+        .query_one("PRAGMA user_version", &[])
         .expect("reads user_version")
         .expect("one row");
     assert_eq!(version.integer(0), Some(2));
@@ -1315,7 +1312,8 @@ fn a_migration_compiles_past_the_instruction_limit_of_a_call() {
 
     loaded.expect("the seed applies");
     let db = sql_storage::connection();
-    let row = sql_storage::query_one(&db, "SELECT count(*) FROM log", &[])
+    let row = db
+        .query_one("SELECT count(*) FROM log", &[])
         .expect("counts")
         .expect("one row");
     assert_eq!(row.integer(0), Some(10_000));
@@ -1332,20 +1330,23 @@ fn the_pragmas_and_functions_the_host_allows_still_work() {
     let db = sql_storage::connection();
     db.execute("PRAGMA user_version = 3", &[])
         .expect("sets user_version");
-    let version = sql_storage::query_one(&db, "PRAGMA user_version", &[])
+    let version = db
+        .query_one("PRAGMA user_version", &[])
         .expect("reads user_version")
         .expect("one row");
     assert_eq!(version.integer(0), Some(3));
-    sql_storage::query_all(&db, "PRAGMA journal_mode = wal", &[]).expect("asks for WAL");
-    sql_storage::query_all(&db, "PRAGMA table_info(sqlite_master)", &[]).expect("reads the schema");
-    let row = sql_storage::query_one(
-        &db,
-        "SELECT json_extract('{\"a\": 2}', '$.a'), \
+    db.query("PRAGMA journal_mode = wal", &[])
+        .expect("asks for WAL");
+    db.query("PRAGMA table_info(sqlite_master)", &[])
+        .expect("reads the schema");
+    let row = db
+        .query_one(
+            "SELECT json_extract('{\"a\": 2}', '$.a'), \
          row_number() OVER (ORDER BY 1), upper('x') LIKE 'X'",
-        &[],
-    )
-    .expect("calls allowed functions")
-    .expect("one row");
+            &[],
+        )
+        .expect("calls allowed functions")
+        .expect("one row");
     assert_eq!(row.integer(0), Some(2));
     assert_eq!(row.integer(1), Some(1));
     assert_eq!(row.integer(2), Some(1));
@@ -1359,19 +1360,20 @@ fn migrations_run_in_order_and_each_file_may_hold_several_statements() {
         .load_manifest(&fixture("sql-two-statements"))
         .expect("both files apply");
     let db = sql_storage::connection();
-    let rows = sql_storage::query_all(&db, "SELECT body FROM notes", &[]).expect("selects");
+    let rows = db.query("SELECT body FROM notes", &[]).expect("selects");
     assert_eq!(
         rows[0].text(0),
         Some("seeded"),
         "the second file saw the first"
     );
-    sql_storage::query_all(&db, "SELECT tag FROM tags", &[]).expect("the second file's table");
-    let index = sql_storage::query_all(
-        &db,
-        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'notes_body'",
-        &[],
-    )
-    .expect("selects");
+    db.query("SELECT tag FROM tags", &[])
+        .expect("the second file's table");
+    let index = db
+        .query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'notes_body'",
+            &[],
+        )
+        .expect("selects");
     assert_eq!(index.len(), 1, "the second statement of the first file ran");
 }
 

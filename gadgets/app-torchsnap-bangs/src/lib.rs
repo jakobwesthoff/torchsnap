@@ -30,9 +30,7 @@
 use serde::{Deserialize, Serialize};
 
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::{
-    BatchError, BeginMode, SqlHandle, SqlValue, query_all, query_one,
-};
+use torchsnap_gadget_sdk::sql_storage::{BatchError, BeginMode, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// Score assigned to bang results. High enough to appear
@@ -244,12 +242,12 @@ struct BangRecord {
 /// Look up a bang trigger in the database. `Ok(None)` for a
 /// missing trigger, `Err` for a SQL-layer failure.
 fn lookup_bang(db: &SqlHandle, trigger: &str) -> Result<Option<BangRecord>, String> {
-    let row = query_one(
-        db,
-        "SELECT service_name, url_template, domain FROM bangs WHERE trigger = ?1",
-        &[SqlValue::Text(trigger.to_string())],
-    )
-    .map_err(|e| format!("lookup bang `{trigger}`: {e}"))?;
+    let row = db
+        .query_one(
+            "SELECT service_name, url_template, domain FROM bangs WHERE trigger = ?1",
+            &[SqlValue::Text(trigger.to_string())],
+        )
+        .map_err(|e| format!("lookup bang `{trigger}`: {e}"))?;
 
     let Some(row) = row else {
         return Ok(None);
@@ -415,7 +413,8 @@ fn import_bangs(db: &SqlHandle, entries: Vec<BangEntry>, source: &str) -> Result
 /// Run a scalar-count SELECT and return the result. Used
 /// for `SELECT COUNT(*)` / `SELECT COUNT(DISTINCT ...)`.
 fn count_rows(db: &SqlHandle, sql: &str) -> Result<i64, String> {
-    let row = query_one(db, sql, &[])
+    let row = db
+        .query_one(sql, &[])
         .map_err(|e| format!("scalar count query: {e}"))?
         .ok_or_else(|| "scalar count returned no rows".to_string())?;
     row.integer(0)
@@ -521,7 +520,8 @@ fn import_date_text(stored: &str) -> String {
 }
 
 fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
-    let rows = query_all(db, "SELECT key, value FROM metadata", &[])
+    let rows = db
+        .query("SELECT key, value FROM metadata", &[])
         .map_err(|e| format!("query metadata: {e}"))?;
 
     let get = |key: &str| -> Option<String> {

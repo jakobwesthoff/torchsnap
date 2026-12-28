@@ -104,14 +104,11 @@ fn the_log_trim_keeps_the_newest_rows_and_drops_the_older_ones() {
 
     assert!(cmd.effects().is_empty());
     assert_eq!(counted_rows(&gadget), LOG_ROWS_KEPT.to_string());
-    let oldest = sql_storage::query_one(
-        &sql_storage::connection(),
-        "SELECT MIN(id) FROM enable_log",
-        &[],
-    )
-    .expect("reads the oldest id")
-    .and_then(|row| row.integer(0))
-    .expect("an id");
+    let oldest = sql_storage::connection()
+        .query_one("SELECT MIN(id) FROM enable_log", &[])
+        .expect("reads the oldest id")
+        .and_then(|row| row.integer(0))
+        .expect("an id");
     assert_eq!(oldest, 51, "the 50 oldest of the 150 rows are gone");
 }
 

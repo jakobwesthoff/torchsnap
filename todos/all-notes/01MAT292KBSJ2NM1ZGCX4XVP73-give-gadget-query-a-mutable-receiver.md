@@ -45,7 +45,3 @@ torchsnap-docs, branch `next`: `development/search.mdx` (the paragraph on `RefCe
 The tests of the three gadgets and `gadget-sdk/src/runtime/tests.rs` hold the behaviour. `catalog_tests.rs` has a test that a query without an update publishes nothing. Add one where the query changes a field that the catalog reads.
 
 Effort: small.
-
-## Relations
-
-- Relates to: [Let SQL transactions lend the `SqlHandle` and return `Row` from every query](01MAT292G5SQQPWD7D1VSV1NEP-let-sql-transactions-lend-the-sqlhandle-and-return-row-from-every-query.md), best in the same release

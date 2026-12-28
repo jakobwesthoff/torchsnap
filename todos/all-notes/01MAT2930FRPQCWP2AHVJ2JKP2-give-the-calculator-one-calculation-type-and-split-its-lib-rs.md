@@ -56,4 +56,3 @@ Effort: medium.
 ## Relations
 
 - Relates to: [Log calculator history rows that are dropped](01M4HJWSSS482DHXXJ809K0J4X-log-calculator-history-rows-that-are-dropped.md), which changes the same row reading; do them together
-- Relates to: [Let SQL transactions lend the `SqlHandle` and return `Row` from every query](01MAT292G5SQQPWD7D1VSV1NEP-let-sql-transactions-lend-the-sqlhandle-and-return-row-from-every-query.md), which would replace the matching on `SqlValue` in the history

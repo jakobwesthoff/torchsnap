@@ -14,6 +14,8 @@ use torchsnap_gadget_sdk::jobs::{EndReason, Phase as JobPhase};
 use torchsnap_gadget_sdk::testing::{self, TestGadget};
 
 use super::*;
+use torchsnap_gadget_sdk::sql_storage::SqlHandle;
+
 use crate::Dictionary;
 use crate::import::{CLEAN_UP_ROWS, META_VERSION, clean_up, deactivate};
 use crate::sql::meta_get;
@@ -110,7 +112,10 @@ fn stores_the_sides_of_an_entry_as_shown() {
     import(&mut gadget, &text);
     let rows = sql_storage::connection()
         .query("SELECT line, de, en FROM entry", &[])
-        .expect("reads");
+        .expect("reads")
+        .into_iter()
+        .map(|row| row.0)
+        .collect::<Vec<_>>();
     assert_eq!(
         rows,
         [vec![
@@ -131,7 +136,10 @@ fn stores_terms_by_key_with_their_kind_part_language_and_flags() {
             "SELECT kind, key, part, lang, synonym, synonyms, flags FROM term ORDER BY lang, part, key",
             &[],
         )
-        .expect("reads");
+        .expect("reads")
+        .into_iter()
+        .map(|row| row.0)
+        .collect::<Vec<_>>();
     let int = SqlValue::Integer;
     let text = |value: &str| SqlValue::Text(value.to_owned());
     assert_eq!(
@@ -195,7 +203,10 @@ fn stores_the_words_after_the_first_of_a_multi_word_term() {
             "SELECT key, lang, position FROM word ORDER BY lang, position",
             &[],
         )
-        .expect("reads");
+        .expect("reads")
+        .into_iter()
+        .map(|row| row.0)
+        .collect::<Vec<_>>();
     let int = SqlValue::Integer;
     let text = |value: &str| SqlValue::Text(value.to_owned());
     assert_eq!(
@@ -335,13 +346,11 @@ fn a_second_import_writes_the_next_generation_and_removes_the_first() {
 
 /// The pages the database holds free.
 fn free_pages() -> i64 {
-    match sql_storage::connection()
+    sql_storage::connection()
         .query("SELECT freelist_count FROM pragma_freelist_count", &[])
-        .expect("the free pages read")[0][0]
-    {
-        SqlValue::Integer(pages) => pages,
-        ref other => panic!("not a count: {other:?}"),
-    }
+        .expect("the free pages read")[0]
+        .integer(0)
+        .expect("a count")
 }
 
 #[test]
@@ -385,20 +394,18 @@ fn the_first_generation_stays_live_until_the_switch() {
 fn entry_ids_are_unique_across_generations() {
     let mut gadget = started();
     import(&mut gadget, &numbered_list(5));
-    let first_max = match sql_storage::connection()
+    let first_max = sql_storage::connection()
         .query("SELECT MAX(id) FROM entry", &[])
-        .expect("reads")[0][0]
-    {
-        SqlValue::Integer(max) => max,
-        ref other => panic!("{other:?}"),
-    };
+        .expect("reads")[0]
+        .integer(0)
+        .expect("a number");
     testing::Fakes::current().clock_step(Duration::from_millis(150));
     pick(&mut gadget, "again.txt", numbered_list(5).as_bytes());
     run_import(&mut gadget, 2);
     let rows = sql_storage::connection()
         .query("SELECT MIN(id) FROM entry WHERE gen = 2", &[])
         .expect("reads");
-    let SqlValue::Integer(second_min) = rows[0][0] else {
+    let Some(second_min) = rows[0].integer(0) else {
         panic!("the second generation has rows after two chunks");
     };
     assert!(second_min > first_max, "{second_min} after {first_max}");
@@ -798,7 +805,7 @@ fn a_step_writes_batches_of_two_thousand_term_rows() {
 // Clean-up of generations
 // =========================================================
 
-fn drain(db: &impl Sql, which: Leftovers) -> usize {
+fn drain(db: &SqlHandle, which: Leftovers) -> usize {
     let mut calls = 0;
     while clean_up(db, which).expect("the clean-up runs") > 0 {
         calls += 1;
