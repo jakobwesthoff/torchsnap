@@ -262,7 +262,8 @@ fn appearance() -> SettingsPage {
                         key: LauncherSnowSlides::KEY.to_owned(),
                         label: "Let full snow slide off".to_owned(),
                         description: Some(
-                            "The launcher closes a little later when there is too much snow on it."
+                            "Too much snow slides off before the launcher closes. This delays \
+                         closing by about half a second."
                                 .to_owned(),
                         ),
                         enabled_when: vec![is(LauncherSnow::KEY, json!(true))],

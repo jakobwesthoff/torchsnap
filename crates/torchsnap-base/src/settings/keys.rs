@@ -91,7 +91,7 @@ setting_key!(
     LauncherSnowSlides,
     "launcher_snow_slides",
     bool,
-    true
+    false
 );
 setting_key!(FrecencyEnabled, "frecency.enabled", bool, true);
 setting_key!(

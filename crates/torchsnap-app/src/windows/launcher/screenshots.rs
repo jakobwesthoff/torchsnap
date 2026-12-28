@@ -2064,6 +2064,9 @@ fn launcher_in_snow(
                     .parse()
                     .expect("a valid time")
             };
+            settings.update(cx, |settings, cx| {
+                settings.set_raw("launcher_snow_slides", serde_json::json!(true), cx);
+            });
             super::snow::init(settings, Arc::default(), january, cx);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),

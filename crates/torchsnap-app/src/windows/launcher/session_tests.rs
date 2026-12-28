@@ -208,6 +208,7 @@ fn the_launcher_leaves_after_its_full_snow_and_can_be_opened_meanwhile(cx: &mut 
         .main_thread()
         .install();
     cx.update(install_with_snow);
+    set_mascot_setting("launcher_snow_slides", serde_json::json!(true), cx);
     // The twelfth opening fills the card.
     for _ in 0..11 {
         cx.update(show);

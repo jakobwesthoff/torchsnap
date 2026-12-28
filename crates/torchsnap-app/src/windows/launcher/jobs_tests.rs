@@ -589,6 +589,9 @@ fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
                 .parse()
                 .expect("a valid time")
         };
+        settings.update(cx, |settings, cx| {
+            settings.set_raw("launcher_snow_slides", serde_json::json!(true), cx);
+        });
         crate::windows::launcher::snow::init(settings, Arc::default(), january, cx);
     });
     let after_the_fade = |cx: &mut TestAppContext| {

@@ -8,6 +8,8 @@ Accepted
 
 Amends [2. Open windows through a registry that presents, fades and closes them by kind](0002-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md)
 
+Amended by [98. Close the launcher at once under full snow unless the user asks for the slide](0098-close-the-launcher-at-once-under-full-snow-unless-the-user-asks-for-the-slide.md)
+
 Amends [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md)
 
 ## Context

@@ -68,6 +68,13 @@ fn figure() -> StandingFigure {
 }
 
 impl Rig {
+    fn let_full_snow_slide(&self, cx: &mut TestAppContext) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_raw("launcher_snow_slides", json!(true), cx);
+        });
+        cx.run_until_parked();
+    }
+
     fn open_with(&self, figure: Option<StandingFigure>, cx: &mut TestAppContext) -> Option<Snow> {
         self.window
             .update(cx, |_, window, cx| begin(figure, 1.0, window, cx))
@@ -222,6 +229,7 @@ fn leave(snow: &mut Snow, cx: &mut TestAppContext) -> Duration {
 #[gpui::test]
 fn full_snow_slides_off_when_the_launcher_closes(cx: &mut TestAppContext) {
     let rig = rig(january, cx);
+    rig.let_full_snow_slide(cx);
     rig.open_times(11, cx);
     let mut snow = rig.open_with(Some(figure()), cx).expect("it snows");
     let slide = leave(&mut snow, cx);
@@ -234,19 +242,17 @@ fn full_snow_slides_off_when_the_launcher_closes(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn snow_that_is_not_full_stays_when_the_launcher_closes(cx: &mut TestAppContext) {
-    let mut snow = rig(january, cx).open_times(11, cx);
+    let rig = rig(january, cx);
+    rig.let_full_snow_slide(cx);
+    let mut snow = rig.open_times(11, cx);
     assert_eq!(leave(&mut snow, cx), Duration::ZERO);
     assert_eq!(lying(&mut snow, 0.2, cx), (2, 0));
 }
 
 #[gpui::test]
-fn without_the_slide_full_snow_stays_and_the_next_opening_starts_anew(cx: &mut TestAppContext) {
+fn by_default_full_snow_stays_and_the_next_opening_starts_anew(cx: &mut TestAppContext) {
     let rig = rig(january, cx);
     let mut snow = rig.open_times(12, cx);
-    rig.settings.update(cx, |settings, cx| {
-        settings.set_raw("launcher_snow_slides", json!(false), cx);
-    });
-    cx.run_until_parked();
     assert_eq!(leave(&mut snow, cx), Duration::ZERO);
     assert_eq!(lying(&mut snow, 0.2, cx), (2, 0));
     assert_eq!(rig.open_times(1, cx).cover, SnowCover::after(None));
