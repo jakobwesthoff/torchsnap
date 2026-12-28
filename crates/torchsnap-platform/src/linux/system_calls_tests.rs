@@ -303,6 +303,64 @@ fn without_a_running_plasma_its_tools_are_not_used() {
     assert_eq!(system_calls(&session), SystemCalls::default());
 }
 
+const XFCE: [&str; 1] = ["org.xfce.SessionManager"];
+
+#[test]
+fn xfce_restarts_shuts_down_and_logs_out_with_its_session_manager() {
+    let (_folder, mut session) = session(&XFCE, &[]);
+    session.logind = Some(ALL_OF_LOGIND);
+
+    let calls = system_calls(&session);
+
+    let expected = |method, arguments| {
+        (
+            Bus::Session,
+            "org.xfce.SessionManager",
+            "/org/xfce/SessionManager",
+            "org.xfce.Session.Manager",
+            method,
+            arguments,
+        )
+    };
+    assert_eq!(
+        bus_call(&calls.restart),
+        expected("Restart", Arguments::Flag(true))
+    );
+    assert_eq!(
+        bus_call(&calls.shut_down),
+        expected("Shutdown", Arguments::Flag(true))
+    );
+    assert_eq!(
+        bus_call(&calls.log_out),
+        expected("Logout", Arguments::Flags(false, true))
+    );
+}
+
+#[test]
+fn xfce_locks_with_xflock4_which_reports_a_missing_locker() {
+    let (folder, mut session) = session(&XFCE, &["xflock4"]);
+    session.logind = Some(ALL_OF_LOGIND);
+
+    assert_eq!(
+        system_calls(&session).lock_screen,
+        Some(Call::Tool {
+            program: folder.path().join("xflock4"),
+            arguments: Vec::new(),
+        })
+    );
+}
+
+#[test]
+fn another_desktop_with_xflock4_installed_locks_through_logind() {
+    let (_folder, mut session) = session(&[], &["xflock4"]);
+    session.logind = Some(ALL_OF_LOGIND);
+
+    assert_eq!(
+        bus_call(&system_calls(&session).lock_screen).4,
+        "LockSession"
+    );
+}
+
 #[test]
 fn each_call_turns_on_its_feature() {
     let (_folder, mut session) = session(&GNOME, &["gsettings", "eject"]);

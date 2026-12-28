@@ -82,7 +82,7 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
         SystemCalls, eject::Eject, gio_trash::GioTrash, gnome_color_scheme::GnomeColorScheme,
         gnome_screen_saver::GnomeScreenSaver, gnome_session::GnomeSessionManager, ktrash::Ktrash,
         logind::Logind, plasma_dark_mode::PlasmaDarkMode, plasma_screen_saver::PlasmaScreenSaver,
-        plasma_shutdown::PlasmaShutdown,
+        plasma_shutdown::PlasmaShutdown, xfce_session::XfceSessionManager, xflock::Xflock,
     };
 
     let logind = Logind::from_session(session);
@@ -91,10 +91,13 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
     let end = GnomeSessionManager::from_session(session)
         .map(|way| way.session_end())
         .or_else(|| PlasmaShutdown::from_session(session).map(|way| way.session_end()))
+        .or_else(|| XfceSessionManager::from_session(session).map(|way| way.session_end()))
         .or_else(|| logind.as_ref().map(Logind::session_end))
         .unwrap_or_default();
     SystemCalls {
-        lock_screen: logind.as_ref().map(Logind::lock_call),
+        lock_screen: Xflock::from_session(session)
+            .map(|way| way.lock_call())
+            .or_else(|| logind.as_ref().map(Logind::lock_call)),
         sleep: logind.as_ref().and_then(Logind::sleep_call),
         restart: end.restart,
         shut_down: end.shut_down,

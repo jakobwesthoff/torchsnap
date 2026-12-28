@@ -20,6 +20,8 @@ mod plasma;
 pub(super) mod plasma_dark_mode;
 pub(super) mod plasma_screen_saver;
 pub(super) mod plasma_shutdown;
+pub(super) mod xfce_session;
+pub(super) mod xflock;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -80,6 +82,7 @@ pub(super) enum Arguments {
     None,
     Number(u32),
     Flag(bool),
+    Flags(bool, bool),
     Text(&'static str),
 }
 
@@ -127,6 +130,11 @@ impl BusCall {
             Arguments::Flag(flag) => {
                 connection
                     .call_method(destination, path, interface, method, &(flag,))
+                    .await
+            }
+            Arguments::Flags(first, second) => {
+                connection
+                    .call_method(destination, path, interface, method, &(first, second))
                     .await
             }
             Arguments::Text(text) => {

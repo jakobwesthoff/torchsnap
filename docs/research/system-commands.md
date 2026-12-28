@@ -2,19 +2,18 @@
 
 System Commands is the gadget that locks the screen, puts the computer to
 sleep, restarts it, shuts it down, logs the user out, switches between dark and
-light, empties the trash, starts the screen saver and ejects a disc. It has
-entries on macOS only.
+light, empties the trash, starts the screen saver and ejects a disc. It works
+on macOS and on Linux, and lists the commands the computer can carry out.
 
-This document collects what we need to know to bring it to Linux: how it works,
-which ways macOS and the Linux desktops offer for each command, and what we
-tried. It ends with what is decided about the structure.
+This document says how each command is carried out, why that way was chosen,
+and what we tried. Read it before you change a command or add a desktop.
 
-Researched on 2026-12-28 against Torchsnap `627ba23d7`. Statements marked
-_(unverified)_ were not tried and have no primary source. _(field report)_
-marks a finding of another project that we did not repeat. Numbers in brackets
-refer to the sources at the end.
+Researched on 2026-12-28, the gadget's state against Torchsnap `627ba23d7`, on
+macOS 27.0.1 and on Fedora 45. Statements marked _(unverified)_ were not tried
+and have no primary source. _(field report)_ marks a finding of another project
+that we did not repeat. Numbers in brackets refer to the sources at the end.
 
-## 1. The gadget today
+## 1. The gadget
 
 System Commands is a WASM gadget that ships with the app. It knows the entries
 and their texts. For the work it uses the host's interface `system-actions`,
@@ -30,57 +29,52 @@ to one of five platform services:
 | `ScreenSaver` | Start Screen Saver |
 | `DiscDrive` | Eject Disc |
 
-On macOS each service runs a command line tool and waits for it without a
-limit. On Linux all five answer "unsupported", so the gadget lists nothing.
-
-Every service has a trait, an implementation for macOS, one that refuses and a
-fake for the tests. `Features` has a flag for each command of `UserSession` and
-one for each other service, so a desktop can offer Log Out and no Lock Screen.
+Every service has a trait, an implementation for macOS, one for Linux, one that
+refuses and a fake for the tests. `Features` has a flag for each command of
+`UserSession` and one for each other service, so a desktop can offer Log Out
+and no Lock Screen.
 
 ## 2. macOS
 
+Each service runs a command line tool and waits for it without a limit.
+
 ### Permission to control other apps
 
-Sleep, Restart, Shut Down, Log Out and the dark mode switch ask the helper app
-System Events to act, and Empty Trash asks the Finder. macOS lets an app do
-that only after the user has agreed, once for each app it controls [5].
+Restart, Shut Down, Log Out and the dark mode switch ask the helper app System
+Events to act, and Empty Trash asks the Finder. macOS lets an app do that only
+after the user has agreed, once for each app it controls [5].
 
-Apple's documentation says that an app with the hardened runtime needs the
-entitlement `com.apple.security.automation.apple-events` for it, and
-`NSAppleEventsUsageDescription` for the text of the question [1][2]. Our
-release build uses the hardened runtime and has neither. Other projects report
-that such requests then fail with error -1743 and no question appears
-_(field report)_ [3][4].
-
-The dark mode switch works in the installed 0.18.0 on a Mac with macOS 27.0.1.
-We don't know whether that Mac had given its consent to an earlier version, so
-a Mac that never ran Torchsnap can still behave differently. To find out, reset
-the consent with `tccutil reset AppleEvents app.torchsnap` and run the command
-again.
+We tried this with Torchsnap 0.18.0 on macOS 27.0.1, after
+`tccutil reset AppleEvents app.torchsnap`. macOS asked when the command ran.
+After **Don't Allow** the command did nothing until the user turned it on under
+**Privacy & Security**, **Automation**. With it on, Toggle Dark / Light Mode
+worked. So the `osascript` way needs no entitlement and no usage text of its
+own, although Apple's documentation asks an app with the hardened runtime for
+`com.apple.security.automation.apple-events` and
+`NSAppleEventsUsageDescription` [1][2], and other projects report error -1743
+without them _(field report)_ [3][4].
 
 ### Command by command
 
-| Command | Today | Finding |
-|---|---|---|
-| Lock Screen | `pmset displaysleepnow` | Change |
-| Sleep | `pmset sleepnow` | Keep |
-| Restart, Shut Down, Log Out | System Events | Keep |
-| Toggle Dark / Light Mode | System Events | Keep |
-| Empty Trash | Finder | Keep |
-| Start Screen Saver | `open -a ScreenSaverEngine` | Keep |
-| Eject Disc | `drutil eject` | Keep |
+| Command | How |
+|---|---|
+| Lock Screen | `pmset displaysleepnow` |
+| Sleep | `pmset sleepnow` |
+| Restart, Shut Down, Log Out | System Events |
+| Toggle Dark / Light Mode | System Events |
+| Empty Trash | Finder |
+| Start Screen Saver | `open -a ScreenSaverEngine` |
+| Eject Disc | `drutil eject` |
 
 **Lock Screen** only turns the display off [6]. When the Mac locks after that
 depends on the setting "Require password after screen saver begins or display is
 turned off" [7]. With a delay of an hour, the Mac stays open for an hour.
 `SACLockScreenImmediate` from Apple's private login framework locks at once and
 asks for no permission _(field report)_ [8][9]. Hammerspoon uses it and warns
-that a macOS update can remove it [10]. We found no public way that locks at
-once without a new permission, so we suggest this function, with `pmset` as the
-way out when it is missing.
+that a macOS update can remove it [10]. We keep `pmset`.
 
-**Sleep** can use `pmset sleepnow`, which puts the system to sleep at once [6]
-and needs no consent. It is to be tried as a user without admin rights.
+**Sleep** uses `pmset sleepnow`, which puts the system to sleep at once [6] and
+needs no consent. It was not tried as a user without admin rights.
 
 **Restart, Shut Down and Log Out** act without macOS asking again
 _(field report)_ [12]. An app with unsaved work can stop a restart that the
@@ -96,19 +90,6 @@ items, is _(unverified)_.
 
 **Eject Disc** opens the tray when no disc is in the drive [14].
 
-### To try on a Mac
-
-1. Reset the consent, then run Toggle Dark / Light Mode and Empty Trash.
-2. Leave the question for consent open for more than two minutes, then refuse.
-3. Lock with a password delay of some minutes, with today's way and with
-   `SACLockScreenImmediate`.
-4. `pmset sleepnow` as a user without admin rights.
-5. Restart with an unsaved document in TextEdit.
-6. Empty Trash with the Finder's warning on, with a locked item and with an
-   empty trash.
-7. The dark mode switch while the appearance is set to Auto.
-8. Eject Disc without a drive.
-
 ## 3. Linux
 
 Linux has no single place for these commands. Some belong to the system, and
@@ -119,27 +100,33 @@ We tried them on the Fedora 45 test machines from `tools/linux-vm`, with GNOME
 and KDE Plasma on Wayland and XFCE on X11. The commands ran as services of the
 logged-in user, as an app started by the desktop does.
 
-### What we found
+### How each command is carried out
 
 | Command | GNOME | KDE Plasma | XFCE |
 |---|---|---|---|
-| Lock Screen | logind | logind | reports success, nothing locks |
-| Sleep | logind | logind | logind |
-| Restart, Shut Down | session manager | `org.kde.Shutdown` | session manager |
-| Log Out | session manager | `org.kde.Shutdown` | session manager |
-| Toggle Dark / Light Mode | `color-scheme` setting | `plasma-apply-colorscheme` | no way found |
+| Lock Screen | logind `LockSession` | logind | `xflock4` |
+| Sleep | logind `Suspend` | logind | logind |
+| Restart, Shut Down, Log Out | session manager | `org.kde.Shutdown` | session manager |
+| Toggle Dark / Light Mode | `color-scheme` setting | the global theme | left out |
 | Empty Trash | `gio trash --empty` | `ktrash6 --empty` | `gio trash --empty` |
+| Start Screen Saver | `org.gnome.ScreenSaver` | `org.freedesktop.ScreenSaver` | left out |
+| Eject Disc | `eject` | `eject` | `eject` |
 
-What the machines did, and what we only read:
+A desktop without one of these session managers gets what logind and the tools
+offer.
 
-- **Tried:** Lock Screen, Log Out and Empty Trash on all three, the dark mode
-  switch on GNOME and KDE Plasma, Restart on GNOME.
-- **Only asked for:** Sleep. logind answers that it is allowed, but the
-  machines were never put to sleep.
-- **Only read:** Restart and Shut Down on KDE Plasma and XFCE, and Shut Down on
-  GNOME. The functions exist on the machines or in the sources.
+### What we tried
 
-We did not look at starting a screen saver or ejecting a disc on Linux.
+- **Tried on all three:** Lock Screen, Sleep, Log Out, Empty Trash and Eject
+  Disc with an empty drive, a disc and a mounted disc.
+- **Tried:** the dark mode switch on GNOME and KDE Plasma, Restart and Shut
+  Down on all three, and the screen savers of GNOME and KDE Plasma.
+- **Not tried:** the built app's own calls. These runs used `busctl` and the
+  tools.
+
+After the machine slept, the guest did not answer and booted anew on GNOME.
+The virtual machine's firmware or graphics are the likely reason
+_(unverified)_.
 
 ### Restart and Shut Down belong to the desktop
 
@@ -147,17 +134,28 @@ logind restarts the computer at once. We typed text into GNOME's editor without
 saving it and called logind's `Reboot`: the machine restarted without a
 question, and the text editor had no chance to ask. The same call to GNOME's
 session manager opened GNOME's own dialog, which named the editor with its
-unsaved document.
+unsaved document. So the desktop's session manager comes first, and logind only
+serves a desktop that has none we know.
 
-So the desktop's session manager comes first. logind is only for a desktop
-that has none we know.
+KDE Plasma lets the editor ask whether to save, and shows a notification that
+names the app that did not close: "Logging out anyway in 2 minutes", with
+**Cancel Logout** and **Log Out Anyway**.
+
+XFCE restarted at once. The unsaved text in Mousepad was lost without a
+question. The launcher's **Confirm destructive actions** setting is what asks
+first there.
+
+GNOME's dialog counts down for 60 seconds. When the user cancels it, the call
+fails with "Operation was cancelled", which Torchsnap does not show as an
+error. GNOME's `Logout` takes a mode: 0 shows the desktop's dialog, 1 shows
+none, and 2 also ignores apps that want to stop it [17].
 
 ### Lock Screen can fail in silence
 
 `LockSession` of logind only sends a signal to the session. A desktop that
 doesn't listen stays open, and the call still reports success. That happened on
-XFCE, where no screen locker was installed. XFCE's own `xflock4` is on the
-machine but was not tried without a locker.
+XFCE, where no screen locker was installed. XFCE's own `xflock4` exits with 1
+there, so Torchsnap uses it on XFCE and shows that failure.
 
 The id of the session is `auto`. An app that the desktop starts can run outside
 the session, and logind then finds the user's session by that name [16].
@@ -166,15 +164,33 @@ the session, and logind then finds the user's session by that name [16].
 
 GNOME's own switch writes `prefer-dark` or `default` into the setting
 `org.gnome.desktop.interface color-scheme` [18]. The desktop portal, which apps
-ask for the current scheme, followed at once.
+ask for the current scheme, followed at once. The portal itself can only be
+read. The setting also exists on the KDE machine, but writing it changed
+nothing there.
 
-The setting also exists on the KDE machine, but writing it changed nothing
-there. `plasma-apply-colorscheme BreezeDark` did, and so did
-`plasma-apply-lookandfeel`, which changes more than the colours. The user's own
-colour scheme would be lost on the way back, so KDE Plasma needs a decision
-about which scheme to return to.
+KDE Plasma switches between two global themes, one for light and one for dark.
+A global theme holds the colours, the icons, the window style and more. Its own
+switch reads the keys `LookAndFeelPackage`, `DefaultLightLookAndFeel` and
+`DefaultDarkLookAndFeel` of the group `KDE` in `kdeglobals`, then runs
+`plasma-apply-lookandfeel -a` with the theme that is not in use [19].
+Torchsnap does the same. Both directions worked in 1 to 3 seconds, and
+colours, icons and the portal followed.
 
-The portal itself can only be read, not written.
+What follows the theme follows it here too, as with KDE's own switch:
+
+- An icon theme chosen by hand is replaced.
+- Without the two keys, the switch takes Breeze and Breeze Dark, so a
+  distribution's own theme is not restored.
+- The automatic switch by the time of day is turned off, since the tool does
+  that unless it gets `--keep-auto`.
+
+We found no way to switch XFCE.
+
+### Screen saver
+
+GNOME's screen saver blanks the screen, and locks it when the user turned the
+lock on. `org.freedesktop.ScreenSaver.SetActive` refuses on GNOME. KDE Plasma
+locks the screen. XFCE had no screen saver service installed.
 
 ### Empty Trash
 
@@ -182,25 +198,31 @@ The portal itself can only be read, not written.
 "Operation not supported", as the part of GNOME that knows the trash is not
 installed there. `ktrash6 --empty` worked.
 
-### How to find out what a desktop offers
+### Eject Disc
+
+`eject` unmounts a mounted disc first, and opens an empty tray. With a file on
+the disc open, it fails with "target is busy". It takes the drive's name, as
+without one it looks for `/dev/cdrom`, which the machines did not have.
+UDisks2 refuses a mounted disc, so it would need an unmount before.
+
+### How Torchsnap finds out what a desktop offers
 
 `docs/development.md` asks for a check of what the session offers, not of the
 desktop's name. The names on the session bus give that:
 
 - `org.gnome.SessionManager`: Log Out, Restart and Shut Down in GNOME's way.
-  Cinnamon and MATE own the same name [19][20], and we have not tried either.
+  Cinnamon and MATE own the same name [20][21], and we have not tried either.
   MATE has no `Reboot` there.
 - `org.gnome.Shell`: the `color-scheme` setting switches the desktop.
-- `org.kde.Shutdown`: Log Out, Restart and Shut Down on KDE Plasma.
-- `org.xfce.SessionManager`: the same on XFCE.
+- `org.gnome.ScreenSaver`: GNOME's screen saver.
+- `org.kde.ksmserver`: KDE Plasma runs. `org.kde.Shutdown` itself only starts
+  when it is first called.
+- `org.xfce.SessionManager`: XFCE runs.
 
 logind has `CanSuspend`, `CanReboot` and `CanPowerOff`. The answers `na` and
 `no` mean that a command cannot work. The others can change or ask for a
 password, so the command stays listed [15]. `interactive` has to be set, or
 logind refuses instead of asking.
-
-GNOME's `Logout` takes a mode. Mode 0 shows the desktop's dialog, mode 1 shows
-none, and mode 2 also ignores apps that want to stop it [17].
 
 ## 4. Why the host offers the actions
 
@@ -218,16 +240,11 @@ So the host has an interface for them, as it has one for the app's own commands
 (ADR 97). An action can wait for a person, for longer than a call into a gadget
 may run, so the gadget starts it and takes the result later (ADR 44).
 
-## 5. What is decided, and what comes next
+## 5. Structure
 
-ADR 99 records the gadget and the interface. Lock Screen stays
-`pmset displaysleepnow`.
-
-For Linux, the five services stay, and each way a command goes gets its own
-implementation behind them: the session manager, logind, the colour scheme and
-the trash. Each part says at the start whether its way exists. A new desktop
-adds a part and changes none of the others. The order is GNOME's ways and
-logind first, then KDE Plasma and XFCE.
+ADR 99 records the gadget and the interface, and ADR 101 how Linux picks the
+way of each command. `docs/development.md` says under "Linux desktops" where a
+new desktop's ways go.
 
 These have to stay the same, or users lose their usage history: the gadget id
 `app-torchsnap-system-commands` and the ids of its entries. Two entry ids read
@@ -258,5 +275,6 @@ Linux:
 - [16] systemd, `src/login/logind-dbus.c`
 - [17] gnome-session, `org.gnome.SessionManager.xml`
 - [18] gnome-shell, `js/ui/status/darkMode.js`
-- [19] cinnamon-session, `cinnamon-session/main.c`
-- [20] mate-session-manager, `mate-session/main.c`
+- [19] powerdevil, `applets/brightness/plugin/darkmodecontrol.cpp`
+- [20] cinnamon-session, `cinnamon-session/main.c`
+- [21] mate-session-manager, `mate-session/main.c`
