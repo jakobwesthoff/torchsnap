@@ -45,7 +45,9 @@ fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
     };
     let pages = HashMap::from([(gid("app-torchsnap-calculator"), page.clone())]);
 
-    let described = describe(sources, &manifests, pages);
+    let described = describe(sources, &manifests, pages, |id| {
+        *id == "app-torchsnap-calculator"
+    });
 
     let ids: Vec<&str> = described.iter().map(|gadget| gadget.id.as_str()).collect();
     assert_eq!(
@@ -56,6 +58,8 @@ fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
         ]
     );
     let calculator = &described[0];
+    assert!(calculator.always_on);
+    assert!(!described[1].always_on);
     assert_eq!(calculator.version.as_deref(), Some("1.2.0"));
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(calculator.settings_page, Some(page));
@@ -594,7 +598,7 @@ fn a_gadget_without_a_description_is_logged() {
     )]);
 
     let records = torchsnap_test_support::log_capture::capture(|| {
-        let described = describe(sources, &Default::default(), Default::default());
+        let described = describe(sources, &Default::default(), Default::default(), |_| false);
         assert!(described.is_empty(), "it cannot be listed");
     });
 

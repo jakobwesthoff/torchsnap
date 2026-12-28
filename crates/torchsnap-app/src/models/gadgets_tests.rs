@@ -258,6 +258,10 @@ fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
         crash_banner_text("Clipboard"),
         "Clipboard crashed and was turned off. Details in the log file."
     );
+    assert_eq!(
+        always_on_crash_banner_text("Clipboard"),
+        "Clipboard crashed. Details in the log file."
+    );
 }
 
 #[gpui::test]

@@ -12,6 +12,8 @@ Amended by [56. Run a gadget's periodic work from its timer subscriptions on one
 
 Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md)
 
+Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md)
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and

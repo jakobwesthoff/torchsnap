@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One gadget's page: its name, the enable switch, then the page the
-//! gadget declares (ADR 15).
+//! One gadget's page: its name, the enable switch or why there is none,
+//! then the page the gadget declares (ADR 15).
 //!
 //! The card that says a gadget failed to start belongs to the window
 //! shell, which draws it above every gadget page, so this page does not
-//! draw one. A gadget that declares no page ends after the switch.
+//! draw one. A gadget that declares no page ends after the row "Enabled".
 //!
 //! Where the app registers no global shortcut (`Features`), a `shortcut`
 //! item shows the command that triggers it, for a shortcut of the desktop,
@@ -27,6 +27,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
+use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::layout::row::Row;
@@ -41,7 +42,9 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
 use crate::single_instance;
 use crate::windows::settings::Settings;
-use crate::windows::settings::gadget_state::{enable_switch, pending_text, switch_disabled};
+use crate::windows::settings::gadget_state::{
+    ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,
+};
 use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
 use crate::windows::settings::sources::gadget::GadgetSource;
@@ -75,20 +78,28 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
             description,
         ));
 
-    let switch = div()
-        .debug_selector(|| "gadget-enabled-switch".into())
-        .child(enable_switch(
-            id,
-            &name,
-            enabled,
-            switch_disabled,
-            &models.settings,
-        ));
-    // A change that waits for a restart is named under the switch, which
-    // it may disable.
-    let mut enable_row = Row::new("gadget-enable-row", "Enabled").control(switch);
-    if let Some(change) = &change {
-        enable_row = enable_row.description(pending_text(change));
+    let mut enable_row = Row::new("gadget-enable-row", "Enabled");
+    if gadgets.is_always_on(id) {
+        let badge = div()
+            .debug_selector(|| "gadget-page-always-on".into())
+            .child(Badge::new("gadget-always-on", ALWAYS_ON_LABEL));
+        enable_row = enable_row.control(badge).description(ALWAYS_ON_REASON);
+    } else {
+        let switch = div()
+            .debug_selector(|| "gadget-enabled-switch".into())
+            .child(enable_switch(
+                id,
+                &name,
+                enabled,
+                switch_disabled,
+                &models.settings,
+            ));
+        enable_row = enable_row.control(switch);
+        // A change that waits for a restart is named under the switch,
+        // which it may disable.
+        if let Some(change) = &change {
+            enable_row = enable_row.description(pending_text(change));
+        }
     }
     let waits = change.is_some();
     let enable_section = div()

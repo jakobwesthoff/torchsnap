@@ -36,6 +36,10 @@ pub const BUNDLED: [&str; 9] = [
     "app-torchsnap-system-commands",
 ];
 
+/// The bundled gadget the user can't turn off, as `always_on` of
+/// `gadgets/bundled.toml` names it.
+pub const ALWAYS_ON: &str = "app-torchsnap-builtin-commands";
+
 /// The manifest of the gadget `id` under `gadgets/`.
 pub fn manifest_of(id: &str) -> Manifest {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -74,7 +78,7 @@ pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
             manifests.insert(gid(id), manifest);
         }
     }
-    describe(sources, &manifests, pages)
+    describe(sources, &manifests, pages, |id| *id == ALWAYS_ON)
 }
 
 /// The settings the host stores for the gadgets at their first start: the

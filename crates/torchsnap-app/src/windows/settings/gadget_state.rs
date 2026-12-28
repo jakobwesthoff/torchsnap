@@ -18,8 +18,15 @@ use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::prelude::*;
 
-use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
+use crate::models::gadgets::{
+    GadgetsModel, always_on_crash_banner_text, crash_banner_text, problem_banner_text,
+};
 use crate::models::settings::SettingsModel;
+
+/// What stands in place of the switch of a gadget the user can't turn off,
+/// and why it does.
+pub(super) const ALWAYS_ON_LABEL: &str = "Always on";
+pub(super) const ALWAYS_ON_REASON: &str = "Part of Torchsnap, so you can't turn it off.";
 
 /// One thing a gadget's state has to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +36,9 @@ pub(super) enum GadgetNotice {
     /// The start failed. `retry` is false for a gadget that cannot be
     /// switched, which has no start to retry.
     Failed { reason: String, retry: bool },
-    /// The gadget crashed and was turned off.
-    Crashed,
+    /// The gadget crashed and was turned off. `restart` is true for a
+    /// gadget without a switch, which the card starts again.
+    Crashed { restart: bool },
     /// What the running gadget reported as wrong.
     Problem(String),
     /// What the host says about the gadget, in every state of it.
@@ -69,7 +77,9 @@ pub(super) fn notices(
         );
     } else if gadgets.crash(id).is_some() {
         // Once the gadget is turned on again, its crash is history.
-        notices.push(GadgetNotice::Crashed);
+        notices.push(GadgetNotice::Crashed {
+            restart: gadgets.is_always_on(id),
+        });
     }
     notices.extend(
         gadgets
@@ -104,10 +114,14 @@ pub(super) fn banners(
                     BannerKind::Error,
                     format!("{name} failed to start: {reason}"),
                 ),
-                GadgetNotice::Crashed => (
+                GadgetNotice::Crashed { restart } => (
                     format!("crash-{id}"),
                     BannerKind::Error,
-                    crash_banner_text(&name),
+                    if *restart {
+                        always_on_crash_banner_text(&name)
+                    } else {
+                        crash_banner_text(&name)
+                    },
                 ),
                 GadgetNotice::Problem(text) => (
                     format!("problem-{id}"),
@@ -134,12 +148,19 @@ pub(super) fn banners(
                         gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
                     }))
                 }
+                GadgetNotice::Crashed { restart: true } => {
+                    let gadgets = gadgets.clone();
+                    let id = id.clone();
+                    card.child(banner.dimmed(opacity).action("Restart", move |_, cx| {
+                        gadgets.update(cx, |model, cx| model.restart(&id, cx));
+                    }))
+                }
                 GadgetNotice::Failed { .. } | GadgetNotice::Retrying => {
                     card.child(banner.dimmed(opacity))
                 }
-                GadgetNotice::Crashed | GadgetNotice::Problem(_) | GadgetNotice::HostNote(_) => {
-                    card.opacity(opacity).child(banner)
-                }
+                GadgetNotice::Crashed { restart: false }
+                | GadgetNotice::Problem(_)
+                | GadgetNotice::HostNote(_) => card.opacity(opacity).child(banner),
             }
             .into_any_element()
         })

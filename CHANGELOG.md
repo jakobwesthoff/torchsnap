@@ -31,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can turn System Commands off. It is now a bundled gadget, which Settings
   lists with a switch, and its subtitles say "this computer" where they said
   "this Mac".
-- You can turn off Quit, Settings, Check for Updates and Developer Tools. They
-  now come from a bundled gadget named Torchsnap Commands, which Settings lists
-  with a switch.
+- Quit, Settings, Check for Updates and Developer Tools now come from a bundled
+  gadget named Torchsnap Commands. Settings lists it as **Always on**, since you
+  can't turn it off. If it crashes, **Restart** on its card starts it again.
 - The gadget API is 0.18. Gadgets built for 0.17 no longer load until they are
   rebuilt with this SDK.
 - Gadget SDK (Rust): `Icon::HeroIcon`, `AssetIcon`, `AppIcon` and `DataUrl` are

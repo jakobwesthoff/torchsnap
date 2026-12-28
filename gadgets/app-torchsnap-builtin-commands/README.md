@@ -9,6 +9,9 @@ these entries or add one.
 Each entry asks Torchsnap to run one app command. The launcher leaves out
 **Developer Tools** while the developer tools are turned off.
 
+You can't turn this gadget off in Settings, because the `always_on` list in
+`gadgets/bundled.toml` names it.
+
 ## Making a change
 
 The entries are in `catalog` in `src/lib.rs`, and the `Command` enum says

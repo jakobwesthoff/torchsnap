@@ -57,6 +57,7 @@ fn row(source: GadgetSourceKind, change: Option<PendingGadget>) -> GadgetRow {
         description: String::new(),
         icon: GadgetIconRef::Iconify("heroicons:cube"),
         source,
+        always_on: false,
         version: Some("1.0.0".to_owned()),
         permissions: Vec::new(),
         loaded: true,
@@ -246,6 +247,11 @@ fn the_trailing_slot_holds_uninstall_or_the_source_badge_and_stays_empty_for_a_r
         GadgetSourceKind::Dev,
     ] {
         assert_eq!(trailing(&row(kind, None)), Trailing::Badge(kind));
+        let fixed = GadgetRow {
+            always_on: true,
+            ..row(kind, None)
+        };
+        assert_eq!(trailing(&fixed), Trailing::AlwaysOn);
     }
 }
 
@@ -819,6 +825,54 @@ fn a_crashed_gadget_shows_its_cause_under_the_off_switch_and_no_retry(cx: &mut T
     rig.gadgets.set_crashes([]);
     cx.run_until_parked();
     assert!(cx.debug_bounds("crash-calculator").is_none());
+}
+
+/// A gadget the user can't turn off.
+fn always_on(id: &str, name: &str) -> GadgetDescription {
+    GadgetDescription {
+        always_on: true,
+        ..description(id, name, GadgetSourceKind::System)
+    }
+}
+
+#[gpui::test]
+fn a_gadget_that_is_always_on_has_a_badge_and_no_switch(cx: &mut TestAppContext) {
+    app(
+        cx,
+        vec![always_on("commands", "Torchsnap Commands")],
+        Vec::new(),
+        Vec::new(),
+    );
+    let mut cx = open_gadgets(cx);
+
+    assert!(has(&mut cx, "always-on", "commands"));
+    assert!(!has(&mut cx, "switch", "commands"));
+    assert!(!has(&mut cx, "uninstall", "commands"));
+}
+
+#[gpui::test]
+fn the_card_of_a_crashed_gadget_that_is_always_on_switches_it_on_again(cx: &mut TestAppContext) {
+    let rig = app(
+        cx,
+        vec![always_on("commands", "Torchsnap Commands")],
+        Vec::new(),
+        Vec::new(),
+    );
+    rig.gadgets.set_crashes([("commands", "wasm trap")]);
+    let mut cx = open_gadgets(cx);
+    // The host writes the switch off when the gadget crashes.
+    rig.settings.update(&mut cx, |settings, cx| {
+        settings.set_raw("enabled.commands", json!(false), cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("crash-commands").is_some());
+
+    let restart = cx.debug_bounds("banner-action").expect("Restart");
+    cx.simulate_click(restart.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(stored(&rig, &mut cx, "enabled.commands"), Some(json!(true)));
+    assert!(cx.debug_bounds("crash-commands").is_none());
 }
 
 #[gpui::test]

@@ -111,6 +111,7 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
         icon: GadgetIconRef::Iconify("heroicons:cube"),
         version: None,
         source: GadgetSourceKind::Builtin,
+        always_on: false,
         permissions: None,
         database_bytes: None,
         settings_page: None,

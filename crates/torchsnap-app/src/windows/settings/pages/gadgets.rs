@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The Gadgets page: every gadget Settings lists, with its switch, what
-//! it may do and what waits for a restart.
+//! The Gadgets page: every gadget Settings lists, with its switch if the
+//! user can turn it off, what it may do and what waits for a restart.
 //!
 //! A row is a gadget the host loaded, joined with the install model's
 //! pending change for it. A gadget installed since start has no loaded
@@ -49,7 +49,9 @@ use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
 use crate::shared::gadget_icon::gadget_icon;
-use crate::windows::settings::gadget_state::{self, enable_switch, pending_text, switch_disabled};
+use crate::windows::settings::gadget_state::{
+    self, ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,
+};
 use crate::windows::settings::install as install_ui;
 use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::{Settings, gadgets_model};
@@ -77,6 +79,8 @@ struct GadgetRow {
     description: String,
     icon: GadgetIconRef,
     source: GadgetSourceKind,
+    /// The user can't turn the gadget off, so the row has no switch.
+    always_on: bool,
     /// The version that runs. `None` for native gadgets and for a gadget
     /// that is not loaded yet.
     version: Option<String>,
@@ -101,6 +105,7 @@ fn rows(
             description: gadget.description.clone(),
             icon: gadget.icon.clone(),
             source: gadget.source,
+            always_on: gadget.always_on,
             version: gadget.version.clone(),
             permissions: declared_permission_items(
                 gadget.permissions.as_ref(),
@@ -120,6 +125,7 @@ fn rows(
             description: change.description.clone(),
             icon: GadgetIconRef::Iconify("heroicons:puzzle-piece"),
             source: GadgetSourceKind::User,
+            always_on: false,
             version: None,
             permissions: Vec::new(),
             loaded: false,
@@ -166,6 +172,8 @@ enum Trailing {
     Uninstall,
     /// Says why the gadget cannot be uninstalled.
     Badge(GadgetSourceKind),
+    /// Says why the gadget has no switch, which also says that it stays.
+    AlwaysOn,
     /// A gadget that is removed on restart has nothing left to offer.
     Nothing,
 }
@@ -179,6 +187,8 @@ fn trailing(row: &GadgetRow) -> Trailing {
         Trailing::Nothing
     } else if row.source == GadgetSourceKind::User {
         Trailing::Uninstall
+    } else if row.always_on {
+        Trailing::AlwaysOn
     } else {
         Trailing::Badge(row.source)
     }
@@ -483,21 +493,21 @@ fn render_row(
         text = text.child(permission_line(row, starts_open(&row.id, cx)));
     }
 
-    let switch = div()
-        .flex_none()
-        .debug_selector({
-            let id = row.id.clone();
-            move || format!("gadget-switch-{id}")
-        })
-        .child(enable_switch(
-            &row.id, &row.name, enabled, disabled, settings,
-        ));
+    let switch = (!row.always_on).then(|| {
+        let id = row.id.clone();
+        div()
+            .flex_none()
+            .debug_selector(move || format!("gadget-switch-{id}"))
+            .child(enable_switch(
+                &row.id, &row.name, enabled, disabled, settings,
+            ))
+    });
 
     let head = h_flex()
         .items_start()
         .gap(px(12.))
         .child(text)
-        .child(switch)
+        .children(switch)
         .child(
             div()
                 .flex_none()
@@ -552,21 +562,41 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
         }
         Trailing::Nothing => div().into_any_element(),
         Trailing::Badge(kind) => {
-            let (label, tooltip) = badge_text(kind);
+            let scale = match kind {
+                GadgetSourceKind::User => Scale::Accent,
+                _ => Scale::Neutral,
+            };
+            explained_badge(&id, badge_text(kind), scale)
+        }
+        Trailing::AlwaysOn => {
+            let selector = format!("gadget-always-on-{id}");
             div()
-                .id(SharedString::from(format!("badge-{id}")))
-                .tooltip(Tooltip::text(tooltip))
-                .child(
-                    Badge::new(SharedString::from(format!("badge-label-{id}")), label)
-                        .scale(match kind {
-                            GadgetSourceKind::User => Scale::Accent,
-                            _ => Scale::Neutral,
-                        })
-                        .described(tooltip),
-                )
+                .debug_selector(move || selector.clone())
+                .child(explained_badge(
+                    &id,
+                    (ALWAYS_ON_LABEL, ALWAYS_ON_REASON),
+                    Scale::Neutral,
+                ))
                 .into_any_element()
         }
     }
+}
+
+/// A badge of the row `id` that explains itself in a tooltip.
+fn explained_badge(
+    id: &GadgetId,
+    (label, tooltip): (&'static str, &'static str),
+    scale: Scale,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("badge-{id}")))
+        .tooltip(Tooltip::text(tooltip))
+        .child(
+            Badge::new(SharedString::from(format!("badge-label-{id}")), label)
+                .scale(scale)
+                .described(tooltip),
+        )
+        .into_any_element()
 }
 
 /// The gadgets whose permission list shows open when its row first draws.

@@ -105,6 +105,20 @@ fn settle(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn the_page_of_a_gadget_that_is_always_on_has_a_badge_and_no_switch(cx: &mut TestAppContext) {
+    let (_, fake) = app(&[], cx);
+    fake.set_gadgets(vec![GadgetDescription {
+        always_on: true,
+        ..native("commands", "Torchsnap Commands")
+    }]);
+    cx.update(crate::test_support::gadgets::reread_list);
+    let mut cx = open_at(cx, "commands");
+
+    assert!(cx.debug_bounds("gadget-page-always-on").is_some());
+    assert!(cx.debug_bounds("gadget-enabled-switch").is_none());
+}
+
+#[gpui::test]
 fn the_switch_turns_the_gadget_off_and_on(cx: &mut TestAppContext) {
     let (store, _) = app(&[], cx);
     let mut cx = open_at(cx, "calculator");

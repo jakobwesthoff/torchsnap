@@ -93,29 +93,37 @@ fn the_pages_are_the_declared_ones() {
     assert_eq!(named(&listed, "App Launcher").settings_page, None);
 }
 
-/// `gadgets/bundled.toml` is the one list of what ships. The ids of
-/// [`BUNDLED`] are the ones its `gadgets` array holds.
-#[test]
-fn the_bundled_gadgets_are_the_ones_the_bundle_lists() {
+/// The ids of the array `name` in `gadgets/bundled.toml`, sorted.
+fn bundle_list(name: &str) -> Vec<String> {
     let list = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/bundled.toml"),
     )
     .expect("the bundle list reads");
     let array = list
-        .split("gadgets = [")
+        .split(&format!("\n{name} = ["))
         .nth(1)
         .and_then(|rest| rest.split(']').next())
-        .expect("the list has a gadgets array");
-    let mut listed: Vec<&str> = array
+        .expect("the list has the array");
+    let mut ids: Vec<String> = array
         .lines()
         .map(|line| line.trim().trim_end_matches(',').trim_matches('"'))
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
         .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// `gadgets/bundled.toml` is the one list of what ships. The ids of
+/// [`BUNDLED`] are the ones its `gadgets` array holds, and [`ALWAYS_ON`]
+/// is what `always_on` holds.
+#[test]
+fn the_bundled_gadgets_are_the_ones_the_bundle_lists() {
     let mut bundled = BUNDLED.to_vec();
-    listed.sort_unstable();
     bundled.sort_unstable();
 
-    assert_eq!(bundled, listed);
+    assert_eq!(bundled, bundle_list("gadgets"));
+    assert_eq!(bundle_list("always_on"), [ALWAYS_ON]);
 }
 
 #[test]

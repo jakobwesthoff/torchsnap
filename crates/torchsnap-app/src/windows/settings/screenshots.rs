@@ -428,7 +428,19 @@ fn settings_with_pointer(
     prepare: fn(&FakeGadgets),
     pointer: Option<(f32, f32)>,
 ) -> RgbaImage {
-    let store = FakeSettings::new(Vec::new());
+    settings_stored(appearance, section, Vec::new(), prepare, pointer)
+}
+
+/// The window as [`settings_with_pointer`], over the stored settings
+/// `stored`.
+fn settings_stored(
+    appearance: WindowAppearance,
+    section: &'static str,
+    stored: Vec<(&'static str, serde_json::Value)>,
+    prepare: fn(&FakeGadgets),
+    pointer: Option<(f32, f32)>,
+) -> RgbaImage {
+    let store = FakeSettings::new(stored);
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
@@ -931,3 +943,45 @@ mod docs_gallery;
 
 #[cfg(test)]
 mod docs_review;
+
+/// Lists a gadget the user can't turn off above the fixture's gadgets.
+fn an_always_on_gadget(gadgets: &FakeGadgets) {
+    let commands = GadgetDescription {
+        description: "Controls Torchsnap from the launcher".to_owned(),
+        source: GadgetSourceKind::System,
+        version: Some("0.18.0".to_owned()),
+        always_on: true,
+        ..native("commands", "Torchsnap Commands")
+    };
+    gadgets.set_gadgets(std::iter::once(commands).chain(fixture_gadgets()).collect());
+}
+
+/// A gadget that is always on shows its badge where the switch and the
+/// source badge of the others are.
+#[test]
+fn settings_gadgets_always_on() {
+    check_prepared("gadgets-always-on", "gadgets", an_always_on_gadget);
+}
+
+/// Its page keeps the row "Enabled", with the badge and the reason.
+#[test]
+fn settings_gadget_page_always_on() {
+    check_prepared("gadget-page-always-on", "commands", an_always_on_gadget);
+}
+
+/// After a crash its card offers Restart.
+#[test]
+fn settings_gadgets_always_on_crash() {
+    check_both("settings-gadgets-always-on-crash", |appearance| {
+        settings_stored(
+            appearance,
+            "gadgets",
+            vec![("enabled.commands", serde_json::json!(false))],
+            |gadgets| {
+                an_always_on_gadget(gadgets);
+                gadgets.set_crashes([("commands", "wasm trap")]);
+            },
+            None,
+        )
+    });
+}

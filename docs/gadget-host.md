@@ -139,9 +139,10 @@ uses it in two places:
 
 ## Turning a gadget on and off
 
-Every gadget has a switch in Settings. The switch is the setting
-`enabled.<id>`, and the host owns it. A gadget's own settings live under
-`gadgets.<id>.`, so a gadget can neither read nor change its switch.
+Every gadget has a switch, the setting `enabled.<id>`, and the host owns
+it. A gadget's own settings live under `gadgets.<id>.`, so a gadget can
+neither read nor change its switch. Settings shows the switch to the user,
+except for the gadgets that are [always on](#gadgets-that-are-always-on).
 
 The switch records what the user wants. Whether the host uses the gadget
 is the slot's flag, and we call a gadget with that flag set active.
@@ -166,10 +167,25 @@ switch on does. When the user turns the gadget off instead, the error goes.
 
 A gadget crashes when one of its calls traps or runs past one of its
 limits. The host then writes the switch off itself, so the gadget stays off
-after a restart. A crash is the only case in which the host changes a
-switch. The host keeps the cause in the gadget's `GadgetStatus`. The
-launcher and the gadget's page in Settings say that the gadget crashed until
-the user turns it on again or restarts the app.
+after a restart. The host keeps the cause in the gadget's `GadgetStatus`.
+The launcher and the gadget's page in Settings say that the gadget crashed
+until the user turns it on again or restarts the app.
+
+### Gadgets that are always on
+
+Some parts of Torchsnap are gadgets the user would miss, such as the one
+that puts **Quit Torchsnap** into the launcher. The `always_on` list in
+`gadgets/bundled.toml` names them. The ids of that list are bundled ids, so
+a gadget of the user's can't take the place of one.
+
+The loader hands the list to the host, and `initialize_and_start` switches
+these gadgets on, also when the settings hold them as off. Settings shows
+**Always on** where the switch and the source badge of other gadgets are.
+
+A crash still writes the switch off. The card that reports it has a
+**Restart** button, which writes the switch on again.
+
+The gadget, its manifest and the gadget API know nothing about the list.
 
 ### Starting at launch
 

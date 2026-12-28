@@ -39,6 +39,8 @@ pub struct GadgetDescription {
     /// `None` for native gadgets, which have the app's version.
     pub version: Option<String>,
     pub source: GadgetSourceKind,
+    /// The user can't turn the gadget off.
+    pub always_on: bool,
     /// What a WASM gadget's manifest grants; `None` for native gadgets
     /// and for gadgets that ask for nothing.
     pub permissions: Option<PermissionsDef>,

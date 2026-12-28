@@ -40,16 +40,19 @@ impl CoreGadgets {
 }
 
 /// Describes each gadget of `sources` that Settings list, sorted by name.
+/// `is_always_on` says which of them the user can't turn off.
 pub(crate) fn describe(
     sources: HashMap<GadgetId, GadgetSourceKind>,
     manifests: &HashMap<GadgetId, Manifest>,
     mut pages: HashMap<GadgetId, SettingsPage>,
+    is_always_on: impl Fn(&GadgetId) -> bool,
 ) -> Vec<GadgetDescription> {
     let natives = torchsnap_builtin_gadgets::listed_metadata();
     let mut described: Vec<GadgetDescription> = sources
         .into_iter()
         .filter_map(|(id, source)| {
             let settings_page = pages.remove(&id);
+            let always_on = is_always_on(&id);
             if let Some(manifest) = manifests.get(&id) {
                 return Some(GadgetDescription {
                     name: manifest.gadget.name.clone(),
@@ -57,6 +60,7 @@ pub(crate) fn describe(
                     icon: GadgetIconRef::Manifest(manifest.gadget.icon.clone()),
                     version: Some(manifest.gadget.version.clone()),
                     source,
+                    always_on,
                     permissions: manifest.permissions.clone(),
                     database_bytes: torchsnap_install::review::database_bytes(manifest),
                     settings_page,
@@ -73,6 +77,7 @@ pub(crate) fn describe(
                 icon: GadgetIconRef::Iconify(native.icon),
                 version: None,
                 source,
+                always_on,
                 permissions: None,
                 database_bytes: None,
                 settings_page,
@@ -123,6 +128,7 @@ impl GadgetsPort for CoreGadgets {
             self.host.gadget_sources(),
             &manifests,
             self.host.settings_pages(),
+            |id| self.host.is_always_on(id),
         )
     }
 

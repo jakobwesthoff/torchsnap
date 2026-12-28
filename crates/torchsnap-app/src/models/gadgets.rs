@@ -273,6 +273,13 @@ impl GadgetsModel {
             .unwrap_or(true)
     }
 
+    /// Whether the user can't turn the gadget off.
+    pub fn is_always_on(&self, id: &GadgetId) -> bool {
+        self.gadgets
+            .iter()
+            .any(|gadget| gadget.id == *id && gadget.always_on)
+    }
+
     /// Why the gadget failed to start, while it is switched on and failed.
     pub fn enable_failure(&self, id: &GadgetId) -> Option<&str> {
         self.status.get(id)?.enable_failure.as_deref()
@@ -368,6 +375,15 @@ impl GadgetsModel {
 
     pub fn is_retrying(&self, id: &GadgetId) -> bool {
         self.retrying.contains_key(id)
+    }
+
+    /// Switches a crashed gadget on again, for one that has no switch of
+    /// its own.
+    pub fn restart(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
+        let key = enabled_key(id);
+        self.settings.update(cx, |settings, cx| {
+            settings.set_raw(&key, serde_json::Value::Bool(true), cx);
+        });
     }
 
     /// Starts the gadget again. "Retrying..." shows until the host
@@ -467,6 +483,12 @@ pub fn crash_notice_text(name: &str) -> String {
 /// developer console.
 pub fn crash_banner_text(name: &str) -> String {
     format!("{name} crashed and was turned off. Details in the log file.")
+}
+
+/// [`crash_banner_text`] for a gadget the user can't turn off, whose card
+/// offers to start it again.
+pub fn always_on_crash_banner_text(name: &str) -> String {
+    format!("{name} crashed. Details in the log file.")
 }
 
 /// What Settings say under a gadget's switch when the gadget reported a
