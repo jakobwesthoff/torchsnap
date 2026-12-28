@@ -13,7 +13,7 @@
 use crate::host_api::frecency::FrecencyTarget;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_ui_kit::{Actions, Icon};
 
 // =========================================================
 // What a native gadget answers to an executed action
@@ -110,177 +110,15 @@ impl NativeOutcome {
 }
 
 // =========================================================
-// Action Types
-//
-// An entry's actions sit in fixed slots, and the slot alone
-// decides how the user runs an action (ADR 6). Each action
-// carries a command: a gadget-defined value the host stores
-// with the entry and hands back to the gadget's `execute()`.
-// `C` is the command type. The host holds commands as opaque
-// `String`s; native gadgets use their own type through
-// `gadgets::Search`, which encodes it to a `String`.
-// =========================================================
-
-/// One action: what the launcher shows and what running it does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Action<C = String> {
-    /// `None` shows the slot's default label in the launcher.
-    pub label: Option<String>,
-    pub command: C,
-    /// Running it cannot be undone, such as Empty Trash. The launcher asks
-    /// first when the user turned that on.
-    pub destructive: bool,
-}
-
-impl<C> Action<C> {
-    /// An action with its own label.
-    pub fn labeled(label: impl Into<String>, command: C) -> Self {
-        Self {
-            label: Some(label.into()),
-            command,
-            destructive: false,
-        }
-    }
-
-    /// An action the launcher shows under its slot's default label.
-    pub fn unlabeled(command: C) -> Self {
-        Self {
-            label: None,
-            command,
-            destructive: false,
-        }
-    }
-
-    /// The same action, marked as one that cannot be undone.
-    #[must_use]
-    pub fn destructive(self) -> Self {
-        Self {
-            destructive: true,
-            ..self
-        }
-    }
-}
-
-/// The actions of an entry, one optional field per slot. The
-/// builder covers the slots native gadgets fill; the others are
-/// set through the public fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntryActions<C = String> {
-    pub primary: Option<Action<C>>,
-    pub secondary: Option<Action<C>>,
-    pub copy: Option<Action<C>>,
-    pub reveal: Option<Action<C>>,
-    pub delete: Option<Action<C>>,
-    pub open_settings: Option<Action<C>>,
-}
-
-// Written out instead of derived: the derive would require
-// `C: Default`, and an empty slot set needs no command at all.
-impl<C> Default for EntryActions<C> {
-    fn default() -> Self {
-        Self {
-            primary: None,
-            secondary: None,
-            copy: None,
-            reveal: None,
-            delete: None,
-            open_settings: None,
-        }
-    }
-}
-
-impl<C> EntryActions<C> {
-    /// No actions.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The Enter action. The launcher has no default label for it.
-    #[must_use]
-    pub fn primary(mut self, label: impl Into<String>, command: C) -> Self {
-        self.primary = Some(Action::labeled(label, command));
-        self
-    }
-
-    /// The Cmd+Enter action. The launcher has no default label for it.
-    #[must_use]
-    pub fn secondary(mut self, label: impl Into<String>, command: C) -> Self {
-        self.secondary = Some(Action::labeled(label, command));
-        self
-    }
-
-    /// Marks the action in `slot` as one that cannot be undone; an empty
-    /// slot stays empty.
-    #[must_use]
-    pub fn destructive(mut self, slot: Slot) -> Self {
-        let action = match slot {
-            Slot::Primary => &mut self.primary,
-            Slot::Secondary => &mut self.secondary,
-            Slot::Copy => &mut self.copy,
-            Slot::Reveal => &mut self.reveal,
-            Slot::Delete => &mut self.delete,
-            Slot::OpenSettings => &mut self.open_settings,
-        };
-        *action = action.take().map(Action::destructive);
-        self
-    }
-
-    /// The action in `slot`, if filled.
-    pub fn get(&self, slot: Slot) -> Option<&Action<C>> {
-        match slot {
-            Slot::Primary => self.primary.as_ref(),
-            Slot::Secondary => self.secondary.as_ref(),
-            Slot::Copy => self.copy.as_ref(),
-            Slot::Reveal => self.reveal.as_ref(),
-            Slot::Delete => self.delete.as_ref(),
-            Slot::OpenSettings => self.open_settings.as_ref(),
-        }
-    }
-
-    /// The filled slots, in [`Slot`] order.
-    pub fn iter(&self) -> impl Iterator<Item = (Slot, &Action<C>)> {
-        [
-            Slot::Primary,
-            Slot::Secondary,
-            Slot::Copy,
-            Slot::Reveal,
-            Slot::Delete,
-            Slot::OpenSettings,
-        ]
-        .into_iter()
-        .filter_map(|slot| self.get(slot).map(|action| (slot, action)))
-    }
-
-    /// Convert every command, failing on the first command that
-    /// does not convert.
-    pub fn try_map<D, E>(
-        self,
-        mut convert: impl FnMut(C) -> Result<D, E>,
-    ) -> Result<EntryActions<D>, E> {
-        let mut slot = |action: Option<Action<C>>| -> Result<Option<Action<D>>, E> {
-            action
-                .map(|action| {
-                    Ok(Action {
-                        label: action.label,
-                        command: convert(action.command)?,
-                        destructive: action.destructive,
-                    })
-                })
-                .transpose()
-        };
-        Ok(EntryActions {
-            primary: slot(self.primary)?,
-            secondary: slot(self.secondary)?,
-            copy: slot(self.copy)?,
-            reveal: slot(self.reveal)?,
-            delete: slot(self.delete)?,
-            open_settings: slot(self.open_settings)?,
-        })
-    }
-}
-
-// =========================================================
 // Entry Types
+//
+// An entry's actions sit in the UI kit's fixed slots, and the
+// slot alone decides how the user runs an action (ADR 6). Each
+// action carries a command: a gadget-defined value the host
+// stores with the entry and hands back to the gadget's
+// `execute()`. `C` is the command type. The host holds commands
+// as opaque `String`s; native gadgets use their own type
+// through `gadgets::Search`, which encodes it to a `String`.
 // =========================================================
 
 /// The largest icon file the launcher decodes. An icon is a small
@@ -305,18 +143,21 @@ pub struct ScoredEntry<C = String> {
     pub score: u32,
     pub title_positions: Utf16Positions,
     pub subtitle_positions: Utf16Positions,
-    pub actions: EntryActions<C>,
+    pub actions: Actions<C>,
 }
 
 impl<C> ScoredEntry<C> {
     /// Convert the commands of every action; see
-    /// [`EntryActions::try_map`].
+    /// [`Actions::try_map`].
     pub fn try_map_commands<D, E>(
         self,
-        convert: impl FnMut(C) -> Result<D, E>,
+        mut convert: impl FnMut(&C) -> Result<D, E>,
     ) -> Result<ScoredEntry<D>, E> {
         Ok(ScoredEntry {
-            actions: self.actions.try_map(convert)?,
+            actions: self
+                .actions
+                .try_map(&mut convert)
+                .map_err(|(_, error)| error)?,
             id: self.id,
             title: self.title,
             subtitle: self.subtitle,
@@ -349,18 +190,21 @@ pub struct CatalogEntry<C = String> {
     /// Additional match targets beyond the title. These are used
     /// for scoring but their match positions are not highlighted.
     pub keywords: Vec<String>,
-    pub actions: EntryActions<C>,
+    pub actions: Actions<C>,
 }
 
 impl<C> CatalogEntry<C> {
     /// Convert the commands of every action; see
-    /// [`EntryActions::try_map`].
+    /// [`Actions::try_map`].
     pub fn try_map_commands<D, E>(
         self,
-        convert: impl FnMut(C) -> Result<D, E>,
+        mut convert: impl FnMut(&C) -> Result<D, E>,
     ) -> Result<CatalogEntry<D>, E> {
         Ok(CatalogEntry {
-            actions: self.actions.try_map(convert)?,
+            actions: self
+                .actions
+                .try_map(&mut convert)
+                .map_err(|(_, error)| error)?,
             id: self.id,
             title: self.title,
             subtitle: self.subtitle,
@@ -446,7 +290,7 @@ pub struct InlineOffer {
     /// 0 to 1 000; the best offer wins.
     pub score: u32,
     /// The commands are the strings the gadget encoded its messages to.
-    pub actions: EntryActions,
+    pub actions: Actions<String>,
     /// Display only: the host refused an actionable, a collection or a
     /// scrolling `div` in it.
     pub content: torchsnap_ui_kit::Primitive<String>,
@@ -520,10 +364,6 @@ pub enum SearchMessage {
         /// later keystroke can evict its prior entries.
         source: ResultSource,
         entries: Vec<SourcedEntry>,
-        /// The prefix that triggered exclusive routing. Sent to the
-        /// launcher so it knows which prefix was
-        /// matched. `None` when no prefix routing occurred.
-        matched_prefix: Option<String>,
     },
     /// The inline view that wins for the search on screen, or `None` when
     /// no gadget offers one. The first one of a search is definitive: the
@@ -558,10 +398,6 @@ pub enum ResultSource {
 #[cfg(test)]
 #[path = "types_scored_entry_tests.rs"]
 mod scored_entry_tests;
-
-#[cfg(test)]
-#[path = "types_entry_actions_tests.rs"]
-mod entry_actions_tests;
 
 #[cfg(test)]
 #[path = "types_native_outcome_tests.rs"]

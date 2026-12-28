@@ -106,8 +106,6 @@ impl LaneTarget for NativeUiTarget {
         false
     }
 
-    fn end_call(&self) {}
-
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
         self.views.begin(id, request.surface);
         self.outcome(id, self.ui.open(id, request))

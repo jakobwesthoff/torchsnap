@@ -77,14 +77,6 @@ fn failing_actions_report_a_message() {
         )
         .expect_err("no settings window");
     assert!(error.to_string().contains("settings window"));
-    assert_eq!(
-        backend.execute(
-            &address("torchsnap", "quit"),
-            Slot::Primary,
-            crate::test_support::interaction::stamp()
-        ),
-        Ok(PostAction::Quit)
-    );
     assert!(
         backend
             .execute(

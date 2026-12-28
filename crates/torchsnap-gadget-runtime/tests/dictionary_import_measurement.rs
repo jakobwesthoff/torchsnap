@@ -107,19 +107,7 @@ fn provision(
     store: &Arc<dyn SettingsStore>,
     panel: &Arc<RecordingHost>,
 ) -> Arc<ProvisionedCaps> {
-    let mut caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
+    let mut caps = ProvisionedCaps::default();
     let requests = WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), source.as_ref())
         .expect("the capability requests resolve");
     for request in requests {
@@ -408,7 +396,7 @@ impl Measurement<'_> {
                 keystrokes.add(typing.type_query(texts[round % texts.len()]));
                 if round.is_multiple_of(4) {
                     let call = Instant::now();
-                    drop(Gadget::settings_action(self.bridge, "probe"));
+                    drop(Gadget::settings_action(self.bridge, "probe", None));
                     actions.add(call.elapsed());
                 }
                 round += 1;
@@ -422,11 +410,11 @@ impl Measurement<'_> {
     /// The user presses Import…: the panel of the host answers with the
     /// file the test scripted.
     fn pick(&self) {
-        drop(Gadget::settings_action(self.bridge, "import"));
+        drop(Gadget::settings_action(self.bridge, "import", None));
     }
 
     fn remove(&self) {
-        drop(Gadget::settings_action(self.bridge, "remove"));
+        drop(Gadget::settings_action(self.bridge, "remove", None));
     }
 }
 
@@ -516,7 +504,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         .path()
         .join("gadget-home")
         .join("app-torchsnap-dictionary");
-    let panel = Arc::new(RecordingHost::rooted_at(data.path()));
+    let panel = Arc::new(RecordingHost::default());
     // Each import of the measurement is one choice of the user.
     panel
         .pick_script

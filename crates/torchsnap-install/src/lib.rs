@@ -88,10 +88,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::Context;
 use tokio::sync::watch;
 
-use decision::{
-    InstallDecision, UninstallDecision, VersionRelation, decide_install, decide_uninstall,
-    name_problem,
-};
+use decision::{Accepted, UninstallDecision, VersionRelation, decide_uninstall};
 use pending::PendingChange;
 
 use torchsnap_gadget_manifest::GadgetId;
@@ -320,29 +317,15 @@ impl GadgetInstaller {
 
 fn install_staged(
     paths: &InstallPaths,
-    registered: &RegisteredGadgets,
     pending: &mut PendingChanges,
     staged: &staging::StagedArchive,
+    accepted: Accepted,
 ) -> anyhow::Result<InstalledGadgetInfo> {
     let manifest = staged.manifest().clone();
     let gadget_id = manifest.gadget.id.clone();
 
-    let decision = decide_install(
-        registered.get(&gadget_id),
-        pending.get(&gadget_id),
-        &manifest,
-        registered.bundled_ids(),
-    );
-
-    if !matches!(decision, InstallDecision::Reject { .. })
-        && let Some(reason) = name_problem(registered, pending, &manifest)
-    {
-        anyhow::bail!(reason);
-    }
-
-    let (previous_version, version_relation) = match decision {
-        InstallDecision::Reject { reason, .. } => anyhow::bail!(reason),
-        InstallDecision::Fresh => {
+    let (previous_version, version_relation) = match accepted {
+        Accepted::Fresh => {
             // Without a record for the id, an archive on disk is the one
             // that did not load at startup, and the install replaces it.
             let unloaded = pending.get(&gadget_id).is_none() && archive_present(paths, &gadget_id);
@@ -357,7 +340,7 @@ fn install_staged(
             }
             (None, None)
         }
-        InstallDecision::Replace { previous, relation } => {
+        Accepted::Replace { previous, relation } => {
             archive_ops::publish(paths, staged.path(), &gadget_id)
                 .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
             pending.record_replace(&gadget_id, Some(&previous.gadget.version), manifest.clone());

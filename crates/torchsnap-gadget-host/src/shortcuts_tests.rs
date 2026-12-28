@@ -201,3 +201,18 @@ fn the_problem_store_hands_out_the_latest_problems() {
     store.replace(BTreeMap::new());
     assert!(store.snapshot().is_empty());
 }
+
+#[test]
+fn the_subscribers_of_the_problem_store_wake_only_when_the_problems_differ() {
+    let store = ShortcutProblems::default();
+    let mut problems = store.subscribe();
+    let missing = BTreeMap::from([(LAUNCHER_SETTINGS_KEY.to_string(), ShortcutProblem::Missing)]);
+
+    store.replace(BTreeMap::new());
+    assert!(!problems.has_changed().expect("the store lives"));
+    store.replace(missing.clone());
+    assert!(problems.has_changed().expect("the store lives"));
+    assert_eq!(*problems.borrow_and_update(), missing);
+    store.replace(missing);
+    assert!(!problems.has_changed().expect("the store lives"));
+}

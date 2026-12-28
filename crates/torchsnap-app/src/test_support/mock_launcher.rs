@@ -404,7 +404,6 @@ impl LauncherPort for MockLauncher {
                     .opener
                     .reveal_path(Path::new(path), &OpenLimit::none()),
             ),
-            ("torchsnap", "quit", Slot::Primary) => Ok(PostAction::Quit),
             ("torchsnap", "settings", _) => {
                 Err(SharedError::msg("the GPUI launcher has no settings window"))
             }

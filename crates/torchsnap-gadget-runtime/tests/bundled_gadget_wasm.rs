@@ -40,6 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
@@ -214,19 +215,7 @@ fn provision(
 ) -> Arc<ProvisionedCaps> {
     let manifest = source.manifest();
     let id = manifest.gadget.id.as_str();
-    let mut caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
+    let mut caps = ProvisionedCaps::default();
     let requests = WasmGadgetBridge::cap_requests_from_manifest(manifest, source.as_ref())
         .expect("the manifest's capability requests resolve");
     for request in requests {
@@ -439,7 +428,7 @@ fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<TreeJson> 
 }
 
 fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsActionReply> {
-    Gadget::settings_action(bridge, item)
+    Gadget::settings_action(bridge, item, None)
 }
 
 /// The label and value of each row the `stats` item answers. The host
@@ -580,8 +569,18 @@ fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
 #[test]
 fn the_dictionary_answers_no_search() {
     with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
-        assert!(ErasedSearch::search(bridge, "haus", Some("dict ")).is_none());
-        assert!(ErasedSearch::search(bridge, "haus", None).is_none());
+        assert!(
+            ErasedSearch::search(
+                bridge,
+                "haus",
+                Some("dict "),
+                SearchOrder::of_a_first_search()
+            )
+            .is_none()
+        );
+        assert!(
+            ErasedSearch::search(bridge, "haus", None, SearchOrder::of_a_first_search()).is_none()
+        );
     });
 }
 
@@ -615,7 +614,15 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
         assert_eq!(prefixes, [Some("cal ")]);
         assert!(Gadget::search_prefixes(bridge).is_empty());
         assert!(!Gadget::answers_root_query(bridge));
-        assert!(ErasedSearch::search(bridge, "2027-02", Some("cal ")).is_none());
+        assert!(
+            ErasedSearch::search(
+                bridge,
+                "2027-02",
+                Some("cal "),
+                SearchOrder::of_a_first_search()
+            )
+            .is_none()
+        );
     });
 }
 
@@ -802,7 +809,7 @@ fn answered_entries(
     query: &str,
     prefix: Option<&str>,
 ) -> Option<Vec<ScoredEntry>> {
-    match ErasedSearch::search(bridge, query, prefix)? {
+    match ErasedSearch::search(bridge, query, prefix, SearchOrder::of_a_first_search())? {
         GadgetResponse::Results(entries)
         | GadgetResponse::WithInline {
             results: Some(entries),
@@ -891,7 +898,7 @@ fn member_line(member: &Primitive<String>) -> String {
 
 /// The title of the inline view a gadget offered, if any.
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
-    match ErasedSearch::search(bridge, query, None)? {
+    match ErasedSearch::search(bridge, query, None, SearchOrder::of_a_first_search())? {
         GadgetResponse::WithInline {
             inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
             ..
@@ -1140,6 +1147,7 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
         let outcome = ErasedSearch::execute(
             bridge,
             r#"{"Start":{"minutes":null,"display_sleep_allowed":false}}"#,
+            None,
         )
         .expect("the start command runs");
         assert_eq!(
@@ -1176,7 +1184,7 @@ fn open_url_answers_a_known_site_with_its_title() {
         assert_eq!(
             answered_rows(bridge, "example.com", None),
             Some(vec![
-                r#"example.com | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.com | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1193,7 +1201,7 @@ fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
         assert_eq!(
             answered_rows(bridge, "https://example.org", None),
             Some(vec![
-                r#"example.org | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.org | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1235,7 +1243,7 @@ fn bangs_answers_a_bang_from_its_database() {
         assert_eq!(
             answered_rows(bridge, "!tsfixture rust", None),
             Some(vec![
-                r#"!tsfixture | Open 'rust' in Fixture Search | Some("https://fixture.example/?q=rust") | Some(HeroIcon("arrow-top-right-on-square")) | 1000 | Utf16Positions([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"!tsfixture | Open 'rust' in Fixture Search | Some("https://fixture.example/?q=rust") | Some(HeroIcon("arrow-top-right-on-square")) | 1000 | Utf16Positions([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1538,7 +1546,7 @@ end if";
         let entries = answered_entries(&bridge, "awake", None).expect("a batch");
         assert_eq!(
             entries.iter().map(row_text).collect::<Vec<_>>(),
-            vec![r#"awake:start | Keep Mac awake | Some("No active session · starts an infinite session") | None | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Start"), command: "{\"Start\":{\"minutes\":null,\"display_sleep_allowed\":false}}", destructive: false }), secondary: None, copy: None, reveal: None, delete: None, open_settings: None }"#.to_owned()]
+            vec![r#"awake:start | Keep Mac awake | Some("No active session · starts an infinite session") | None | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Start"), command: "{\"Start\":{\"minutes\":null,\"display_sleep_allowed\":false}}", destructive: false }), secondary: None, copy: None, reveal: None, delete: None, open_settings: None }"#.to_owned()]
         );
         let dropped_icon = console.records().iter().any(|record| {
             record.level == Level::Warn

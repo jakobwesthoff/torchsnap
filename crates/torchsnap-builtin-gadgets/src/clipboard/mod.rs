@@ -50,7 +50,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_base::recurring::RecurringRun;
 use torchsnap_base::recurring::RecurringWork;
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use anyhow::{Context, Result};
 use torchsnap_gadget_manifest::GadgetId;
@@ -60,9 +61,7 @@ use crate::ports::clipboard::SystemClipboard;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_services::host_api::clipboard::WatchHandle;
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
 
 use self::schema::PLUGIN_ID;
@@ -262,7 +261,11 @@ impl Gadget for ClipboardGadget {
         Some(settings_page::page())
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+    fn handle_shortcut(
+        &self,
+        _shortcut_id: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::open_view(HistoryView::NAME))
     }
 
@@ -361,7 +364,11 @@ impl Gadget for ClipboardGadget {
 
     /// Clearing the history from the settings page, which reloads every
     /// open history.
-    fn settings_action(&self, item: &str) -> Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> Result<SettingsActionReply> {
         match item {
             "clear-history" => {
                 self.state()?.clear_all()?;
@@ -396,11 +403,11 @@ impl Search for ClipboardGadget {
                 "history".into(),
                 "copy".into(),
             ],
-            actions: EntryActions::new().primary("Open", Command::ShowHistory),
+            actions: Actions::new().primary("Open", Command::ShowHistory),
         }]
     }
 
-    fn execute(&self, command: Command) -> Result<NativeOutcome> {
+    fn execute(&self, command: Command, _stamp: Option<UserStamp>) -> Result<NativeOutcome> {
         match command {
             Command::ShowHistory => Ok(NativeOutcome::open_view(HistoryView::NAME)),
         }

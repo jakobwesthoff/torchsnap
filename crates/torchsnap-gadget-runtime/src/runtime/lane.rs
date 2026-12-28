@@ -176,9 +176,6 @@ pub trait LaneTarget: Send + Sync + 'static {
     /// `false` when the request is gone, so its completion is dropped.
     fn deliver(&self, id: RequestId) -> bool;
 
-    /// A guest call is over.
-    fn end_call(&self);
-
     /// The open of a view session: the guest call and what the host makes
     /// of its answer, validated.
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome;
@@ -1283,7 +1280,6 @@ impl<T: LaneTarget> Shared<T> {
             })
         }))
         .map_err(|_panic| ());
-        self.target.end_call();
         // The finish consumes the outcome; the gadget-wide effects it
         // yields are written about under the operation of this call.
         let call_op = outcome
@@ -1367,7 +1363,6 @@ impl<T: LaneTarget> Shared<T> {
                 let outcome = catch_unwind(AssertUnwindSafe(|| {
                     torchsnap_base::panics::recovering(|| self.target.stats(&item))
                 }));
-                self.target.end_call();
                 let result = match outcome {
                     Ok(Ok(stats)) => Ok(stats),
                     Ok(Err(message)) => Err(LaneError::Failed(message)),
@@ -1423,7 +1418,6 @@ impl<T: LaneTarget> Shared<T> {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             torchsnap_base::panics::recovering(|| self.target.update(&events))
         }));
-        self.target.end_call();
 
         let Called { result, op } = match outcome {
             Ok(called) => called,

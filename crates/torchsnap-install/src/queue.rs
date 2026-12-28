@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::Context;
 use tokio::sync::watch;
 
-use super::decision::{InstallDecision, decide_install, name_problem, platform_problem};
+use super::decision::{InstallDecision, decide_against_gadgets, platform_problem};
 use super::intake::{InstallOrigin, archive_path};
 use super::pending::PendingChanges;
 use super::provenance::ProvenanceSource;
@@ -102,9 +102,10 @@ pub struct QueueContext {
     pub provenance: Arc<dyn ProvenanceSource>,
 }
 
-/// [`decide_install`], plus a check of the incoming gadget's command
-/// rules against the areas it could write once installed, so a gadget
-/// that would fail to load is refused in the review.
+/// [`decide_against_gadgets`], plus a check of the platform and of the
+/// incoming gadget's command rules against the areas it could write once
+/// installed, so a gadget that would fail to load is refused in the
+/// review.
 fn decide(
     context: &QueueContext,
     pending: &PendingChanges,
@@ -112,12 +113,7 @@ fn decide(
     request: &InstallRequestId,
 ) -> InstallDecision {
     let gadget_id = &manifest.gadget.id;
-    let decision = decide_install(
-        context.installer.registered().get(gadget_id),
-        pending.get(gadget_id),
-        manifest,
-        context.installer.registered().bundled_ids(),
-    );
+    let decision = decide_against_gadgets(context.installer.registered(), pending, manifest);
     // The review says what the user can do. The versions are for the
     // gadget's developer.
     if let Err(mismatch) = manifest.check_gadget_api() {
@@ -125,12 +121,6 @@ fn decide(
     }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
-    }
-    if let Some(reason) = name_problem(context.installer.registered(), pending, manifest) {
-        return InstallDecision::Reject {
-            reason,
-            detail: None,
-        };
     }
     if let Some(reason) = platform_problem(manifest, GadgetPlatform::current()) {
         return InstallDecision::Reject {
@@ -334,7 +324,7 @@ impl InstallQueue {
 
     /// Stage the archive of request `id` and build its review. A request
     /// that is gone by the time staging finishes (dismissed meanwhile)
-    /// has its copy discarded.
+    /// drops its staged copy.
     pub fn process(&self, id: &InstallRequestId) {
         let (context, source_path) = {
             let state = self.lock();
@@ -377,9 +367,6 @@ impl InstallQueue {
             return;
         };
         let Some(request) = requests.iter_mut().find(|request| request.id == *id) else {
-            if let Ok((staged, _, _)) = outcome {
-                staged.discard();
-            }
             return;
         };
         request.state = match outcome {
@@ -420,19 +407,19 @@ impl InstallQueue {
 
         let mut pending = context.installer.lock_pending();
         let gadget_id = &staged.manifest().gadget.id;
-        let current = ReviewedDecision::from(&decide(context, &pending, staged.manifest(), id));
+        let decision = decide(context, &pending, staged.manifest(), id);
 
-        let result = if current != *reviewed {
+        let result = if ReviewedDecision::from(&decision) != *reviewed {
             Err(anyhow::anyhow!(
                 "the installed state of `{gadget_id}` changed since this review; open the file again to review it anew"
             ))
         } else {
-            install_staged(
-                context.installer.paths(),
-                context.installer.registered(),
-                &mut pending,
-                staged,
-            )
+            decision
+                .accepted()
+                .map_err(anyhow::Error::msg)
+                .and_then(|accepted| {
+                    install_staged(context.installer.paths(), &mut pending, staged, accepted)
+                })
         };
         if let Ok(installed) = &result {
             context.installer.publish(&pending);
@@ -451,22 +438,13 @@ impl InstallQueue {
                 "installing {} {} failed: {e:#}", gadget.id, gadget.version
             );
         }
+        // Either way the request gives up its staged archive, which
+        // removes the file.
         match &result {
             Ok(_) => {
-                let request = requests.remove(index);
-                if let RequestState::Ready(ready) = request.state {
-                    ready.staged.discard();
-                }
+                requests.remove(index);
             }
-            Err(e) => {
-                let failed = std::mem::replace(
-                    &mut requests[index].state,
-                    RequestState::Failed(format!("{e:#}")),
-                );
-                if let RequestState::Ready(ready) = failed {
-                    ready.staged.discard();
-                }
-            }
+            Err(e) => requests[index].state = RequestState::Failed(format!("{e:#}")),
         }
         drop(state);
         self.announce();
@@ -483,10 +461,7 @@ impl InstallQueue {
             .iter()
             .position(|request| request.id == *id)
             .with_context(|| format!("unknown install request `{id}`"))?;
-        let request = requests.remove(index);
-        if let RequestState::Ready(ready) = request.state {
-            ready.staged.discard();
-        }
+        requests.remove(index);
         drop(state);
         self.announce();
         Ok(())

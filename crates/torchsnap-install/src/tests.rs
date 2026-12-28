@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::decision::decide_against_gadgets;
 use crate::registered::Registration;
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -37,9 +38,10 @@ fn install_via(
     archive_path: &Path,
 ) -> anyhow::Result<InstalledGadgetInfo> {
     let staged = staging.stage(archive_path)?;
-    let result = install_staged(paths, registered, pending, &staged);
-    staged.discard();
-    result
+    let accepted = decide_against_gadgets(registered, pending, staged.manifest())
+        .accepted()
+        .map_err(anyhow::Error::msg)?;
+    install_staged(paths, pending, &staged, accepted)
 }
 
 fn manifest_of(archive: &Path) -> Manifest {

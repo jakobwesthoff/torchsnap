@@ -26,9 +26,10 @@ use crate::bridge::pump;
 use crate::models::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
@@ -66,10 +67,9 @@ pub struct GadgetsModel {
     port: Arc<dyn GadgetsPort>,
     settings: Entity<SettingsModel>,
     gadgets: Vec<GadgetDescription>,
-    failures: BTreeMap<GadgetId, String>,
-    crashes: BTreeMap<GadgetId, String>,
-    problems: BTreeMap<GadgetId, String>,
-    host_notes: BTreeMap<GadgetId, Vec<String>>,
+    /// What is wrong with each gadget, as the host last said it, with the
+    /// error of a retry that failed before the host had anything to say.
+    status: BTreeMap<GadgetId, GadgetStatus>,
     load_failures: Vec<LoadFailure>,
     retrying: HashMap<GadgetId, Task<()>>,
     pool: BlockingPool,
@@ -126,7 +126,9 @@ impl GadgetsModel {
         decode_pool: BlockingPool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let _pump = pump::pump(port.changes(), cx.weak_entity(), cx, Self::apply);
+        // Subscribing first is what keeps a change that lands during the
+        // first read: it waits on the stream and the model takes it then.
+        let _pump = pump::pump(port.status_changes(), cx.weak_entity(), cx, Self::apply);
         let _subscriptions = vec![cx.subscribe(&settings, |_, _, event: &SettingChanged, cx| {
             if event.key.starts_with("enabled.") {
                 cx.notify();
@@ -134,10 +136,7 @@ impl GadgetsModel {
         })];
         Self {
             gadgets: port.list(),
-            failures: port.enable_failures(),
-            crashes: port.crashes(),
-            problems: port.problems(),
-            host_notes: port.host_notes(),
+            status: port.status(),
             load_failures: port.load_failures(),
             port,
             settings,
@@ -275,41 +274,36 @@ impl GadgetsModel {
 
     /// Why the gadget failed to start, while it is switched on and failed.
     pub fn enable_failure(&self, id: &GadgetId) -> Option<&str> {
-        self.failures.get(id).map(String::as_str)
+        self.status.get(id)?.enable_failure.as_deref()
     }
 
     /// The gadgets that are turned on and failed to start, as
     /// `(id, name)` in id order. A failure of a gadget the list does not
     /// know shows under its id.
     pub fn failed_gadgets(&self) -> Vec<(GadgetId, String)> {
-        self.failures
-            .keys()
-            .map(|id| {
-                let name = self
-                    .gadgets
-                    .iter()
-                    .find(|gadget| &gadget.id == id)
-                    .map_or(id.as_str().to_owned(), |gadget| gadget.name.clone());
-                (id.clone(), name)
-            })
-            .collect()
+        self.named(|status| status.enable_failure.is_some())
     }
 
     /// Why the gadget was turned off after a crash, until it is turned on
     /// again.
     pub fn crash(&self, id: &GadgetId) -> Option<&str> {
-        self.crashes.get(id).map(String::as_str)
+        self.status.get(id)?.crash.as_deref()
     }
 
     /// What the running gadget `id` reported as wrong.
     pub fn problem(&self, id: &GadgetId) -> Option<&str> {
-        self.problems.get(id).map(String::as_str)
+        self.status.get(id)?.problem.as_deref()
     }
 
     /// What the host says about the gadget `id`, in the order of the notes'
     /// kinds. Unlike a problem, these also show while the gadget is off.
-    pub fn host_notes(&self, id: &GadgetId) -> &[String] {
-        self.host_notes.get(id).map_or(&[], Vec::as_slice)
+    pub fn host_notes(&self, id: &GadgetId) -> Vec<&str> {
+        self.status
+            .get(id)
+            .into_iter()
+            .flat_map(|status| status.host_notes.values())
+            .map(String::as_str)
+            .collect()
     }
 
     /// The prefixes the running gadget `id` claims, each with the gadget
@@ -322,9 +316,16 @@ impl GadgetsModel {
     /// id order. A crash of a gadget the list does not know shows under
     /// its id.
     pub fn crashed_gadgets(&self) -> Vec<(GadgetId, String)> {
-        self.crashes
-            .keys()
-            .map(|id| {
+        self.named(|status| status.crash.is_some())
+    }
+
+    /// The gadgets whose record `wanted` picks, as `(id, name)` in id
+    /// order.
+    fn named(&self, wanted: fn(&GadgetStatus) -> bool) -> Vec<(GadgetId, String)> {
+        self.status
+            .iter()
+            .filter(|(_, status)| wanted(status))
+            .map(|(id, _)| {
                 let name = self
                     .gadgets
                     .iter()
@@ -343,8 +344,16 @@ impl GadgetsModel {
     /// The keys of every problem the launcher notice reports now, under
     /// which a dismissal is remembered.
     pub fn problem_keys(&self) -> Vec<String> {
-        let failed = self.failures.keys().map(start_failure_key);
-        let crashed = self.crashes.keys().map(crash_key);
+        let failed = self
+            .status
+            .iter()
+            .filter(|(_, status)| status.enable_failure.is_some())
+            .map(|(id, _)| start_failure_key(id));
+        let crashed = self
+            .status
+            .iter()
+            .filter(|(_, status)| status.crash.is_some())
+            .map(|(id, _)| crash_key(id));
         let skipped = self.load_failures.iter().map(load_failure_key);
         failed.chain(crashed).chain(skipped).collect()
     }
@@ -385,26 +394,32 @@ impl GadgetsModel {
         cx: &mut Context<Self>,
     ) {
         self.retrying.remove(&id);
-        self.failures = self.port.enable_failures();
+        self.status = self.port.status();
         let error = result.err().map(|error| error.message);
         // The host records why `enable()` failed; an error before that
         // (an unknown gadget, a failed job) is shown in its place.
         if let Some(error) = error {
             log::warn!("retrying gadget {id} failed: {error}");
-            self.failures.entry(id).or_insert(error);
+            self.status
+                .entry(id)
+                .or_default()
+                .enable_failure
+                .get_or_insert(error);
         }
         cx.notify();
     }
 
-    fn apply(&mut self, change: GadgetsChange, cx: &mut Context<Self>) {
-        if change == GadgetsChange::Resync {
-            self.gadgets = self.port.list();
-            self.load_failures = self.port.load_failures();
-        }
-        self.failures = self.port.enable_failures();
-        self.crashes = self.port.crashes();
-        self.problems = self.port.problems();
-        self.host_notes = self.port.host_notes();
+    fn apply(&mut self, status: BTreeMap<GadgetId, GadgetStatus>, cx: &mut Context<Self>) {
+        self.status = status;
+        cx.notify();
+    }
+
+    /// Reads the gadgets and the skipped gadgets again. Both are fixed for
+    /// the process, so only a test that scripts its port needs this.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn reread_list(&mut self, cx: &mut Context<Self>) {
+        self.gadgets = self.port.list();
+        self.load_failures = self.port.load_failures();
         cx.notify();
     }
 }

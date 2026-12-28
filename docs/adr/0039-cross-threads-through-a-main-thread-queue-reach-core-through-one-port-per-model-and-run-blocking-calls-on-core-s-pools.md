@@ -14,6 +14,8 @@ Amended by [12. Let the host own a gadget's enable state, show a failed start an
 
 Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
+Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md)
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is

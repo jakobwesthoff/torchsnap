@@ -220,11 +220,7 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
-    let registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
-    registry
-        .write()
-        .expect("nothing else holds the registry")
-        .insert(gid("pictured"), source);
+    let registry = Arc::new(std::collections::HashMap::from([(gid("pictured"), source)]));
     assert_eq!(
         registry_icon(&registry, &gid("pictured")),
         Some(b"picture".to_vec())
@@ -232,27 +228,14 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     assert_eq!(registry_icon(&registry, &gid("absent")), None);
 }
 
-#[test]
-fn enable_failure_events_and_lags_reach_the_model_and_shortcut_events_do_not() {
-    assert_eq!(
-        gadgets_change(Broadcast::Item(HostEvent::GadgetStatusChanged)),
-        Some(GadgetsChange::StatusChanged)
-    );
-    assert_eq!(
-        gadgets_change(Broadcast::Item(HostEvent::ShortcutProblemsChanged)),
-        None
-    );
-    assert_eq!(
-        gadgets_change(Broadcast::Lagged(2)),
-        Some(GadgetsChange::Resync)
-    );
-}
-
 // =========================================================
 // The port over a running host
 // =========================================================
 
 use std::sync::Mutex;
+
+use futures::executor::block_on;
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
@@ -278,7 +261,7 @@ struct ProbeGadget {
 }
 
 impl ErasedSearch for ProbeGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -323,8 +306,17 @@ impl Gadget for ProbeGadget {
         }
     }
 
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    /// The item `stamp` answers the number of the click's stamp.
+    fn settings_action(
+        &self,
+        item: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
+            "stamp" => Ok(SettingsActionReply {
+                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
+                notice: None,
+            }),
             "fail" => Err(anyhow::anyhow!("the cache is locked")),
             "panic" => panic!("the gadget broke"),
             _ => Ok(SettingsActionReply {
@@ -333,32 +325,15 @@ impl Gadget for ProbeGadget {
             }),
         }
     }
-
-    /// The item `stamp` answers the number of the click's stamp.
-    fn settings_action_stamped(
-        &self,
-        item: &str,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<SettingsActionReply> {
-        if item == "stamp" {
-            return Ok(SettingsActionReply {
-                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
-                notice: None,
-            });
-        }
-        self.settings_action(item)
-    }
 }
 
 /// The port over a started host that holds a [`ProbeGadget`], with the
-/// handles the gadget keeps. The directory and the event receiver live
-/// as long as the fixture.
+/// handles the gadget keeps. The directory lives as long as the fixture.
 struct HostFixture {
     port: CoreGadgets,
     sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>>,
     notes: Arc<Mutex<Option<HostNotes>>>,
     _dir: tempfile::TempDir,
-    _events: broadcast::Receiver<HostEvent>,
 }
 
 fn host_fixture() -> HostFixture {
@@ -374,27 +349,25 @@ fn host_fixture() -> HostFixture {
     );
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
-    let (events, received) = broadcast::channel(8);
     let services: Arc<dyn torchsnap_gadget_services::host_api::host::HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
-            AppDirs {
-                home_dir: dir.path().into(),
-                config_dir: dir.path().into(),
-                data_dir: dir.path().into(),
-                app_config_dir: dir.path().into(),
-                app_data_dir: dir.path().into(),
-                app_cache_dir: dir.path().into(),
-                log_dir: dir.path().into(),
-            },
-            None,
             main_thread,
             fake.platform(),
             Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-            events.clone(),
             crate::interaction::InteractionCounter::default(),
         ));
+    let dirs = AppDirs {
+        home_dir: dir.path().into(),
+        config_dir: dir.path().into(),
+        data_dir: dir.path().into(),
+        app_config_dir: dir.path().into(),
+        app_data_dir: dir.path().into(),
+        app_cache_dir: dir.path().into(),
+        log_dir: dir.path().into(),
+    };
     let context = ProvisioningContext {
-        services,
+        paths: Arc::new(dirs.platform_paths()),
+        dirs: Arc::new(dirs),
         store: Arc::clone(&store),
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
@@ -406,7 +379,7 @@ fn host_fixture() -> HostFixture {
     };
     let gadget = ProbeGadget::default();
     let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
-    let mut host = GadgetHost::new(store, frecency);
+    let mut host = GadgetHost::new(store, frecency, services);
     host.register_with_caps::<ProbeGadget, _>(
         &gid("probe"),
         vec![],
@@ -416,25 +389,22 @@ fn host_fixture() -> HostFixture {
         GadgetSourceKind::Builtin,
     )
     .expect("the gadget registers");
-    host.initialize_and_start(context);
-    let port = CoreGadgets::new(
-        Arc::new(host),
-        torchsnap_gadget_services::gadget_source::source_registry::new_registry(),
-        events,
-    );
+    host.initialize_and_start();
+    let port = CoreGadgets::new(Arc::new(host), Arc::default());
     HostFixture {
         port,
         sink,
         notes,
         _dir: dir,
-        _events: received,
     }
 }
 
 #[test]
 fn a_problem_a_gadget_reports_is_listed_under_its_id() {
     let fixture = host_fixture();
-    assert!(fixture.port.problems().is_empty());
+    assert!(fixture.port.status().is_empty());
+    let mut changes = fixture.port.status_changes();
+    assert_eq!(block_on(changes.next()), Some(BTreeMap::new()));
     let sink = fixture
         .sink
         .lock()
@@ -450,16 +420,21 @@ fn a_problem_a_gadget_reports_is_listed_under_its_id() {
         )],
     );
 
-    assert_eq!(
-        fixture.port.problems(),
-        BTreeMap::from([(gid("probe"), "the token expired".to_owned())])
-    );
+    let expected = BTreeMap::from([(
+        gid("probe"),
+        GadgetStatus {
+            problem: Some("the token expired".to_owned()),
+            ..GadgetStatus::default()
+        },
+    )]);
+    assert_eq!(fixture.port.status(), expected);
+    assert_eq!(block_on(changes.next()), Some(expected));
 }
 
 #[test]
-fn the_host_notes_of_a_gadget_reach_the_port_as_their_texts_in_kind_order() {
+fn the_host_notes_of_a_gadget_reach_the_port_in_kind_order() {
     let fixture = host_fixture();
-    assert!(fixture.port.host_notes().is_empty());
+    assert!(fixture.port.status().is_empty());
     let notes = fixture
         .notes
         .lock()
@@ -470,15 +445,10 @@ fn the_host_notes_of_a_gadget_reach_the_port_as_their_texts_in_kind_order() {
     notes.set(HostNoteKind::SlowCall, "calls run long");
     notes.set(HostNoteKind::Pictures, "pictures are held back");
 
+    let status = fixture.port.status();
     assert_eq!(
-        fixture.port.host_notes(),
-        BTreeMap::from([(
-            gid("probe"),
-            vec![
-                "pictures are held back".to_owned(),
-                "calls run long".to_owned()
-            ]
-        )])
+        status["probe"].host_notes.values().collect::<Vec<_>>(),
+        ["pictures are held back", "calls run long"]
     );
 }
 
@@ -614,4 +584,27 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let shown = error.to_string();
     assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
     assert!(shown.contains("panic"), "{shown}");
+}
+
+#[test]
+fn a_gadget_without_a_description_is_logged_and_the_internal_ones_are_not() {
+    let sources = std::collections::HashMap::from(
+        [
+            "app-torchsnap-builtin-commands",
+            "app-torchsnap-system-commands",
+            "forgotten",
+        ]
+        .map(|id| (crate::test_support::ids::gid(id), GadgetSourceKind::Builtin)),
+    );
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        let described = describe(sources, &Default::default(), Default::default());
+        assert!(described.is_empty(), "none of them can be listed");
+    });
+
+    let [record] = records.as_slice() else {
+        panic!("one record, for the forgotten gadget: {records:?}");
+    };
+    assert_eq!(record.level, log::Level::Warn);
+    assert!(record.message.contains("forgotten"), "{}", record.message);
 }

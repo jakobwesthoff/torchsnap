@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use torchsnap_gadget_manifest::GadgetId;
 
-use crate::host_api::commands::types::InlineOffer;
+use torchsnap_gadget_services::host_api::commands::types::InlineOffer;
 
 /// The inline offers of the current search, one per gadget. An offer is
 /// shared: the winner goes on to the launcher and stays the one shown

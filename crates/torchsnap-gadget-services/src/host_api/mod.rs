@@ -11,13 +11,12 @@
 
 pub mod clipboard;
 pub mod commands;
-pub mod entry_store;
 pub mod frecency;
 pub mod gadget_contract;
 pub mod gadget_name;
 pub mod gadget_status;
 pub mod host;
-pub mod inline_pool;
+pub mod search_order;
 pub mod shortcuts;
 pub mod sinks;
 pub mod user_stamp;

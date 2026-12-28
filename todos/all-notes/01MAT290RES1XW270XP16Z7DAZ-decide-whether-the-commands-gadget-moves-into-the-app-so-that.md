@@ -42,4 +42,3 @@ Effort: medium.
 
 - Relates to: [Work out what each native gadget needs to become a WASM gadget](01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md), which asks the wider question about this gadget
 - Relates to: [Let the tray run the app's actions instead of a second command table with its own handlers](01M8MKNRW4GWEC18C5AH2K1B0Y-let-the-tray-run-the-apps-actions-instead-of-a-second-command-table.md), the same commands in two more tables
-- Relates to: [Hand the gadget host its directories as a value and its services once](01MAT28Z89YB98N4T3K72SY6XN-hand-the-gadget-host-its-directories-as-a-value-and-its-services-once.md), which shrinks the same trait

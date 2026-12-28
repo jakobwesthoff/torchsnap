@@ -186,6 +186,30 @@ impl GadgetState {
             torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
         ))
     }
+
+    /// The database behind `handle`, or the refusal of `call`.
+    fn database(
+        &self,
+        handle: &Resource<SqlHandleEntry>,
+        call: &str,
+    ) -> Result<Arc<GuestDatabase>, SqlError> {
+        match self.wasi_table.get(handle) {
+            Ok(entry) => Ok(Arc::clone(&entry.storage)),
+            Err(e) => Err(self.refused(call, format!("resolve SQL handle: {e}"))),
+        }
+    }
+
+    /// The database and id of `transaction`, or the refusal of `call`.
+    fn transaction(
+        &self,
+        transaction: &Resource<TransactionEntry>,
+        call: &str,
+    ) -> Result<(Arc<GuestDatabase>, TransactionId), SqlError> {
+        match self.wasi_table.get(transaction) {
+            Ok(entry) => Ok((Arc::clone(&entry.storage), entry.id)),
+            Err(e) => Err(self.refused(call, format!("resolve transaction: {e}"))),
+        }
+    }
 }
 
 /// How the gadget reads a statement that failed: the case SQLite's code
@@ -220,13 +244,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         sql: String,
         params: Vec<bindings::torchsnap::host::sql_storage::SqlValue>,
     ) -> wasmtime::Result<Result<u64, SqlError>> {
-        let storage = match self.wasi_table.get(&handle) {
-            Ok(entry) => Arc::clone(&entry.storage),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("execute", format!("resolve SQL handle: {e}"))
-                ));
-            }
+        let storage = match self.database(&handle, "execute") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
         let bounds = self.statement_bounds();
@@ -245,13 +265,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
     ) -> wasmtime::Result<
         Result<Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>, SqlError>,
     > {
-        let storage = match self.wasi_table.get(&handle) {
-            Ok(entry) => Arc::clone(&entry.storage),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("query", format!("resolve SQL handle: {e}"))
-                ));
-            }
+        let storage = match self.database(&handle, "query") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
         let bounds = self.statement_bounds();
@@ -271,12 +287,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         sql: String,
         rows: Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>,
     ) -> wasmtime::Result<Result<u64, BatchError>> {
-        let storage = match self.wasi_table.get(&handle) {
-            Ok(entry) => Arc::clone(&entry.storage),
-            Err(e) => {
-                let error = self.refused("execute-batch", format!("resolve SQL handle: {e}"));
-                return Ok(Err(BatchError { row: None, error }));
-            }
+        let storage = match self.database(&handle, "execute-batch") {
+            Ok(storage) => storage,
+            Err(error) => return Ok(Err(BatchError { row: None, error })),
         };
         let native_rows: Vec<Vec<HostSqlValue>> = rows
             .into_iter()
@@ -299,13 +312,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         handle: Resource<SqlHandleEntry>,
         mode: BeginMode,
     ) -> wasmtime::Result<Result<Resource<TransactionEntry>, SqlError>> {
-        let storage = match self.wasi_table.get(&handle) {
-            Ok(entry) => Arc::clone(&entry.storage),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("begin", format!("resolve SQL handle: {e}"))
-                ));
-            }
+        let storage = match self.database(&handle, "begin") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let mode = match mode {
             BeginMode::Deferred => TransactionMode::Deferred,
@@ -339,13 +348,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         &mut self,
         handle: Resource<SqlHandleEntry>,
     ) -> wasmtime::Result<Result<(), SqlError>> {
-        let storage = match self.wasi_table.get(&handle) {
-            Ok(entry) => Arc::clone(&entry.storage),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("vacuum", format!("resolve SQL handle: {e}"))
-                ));
-            }
+        let storage = match self.database(&handle, "vacuum") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let bounds = self.statement_bounds();
         match storage.vacuum(bounds) {
@@ -367,13 +372,9 @@ impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
         &mut self,
         transaction: Resource<TransactionEntry>,
     ) -> wasmtime::Result<Result<(), SqlError>> {
-        let (storage, id) = match self.wasi_table.get(&transaction) {
-            Ok(entry) => (Arc::clone(&entry.storage), entry.id),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("commit", format!("resolve transaction: {e}"))
-                ));
-            }
+        let (storage, id) = match self.transaction(&transaction, "commit") {
+            Ok(held) => held,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         match storage.commit(id, self.statement_bounds()) {
             Ok(()) => Ok(Ok(())),
@@ -385,13 +386,9 @@ impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
         &mut self,
         transaction: Resource<TransactionEntry>,
     ) -> wasmtime::Result<Result<(), SqlError>> {
-        let (storage, id) = match self.wasi_table.get(&transaction) {
-            Ok(entry) => (Arc::clone(&entry.storage), entry.id),
-            Err(e) => {
-                return Ok(Err(
-                    self.refused("rollback", format!("resolve transaction: {e}"))
-                ));
-            }
+        let (storage, id) = match self.transaction(&transaction, "rollback") {
+            Ok(held) => held,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         match storage.rollback(id, self.statement_bounds()) {
             Ok(()) => Ok(Ok(())),

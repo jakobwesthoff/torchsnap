@@ -27,10 +27,12 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::paths::PlatformPaths;
 use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use torchsnap_base::console::{Collector, Log};
@@ -45,36 +47,38 @@ use torchsnap_gadget_services::host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
     ScoredEntry, SearchMessage, SourcedEntry,
 };
-use torchsnap_gadget_services::host_api::entry_store::{
-    EntryStore, InlineUnresolved, SearchGeneration, SearchOrder,
-};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
 };
-use torchsnap_gadget_services::host_api::gadget_status::{
-    CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer,
-};
-use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices, ShortcutRegistration};
-use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
-use torchsnap_gadget_services::host_api::shortcuts::{
-    LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
-    ShortcutRequest, plan_shortcuts,
-};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
+use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
+use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
+use torchsnap_gadget_services::host_api::shortcuts::{Shortcut, ShortcutProblem};
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
+use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
 
 /// Registers the built-in gadgets and loads the WASM gadgets into a
 /// [`GadgetHost`].
+mod discovery;
+mod entry_store;
 pub mod gadget_loader;
+mod inline_pool;
 mod lifecycle;
 mod search_refresh;
 pub mod settings_dispatch;
+mod shortcuts;
+
+use entry_store::{EntryStore, InlineUnresolved};
+use inline_pool::InlinePool;
+use shortcuts::{
+    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts,
+};
 
 #[cfg(test)]
 mod error_texts;
@@ -89,9 +93,13 @@ mod page_error_texts;
 ///
 /// Host-internal: gadgets never see this struct. The app builds it
 /// when it starts and passes it to `register_with_caps` and
-/// `initialize_and_start`.
+/// `initialize_and_start`. The capabilities that call the system get
+/// the host services from the [`GadgetHost`] itself.
 pub struct ProvisioningContext {
-    pub services: Arc<dyn HostServices>,
+    pub dirs: Arc<AppDirs>,
+    /// The directories of `dirs` that a gadget's rules can name. The
+    /// install review checks the rules against the same value.
+    pub paths: Arc<PlatformPaths>,
     pub store: Arc<dyn SettingsStore>,
     pub frecency: Arc<FrecencyStore>,
     pub icon_cache: Arc<IconCache>,
@@ -106,7 +114,8 @@ pub struct ProvisioningContext {
 impl Clone for ProvisioningContext {
     fn clone(&self) -> Self {
         Self {
-            services: Arc::clone(&self.services),
+            dirs: Arc::clone(&self.dirs),
+            paths: Arc::clone(&self.paths),
             store: Arc::clone(&self.store),
             frecency: Arc::clone(&self.frecency),
             icon_cache: Arc::clone(&self.icon_cache),
@@ -135,6 +144,16 @@ fn take_inline(response: &mut GadgetResponse) -> InlineAnswer {
         GadgetResponse::WithInline { inline, .. } => std::mem::replace(inline, InlineAnswer::None),
         _ => InlineAnswer::None,
     }
+}
+
+/// How the rows of one gadget's answer are sorted.
+#[derive(Clone, Copy)]
+enum RowOrder {
+    /// One gadget answers behind its prefix: by score alone and stably, so
+    /// its own order holds among equal scores.
+    OfTheGadget,
+    /// The rows go into one list with other gadgets' rows.
+    Merged,
 }
 
 /// The inline view on screen for the search of `generation`, and what
@@ -181,7 +200,7 @@ where
 
 fn dispatch_shortcut(
     services: &dyn HostServices,
-    problems: &ProblemNotes,
+    status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
     target: &ShortcutTarget,
@@ -192,12 +211,12 @@ fn dispatch_shortcut(
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut_stamped(shortcut_id, services.interaction_stamp()) {
+        } => match owner.handle_shortcut(shortcut_id, services.interaction_stamp()) {
             Ok(outcome) => {
                 apply_host_effect(services, outcome.host);
                 apply_effects(
                     services,
-                    problems,
+                    status,
                     refresh,
                     &console.with_op(outcome.op),
                     gadget_id,
@@ -225,17 +244,17 @@ fn dispatch_shortcut(
 /// Keeps what a gadget reported as wrong for Settings, cleaned of
 /// characters that do not belong in a line and cut to a length the page
 /// can show.
-fn report_problem(problems: &ProblemNotes, gadget_id: &GadgetId, text: String) {
-    problems.record(
+fn report_problem(status: &GadgetStatusStore, gadget_id: &GadgetId, text: String) {
+    status.set_problem(
         gadget_id,
-        torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text),
+        Some(torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text)),
     );
 }
 
 /// Hands the effects of a gadget's background calls to the host services.
 struct ServicesSink {
     services: Arc<dyn HostServices>,
-    problems: Arc<ProblemNotes>,
+    status: Arc<GadgetStatusStore>,
     refresh: Arc<RefreshHub>,
     console: Log,
 }
@@ -251,8 +270,8 @@ impl GadgetEffectSink for ServicesSink {
         let mut for_launcher = Vec::new();
         for effect in effects {
             match effect {
-                Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
-                Effect::ClearProblem => self.problems.clear(gadget_id),
+                Effect::ReportProblem(text) => report_problem(&self.status, gadget_id, text),
+                Effect::ClearProblem => self.status.set_problem(gadget_id, None),
                 Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     torchsnap_base::record!(
@@ -319,7 +338,7 @@ impl EntryPoint {
 /// are dropped with one warn.
 fn apply_effects(
     services: &dyn HostServices,
-    problems: &ProblemNotes,
+    status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
     gadget_id: &GadgetId,
@@ -340,8 +359,8 @@ fn apply_effects(
                 for_launcher.push(kept);
             }
             (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
-            (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
-            (_, Effect::ClearProblem) => problems.clear(gadget_id),
+            (_, Effect::ReportProblem(text)) => report_problem(status, gadget_id, text),
+            (_, Effect::ClearProblem) => status.set_problem(gadget_id, None),
             (_, Effect::RerunQuery) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
@@ -443,14 +462,9 @@ const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 /// What a slot reports to and writes through on the host that owns it.
 #[derive(Clone)]
 struct SlotLinks {
-    /// The host's record of enable failures.
-    failures: Arc<EnableFailures>,
-    /// Why gadgets that crashed were turned off.
-    crashes: Arc<CrashNotes>,
-    /// What running gadgets reported as wrong.
-    problems: Arc<ProblemNotes>,
-    /// Told when a gadget starts or stops running.
-    status: Arc<StatusAnnouncer>,
+    /// What is wrong with each gadget, and the announcement that a gadget
+    /// started or stopped.
+    status: Arc<GadgetStatusStore>,
     /// The settings a crash writes the gadget's switch to.
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
@@ -496,18 +510,9 @@ struct GadgetSlot {
     /// `submit` drains them all with one handler.
     dispatcher: CoalescingDispatcher<SlotChange>,
 
-    /// The host's record of enable failures. The slot holds it so the
+    /// What is wrong with each gadget. The slot holds the store so the
     /// handler does not depend on which caller drains the dispatcher.
-    failures: Arc<EnableFailures>,
-
-    /// Why gadgets that crashed were turned off.
-    crashes: Arc<CrashNotes>,
-
-    /// What running gadgets reported as wrong.
-    problems: Arc<ProblemNotes>,
-
-    /// Told when this gadget starts or stops running.
-    status: Arc<StatusAnnouncer>,
+    status: Arc<GadgetStatusStore>,
 
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
@@ -565,9 +570,6 @@ impl GadgetSlot {
         console: Log,
     ) -> Self {
         let SlotLinks {
-            failures,
-            crashes,
-            problems,
             status,
             store,
             shortcut_signal,
@@ -579,7 +581,7 @@ impl GadgetSlot {
         let shutting_down = Arc::new(AtomicBool::new(false));
         let host_notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             gadget.id(),
-            Arc::clone(&problems),
+            Arc::clone(&status),
             console.for_gadget(gadget.id().as_str()),
         );
         torchsnap_gadget_services::images::image_pool::ImagePool::shared()
@@ -592,8 +594,7 @@ impl GadgetSlot {
                 running: Arc::clone(&running),
                 shutting_down: Arc::clone(&shutting_down),
             },
-            Arc::clone(&crashes),
-            Arc::clone(&problems),
+            Arc::clone(&status),
             store,
             shortcut_signal.clone(),
             console.for_gadget(gadget.id().as_str()),
@@ -611,9 +612,6 @@ impl GadgetSlot {
             source_kind,
             enabled,
             dispatcher: CoalescingDispatcher::new(),
-            failures,
-            crashes,
-            problems,
             status,
             shortcut_signal,
             running,
@@ -776,12 +774,8 @@ impl GadgetSlot {
                             &*self.gadget,
                             &self.enabled,
                             &self.running,
-                            &self.failures,
-                            &StartRecords {
-                                pool: torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
-                                crashes: &self.crashes,
-                                problems: &self.problems,
-                            },
+                            &self.status,
+                            torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
                             new_enabled,
                         );
 
@@ -800,7 +794,7 @@ impl GadgetSlot {
                                 &*self.gadget,
                                 &self.enabled,
                                 &self.running,
-                                &self.failures,
+                                &self.status,
                             );
                             if failed {
                                 torchsnap_base::best_effort::discard(
@@ -848,8 +842,7 @@ struct CrashHookState {
 fn crash_hook(
     id: GadgetId,
     state: CrashHookState,
-    crashes: Arc<CrashNotes>,
-    problems: Arc<ProblemNotes>,
+    status: Arc<GadgetStatusStore>,
     store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
     console: Log,
@@ -867,8 +860,7 @@ fn crash_hook(
             return false;
         }
         state.running.store(false, Ordering::SeqCst);
-        crashes.record(&id, cause);
-        problems.clear(&id);
+        status.crashed(&id, cause);
 
         // A failed save leaves the switch in memory only, which keeps the
         // gadget off for this run, so it is a warning. The save runs on the
@@ -975,6 +967,9 @@ pub struct GadgetHost {
     slots: Vec<GadgetSlot>,
     store: Arc<dyn SettingsStore>,
     frecency: Arc<FrecencyStore>,
+    /// The calls into the system: what the capabilities of a gadget use and
+    /// where the effects of its actions and shortcuts go.
+    services: Arc<dyn HostServices>,
     entry_store: EntryStore,
 
     watched_keys: HashSet<String>,
@@ -985,10 +980,9 @@ pub struct GadgetHost {
     /// settings key. After a registration the host did not answer, it is
     /// what decides which keys kept their state.
     last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
-    enable_failures: Arc<EnableFailures>,
-    crash_notes: Arc<CrashNotes>,
-    problem_notes: Arc<ProblemNotes>,
-    status: Arc<StatusAnnouncer>,
+    /// What is wrong with each gadget, as Settings and the launcher
+    /// notice show it.
+    status: Arc<GadgetStatusStore>,
     /// The search on screen and when a gadget may refresh its part of it.
     refresh: Arc<RefreshHub>,
     /// Which gadget's inline view the launcher shows.
@@ -1033,11 +1027,7 @@ enum Registration {
 /// tasks. After a registration the host did not answer, one more runs
 /// without a signal, since the unanswered one may have been applied
 /// after all. That retry is not retried; the next signal starts over.
-async fn run_shortcut_reactor(
-    host: Arc<GadgetHost>,
-    services: Arc<dyn HostServices>,
-    mut signals: mpsc::Receiver<()>,
-) {
+async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
     let mut retry_pending = false;
     loop {
         if !retry_pending && signals.recv().await.is_none() {
@@ -1049,11 +1039,9 @@ async fn run_shortcut_reactor(
         let is_retry = std::mem::take(&mut retry_pending);
 
         let round_host = Arc::clone(&host);
-        let round_services = Arc::clone(&services);
-        let round = torchsnap_base::runtime::spawn_blocking(move || {
-            round_host.register_all_shortcuts(&round_services)
-        })
-        .await;
+        let round =
+            torchsnap_base::runtime::spawn_blocking(move || round_host.register_all_shortcuts())
+                .await;
         match round {
             Ok(Registration::Answered) => {}
             Ok(Registration::Unanswered) => retry_pending = !is_retry,
@@ -1074,22 +1062,24 @@ async fn run_shortcut_reactor(
 pub const MIGRATION_TIMEOUT: std::time::Duration = torchsnap_storage::LONG_SQL_TIMEOUT;
 
 impl GadgetHost {
-    pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
+    pub fn new(
+        store: Arc<dyn SettingsStore>,
+        frecency: Arc<FrecencyStore>,
+        services: Arc<dyn HostServices>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(1);
         Self {
             slots: Vec::new(),
             store,
             frecency,
+            services,
             entry_store: EntryStore::new(),
             watched_keys: HashSet::new(),
             shortcut_signal_tx: tx,
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
             shortcut_problems: ShortcutProblems::default(),
             last_registered: std::sync::Mutex::default(),
-            enable_failures: Arc::new(EnableFailures::default()),
-            crash_notes: Arc::new(CrashNotes::default()),
-            problem_notes: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             refresh: RefreshHub::new(),
             inline: std::sync::Mutex::default(),
             next_inline_serial: std::sync::atomic::AtomicU64::new(1),
@@ -1223,11 +1213,7 @@ impl GadgetHost {
         // nothing. Read under the inline lock: either the withdrawal of the
         // stopped gadget comes after and takes the offer out, or it came
         // before and the switch reads as off here.
-        let offer = offer.filter(|_| {
-            self.slots
-                .iter()
-                .any(|slot| slot.gadget.id() == source && slot.is_active())
-        });
+        let offer = offer.filter(|_| self.active_slot(source).is_some());
         state.pool.offer(source, offer);
         let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
         if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
@@ -1285,7 +1271,7 @@ impl GadgetHost {
     /// Where a search call the host makes now for `generation` stands
     /// among its calls, so a gadget skips the older of two that wait for it.
     fn search_order(&self, generation: SearchGeneration) -> SearchOrder {
-        SearchOrder::Host {
+        SearchOrder {
             generation,
             sequence: self.next_search_sequence.fetch_add(1, Ordering::SeqCst),
         }
@@ -1329,29 +1315,18 @@ impl GadgetHost {
         gadget_id: &GadgetId,
         requests: &[torchsnap_gadget_services::caps::CapRequest],
         ctx: &ProvisioningContext,
+        services: &Arc<dyn HostServices>,
         source_path: Option<&std::path::Path>,
         console: &Log,
     ) -> anyhow::Result<Arc<torchsnap_gadget_services::caps::ProvisionedCaps>> {
         use anyhow::Context;
         use std::path::PathBuf;
-        use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+        use torchsnap_base::paths::GadgetPaths;
         use torchsnap_base::settings::GadgetSettings;
         use torchsnap_gadget_services::caps::*;
         use torchsnap_gadget_services::host_api::frecency::GadgetFrecency;
 
-        let mut caps = ProvisionedCaps {
-            opener: None,
-            http: None,
-            filesystem: None,
-            command: None,
-            clipboard: None,
-            sql_storage: None,
-            website_metadata: None,
-            icon_cache: None,
-            settings: None,
-            frecency: None,
-            path_resolver: None,
-        };
+        let mut caps = ProvisionedCaps::default();
 
         // Build GadgetPaths if any request needs path resolution
         // (PathResolver, Filesystem, or Command all require it).
@@ -1364,40 +1339,21 @@ impl GadgetHost {
             )
         });
 
-        let gadget_paths = if needs_paths {
-            let home = ctx.services.home_dir().context("resolve home directory")?;
-            let xdg_config = ctx
-                .services
-                .config_dir()
-                .context("resolve config directory")?;
-            let xdg_data = ctx.services.data_dir().context("resolve data directory")?;
-
-            let app_data_dir = ctx
-                .services
-                .app_data_dir()
-                .context("resolve app data directory")?;
-
-            let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
-            let gadget_archive = source_path.map(PathBuf::from).unwrap_or_default();
-
-            Some(GadgetPaths {
-                platform: Arc::new(PlatformPaths {
-                    home,
-                    xdg_config,
-                    xdg_data,
-                }),
-                gadget_data,
-                gadget_archive,
-            })
-        } else {
-            None
-        };
+        let gadget_paths = needs_paths.then(|| GadgetPaths {
+            platform: Arc::clone(&ctx.paths),
+            gadget_data: ctx
+                .dirs
+                .app_data_dir
+                .join("gadget-home")
+                .join(gadget_id.as_str()),
+            gadget_archive: source_path.map(PathBuf::from).unwrap_or_default(),
+        });
 
         for request in requests {
             match request {
                 CapRequest::Opener { permissions } => {
                     caps.opener = Some(Arc::new(OpenerCap::from_services(
-                        Arc::clone(&ctx.services),
+                        Arc::clone(services),
                         permissions.clone(),
                     )));
                 }
@@ -1411,7 +1367,7 @@ impl GadgetHost {
                     let fs_cap = FilesystemCap::new(&permissions.read, paths)
                         .context("compile filesystem patterns")?;
                     let fs_cap = if permissions.pick {
-                        fs_cap.with_file_picker(Arc::clone(&ctx.services))
+                        fs_cap.with_file_picker(Arc::clone(services))
                     } else {
                         fs_cap
                     };
@@ -1421,10 +1377,7 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Command requested");
-                    let own_dirs = ctx
-                        .services
-                        .own_dirs()
-                        .context("resolve Torchsnap's own directories")?;
+                    let own_dirs = ctx.dirs.own_dirs();
                     let cmd_cap =
                         CommandCap::new(permissions, paths, &own_dirs, ctx.command_profile.clone())
                             .context("compile command rules")?
@@ -1432,11 +1385,9 @@ impl GadgetHost {
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
-                    let app_data_dir = ctx
-                        .services
-                        .app_data_dir()
-                        .context("resolve app data directory for sql")?;
-                    let db_path = app_data_dir
+                    let db_path = ctx
+                        .dirs
+                        .app_data_dir
                         .join("gadget-home")
                         .join(gadget_id.as_str())
                         .join("sql")
@@ -1451,7 +1402,7 @@ impl GadgetHost {
                     ));
                 }
                 CapRequest::Clipboard => {
-                    let services = Arc::clone(&ctx.services);
+                    let services = Arc::clone(services);
                     caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
                         move |contents, marks| services.write_clipboard(contents, marks),
                     ))));
@@ -1509,9 +1460,15 @@ impl GadgetHost {
         G: Gadget + 'static,
         F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
-        let caps =
-            Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)
-                .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
+        let caps = Self::build_provisioned_caps(
+            gadget_id,
+            &requests,
+            ctx,
+            &self.services,
+            source_path,
+            &self.console,
+        )
+        .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
         self.slots.push(
             build_slot(
                 caps,
@@ -1555,7 +1512,7 @@ impl GadgetHost {
     ///
     /// Must be called exactly once after all gadgets are registered
     /// and before the host goes into its `Arc`.
-    pub fn initialize_and_start(&mut self, ctx: ProvisioningContext) {
+    pub fn initialize_and_start(&mut self) {
         // -------------------------------------------------------
         // Phase 1: Initialize gadget settings defaults (synchronous)
         // -------------------------------------------------------
@@ -1567,14 +1524,14 @@ impl GadgetHost {
             initialized.apply(&self.store, &prefix);
 
             let sink: Arc<dyn GadgetEffectSink> = Arc::new(ServicesSink {
-                services: Arc::clone(&ctx.services),
-                problems: Arc::clone(&self.problem_notes),
+                services: Arc::clone(&self.services),
+                status: Arc::clone(&self.status),
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
             });
             if let Some(native) = &slot.native {
                 native.set_sink(Arc::clone(&sink));
-                native.set_link_opener(Arc::clone(&ctx.services));
+                native.set_link_opener(Arc::clone(&self.services));
             }
             slot.gadget.set_effect_sink(sink);
 
@@ -1617,27 +1574,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         // Register initial shortcuts
         // -------------------------------------------------------
-        self.register_all_shortcuts(&ctx.services);
-
-        // -------------------------------------------------------
-        // Phase 2: announce failures
-        //
-        // The kept enable failures and crash notes tell the app when
-        // they change. The gadgets themselves start in `start_gadgets`,
-        // once the host is shared.
-        // -------------------------------------------------------
-        let services = Arc::clone(&ctx.services);
-        self.enable_failures
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
-        self.crash_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
-        self.problem_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
-        self.status
-            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
+        self.register_all_shortcuts();
     }
 
     /// The search that owns `sink` is over: its handle was dropped. A
@@ -1664,22 +1601,29 @@ impl GadgetHost {
             return;
         }
         let Some(gadget) = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget_id && slot.is_active())
+            .active_slot(gadget_id)
             .map(|slot| Arc::clone(&slot.gadget))
         else {
             return;
         };
 
-        let prefix_mode = searched.prefix.is_some();
+        let row_order = if searched.prefix.is_some() {
+            RowOrder::OfTheGadget
+        } else {
+            RowOrder::Merged
+        };
         let Searched { query, prefix } = searched;
         let order = self.search_order(generation);
-        let response = tokio::task::spawn_blocking(move || {
-            gadget.search_ordered(&query, prefix.as_deref(), order)
+        let console = self.console.clone();
+        let source = gadget_id.clone();
+        let response = torchsnap_base::runtime::spawn_blocking(move || {
+            call_in_search(&console, &source, "search", || {
+                gadget.search(&query, prefix.as_deref(), order)
+            })
         })
         .await
-        .expect("refresh search task not panicked");
+        .expect("the refresh task catches the gadget's panic")
+        .flatten();
 
         // The gadget took its time: the user may have typed on.
         if !self.entry_store.is_current(generation) {
@@ -1692,14 +1636,7 @@ impl GadgetHost {
         let mut closed = false;
 
         if sends_a_batch(&response) {
-            let mut entries = process_gadget_response(response, gadget_id);
-            self.frecency.apply_scores(gadget_id, &mut entries);
-            if prefix_mode {
-                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
-            } else {
-                entries.sort_by(|a, b| a.cmp_sort_key(b));
-            }
-            self.store_sourced_entries(generation, &entries);
+            let entries = self.ranked_rows(generation, gadget_id, response, row_order);
             closed |= search
                 .sink
                 .send(SearchMessage::Refreshed {
@@ -1721,21 +1658,12 @@ impl GadgetHost {
         prefix_claims(&self.slots, id)
     }
 
-    /// What running gadgets reported as wrong, keyed by gadget id. Read by
-    /// the Settings gadget pages.
-    pub fn problems(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.problem_notes.snapshot()
-    }
-
-    /// What the host has to say about each gadget, by gadget id, in the
-    /// order of the notes' kinds. Read by the Settings gadget pages.
-    pub fn host_notes(
-        &self,
-    ) -> std::collections::BTreeMap<
-        GadgetId,
-        Vec<torchsnap_gadget_services::host_api::gadget_status::HostNote>,
-    > {
-        self.problem_notes.host_notes()
+    /// What is wrong with each gadget, now and after every change, for
+    /// the Settings gadget pages and the launcher notice. A gadget with
+    /// nothing to say has no record. The subscribers are also woken when a
+    /// gadget starts or stops, which decides who owns a prefix.
+    pub fn status(&self) -> watch::Receiver<BTreeMap<GadgetId, GadgetStatus>> {
+        self.status.subscribe()
     }
 
     /// Start the gadgets whose switch is on, in parallel and in the
@@ -1773,7 +1701,7 @@ impl GadgetHost {
     /// Spawn the shortcut reactor task. Called once after the host
     /// is wrapped in `Arc`, so we can
     /// pass `Arc<GadgetHost>` into the async task.
-    pub fn start_shortcut_reactor(self: &Arc<Self>, services: Arc<dyn HostServices>) {
+    pub fn start_shortcut_reactor(self: &Arc<Self>) {
         let rx = self
             .shortcut_signal_rx
             .lock()
@@ -1781,7 +1709,7 @@ impl GadgetHost {
             .take()
             .expect("start_shortcut_reactor called exactly once");
 
-        torchsnap_base::runtime::spawn(run_shortcut_reactor(Arc::clone(self), services, rx));
+        torchsnap_base::runtime::spawn(run_shortcut_reactor(Arc::clone(self), rx));
     }
 
     /// Check whether a settings key change should trigger shortcut
@@ -1803,8 +1731,15 @@ impl GadgetHost {
     // Shortcut Registration
     // =========================================================
 
+    /// Why shortcuts from the latest registration are not active, keyed
+    /// by settings key, now and whenever that changes. Read by the Settings
+    /// shortcut rows.
+    pub fn shortcut_problem_changes(&self) -> watch::Receiver<BTreeMap<String, ShortcutProblem>> {
+        self.shortcut_problems.subscribe()
+    }
+
     /// Why shortcuts from the latest registration are not active,
-    /// keyed by settings key. Read by the Settings shortcut rows.
+    /// keyed by settings key.
     pub fn shortcut_problems(&self) -> std::collections::BTreeMap<String, ShortcutProblem> {
         self.shortcut_problems.snapshot()
     }
@@ -1820,29 +1755,14 @@ impl GadgetHost {
         &self.load_failures
     }
 
-    /// Why gadgets that are turned on failed to start, keyed by gadget
-    /// id. Read by the Settings gadget switches.
-    pub fn enable_failures(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.enable_failures.snapshot()
-    }
-
     fn slot_links(&self) -> SlotLinks {
         SlotLinks {
-            failures: Arc::clone(&self.enable_failures),
-            crashes: Arc::clone(&self.crash_notes),
-            problems: Arc::clone(&self.problem_notes),
             status: Arc::clone(&self.status),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
         }
-    }
-
-    /// Why gadgets that crashed were turned off, keyed by gadget id.
-    /// Read by the launcher notice and the Settings gadget switches.
-    pub fn crashes(&self) -> std::collections::BTreeMap<GadgetId, String> {
-        self.crash_notes.snapshot()
     }
 
     /// Start a gadget that failed to start again, the way switching it
@@ -1860,7 +1780,7 @@ impl GadgetHost {
         )
     }
 
-    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) -> Registration {
+    fn register_all_shortcuts(&self) -> Registration {
         // Plan before unregistering: a missing, invalid or duplicate
         // combo is found here and costs only its own shortcut.
         let ShortcutPlan {
@@ -1880,9 +1800,9 @@ impl GadgetHost {
                     target,
                     ..
                 } = request;
-                let press_services = Arc::clone(services);
+                let press_services = Arc::clone(&self.services);
                 let press_console = self.console.clone();
-                let press_problems = Arc::clone(&self.problem_notes);
+                let press_status = Arc::clone(&self.status);
                 let press_refresh = Arc::clone(&self.refresh);
                 ShortcutRegistration {
                     settings_key,
@@ -1890,7 +1810,7 @@ impl GadgetHost {
                     on_press: Arc::new(move || {
                         dispatch_shortcut(
                             &*press_services,
-                            &press_problems,
+                            &press_status,
                             &press_refresh,
                             &press_console,
                             &target,
@@ -1900,7 +1820,7 @@ impl GadgetHost {
             })
             .collect();
 
-        let outcome = match services.register_shortcuts(registrations) {
+        let outcome = match self.services.register_shortcuts(registrations) {
             Ok(refused) => {
                 for (settings_key, error) in refused {
                     problems.insert(settings_key, ShortcutProblem::Rejected { error });
@@ -1936,7 +1856,6 @@ impl GadgetHost {
             );
         }
         self.shortcut_problems.replace(problems);
-        services.emit(HostEvent::ShortcutProblemsChanged);
         outcome
     }
 
@@ -2012,12 +1931,7 @@ impl GadgetHost {
     /// does, for a user who triggers it by name instead of by a registered
     /// key. The names come from the user: one that no active gadget has
     /// writes a console line and nothing else happens.
-    pub fn trigger_shortcut(
-        &self,
-        services: &dyn HostServices,
-        gadget_id: &str,
-        shortcut_id: &str,
-    ) {
+    pub fn trigger_shortcut(&self, gadget_id: &str, shortcut_id: &str) {
         let declaring = self
             .slots
             .iter()
@@ -2036,8 +1950,8 @@ impl GadgetHost {
             return;
         };
         dispatch_shortcut(
-            services,
-            &self.problem_notes,
+            &*self.services,
+            &self.status,
             &self.refresh,
             &self.console,
             &ShortcutTarget::Gadget {
@@ -2111,36 +2025,30 @@ impl GadgetHost {
             let keystroke = self.refresh.keystroke(&source);
             let searched_text = stripped.clone();
             let order = self.search_order(generation);
-            let response = tokio::task::spawn_blocking(move || {
-                gadget.search_ordered(&stripped, Some(&prefix_for_search), order)
+            let console = self.console.clone();
+            let searched_gadget = source.clone();
+            let response = torchsnap_base::runtime::spawn_blocking(move || {
+                call_in_search(&console, &searched_gadget, "search", || {
+                    gadget.search(&stripped, Some(&prefix_for_search), order)
+                })
             })
             .await
-            .expect("prefix search task not panicked");
+            .expect("the prefix search task catches the gadget's panic")
+            .flatten();
 
-            let mut entries = Vec::new();
             let mut inline = InlineAnswer::None;
-
-            if let Some(mut response) = response {
-                inline = take_inline(&mut response);
-                entries.extend(process_gadget_response(response, &source));
-
-                // Exactly one gadget responds in prefix mode,
-                // so a stable score-descending sort preserves
-                // the gadget's intended ordering for equal-
-                // score items. The `cmp_sort_key` tiebreaker
-                // used on the merging path (`entry.id ASC`)
-                // would overwrite that intent.
-                self.frecency.apply_scores(&source, &mut entries);
-                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
-            }
-
-            self.store_sourced_entries(generation, &entries);
+            let entries = match response {
+                Some(mut response) => {
+                    inline = take_inline(&mut response);
+                    self.ranked_rows(generation, &source, response, RowOrder::OfTheGadget)
+                }
+                None => Vec::new(),
+            };
 
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
                     source: ResultSource::Gadget { id: source.clone() },
                     entries,
-                    matched_prefix: Some(prefix_owned.clone()),
                 }),
                 "the receiver may be gone",
             );
@@ -2173,13 +2081,14 @@ impl GadgetHost {
         let frecency = self.frecency.clone();
         let query_owned = query.to_string();
 
-        let catalog_results = tokio::task::spawn_blocking({
+        let catalog_results = torchsnap_base::runtime::spawn_blocking({
             let query = query_owned.clone();
             let frecency = frecency.clone();
-            move || Self::search_catalogs_static(&gadgets, &frecency, &query)
+            let console = self.console.clone();
+            move || Self::search_catalogs_static(&console, &gadgets, &frecency, &query)
         })
         .await
-        .expect("catalog search task not panicked");
+        .expect("the catalog search task catches each gadget's panic");
 
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
@@ -2189,7 +2098,6 @@ impl GadgetHost {
             on_results.send(SearchMessage::SearchResults {
                 source: ResultSource::Catalog,
                 entries: catalog_results,
-                matched_prefix: None,
             }),
             "the receiver may be gone",
         );
@@ -2220,12 +2128,13 @@ impl GadgetHost {
             inline_pending += usize::from(may_offer);
 
             let order = self.search_order(generation);
+            let console = self.console.clone();
             join_set.spawn_blocking(move || {
-                (
-                    source,
-                    may_offer,
-                    gadget.search_ordered(&query, None, order),
-                )
+                let response = call_in_search(&console, &source, "search", || {
+                    gadget.search(&query, None, order)
+                })
+                .flatten();
+                (source, may_offer, response)
             });
         }
         if inline_pending == 0 {
@@ -2235,7 +2144,8 @@ impl GadgetHost {
         // Drain the JoinSet — each completed task yields one
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
-            let (source, may_offer, response) = result.expect("query search task not panicked");
+            let (source, may_offer, response) =
+                result.expect("a query search task catches the gadget's panic");
             // Recorded whatever it answered: a gadget that skipped the search
             // (busy or starting) answers nothing and asks for this search
             // again once it can answer.
@@ -2253,12 +2163,7 @@ impl GadgetHost {
             // A gadget with no rows tree takes no part in the list: no
             // batch, so nothing it sent before is evicted or replaced.
             if sends_a_batch(&response) {
-                let mut entries = process_gadget_response(response, &source);
-
-                self.frecency.apply_scores(&source, &mut entries);
-                entries.sort_by(|a, b| a.cmp_sort_key(b));
-
-                self.store_sourced_entries(generation, &entries);
+                let entries = self.ranked_rows(generation, &source, response, RowOrder::Merged);
 
                 // Always emit; a gadget going from results to empty
                 // relies on this message to evict its prior entries.
@@ -2266,7 +2171,6 @@ impl GadgetHost {
                     on_results.send(SearchMessage::SearchResults {
                         source: ResultSource::Gadget { id: source.clone() },
                         entries,
-                        matched_prefix: None,
                     }),
                     "the receiver may be gone",
                 );
@@ -2302,6 +2206,34 @@ impl GadgetHost {
         }
     }
 
+    /// The rows of one gadget's answer: checked, named after the gadget,
+    /// scored with frecency, sorted and kept for a later action.
+    fn ranked_rows(
+        &self,
+        generation: SearchGeneration,
+        source: &GadgetId,
+        response: GadgetResponse,
+        order: RowOrder,
+    ) -> Vec<SourcedEntry> {
+        let mut entries = process_gadget_response(response, source);
+        self.frecency.apply_scores(source, &mut entries);
+        match order {
+            RowOrder::OfTheGadget => {
+                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
+            }
+            RowOrder::Merged => entries.sort_by(|a, b| a.cmp_sort_key(b)),
+        }
+        self.store_sourced_entries(generation, &entries);
+        entries
+    }
+
+    /// The slot of the gadget `id`, while the gadget runs.
+    fn active_slot(&self, id: &GadgetId) -> Option<&GadgetSlot> {
+        self.slots
+            .iter()
+            .find(|slot| slot.gadget.id() == id && slot.is_active())
+    }
+
     /// Insert all entries from a `SourcedEntry` slice into the
     /// entry store, grouped by their `source` field. `generation`
     /// is the search that produced them.
@@ -2325,10 +2257,7 @@ impl GadgetHost {
     /// Whether it routes to the view is `route`'s to say: another gadget
     /// may hold the same prefix.
     pub fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        let slot = self.active_slot(gadget)?;
         slot.views()
             .iter()
             .find(|info| info.name == view)
@@ -2340,10 +2269,7 @@ impl GadgetHost {
         &self,
         gadget: &GadgetId,
     ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        let slot = self.active_slot(gadget)?;
         slot.view_sessions()
     }
 
@@ -2359,11 +2285,7 @@ impl GadgetHost {
         torchsnap_gadget_services::host_api::views::OpenRefused,
     > {
         use torchsnap_gadget_services::host_api::views::OpenRefused;
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())
-            .ok_or(OpenRefused::Closed)?;
+        let slot = self.active_slot(gadget).ok_or(OpenRefused::Closed)?;
         if !slot.views().iter().any(|view| view.name == request.view) {
             return Err(OpenRefused::NoSuchView(request.view));
         }
@@ -2506,6 +2428,7 @@ impl GadgetHost {
     /// own and the best wins; when none holds every word of the query,
     /// the texts joined score once more.
     fn search_catalogs_static(
+        console: &Log,
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
         query: &str,
@@ -2521,7 +2444,10 @@ impl GadgetHost {
             // apply frecency scores to just this slice afterwards.
             let gadget_start = results.len();
 
-            let entries = gadget.entries();
+            let Some(entries) = call_in_search(console, &source, "entries", || gadget.entries())
+            else {
+                continue;
+            };
             // The row draws the title cleaned. Highlight offsets must
             // count the characters it keeps, so the match runs on the
             // cleaned title. A plain title, as nearly all are, is
@@ -2593,7 +2519,6 @@ impl GadgetHost {
         entry: &EntryRef,
         slot: Slot,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let EntryRef {
             gadget: source,
@@ -2634,7 +2559,7 @@ impl GadgetHost {
             }
         };
 
-        self.run_command(source, &command, stamp, services)
+        self.run_command(source, &command, stamp)
     }
 
     /// Hand `command` to `source`'s gadget and apply what it answers.
@@ -2643,19 +2568,18 @@ impl GadgetHost {
         source: &GadgetId,
         command: &str,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute_stamped(command, stamp)?;
-        apply_host_effect(services, outcome.host);
+        let outcome = gadget_slot.gadget.execute(command, stamp)?;
+        apply_host_effect(&*self.services, outcome.host);
         // The host's share leaves the launcher nothing to show.
         let mut effects = outcome.effects;
         if outcome.host.is_some() {
             effects.push(Effect::Dismiss);
         }
         Ok(apply_effects(
-            services,
-            &self.problem_notes,
+            &*self.services,
+            &self.status,
             &self.refresh,
             &self.console.with_op(outcome.op),
             source,
@@ -2678,7 +2602,6 @@ impl GadgetHost {
         serial: u64,
         slot: Slot,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let command = match self.entry_store.inline_command(source, key, serial, slot) {
             Ok(command) => command,
@@ -2703,7 +2626,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
         };
-        self.run_command(source, &command, stamp, services)
+        self.run_command(source, &command, stamp)
     }
 
     /// The tree of a stats item of `source`'s settings page. Every gadget's
@@ -2734,7 +2657,7 @@ impl GadgetHost {
     {
         find_dispatch_target(&self.slots, source)?
             .gadget
-            .settings_action_stamped(item, stamp)
+            .settings_action(item, stamp)
     }
 
     // =========================================================
@@ -2865,6 +2788,30 @@ fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::
     disabling.store(false, Ordering::SeqCst);
 }
 
+/// Run one call of a search into `gadget`'s code. A panic of it is recorded
+/// on the gadget's console and answers `None`: the gadget has no part in
+/// this search, and the other gadgets' answers reach the launcher.
+fn call_in_search<T>(
+    console: &Log,
+    gadget: &GadgetId,
+    call: &str,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        torchsnap_base::panics::recovering(work)
+    }))
+    .map_err(|payload| {
+        torchsnap_base::record!(
+            console.for_gadget(gadget.as_str()),
+            Error,
+            "gadget.search";
+            "The gadget panicked in {call}(): {}",
+            torchsnap_base::panics::panic_message(payload.as_ref())
+        );
+    })
+    .ok()
+}
+
 /// Run one call of the quit into `slot`'s gadget, and record a panic of it
 /// on the gadget's console instead of letting it unwind.
 fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
@@ -2960,8 +2907,9 @@ fn resolve_command(store: &EntryStore, entry: &EntryRef, slot: Slot) -> Result<S
     let entry = store.get(entry).ok_or(Unresolved::UnknownEntry)?;
     entry
         .actions
-        .get(slot)
-        .map(|action| action.command.clone())
+        .iter()
+        .find(|(filled, _)| *filled == slot)
+        .map(|(_, action)| action.command.clone())
         .ok_or(Unresolved::EmptySlot)
 }
 

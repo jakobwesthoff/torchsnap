@@ -3,6 +3,7 @@ title: "Hold the state of a WASM gadget's instance as one value"
 kind: refactor
 component: gadget-host
 status: needs-discussion
+horizon: someday
 origin: review
 tags: [cleanup, simplification, concurrency]
 ---
@@ -12,7 +13,7 @@ Whether a WASM gadget is off, starting, running or crashed is spread over five l
 
 ## Today
 
-`InstanceSlot` in `crates/torchsnap-gadget-runtime/src/bridge.rs` holds the locks `instance`, `lane`, `prefixes`, `views` and `published`, and the flags `crashed`, `starting`, `start_failed`, `abort_requested` and `search_owed`. Most combinations cannot occur, and long comments explain the order in which the flags must be written and read.
+`InstanceSlot` in `crates/torchsnap-gadget-runtime/src/bridge/instance_slot.rs` holds the locks `instance`, `lane`, `prefixes`, `views` and `published`, and the flags `crashed`, `starting`, `start_failed`, `abort_requested` and `search_owed`. Most combinations cannot occur, and long comments explain the order in which the flags must be written and read.
 
 `ensure_instance` holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it. A comment in `enable` names two windows that are open today: a search that reaches an instance a turn-off just stopped counts as a crash, and a late cut can hit the gadget's own `disable`.
 
@@ -62,7 +63,11 @@ search_owed: AtomicBool,
 
 A cut and the step from `Starting` to `Running` both happen under the one lock. That closes the two open windows, and a quit no longer waits for a compile. With races 1, 2 and 8 the swap looks at the phase it replaces.
 
-## To decide
+## Decisions
+
+- 2026-12-27: not now, but the todo stays. The spread state is unclean, and Jakob wants to look again later at one summary value, together with extensive tests.
+
+## To decide when it comes back
 
 1. **One phase value, as above (recommended).** It replaces four locks and three flags and closes the two windows. The price is a careful rewrite of the most delicate file of the runtime, for about 60 lines less.
 2. **One atomic value for the three flags** `starting`, `start_failed` and `crashed`. Small, and most comments about the order of writes go. The five locks, the wait for a compile and the two windows stay.
@@ -76,10 +81,15 @@ In `bridge_tests.rs`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `c
 
 Write a test for each of the two open windows first and see it fail. The probe points of `StartProbe` can stop a start where that needs it.
 
+The rewrite starts with the tests, not with the type: every race in the list above gets a test that reaches its state through calls and passes on the present code, except the two open windows, whose tests fail first. Only then does the shape change, with those tests unchanged.
+
 Effort: large.
 
 ## Relations
 
-- Depends on: [Keep each value of a WASM gadget once in the bridge and split `bridge.rs`](01MAT291R11QCA7TEC7R0W52SG-keep-each-value-of-a-wasm-gadget-once-in-the-bridge-and-split-bridge-rs.md)
 - Relates to: [Fail loudly when the WASM bridge is called while its gadget is disabled](01KNWQ80DHKS7HBVDNMQ5F8E0H-fail-loudly-when-the-wasm-bridge-is-called-while-its-gadget-is-disabled.md), which needs "off" and "crashed" kept apart
 - Relates to: [Mutex-poisoning `expect`s turn one panic into a permanent cascade](01KWFZ4KKAQ7SPWNM2NCKET1GE-mutex-poisoning-expect-s-turn-one-panic-into-a-permanent-cascade.md)
+
+## Revisit when
+
+Work on starting, stopping or crashing gadgets touches `InstanceSlot`, or one of the two open windows shows up in use.

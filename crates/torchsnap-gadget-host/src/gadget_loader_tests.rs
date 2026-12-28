@@ -12,12 +12,12 @@ use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
-use torchsnap_gadget_services::gadget_source::source_registry::new_registry;
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
+use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
@@ -137,7 +137,8 @@ fn fixture() -> Fixture {
         FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
     );
     let context = ProvisioningContext {
-        services: Arc::new(RecordingHost::rooted_at(dir.path())),
+        dirs: Arc::new(dirs_below(dir.path())),
+        paths: Arc::new(dirs_below(dir.path()).platform_paths()),
         store: Arc::clone(&store),
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
@@ -151,7 +152,7 @@ fn fixture() -> Fixture {
         ),
     };
     Fixture {
-        host: GadgetHost::new(store, frecency),
+        host: GadgetHost::new(store, frecency, Arc::new(RecordingHost::default())),
         dir,
         context,
     }
@@ -184,7 +185,7 @@ fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoa
         .expect("runtime"),
         &mut fixture.host,
         Box::leak(Box::new(quiet_console())),
-        Box::leak(Box::new(new_registry())),
+        Box::leak(Box::new(GadgetSources::new())),
         fixture.dir.path(),
         &fixture.context,
     )
@@ -395,23 +396,15 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     }
 }
 
-/// The clipboard gadget asks for the app's directories while it is
-/// registered, so a host that cannot name them fails that one
-/// registration. The start goes on without it and reports why.
+/// Every built-in gadget is either listed in Settings or left out on
+/// purpose, so a new one without a description is noticed here.
 #[test]
-fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
+fn every_built_in_gadget_is_listed_or_left_out_on_purpose() {
     let mut fixture = fixture();
-    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
-    *services.directory_error.lock().expect("not poisoned") =
-        Some("the profile directory is unknown".into());
-    let context = ProvisioningContext {
-        services,
-        ..fixture.context
-    };
 
     register_builtin_gadgets(
         &mut fixture.host,
-        &context,
+        &fixture.context,
         NoApps,
         NoPanes,
         Arc::new(NoSystem),
@@ -419,54 +412,78 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
     );
 
     let sources = fixture.host.gadget_sources();
-    assert!(
-        !sources.contains_key("app-torchsnap-clipboard-manager"),
-        "the failing registration left no gadget behind"
+    assert_eq!(
+        sources.len(),
+        torchsnap_builtin_gadgets::listed_metadata().len()
+            + torchsnap_builtin_gadgets::unlisted_ids().len()
     );
-    assert!(
-        sources.contains_key("app-torchsnap-builtin-commands"),
-        "the gadgets that need no directory still register"
-    );
-    let failures = fixture.host.load_failures();
-    let failure = failures
-        .iter()
-        .find(|failure| failure.name == "Clipboard")
-        .expect("the clipboard failure is recorded under the name Settings lists");
-    assert_eq!(failure.path, None);
-    assert!(
-        failure
-            .reason()
-            .contains("the profile directory is unknown"),
-        "{}",
-        failure.reason()
-    );
+    for metadata in torchsnap_builtin_gadgets::listed_metadata() {
+        assert!(sources.contains_key(metadata.id), "{}", metadata.id);
+    }
+    for id in torchsnap_builtin_gadgets::unlisted_ids() {
+        assert!(sources.contains_key(id.as_str()), "{id}");
+    }
 }
 
-/// The console shows the failure with the gadget's id, the step and
-/// the host's own message, so a missing built-in gadget has a visible
-/// reason there as well as in Settings.
+/// The error of a registration that failed names the gadget and the
+/// step, above the message of what failed.
 #[test]
-fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
+fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
+    let mut fixture = fixture();
+
+    let error = fixture
+        .host
+        .register_with_caps::<commands::BuiltInCommandsGadget, _>(
+            commands::gadget_id(),
+            vec![torchsnap_gadget_services::caps::CapRequest::Filesystem {
+                permissions: torchsnap_gadget_manifest::permissions::FsPermissionsDef {
+                    read: vec!["${nope}/x".to_owned()],
+                    pick: false,
+                },
+            }],
+            &fixture.context,
+            None,
+            |_caps| Ok(commands::BuiltInCommandsGadget),
+            GadgetSourceKind::Builtin,
+        )
+        .expect_err("the pattern names no variable");
+
+    let chain = format!("{error:#}");
+    assert!(
+        chain.starts_with(&format!(
+            "provision the capabilities of `{}`: ",
+            commands::gadget_id()
+        )),
+        "{chain}"
+    );
+    assert!(chain.contains("unknown variable `${nope}`"), "{chain}");
+    assert!(fixture.host.gadget_sources().is_empty());
+}
+
+/// A built-in gadget that does not register has a visible reason in
+/// Settings, under the name Settings lists, and in the console.
+#[test]
+fn a_failed_native_registration_is_recorded_and_logged_with_its_chain() {
     let mut fixture = fixture();
     let collector = torchsnap_base::console::Collector::new(true);
     fixture.host.set_console(collector.log());
-    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
-    *services.directory_error.lock().expect("not poisoned") =
-        Some("the profile directory is unknown".into());
-    let context = ProvisioningContext {
-        services,
-        ..fixture.context
-    };
 
-    register_builtin_gadgets(
+    report_builtin(
         &mut fixture.host,
-        &context,
-        NoApps,
-        NoPanes,
-        Arc::new(NoSystem),
-        Arc::new(NoSystem),
+        clipboard::gadget_id(),
+        clipboard::metadata().label,
+        Err(anyhow::anyhow!("no such directory").context("provision the capabilities")),
     );
 
+    let failures = fixture.host.load_failures();
+    assert_eq!(failures.len(), 1, "{}", failures.len());
+    assert_eq!(failures[0].name, "Clipboard");
+    assert_eq!(failures[0].path, None);
+    assert!(
+        failures[0].reason().contains("no such directory"),
+        "{}",
+        failures[0].reason()
+    );
     let records: Vec<_> = collector
         .records()
         .into_iter()
@@ -481,58 +498,10 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
             torchsnap_base::console::Value::Text("Builtin".to_owned())
         )]
     );
-    let message = &records[0].message;
-    assert!(
-        message.starts_with(
-            "Could not register the built-in gadget app-torchsnap-clipboard-manager: "
-        ),
-        "{message}"
-    );
-    assert!(
-        message.contains("provision the capabilities of `app-torchsnap-clipboard-manager`: "),
-        "{message}"
-    );
-    assert!(
-        message.ends_with("the profile directory is unknown"),
-        "{message}"
-    );
-}
-
-/// The error of a registration that failed names the gadget and the
-/// step, above the host's own message.
-#[test]
-fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
-    let mut fixture = fixture();
-    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
-    *services.directory_error.lock().expect("not poisoned") =
-        Some("the profile directory is unknown".into());
-    let context = ProvisioningContext {
-        services,
-        ..fixture.context
-    };
-
-    register_builtin_gadgets(
-        &mut fixture.host,
-        &context,
-        NoApps,
-        NoPanes,
-        Arc::new(NoSystem),
-        Arc::new(NoSystem),
-    );
-
-    let failures = fixture.host.load_failures();
-    let failure = failures
-        .iter()
-        .find(|failure| failure.name == "Clipboard")
-        .expect("the clipboard failure is recorded");
-    let chain = failure.error.to_string();
-    assert!(
-        chain.starts_with("provision the capabilities of `app-torchsnap-clipboard-manager`: "),
-        "{chain}"
-    );
-    assert!(
-        chain.ends_with("the profile directory is unknown"),
-        "{chain}"
+    assert_eq!(
+        records[0].message,
+        "Could not register the built-in gadget app-torchsnap-clipboard-manager: \
+         provision the capabilities: no such directory"
     );
 }
 
@@ -570,7 +539,7 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -586,9 +555,8 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
     );
     let database = fixture
         .context
-        .services
-        .app_data_dir()
-        .expect("app data dir")
+        .dirs
+        .app_data_dir
         .join("gadget-home/endless/sql/storage.sqlite3");
     assert!(!database.exists(), "{}", database.display());
 }
@@ -600,7 +568,7 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -638,7 +606,7 @@ fn load_on(
     console: &torchsnap_base::console::Log,
 ) {
     let resources = fixture.dir.path().join("resources");
-    let registry = new_registry();
+    let mut registry = GadgetSources::new();
     let mut ctx = GadgetLoadContext::new(
         BundledGadgets {
             gadgets: vec![gid("minimal-gadget")],
@@ -650,7 +618,7 @@ fn load_on(
         .expect("the runtime builds"),
         &mut fixture.host,
         console,
-        &registry,
+        &mut registry,
         fixture.dir.path(),
         &fixture.context,
     );
@@ -728,12 +696,12 @@ fn a_gadget_that_does_not_run_here_keeps_its_id_reserved_for_a_user_copy() {
 fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
-    let registry = new_registry();
+    let mut registry = GadgetSources::new();
 
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &registry,
+        &mut registry,
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -745,12 +713,7 @@ fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
         fixture.host.gadget_sources().get("minimal-gadget"),
         Some(&GadgetSourceKind::User)
     );
-    assert!(
-        registry
-            .read()
-            .expect("not poisoned")
-            .contains_key("minimal-gadget")
-    );
+    assert!(registry.contains_key("minimal-gadget"));
 }
 
 #[test]
@@ -766,7 +729,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -783,7 +746,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
         .retry_enable(&gid("under-bundled-gadget"))
         .expect("the switch is on");
 
-    let failures = fixture.host.enable_failures();
+    let failures = fixture.host.status.enable_failures();
     let failure = failures
         .get("under-bundled-gadget")
         .expect("the gadget failed to start");
@@ -803,7 +766,7 @@ fn the_loader_compiles_with_the_compiler_it_is_given() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -820,7 +783,7 @@ fn the_loader_compiles_with_the_compiler_it_is_given() {
         .retry_enable(&gid("minimal-gadget"))
         .expect("the switch is on");
 
-    let failures = fixture.host.enable_failures();
+    let failures = fixture.host.status.enable_failures();
     let failure = failures
         .get("minimal-gadget")
         .expect("the gadget failed to start");
@@ -837,7 +800,7 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_app_cache_directory() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -855,11 +818,7 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_app_cache_directory() {
         .expect("the switch is on");
 
     let cache = torchsnap_base::app_dirs::compile_cache_dir(
-        &fixture
-            .context
-            .services
-            .app_cache_dir()
-            .expect("the test host has a cache directory"),
+        &fixture.context.dirs.app_cache_dir,
         &gid("minimal-gadget"),
     );
     let compiled: Vec<_> = std::fs::read_dir(&cache)
@@ -890,7 +849,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,
@@ -921,14 +880,14 @@ fn load_with_minimal_gadget_bundled(
         torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("the runtime builds");
-    let registry = new_registry();
+    let mut registry = GadgetSources::new();
     load_wasm_gadgets_with(
         GadgetLoadContext::new(
             bundled,
             runtime,
             &mut fixture.host,
             console,
-            &registry,
+            &mut registry,
             fixture.dir.path(),
             &fixture.context,
         ),
@@ -1226,7 +1185,7 @@ fn a_broken_gadget_does_not_stop_the_others() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1251,7 +1210,7 @@ fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_lin
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1290,7 +1249,7 @@ fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1324,7 +1283,7 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1371,7 +1330,7 @@ fn failure_of_minimal_gadget_replacing(from: &str, to: &str) -> Option<crate::Lo
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1457,7 +1416,7 @@ fn failure_of_minimal_gadget_extended(extra: impl FnOnce(&Path) -> String) -> cr
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1522,7 +1481,7 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
     load_wasm_gadgets(
         &mut fixture.host,
         &quiet_console(),
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,
@@ -1562,7 +1521,7 @@ fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path
     load_wasm_gadgets(
         &mut fixture.host,
         &log,
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1601,7 +1560,7 @@ fn a_broken_gadget_writes_one_error_record_naming_its_path() {
     load_wasm_gadgets(
         &mut fixture.host,
         &log,
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1652,7 +1611,7 @@ fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
     load_wasm_gadgets(
         &mut fixture.host,
         &log,
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         None,
         &fixture.context,
@@ -1699,7 +1658,7 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
     load_wasm_gadgets(
         &mut fixture.host,
         &log,
-        &new_registry(),
+        &mut GadgetSources::new(),
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,

@@ -42,7 +42,7 @@ A WASM gadget comes either as a `.torchsnap` archive or as a plain
 directory. When one directory holds both forms under the same name, only
 one of them loads. In the app's and the user's directory the archive wins.
 In the checkout the directory wins, since it's the working copy that
-`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-services`
+`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-host`
 has these rules.
 
 Two directories can also offer the same gadget id. The earlier directory
@@ -82,9 +82,11 @@ list into the gadget's `ProvisionedCaps`, in which everything the gadget
 didn't ask for is `None`. The gadget's constructor then receives the
 finished bundle.
 
-What the capabilities are built from, such as the settings store and the
-icon cache, is in the `ProvisioningContext`. The app creates it once at
-start, and no gadget ever sees it.
+What the capabilities are built from, such as the app's directories, the
+settings store and the icon cache, is in the `ProvisioningContext`. The
+app creates it once at start, and no gadget ever sees it. The
+capabilities that call into the system get the `HostServices` that
+`GadgetHost::new` took.
 
 ### Where the requests come from
 
@@ -118,6 +120,10 @@ the component's imports with its capabilities. A gadget that imports
 `clipboard` without the permission for it doesn't start, and the error
 names the interface. The gate also refuses an interface it doesn't know.
 
+The gate is the one check for a missing capability. The imports behind it
+take their capability through the accessors of `ProvisionedCaps`, which
+panic when it isn't there.
+
 ### Paths in permission rules
 
 A manifest can use variables such as `${home}` and `${xdg-config}` in
@@ -143,11 +149,16 @@ Searches, shortcuts and actions reach a gadget only while it's active.
 Usually the flag follows the switch. The next two sections cover what
 happens when a gadget can't run: a failed start and a crash.
 
+The host keeps what is wrong with each gadget in one `GadgetStatus`
+record: why it failed to start, why it crashed, what it reported itself and
+the host's own notes. `GadgetHost::status` hands out a receiver of all
+records, which Settings and the launcher notice follow.
+
 ### When a start fails
 
 A start that fails clears the slot's flag and leaves the switch on. The
-host keeps the error in `EnableFailures`, and Settings shows it on the
-gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
+host keeps the error in the gadget's `GadgetStatus`, and Settings shows it
+on the gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
 which starts the gadget the same way turning the switch on does. When the
 user turns the gadget off instead, the error goes.
 
@@ -156,8 +167,8 @@ user turns the gadget off instead, the error goes.
 A gadget crashes when one of its calls traps or runs past one of its
 limits. The host then writes the switch off itself, so the gadget stays off
 after a restart. A crash is the only case in which the host changes a
-switch. The host keeps the cause in `CrashNotes`. The launcher and the
-gadget's page in Settings say that the gadget crashed until the user turns
+switch. The host keeps the cause in the gadget's `GadgetStatus`. The
+launcher and the gadget's page in Settings say that the gadget crashed until the user turns
 it on again or restarts the app.
 
 ### Starting at launch
@@ -175,7 +186,7 @@ the running start short, and the off follows once the start has ended.
 
 A built-in gadget stops in its own `disable`. A WASM gadget may still be
 running a call when the switch goes off, so the bridge stops it in steps
-(`disable_by` in `bridge.rs`).
+(`tear_down_by` in `bridge/teardown.rs`).
 
 First the bridge lets go of the gadget's instance, and the instance's
 lane closes. The lane is the queue that feeds events to the gadget one
@@ -275,13 +286,12 @@ gadget that loses keeps its other prefixes.
 ### Behind a prefix
 
 Behind a search prefix, only the gadget that owns it answers. The host
-calls its `search_ordered` on the blocking pool, with the query minus the
+calls its `search` on the blocking pool, with the query minus the
 prefix and with the prefix itself. Then it adds frecency to the rows'
 scores, the bonus a row earns when the user runs it often and recently.
 
-The host sends the rows as one `SearchResults` batch with
-`matched_prefix` set. Then it offers the gadget's inline view and sends
-`Done`. No catalog is searched.
+The host sends the rows as one `SearchResults` batch. Then it offers the
+gadget's inline view and sends `Done`. No catalog is searched.
 
 ### Without a prefix
 
@@ -305,12 +315,17 @@ The catalog rows of all gadgets go out as one batch. The host sends it
 even when it's empty, because the launcher takes the first message of a
 search as the signal to replace the old rows.
 
-Then every active gadget gets a `search_ordered` call, all of them at once
+Then every active gadget gets a `search` call, all of them at once
 on the blocking pool. A gadget whose manifest sets `[query] root = false`
 answers only behind its prefixes. It gets no call, and nothing waits for
 it. Each answer goes out as its own batch as soon as it arrives, so a slow
 gadget doesn't hold back the fast ones. An answer that offers only an
 inline view and no list sends no batch. After the last answer the host sends `Done`.
+
+A gadget that panics in `search` or `entries`, behind a prefix, in the root
+search or in a refresh, has no part in that search. The host logs the panic
+on the gadget's console, delivers the other gadgets' answers and sends
+`Done`. The gadget stays on.
 
 ### The order of the rows
 
@@ -389,7 +404,7 @@ long call holds a thread of the blocking pool for as long as it waits. So
 the bridge skips the search in two cases:
 
 - One of the gadget's calls has run for more than 500 ms
-  (`BusyTimes::skip_search` in `bridge.rs`).
+  (`BusyTimes::skip_search` in `bridge/mod.rs`).
 - The gadget is still starting.
 
 A skipped search answers nothing, and the bridge notes that it owes one.
@@ -400,10 +415,9 @@ screen.
 Shorter calls are waited for, so searches can pile up behind one. The
 instance then skips every search that a newer one has overtaken
 (`newest_search` in the runtime's `instance.rs`). The order that counts is
-the host's. Each call carries a `SearchOrder::Host` with its generation and
-a sequence number, so a late call of an older search is the one that gets
-skipped. A call from outside the host's searches, such as a test's,
-carries `SearchOrder::Latest` and is never skipped.
+the host's. Each call carries a `SearchOrder` with its generation and a
+sequence number, so a late call of an older search is the one that gets
+skipped.
 
 ### Older searches
 
@@ -437,7 +451,7 @@ The host records the use for frecency before the command runs, so a use
 counts even when the action fails. Opening a row's settings inspects the
 row rather than using it, so it isn't recorded.
 
-The command then goes to the gadget's `execute_stamped`. A WASM gadget
+The command then goes to the gadget's `execute`. A WASM gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.

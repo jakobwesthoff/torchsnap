@@ -11,58 +11,33 @@ use torchsnap_ui_kit::Slot;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use tokio::sync::broadcast;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_gadget_services::host_api::gadget_contract::{
-    GadgetMetadata, PrefixClaim, SettingsActionReply,
-};
-use torchsnap_gadget_services::host_api::host::HostEvent;
+use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 use crate::adapters::launcher::forward_view_messages;
-use crate::bridge::pump::{self, Broadcast};
+use crate::bridge::pump;
 use crate::ports::PortError;
-use crate::ports::gadgets::{
-    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
-};
+use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::host_api::views::{OpenView, SessionId};
 use torchsnap_gadget_ui::Surface;
 
-/// The native gadgets Settings list. The commands and system-commands
-/// gadgets have no metadata: they are internal and always on.
-fn native_metadata() -> [GadgetMetadata; 3] {
-    [
-        torchsnap_builtin_gadgets::app_launcher::metadata(),
-        torchsnap_builtin_gadgets::clipboard::metadata(),
-        torchsnap_builtin_gadgets::system_preferences::metadata(),
-    ]
-}
-
 pub struct CoreGadgets {
     host: Arc<GadgetHost>,
     registry: GadgetSourceRegistry,
-    /// The host's events, as `HostServices::emit` sends them.
-    events: broadcast::Sender<HostEvent>,
 }
 
 impl CoreGadgets {
-    pub fn new(
-        host: Arc<GadgetHost>,
-        registry: GadgetSourceRegistry,
-        events: broadcast::Sender<HostEvent>,
-    ) -> Self {
-        Self {
-            host,
-            registry,
-            events,
-        }
+    pub fn new(host: Arc<GadgetHost>, registry: GadgetSourceRegistry) -> Self {
+        Self { host, registry }
     }
 }
 
@@ -72,7 +47,8 @@ pub(crate) fn describe(
     manifests: &HashMap<GadgetId, Manifest>,
     mut pages: HashMap<GadgetId, SettingsPage>,
 ) -> Vec<GadgetDescription> {
-    let natives = native_metadata();
+    let natives = torchsnap_builtin_gadgets::listed_metadata();
+    let unlisted = torchsnap_builtin_gadgets::unlisted_ids();
     let mut described: Vec<GadgetDescription> = sources
         .into_iter()
         .filter_map(|(id, source)| {
@@ -90,7 +66,12 @@ pub(crate) fn describe(
                     id,
                 });
             }
-            let native = natives.iter().find(|native| native.id == id.as_str())?;
+            let Some(native) = natives.iter().find(|native| native.id == id.as_str()) else {
+                if !unlisted.contains(&&id) {
+                    log::warn!("the gadget {id} has no description, so Settings does not list it");
+                }
+                return None;
+            };
             Some(GadgetDescription {
                 name: native.label.to_owned(),
                 description: native.description.to_owned(),
@@ -106,15 +87,6 @@ pub(crate) fn describe(
         .collect();
     described.sort_by_key(|gadget| gadget.name.to_lowercase());
     described
-}
-
-/// The host events the gadgets model reacts to.
-fn gadgets_change(item: Broadcast<HostEvent>) -> Option<GadgetsChange> {
-    match item {
-        Broadcast::Item(HostEvent::GadgetStatusChanged) => Some(GadgetsChange::StatusChanged),
-        Broadcast::Item(HostEvent::ShortcutProblemsChanged) => None,
-        Broadcast::Lagged(_) => Some(GadgetsChange::Resync),
-    }
 }
 
 /// The bytes of the image `source`'s manifest names as its icon: a file
@@ -142,24 +114,13 @@ fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
 
 /// The icon file of the gadget `id` in `registry`.
 fn registry_icon(registry: &GadgetSourceRegistry, id: &GadgetId) -> Option<Vec<u8>> {
-    // The lock is released before the read: a source may be slow.
-    let source = registry
-        .read()
-        // Entries are inserted whole, so a poisoned map is intact.
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(id)
-        .cloned()?;
-    icon_bytes(source.as_ref())
+    icon_bytes(registry.get(id)?.as_ref())
 }
 
 impl GadgetsPort for CoreGadgets {
     fn list(&self) -> Vec<GadgetDescription> {
         let manifests: HashMap<GadgetId, Manifest> = self
             .registry
-            .read()
-            // A writer that panicked left the map itself intact: entries
-            // are inserted whole.
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .iter()
             .map(|(id, source)| (id.clone(), source.manifest().clone()))
             .collect();
@@ -170,30 +131,12 @@ impl GadgetsPort for CoreGadgets {
         )
     }
 
-    fn changes(&self) -> BoxStream<'static, GadgetsChange> {
-        pump::broadcast_stream(self.events.subscribe())
-            .filter_map(|item| async move { gadgets_change(item) })
-            .boxed()
+    fn status(&self) -> BTreeMap<GadgetId, GadgetStatus> {
+        self.host.status().borrow().clone()
     }
 
-    fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
-        self.host.enable_failures()
-    }
-
-    fn crashes(&self) -> BTreeMap<GadgetId, String> {
-        self.host.crashes()
-    }
-
-    fn problems(&self) -> BTreeMap<GadgetId, String> {
-        self.host.problems()
-    }
-
-    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>> {
-        self.host
-            .host_notes()
-            .into_iter()
-            .map(|(id, notes)| (id, notes.into_iter().map(|note| note.text).collect()))
-            .collect()
+    fn status_changes(&self) -> BoxStream<'static, BTreeMap<GadgetId, GadgetStatus>> {
+        pump::watch_stream(self.host.status()).boxed()
     }
 
     fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {

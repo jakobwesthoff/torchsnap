@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::host_api::user_stamp::UserStamp;
 use std::sync::LazyLock;
 use torchsnap_gadget_manifest::test_support::gid;
 
@@ -10,7 +11,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 struct PlainGadget;
 
 impl ErasedSearch for PlainGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -29,10 +30,12 @@ fn a_gadget_without_page_items_answers_each_item_with_an_error_naming_it() {
         format!("{stats:#}"),
         "the gadget has no statistics \"stats\""
     );
-    let action = PlainGadget.settings_action("clear").expect_err("no action");
+    let action = PlainGadget
+        .settings_action("clear", None)
+        .expect_err("no action");
     assert_eq!(format!("{action:#}"), "the gadget has no action \"clear\"");
     let action = PlainGadget
-        .settings_action_stamped("clear", None)
+        .settings_action("clear", None)
         .expect_err("no action");
     assert_eq!(format!("{action:#}"), "the gadget has no action \"clear\"");
 }

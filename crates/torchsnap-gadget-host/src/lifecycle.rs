@@ -6,17 +6,15 @@
 // Gadget lifecycle
 //
 // Starting a gadget, applying a change of its stored
-// `enabled.<id>` setting, and retrying a failed start. The notes
-// these steps keep (`EnableFailures`, `CrashNotes`, `ProblemNotes`)
-// live in `gadget_status`.
+// `enabled.<id>` setting, and retrying a failed start. What these
+// steps have to say about a gadget lives in `gadget_status`.
 // =========================================================
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetMessage};
-use torchsnap_gadget_services::host_api::gadget_status::{
-    CrashNotes, EnableFailures, ProblemNotes,
-};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore;
+use torchsnap_gadget_services::images::image_pool::ImagePool;
 
 /// Start `gadget` and keep its failure, if any. Returns whether
 /// `enable()` failed.
@@ -29,10 +27,10 @@ use torchsnap_gadget_services::host_api::gadget_status::{
 pub(super) fn enable_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,
-    failures: &EnableFailures,
+    status: &GadgetStatusStore,
 ) -> bool {
     let id = gadget.id();
-    failures.clear(id);
+    status.starting(id);
 
     let Err(e) = gadget.enable() else {
         return false;
@@ -42,7 +40,7 @@ pub(super) fn enable_gadget(
         .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok()
     {
-        failures.record(id, shown_reason(&e));
+        status.failed_to_start(id, shown_reason(&e));
     }
     true
 }
@@ -66,9 +64,9 @@ pub(super) fn start_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
-    failures: &EnableFailures,
+    status: &GadgetStatusStore,
 ) -> bool {
-    start_with(gadget, active, running, failures, || {})
+    start_with(gadget, active, running, status, || {})
 }
 
 /// [`start_gadget`] with a step that runs once `running` is set, for a
@@ -77,10 +75,10 @@ fn start_with(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
-    failures: &EnableFailures,
+    status: &GadgetStatusStore,
     after_enable: impl FnOnce(),
 ) -> bool {
-    let failed = enable_gadget(gadget, active, failures);
+    let failed = enable_gadget(gadget, active, status);
     if failed {
         return true;
     }
@@ -97,15 +95,6 @@ fn start_with(
     false
 }
 
-/// What the host holds about a gadget besides its enable failures, and
-/// what a start or stop of the gadget brings up to date.
-pub(super) struct StartRecords<'a> {
-    /// Where a start frees the places the gadget's hung decodes held.
-    pub(super) pool: &'a torchsnap_gadget_services::images::image_pool::ImagePool,
-    pub(super) crashes: &'a CrashNotes,
-    pub(super) problems: &'a ProblemNotes,
-}
-
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
 /// turning it on starts a gadget that does not run, turning a running
 /// gadget off stops it. A gadget that is off is not failed, whether or not
@@ -116,32 +105,26 @@ pub(super) fn apply_enabled_setting(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
-    failures: &EnableFailures,
-    records: &StartRecords,
+    status: &GadgetStatusStore,
+    // Where a start frees the places the gadget's hung decodes held.
+    pool: &ImagePool,
     new_enabled: bool,
 ) {
-    let StartRecords {
-        pool,
-        crashes,
-        problems,
-    } = records;
     active.store(new_enabled, Ordering::SeqCst);
     if new_enabled {
         if !running.load(Ordering::SeqCst) {
-            crashes.clear(gadget.id());
-            problems.clear(gadget.id());
+            status.turned_on(gadget.id());
             // The pool first, so a note it brings up to date after the
             // start finds no hung decode in the gadget's places.
             pool.gadget_started(gadget.id());
-            problems.clear_host_notes_on_start(gadget.id());
-            start_gadget(gadget, active, running, failures);
+            status.clear_host_notes_on_start(gadget.id());
+            start_gadget(gadget, active, running, status);
         }
     } else {
         if running.swap(false, Ordering::SeqCst) {
             gadget.disable();
         }
-        failures.clear(gadget.id());
-        problems.clear(gadget.id());
+        status.turned_off(gadget.id());
     }
 }
 

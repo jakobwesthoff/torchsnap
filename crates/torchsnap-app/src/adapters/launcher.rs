@@ -21,7 +21,6 @@ use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegis
 use torchsnap_gadget_services::host_api::commands::types::{
     self as core_types, Effect, ResultSource,
 };
-use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::images::image_pool;
@@ -44,7 +43,6 @@ use crate::view_trace::{self, Detail, Step};
 
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
-    services: Arc<dyn HostServices>,
     favicons: Arc<FaviconStore>,
     /// The cache the host writes the icons of apps and System Settings
     /// panes into.
@@ -59,14 +57,12 @@ const GADGET_ASSET_SCHEME: &str = "torchsnap-gadget://";
 impl CoreLauncher {
     pub fn new(
         host: Arc<GadgetHost>,
-        services: Arc<dyn HostServices>,
         favicons: Arc<FaviconStore>,
         icon_cache: Arc<IconCache>,
         registry: GadgetSourceRegistry,
     ) -> Self {
         Self {
             host,
-            services,
             favicons,
             icon_cache,
             registry,
@@ -112,7 +108,7 @@ impl LauncherPort for CoreLauncher {
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
-            .execute(entry, slot, Some(stamp), self.services.as_ref())
+            .execute(entry, slot, Some(stamp))
             .map_err(SharedError::from)?;
         convert_effects(&effects).map_err(SharedError::msg)
     }
@@ -127,14 +123,7 @@ impl LauncherPort for CoreLauncher {
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
-            .execute_inline(
-                owner,
-                key,
-                serial,
-                slot,
-                Some(stamp),
-                self.services.as_ref(),
-            )
+            .execute_inline(owner, key, serial, slot, Some(stamp))
             .map_err(SharedError::from)?;
         convert_effects(&effects).map_err(SharedError::msg)
     }
@@ -354,13 +343,7 @@ fn read_limited(path: &str) -> Option<Vec<u8>> {
 /// gadget.
 fn gadget_asset_bytes(registry: &GadgetSourceRegistry, rest: &str) -> Option<Vec<u8>> {
     let (id, path) = rest.strip_prefix("localhost/")?.split_once('/')?;
-    // The lock is released before the read: a source may be slow.
-    let source = registry
-        .read()
-        // Entries are inserted whole, so a poisoned map is intact.
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(id)
-        .cloned()?;
+    let source = registry.get(id)?;
     // An icon is held in memory and checked against its own limit, so
     // the read stops there instead of decompressing a file of any size.
     source
@@ -491,7 +474,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
 
 /// The filled slots of an entry or an inline view in the launcher's
 /// terms; the commands stay with the host.
-fn convert_actions(actions: &core_types::EntryActions) -> Vec<Action> {
+fn convert_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
     actions
         .iter()
         .map(|(slot, action)| Action {

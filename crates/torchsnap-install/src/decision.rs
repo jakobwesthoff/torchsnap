@@ -34,6 +34,30 @@ pub enum InstallDecision {
     },
 }
 
+/// The part of an [`InstallDecision`] that allows the install, and
+/// what the install needs from it.
+#[derive(Debug)]
+pub(crate) enum Accepted {
+    Fresh,
+    Replace {
+        previous: Box<Manifest>,
+        relation: VersionRelation,
+    },
+}
+
+impl InstallDecision {
+    /// The accepted install, or the reason of the refusal.
+    pub(crate) fn accepted(self) -> Result<Accepted, String> {
+        match self {
+            InstallDecision::Fresh => Ok(Accepted::Fresh),
+            InstallDecision::Replace { previous, relation } => {
+                Ok(Accepted::Replace { previous, relation })
+            }
+            InstallDecision::Reject { reason, .. } => Err(reason),
+        }
+    }
+}
+
 /// How the incoming version relates to the one it replaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VersionRelation {
@@ -91,6 +115,32 @@ pub fn platform_problem(incoming: &Manifest, system: Option<GadgetPlatform>) -> 
     let platforms = &incoming.gadget.platforms;
     (!runs_on(platforms, system))
         .then(|| format!("This gadget runs on {} only.", in_words(platforms)))
+}
+
+/// Whether `incoming` may join the gadgets known so far: its id by
+/// [`decide_install`], its display name by [`name_problem`].
+pub(crate) fn decide_against_gadgets(
+    registered: &RegisteredGadgets,
+    pending: &PendingChanges,
+    incoming: &Manifest,
+) -> InstallDecision {
+    let gadget_id = &incoming.gadget.id;
+    let decision = decide_install(
+        registered.get(gadget_id),
+        pending.get(gadget_id),
+        incoming,
+        registered.bundled_ids(),
+    );
+    if matches!(decision, InstallDecision::Reject { .. }) {
+        return decision;
+    }
+    match name_problem(registered, pending, incoming) {
+        Some(reason) => InstallDecision::Reject {
+            reason,
+            detail: None,
+        },
+        None => decision,
+    }
 }
 
 pub fn decide_install(

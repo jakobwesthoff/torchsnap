@@ -1084,6 +1084,18 @@ fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
     );
 }
 
+/// Makes the launcher's gadgets model read the skipped gadgets again,
+/// after a test changed what the fake reports.
+fn reread_gadgets(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
+    launcher.update(cx, |launcher, cx| {
+        let gadgets = launcher
+            .gadgets
+            .clone()
+            .expect("the launcher has its model");
+        gadgets.update(cx, |model, cx| model.reread_list(cx));
+    });
+}
+
 #[gpui::test]
 fn dismissing_hides_a_skipped_gadget_until_another_one_is_skipped(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
@@ -1098,7 +1110,7 @@ fn dismissing_hides_a_skipped_gadget_until_another_one_is_skipped(cx: &mut TestA
         load_failure("Weather", "a"),
         load_failure("Notes", "b"),
     ]);
-    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+    reread_gadgets(&launcher, cx);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
@@ -1606,7 +1618,7 @@ fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut Te
 
     fake.set_failures([]);
     fake.set_load_failures(vec![load_failure("Weather", "a")]);
-    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+    reread_gadgets(&launcher, cx);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),

@@ -139,7 +139,7 @@ Candidates, in rough order of benefit:
   schemas.
 - `crates/torchsnap-storage/src/sql_storage.rs` own tests: eight call sites.
 - `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`,
-  `crates/torchsnap-gadget-runtime/src/bridge.rs`: check each; some may deliberately test on-disk
+  `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`: check each; some may deliberately test on-disk
   behaviour.
 
 **Do not migrate blindly.** Any test that asserts something about

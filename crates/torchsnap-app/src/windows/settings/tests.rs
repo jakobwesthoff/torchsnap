@@ -193,7 +193,7 @@ fn the_page_of_a_gadget_that_left_the_list_shows_the_gadgets_page(cx: &mut TestA
     let fake = app(cx, &[("calculator", "Calculator")]);
     let (handle, mut cx) = open_at(cx, Some("calculator"));
     fake.set_gadgets(Vec::new());
-    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+    cx.update(|_, cx| crate::test_support::gadgets::reread_list(cx));
     cx.run_until_parked();
     assert_eq!(section(handle, &mut cx), "gadgets");
 }
@@ -631,7 +631,7 @@ fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
         torchsnap_gadget_manifest::GadgetIcon::Asset("icon.png".to_owned()),
     );
     fake.set_gadgets(vec![pictured]);
-    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+    cx.update(crate::test_support::gadgets::reread_list);
 
     let (_handle, _cx) = open_at(cx, None);
 

@@ -88,19 +88,11 @@ pub fn caps_in(dir: &std::path::Path) -> Arc<ProvisionedCaps> {
             .expect("a fresh directory holds a settings file"),
     );
     Arc::new(ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
         settings: Some(Arc::new(GadgetSettings::new(
             store,
             &gid("app-torchsnap-clipboard-manager"),
         ))),
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(paths)))),
+        ..Default::default()
     })
 }

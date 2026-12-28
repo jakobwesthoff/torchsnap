@@ -13,21 +13,6 @@ fn denied() -> io::Error {
 }
 
 #[test]
-fn a_missing_directory_names_which_one_and_keeps_the_cause() {
-    let error = HostError::Directory {
-        which: "app data",
-        source: Box::new(denied()),
-    };
-
-    assert_eq!(
-        Chain(&error).to_string(),
-        "the host cannot provide the app data directory: operation not permitted"
-    );
-    let cause = find_source::<io::Error>(&error).expect("the io error is the source");
-    assert_eq!(cause.kind(), io::ErrorKind::PermissionDenied);
-}
-
-#[test]
 fn an_os_action_names_itself_and_keeps_the_cause_findable() {
     let cases = [
         (HostError::OpenUrl(Box::new(denied())), "open the URL"),

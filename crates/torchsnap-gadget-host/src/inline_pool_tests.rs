@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::host_api::commands::types::EntryActions;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_ui_kit::Actions;
 use torchsnap_ui_kit::components::horizontal_divider;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
@@ -13,7 +13,7 @@ fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         key: key.to_owned(),
         title: key.to_owned(),
         score,
-        actions: EntryActions::new(),
+        actions: Actions::new(),
         content: horizontal_divider(),
         icons: Default::default(),
         markdown: Default::default(),

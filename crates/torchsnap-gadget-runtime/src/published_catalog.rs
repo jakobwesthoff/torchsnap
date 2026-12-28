@@ -26,7 +26,6 @@ use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::Refusal;
 use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
-use super::ui_tree::entry_actions;
 use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_gadget_services::host_api::commands::types::CatalogEntry;
 
@@ -82,7 +81,7 @@ pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<CatalogEntry>, R
                 subtitle: item.subtitle,
                 icon: item.icon,
                 keywords: item.keywords,
-                actions: entry_actions(item.actions),
+                actions: item.actions,
             }
         })
         .collect();

@@ -49,25 +49,15 @@ pub fn manifest_of(id: &str) -> Manifest {
 /// the gadgets of `user`, each as the app describes it, sorted as the app
 /// sorts them.
 pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
-    let natives = [
-        (torchsnap_builtin_gadgets::app_launcher::metadata().id, None),
-        (
-            torchsnap_builtin_gadgets::clipboard::metadata().id,
-            Some(torchsnap_builtin_gadgets::clipboard::declared_settings_page()),
-        ),
-        (
-            torchsnap_builtin_gadgets::system_preferences::metadata().id,
-            None,
-        ),
-    ];
     let mut sources = HashMap::new();
     let mut pages = HashMap::new();
-    for (id, page) in natives {
-        sources.insert(gid(id), GadgetSourceKind::Builtin);
-        if let Some(page) = page {
-            pages.insert(gid(id), page);
-        }
+    for native in torchsnap_builtin_gadgets::listed_metadata() {
+        sources.insert(gid(native.id), GadgetSourceKind::Builtin);
     }
+    pages.insert(
+        gid(torchsnap_builtin_gadgets::clipboard::metadata().id),
+        torchsnap_builtin_gadgets::clipboard::declared_settings_page(),
+    );
     let mut manifests = HashMap::new();
     for (ids, source) in [
         (&BUNDLED[..], GadgetSourceKind::System),

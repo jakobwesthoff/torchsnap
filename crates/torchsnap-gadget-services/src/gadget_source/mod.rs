@@ -10,14 +10,12 @@
 //
 // - `source`          abstraction over how gadget files are read
 // - `source_registry` the sources of the registered gadgets
-// - `discovery`       enumerates gadget search roots and entries
 // - `path_safety`     canonical-under-root path resolution
 // - `argv_matcher`    matches a command's arguments against the
 //                     rules of a gadget's manifest
 // =========================================================
 
 pub mod argv_matcher;
-pub mod discovery;
 pub mod path_safety;
 pub mod source;
 pub mod source_registry;

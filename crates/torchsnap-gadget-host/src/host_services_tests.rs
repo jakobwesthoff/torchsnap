@@ -5,6 +5,9 @@
 use std::sync::{LazyLock, Mutex};
 use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Actions;
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
@@ -13,10 +16,13 @@ use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::caps::CapRequest;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
+    CatalogEntry, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
-use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
+use torchsnap_gadget_services::host_api::host::testing::{
+    PickBehaviour, RecordingHost, dirs_below,
+};
 
 /// A gadget that declares one shortcut and answers its press with a
 /// fixed `NativeOutcome`.
@@ -26,11 +32,16 @@ struct ShortcutGadget {
 }
 
 impl ErasedSearch for ShortcutGadget {
-    fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         None
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -49,7 +60,11 @@ impl Gadget for ShortcutGadget {
         }]
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+    fn handle_shortcut(
+        &self,
+        _shortcut_id: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         self.on_press
             .lock()
             .expect("not poisoned")
@@ -80,8 +95,12 @@ fn fixture_in(dir: tempfile::TempDir) -> Fixture {
     let frecency = Arc::new(
         FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
     );
-    let services = Arc::new(RecordingHost::rooted_at(dir.path()));
-    let host = GadgetHost::new(Arc::clone(&store), frecency);
+    let services = Arc::new(RecordingHost::default());
+    let host = GadgetHost::new(
+        Arc::clone(&store),
+        frecency,
+        Arc::clone(&services) as Arc<dyn HostServices>,
+    );
     Fixture {
         _dir: dir,
         store,
@@ -105,10 +124,7 @@ impl Fixture {
             gadget,
             kind,
             SlotLinks {
-                failures: Arc::new(EnableFailures::default()),
-                crashes: Arc::new(CrashNotes::default()),
-                problems: Arc::new(ProblemNotes::default()),
-                status: Arc::new(StatusAnnouncer::default()),
+                status: Arc::default(),
                 store: Arc::clone(&self.store),
                 shortcut_signal,
                 bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
@@ -121,7 +137,8 @@ impl Fixture {
     fn context(&self) -> ProvisioningContext {
         let notifier = SettingsNotifier::new();
         ProvisioningContext {
-            services: self.services(),
+            dirs: Arc::new(dirs_below(self._dir.path())),
+            paths: Arc::new(dirs_below(self._dir.path()).platform_paths()),
             store: Arc::clone(&self.store),
             frecency: Arc::clone(&self.host.frecency),
             icon_cache: Arc::new(IconCache::new(self._dir.path().join("icons"))),
@@ -206,7 +223,7 @@ impl CrashingProbe {
 }
 
 impl ErasedSearch for CrashingGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -270,14 +287,13 @@ fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
         torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
-    let shown: Vec<String> = fixture
-        .host
-        .host_notes()
-        .remove("crasher")
-        .unwrap_or_default()
-        .into_iter()
-        .map(|note| note.text)
-        .collect();
+    let shown: Vec<String> = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        &fixture.host.status,
+        &gid("crasher"),
+    )
+    .into_iter()
+    .map(|(_, text)| text)
+    .collect();
     assert_eq!(shown, ["Its calls are slow"]);
 }
 
@@ -292,14 +308,19 @@ fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() 
     assert!(probe.crash("wasm trap: unreachable"));
 
     assert_eq!(
-        fixture.host.crashes().get("crasher").map(String::as_str),
+        fixture
+            .host
+            .status
+            .crashes()
+            .get("crasher")
+            .map(String::as_str),
         Some("wasm trap: unreachable")
     );
     assert_eq!(
         fixture.store.get("enabled.crasher"),
         Some(serde_json::json!(false))
     );
-    assert!(fixture.host.enable_failures().is_empty());
+    assert!(fixture.host.status.enable_failures().is_empty());
 }
 
 /// A gadget that claims the prefix `!`, reports that its `enable()`
@@ -311,7 +332,7 @@ struct GatedStart {
 }
 
 impl ErasedSearch for GatedStart {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -356,12 +377,14 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
     let (started_tx, started) = std::sync::mpsc::channel();
     for slot in &fixture.host.slots {
         let started_tx = started_tx.clone();
-        slot.status.set_on_change(move || {
-            torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+        let mut records = slot.status.subscribe();
+        torchsnap_base::runtime::spawn(async move {
+            while records.changed().await.is_ok() {
+                torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+            }
         });
     }
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
     let wait = std::time::Duration::from_secs(10);
@@ -430,8 +453,7 @@ fn an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_firs
 /// Runs `start` of a host over `fixture` the way the app does and
 /// returns the host.
 fn started(mut fixture: Fixture) -> Arc<GadgetHost> {
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
     host
@@ -490,6 +512,7 @@ fn the_clipboard_cap_writes_through_the_services() {
         &gid("notes"),
         &[CapRequest::Clipboard],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -518,6 +541,7 @@ fn a_clipboard_failure_carries_the_services_message() {
         &gid("notes"),
         &[CapRequest::Clipboard],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -554,6 +578,7 @@ async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_gr
             },
         }],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -585,6 +610,7 @@ async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
             },
         }],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -617,6 +643,7 @@ fn the_opener_cap_opens_through_the_services_within_its_permissions() {
             },
         }],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -671,6 +698,7 @@ fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
             },
         }],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -712,15 +740,14 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
             },
         }],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
     .expect("caps");
 
-    let database = fixture
-        .services
-        .app_data_dir()
-        .expect("dir")
+    let database = dirs_below(fixture._dir.path())
+        .app_data_dir
         .join("gadget-home/notes/sql/storage.sqlite3");
     assert!(
         !database.exists(),
@@ -768,6 +795,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
                 },
             }],
             &context,
+            &fixture.services(),
             None,
             &Collector::new(false).log(),
         )
@@ -803,6 +831,7 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
         &gid("notes"),
         &[CapRequest::Settings],
         &fixture.context(),
+        &fixture.services(),
         None,
         &Collector::new(false).log(),
     )
@@ -829,15 +858,7 @@ struct StampGadget {
 }
 
 impl ErasedSearch for StampGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
-        self.seen
-            .lock()
-            .expect("not poisoned")
-            .push("unstamped execute".into());
-        Ok(NativeOutcome::none())
-    }
-
-    fn execute_stamped(
+    fn execute(
         &self,
         command: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -865,7 +886,7 @@ impl Gadget for StampGadget {
         }]
     }
 
-    fn handle_shortcut_stamped(
+    fn handle_shortcut(
         &self,
         shortcut_id: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -877,7 +898,7 @@ impl Gadget for StampGadget {
         Ok(NativeOutcome::none())
     }
 
-    fn settings_action_stamped(
+    fn settings_action(
         &self,
         item: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -931,10 +952,7 @@ fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
     let (fixture, seen, _sink) = stamp_fixture();
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -946,7 +964,6 @@ fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
             &address("stamper", "e1"),
             Slot::Primary,
             Some(stamp_of(7, std::time::Duration::ZERO)),
-            &*fixture.services,
         )
         .expect("executes");
 
@@ -962,7 +979,7 @@ fn a_shortcut_press_asks_the_host_for_its_stamp_and_hands_it_to_the_gadget() {
     let (fixture, seen, _sink) = stamp_fixture();
     *fixture.services.stamp.lock().expect("not poisoned") =
         Some(stamp_of(9, std::time::Duration::ZERO));
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     press(&fixture.services, "gadgets.stamper.openShortcut");
 
@@ -994,8 +1011,7 @@ fn a_settings_action_hands_the_stamp_of_its_click_to_the_gadget() {
 #[test]
 fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
     let (mut fixture, _seen, sink) = stamp_fixture();
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let sink = sink
         .lock()
         .expect("not poisoned")
@@ -1017,8 +1033,7 @@ fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
 #[test]
 fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
     let (mut fixture, _seen, sink) = stamp_fixture();
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let sink = sink
         .lock()
         .expect("not poisoned")
@@ -1103,8 +1118,7 @@ fn started_sink(
     fixture: &mut Fixture,
     sink: &SinkSlot,
 ) -> Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink> {
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     sink.lock()
         .expect("not poisoned")
         .clone()
@@ -1115,6 +1129,7 @@ fn started_sink(
 fn a_reported_problem_is_kept_for_settings_and_announced_and_goes_no_further() {
     let (mut fixture, _seen, sink) = stamp_fixture();
     let sink = started_sink(&mut fixture, &sink);
+    let mut status = fixture.host.status();
 
     sink.apply(
         &gid("stamper"),
@@ -1122,14 +1137,19 @@ fn a_reported_problem_is_kept_for_settings_and_announced_and_goes_no_further() {
         vec![Effect::ReportProblem("token expired".into())],
     );
 
+    assert!(woke(&mut status), "settings follow the status");
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("token expired")
     );
-    assert_eq!(
-        fixture.services.calls().last().map(String::as_str),
-        Some("emit GadgetStatusChanged"),
-        "settings re-read the notes, and the launcher is not asked to do anything"
+    assert!(
+        !launcher_was_asked(&fixture),
+        "the launcher is not asked to do anything"
     );
 }
 
@@ -1147,7 +1167,12 @@ fn a_reported_problem_is_cleaned_and_cut_at_500_characters() {
         ))],
     );
 
-    let kept = fixture.host.problems().remove("stamper").expect("kept");
+    let kept = fixture
+        .host
+        .status
+        .problems()
+        .remove("stamper")
+        .expect("kept");
     assert_eq!(kept.chars().count(), 500);
     assert!(kept.starts_with("xyz"), "{kept}");
 }
@@ -1164,19 +1189,22 @@ fn a_reported_problem_without_words_still_shows_a_text() {
     );
 
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("The gadget did not say what is wrong")
     );
 }
 
-/// How often the host told Settings that a gadget's status changed.
-fn status_announcements(fixture: &Fixture) -> usize {
-    fixture
-        .services
-        .calls()
-        .iter()
-        .filter(|call| *call == "emit GadgetStatusChanged")
-        .count()
+/// Whether the host woke the subscribers of its status since the last
+/// call.
+fn woke(status: &mut tokio::sync::watch::Receiver<BTreeMap<GadgetId, GadgetStatus>>) -> bool {
+    let changed = status.has_changed().expect("the host lives");
+    status.mark_unchanged();
+    changed
 }
 
 fn launcher_was_asked(fixture: &Fixture) -> bool {
@@ -1196,12 +1224,12 @@ fn a_cleared_problem_is_removed_and_announced_and_goes_no_further() {
         None,
         vec![Effect::ReportProblem("token expired".into())],
     );
-    let announced = status_announcements(&fixture);
+    let mut status = fixture.host.status();
 
     sink.apply(&gid("stamper"), None, vec![Effect::ClearProblem]);
 
-    assert_eq!(fixture.host.problems().get("stamper"), None);
-    assert_eq!(status_announcements(&fixture), announced + 1);
+    assert_eq!(fixture.host.status.problems().get("stamper"), None);
+    assert!(woke(&mut status));
     assert!(
         !launcher_was_asked(&fixture),
         "{:?}",
@@ -1213,11 +1241,11 @@ fn a_cleared_problem_is_removed_and_announced_and_goes_no_further() {
 fn clearing_without_a_problem_announces_nothing() {
     let (mut fixture, _seen, sink) = stamp_fixture();
     let sink = started_sink(&mut fixture, &sink);
-    let announced = status_announcements(&fixture);
+    let mut status = fixture.host.status();
 
     sink.apply(&gid("stamper"), None, vec![Effect::ClearProblem]);
 
-    assert_eq!(status_announcements(&fixture), announced);
+    assert!(!woke(&mut status));
     assert!(
         !launcher_was_asked(&fixture),
         "{:?}",
@@ -1235,7 +1263,7 @@ fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
         None,
         vec![Effect::ReportProblem("lost".into()), Effect::ClearProblem],
     );
-    assert_eq!(fixture.host.problems().get("stamper"), None);
+    assert_eq!(fixture.host.status.problems().get("stamper"), None);
 
     sink.apply(
         &gid("stamper"),
@@ -1243,7 +1271,12 @@ fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
         vec![Effect::ClearProblem, Effect::ReportProblem("lost".into())],
     );
     assert_eq!(
-        fixture.host.problems().get("stamper").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("stamper")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1278,12 +1311,12 @@ fn a_crash_drops_the_problem_note_of_the_gadget() {
         .set("enabled.crasher", serde_json::json!(true));
     fixture
         .host
-        .problem_notes
-        .record(&gid("crasher"), "lost".into());
+        .status
+        .set_problem(&gid("crasher"), Some("lost".into()));
 
     assert!(probe.crash("wasm trap: unreachable"));
 
-    assert!(fixture.host.problems().is_empty());
+    assert!(fixture.host.status.problems().is_empty());
 }
 
 /// A host over a gadget whose action answers `outcome`, after the
@@ -1301,10 +1334,7 @@ fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)
     ));
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -1312,12 +1342,7 @@ fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)
     prepare(&fixture);
     fixture
         .host
-        .execute(
-            &address("gadget-a", "e1"),
-            Slot::Primary,
-            None,
-            &*fixture.services,
-        )
+        .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .expect("executes");
     fixture
 }
@@ -1327,7 +1352,12 @@ fn an_action_that_reports_a_problem_leaves_a_note() {
     let fixture = executed_fixture(outcome_of(vec![Effect::ReportProblem("lost".into())]));
 
     assert_eq!(
-        fixture.host.problems().get("gadget-a").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("gadget-a")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1338,7 +1368,12 @@ fn a_shortcut_that_reports_a_problem_leaves_a_note() {
         press_shortcut_answering_in(outcome_of(vec![Effect::ReportProblem("lost".into())]));
 
     assert_eq!(
-        fixture.host.problems().get("things").map(String::as_str),
+        fixture
+            .host
+            .status
+            .problems()
+            .get("things")
+            .map(String::as_str),
         Some("lost")
     );
 }
@@ -1348,11 +1383,11 @@ fn an_action_that_clears_its_problem_removes_the_note() {
     let fixture = executed_fixture_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
         fixture
             .host
-            .problem_notes
-            .record(&gid("gadget-a"), "lost".into());
+            .status
+            .set_problem(&gid("gadget-a"), Some("lost".into()));
     });
 
-    assert_eq!(fixture.host.problems().get("gadget-a"), None);
+    assert_eq!(fixture.host.status.problems().get("gadget-a"), None);
 }
 
 #[test]
@@ -1361,11 +1396,11 @@ fn a_shortcut_that_clears_its_problem_removes_the_note() {
         press_shortcut_answering_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
             fixture
                 .host
-                .problem_notes
-                .record(&gid("things"), "lost".into());
+                .status
+                .set_problem(&gid("things"), Some("lost".into()));
         });
 
-    assert_eq!(fixture.host.problems().get("things"), None);
+    assert_eq!(fixture.host.status.problems().get("things"), None);
 }
 
 // -------------------------------------------------------
@@ -1429,7 +1464,12 @@ impl RefreshGadget {
 }
 
 impl ErasedSearch for RefreshGadget {
-    fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
         self.asked
             .lock()
@@ -1459,7 +1499,7 @@ impl ErasedSearch for RefreshGadget {
         )]))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -1618,8 +1658,7 @@ fn refreshing_host_whose_gadget(query: &str, prepare: impl FnOnce(&RefreshGadget
     prepare(&gadget);
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     let services = Arc::clone(&fixture.services);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -1634,8 +1673,7 @@ fn a_views_declared_prefix_is_known_while_its_gadget_runs() {
     let gadget =
         Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v ")), ("plain", None)]));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = &fixture.host;
 
     assert_eq!(
@@ -1652,8 +1690,7 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     let mut fixture = fixture();
     let gadget = Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v "))]));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let request = |view: &str| torchsnap_gadget_services::host_api::views::OpenView {
         surface: Default::default(),
         view: view.into(),
@@ -1809,7 +1846,7 @@ struct NativeGadget {
 }
 
 impl ErasedSearch for NativeGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -1841,6 +1878,7 @@ impl Gadget for NativeGadget {
     fn settings_action(
         &self,
         item: &str,
+        _stamp: Option<UserStamp>,
     ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
     {
         anyhow::ensure!(item == "clear", "no action \"{item}\"");
@@ -1864,8 +1902,7 @@ fn native_fixture(
     for (id, ui) in gadgets {
         fixture.add_gadget(Arc::new(NativeGadget { id: gid(id), ui }));
     }
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     for slot in &fixture.host.slots {
         slot.start();
     }
@@ -2191,7 +2228,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
     next_update(&mut messages);
 
     assert_eq!(
-        host.problems().get("docs").map(String::as_str),
+        host.status.problems().get("docs").map(String::as_str),
         Some("the docs are stale"),
         "the effects of the view reach the host's sink"
     );
@@ -2376,8 +2413,7 @@ fn a_query_routed_to_a_view_calls_no_search() {
             .with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
 
     assert_eq!(
@@ -2407,8 +2443,7 @@ fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
         gadget.with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
     (fixture, gadget)
 }
@@ -2473,8 +2508,7 @@ fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecenc
             ])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
     // One use each, moments ago, gives both the same bonus.
     fixture.host.frecency.record(&address("notes", "yak"));
@@ -2501,8 +2535,7 @@ fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
     );
     fixture.add_gadget(Arc::clone(&quiet) as Arc<dyn Gadget>);
     fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     for slot in &fixture.host.slots {
         slot.running.store(true, Ordering::SeqCst);
     }
@@ -2651,6 +2684,131 @@ fn a_refresh_after_the_search_ended_is_dropped() {
     assert_eq!(titles(&received), ["results answer 1", "done"]);
 }
 
+// ---- a gadget that panics while it is searched --------
+
+/// A started host over `gadgets`, all running, with the collector its
+/// console writes to.
+fn running_host(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
+    let mut fixture = fixture();
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+    for gadget in gadgets {
+        fixture.add_gadget(Arc::new(gadget));
+    }
+    fixture.host.initialize_and_start();
+    for slot in &fixture.host.slots {
+        slot.running.store(true, Ordering::SeqCst);
+    }
+    (fixture, collector)
+}
+
+/// The gadget and message of every error record about a search.
+fn search_errors(collector: &Collector) -> Vec<(Option<String>, String)> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.target == "gadget.search"
+                && record.level == torchsnap_base::console::Level::Error
+        })
+        .map(|record| {
+            (
+                record.gadget.as_deref().map(str::to_owned),
+                record.message.to_string(),
+            )
+        })
+        .collect()
+}
+
+fn panic_record(gadget: &str, call: &str) -> (Option<String>, String) {
+    (
+        Some(gadget.to_owned()),
+        format!("The gadget panicked in {call}(): gadget bug in {call}"),
+    )
+}
+
+fn answering(id: &str) -> MockGadget {
+    MockGadget::new(id).with_search_response(GadgetResponse::Results(vec![scored_entry(id, 100)]))
+}
+
+#[test]
+fn a_panic_behind_a_prefix_ends_the_search_without_rows() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_prefixes(&["b "])
+            .panicking_from_search(1),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("b milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_of_one_gadget_keeps_the_rows_of_the_others() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_inline_permission()
+            .panicking_from_search(1),
+        answering("sound"),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "results sound", "done"]);
+    assert!(messages_of(&received).contains(&"inline none".to_owned()));
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_in_entries_keeps_the_catalog_of_the_others() {
+    let catalog_entry = |title: &str| CatalogEntry {
+        id: ItemId::new(title),
+        title: title.to_owned(),
+        subtitle: None,
+        icon: None,
+        keywords: vec![],
+        actions: Actions::new(),
+    };
+    let (fixture, collector) = running_host(vec![
+        MockGadget::new("broken").panicking_in_entries(),
+        MockGadget::new("sound").with_catalog_entries(vec![catalog_entry("milk")]),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results milk", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "entries")]
+    );
+}
+
+#[test]
+fn a_panic_in_a_refresh_leaves_the_shown_rows() {
+    let (fixture, collector) = running_host(vec![answering("broken").panicking_from_search(2)]);
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    torchsnap_base::runtime::block_on(fixture.host.refresh_run(&gid("broken")));
+
+    assert_eq!(titles(&received), ["results ", "results broken", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
 // ---- what a search answer without rows means ----------
 
 fn entry_of(id: &str) -> ScoredEntry {
@@ -2662,7 +2820,7 @@ fn entry_of(id: &str) -> ScoredEntry {
         score: 1,
         title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-        actions: EntryActions::new().primary("Open", id.to_owned()),
+        actions: Actions::new().primary("Open", id.to_owned()),
     }
 }
 
@@ -2673,8 +2831,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
     fixture.add_gadget(
         Arc::new(MockGadget::new("answerer").with_search_response(response)) as Arc<dyn Gadget>,
     );
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -2715,7 +2872,7 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         key: key.to_owned(),
         title: format!("{owner} says"),
         score,
-        actions: EntryActions::new().primary("Run", format!("{owner}-run")),
+        actions: Actions::new().primary("Run", format!("{owner}-run")),
         content: torchsnap_ui_kit::components::horizontal_divider(),
         icons: Default::default(),
         markdown: Default::default(),
@@ -2822,7 +2979,12 @@ impl Gadget for ScriptedGadget {
 }
 
 impl ErasedSearch for ScriptedGadget {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
         if let Some(entered) = gate.entered {
             torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
@@ -2840,11 +3002,7 @@ impl ErasedSearch for ScriptedGadget {
         }
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
-        self.execute_stamped(command, None)
-    }
-
-    fn execute_stamped(
+    fn execute(
         &self,
         command: &str,
         _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
@@ -2871,8 +3029,7 @@ fn inline_host(
         fixture.add_gadget_of_kind(gadget, kind);
     }
     let services = Arc::clone(&fixture.services);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let clock = torchsnap_gadget_runtime::runtime::clock::FakeClock::new();
     fixture.host.set_notes_clock(
         Arc::clone(&clock) as Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>
@@ -2928,21 +3085,21 @@ fn the_best_inline_of_all_gadgets_is_the_last_one_sent() {
 /// A gadget that claims `o:` and writes down the order of every search
 /// call it gets.
 struct OrderRecorder {
-    orders: Mutex<Vec<torchsnap_gadget_services::host_api::entry_store::SearchOrder>>,
+    orders: Mutex<Vec<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
 }
 
 impl ErasedSearch for OrderRecorder {
-    fn search_ordered(
+    fn search(
         &self,
         _query: &str,
         _matched_prefix: Option<&str>,
-        order: torchsnap_gadget_services::host_api::entry_store::SearchOrder,
+        order: torchsnap_gadget_services::host_api::search_order::SearchOrder,
     ) -> Option<GadgetResponse> {
         self.orders.lock().expect("not poisoned").push(order);
         Some(GadgetResponse::Results(Vec::new()))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
 }
@@ -2958,32 +3115,14 @@ impl Gadget for OrderRecorder {
     }
 }
 
-/// A gadget that skips a call a newer one overtook needs the order of
-/// every call. A plain `search` call carries none and would never be
-/// skipped, nor skip the stale call it overtakes.
-#[test]
-fn the_host_calls_a_gadgets_search_only_with_an_order() {
-    let source = include_str!("lib.rs");
-    let host_code = source
-        .split("\n#[cfg(test)]\npub(super) mod tests {")
-        .next()
-        .expect("split yields a first part");
-    assert!(
-        !host_code.contains(".search("),
-        "the host calls `search` without an order; call `search_ordered`"
-    );
-}
-
 #[test]
 fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() {
-    use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
     let recorder = Arc::new(OrderRecorder {
         orders: Mutex::default(),
     });
     let mut fixture = fixture();
     fixture.add_gadget(Arc::clone(&recorder) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -2998,18 +3137,18 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
         .lock()
         .expect("not poisoned")
         .iter()
-        .map(|order| match order {
-            SearchOrder::Host {
-                generation,
-                sequence,
-            } => (*generation, *sequence),
-            SearchOrder::Latest => panic!("the host gave a call no order"),
-        })
+        .copied()
         .collect();
     assert_eq!(keys.len(), 4, "{keys:?}");
     assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "{keys:?}");
-    assert_eq!(keys[0].0, keys[1].0, "a refresh belongs to its search");
-    assert_eq!(keys[2].0, keys[3].0, "a refresh belongs to its search");
+    assert_eq!(
+        keys[0].generation, keys[1].generation,
+        "a refresh belongs to its search"
+    );
+    assert_eq!(
+        keys[2].generation, keys[3].generation,
+        "a refresh belongs to its search"
+    );
 }
 
 // ---- when the definitive "no inline" goes out ------------
@@ -3022,8 +3161,7 @@ fn lines_while_a_slow_gadget_answers(quick: MockGadget) -> Vec<String> {
     fixture.add_gadget(Arc::new(quick));
     let (slow, _sink_slot) = RefreshGadget::new();
     fixture.add_gadget(Arc::clone(&slow) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     for slot in &host.slots {
@@ -3269,19 +3407,12 @@ fn a_refused_inline_costs_a_note_once_per_two_seconds_and_never_the_rows() {
 #[test]
 fn running_the_inline_hands_its_command_to_the_gadget_that_drew_it() {
     let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
-    let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+    let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
-    host.execute_inline(
-        &gid("calc"),
-        "answer",
-        serial,
-        Slot::Primary,
-        None,
-        &*services,
-    )
-    .expect("runs");
+    host.execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
+        .expect("runs");
 
     assert_eq!(gadget.ran(), ["calc-run"]);
 }
@@ -3289,7 +3420,7 @@ fn running_the_inline_hands_its_command_to_the_gadget_that_drew_it() {
 #[test]
 fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
     let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
-    let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+    let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
@@ -3299,7 +3430,7 @@ fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
         ("answer", serial, Slot::Secondary),
     ] {
         let effects = host
-            .execute_inline(&gid("calc"), key, serial, slot, None, &*services)
+            .execute_inline(&gid("calc"), key, serial, slot, None)
             .expect("a stale inline is dropped quietly");
         assert!(effects.is_empty());
     }
@@ -3307,15 +3438,8 @@ fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
 
     // A new search drops the inline of the old one.
     let _ = search_messages(&host, "qq");
-    host.execute_inline(
-        &gid("calc"),
-        "answer",
-        serial,
-        Slot::Primary,
-        None,
-        &*services,
-    )
-    .expect("dropped quietly");
+    host.execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
+        .expect("dropped quietly");
     assert!(
         gadget.ran().is_empty(),
         "the serial belongs to the earlier search"
@@ -3325,7 +3449,7 @@ fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
 #[test]
 fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
     let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900), taking_back()]);
-    let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+    let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
@@ -3337,14 +3461,7 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
         Some("inline none")
     );
     let effects = host
-        .execute_inline(
-            &gid("calc"),
-            "answer",
-            serial,
-            Slot::Primary,
-            None,
-            &*services,
-        )
+        .execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
         .expect("a withdrawn inline is dropped quietly");
 
     assert!(effects.is_empty());
@@ -3427,7 +3544,7 @@ fn last_inline(received: &Received) -> Option<String> {
 #[test]
 fn turning_off_the_gadget_whose_inline_shows_brings_up_the_next_offer() {
     let first = ScriptedGadget::new("a", vec![offering("a", "k", 900)]);
-    let (host, services) = started_inline_host(vec![
+    let (host, _) = started_inline_host(vec![
         (Arc::clone(&first), GadgetSourceKind::User),
         (
             ScriptedGadget::new("b", vec![offering("b", "k", 400)]),
@@ -3444,7 +3561,7 @@ fn turning_off_the_gadget_whose_inline_shows_brings_up_the_next_offer() {
         last_inline(&received).as_deref(),
         Some("inline b/k (refreshed)")
     );
-    host.execute_inline(&gid("a"), "k", serial, Slot::Primary, None, &*services)
+    host.execute_inline(&gid("a"), "k", serial, Slot::Primary, None)
         .expect("a withdrawn inline is dropped quietly");
     assert!(first.ran().is_empty(), "{:?}", first.ran());
 }
@@ -3563,11 +3680,16 @@ struct FailingStart {
 }
 
 impl ErasedSearch for FailingStart {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         Some(offering("failing", "k", 900))
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()
             .expect("not poisoned")
@@ -3610,9 +3732,7 @@ fn an_inline_offered_during_a_start_that_fails_leaves_the_screen() {
         }),
         GadgetSourceKind::User,
     );
-    let services = Arc::clone(&fixture.services);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     let starting = Arc::clone(&host);
@@ -3627,15 +3747,8 @@ fn an_inline_offered_during_a_start_that_fails_leaves_the_screen() {
     start.join().expect("the start does not panic");
 
     assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
-    host.execute_inline(
-        &gid("failing"),
-        "k",
-        serial,
-        Slot::Primary,
-        None,
-        &*services,
-    )
-    .expect("a withdrawn inline is dropped quietly");
+    host.execute_inline(&gid("failing"), "k", serial, Slot::Primary, None)
+        .expect("a withdrawn inline is dropped quietly");
     assert!(ran.lock().expect("not poisoned").is_empty());
 }
 
@@ -3714,8 +3827,7 @@ fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystr
     let mut fixture = fixture();
     let (gadget, sink_slot) = RefreshGadget::new();
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    let context = fixture.context();
-    fixture.host.initialize_and_start(context);
+    fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -3762,14 +3874,14 @@ fn an_action_that_asks_for_a_refresh_refreshes() {
     arrived.try_iter().for_each(drop);
     host.slots[0].gadget.set_effect_sink(Arc::new(ServicesSink {
         services: Arc::clone(&services) as Arc<dyn HostServices>,
-        problems: Arc::clone(&host.problem_notes),
+        status: Arc::clone(&host.status),
         refresh: Arc::clone(&host.refresh),
         console: host.console().clone(),
     }));
 
     let leftover = apply_effects(
         &*services,
-        &host.problem_notes,
+        &host.status,
         &host.refresh,
         &Collector::new(false).log(),
         &gid("refresher"),
@@ -3795,7 +3907,7 @@ fn a_shortcut_that_asks_for_a_refresh_refreshes() {
 
     let leftover = apply_effects(
         &*services,
-        &host.problem_notes,
+        &host.status,
         &host.refresh,
         &Collector::new(false).log(),
         &gid("refresher"),
@@ -3835,10 +3947,7 @@ fn execute_with(
     fixture.host.set_console(collector.log());
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
-    entry.actions = EntryActions {
-        primary: Some(Action::labeled("Do", "do-it".to_string())),
-        ..EntryActions::new()
-    };
+    entry.actions = Actions::new().primary("Do", "do-it".to_string());
     fixture
         .host
         .entry_store
@@ -3846,12 +3955,7 @@ fn execute_with(
 
     let effects = fixture
         .host
-        .execute(
-            &address("gadget-a", "e1"),
-            Slot::Primary,
-            None,
-            &*fixture.services,
-        )
+        .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .expect("executes");
     // The collector's first record announces the console itself.
     let records = collector.records().into_iter().skip(1).collect();
@@ -3897,22 +4001,16 @@ fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::co
     fixture.host.set_console(collector.log());
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry(item_id, 1);
-    entry.actions = EntryActions {
-        open_settings: Some(Action::unlabeled("settings".to_string())),
-        ..EntryActions::new().primary("Do", "do-it".to_string())
-    };
+    entry.actions = Actions::new()
+        .primary("Do", "do-it".to_string())
+        .open_settings("settings".to_string());
     fixture
         .host
         .entry_store
         .insert(generation, &gid("gadget-a"), &[entry]);
     fixture
         .host
-        .execute(
-            &address("gadget-a", item_id),
-            slot,
-            None,
-            &*fixture.services,
-        )
+        .execute(&address("gadget-a", item_id), slot, None)
         .expect("executes");
     collector.records().into_iter().skip(1).collect()
 }
@@ -3953,12 +4051,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget
 
     let effects = fixture
         .host
-        .execute(
-            &address("gadget-a", "missing"),
-            Slot::Primary,
-            None,
-            &*fixture.services,
-        )
+        .execute(&address("gadget-a", "missing"), Slot::Primary, None)
         .expect("executes");
 
     assert_eq!(effects, []);
@@ -4176,16 +4269,13 @@ fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
         on_press: Mutex::new(None),
     }));
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     assert_eq!(
         registered_keys(&fixture.services),
         vec!["global_shortcut", "gadgets.things.openShortcut"]
     );
-    assert_eq!(
-        fixture.services.calls(),
-        vec!["emit ShortcutProblemsChanged"]
-    );
+    assert!(fixture.services.calls().is_empty());
     assert!(fixture.host.shortcut_problems().is_empty());
 }
 
@@ -4203,7 +4293,7 @@ fn a_gadget_that_is_switched_off_registers_no_shortcut() {
         .enabled
         .store(false, Ordering::Relaxed);
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     assert_eq!(registered_keys(&fixture.services), vec!["global_shortcut"]);
 }
@@ -4214,7 +4304,7 @@ fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
     fixture
         .store
         .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     press(&fixture.services, LAUNCHER_SETTINGS_KEY);
 
@@ -4266,7 +4356,7 @@ fn press_shortcut_answering_after(
     }));
     let collector = Collector::new(true);
     fixture.host.set_console(collector.log());
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
     prepare(&fixture);
 
     press(&fixture.services, "gadgets.things.openShortcut");
@@ -4309,7 +4399,7 @@ fn a_shortcuts_view_keeps_the_argument_and_the_query_it_asked_for() {
 fn a_gadget_shortcut_without_effects_leaves_the_launcher_alone() {
     let (calls, records) = press_shortcut_answering(NativeOutcome::none());
 
-    assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+    assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
@@ -4336,9 +4426,7 @@ fn trigger_lines(collector: &Collector) -> Vec<Arc<torchsnap_base::console::Reco
 fn a_shortcut_triggered_by_name_does_what_its_key_press_does() {
     let (fixture, collector) = fixture_with_a_shortcut();
 
-    fixture
-        .host
-        .trigger_shortcut(&*fixture.services(), "things", "open");
+    fixture.host.trigger_shortcut("things", "open");
 
     assert_eq!(
         fixture.services.calls(),
@@ -4354,9 +4442,7 @@ fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
         fixture.host.slots[0]
             .enabled
             .store(active, Ordering::Relaxed);
-        fixture
-            .host
-            .trigger_shortcut(&*fixture.services(), gadget, shortcut);
+        fixture.host.trigger_shortcut(gadget, shortcut);
         assert!(fixture.services.calls().is_empty());
         let records = trigger_lines(&collector);
         assert_eq!(records.len(), 1, "{records:#?}");
@@ -4392,13 +4478,7 @@ fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
     ] {
         let (calls, records) = press_shortcut_answering(outcome);
 
-        assert_eq!(
-            calls,
-            vec![
-                "emit ShortcutProblemsChanged".to_string(),
-                effect.to_string()
-            ],
-        );
+        assert_eq!(calls, vec![effect.to_string()],);
         assert_eq!(records.len(), 0, "{effect}: {records:#?}");
     }
 }
@@ -4419,7 +4499,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
         let name = effect.name();
         let (calls, records) = press_shortcut_answering(outcome_of(vec![effect]));
 
-        assert_eq!(calls, vec!["emit ShortcutProblemsChanged"], "{name}");
+        assert!(calls.is_empty(), "{name}: {calls:?}");
         assert_eq!(records.len(), 1, "{name}: {records:#?}");
         assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
         assert_eq!(records[0].gadget.as_deref(), Some("things"));
@@ -4435,7 +4515,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
 fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
     let (calls, records) = press_shortcut_answering(outcome_of(vec![Effect::CloseView; 1_000]));
 
-    assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+    assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(records.len(), 1, "{} records", records.len());
     assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
     assert!(
@@ -4474,14 +4554,11 @@ fn a_failing_gadget_shortcut_handler_does_not_reach_the_host() {
         id: gid("things"),
         on_press: Mutex::new(None),
     }));
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     press(&fixture.services, "gadgets.things.openShortcut");
 
-    assert_eq!(
-        fixture.services.calls(),
-        vec!["emit ShortcutProblemsChanged"]
-    );
+    assert!(fixture.services.calls().is_empty());
 }
 
 #[test]
@@ -4504,7 +4581,7 @@ fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
             "held by another app".to_string(),
         );
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     assert_eq!(registered_keys(&fixture.services), vec!["global_shortcut"]);
     assert!(matches!(
@@ -4520,7 +4597,7 @@ fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
 fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() {
     let fixture = fixture();
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
     assert_eq!(
         fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
         Some(&ShortcutProblem::Missing)
@@ -4529,7 +4606,7 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
     fixture
         .store
         .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("NotAKey+++"));
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
     assert!(matches!(
         fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
         Some(ShortcutProblem::Invalid { .. })
@@ -4586,24 +4663,20 @@ fn current_thread_runtime() -> tokio::runtime::Runtime {
         .expect("a current-thread runtime builds")
 }
 
-/// The pieces of a reactor test: the host and its services behind
-/// `Arc`s, and the channel the test owns, so that dropping the sender
+/// The pieces of a reactor test: the host behind an `Arc`, and the channel the test owns, so that dropping the sender
 /// ends the loop.
 struct Reactor {
     host: Arc<GadgetHost>,
-    services: Arc<dyn HostServices>,
     signals: mpsc::Sender<()>,
     receiver: mpsc::Receiver<()>,
 }
 
 fn reactor_of(fixture: Fixture) -> (Reactor, Arc<RecordingHost>) {
     let (signals, receiver) = mpsc::channel(1);
-    let services = fixture.services();
     let recording = Arc::clone(&fixture.services);
     (
         Reactor {
             host: Arc::new(fixture.host),
-            services,
             signals,
             receiver,
         },
@@ -4645,11 +4718,7 @@ fn the_reactor_does_not_starve_other_tasks_while_registering() {
     // registration itself runs where `torchsnap_base::runtime::spawn_blocking`
     // puts it, on the process-wide runtime's pool.
     current_thread_runtime().block_on(async {
-        let task = tokio::spawn(run_shortcut_reactor(
-            reactor.host,
-            reactor.services,
-            reactor.receiver,
-        ));
+        let task = tokio::spawn(run_shortcut_reactor(reactor.host, reactor.receiver));
         reactor.signals.send(()).await.expect("the reactor listens");
         entered_receiver.await.expect("the registration started");
         order.lock().expect("not poisoned").push("other ran");
@@ -4680,7 +4749,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
         0 => RegisterBehaviour::Apply,
         _ => RegisterBehaviour::Unanswered { applied: false },
     });
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
     assert_eq!(
         rejection(&fixture, "gadgets.a.openShortcut").as_deref(),
         Some("held by another app")
@@ -4699,7 +4768,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
         id: gid("c"),
         on_press: Mutex::new(None),
     }));
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     assert_eq!(
         rejection(&fixture, "gadgets.a.openShortcut").as_deref(),
@@ -4718,13 +4787,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
             "{changed} was not registered"
         );
     }
-    assert_eq!(
-        fixture.services.calls(),
-        vec![
-            "emit ShortcutProblemsChanged",
-            "emit ShortcutProblemsChanged"
-        ]
-    );
+    assert!(fixture.services.calls().is_empty());
 }
 
 #[test]
@@ -4734,7 +4797,7 @@ fn a_planning_problem_survives_an_unanswered_registration() {
         applied: false,
     });
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     assert_eq!(
         fixture
@@ -4754,7 +4817,7 @@ fn a_first_registration_that_is_not_answered_marks_every_requested_key() {
         applied: false,
     });
 
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
 
     for key in [LAUNCHER_SETTINGS_KEY, "gadgets.a.openShortcut"] {
         assert_eq!(
@@ -4782,7 +4845,7 @@ fn the_reactor_tries_once_more_after_an_unanswered_registration() {
         1 => RegisterBehaviour::Unanswered { applied: true },
         _ => RegisterBehaviour::Apply,
     });
-    fixture.host.register_all_shortcuts(&fixture.services());
+    fixture.host.register_all_shortcuts();
     assert!(rejection(&fixture, LAUNCHER_SETTINGS_KEY).is_some());
     // The OS lets go of the combo, and the next registration does not
     // answer in time although it registered.
@@ -4796,11 +4859,7 @@ fn the_reactor_tries_once_more_after_an_unanswered_registration() {
     let host = Arc::clone(&reactor.host);
 
     current_thread_runtime().block_on(async {
-        let task = tokio::spawn(run_shortcut_reactor(
-            reactor.host,
-            reactor.services,
-            reactor.receiver,
-        ));
+        let task = tokio::spawn(run_shortcut_reactor(reactor.host, reactor.receiver));
         reactor.signals.send(()).await.expect("the reactor listens");
         drop(reactor.signals);
         task.await.expect("the reactor ended");
@@ -4834,11 +4893,7 @@ fn the_reactor_does_not_retry_a_retry() {
     let (reactor, services) = reactor_of(fixture);
 
     current_thread_runtime().block_on(async {
-        let task = tokio::spawn(run_shortcut_reactor(
-            reactor.host,
-            reactor.services,
-            reactor.receiver,
-        ));
+        let task = tokio::spawn(run_shortcut_reactor(reactor.host, reactor.receiver));
         reactor.signals.send(()).await.expect("the reactor listens");
         drop(reactor.signals);
         task.await.expect("the reactor ended");
@@ -4870,11 +4925,7 @@ fn the_reactor_survives_a_registration_that_panics() {
     let (reactor, services) = reactor_of(fixture);
 
     current_thread_runtime().block_on(async {
-        let task = tokio::spawn(run_shortcut_reactor(
-            reactor.host,
-            reactor.services,
-            reactor.receiver,
-        ));
+        let task = tokio::spawn(run_shortcut_reactor(reactor.host, reactor.receiver));
         reactor.signals.send(()).await.expect("the reactor listens");
         // The second signal comes while the first registration runs,
         // after the loop drained its queue, so it is a round of its own.

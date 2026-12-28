@@ -181,8 +181,6 @@ pub enum PostAction {
     Dismiss,
     /// Leave the launcher as it is.
     KeepOpen,
-    /// End the process (the "Quit Torchsnap" entry).
-    Quit,
     /// The gadget whose action ran asked for one of its views.
     OpenView(ViewAsk),
 }

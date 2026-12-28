@@ -1056,11 +1056,11 @@ fn watched_notes(
     pool: &ImagePool,
     gadget_id: &str,
 ) -> (
-    Arc<crate::host_api::gadget_status::ProblemNotes>,
+    Arc<crate::host_api::gadget_status::GadgetStatusStore>,
     torchsnap_base::console::Collector,
 ) {
     let collector = torchsnap_base::console::Collector::new(true);
-    let problems = Arc::new(crate::host_api::gadget_status::ProblemNotes::default());
+    let problems = Arc::new(crate::host_api::gadget_status::GadgetStatusStore::default());
     pool.watch_gadget(crate::host_api::gadget_status::HostNotes::new(
         &gid(gadget_id),
         Arc::clone(&problems),
@@ -1070,16 +1070,13 @@ fn watched_notes(
 }
 
 fn pictures_note(
-    problems: &crate::host_api::gadget_status::ProblemNotes,
+    problems: &crate::host_api::gadget_status::GadgetStatusStore,
     gadget_id: &str,
 ) -> Option<String> {
-    problems
-        .host_notes()
-        .remove(gadget_id)
-        .unwrap_or_default()
+    crate::host_api::gadget_status::notes_of(problems, &gid(gadget_id))
         .into_iter()
-        .find(|note| note.kind == crate::host_api::gadget_status::HostNoteKind::Pictures)
-        .map(|note| note.text)
+        .find(|(kind, _)| *kind == crate::host_api::gadget_status::HostNoteKind::Pictures)
+        .map(|(_, text)| text)
 }
 
 fn host_records(
@@ -1150,43 +1147,6 @@ fn the_end_of_a_decode_that_hung_before_a_start_leaves_a_later_note() {
     );
     drop(new_gate);
     finished(new);
-}
-
-#[test]
-fn a_note_that_calls_into_the_pool_does_not_deadlock_it() {
-    let (clock, now) = manual_clock();
-    let pool: &'static ImagePool = Box::leak(Box::new(ImagePool::new(2).with_clock(clock)));
-    let problems = Arc::new(crate::host_api::gadget_status::ProblemNotes::default());
-    let (called, called_at) = channel();
-    problems.set_on_change(move || {
-        let _ = pool.pending();
-        let taken = pool.spawn_for(website("note.example"), || ()).is_ok();
-        torchsnap_base::best_effort::discard(called.send(taken), "the test may be over");
-    });
-    pool.watch_gadget(crate::host_api::gadget_status::HostNotes::new(
-        &gid("g"),
-        Arc::clone(&problems),
-        torchsnap_base::console::Collector::new(true)
-            .log()
-            .for_gadget("g"),
-    ));
-    let (entered, entered_at) = channel();
-    let (gate, at) = channel();
-    let job = pool
-        .spawn_for(gadget("g"), entering(entered, at))
-        .expect("room");
-    entered_at
-        .recv_timeout(GATE_TIMEOUT)
-        .expect("the job starts");
-    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
-
-    // The check runs on a thread of its own, so a deadlock fails the
-    // test at the timeout instead of hanging it.
-    std::thread::spawn(move || pool.check_overdue());
-
-    assert_eq!(called_at.recv_timeout(SHORT_TIMEOUT), Ok(true));
-    drop(gate);
-    finished(job);
 }
 
 #[test]

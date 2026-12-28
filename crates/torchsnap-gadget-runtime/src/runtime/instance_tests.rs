@@ -18,10 +18,10 @@ fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
 
 // ---- slow-call reports and the gadget's card --------------
 
-use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, HostNotes};
 
 /// A report whose notes reach `notes` for the gadget "slowpoke".
-fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_base::console::Collector) {
+fn report_on(notes: &Arc<GadgetStatusStore>) -> (SlowReport, torchsnap_base::console::Collector) {
     let collector = torchsnap_base::console::Collector::new(true);
     let report = SlowReport::new(collector.log());
     report.set_host_notes(HostNotes::new(
@@ -32,17 +32,21 @@ fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_base::console:
     (report, collector)
 }
 
-fn slow_note(notes: &ProblemNotes) -> Option<String> {
-    notes
-        .host_notes()
-        .get("slowpoke")
-        .and_then(|kept| kept.iter().find(|note| note.kind == HostNoteKind::SlowCall))
-        .map(|note| note.text.clone())
+fn slow_note(notes: &GadgetStatusStore) -> Option<String> {
+    torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        notes,
+        &torchsnap_gadget_manifest::test_support::gid("slowpoke"),
+    )
+    .into_iter()
+    .find(|(kind, _)| {
+        *kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall
+    })
+    .map(|(_, text)| text)
 }
 
 #[test]
 fn a_slow_call_puts_a_note_on_the_card_and_its_end_clears_it() {
-    let notes = Arc::new(ProblemNotes::default());
+    let notes = Arc::new(GadgetStatusStore::default());
     let (report, _collector) = report_on(&notes);
 
     report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
@@ -103,7 +107,7 @@ fn a_turn_off_is_named_over_the_time_limit() {
 
 #[test]
 fn a_retired_report_takes_the_note_of_a_call_that_never_ends() {
-    let notes = Arc::new(ProblemNotes::default());
+    let notes = Arc::new(GadgetStatusStore::default());
     let (report, _collector) = report_on(&notes);
     report.slow("update", Duration::from_secs(10), Duration::from_secs(120));
 
@@ -114,7 +118,7 @@ fn a_retired_report_takes_the_note_of_a_call_that_never_ends() {
 
 #[test]
 fn an_old_instance_end_does_not_touch_the_new_instance_note() {
-    let notes = Arc::new(ProblemNotes::default());
+    let notes = Arc::new(GadgetStatusStore::default());
     let (old, _old_records) = report_on(&notes);
     let (new, _new_records) = report_on(&notes);
     old.slow("update", Duration::from_secs(10), Duration::from_secs(120));

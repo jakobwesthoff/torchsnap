@@ -77,11 +77,8 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
             vec!["CREATE TABLE _gate_probe (id INTEGER PRIMARY KEY);".to_owned()],
             std::time::Duration::from_secs(10),
         ))),
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(paths))),
+        ..Default::default()
     };
     (caps, dir)
 }
@@ -97,22 +94,6 @@ fn versioned(name: &str) -> String {
 }
 
 /// Caps with nothing provisioned.
-fn empty_caps() -> ProvisionedCaps {
-    ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    }
-}
-
 // ----- split_import --------------------------------------
 
 #[test]
@@ -141,7 +122,7 @@ fn split_a_name_without_an_interface_returns_none() {
 #[test]
 fn no_interface_is_both_ungated_and_gated() {
     for name in UNGATED_HOST {
-        assert!(!GATED.contains(name), "{name}");
+        assert!(!GATED.iter().any(|(gated, _)| gated == name), "{name}");
     }
 }
 
@@ -180,7 +161,7 @@ fn unprovisioned_caps_fail_check() {
 
 #[test]
 fn no_gated_interface_provisioned_with_empty_caps() {
-    let caps = empty_caps();
+    let caps = ProvisionedCaps::default();
     for name in [
         "clipboard",
         "sql-storage",
@@ -202,8 +183,12 @@ fn settings_and_frecency_need_no_permission() {
         versioned("torchsnap:host/settings@TRACK.0"),
         versioned("torchsnap:host/frecency@TRACK.0"),
     ];
-    validate_imports(imports.iter().map(String::as_str), &empty_caps(), &gid("g"))
-        .expect("a gadget reads its own settings and usage without a grant");
+    validate_imports(
+        imports.iter().map(String::as_str),
+        &ProvisionedCaps::default(),
+        &gid("g"),
+    )
+    .expect("a gadget reads its own settings and usage without a grant");
 }
 
 #[test]
@@ -214,8 +199,10 @@ fn unknown_interface_is_not_provisioned() {
 
 #[test]
 fn individual_cap_presence_checked_correctly() {
-    let mut caps = empty_caps();
-    caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(())))));
+    let caps = ProvisionedCaps {
+        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
+        ..Default::default()
+    };
     assert!(is_provisioned("clipboard", &caps));
     assert!(!is_provisioned("sql-storage", &caps));
 }
@@ -229,8 +216,13 @@ fn individual_cap_presence_checked_correctly() {
 fn validate_passes_for_minimal_gadget_with_empty_caps() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(MINIMAL_GADGET_WASM);
-    validate(&component, runtime.engine(), &empty_caps(), &gid("minimal"))
-        .expect("minimal gadget should pass with no caps");
+    validate(
+        &component,
+        runtime.engine(),
+        &ProvisionedCaps::default(),
+        &gid("minimal"),
+    )
+    .expect("minimal gadget should pass with no caps");
 }
 
 /// A gadget that only sleeps imports `requests` and nothing gated, so it
@@ -248,11 +240,11 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
         imports.iter().any(|name| name.contains("host/requests@")),
         "{imports:?}"
     );
-    for gated in GATED {
+    for (gated, _) in GATED {
         assert!(
             !imports
                 .iter()
-                .any(|name| split_import(name) == Some((HOST_PACKAGE, gated))),
+                .any(|name| split_import(name) == Some((HOST_PACKAGE, *gated))),
             "{gated}: {imports:?}"
         );
     }
@@ -260,7 +252,7 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
     validate(
         &component,
         runtime.engine(),
-        &empty_caps(),
+        &ProvisionedCaps::default(),
         &gid("requests"),
     )
     .expect("the requests import is open to every gadget");
@@ -329,6 +321,41 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
     assert!(message.contains("[website-metadata]"), "{message}");
 }
 
+/// The gate is the one check for an import without its capability, so each
+/// gated interface is pinned to the capability that opens it.
+#[test]
+fn each_gated_interface_is_refused_without_its_own_capability() {
+    type Withdraw = fn(&mut ProvisionedCaps);
+    let withdrawals: [(&str, Withdraw); 8] = [
+        ("clipboard", |caps| caps.clipboard = None),
+        ("command", |caps| caps.command = None),
+        ("filesystem", |caps| caps.filesystem = None),
+        ("http", |caps| caps.http = None),
+        ("opener", |caps| caps.opener = None),
+        ("path-resolver", |caps| caps.path_resolver = None),
+        ("sql-storage", |caps| caps.sql_storage = None),
+        ("website-metadata", |caps| caps.website_metadata = None),
+    ];
+    assert_eq!(
+        withdrawals.map(|(interface, _)| interface).as_slice(),
+        GATED.iter().map(|(gated, _)| *gated).collect::<Vec<_>>(),
+        "every gated interface has its case"
+    );
+
+    for (interface, withdraw) in withdrawals {
+        let (mut caps, _dir) = async_caps();
+        let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
+        validate_imports([import.as_str()].into_iter(), &caps, &gid("g")).expect("granted");
+
+        withdraw(&mut caps);
+
+        let error = validate_imports([import.as_str()].into_iter(), &caps, &gid("g"))
+            .expect_err("without its capability")
+            .to_string();
+        assert!(error.ends_with(&format!("[{interface}]")), "{error}");
+    }
+}
+
 /// The opener-http fixture imports `opener` and `path-resolver`.
 /// With full caps (which includes both), it passes.
 #[test]
@@ -349,7 +376,7 @@ fn validate_rejects_missing_gated_imports() {
     let err = validate(
         &component,
         runtime.engine(),
-        &empty_caps(),
+        &ProvisionedCaps::default(),
         &gid("test-gadget"),
     )
     .expect_err("should fail with empty caps");
@@ -391,8 +418,13 @@ fn validate_lists_only_missing_interfaces() {
 fn validate_error_is_sorted() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
-    let err = validate(&component, runtime.engine(), &empty_caps(), &gid("test"))
-        .expect_err("should fail");
+    let err = validate(
+        &component,
+        runtime.engine(),
+        &ProvisionedCaps::default(),
+        &gid("test"),
+    )
+    .expect_err("should fail");
     let msg = format!("{err}");
     let start = msg.find('[').expect("has [") + 1;
     let end = msg.find(']').expect("has ]");
@@ -497,7 +529,7 @@ fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
 
 /// Every import of the world, read from the WIT files: closes the
 /// hand-synced lists of old. A new import the gate does not
-/// classify, or a gated one without a capability arm, fails here.
+/// classify, or one the table of gated interfaces lacks, fails here.
 #[test]
 fn every_import_of_the_world_is_classified() {
     let mut resolve = wit_parser::Resolve::default();
@@ -523,29 +555,17 @@ fn every_import_of_the_world_is_classified() {
         }
     }
     gated.sort();
-    let mut table = GATED.to_vec();
+    let mut table: Vec<&str> = GATED.iter().map(|(interface, _)| *interface).collect();
     table.sort();
     assert_eq!(gated, table);
-}
-
-#[test]
-fn every_gated_interface_has_a_capability_arm() {
-    let full = full_caps().0;
-    for interface in GATED {
-        // `full_caps` leaves this capability unprovisioned.
-        if *interface != "website-metadata" {
-            assert!(is_provisioned(interface, &full), "{interface}");
-        }
-        assert!(!is_provisioned(interface, &empty_caps()), "{interface}");
-    }
 }
 
 #[test]
 fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
     let zzz = versioned("torchsnap:gadget/zzz@TRACK.0");
     let imports = ["wasi:cli/stdout@0.2.9", zzz.as_str(), "foo:bar/x@1.0.0"];
-    let error =
-        validate_imports(imports.into_iter(), &empty_caps(), &gid("g")).expect_err("unknown");
+    let error = validate_imports(imports.into_iter(), &ProvisionedCaps::default(), &gid("g"))
+        .expect_err("unknown");
     assert_eq!(
         error.to_string(),
         format!(

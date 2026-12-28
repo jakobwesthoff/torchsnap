@@ -49,7 +49,7 @@ fn catalog_entry_opens_the_history_view() {
     let primary = entries[0].actions.primary.as_ref().expect("primary action");
     assert_eq!(primary.command, Command::ShowHistory);
 
-    let outcome = Search::execute(&gadget, Command::ShowHistory).expect("runs");
+    let outcome = Search::execute(&gadget, Command::ShowHistory, None).expect("runs");
     assert_eq!(outcome, NativeOutcome::open_view("history"));
 }
 
@@ -58,7 +58,7 @@ fn the_shortcut_opens_the_history_view() {
     let dir = tempfile::tempdir().expect("tempdir");
     let gadget = gadget_with_data_dir(dir.path());
 
-    let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard").expect("runs");
+    let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard", None).expect("runs");
 
     assert_eq!(outcome, NativeOutcome::open_view("history"));
 }
@@ -187,7 +187,7 @@ fn the_settings_page_before_enable_fails_instead_of_panicking() {
     let stats = gadget.stats("stats").expect_err("no state before enable");
     assert!(format!("{stats:#}").contains("not enabled"));
     let clear = gadget
-        .settings_action("clear-history")
+        .settings_action("clear-history", None)
         .expect_err("no state before enable");
     assert!(format!("{clear:#}").contains("not enabled"));
 }
@@ -253,7 +253,7 @@ fn clearing_the_history_empties_it_and_reloads_the_open_views() {
     gadget.previews.keep("e1", a_preview());
 
     let reply = gadget
-        .settings_action("clear-history")
+        .settings_action("clear-history", None)
         .expect("an enabled gadget answers");
 
     assert_eq!(reply, SettingsActionReply::default());
@@ -279,7 +279,7 @@ fn the_settings_page_items_are_answered_by_their_ids() {
         "{stats:#}"
     );
     let clear = gadget
-        .settings_action("clear_history")
+        .settings_action("clear_history", None)
         .expect_err("only the page's ids are items");
     assert!(
         format!("{clear:#}").contains("has no action \"clear_history\""),
@@ -327,7 +327,7 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
         collector.log().for_gadget(PLUGIN_ID),
     );
     views.start();
-    let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard").expect("runs");
+    let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard", None).expect("runs");
     let [Effect::OpenView(request)] = &outcome.effects[..] else {
         panic!("one view to open, got {:?}", outcome.effects);
     };

@@ -1211,9 +1211,6 @@ impl Launcher {
                     }));
                 }
                 Ok(PostAction::KeepOpen) => return,
-                Ok(PostAction::Quit) => {
-                    return torchsnap_ui::released::ignore_released(cx.update(|_, cx| cx.quit()));
-                }
                 Ok(PostAction::OpenView(ask)) => {
                     // A view an action asks for is its own gadget's.
                     let gadget = match &target.address {

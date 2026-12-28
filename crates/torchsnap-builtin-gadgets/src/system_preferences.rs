@@ -24,7 +24,8 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
@@ -33,9 +34,7 @@ use anyhow::Context;
 use crate::ports::icon::{entry_icon, icon_key};
 use crate::ports::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -43,11 +42,12 @@ use torchsnap_storage::StorageKey;
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
+const ID_TEXT: &str = "app-torchsnap-system-preferences";
+
 /// The id of the settings page's rescan button.
 /// The id of the gadget, built once from a literal that follows the id rule.
-static ID: LazyLock<GadgetId> = LazyLock::new(|| {
-    GadgetId::new("app-torchsnap-system-preferences").expect("a literal that follows the id rule")
-});
+static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new(ID_TEXT).expect("a literal that follows the id rule"));
 
 const RESCAN_ACTION: &str = "rescan";
 
@@ -200,7 +200,7 @@ pub fn gadget_id() -> &'static GadgetId {
 
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
-        id: "app-torchsnap-system-preferences",
+        id: ID_TEXT,
         label: "System Settings",
         description: "Search and open the system's settings pages",
         icon: "heroicons:cog-8-tooth",
@@ -235,7 +235,11 @@ impl Gadget for SystemPreferencesGadget {
 
     /// Runs on the host's blocking pool, so the discovery it waits for
     /// does not hold up the settings window.
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
             RESCAN_ACTION => Ok(self.rescan()),
             other => anyhow::bail!("the system settings page has no action \"{other}\""),
@@ -250,8 +254,8 @@ pub enum Command {
 }
 
 /// Enter opens the pane.
-fn pane_actions(pane_id: &str) -> EntryActions<Command> {
-    EntryActions::new().primary("Open", Command::OpenPane(pane_id.to_string()))
+fn pane_actions(pane_id: &str) -> Actions<Command> {
+    Actions::new().primary("Open", Command::OpenPane(pane_id.to_string()))
 }
 
 impl Search for SystemPreferencesGadget {
@@ -283,7 +287,11 @@ impl Search for SystemPreferencesGadget {
             .collect()
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        command: Command,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         let Command::OpenPane(pane_id) = command;
         self.discovery
             .open(&pane_id, &OpenLimit::within(OPEN_TIMEOUT))

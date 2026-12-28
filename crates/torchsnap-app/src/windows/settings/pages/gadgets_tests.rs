@@ -586,8 +586,7 @@ fn each_gadget_the_loader_skipped_gets_a_card_and_a_clean_start_gets_none(cx: &m
         load_failure("Weather", "manifest.toml is not valid"),
         load_failure("notes.tsgadget", "not a zip archive"),
     ]);
-    rig.gadgets
-        .announce(crate::ports::gadgets::GadgetsChange::Resync);
+    cx_window.update(|_, cx| crate::test_support::gadgets::reread_list(cx));
     cx_window.run_until_parked();
 
     assert!(cx_window.debug_bounds("gadget-load-failure-0").is_some());
@@ -603,8 +602,7 @@ fn fail_to_load(
     failures: Vec<torchsnap_gadget_host::LoadFailure>,
 ) {
     rig.gadgets.set_load_failures(failures);
-    rig.gadgets
-        .announce(crate::ports::gadgets::GadgetsChange::Resync);
+    cx.update(|_, cx| crate::test_support::gadgets::reread_list(cx));
     cx.run_until_parked();
 }
 

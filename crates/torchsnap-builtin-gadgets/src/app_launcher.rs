@@ -37,7 +37,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use anyhow::Context;
 
@@ -47,9 +48,7 @@ use torchsnap_base::time::now_unix_seconds;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -59,12 +58,13 @@ use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, encode_
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
 
+const ID_TEXT: &str = "app-torchsnap-launcher";
+
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
 /// The id of the gadget, built once from a literal that follows the id rule.
-static ID: LazyLock<GadgetId> = LazyLock::new(|| {
-    GadgetId::new("app-torchsnap-launcher").expect("a literal that follows the id rule")
-});
+static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new(ID_TEXT).expect("a literal that follows the id rule"));
 
 const REFRESH_INTERVAL_SECS: i64 = 300; // 5 minutes
 
@@ -453,7 +453,7 @@ pub fn gadget_id() -> &'static GadgetId {
 
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
-        id: "app-torchsnap-launcher",
+        id: ID_TEXT,
         label: "App Launcher",
         description: "Search and launch installed applications",
         icon: "heroicons:magnifying-glass",
@@ -522,7 +522,11 @@ impl Gadget for AppLauncherGadget {
 
     /// Runs on the host's blocking pool, so the discovery it waits for
     /// does not hold up the settings window.
-    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<SettingsActionReply> {
         match item {
             RESCAN_ACTION => Ok(self.rescan()),
             other => anyhow::bail!("the app launcher settings page has no action \"{other}\""),
@@ -539,8 +543,8 @@ pub enum Command {
 }
 
 /// Enter opens the app; Cmd+Enter reveals it in the file manager.
-fn app_actions(id: &str) -> EntryActions<Command> {
-    EntryActions::new()
+fn app_actions(id: &str) -> Actions<Command> {
+    Actions::new()
         .primary("Open", Command::Open(id.to_string()))
         .secondary("Reveal in Finder", Command::Reveal(id.to_string()))
 }
@@ -575,7 +579,7 @@ impl ErasedSearch for AppLauncherGadget {
     }
 
     /// Runs the command of an entry's action, as `Listing::new` encoded it.
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         let command = serde_json::from_str::<Command>(command).context("command decode")?;
         match command {
             Command::Open(id) => {

@@ -6,11 +6,11 @@ use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
-use torchsnap_ui_kit::Slot;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Slot};
 
 // ---- LoadFailure -----------------------------------------
 
@@ -67,6 +67,9 @@ pub(super) struct MockGadget {
     prefixes: Vec<String>,
     views: Vec<torchsnap_gadget_ui::ViewInfo>,
     searches: std::sync::atomic::AtomicUsize,
+    /// `search` panics from this call on, counted from 1.
+    panics_from_search: Option<usize>,
+    panics_in_entries: bool,
     catalog_entries: Vec<CatalogEntry>,
     search_response: Option<GadgetResponse>,
     may_offer_inline: bool,
@@ -83,6 +86,8 @@ impl MockGadget {
             prefixes: vec![],
             views: vec![],
             searches: std::sync::atomic::AtomicUsize::new(0),
+            panics_from_search: None,
+            panics_in_entries: false,
             catalog_entries: vec![],
             search_response: None,
             may_offer_inline: false,
@@ -110,6 +115,21 @@ impl MockGadget {
                 torchsnap_gadget_ui::ViewInfo::new(*name, prefix.map(str::to_owned), false)
             })
             .collect();
+        self
+    }
+
+    pub(super) fn panicking_from_search(mut self, call: usize) -> Self {
+        self.panics_from_search = Some(call);
+        self
+    }
+
+    pub(super) fn panicking_in_entries(mut self) -> Self {
+        self.panics_in_entries = true;
+        self
+    }
+
+    pub(super) fn with_catalog_entries(mut self, entries: Vec<CatalogEntry>) -> Self {
+        self.catalog_entries = entries;
         self
     }
 
@@ -175,15 +195,25 @@ impl Gadget for MockGadget {
 
 impl ErasedSearch for MockGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
+        assert!(!self.panics_in_entries, "gadget bug in entries");
         Arc::from(self.catalog_entries.as_slice())
     }
 
-    fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
-        self.searches.fetch_add(1, Ordering::SeqCst);
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        let call = self.searches.fetch_add(1, Ordering::SeqCst) + 1;
+        assert!(
+            self.panics_from_search.is_none_or(|first| call < first),
+            "gadget bug in search"
+        );
         self.search_response.clone()
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(self.execute_response.clone())
     }
 }
@@ -198,7 +228,7 @@ pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
         score,
         title_positions: Utf16Positions::empty(),
         subtitle_positions: Utf16Positions::empty(),
-        actions: EntryActions::new(),
+        actions: Actions::new(),
     }
 }
 
@@ -212,7 +242,7 @@ fn greeting_entry() -> CatalogEntry {
         subtitle: Some("Hello World WASM gadget".to_owned()),
         icon: Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".to_owned())),
         keywords: vec!["hello".into(), "greet".into(), "test".into()],
-        actions: EntryActions::new().primary("Run", "\"Greet\"".to_owned()),
+        actions: Actions::new().primary("Run", "\"Greet\"".to_owned()),
     }
 }
 
@@ -259,7 +289,7 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
         source,
         dir,
         compile_cache,
-        no_caps(),
+        Arc::default(),
     )
     .expect("bridge");
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -278,8 +308,12 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     frecency.record(&address("catalog-gadget", "greet"));
 
     let search = |gadget: &Arc<dyn Gadget>, query: &str| {
-        let hits =
-            GadgetHost::search_catalogs_static(std::slice::from_ref(gadget), &frecency, query);
+        let hits = GadgetHost::search_catalogs_static(
+            &torchsnap_base::console::testing::quiet_console(),
+            std::slice::from_ref(gadget),
+            &frecency,
+            query,
+        );
         // Everything a row shows. The commands are left out: the two
         // gadgets encode them differently.
         hits.iter()
@@ -311,18 +345,33 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     // The values the native path gives, pinned: a title match is
     // highlighted, a keyword match is not, and the use above lifts the
     // score.
-    let hits = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "hello");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[Arc::clone(&wasm)],
+        &frecency,
+        "hello",
+    );
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].source, "catalog-gadget");
     assert_eq!(hits[0].inner.title_positions.0, vec![4, 5, 6, 7, 8]);
     let unlifted = {
         let (fresh, _fresh_dir) = FrecencyStore::for_tests();
-        GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &fresh, "hello")[0]
-            .inner
-            .score
+        GadgetHost::search_catalogs_static(
+            &torchsnap_base::console::testing::quiet_console(),
+            &[Arc::clone(&wasm)],
+            &fresh,
+            "hello",
+        )[0]
+        .inner
+        .score
     };
     assert!(hits[0].inner.score > unlifted, "the use lifts the score");
-    let keyword = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "test");
+    let keyword = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[Arc::clone(&wasm)],
+        &frecency,
+        "test",
+    );
     assert_eq!(keyword.len(), 1);
     assert!(keyword[0].inner.title_positions.0.is_empty());
     wasm.disable();
@@ -340,7 +389,12 @@ fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "saf");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        "saf",
+    );
 
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].inner.title, "Safari");
@@ -360,7 +414,12 @@ fn a_decomposed_title_lights_the_letters_the_query_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "noir");
+    let hits = GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        "noir",
+    );
 
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].inner.title_positions.0, vec![6, 7, 8, 9]);
@@ -382,16 +441,21 @@ fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Ve
     native.catalog_entries = entries;
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
-    GadgetHost::search_catalogs_static(&[native], &frecency, query)
-        .into_iter()
-        .map(|hit| {
-            (
-                hit.inner.id.as_str().to_owned(),
-                hit.inner.score,
-                hit.inner.title_positions.0,
-            )
-        })
-        .collect()
+    GadgetHost::search_catalogs_static(
+        &torchsnap_base::console::testing::quiet_console(),
+        &[native],
+        &frecency,
+        query,
+    )
+    .into_iter()
+    .map(|hit| {
+        (
+            hit.inner.id.as_str().to_owned(),
+            hit.inner.score,
+            hit.inner.title_positions.0,
+        )
+    })
+    .collect()
 }
 
 #[test]
@@ -482,7 +546,7 @@ fn the_words_of_a_query_may_fall_into_the_title_and_a_keyword() {
 
 // ---- resolve_command -------------------------------------
 
-fn store_with_entry(actions: EntryActions) -> EntryStore {
+fn store_with_entry(actions: Actions<String>) -> EntryStore {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut entry = scored_entry("e1", 1);
@@ -493,10 +557,11 @@ fn store_with_entry(actions: EntryActions) -> EntryStore {
 
 #[test]
 fn resolve_command_returns_the_command_in_the_slot() {
-    let store = store_with_entry(EntryActions {
-        copy: Some(Action::unlabeled("copy".to_string())),
-        ..EntryActions::new().primary("Join", "join".to_string())
-    });
+    let store = store_with_entry(
+        Actions::new()
+            .primary("Join", "join".to_string())
+            .copy("copy".to_string()),
+    );
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "e1"), Slot::Copy),
         Ok("copy".to_string())
@@ -510,10 +575,11 @@ fn resolve_command_returns_the_command_in_the_slot() {
 // ---- resolve_and_record_use -------------------------------
 
 fn store_with_settings_entry() -> EntryStore {
-    store_with_entry(EntryActions {
-        open_settings: Some(Action::unlabeled("settings".to_string())),
-        ..EntryActions::new().primary("Join", "join".to_string())
-    })
+    store_with_entry(
+        Actions::new()
+            .primary("Join", "join".to_string())
+            .open_settings("settings".to_string()),
+    )
 }
 
 #[test]
@@ -537,7 +603,7 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut entry = scored_entry("view:picker:a", 1);
-    entry.actions = EntryActions::new().primary("Join", "join".to_string());
+    entry.actions = Actions::new().primary("Join", "join".to_string());
     store.insert(generation, &gid("gadget-a"), &[entry]);
 
     let command = resolve_and_record_use(
@@ -597,7 +663,7 @@ fn opening_settings_records_nothing() {
 
 #[test]
 fn resolve_command_reports_an_empty_slot() {
-    let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "e1"), Slot::Delete),
         Err(Unresolved::EmptySlot)
@@ -606,7 +672,7 @@ fn resolve_command_reports_an_empty_slot() {
 
 #[test]
 fn resolve_command_reports_an_unknown_entry() {
-    let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         resolve_command(&store, &address("gadget-a", "missing"), Slot::Primary),
         Err(Unresolved::UnknownEntry)
@@ -625,10 +691,7 @@ fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSl
         gadget,
         source_kind,
         SlotLinks {
-            failures: Arc::new(EnableFailures::default()),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -662,7 +725,9 @@ fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
 #[test]
 fn default_search_returns_none() {
     let gadget = MockGadget::new("empty");
-    assert!(ErasedSearch::search(&gadget, "anything", None).is_none());
+    assert!(
+        ErasedSearch::search(&gadget, "anything", None, SearchOrder::of_a_first_search()).is_none()
+    );
 }
 
 #[test]
@@ -670,7 +735,7 @@ fn search_returns_configured_response() {
     let gadget = MockGadget::new("test")
         .with_search_response(GadgetResponse::Results(vec![scored_entry("r1", 100)]));
 
-    let result = ErasedSearch::search(&gadget, "query", None);
+    let result = ErasedSearch::search(&gadget, "query", None, SearchOrder::of_a_first_search());
     assert!(result.is_some());
 
     match result.unwrap() {
@@ -1055,20 +1120,21 @@ fn a_gadget_that_started_gets_an_order_and_one_that_stopped_loses_it() {
 #[test]
 fn a_gadget_that_starts_or_stops_announces_the_change_and_a_setting_change_does_not() {
     let slot = test_slot(Arc::new(MockGadget::new("g")), GadgetSourceKind::User);
-    let announced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counter = Arc::clone(&announced);
-    slot.status.set_on_change(move || {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
+    let mut records = slot.status.subscribe();
+    let mut announced = || {
+        let changed = records.has_changed().expect("the slot holds the store");
+        records.mark_unchanged();
+        changed
+    };
 
     slot.start();
-    assert_eq!(announced.load(Ordering::SeqCst), 1, "it runs now");
+    assert!(announced(), "it runs now");
 
     slot.submit(SlotChange::Setting("theme".into()), serde_json::Value::Null);
-    assert_eq!(announced.load(Ordering::SeqCst), 1, "it ran before");
+    assert!(!announced(), "it ran before");
 
     slot.submit(SlotChange::Enabled, serde_json::Value::Bool(false));
-    assert_eq!(announced.load(Ordering::SeqCst), 2, "it stopped");
+    assert!(announced(), "it stopped");
 }
 
 #[test]
@@ -1285,34 +1351,15 @@ fn slot_aggregation_produces_expected_source_map() {
 // next gadget.
 // -------------------------------------------------------
 
-fn no_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
-    Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    })
-}
-
 #[test]
 fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
     let (shortcut_signal, _unread) = mpsc::channel(1);
     let result = build_slot::<MockGadget, _>(
-        no_caps(),
+        Arc::default(),
         |_caps| anyhow::bail!("compile WASM component"),
         GadgetSourceKind::User,
         SlotLinks {
-            failures: Arc::new(EnableFailures::default()),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -1330,18 +1377,15 @@ fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
 
 #[test]
 fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
-    let failures = Arc::new(EnableFailures::default());
+    let status = Arc::new(GadgetStatusStore::default());
     let (shortcut_signal, mut shortcut_signals) = mpsc::channel(1);
 
     let slot = build_slot(
-        no_caps(),
+        Arc::default(),
         |_caps| Ok(MockGadget::new("weather")),
         GadgetSourceKind::Dev,
         SlotLinks {
-            failures: Arc::clone(&failures),
-            crashes: Arc::new(CrashNotes::default()),
-            problems: Arc::new(ProblemNotes::default()),
-            status: Arc::new(StatusAnnouncer::default()),
+            status: Arc::clone(&status),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
             bundled_dev_ids: BundledDevIds::default(),
@@ -1353,7 +1397,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
 
     assert_eq!(slot.gadget.id(), "weather");
     assert_eq!(slot.source_kind, GadgetSourceKind::Dev);
-    assert!(Arc::ptr_eq(&slot.failures, &failures));
+    assert!(Arc::ptr_eq(&slot.status, &status));
     slot.shortcut_signal
         .try_send(())
         .expect("the slot holds the host's sender");
@@ -1733,7 +1777,11 @@ pub(crate) mod setting_dispatch {
     }
 
     impl ErasedSearch for RecordingGadget {
-        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+        fn execute(
+            &self,
+            _command: &str,
+            _stamp: Option<UserStamp>,
+        ) -> anyhow::Result<NativeOutcome> {
             Ok(NativeOutcome::none())
         }
     }
@@ -1843,8 +1891,7 @@ pub(crate) mod setting_dispatch {
     struct Fixture {
         slot: Arc<GadgetSlot>,
         gadget: Arc<RecordingGadget>,
-        failures: Arc<EnableFailures>,
-        crashes: Arc<CrashNotes>,
+        status: Arc<GadgetStatusStore>,
         store: Arc<MemorySettings>,
         shortcut_signals: mpsc::Receiver<()>,
     }
@@ -1876,18 +1923,14 @@ pub(crate) mod setting_dispatch {
         store: MemorySettings,
     ) -> Fixture {
         let gadget = Arc::new(gadget);
-        let failures = Arc::new(EnableFailures::default());
-        let crashes = Arc::new(CrashNotes::default());
+        let status = Arc::new(GadgetStatusStore::default());
         let store = Arc::new(store);
         let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
         let slot = GadgetSlot::new(
             Arc::clone(&gadget) as Arc<dyn Gadget>,
             GadgetSourceKind::Builtin,
             SlotLinks {
-                failures: Arc::clone(&failures),
-                crashes: Arc::clone(&crashes),
-                problems: Arc::new(ProblemNotes::default()),
-                status: Arc::new(StatusAnnouncer::default()),
+                status: Arc::clone(&status),
                 store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                 shortcut_signal,
                 bundled_dev_ids: BundledDevIds::default(),
@@ -1899,8 +1942,7 @@ pub(crate) mod setting_dispatch {
         Fixture {
             slot: Arc::new(slot),
             gadget,
-            failures,
-            crashes,
+            status,
             store,
             shortcut_signals,
         }
@@ -2013,6 +2055,24 @@ pub(crate) mod setting_dispatch {
     // ---------------------------------------------------
     // route_setting_key
     // ---------------------------------------------------
+
+    #[test]
+    fn a_launch_start_keeps_what_turning_a_gadget_on_clears() {
+        let f = fixture(RecordingGadget::default(), true);
+        f.status.crashed(&gid("recorder"), "unreachable".into());
+        f.status.set_problem(&gid("recorder"), Some("stale".into()));
+
+        f.slot.start();
+        assert_eq!(f.status.crashes().len(), 1);
+        assert_eq!(f.status.problems().len(), 1);
+
+        f.slot
+            .submit(SlotChange::Enabled, serde_json::Value::Bool(false));
+        f.slot
+            .submit(SlotChange::Enabled, serde_json::Value::Bool(true));
+        assert!(f.status.crashes().is_empty());
+        assert!(f.status.problems().is_empty());
+    }
 
     #[test]
     fn an_enabled_key_routes_to_the_gadgets_switch() {
@@ -2296,7 +2356,10 @@ pub(crate) mod setting_dispatch {
 
         assert!(!f.slot.is_active());
         assert_eq!(
-            f.failures.snapshot().get("recorder").map(String::as_str),
+            f.status
+                .enable_failures()
+                .get("recorder")
+                .map(String::as_str),
             Some("no display")
         );
     }
@@ -2520,7 +2583,7 @@ pub(crate) mod setting_dispatch {
         f.slot.start();
 
         assert!(!f.slot.is_active());
-        assert_eq!(f.failures.snapshot().len(), 1);
+        assert_eq!(f.status.enable_failures().len(), 1);
         assert_eq!(f.take_shortcut_signals(), 1);
     }
 
@@ -3188,7 +3251,7 @@ pub(crate) mod setting_dispatch {
 
         f.crash("unreachable");
 
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
     }
 
@@ -3207,7 +3270,7 @@ pub(crate) mod setting_dispatch {
         assert_eq!(f.store.save_count(), 1, "the switch is saved at once");
         assert_eq!(f.store.notified(), ["enabled.recorder"]);
         assert_eq!(
-            f.crashes.snapshot().get("recorder").map(String::as_str),
+            f.status.crashes().get("recorder").map(String::as_str),
             Some("call the gadget's search(): wasm trap: unreachable")
         );
         assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
@@ -3238,7 +3301,7 @@ pub(crate) mod setting_dispatch {
         f.slot.submit(SlotChange::Enabled, json!(false));
 
         assert_eq!(f.disables(), 0, "the crashed instance is already gone");
-        assert_eq!(f.crashes.snapshot().len(), 1);
+        assert_eq!(f.status.crashes().len(), 1);
     }
 
     #[test]
@@ -3247,7 +3310,7 @@ pub(crate) mod setting_dispatch {
 
         f.crash("unreachable");
 
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
         assert_eq!(f.store.save_count(), 0);
     }
@@ -3261,7 +3324,7 @@ pub(crate) mod setting_dispatch {
 
         assert!(f.slot.is_active());
         assert_eq!(f.enables(), 1);
-        assert!(f.crashes.snapshot().is_empty());
+        assert!(f.status.crashes().is_empty());
     }
 
     #[test]
@@ -3338,7 +3401,7 @@ pub(crate) mod setting_dispatch {
 
         assert!(!f.slot.is_active());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(false)));
-        assert_eq!(f.crashes.snapshot().len(), 1);
+        assert_eq!(f.status.crashes().len(), 1);
         assert_eq!(f.store.save_count(), 1, "the save was tried once");
         assert!(
             f.store

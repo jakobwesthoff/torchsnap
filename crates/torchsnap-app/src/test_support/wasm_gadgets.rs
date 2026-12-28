@@ -32,7 +32,7 @@ use torchsnap_gadget_services::caps::{
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, GadgetSource, GadgetSourceKind,
 };
-use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 
 /// What stands in for the capabilities of a gadget that reach out of the
 /// process. Everything else is what the host provisions.
@@ -201,7 +201,7 @@ pub fn register(
     host: &mut GadgetHost,
     context: &ProvisioningContext,
     runtime: &Arc<WasmRuntime>,
-    registry: &GadgetSourceRegistry,
+    registry: &mut GadgetSources,
     workspace: &Path,
     gadget: &WasmGadget,
 ) -> anyhow::Result<()> {
@@ -240,10 +240,7 @@ pub fn register(
         GadgetSourceKind::System,
     )
     .with_context(|| format!("register {id}"))?;
-    registry
-        .write()
-        .expect("the source registry is not poisoned")
-        .insert(gadget_id, source);
+    registry.insert(gadget_id, source);
     Ok(())
 }
 

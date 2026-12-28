@@ -648,6 +648,7 @@ fn a_decision_that_changed_since_the_review_fails_the_request() {
         state_of(&fixture.queue, &second),
         RequestStateView::Failed { .. }
     ));
+    assert!(fixture.staged_files().is_empty());
 }
 
 #[test]
@@ -664,6 +665,7 @@ fn an_uninstall_after_the_review_fails_the_request() {
     let error = fixture.queue.confirm(&id).expect_err("stale review");
 
     assert!(format!("{error:#}").contains("changed since"));
+    assert!(fixture.staged_files().is_empty());
 }
 
 #[test]

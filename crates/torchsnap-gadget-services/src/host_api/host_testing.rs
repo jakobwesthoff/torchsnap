@@ -3,18 +3,34 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::Mutex;
 
 use super::*;
+use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_gadget_manifest::GadgetId;
 
 /// A registered shortcut: its settings key and what its press does.
 pub type Registered = (String, Arc<dyn Fn() + Send + Sync>);
 
-/// Records every call and answers directory requests with paths
-/// under `root`.
+/// The directories of an app below `root`, for a test that provisions
+/// gadgets.
+pub fn dirs_below(root: &Path) -> AppDirs {
+    let identifier = "app.torchsnap";
+    AppDirs {
+        home_dir: root.join("home"),
+        config_dir: root.join("config"),
+        data_dir: root.join("data"),
+        app_config_dir: root.join("config").join(identifier),
+        app_data_dir: root.join("data").join(identifier),
+        app_cache_dir: root.join("cache").join(identifier),
+        log_dir: root.join("logs"),
+    }
+}
+
+/// Records every call.
+#[derive(Default)]
 pub struct RecordingHost {
-    root: PathBuf,
     pub calls: Mutex<Vec<String>>,
     /// Wakes `wait_for_call` on each recorded call.
     calls_changed: std::sync::Condvar,
@@ -25,9 +41,6 @@ pub struct RecordingHost {
     /// Settings keys `register_shortcuts` refuses, with the reason.
     pub refuse: Mutex<BTreeMap<String, String>>,
     pub clipboard_error: Mutex<Option<String>>,
-    /// Makes every directory request fail with this message, as a
-    /// host whose profile directory cannot be resolved does.
-    pub directory_error: Mutex<Option<String>>,
     /// Decides how each `register_shortcuts` call behaves, by the
     /// number of the call (from 0). The hook may block, for a test
     /// that holds a registration open.
@@ -72,35 +85,6 @@ pub enum RegisterBehaviour {
 }
 
 impl RecordingHost {
-    pub fn rooted_at(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            calls: Mutex::default(),
-            calls_changed: std::sync::Condvar::new(),
-            open_url_error: Mutex::default(),
-            clipboard: Mutex::default(),
-            registrations: Mutex::default(),
-            refuse: Mutex::default(),
-            clipboard_error: Mutex::default(),
-            directory_error: Mutex::default(),
-            register_script: Mutex::default(),
-            register_calls: std::sync::atomic::AtomicUsize::new(0),
-            stamp: Mutex::default(),
-            pick_script: Mutex::default(),
-            held_panels: Mutex::default(),
-        }
-    }
-
-    fn directory(&self, which: &'static str, path: PathBuf) -> Result<PathBuf, HostError> {
-        match self.directory_error.lock().expect("not poisoned").clone() {
-            Some(message) => Err(HostError::Directory {
-                which,
-                source: message.into(),
-            }),
-            None => Ok(path),
-        }
-    }
-
     pub fn record(&self, call: impl Into<String>) {
         self.calls.lock().expect("not poisoned").push(call.into());
         self.calls_changed.notify_all();
@@ -125,35 +109,6 @@ impl RecordingHost {
 }
 
 impl HostServices for RecordingHost {
-    fn home_dir(&self) -> Result<PathBuf, HostError> {
-        self.directory("home", self.root.join("home"))
-    }
-    fn config_dir(&self) -> Result<PathBuf, HostError> {
-        self.directory("config", self.root.join("config"))
-    }
-    fn data_dir(&self) -> Result<PathBuf, HostError> {
-        self.directory("data", self.root.join("data"))
-    }
-    fn app_data_dir(&self) -> Result<PathBuf, HostError> {
-        self.directory("app data", self.root.join("data").join("app.torchsnap"))
-    }
-    fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
-        self.directory("app cache", self.root.join("cache").join("app.torchsnap"))
-    }
-    fn own_dirs(&self) -> Result<Vec<torchsnap_base::app_dirs::OwnDir>, HostError> {
-        use torchsnap_base::app_dirs::OwnDir;
-        Ok(vec![
-            OwnDir::Data(self.app_data_dir()?),
-            OwnDir::Config(
-                self.directory("config", self.root.join("config").join("app.torchsnap"))?,
-            ),
-            OwnDir::Cache(self.app_cache_dir()?),
-            OwnDir::Logs(self.directory("logs", self.root.join("logs"))?),
-        ])
-    }
-    fn resource_dir(&self) -> Option<PathBuf> {
-        None
-    }
     fn open_url(&self, url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         self.record(format!("open_url {url}"));
         match self.open_url_error.lock().expect("not poisoned").clone() {
@@ -274,9 +229,6 @@ impl HostServices for RecordingHost {
             }
         }
         Ok(rejected)
-    }
-    fn emit(&self, event: HostEvent) {
-        self.record(format!("emit {event:?}"));
     }
     fn interaction_stamp(&self) -> Option<UserStamp> {
         *self.stamp.lock().expect("not poisoned")

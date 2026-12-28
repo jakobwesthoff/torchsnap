@@ -203,8 +203,6 @@ impl GadgetState {
             http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
                 Vec::new(),
             ))),
-            filesystem: None,
-            command: None,
             clipboard: Some(Arc::new(
                 torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_, _| {
                     Err(
@@ -214,11 +212,6 @@ impl GadgetState {
                     )
                 })),
             )),
-            sql_storage: None,
-            website_metadata: None,
-            icon_cache: None,
-            settings: None,
-            frecency: None,
             path_resolver: Some(Arc::new(
                 torchsnap_gadget_services::caps::PathResolverCap::new(Arc::new(
                     torchsnap_base::paths::GadgetPaths {
@@ -232,6 +225,7 @@ impl GadgetState {
                     },
                 )),
             )),
+            ..Default::default()
         });
         let console = torchsnap_base::console::Collector::new(false).log();
         GadgetState::new(

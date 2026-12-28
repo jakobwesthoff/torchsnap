@@ -12,14 +12,13 @@
 // =========================================================
 
 use std::sync::LazyLock;
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Icon};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 
-use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, EntryActions, NativeOutcome,
-};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 /// The name no WASM gadget may take: the host's own commands (Quit,
@@ -71,7 +70,7 @@ impl Search for BuiltInCommandsGadget {
                 subtitle: Some("Exit the application".into()),
                 icon: Some(Icon::HeroIcon("x-circle".into())),
                 keywords: vec!["exit".into(), "close".into()],
-                actions: EntryActions::new().primary("Quit", Command::Quit),
+                actions: Actions::new().primary("Quit", Command::Quit),
             },
             CatalogEntry {
                 id: "settings".into(),
@@ -79,7 +78,7 @@ impl Search for BuiltInCommandsGadget {
                 subtitle: Some("Open Torchsnap preferences".into()),
                 icon: Some(Icon::HeroIcon("cog-6-tooth".into())),
                 keywords: vec!["preferences".into(), "config".into(), "options".into()],
-                actions: EntryActions::new().primary("Open", Command::ShowSettings),
+                actions: Actions::new().primary("Open", Command::ShowSettings),
             },
             CatalogEntry {
                 id: "check-for-updates".into(),
@@ -87,7 +86,7 @@ impl Search for BuiltInCommandsGadget {
                 subtitle: Some("Look for a new version of Torchsnap".into()),
                 icon: Some(Icon::HeroIcon("arrow-path".into())),
                 keywords: vec!["update".into(), "upgrade".into(), "new version".into()],
-                actions: EntryActions::new().primary("Check", Command::CheckForUpdates),
+                actions: Actions::new().primary("Check", Command::CheckForUpdates),
             },
             CatalogEntry {
                 id: "devtools".into(),
@@ -100,12 +99,16 @@ impl Search for BuiltInCommandsGadget {
                     "logs".into(),
                     "dev".into(),
                 ],
-                actions: EntryActions::new().primary("Open", Command::ShowDevtools),
+                actions: Actions::new().primary("Open", Command::ShowDevtools),
             },
         ]
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    fn execute(
+        &self,
+        command: Command,
+        _stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
         Ok(match command {
             Command::Quit => NativeOutcome::quit(),
             Command::ShowSettings => NativeOutcome::show_settings(),

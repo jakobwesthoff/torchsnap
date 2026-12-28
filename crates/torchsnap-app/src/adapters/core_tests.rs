@@ -339,7 +339,11 @@ fn the_core_shutdown_removes_the_control_socket() {
     });
 
     CoreShutdown {
-        host: Arc::new(GadgetHost::new(store, frecency)),
+        host: Arc::new(GadgetHost::new(
+            store,
+            frecency,
+            Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default()),
+        )),
         metadata,
         control,
     }

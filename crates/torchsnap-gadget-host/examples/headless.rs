@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use serde_json::json;
-use torchsnap_base::app_dirs::OwnDir;
+use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::console::Collector;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
@@ -58,13 +58,14 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
 };
 use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostEvent, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
+    HostError, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
 };
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -135,35 +136,25 @@ impl SettingsDiscovery for NoDesktop {
     }
 }
 
-/// The host services of a process without windows. Directories come
-/// from `data_dir`; everything that needs a desktop says so.
-struct HeadlessServices {
-    data_dir: PathBuf,
+/// The host services of a process without windows: everything that needs
+/// a desktop says so.
+struct HeadlessServices;
+
+/// The directories of a process whose whole profile is `data_dir`: its
+/// own files lie inside it.
+fn headless_dirs(data_dir: &std::path::Path) -> AppDirs {
+    AppDirs {
+        home_dir: data_dir.join("home"),
+        config_dir: data_dir.join("config"),
+        data_dir: data_dir.join("data"),
+        app_config_dir: data_dir.to_owned(),
+        app_data_dir: data_dir.to_owned(),
+        app_cache_dir: data_dir.join("cache"),
+        log_dir: data_dir.join("logs"),
+    }
 }
 
 impl HostServices for HeadlessServices {
-    fn home_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.data_dir.join("home"))
-    }
-    fn config_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.data_dir.join("config"))
-    }
-    fn data_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.data_dir.join("data"))
-    }
-    fn app_data_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.data_dir.clone())
-    }
-    fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.data_dir.join("cache"))
-    }
-    /// The app data directory is `data_dir`, and the cache lies inside it.
-    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError> {
-        Ok(vec![OwnDir::Data(self.data_dir.clone())])
-    }
-    fn resource_dir(&self) -> Option<PathBuf> {
-        None
-    }
     fn open_url(&self, _url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         Err(HostError::OpenUrl(
             "a headless launcher opens nothing".into(),
@@ -223,7 +214,6 @@ impl HostServices for HeadlessServices {
     ) -> Result<BTreeMap<String, SharedError>, HostError> {
         Ok(BTreeMap::new())
     }
-    fn emit(&self, _event: HostEvent) {}
     fn interaction_stamp(
         &self,
     ) -> Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp> {
@@ -364,9 +354,8 @@ fn main() -> anyhow::Result<()> {
     let tokio_runtime = tokio::runtime::Runtime::new().context("start the tokio runtime")?;
     runtime::init(tokio_runtime.handle().clone());
 
-    let services: Arc<dyn HostServices> = Arc::new(HeadlessServices {
-        data_dir: data_dir.clone(),
-    });
+    let services: Arc<dyn HostServices> = Arc::new(HeadlessServices);
+    let dirs = headless_dirs(&data_dir);
 
     // Settings: the same `settings.json` the Tauri build uses, with the
     // defaults the app writes at start-up.
@@ -390,26 +379,20 @@ fn main() -> anyhow::Result<()> {
     let recurring_work = torchsnap_base::recurring::RecurringWork::system();
     frecency.start_age_sweep(&recurring_work);
     let metadata_service = Arc::new(WebsiteMetadataService::new(
-        services
-            .app_cache_dir()
-            .context("resolve the app cache directory")?
-            .join("website-metadata"),
+        dirs.app_cache_dir.join("website-metadata"),
         &notifier,
         30,
     )?);
     metadata_service.start_retention(&recurring_work);
 
-    let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
+    let icon_cache = Arc::new(IconCache::new(dirs.app_cache_dir.join("icons")));
+    let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency), services);
     let context = ProvisioningContext {
-        services: Arc::clone(&services),
+        paths: Arc::new(dirs.platform_paths()),
+        dirs: Arc::new(dirs),
         store: Arc::clone(&settings),
         frecency,
-        icon_cache: Arc::new(IconCache::new(
-            services
-                .app_cache_dir()
-                .context("resolve the app cache directory")?
-                .join("icons"),
-        )),
+        icon_cache,
         metadata_service,
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
         command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
@@ -424,20 +407,20 @@ fn main() -> anyhow::Result<()> {
         Arc::new(NoDesktop),
         Arc::new(NoDesktop),
     );
-    let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
+    let mut sources = GadgetSources::new();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,
         &Collector::new(false).log(),
-        &source_registry,
+        &mut sources,
         &data_dir,
         None,
         &context,
         torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     )?;
-    host.initialize_and_start(context);
+    host.initialize_and_start();
     let host = Arc::new(host);
     host.start_gadgets();
-    host.start_shortcut_reactor(Arc::clone(&services));
+    host.start_shortcut_reactor();
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     eprintln!(
         "{loaded} WASM gadgets loaded, data directory {}",

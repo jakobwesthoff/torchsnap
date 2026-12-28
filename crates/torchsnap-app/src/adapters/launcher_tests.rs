@@ -4,7 +4,9 @@
 
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
-use torchsnap_ui_kit::Slot;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::{Actions, Slot};
 
 use super::*;
 use crate::ports::launcher::ViewTree;
@@ -13,10 +15,10 @@ use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 
 #[test]
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
-    let actions = core_types::EntryActions::new()
+    let mut actions = Actions::new()
         .primary("Empty", "empty".to_owned())
-        .destructive(Slot::Primary)
         .secondary("Show", "show".to_owned());
+    actions.primary = actions.primary.map(torchsnap_ui_kit::Action::destructive);
     assert_eq!(
         convert_actions(&actions),
         [
@@ -103,7 +105,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
+        actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("weather"),
@@ -129,7 +131,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions(vec![2, 3]),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions(vec![3]),
-        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
+        actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("smileys"),
@@ -169,10 +171,9 @@ fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMes
             key: "result".into(),
             title: "4".into(),
             score: 1000,
-            actions: EntryActions {
-                copy: Some(core_types::Action::unlabeled("copy-4".into())),
-                ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
-            },
+            actions: Actions::new()
+                .primary("Copy to Clipboard", "copy-4".to_owned())
+                .copy("copy-4".to_owned()),
             content,
             icons: Default::default(),
             markdown: Default::default(),
@@ -368,7 +369,7 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
 use std::sync::Arc;
 
 use torchsnap_gadget_services::gadget_source::source::{DirectorySource, GadgetSource};
-use torchsnap_gadget_services::gadget_source::source_registry::new_registry;
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 
 fn encoded(side: u32, format: image::ImageFormat) -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(side, side, image::Rgba([10, 20, 30, 255]));
@@ -426,11 +427,7 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
     std::fs::write(&outside, encoded(8, image::ImageFormat::Png)).expect("a file outside");
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(&gadget_root).expect("the gadget opens"));
-    let registry = new_registry();
-    registry
-        .write()
-        .expect("nothing else holds the registry")
-        .insert(gid("pictured"), source);
+    let registry = Arc::new(GadgetSources::from([(gid("pictured"), source)]));
     Fixture {
         favicons: FaviconStore::new(dir.path().join("favicons")),
         _dir: dir,
@@ -564,11 +561,9 @@ fn a_website_favicon_resolves_through_the_favicon_store() {
 fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
     use super::super::recording_source::RecordingSource;
 
-    let fixture = fixture(&[]);
+    let mut fixture = fixture(&[]);
     let source = Arc::new(RecordingSource::new("heroicons:cube", b"picture"));
-    fixture
-        .registry
-        .write()
+    Arc::get_mut(&mut fixture.registry)
         .expect("nothing else holds the registry")
         .insert(gid("recorded"), source.clone());
 
@@ -590,7 +585,7 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
     use torchsnap_gadget_services::gadget_source::source::ArchiveSource;
     use torchsnap_gadget_services::gadget_source::test_helpers::write_archive_declaring;
 
-    let fixture = fixture(&[]);
+    let mut fixture = fixture(&[]);
     let png = encoded(8, image::ImageFormat::Png);
     let manifest = r#"
             [gadget]
@@ -605,9 +600,7 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
     let (_dir, path) = write_archive_declaring(manifest, "icon.png", &png, u64::MAX);
     let source: Arc<dyn GadgetSource> =
         Arc::new(ArchiveSource::open(&path).expect("the archive opens"));
-    fixture
-        .registry
-        .write()
+    Arc::get_mut(&mut fixture.registry)
         .expect("nothing else holds the registry")
         .insert(gid("lying"), source);
 
@@ -733,10 +726,11 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, GadgetResponse, NativeOutcome,
+    CatalogEntry, GadgetResponse, NativeOutcome,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget};
+use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// A gadget with one entry whose action succeeds or fails as its
@@ -747,21 +741,22 @@ impl ErasedSearch for CommandGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
         ["fail", "pass"]
             .into_iter()
-            .map(|command| CatalogEntry {
-                id: ItemId::new(command),
-                title: format!("Run {command}"),
-                subtitle: None,
-                icon: None,
-                keywords: Vec::new(),
-                actions: EntryActions {
-                    primary: Some(Action::unlabeled(command.to_owned())),
-                    ..EntryActions::default()
-                },
+            .map(|command| {
+                let mut actions = Actions::new();
+                actions.primary = Some(torchsnap_ui_kit::Action::new(command.to_owned()));
+                CatalogEntry {
+                    id: ItemId::new(command),
+                    title: format!("Run {command}"),
+                    subtitle: None,
+                    icon: None,
+                    keywords: Vec::new(),
+                    actions,
+                }
             })
             .collect()
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         match command {
             "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
             _ => Ok(NativeOutcome::dismiss()),
@@ -807,27 +802,25 @@ fn launcher_over<G: Gadget + 'static>(
     );
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
-    let (events, _received) = tokio::sync::broadcast::channel(8);
     let services: Arc<dyn HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
-            AppDirs {
-                home_dir: dir.path().into(),
-                config_dir: dir.path().into(),
-                data_dir: dir.path().into(),
-                app_config_dir: dir.path().into(),
-                app_data_dir: dir.path().into(),
-                app_cache_dir: dir.path().into(),
-                log_dir: dir.path().into(),
-            },
-            None,
             main_thread,
             fake.platform(),
             Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-            events,
             crate::interaction::InteractionCounter::default(),
         ));
+    let dirs = AppDirs {
+        home_dir: dir.path().into(),
+        config_dir: dir.path().into(),
+        data_dir: dir.path().into(),
+        app_config_dir: dir.path().into(),
+        app_data_dir: dir.path().into(),
+        app_cache_dir: dir.path().into(),
+        log_dir: dir.path().into(),
+    };
     let context = ProvisioningContext {
-        services: Arc::clone(&services),
+        paths: Arc::new(dirs.platform_paths()),
+        dirs: Arc::new(dirs),
         store: Arc::clone(&store),
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
@@ -837,7 +830,7 @@ fn launcher_over<G: Gadget + 'static>(
             std::env::temp_dir(),
         ),
     };
-    let mut host = GadgetHost::new(Arc::clone(&store), frecency);
+    let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
     host.register_with_caps::<G, _>(
         &gid(id),
         vec![],
@@ -848,15 +841,14 @@ fn launcher_over<G: Gadget + 'static>(
     )
     .expect("the gadget registers");
     let icon_cache = Arc::clone(&context.icon_cache);
-    host.initialize_and_start(context);
+    host.initialize_and_start();
     let host = Arc::new(host);
     host.start_gadgets();
     let launcher = CoreLauncher::new(
         Arc::clone(&host),
-        services,
         metadata.favicon_store(),
         icon_cache,
-        torchsnap_gadget_services::gadget_source::source_registry::new_registry(),
+        Arc::default(),
     );
     runtime::block_on(host.search(query, sink));
     (launcher, dir)
@@ -870,13 +862,18 @@ struct InlineGadget {
 }
 
 impl ErasedSearch for InlineGadget {
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let offer = core_types::InlineOffer {
             owner: gid("inline-gadget"),
             key: "answer".into(),
             title: "42".into(),
             score: 500,
-            actions: EntryActions::new()
+            actions: Actions::new()
                 .primary("Run", "pass".to_owned())
                 .secondary("Break", "fail".to_owned()),
             content: stacked_text("42"),
@@ -890,7 +887,7 @@ impl ErasedSearch for InlineGadget {
         })
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()
             .expect("no test thread panics while holding the lock")
@@ -1534,7 +1531,7 @@ struct ViewGadget {
 }
 
 impl ErasedSearch for ViewGadget {
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::dismiss())
     }
 }
@@ -1973,7 +1970,12 @@ impl ErasedSearch for GatedGadget {
         clippy::disallowed_methods,
         reason = "the test waits for a host thread, which no GPUI executor drives"
     )]
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let gate = self
             .gate
             .lock()
@@ -1994,12 +1996,12 @@ impl ErasedSearch for GatedGadget {
                 score: 10,
                 title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
                 subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-                actions: EntryActions::new(),
+                actions: Actions::new(),
             },
         ]))
     }
 
-    fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::dismiss())
     }
 }

@@ -800,14 +800,14 @@ fn host_note_cards(
     gadgets
         .read(cx)
         .host_notes(&row.id)
-        .iter()
+        .into_iter()
         .enumerate()
         .map(|(index, text)| {
             let selector = format!("host-note-{}-{index}", row.id);
             let banner = Banner::new(
                 SharedString::from(selector.clone()),
                 BannerKind::Notice,
-                text.clone(),
+                text.to_owned(),
             );
             div()
                 .debug_selector(move || selector.clone())

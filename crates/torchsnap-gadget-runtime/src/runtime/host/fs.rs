@@ -118,10 +118,6 @@ impl bindings::torchsnap::host::filesystem::HostFileReader for GadgetState {
 // Host trait impl
 // =========================================================
 
-/// What the record says when the gadget was provisioned without a
-/// filesystem capability.
-const NO_PERMISSION: &str = "the gadget has no filesystem permission";
-
 /// A view's call refuses a file that is not downloaded: the launcher waits
 /// for the call, and the download may take minutes. Every other call reads
 /// it, waiting as long as it takes.
@@ -134,22 +130,16 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
         &mut self,
         path: String,
     ) -> Result<Vec<u8>, bindings::torchsnap::host::filesystem::FsError> {
-        let Some(filesystem) = self.caps().filesystem.as_ref() else {
-            self.log_cap_error("gadget.cap.filesystem", "read_file", &NO_PERMISSION);
-            return Err(bindings::torchsnap::host::filesystem::FsError::Denied(path));
-        };
-
-        let read = filesystem.read_file(&path, refuses_dataless(self.current_export));
+        let read = self
+            .caps()
+            .filesystem()
+            .read_file(&path, refuses_dataless(self.current_export));
         self.logged("gadget.cap.filesystem", "read_file", read)
             .map_err(bindings::torchsnap::host::filesystem::FsError::from)
     }
 
     fn exists(&mut self, path: String) -> bool {
-        let Some(filesystem) = self.caps().filesystem.as_ref() else {
-            return false;
-        };
-
-        filesystem.file_exists(&path)
+        self.caps().filesystem().file_exists(&path)
     }
 
     fn metadata(
@@ -159,12 +149,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
         bindings::torchsnap::host::filesystem::FileMetadata,
         bindings::torchsnap::host::filesystem::FsError,
     > {
-        let Some(filesystem) = self.caps().filesystem.as_ref() else {
-            self.log_cap_error("gadget.cap.filesystem", "metadata", &NO_PERMISSION);
-            return Err(bindings::torchsnap::host::filesystem::FsError::Denied(path));
-        };
-
-        let metadata = filesystem.metadata(&path);
+        let metadata = self.caps().filesystem().metadata(&path);
         self.logged("gadget.cap.filesystem", "metadata", metadata)
             .map(bindings::torchsnap::host::filesystem::FileMetadata::from)
             .map_err(bindings::torchsnap::host::filesystem::FsError::from)
@@ -177,12 +162,10 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
         Result<Resource<FileReaderEntry>, bindings::torchsnap::host::filesystem::FsError>,
     > {
         use bindings::torchsnap::host::filesystem::FsError;
-        let Some(filesystem) = self.caps().filesystem.as_ref() else {
-            self.log_cap_error("gadget.cap.filesystem", "open_read", &NO_PERMISSION);
-            return Ok(Err(FsError::Denied(path)));
-        };
-
-        let opened = filesystem.open_reader(&path, refuses_dataless(self.current_export));
+        let opened = self
+            .caps()
+            .filesystem()
+            .open_reader(&path, refuses_dataless(self.current_export));
         let file = match self.logged("gadget.cap.filesystem", "open_read", opened) {
             Ok(file) => file,
             Err(error) => return Ok(Err(FsError::from(error))),
@@ -199,11 +182,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
 
     fn start_pick_file(&mut self, extensions: Vec<String>) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
-        let Some(filesystem) = self.caps().filesystem.clone() else {
-            self.log_cap_error(PICK_TARGET, "start_pick_file", &NO_PERMISSION);
-            return Err(StartError::Denied(NO_PERMISSION.to_owned()));
-        };
-        let started = filesystem.start_pick(extensions);
+        let started = self.caps().filesystem().start_pick(extensions);
         let delivered = self
             .logged(PICK_TARGET, "start_pick_file", started)
             .map_err(|error| match error {

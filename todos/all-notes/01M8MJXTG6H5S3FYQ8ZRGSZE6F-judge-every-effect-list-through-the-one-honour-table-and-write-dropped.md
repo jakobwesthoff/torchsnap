@@ -19,7 +19,7 @@ Found in the simplification review of 2026-11-29. `Effect::honoured_in` calls it
   - `judge.rs`, `judge_settings_action` (41-62): its own match. It also ignores `OpenSettings` silently, where the table says `SettingsAction` honours it.
   - `convert_effects` in `crates/torchsnap-app/src/adapters/launcher.rs` (found 2026-12-26): folds the effects of a result action into the launcher's `PostAction` (first `OpenView` wins, `Dismiss`, first `ShowMessage` as the failure) and counts what it ignores per kind in its own `Dropped {count} {name} effect(s)` log line, beside the host's records of dropped effects.
 - Drop counting and records, each built differently:
-  - `judge.rs` `note_dropped` (per kind with count), written by `bridge.rs` (around 1782: "Dropped {count} {name} effect(s) of a settings action ...") and `guest_lane.rs` (around 440: "... of a background call ...").
+  - `judge.rs` `note_dropped` (per kind with count), written by `bridge/mod.rs` (around 1782: "Dropped {count} {name} effect(s) of a settings action ...") and `guest_lane.rs` (around 440: "... of a background call ...").
   - `guest_lane.rs` `settle_late` (around 489-505): a list form "applied: ...; dropped: ...".
   - `lane_sessions.rs` (around 1592): one string per effect, "Dropped the {effect} effect of a view's {kind}", pushed into `warnings`.
   - `gadget-host/src/lib.rs` `apply_effects`: four record variants (one and many show-messages, one and many of another kind).

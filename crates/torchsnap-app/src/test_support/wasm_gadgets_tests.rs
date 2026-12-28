@@ -4,22 +4,6 @@
 
 use super::*;
 
-fn no_caps() -> ProvisionedCaps {
-    ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    }
-}
-
 // =========================================================
 // The builds
 // =========================================================
@@ -177,7 +161,7 @@ fn a_test_with_a_build_runs_whether_or_not_builds_are_required() {
 
 #[test]
 fn the_host_edge_leaves_the_capabilities_as_they_are() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
     let permissions = EdgePermissions::of(&[], Edge::Host);
 
@@ -195,7 +179,7 @@ fn the_host_edge_leaves_the_capabilities_as_they_are() {
 
 #[test]
 fn the_no_network_edge_gives_the_gadget_an_http_capability_that_permits_nothing() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
     let permissions = EdgePermissions::of(&[], Edge::Host);
 
@@ -231,7 +215,7 @@ fn awake_permissions() -> EdgePermissions {
 
 #[test]
 fn the_amphetamine_edge_makes_the_bundle_the_gadget_probes_exist_below_a_made_up_root() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
 
     replace_edges(
@@ -259,7 +243,7 @@ fn the_amphetamine_edge_makes_the_bundle_the_gadget_probes_exist_below_a_made_up
     reason = "a test runs the one program it wrote and waits for its answer"
 )]
 fn the_fake_osascript_says_amphetamine_is_running_without_a_session() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
     replace_edges(
         &mut caps,
@@ -283,7 +267,7 @@ fn the_fake_osascript_says_amphetamine_is_running_without_a_session() {
 
 #[test]
 fn the_amphetamine_edge_needs_the_gadgets_command_rule() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
     let permissions = EdgePermissions {
         command: None,
@@ -304,7 +288,7 @@ fn the_amphetamine_edge_needs_the_gadgets_command_rule() {
 
 #[test]
 fn the_local_service_edge_gives_the_gadget_the_capability_built_from_its_manifest() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
     let permissions = EdgePermissions {
         http: Some(Arc::new(HttpCap::new(Vec::new()))),
@@ -328,7 +312,7 @@ fn the_local_service_edge_gives_the_gadget_the_capability_built_from_its_manifes
 
 #[test]
 fn the_local_service_edge_needs_an_http_origin_in_the_manifest() {
-    let mut caps = no_caps();
+    let mut caps = ProvisionedCaps::default();
     let workspace = tempfile::tempdir().expect("tempdir");
 
     let error = replace_edges(

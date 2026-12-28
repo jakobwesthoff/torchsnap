@@ -167,20 +167,10 @@ struct Described<'a> {
 /// The SQL database grant: as it reads for the default bound, with the
 /// bound when the gadget asks for another.
 fn database_text(max_bytes: u64) -> String {
-    const KIB: u64 = 1024;
-    const MIB: u64 = 1024 * KIB;
-    const GIB: u64 = 1024 * MIB;
     if max_bytes == torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES {
         return "its own database".to_owned();
     }
-    let size = if max_bytes.is_multiple_of(GIB) {
-        format!("{} GiB", max_bytes / GIB)
-    } else if max_bytes.is_multiple_of(MIB) {
-        format!("{} MiB", max_bytes / MIB)
-    } else {
-        format!("{} KiB", max_bytes / KIB)
-    };
-    format!("its own database of up to {size}")
+    format!("its own database of up to {}", size_text(max_bytes))
 }
 
 /// The entry of a grant with nothing but a sentence.

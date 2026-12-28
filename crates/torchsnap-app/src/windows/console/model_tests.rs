@@ -6,7 +6,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use torchsnap_base::console::{ThreadKey, ThreadKind};
 
 use super::*;
-use crate::ports::gadgets::GadgetsChange;
+use crate::models::gadgets::GadgetsModel;
 use crate::test_support::console::FakeConsole;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -62,16 +62,17 @@ fn the_history_comes_first_and_live_records_follow_without_a_gap(cx: &mut TestAp
 fn model_with_gadgets(
     loaded: &[&str],
     cx: &mut TestAppContext,
-) -> (Entity<ConsoleModel>, Arc<FakeGadgets>) {
+) -> (Entity<ConsoleModel>, Arc<FakeGadgets>, Entity<GadgetsModel>) {
     let console = FakeConsole::new();
     let gadgets = FakeGadgets::new(loaded.iter().map(|id| native(id, id)).collect());
-    let model = cx.update(|cx| {
+    let (model, list) = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
         let list = gadgets_model(gadgets.clone(), settings, cx);
         let port: Arc<dyn ConsolePort> = console;
-        cx.new(|cx| ConsoleModel::new(port, list, cx))
+        let model = cx.new(|cx| ConsoleModel::new(port, list.clone(), cx));
+        (model, list)
     });
-    (model, gadgets)
+    (model, gadgets, list)
 }
 
 /// The dot positions of `ids`, `None` for the host (`""`).
@@ -99,7 +100,7 @@ fn positions(
 
 #[gpui::test]
 fn a_gadget_without_a_collision_gets_the_slot_its_id_hashes_to(cx: &mut TestAppContext) {
-    let (model, _) = model_with_gadgets(&["calculator", "bangs", "clipboard"], cx);
+    let (model, ..) = model_with_gadgets(&["calculator", "bangs", "clipboard"], cx);
     assert_eq!(
         positions(&model, &["bangs", "clipboard", "calculator"], cx),
         [Some(0), Some(1), Some(13)]
@@ -108,7 +109,7 @@ fn a_gadget_without_a_collision_gets_the_slot_its_id_hashes_to(cx: &mut TestAppC
 
 #[gpui::test]
 fn the_host_has_no_dot(cx: &mut TestAppContext) {
-    let (model, _) = model_with_gadgets(&["bangs"], cx);
+    let (model, ..) = model_with_gadgets(&["bangs"], cx);
     assert_eq!(positions(&model, &[""], cx), [None]);
 }
 
@@ -116,7 +117,7 @@ fn the_host_has_no_dot(cx: &mut TestAppContext) {
 fn of_two_colliding_gadgets_the_later_in_sorted_order_moves_on(cx: &mut TestAppContext) {
     // Listed in reverse: the assignment follows the sorted ids, not
     // the order of the list.
-    let (model, _) = model_with_gadgets(&["weather", "emoji", "calculator", "aardvark"], cx);
+    let (model, ..) = model_with_gadgets(&["weather", "emoji", "calculator", "aardvark"], cx);
     assert_eq!(
         positions(&model, &["aardvark", "weather", "calculator", "emoji"], cx),
         [Some(3), Some(4), Some(13), Some(14)]
@@ -126,13 +127,13 @@ fn of_two_colliding_gadgets_the_later_in_sorted_order_moves_on(cx: &mut TestAppC
 #[gpui::test]
 fn probing_wraps_from_the_last_slot_to_the_first(cx: &mut TestAppContext) {
     // "one" and "p" both hash to 15.
-    let (model, _) = model_with_gadgets(&["p", "one"], cx);
+    let (model, ..) = model_with_gadgets(&["p", "one"], cx);
     assert_eq!(positions(&model, &["one", "p"], cx), [Some(15), Some(0)]);
 }
 
 #[gpui::test]
 fn a_new_gadget_that_collides_with_nothing_moves_no_other(cx: &mut TestAppContext) {
-    let (model, gadgets) = model_with_gadgets(&["calculator", "clipboard"], cx);
+    let (model, gadgets, list) = model_with_gadgets(&["calculator", "clipboard"], cx);
     let before = positions(&model, &["calculator", "clipboard"], cx);
 
     gadgets.set_gadgets(vec![
@@ -140,7 +141,7 @@ fn a_new_gadget_that_collides_with_nothing_moves_no_other(cx: &mut TestAppContex
         native("clipboard", "clipboard"),
         native("bangs", "bangs"),
     ]);
-    gadgets.announce(GadgetsChange::Resync);
+    list.update(cx, |list, cx| list.reread_list(cx));
     cx.run_until_parked();
 
     assert_eq!(positions(&model, &["calculator", "clipboard"], cx), before);
@@ -149,7 +150,7 @@ fn a_new_gadget_that_collides_with_nothing_moves_no_other(cx: &mut TestAppContex
 
 #[gpui::test]
 fn installing_a_colliding_gadget_moves_only_that_one(cx: &mut TestAppContext) {
-    let (model, gadgets) = model_with_gadgets(&["calculator", "clipboard"], cx);
+    let (model, gadgets, list) = model_with_gadgets(&["calculator", "clipboard"], cx);
     assert_eq!(
         positions(&model, &["calculator", "clipboard"], cx),
         [Some(13), Some(1)]
@@ -160,7 +161,7 @@ fn installing_a_colliding_gadget_moves_only_that_one(cx: &mut TestAppContext) {
         native("clipboard", "clipboard"),
         native("emoji", "emoji"),
     ]);
-    gadgets.announce(GadgetsChange::Resync);
+    list.update(cx, |list, cx| list.reread_list(cx));
     cx.run_until_parked();
 
     assert_eq!(
@@ -172,8 +173,8 @@ fn installing_a_colliding_gadget_moves_only_that_one(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_model_with_the_same_gadgets_gives_the_same_colours(cx: &mut TestAppContext) {
     let loaded = ["weather", "emoji", "calculator", "aardvark", "bangs"];
-    let (first, _) = model_with_gadgets(&loaded, cx);
-    let (second, _) = model_with_gadgets(&loaded, cx);
+    let (first, ..) = model_with_gadgets(&loaded, cx);
+    let (second, ..) = model_with_gadgets(&loaded, cx);
     assert_eq!(
         positions(&first, &loaded, cx),
         positions(&second, &loaded, cx)
@@ -190,7 +191,7 @@ fn seventeen_gadgets_use_every_colour_and_the_last_repeats_its_preferred_one(
 ) {
     let ids: Vec<String> = (0..17).map(|n| format!("gadget-{n:02}")).collect();
     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let (model, _) = model_with_gadgets(&refs, cx);
+    let (model, ..) = model_with_gadgets(&refs, cx);
     let slots: Vec<usize> = positions(&model, &refs, cx)
         .into_iter()
         .map(|slot| slot.expect("loaded"))
@@ -204,7 +205,7 @@ fn seventeen_gadgets_use_every_colour_and_the_last_repeats_its_preferred_one(
 
 #[gpui::test]
 fn a_source_that_is_not_loaded_gets_its_preferred_slot(cx: &mut TestAppContext) {
-    let (model, _) = model_with_gadgets(&["clipboard"], cx);
+    let (model, ..) = model_with_gadgets(&["clipboard"], cx);
     assert_eq!(
         positions(&model, &["emoji", "calculator"], cx),
         [Some(13), Some(13)]
@@ -213,7 +214,7 @@ fn a_source_that_is_not_loaded_gets_its_preferred_slot(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn clearing_the_buffer_keeps_the_gadgets_positions(cx: &mut TestAppContext) {
-    let (model, _) = model_with_gadgets(&["calculator", "emoji"], cx);
+    let (model, ..) = model_with_gadgets(&["calculator", "emoji"], cx);
     model.update(cx, |model, cx| model.clear(cx));
     assert_eq!(
         positions(&model, &["calculator", "emoji"], cx),

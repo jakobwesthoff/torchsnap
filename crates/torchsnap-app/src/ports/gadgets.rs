@@ -17,6 +17,7 @@ use futures::stream::BoxStream;
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 /// What a settings page's stats item shows: a display-only tree of
 /// primitives.
@@ -56,38 +57,19 @@ pub enum GadgetIconRef {
     Manifest(GadgetIcon),
 }
 
-/// Something about the gadgets changed in the host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GadgetsChange {
-    /// The enable failures, crashes, problems or running gadgets changed.
-    StatusChanged,
-    /// Changes were missed; read everything again.
-    Resync,
-}
-
 pub trait GadgetsPort: Send + Sync + 'static {
     /// Every gadget Settings list, in the host's order. Internal gadgets
     /// that are always on (commands, system commands) are left out.
     fn list(&self) -> Vec<GadgetDescription>;
 
-    fn changes(&self) -> BoxStream<'static, GadgetsChange>;
+    /// What is wrong with each gadget, by gadget id. A gadget with
+    /// nothing to say has no record.
+    fn status(&self) -> BTreeMap<GadgetId, GadgetStatus>;
 
-    /// Why gadgets that are turned on failed to start, by gadget id.
-    fn enable_failures(&self) -> BTreeMap<GadgetId, String>;
-
-    /// Why gadgets that crashed were turned off, by gadget id. A crash
-    /// switches the gadget off in the settings; the cause stays here
-    /// until the gadget is turned on again or the app restarts.
-    fn crashes(&self) -> BTreeMap<GadgetId, String>;
-
-    /// What gadgets that run reported as wrong, by gadget id. The note
-    /// stays until the gadget is turned off, crashes or starts again.
-    fn problems(&self) -> BTreeMap<GadgetId, String>;
-
-    /// What the host itself says about gadgets, by gadget id: the texts
-    /// of its notes in the order of their kind. Unlike `problems`, a note
-    /// can outlive the gadget being turned off.
-    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>>;
+    /// [`GadgetsPort::status`] as it is now and after every change. The
+    /// stream also yields when a gadget starts or stops, which decides who
+    /// owns a prefix.
+    fn status_changes(&self) -> BoxStream<'static, BTreeMap<GadgetId, GadgetStatus>>;
 
     /// The prefixes the gadget `id` claims while it runs, each with the
     /// gadget that owns it instead when this one lost it. Empty while the

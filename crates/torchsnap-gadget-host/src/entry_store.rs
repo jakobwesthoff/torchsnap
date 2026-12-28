@@ -28,35 +28,12 @@
 
 use std::collections::HashMap;
 use std::sync::RwLock;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::host_api::commands::types::{EntryActions, ScoredEntry};
-
-/// Identifies one `search()` call. Returned by
-/// [`EntryStore::begin_search`] and passed back with every
-/// insert for that search.
-/// A later search has a greater generation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SearchGeneration(u64);
-
-/// Where a call of a gadget's `search` stands among the searches of the
-/// host, so a gadget that answers one call at a time can skip a call that a
-/// newer one overtook.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchOrder {
-    /// A call outside the host's searches, such as a test's: it is never
-    /// skipped, and it skips no other call.
-    Latest,
-    /// A call for the search `generation`. `sequence` orders the calls of
-    /// one generation: the keystroke search before its refreshes, and two
-    /// refreshes by when the host made them.
-    Host {
-        generation: SearchGeneration,
-        sequence: u64,
-    },
-}
+use torchsnap_gadget_services::host_api::commands::types::ScoredEntry;
+use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 
 /// The one inline view on screen, kept apart from the rows: a row whose
 /// id equals the inline's key must neither replace nor run the other's
@@ -65,7 +42,7 @@ struct InlineSlot {
     owner: GadgetId,
     key: String,
     serial: u64,
-    actions: EntryActions,
+    actions: Actions<String>,
 }
 
 /// Why an inline action cannot run.
@@ -98,7 +75,7 @@ impl EntryStore {
     pub fn new() -> Self {
         Self {
             inner: RwLock::new(Inner {
-                generation: SearchGeneration(0),
+                generation: SearchGeneration::default(),
                 entries: HashMap::new(),
                 inline: None,
             }),
@@ -109,7 +86,7 @@ impl EntryStore {
     /// returned generation the only one whose inserts are kept.
     pub fn begin_search(&self) -> SearchGeneration {
         let mut inner = self.inner.write().expect("entry store not poisoned");
-        inner.generation = SearchGeneration(inner.generation.0 + 1);
+        inner.generation = inner.generation.next();
         inner.entries.clear();
         inner.inline = None;
         inner.generation
@@ -148,7 +125,7 @@ impl EntryStore {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        actions: EntryActions,
+        actions: Actions<String>,
     ) {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         if inner.generation != generation {

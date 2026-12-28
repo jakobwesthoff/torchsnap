@@ -203,7 +203,6 @@ pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedC
         http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
             vec![],
         ))),
-        filesystem: None,
         command: Some(Arc::new(
             torchsnap_gadget_services::caps::CommandCap::from_compiled_rules(
                 Vec::new(),
@@ -213,12 +212,7 @@ pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedC
         clipboard: Some(Arc::new(
             torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_, _| Ok(()))),
         )),
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
+        ..Default::default()
     }
 }
 
@@ -549,7 +543,7 @@ fn a_settings_action_that_shows_a_message_reports_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _receiver) = async_bridge(tmp.path());
 
-    let reply = Gadget::settings_action(&bridge, "fails").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "fails", None).expect("the action runs");
 
     assert_eq!(reply.message.as_deref(), Some("the action failed"));
 }
@@ -559,7 +553,7 @@ fn a_settings_action_without_a_message_reports_nothing_and_alone_in_its_call() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _receiver) = async_bridge(tmp.path());
 
-    let reply = Gadget::settings_action(&bridge, "quiet").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "quiet", None).expect("the action runs");
 
     assert_eq!(reply.message, None);
     assert_eq!(log_after_idle(&bridge), vec!["settings action quiet"]);
@@ -718,7 +712,7 @@ fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
         user_event_at: std::time::Instant::now(),
     };
 
-    Gadget::handle_shortcut_stamped(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
+    Gadget::handle_shortcut(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
 
     let (gadget, applied, effects) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -737,7 +731,7 @@ fn a_stamped_settings_action_lends_its_stamp_to_the_request_it_starts() {
         user_event_at: std::time::Instant::now(),
     };
 
-    Gadget::settings_action_stamped(&bridge, "fetch", Some(stamp)).expect("the action runs");
+    Gadget::settings_action(&bridge, "fetch", Some(stamp)).expect("the action runs");
 
     let (_, applied, effects) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -777,7 +771,7 @@ fn the_result_of_a_request_may_write_to_the_clipboard_for_the_shortcut_that_star
     let (bridge, receiver, writes) = writing_bridge(tmp.path());
 
     let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
-    Gadget::handle_shortcut_stamped(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
+    Gadget::handle_shortcut(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
 
     receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -794,7 +788,7 @@ fn a_timer_a_user_action_started_may_not_write_to_the_clipboard() {
     let (bridge, receiver, writes) = writing_bridge(tmp.path());
 
     let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
-    Gadget::settings_action_stamped(&bridge, "timer", Some(stamp)).expect("the action runs");
+    Gadget::settings_action(&bridge, "timer", Some(stamp)).expect("the action runs");
 
     let (_, applied, effects) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -826,7 +820,7 @@ fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
-    let reply = Gadget::settings_action(&bridge, "problem").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "problem", None).expect("the action runs");
 
     assert_eq!(reply.message, None, "a problem is no failure of the action");
     let (gadget, applied, effects) = receiver
@@ -842,7 +836,7 @@ fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
-    let reply = Gadget::settings_action(&bridge, "clear-problem").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "clear-problem", None).expect("the action runs");
 
     assert_eq!(reply.message, None);
     let (gadget, applied, effects) = receiver
@@ -858,7 +852,7 @@ fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
-    Gadget::settings_action(&bridge, "refresh").expect("the action runs");
+    Gadget::settings_action(&bridge, "refresh", None).expect("the action runs");
 
     let (_, applied, effects) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -873,7 +867,7 @@ fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() 
     let (context, collector) = collecting_console();
     let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), context);
 
-    let reply = Gadget::settings_action(&bridge, "dismiss").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "dismiss", None).expect("the action runs");
 
     assert_eq!(reply.message, None);
     assert!(receiver.try_recv().is_err(), "a dismiss reaches nobody");
@@ -888,7 +882,7 @@ fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
     let (context, collector) = collecting_console();
     let (bridge, _receiver) = requests_bridge("requests-gadget", tmp.path(), context);
 
-    let reply = Gadget::settings_action(&bridge, "two-messages").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "two-messages", None).expect("the action runs");
 
     assert_eq!(reply.message.as_deref(), Some("first failure"));
     let warned = effect_warnings(&collector);
@@ -901,7 +895,7 @@ fn a_blank_message_of_a_settings_action_is_still_a_failure() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("requests-gadget", tmp.path());
 
-    let reply = Gadget::settings_action(&bridge, "blank").expect("the action runs");
+    let reply = Gadget::settings_action(&bridge, "blank", None).expect("the action runs");
 
     assert_eq!(reply.message.as_deref(), Some("The settings action failed"));
 }
@@ -961,7 +955,7 @@ fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
     let command =
         serde_json::json!({ "Do": format!("http-dismiss:{}", server.url("/")) }).to_string();
 
-    torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch::execute_stamped(
+    torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch::execute(
         &bridge,
         &command,
         Some(stamp),
@@ -1120,7 +1114,7 @@ fn a_search_may_start_a_request() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("requests-gadget", tmp.path());
 
-    ErasedSearch::search(&bridge, "go", None);
+    ErasedSearch::search(&bridge, "go", None, SearchOrder::of_a_first_search());
 
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert_eq!(lane.target().open_requests(), 1);
@@ -1438,7 +1432,7 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
     let Some(GadgetResponse::WithInline {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
         results: None,
-    }) = bridge.search("anything", None)
+    }) = bridge.search("anything", None, SearchOrder::of_a_first_search())
     else {
         panic!("the fixture offers an inline view");
     };
@@ -1499,9 +1493,8 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
     let tmp = tempfile::tempdir().expect("tempdir");
-    let host = Arc::new(
-        torchsnap_gadget_services::host_api::host::testing::RecordingHost::rooted_at(tmp.path()),
-    );
+    let host =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         opener: Some(Arc::new(
             torchsnap_gadget_services::caps::OpenerCap::from_services(
@@ -2032,7 +2025,7 @@ fn a_gadget_whose_describe_names_a_view_twice_fails_the_enable_with_the_reason()
 
 /// Runs the fixture's action `mode` and waits for its answer.
 fn do_mode(bridge: &WasmGadgetBridge, mode: &str) {
-    ErasedSearch::execute(bridge, &serde_json::json!({ "Do": mode }).to_string())
+    ErasedSearch::execute(bridge, &serde_json::json!({ "Do": mode }).to_string(), None)
         .expect("the fixture takes the mode");
 }
 
@@ -2151,7 +2144,7 @@ fn a_search_that_asks_to_be_called_again_gets_a_call_without_a_user_event() {
     let (bridge, _receiver) = async_bridge(tmp.path());
 
     assert!(
-        ErasedSearch::search(&bridge, "spin", None).is_none(),
+        ErasedSearch::search(&bridge, "spin", None, SearchOrder::of_a_first_search()).is_none(),
         "the gadget takes no part in the list"
     );
 
@@ -2186,7 +2179,9 @@ fn a_component_that_exports_only_lifecycle_enables_and_answers_nothing_else() {
     let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
     assert!(ErasedSearch::entries(&bridge).is_empty());
-    assert!(ErasedSearch::search(&bridge, "anything", None).is_none());
+    assert!(
+        ErasedSearch::search(&bridge, "anything", None, SearchOrder::of_a_first_search()).is_none()
+    );
     // A setting change has no listener, which is no failure.
     Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
     Gadget::disable(&bridge);
@@ -2302,7 +2297,8 @@ fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
-    let execute = ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
+    let execute =
+        ErasedSearch::execute(&bridge, "command", None).expect_err("no gadget-events export");
     assert!(
         format!("{execute:#}").contains(&format!(
             "the gadget does not export {}",
@@ -2310,7 +2306,7 @@ fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
         )),
         "{execute:#}"
     );
-    let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
+    let press = Gadget::handle_shortcut(&bridge, "id", None).expect_err("no gadget-events export");
     assert!(
         format!("{press:#}").contains(&format!(
             "the gadget does not export {}",
@@ -2365,7 +2361,7 @@ fn a_background_event_for_a_component_without_gadget_events_warns_by_gadget_and_
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
     let warned = warnings(&collector);
-    let name = &bridge.gadget_id;
+    let name = &bridge.slot.gadget_id;
     assert!(
         warned.iter().any(|message| message.contains(name.as_str())
             && message.contains("setting")
@@ -2454,20 +2450,21 @@ fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
-    let response = ErasedSearch::search(&bridge, "ping", None).expect("a response");
+    let response = ErasedSearch::search(&bridge, "ping", None, SearchOrder::of_a_first_search())
+        .expect("a response");
     let GadgetResponse::Results(rows) = response else {
         panic!("rows expected");
     };
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "pong");
     assert_eq!(
-        ErasedSearch::execute(&bridge, "dismiss").expect("runs"),
+        ErasedSearch::execute(&bridge, "dismiss", None).expect("runs"),
         NativeOutcome::dismiss()
     );
-    assert!(ErasedSearch::execute(&bridge, "other").is_err());
+    assert!(ErasedSearch::execute(&bridge, "other", None).is_err());
     // A press the component's `update` has no use for answers nothing.
     assert_eq!(
-        Gadget::handle_shortcut(&bridge, "id").expect("the press is taken"),
+        Gadget::handle_shortcut(&bridge, "id", None).expect("the press is taken"),
         NativeOutcome::none()
     );
 }
@@ -2490,7 +2487,13 @@ fn a_query_receives_its_request_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
-    let response = ErasedSearch::search(&bridge, "echo", Some("zz:")).expect("a response");
+    let response = ErasedSearch::search(
+        &bridge,
+        "echo",
+        Some("zz:"),
+        SearchOrder::of_a_first_search(),
+    )
+    .expect("a response");
     let GadgetResponse::Results(rows) = response else {
         panic!("rows expected");
     };
@@ -2547,7 +2550,7 @@ fn two_searches_in_order(
     let wait = std::time::Duration::from_secs(10);
     let search = |order: SearchOrder| {
         let bridge = Arc::clone(&bridge);
-        std::thread::spawn(move || ErasedSearch::search_ordered(&*bridge, "q", None, order))
+        std::thread::spawn(move || ErasedSearch::search(&*bridge, "q", None, order))
     };
 
     let store = instance.store.lock().expect("store not poisoned");
@@ -2581,19 +2584,19 @@ fn answered(response: &Option<GadgetResponse>) -> bool {
 /// The orders of three searches of the host, oldest first: two of one
 /// generation, then the keystroke search of the next one.
 fn three_host_orders() -> [SearchOrder; 3] {
-    let store = torchsnap_gadget_services::host_api::entry_store::EntryStore::new();
-    let earlier = store.begin_search();
-    let later = store.begin_search();
+    let earlier =
+        torchsnap_gadget_services::host_api::search_order::SearchGeneration::default().next();
+    let later = earlier.next();
     [
-        SearchOrder::Host {
+        SearchOrder {
             generation: earlier,
             sequence: 1,
         },
-        SearchOrder::Host {
+        SearchOrder {
             generation: earlier,
             sequence: 2,
         },
-        SearchOrder::Host {
+        SearchOrder {
             generation: later,
             sequence: 0,
         },
@@ -2637,35 +2640,15 @@ fn of_two_refreshes_of_one_generation_the_later_one_answers() {
 }
 
 #[test]
-fn a_search_outside_the_hosts_order_is_not_skipped() {
-    let [order, _, _] = three_host_orders();
-
-    let (first, second) = two_searches_in_order(SearchOrder::Latest, order);
-
-    assert!(answered(&first), "{first:?}");
-    assert!(answered(&second), "{second:?}");
-}
-
-#[test]
-fn a_search_outside_the_hosts_order_skips_no_other() {
-    let [order, _, _] = three_host_orders();
-
-    let (first, second) = two_searches_in_order(order, SearchOrder::Latest);
-
-    assert!(answered(&first), "{first:?}");
-    assert!(answered(&second), "{second:?}");
-}
-
-#[test]
 fn a_component_with_only_lifecycle_and_gadget_events_takes_a_press() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("events-only-gadget", tmp.path());
 
     assert_eq!(
-        Gadget::handle_shortcut(&bridge, "open-settings").expect("the press is delivered"),
+        Gadget::handle_shortcut(&bridge, "open-settings", None).expect("the press is delivered"),
         NativeOutcome::open_settings()
     );
-    assert!(Gadget::handle_shortcut(&bridge, "other").is_err());
+    assert!(Gadget::handle_shortcut(&bridge, "other", None).is_err());
     assert!(ErasedSearch::entries(&bridge).is_empty());
 }
 
@@ -2885,7 +2868,8 @@ fn a_shortcut_press_reaches_the_gadget_and_returns_its_outcome() {
     Gadget::enable(&bridge).expect("the fixture enables");
     assert_eq!(last_press_seen_by_guest(&bridge), "none");
 
-    let outcome = Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
+    let outcome =
+        Gadget::handle_shortcut(&bridge, "open-history", None).expect("the press is delivered");
 
     assert_eq!(outcome, NativeOutcome::open_settings());
     assert_eq!(last_press_seen_by_guest(&bridge), "open-history");
@@ -2897,7 +2881,8 @@ fn a_press_the_gadget_answers_with_nothing_returns_nothing() {
     let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
     Gadget::enable(&bridge).expect("the fixture enables");
 
-    let outcome = Gadget::handle_shortcut(&bridge, "quick-add").expect("the press is delivered");
+    let outcome =
+        Gadget::handle_shortcut(&bridge, "quick-add", None).expect("the press is delivered");
 
     assert_eq!(outcome, NativeOutcome::none());
     assert_eq!(last_press_seen_by_guest(&bridge), "quick-add");
@@ -2909,8 +2894,8 @@ fn a_gadget_error_on_a_press_is_returned() {
     let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
     Gadget::enable(&bridge).expect("the fixture enables");
 
-    let error =
-        Gadget::handle_shortcut(&bridge, "refuse").expect_err("the guest refuses this shortcut");
+    let error = Gadget::handle_shortcut(&bridge, "refuse", None)
+        .expect_err("the guest refuses this shortcut");
 
     assert!(format!("{error:#}").contains("refused"), "{error:#}");
 }
@@ -2920,7 +2905,7 @@ fn a_press_on_a_disabled_gadget_is_an_error() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
 
-    assert!(Gadget::handle_shortcut(&bridge, "open-history").is_err());
+    assert!(Gadget::handle_shortcut(&bridge, "open-history", None).is_err());
 }
 
 #[test]
@@ -3765,7 +3750,7 @@ fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
     bridge.enable().expect("the fixture enables");
     bridge.set_crash_hook(Arc::new(|_cause, _op| true));
 
-    bridge.execute("trap").expect_err("the call traps");
+    bridge.execute("trap", None).expect_err("the call traps");
 
     let records = collector.records();
     let failed = records
@@ -3808,21 +3793,27 @@ fn a_trap_turns_the_gadget_off(call: impl FnOnce(&WasmGadgetBridge)) {
 #[test]
 fn a_trap_in_search_turns_the_gadget_off() {
     a_trap_turns_the_gadget_off(|bridge| {
-        assert!(bridge.search("trap", None).is_none());
+        assert!(
+            bridge
+                .search("trap", None, SearchOrder::of_a_first_search())
+                .is_none()
+        );
     });
 }
 
 #[test]
 fn a_trap_in_execute_turns_the_gadget_off() {
     a_trap_turns_the_gadget_off(|bridge| {
-        bridge.execute("trap").expect_err("the call traps");
+        bridge.execute("trap", None).expect_err("the call traps");
     });
 }
 
 #[test]
 fn a_trap_in_a_shortcut_press_turns_the_gadget_off() {
     a_trap_turns_the_gadget_off(|bridge| {
-        bridge.handle_shortcut("trap").expect_err("the call traps");
+        bridge
+            .handle_shortcut("trap", None)
+            .expect_err("the call traps");
     });
 }
 
@@ -3999,7 +3990,7 @@ fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     let instance = bridge.current_instance().expect("an instance");
 
     let running = Arc::clone(&bridge);
-    let action = std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
+    let action = std::thread::spawn(move || ErasedSearch::execute(&*running, "loop", None));
     let waiting_since = std::time::Instant::now();
     while instance.running_for().is_none() {
         assert!(
@@ -4053,7 +4044,9 @@ fn a_call_that_waits_for_the_store_counts_as_running() {
     let held = instance.store.lock().expect("store not poisoned");
 
     let searching = Arc::clone(&bridge);
-    let search = std::thread::spawn(move || searching.search("grow-ok", None));
+    let search = std::thread::spawn(move || {
+        searching.search("grow-ok", None, SearchOrder::of_a_first_search())
+    });
     let counted = eventually(std::time::Duration::from_secs(5), || {
         instance.has_running_calls()
     });
@@ -4081,7 +4074,8 @@ fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
     let instance = bridge.current_instance().expect("an instance");
 
     let looping = Arc::clone(&bridge);
-    let search = std::thread::spawn(move || looping.search("loop", None));
+    let search =
+        std::thread::spawn(move || looping.search("loop", None, SearchOrder::of_a_first_search()));
     let waiting_since = std::time::Instant::now();
     while instance.store.try_lock().is_ok() {
         assert!(
@@ -4184,12 +4178,10 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     assert_eq!(greet.keywords, ["hello", "greet", "test"]);
     assert_eq!(
         greet.actions.primary,
-        Some(
-            torchsnap_gadget_services::host_api::commands::types::Action::labeled(
-                "Run",
-                "\"Greet\"".to_owned()
-            )
-        )
+        Some(torchsnap_ui_kit::Action::labeled(
+            "Run",
+            "\"Greet\"".to_owned()
+        ))
     );
     bridge.disable();
 }
@@ -4258,7 +4250,11 @@ fn a_publish_from_search_replaces_the_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
 
-    assert!(bridge.search("replace", None).is_none());
+    assert!(
+        bridge
+            .search("replace", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert_eq!(catalog_ids(&bridge), ["replaced"]);
     bridge.disable();
@@ -4282,7 +4278,7 @@ fn an_empty_publish_clears_the_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
 
-    bridge.search("clear", None);
+    bridge.search("clear", None, SearchOrder::of_a_first_search());
 
     assert!(catalog_ids(&bridge).is_empty());
     bridge.disable();
@@ -4293,7 +4289,7 @@ fn a_refused_publish_keeps_the_list_and_the_gadget_running() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = catalog_bridge(tmp.path());
 
-    bridge.search("refuse", None);
+    bridge.search("refuse", None, SearchOrder::of_a_first_search());
 
     assert_eq!(catalog_ids(&bridge), ["greet"]);
     let warnings = catalog_records(&collector, Level::Warn);
@@ -4310,7 +4306,7 @@ fn a_flood_of_publishes_ends_with_the_last_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
 
-    bridge.search("flood", None);
+    bridge.search("flood", None, SearchOrder::of_a_first_search());
 
     assert_eq!(catalog_ids(&bridge), ["flood-99"]);
     assert!(bridge.instance_is_some(), "the call ended inside its limit");
@@ -4321,7 +4317,7 @@ fn a_flood_of_publishes_ends_with_the_last_list() {
 fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
-    bridge.search("replace", None);
+    bridge.search("replace", None, SearchOrder::of_a_first_search());
 
     bridge.disable();
     assert!(
@@ -4345,7 +4341,11 @@ fn a_crash_drops_the_list() {
     bridge.set_crash_hook(Arc::new(|_cause, _op| true));
     assert_eq!(catalog_ids(&bridge), ["greet"]);
 
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert!(!bridge.instance_is_some(), "the trap took the instance");
     assert!(catalog_ids(&bridge).is_empty());
@@ -4394,7 +4394,7 @@ fn bridge_behind_a_busy_lane(
     );
     let instance = bridge.current_instance().expect("an instance");
     let running = Arc::clone(&bridge);
-    std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
+    std::thread::spawn(move || ErasedSearch::execute(&*running, "loop", None));
     let waiting_since = std::time::Instant::now();
     while !instance.running_for().is_some_and(|spent| spent > busy) {
         assert!(
@@ -4426,7 +4426,9 @@ fn a_search_is_skipped_while_the_lane_call_has_run_too_long() {
     let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
     let searching = Arc::clone(&bridge);
 
-    let answer = answers_within_three_seconds(move || searching.search("anything", None));
+    let answer = answers_within_three_seconds(move || {
+        searching.search("anything", None, SearchOrder::of_a_first_search())
+    });
 
     assert!(answer.is_none(), "a skipped search gives no answer");
     bridge.disable();
@@ -4494,7 +4496,7 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
     let acting = Arc::clone(&bridge);
     std::thread::spawn(move || {
         torchsnap_base::best_effort::discard(
-            answered.send(ErasedSearch::execute(&*acting, "loop").is_err()),
+            answered.send(ErasedSearch::execute(&*acting, "loop", None).is_err()),
             "the test may have given up",
         );
     });
@@ -4530,7 +4532,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         user_event_at: std::time::Instant::now(),
     };
 
-    let error = ErasedSearch::execute_stamped(&*bridge, "late", Some(stamp))
+    let error = ErasedSearch::execute(&*bridge, "late", Some(stamp))
         .expect_err("the caller stops waiting before the answer");
 
     assert_eq!(format!("{error:#}"), "the gadget is still working on it");
@@ -4619,7 +4621,8 @@ fn bridge_behind_a_direct_search(
     );
     let instance = bridge.current_instance().expect("an instance");
     let running = Arc::clone(&bridge);
-    let search = std::thread::spawn(move || running.search(query, None));
+    let search =
+        std::thread::spawn(move || running.search(query, None, SearchOrder::of_a_first_search()));
     let waiting_since = std::time::Instant::now();
     while instance.store.try_lock().is_ok() {
         assert!(
@@ -4645,7 +4648,9 @@ fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
     );
     let searching = Arc::clone(&bridge);
 
-    let answer = answers_within_three_seconds(move || searching.search("grow-ok", None));
+    let answer = answers_within_three_seconds(move || {
+        searching.search("grow-ok", None, SearchOrder::of_a_first_search())
+    });
 
     assert!(answer.is_none(), "a skipped search gives no answer");
     bridge.disable();
@@ -4663,7 +4668,9 @@ fn a_search_waits_for_a_call_that_has_not_run_long() {
     let searching = Arc::clone(&bridge);
     let behind_since = std::time::Instant::now();
 
-    answers_within_three_seconds(move || searching.search("grow-ok", None));
+    answers_within_three_seconds(move || {
+        searching.search("grow-ok", None, SearchOrder::of_a_first_search())
+    });
 
     // The first call took the store just before, so a search that waits
     // for it returns only after most of its sleep. A skipped one returns at
@@ -4731,7 +4738,12 @@ fn a_skipped_search_is_asked_again_when_the_call_ends() {
     );
     let applied = recording_sink(&bridge);
 
-    assert!(bridge.search("grow-ok", None).is_none(), "skipped");
+    assert!(
+        bridge
+            .search("grow-ok", None, SearchOrder::of_a_first_search())
+            .is_none(),
+        "skipped"
+    );
     sleeping.join().expect("the first search ends");
 
     assert_refresh_asked(&applied, "bounds-gadget");
@@ -4745,7 +4757,7 @@ fn a_call_without_a_skipped_search_asks_for_no_refresh() {
     let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
     let applied = recording_sink(&bridge);
 
-    bridge.search("sleep-300ms", None);
+    bridge.search("sleep-300ms", None, SearchOrder::of_a_first_search());
 
     assert!(applied.try_recv().is_err());
     bridge.disable();
@@ -4791,7 +4803,11 @@ fn a_search_skipped_during_the_start_is_asked_again_once_started() {
     bridge.disable();
     let applied = recording_sink(&bridge);
     *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(|bridge| {
-        assert!(bridge.search("anything", None).is_none());
+        assert!(
+            bridge
+                .search("anything", None, SearchOrder::of_a_first_search())
+                .is_none()
+        );
     }));
 
     Gadget::enable(&bridge).expect("enables");
@@ -4829,7 +4845,9 @@ fn a_search_of_a_starting_gadget_answers_at_once() {
         .expect("the start builds an instance");
     let searching = Arc::clone(&bridge);
 
-    let answer = answers_within_three_seconds(move || searching.search("anything", None));
+    let answer = answers_within_three_seconds(move || {
+        searching.search("anything", None, SearchOrder::of_a_first_search())
+    });
 
     assert!(answer.is_none(), "a starting gadget gives no answer");
     release.send(()).expect("the start waits");
@@ -5114,7 +5132,9 @@ fn records_of_a_start_that_runs(
 #[test]
 fn a_search_dispatched_while_the_gadget_starts_writes_nothing() {
     let records = records_of_a_start_that_runs(|bridge| {
-        assert!(ErasedSearch::search(bridge, "x", None).is_none());
+        assert!(
+            ErasedSearch::search(bridge, "x", None, SearchOrder::of_a_first_search()).is_none()
+        );
     });
     assert_eq!(records, []);
 }
@@ -5144,7 +5164,7 @@ fn failed_start() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
 #[test]
 fn a_search_after_a_failed_start_writes_nothing() {
     let (bridge, collector) = failed_start();
-    assert!(ErasedSearch::search(&bridge, "x", None).is_none());
+    assert!(ErasedSearch::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
     assert_eq!(bridge_records(&collector), []);
 }
 
@@ -5166,7 +5186,9 @@ fn a_call_after_a_crash_writes_a_debug_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
     Gadget::enable(&bridge).expect("the fixture enables");
-    assert!(ErasedSearch::search(&bridge, "trap", None).is_none());
+    assert!(
+        ErasedSearch::search(&bridge, "trap", None, SearchOrder::of_a_first_search()).is_none()
+    );
 
     assert!(Gadget::stats(&bridge, "item").is_err());
 
@@ -5184,7 +5206,7 @@ fn a_search_of_a_gadget_that_was_never_started_writes_the_bug_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
 
-    assert!(ErasedSearch::search(&bridge, "x", None).is_none());
+    assert!(ErasedSearch::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
 
     assert_eq!(
         bridge_records(&collector),
@@ -5219,7 +5241,11 @@ fn a_loop_in_search_turns_the_gadget_off_and_names_the_time_limit() {
 
     let looping = Arc::clone(&bridge);
     finishes_within_ten_seconds(move || {
-        assert!(looping.search("loop", None).is_none());
+        assert!(
+            looping
+                .search("loop", None, SearchOrder::of_a_first_search())
+                .is_none()
+        );
     });
 
     assert!(!bridge.instance_is_some(), "the instance is dropped");
@@ -5243,7 +5269,8 @@ fn a_disable_behind_a_loop_returns_and_the_stopped_call_is_not_a_crash() {
     let instance = bridge.current_instance().expect("an instance");
 
     let looping = Arc::clone(&bridge);
-    let search = std::thread::spawn(move || looping.search("loop", None));
+    let search =
+        std::thread::spawn(move || looping.search("loop", None, SearchOrder::of_a_first_search()));
     // The loop holds the store mutex from its first instruction on.
     let waiting_since = std::time::Instant::now();
     while instance.store.try_lock().is_ok() {
@@ -5274,7 +5301,11 @@ fn a_disable_after_the_stopped_loop_finds_nothing_to_do() {
     let (bridge, causes) = looping_bridge(tmp.path());
     let looping = Arc::clone(&bridge);
     finishes_within_ten_seconds(move || {
-        assert!(looping.search("loop", None).is_none());
+        assert!(
+            looping
+                .search("loop", None, SearchOrder::of_a_first_search())
+                .is_none()
+        );
     });
 
     let disabling = Arc::clone(&bridge);
@@ -5289,7 +5320,7 @@ fn an_error_the_gadget_returns_is_no_crash() {
     let (bridge, causes) = crashing_bridge(tmp.path());
 
     bridge
-        .handle_shortcut("anything")
+        .handle_shortcut("anything", None)
         .expect_err("the fixture answers every press with an error");
 
     assert!(bridge.instance_is_some());
@@ -5300,10 +5331,20 @@ fn an_error_the_gadget_returns_is_no_crash() {
 fn a_call_after_the_crash_neither_runs_nor_reports_again() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, causes) = crashing_bridge(tmp.path());
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
-    assert!(bridge.search("again", None).is_none());
-    bridge.execute("again").expect_err("no instance is left");
+    assert!(
+        bridge
+            .search("again", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
+    bridge
+        .execute("again", None)
+        .expect_err("no instance is left");
 
     assert_eq!(causes.lock().expect("not poisoned").len(), 1);
 }
@@ -5312,7 +5353,11 @@ fn a_call_after_the_crash_neither_runs_nor_reports_again() {
 fn a_gadget_enables_again_with_a_fresh_instance_after_a_crash() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, causes) = crashing_bridge(tmp.path());
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     bridge.enable().expect("the gadget enables again");
 
@@ -5343,7 +5388,11 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
         .update(&[act("trap")])
         .expect_err("the guest traps");
 
-    assert!(bridge.search("anything", None).is_none());
+    assert!(
+        bridge
+            .search("anything", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert!(
         causes.lock().expect("not poisoned").is_empty(),
@@ -5368,7 +5417,11 @@ fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
     }));
     bridge.enable().expect("the fixture enables");
 
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert!(bridge.instance_is_some(), "the new instance stays");
     assert!(bridge.lane().is_some(), "the new instance has its lane");
@@ -5396,7 +5449,11 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
     bridge.set_crash_hook(Arc::new(|_cause, _op| false));
     bridge.enable().expect("the fixture enables");
 
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     let record = collector
         .records()
@@ -5428,7 +5485,11 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
     bridge.set_crash_hook(Arc::new(|_cause, _op| true));
     bridge.enable().expect("the fixture enables");
 
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     let crashes: Vec<_> = collector
         .records()
@@ -5469,7 +5530,11 @@ fn a_crash_releases_what_the_host_gave_the_instance() {
     let instance = bridge.current_instance().expect("enabled");
     assert!(instance.with_state_mut(|state| state.gadget_source.is_some()));
 
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert!(
         instance.with_state_mut(|state| state.gadget_source.is_none()),
@@ -5482,7 +5547,11 @@ fn a_stale_instance_cannot_tear_down_its_successor() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, causes) = crashing_bridge(tmp.path());
     let old = bridge.current_instance().expect("enabled");
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
     bridge.enable().expect("the gadget enables again");
     let fresh = bridge.current_instance().expect("a new instance");
     let error = old
@@ -5507,7 +5576,11 @@ fn a_crash_and_a_disable_at_once_tear_down_at_most_once() {
 
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                assert!(bridge.search("trap", None).is_none());
+                assert!(
+                    bridge
+                        .search("trap", None, SearchOrder::of_a_first_search())
+                        .is_none()
+                );
             });
             scope.spawn(|| bridge.disable());
         });
@@ -5538,9 +5611,17 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
     )
     .expect("bridge");
     bridge.enable().expect("the fixture enables");
-    assert!(bridge.search("trap", None).is_none());
+    assert!(
+        bridge
+            .search("trap", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
-    assert!(bridge.search("again", None).is_none());
+    assert!(
+        bridge
+            .search("again", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     let bridge_errors = collector
         .records()
@@ -5749,7 +5830,7 @@ fn a_crash_rolls_back_the_transaction_its_call_left_open() {
     bridge.enable().expect("the fixture enables");
 
     bridge
-        .execute("open-and-trap")
+        .execute("open-and-trap", None)
         .expect_err("the call traps with its transaction open");
     assert!(!bridge.instance_is_some(), "the crash ended the instance");
     bridge.enable().expect("the gadget is turned on again");
@@ -5768,7 +5849,7 @@ fn a_disable_rolls_back_the_transaction_a_call_left_open() {
     bridge.enable().expect("the fixture enables");
 
     bridge
-        .execute("open")
+        .execute("open", None)
         .expect("the call returns with its transaction open");
     bridge.disable();
     bridge.enable().expect("the gadget is turned on again");
@@ -5818,7 +5899,7 @@ fn a_rolled_back_transaction_leaves_a_warning_about_the_gadget() {
     bridge.enable().expect("the fixture enables");
 
     bridge
-        .execute("open")
+        .execute("open", None)
         .expect("the call returns with its transaction open");
     bridge.disable();
 
@@ -5933,7 +6014,7 @@ fn a_task_that_holds_a_transaction_across_a_sleep_keeps_the_writer_until_it_ends
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = transaction_task_bridge(tmp.path());
 
-    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    Gadget::settings_action(&bridge, "hold", None).expect("the task starts");
 
     assert_eq!(writer_is_free(tmp.path()), (false, 0));
     bridge.disable();
@@ -5943,13 +6024,13 @@ fn a_task_that_holds_a_transaction_across_a_sleep_keeps_the_writer_until_it_ends
 fn a_cancelled_task_leaves_no_open_transaction() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = transaction_task_bridge(tmp.path());
-    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    Gadget::settings_action(&bridge, "hold", None).expect("the task starts");
     assert!(
         !writer_is_free(tmp.path()).0,
         "the task holds its transaction"
     );
 
-    Gadget::settings_action(&bridge, "cancel").expect("the task is cancelled");
+    Gadget::settings_action(&bridge, "cancel", None).expect("the task is cancelled");
 
     assert_eq!(
         writer_is_free(tmp.path()),
@@ -5963,13 +6044,13 @@ fn a_cancelled_task_leaves_no_open_transaction() {
 fn a_replaced_task_leaves_no_open_transaction() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = transaction_task_bridge(tmp.path());
-    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    Gadget::settings_action(&bridge, "hold", None).expect("the task starts");
     assert!(
         !writer_is_free(tmp.path()).0,
         "the task holds its transaction"
     );
 
-    Gadget::settings_action(&bridge, "replace").expect("the task is replaced");
+    Gadget::settings_action(&bridge, "replace", None).expect("the task is replaced");
 
     assert_eq!(writer_is_free(tmp.path()), (true, 0));
     bridge.disable();
@@ -5979,9 +6060,9 @@ fn a_replaced_task_leaves_no_open_transaction() {
 fn a_cancelled_task_that_began_with_a_begin_statement_leaves_it_open_until_the_instance_ends() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = transaction_task_bridge(tmp.path());
-    Gadget::settings_action(&bridge, "hold-begin-statement").expect("the task starts");
+    Gadget::settings_action(&bridge, "hold-begin-statement", None).expect("the task starts");
 
-    Gadget::settings_action(&bridge, "cancel").expect("the task is cancelled");
+    Gadget::settings_action(&bridge, "cancel", None).expect("the task is cancelled");
     assert!(
         !writer_is_free(tmp.path()).0,
         "the host cannot tie a `BEGIN` statement to the task"
@@ -5995,7 +6076,7 @@ fn a_cancelled_task_that_began_with_a_begin_statement_leaves_it_open_until_the_i
 fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = transaction_task_bridge(tmp.path());
-    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    Gadget::settings_action(&bridge, "hold", None).expect("the task starts");
     assert!(
         !writer_is_free(tmp.path()).0,
         "the task holds its transaction"
@@ -6071,13 +6152,13 @@ fn a_lane_call_during_a_job_waits_for_one_slice_and_the_pause_at_most() {
     let bound = std::time::Duration::from_millis(100 + 50 + 250);
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
-    Gadget::settings_action(&bridge, "start").expect("the job starts");
+    Gadget::settings_action(&bridge, "start", None).expect("the job starts");
 
     let mut longest = std::time::Duration::ZERO;
     let mut pings_during_the_job = 0;
     let (numbers, phase) = wait_for(std::time::Duration::from_secs(60), || {
         let began = std::time::Instant::now();
-        Gadget::settings_action(&bridge, "ping").expect("the ping runs");
+        Gadget::settings_action(&bridge, "ping", None).expect("the ping runs");
         longest = longest.max(began.elapsed());
         let state = fill_state(tmp.path());
         pings_during_the_job += usize::from(state.1.as_deref() == Some("running"));
@@ -6100,10 +6181,10 @@ fn a_lane_call_during_a_job_waits_for_one_slice_and_the_pause_at_most() {
 fn a_cancelled_job_cleans_up_what_it_wrote() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
-    Gadget::settings_action(&bridge, "start").expect("the job starts");
+    Gadget::settings_action(&bridge, "start", None).expect("the job starts");
     assert_eq!(fill_state(tmp.path()).1.as_deref(), Some("running"));
 
-    Gadget::settings_action(&bridge, "cancel").expect("the cancel reaches the job");
+    Gadget::settings_action(&bridge, "cancel", None).expect("the cancel reaches the job");
 
     let (numbers, phase) = wait_for(std::time::Duration::from_secs(30), || {
         let state = fill_state(tmp.path());
@@ -6117,7 +6198,7 @@ fn a_cancelled_job_cleans_up_what_it_wrote() {
 fn a_job_the_gadget_was_turned_off_in_continues_when_it_is_turned_on() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
-    Gadget::settings_action(&bridge, "start").expect("the job starts");
+    Gadget::settings_action(&bridge, "start", None).expect("the job starts");
     let before = wait_for(std::time::Duration::from_secs(30), || {
         let (numbers, _) = fill_state(tmp.path());
         (numbers > 0).then_some(numbers)
@@ -6844,14 +6925,14 @@ fn noted_bridge(
     limits: crate::runtime::limits::GuestLimits,
 ) -> (
     Arc<WasmGadgetBridge>,
-    Arc<torchsnap_gadget_services::host_api::gadget_status::ProblemNotes>,
+    Arc<torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore>,
 ) {
     let (bridge, collector, _causes) = cutting_bridge_under(
         tmp,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
     );
     let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     Gadget::set_host_notes(
         &*bridge,
         torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
@@ -6864,16 +6945,17 @@ fn noted_bridge(
 }
 
 fn slow_note_of(
-    notes: &torchsnap_gadget_services::host_api::gadget_status::ProblemNotes,
+    notes: &torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore,
 ) -> Option<String> {
-    notes
-        .host_notes()
-        .get("bounds-gadget")
-        .and_then(|kept| {
-            kept.iter()
-                .find(|note| note.kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall)
-        })
-        .map(|note| note.text.clone())
+    torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        notes,
+        &torchsnap_gadget_manifest::test_support::gid("bounds-gadget"),
+    )
+    .into_iter()
+    .find(|(kind, _)| {
+        *kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall
+    })
+    .map(|(_, text)| text)
 }
 
 #[test]
@@ -6889,7 +6971,9 @@ fn a_slow_call_of_a_running_gadget_shows_on_its_card_until_it_ends() {
         },
     );
     let searching = Arc::clone(&bridge);
-    let search = std::thread::spawn(move || searching.search("sleep-300ms", None));
+    let search = std::thread::spawn(move || {
+        searching.search("sleep-300ms", None, SearchOrder::of_a_first_search())
+    });
 
     let since = std::time::Instant::now();
     let shown = loop {
@@ -6926,7 +7010,11 @@ fn a_crash_at_the_backstop_leaves_no_slow_note() {
         },
     );
 
-    assert!(bridge.search("loop", None).is_none());
+    assert!(
+        bridge
+            .search("loop", None, SearchOrder::of_a_first_search())
+            .is_none()
+    );
 
     assert!(!bridge.instance_is_some(), "the loop crashed the gadget");
     assert_eq!(slow_note_of(&notes), None);
@@ -6959,7 +7047,7 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     assert!(storage.host_notes().is_none());
 
     let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     Gadget::set_host_notes(
         &bridge,
         torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
@@ -6979,7 +7067,11 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
         torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
-    assert_eq!(notes.host_notes()["lifecycle-only-gadget"].len(), 2);
+    let kept = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+        &notes,
+        &gid("lifecycle-only-gadget"),
+    );
+    assert_eq!(kept.len(), 2);
 }
 
 // ---- the host's own records and error texts --------------------------
@@ -7018,7 +7110,7 @@ fn a_settings_action_on_a_gadget_that_is_off_is_an_error() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
 
-    let error = Gadget::settings_action(&bridge, "refresh").expect_err("the gadget is off");
+    let error = Gadget::settings_action(&bridge, "refresh", None).expect_err("the gadget is off");
 
     assert_eq!(
         error.to_string(),
@@ -7202,12 +7294,12 @@ fn target_rig_over(
         Arc::clone(&table),
         weak,
         clock,
-        bridge.console.clone(),
+        bridge.slot.console.clone(),
         TickSource {
             timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
             link: Arc::new(LaneLink::default()),
         },
-        ViewTrees::new(bridge.gadget_id.clone()),
+        ViewTrees::new(bridge.slot.gadget_id.clone()),
     );
     TargetRig {
         target,

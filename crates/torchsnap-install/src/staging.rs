@@ -32,8 +32,7 @@ pub struct StagingArea {
 }
 
 /// An archive copied into the staging directory, with its parsed
-/// manifest. Dropping it leaves the file in place (a queued request
-/// may still need it); `discard` removes it.
+/// manifest. Dropping it removes the file.
 #[derive(Debug)]
 pub struct StagedArchive {
     path: PathBuf,
@@ -157,8 +156,10 @@ impl StagedArchive {
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
+}
 
-    pub fn discard(self) {
+impl Drop for StagedArchive {
+    fn drop(&mut self) {
         torchsnap_base::best_effort::remove_file(&self.path);
     }
 }

@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use wasmtime::component::Component;
 
@@ -299,11 +300,7 @@ fn a_call_that_waits_for_the_store_reports_how_long() {
 fn a_successful_search_writes_no_record() {
     let (instance, collector) = collecting_instance();
     instance
-        .search(
-            "foo",
-            None,
-            torchsnap_gadget_services::host_api::entry_store::SearchOrder::Latest,
-        )
+        .search("foo", None, SearchOrder::of_a_first_search())
         .expect("search");
     let written: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert!(
@@ -661,19 +658,6 @@ async fn website_metadata_lookup_returns_pending_on_a_cold_miss_and_fetches_noth
     page.assert_calls(0);
 }
 
-#[test]
-fn website_metadata_lookup_without_the_grant_returns_other() {
-    let (_runtime, instance) = compile_website_metadata_fixture(test_caps());
-    instance.enable().expect("enable");
-
-    let result = instance
-        .probe("lookup", "any.test")
-        .expect("the update call succeeded");
-
-    let err = result.expect_err("guest should see Other");
-    assert!(err.contains("Other"), "unexpected error: {err}");
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn website_metadata_invalid_domain_returns_invalid_domain_error() {
     let server = httpmock::MockServer::start();
@@ -725,14 +709,7 @@ fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
             Box::new(|_, _| Ok(())),
         ))),
         http: Some(Arc::new(HttpCap::new(vec![]))),
-        filesystem: None,
-        command: None,
         clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(
             torchsnap_base::paths::GadgetPaths {
                 platform: Arc::new(torchsnap_base::paths::PlatformPaths {
@@ -744,6 +721,7 @@ fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
                 gadget_archive: std::path::PathBuf::from("/tmp/test-archive"),
             },
         )))),
+        ..Default::default()
     }
 }
 

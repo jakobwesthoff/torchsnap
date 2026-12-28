@@ -28,19 +28,19 @@ fn each_entry_runs_its_own_command() {
 fn commands_map_to_host_outcomes() {
     let gadget = BuiltInCommandsGadget;
     assert_eq!(
-        Search::execute(&gadget, Command::Quit).expect("runs"),
+        Search::execute(&gadget, Command::Quit, None).expect("runs"),
         NativeOutcome::quit()
     );
     assert_eq!(
-        Search::execute(&gadget, Command::ShowSettings).expect("runs"),
+        Search::execute(&gadget, Command::ShowSettings, None).expect("runs"),
         NativeOutcome::show_settings()
     );
     assert_eq!(
-        Search::execute(&gadget, Command::CheckForUpdates).expect("runs"),
+        Search::execute(&gadget, Command::CheckForUpdates, None).expect("runs"),
         NativeOutcome::check_for_updates()
     );
     assert_eq!(
-        Search::execute(&gadget, Command::ShowDevtools).expect("runs"),
+        Search::execute(&gadget, Command::ShowDevtools, None).expect("runs"),
         NativeOutcome::show_devtools()
     );
 }
