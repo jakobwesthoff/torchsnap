@@ -5,10 +5,10 @@
 // =========================================================
 // Storage Infrastructure
 //
-// Generic storage primitives shared across gadgets. File-
-// based blob storage uses a sharded directory layout; SQL
-// storage (added later) provides structured per-gadget
-// databases.
+// The storage primitives of the host. `FileStorage` keeps blobs
+// in a sharded directory layout, `SqlStorage` is the database of
+// the host's own stores and of the built-in gadgets, and
+// `GuestDatabase` is the database of a WASM gadget.
 // =========================================================
 
 mod file_storage;

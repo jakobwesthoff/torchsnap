@@ -135,7 +135,7 @@ pub static MONO_FONT_FACES: [FontFace; 4] = [
     },
 ];
 
-/// Registers the fonts, the start step of this module. Without them the
+/// Registers the fonts, this module's step of the start. Without them the
 /// system font stands in.
 pub fn init(cx: &mut App) {
     if let Err(error) = load_fonts(cx) {

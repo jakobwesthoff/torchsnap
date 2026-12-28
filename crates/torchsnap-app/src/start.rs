@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The start order inside GPUI's run closure (architecture section 5.6,
-//! steps 6 to 22). Each step calls one owner function; an owner fills its
-//! function and touches no other step. The steps before the run closure
-//! (update verify mode, single-instance guard, the application builder)
-//! are in `main.rs`.
+//! The start order inside GPUI's run closure. Each step calls a function
+//! of the module that owns it. What runs before the run closure (update
+//! verify mode, single-instance guard, the application builder) is in
+//! `main.rs`.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -41,7 +40,7 @@ use crate::{
     windows,
 };
 
-/// One method per start step, in the order [`run`] calls them.
+/// One method per step of the start, in the order [`run`] calls them.
 pub trait StartSteps {
     fn assets(&mut self, cx: &mut App);
     fn theme(&mut self, cx: &mut App);

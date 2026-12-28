@@ -7,7 +7,7 @@
 //!
 //! A `set` shows at once: the mirror changes, `SettingChanged` goes out
 //! and observers re-render in the same frame. The store gets the value
-//! later through one ordered writer (section 5.3 of the architecture):
+//! later through one ordered writer:
 //!
 //! - The queue keeps the latest value per key, so rapid changes to one
 //!   key (a slider drag) reach the store and the gadget once, with the

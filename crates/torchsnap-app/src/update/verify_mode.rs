@@ -7,8 +7,8 @@
 //! `release-build` runs the release binary in this mode on the archive it
 //! is about to publish. It is the same check, with the same compiled-in
 //! key, that an installed app applies to the download, so a release that
-//! passes is one the new client accepts. The mode runs before any other
-//! start step and never opens a window.
+//! passes is one the new client accepts. The mode runs before anything
+//! else of the start and never opens a window.
 
 use std::path::Path;
 

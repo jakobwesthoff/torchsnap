@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Checks every window's tests share (architecture section 9.1, items 3
-//! to 5): bindings have handlers, a closed window leaks nothing, and Tab
-//! walks the controls in order.
+//! Checks every window's tests share: bindings have handlers, a closed
+//! window leaks nothing, and Tab walks the controls in order.
 
 use gpui::{App, FocusHandle, KeyBinding, TestAppContext, VisualTestContext, WeakEntity, Window};
 

@@ -10,9 +10,9 @@
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
 //! its hooks, at `7181e771`); the measurements follow its Tailwind classes, noted next to
 //! each block here and in the components (`crate::shared::launcher_parts`) the view
-//! is built from. The view's `render` only reads: the list's page and
-//! icon decodes follow the content from an observer, and the frame signal
-//! for the control channel comes from a next-frame callback.
+//! is built from. The list's page and icon decodes follow the content
+//! from an observer, and the frame signal for the control channel comes
+//! from a next-frame callback.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -105,7 +105,7 @@ pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
 // =========================================================
-// Geometry (analysis section 4.3, `src/launcher/layout.ts` at `7181e771`)
+// Geometry (`src/launcher/layout.ts` at `7181e771`)
 // =========================================================
 
 /// `w-[680px]`.
@@ -526,7 +526,7 @@ impl Launcher {
         // Every change of results, selection, footer or notice ends in a
         // notify, and GPUI hands a notify outside a draw to observers, so
         // this one subscription keeps both in step without a call at each
-        // mutation, and render only reads.
+        // mutation.
         let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
             this.apply_card_height();
             this.request_visible_icons(window, cx);

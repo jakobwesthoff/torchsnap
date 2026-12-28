@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! One gadget's page: its name, the enable switch, then the page the
-//! gadget declares (architecture section 8.5).
+//! gadget declares (ADR 15).
 //!
 //! The card that says a gadget failed to start belongs to the window
 //! shell, which draws it above every gadget page, so this page does not

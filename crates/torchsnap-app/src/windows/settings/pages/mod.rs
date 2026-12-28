@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The hand-written settings pages.
-//!
-//! TODO: S3, S4, S5 and S7 fills this module.
 
 pub mod developer;
 pub mod emblem;

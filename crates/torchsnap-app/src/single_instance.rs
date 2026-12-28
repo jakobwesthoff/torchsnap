@@ -8,7 +8,7 @@
 //!
 //! A second launch hands its argv and working directory to the first and
 //! exits 0. With paths the first instance passes them on as files to
-//! install (architecture section 5.6, step 2 and 18). With
+//! install. With
 //! `--show-launcher` it shows the launcher, and with `--trigger` it does
 //! what a gadget's shortcut does. A plain second launch toggles the
 //! launcher, as the launcher shortcut does.
@@ -95,7 +95,7 @@ pub fn deliver(action: LaunchAction, cx: &mut App) {
 }
 
 /// Paths go to `intake`, which keeps them until the install model takes
-/// them (start step 18). A launch that arrives while the app starts was
+/// them. A launch that arrives while the app starts was
 /// buffered until the launcher could exist, so a show waits for it.
 fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
     match action {
@@ -108,9 +108,9 @@ fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
     }
 }
 
-/// Does what this process's own command line asks for, in the start step
-/// after the welcome (step 21). Its paths reached the install queue in
-/// step 18.
+/// Does what this process's own command line asks for, in the
+/// `command_line` step of the start. Its paths reached the install queue
+/// in the `attach_intake` step.
 pub fn start(cx: &mut App) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let launch = ForwardedLaunch {

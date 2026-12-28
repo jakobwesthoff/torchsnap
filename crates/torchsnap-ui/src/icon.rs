@@ -6,7 +6,7 @@
 //! box of a fixed size.
 //!
 //! Images arrive decoded at the drawn pixel size, since GPUI's own image
-//! caches never evict (architecture 5.7); `Icon` never decodes.
+//! caches never evict; `Icon` never decodes.
 
 use std::sync::Arc;
 

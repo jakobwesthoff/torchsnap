@@ -23,8 +23,8 @@
 // dangling link is never skipped as part of the tail; it is
 // rejected instead.
 //
-// `validate_gadget_path` in `source.rs` is the lexical-only
-// check for manifest-relative paths, which archives need since
+// `validate_gadget_path` of `torchsnap-gadget-manifest` is the
+// lexical-only check for manifest-relative paths, which archives need since
 // they have no filesystem to touch. `DirectorySource` runs it
 // first and this helper second.
 // =========================================================

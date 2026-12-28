@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The update window's tests (architecture section 9.1): every button
+//! The update window's tests: every button
 //! over the fake update port, the keys, the notes, the link and download
 //! calls, release after close, tab order and the fixed size.
 
@@ -805,7 +805,7 @@ fn opening_again_keeps_one_window_in_the_phase_it_shows(cx: &mut TestAppContext)
 }
 
 // =========================================================
-// Window contract (architecture 9.1)
+// Window contract
 // =========================================================
 
 #[test]

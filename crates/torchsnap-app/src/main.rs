@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `torchsnap` binary: the start steps before GPUI runs (architecture
-//! section 5.6, steps 1 to 5), then [`start::run`] inside the run closure.
+//! The `torchsnap` binary: what starts before GPUI runs, then
+//! [`start::run`] inside the run closure.
 //!
 //! Environment:
 //! - `TORCHSNAP_RESOURCE_DIR`: a directory laid out like the resource

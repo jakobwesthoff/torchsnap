@@ -16,7 +16,7 @@ struct Shortcuts(Entity<ShortcutsModel>);
 
 impl Global for Shortcuts {}
 
-/// Builds the model over `port` (start step 13).
+/// Builds the model over `port`.
 pub fn init(port: Arc<dyn ShortcutsPort>, cx: &mut App) {
     let model = cx.new(|cx| ShortcutsModel::new(port, cx));
     cx.set_global(Shortcuts(model));
@@ -31,8 +31,8 @@ pub fn trigger(gadget: String, shortcut: String, cx: &mut App) {
     }
 }
 
-/// The shortcuts model. Panics before start step 13, when no window that
-/// shows a shortcut can exist yet.
+/// The shortcuts model. Panics before the `feature_models` step, when no
+/// window that shows a shortcut can exist yet.
 pub fn model(cx: &App) -> Entity<ShortcutsModel> {
     cx.global::<Shortcuts>().0.clone()
 }

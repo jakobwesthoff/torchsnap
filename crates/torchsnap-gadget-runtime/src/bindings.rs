@@ -237,9 +237,9 @@ pub(crate) fn lift_search_response(
 //    bundle assets inside their `.torchsnap` archive and
 //    reference them by relative path. We rewrite these into
 //    `torchsnap-gadget://localhost/<gadget-id>/<path>` URLs
-//    so a handler of the gadget asset URI scheme can serve
-//    them to the launcher. `torchsnap-app` reads the file from the
-//    gadget's directory and shows the fallback icon when it cannot.
+//    which `torchsnap-app`'s launcher adapter parses: it reads
+//    the file from the gadget's directory and shows the fallback
+//    icon when it cannot.
 //
 // 2. `torchsnap-favicon://localhost/<key>.<ext>` URLs
 //    produced by `WebsiteMetadataService`. The host owns

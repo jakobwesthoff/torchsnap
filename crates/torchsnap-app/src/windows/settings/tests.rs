@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The shell's window tests (architecture section 9.1): behaviour over
+//! The shell's window tests: behaviour over
 //! fake ports, bindings, release after close, tab order and the fixed
 //! sizes.
 
@@ -500,7 +500,7 @@ fn a_view_prefix_row_names_its_view_and_the_owner_it_lost_to() {
 }
 
 // =========================================================
-// Window contract (architecture 9.1)
+// Window contract
 // =========================================================
 
 #[test]

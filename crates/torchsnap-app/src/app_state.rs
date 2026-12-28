@@ -7,7 +7,7 @@
 //! is a global of its own, since it exists before this state (start
 //! steps 9 and 10).
 //!
-//! The quit path (section 5.6 of the architecture). GPUI gives async quit
+//! The quit path. GPUI gives async quit
 //! hooks 200 ms and then cuts them, so [`shutdown`] runs synchronously in
 //! the quit observer's body and blocks the main thread until it is done:
 //! a gadget that takes long to disable delays the quit instead of losing
@@ -31,7 +31,7 @@ use crate::tray;
 /// Work to run once before the process quits.
 pub type Shutdown = Box<dyn FnOnce()>;
 
-/// The process-wide models of section 5.2.
+/// The process-wide models.
 #[derive(Clone)]
 pub struct Models {
     pub settings: Entity<SettingsModel>,
@@ -43,7 +43,7 @@ pub struct AppState {
     pub platform: Platform,
     /// Core's shutdown: website metadata, gadgets, the control socket.
     pub on_quit: Option<Shutdown>,
-    /// Set by start step 14.
+    /// Set by the `models` step of the start.
     pub models: Option<Models>,
     shut_down: bool,
 }
@@ -61,13 +61,13 @@ impl AppState {
     }
 }
 
-/// The process-wide models. Panics before start step 14, when no window
+/// The process-wide models. Panics before the `models` step, when no window
 /// can exist yet.
 pub fn models(cx: &App) -> Models {
     cx.global::<AppState>()
         .models
         .clone()
-        .expect("the models exist from start step 14 on")
+        .expect("the models exist from the `models` step on")
 }
 
 /// Runs the shutdown once, from whichever quit comes first: the tray's or

@@ -87,9 +87,9 @@ mod page_error_texts;
 
 /// Bundled runtime context for building gadget capabilities.
 ///
-/// Host-internal — gadgets never see this struct. Constructed
-/// once in `lib.rs::setup` and passed to `register_with_caps`
-/// and `initialize_and_start`.
+/// Host-internal: gadgets never see this struct. The app builds it
+/// when it starts and passes it to `register_with_caps` and
+/// `initialize_and_start`.
 pub struct ProvisioningContext {
     pub services: Arc<dyn HostServices>,
     pub store: Arc<dyn SettingsStore>,
@@ -440,9 +440,6 @@ const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 // GadgetSlot — per-gadget state managed by the host
 // =========================================================
 
-/// Wraps a gadget with host-managed lifecycle state. The host
-/// owns the enabled flag and the settings dispatcher — gadgets
-/// never manage their own enabled state.
 /// What a slot reports to and writes through on the host that owns it.
 #[derive(Clone)]
 struct SlotLinks {
@@ -475,6 +472,9 @@ type BundledDevIds = Arc<std::sync::RwLock<Vec<GadgetId>>>;
 /// every host.
 static NEXT_START: AtomicU64 = AtomicU64::new(1);
 
+/// Wraps a gadget with host-managed lifecycle state. The host owns the
+/// enabled flag and the settings dispatcher, so a gadget never manages its
+/// own enabled state.
 struct GadgetSlot {
     gadget: Arc<dyn Gadget>,
 
@@ -1104,14 +1104,14 @@ impl GadgetHost {
         }
     }
 
-    /// Write the host's records through `console`, the handle of the
-    /// process's collector.
+    /// The handle of the process's collector the host writes its records
+    /// through.
     pub fn console(&self) -> &Log {
         &self.console
     }
 
     // =========================================================
-    // Inline views
+    // Bundled gadgets
     // =========================================================
 
     /// The ids of the development gadgets that ship with the app. A gadget
@@ -1160,6 +1160,10 @@ impl GadgetHost {
             .find(|slot| slot.gadget.id() == gadget_id)
             .is_some_and(GadgetSlot::is_bundled)
     }
+
+    // =========================================================
+    // Inline views
+    // =========================================================
 
     fn lock_inline(&self) -> std::sync::MutexGuard<'_, InlineState> {
         self.inline
@@ -1301,6 +1305,8 @@ impl GadgetHost {
         sink.send(SearchMessage::Inline(None)).is_err()
     }
 
+    /// Write the host's records through `console`, the handle of the
+    /// process's collector.
     pub fn set_console(&mut self, console: Log) {
         self.console = console;
     }
@@ -1542,8 +1548,10 @@ impl GadgetHost {
     // Initialization
     // =========================================================
 
-    /// Initialize settings, register shortcuts, enable gadgets,
-    /// and spawn the shortcut reactor.
+    /// Write the settings defaults, read each gadget's switch and
+    /// register the shortcuts. [`Self::start_gadgets`] starts the gadgets
+    /// and [`Self::start_shortcut_reactor`] spawns the reactor, once the
+    /// host is in its `Arc`.
     ///
     /// Must be called exactly once after all gadgets are registered
     /// and before the host goes into its `Arc`.
@@ -2746,7 +2754,7 @@ impl GadgetHost {
     /// `enabled.<id>` changes to the host-managed lifecycle and
     /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
     ///
-    /// Called by the settings dispatcher (`gadget_host/settings_dispatch.rs`).
+    /// Called by the settings dispatcher (`settings_dispatch.rs`).
     /// Both paths go through the gadget's `CoalescingDispatcher`
     /// for serialization and dedup.
     pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -3144,10 +3152,6 @@ fn find_dispatch_target<'a>(
     Ok(slot)
 }
 
-// =========================================================
-// Tests
-// =========================================================
-
 fn settings_pages_of(
     slots: &[GadgetSlot],
 ) -> std::collections::HashMap<GadgetId, torchsnap_base::settings::page::SettingsPage> {
@@ -3160,6 +3164,10 @@ fn settings_pages_of(
         })
         .collect()
 }
+
+// =========================================================
+// Tests
+// =========================================================
 
 #[cfg(test)]
 #[path = "tests.rs"]

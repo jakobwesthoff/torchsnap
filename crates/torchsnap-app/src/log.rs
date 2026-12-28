@@ -9,8 +9,8 @@
 //! - stderr, in debug builds only. Torchsnap's own crates log from `info`
 //!   up, dependencies from `warn` up.
 //! - the console's collector, while the console setting is on: Torchsnap's
-//!   own crates at every level, dependencies from `warn` up (LG1 design
-//!   4.3), so GPUI's or wasmtime's debug output does not fill the ring.
+//!   own crates at every level, dependencies from `warn` up, so
+//!   GPUI's or wasmtime's debug output does not fill the ring.
 //! - the log file, in release builds: `warn` and `error` of every target,
 //!   whether the console is on or not (ADR 0040, [`crate::file_log`]).
 //!

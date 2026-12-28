@@ -1249,7 +1249,7 @@ fn told_selections(port: &ViewPort) -> Vec<Option<(String, String)>> {
 }
 
 /// Keys are unique only among siblings, so the view hears the key path of
-/// the stop the selection rests in beside the key (F19).
+/// the stop the selection rests in beside the key.
 #[gpui::test]
 fn the_selection_a_view_hears_names_its_stop_s_key_path(cx: &mut TestAppContext) {
     let port = calc();
@@ -1263,7 +1263,7 @@ fn the_selection_a_view_hears_names_its_stop_s_key_path(cx: &mut TestAppContext)
 }
 
 /// A `select` that names a stop's key path selects in that stop, past an
-/// earlier one that holds the same key (F19).
+/// earlier one that holds the same key.
 #[gpui::test]
 fn a_select_that_names_a_stop_selects_there(cx: &mut TestAppContext) {
     let port = calc();
@@ -6629,7 +6629,7 @@ fn return_under_a_gadgets_kit_dialog_runs_its_confirm_button(cx: &mut TestAppCon
 }
 
 // =========================================================
-// Held keys (S4)
+// Held keys
 // =========================================================
 
 /// `key` staying down after its press: the platform repeats it `count`
@@ -6776,8 +6776,7 @@ fn a_held_return_runs_the_selected_actionable_once(cx: &mut TestAppContext) {
     );
 }
 
-/// The case of finding S4: with confirmations off, a held Cmd+Backspace
-/// deleted book after book.
+/// With confirmations off, a held Cmd+Backspace deleted book after book.
 #[gpui::test]
 fn with_confirmations_off_a_held_cmd_backspace_deletes_one_book(cx: &mut TestAppContext) {
     let port = calc();
@@ -7530,7 +7529,7 @@ fn ctrl_d_moves_unwrapped_code_in_a_low_pane_by_half_its_height(cx: &mut TestApp
 }
 
 // =========================================================
-// The selection that counts (S1, O9)
+// The selection that counts
 // =========================================================
 
 use super::super::actions::DETAIL_OVERFLOW;
@@ -7835,7 +7834,7 @@ fn a_focused_grid_that_is_not_the_active_stop_takes_left_and_right(cx: &mut Test
 }
 
 // =========================================================
-// A view's overlay (S2, S3, S5, O13)
+// A view's overlay
 // =========================================================
 
 use torchsnap_ui::overlay::modal::BEHIND_MODAL_HIDDEN_SELECTOR;
@@ -7906,7 +7905,7 @@ fn escape_with_the_focus_on_the_field_dismisses_a_views_overlay(cx: &mut TestApp
     assert_back_in_the_view(&launcher, cx);
 }
 
-/// The hypothesis of finding S2: the dialog's buttons had the focus and
+/// The dialog's buttons had the focus and
 /// the next tree took them away, the dialog still showing.
 #[gpui::test]
 fn escape_after_the_focused_buttons_of_a_views_overlay_went_dismisses_it(cx: &mut TestAppContext) {
@@ -8267,7 +8266,7 @@ fn a_view_opened_under_a_views_overlay_remembers_the_row_behind_it(cx: &mut Test
 }
 
 // =========================================================
-// Disabled actionables (F21)
+// Disabled actionables
 // =========================================================
 
 #[gpui::test]
@@ -8317,7 +8316,7 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
 }
 
 // =========================================================
-// Pictures across trees (O12)
+// Pictures across trees
 // =========================================================
 
 /// An 8 by 8 picture of one `colour`, as PNG bytes: square, unlike the
@@ -8493,7 +8492,7 @@ fn tab_under_a_views_overlay_never_reaches_a_stop_behind_it(cx: &mut TestAppCont
 }
 
 // =========================================================
-// What a frame of the view shares (O8)
+// What a frame of the view shares
 // =========================================================
 
 /// A clock that notes, whenever a frame asks it the time, how many hold

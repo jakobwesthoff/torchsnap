@@ -109,7 +109,7 @@ fn a_screenshot_that_cannot_be_written_names_the_file_and_keeps_the_image_error(
 
     assert_eq!(
         Chain(&error).to_string(),
-        format!("the Console window did not open: cannot write /tmp/x.png: {cause_text}")
+        format!("cannot write the screenshot of the Console window to /tmp/x.png: {cause_text}")
     );
     assert!(find_source::<image::ImageError>(&error).is_some());
 }

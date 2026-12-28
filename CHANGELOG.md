@@ -614,7 +614,7 @@ the sections of the 0.17.0 betas in
   gadget view's round trip took after a cursor: the text change, the
   query sent to the gadget, its reply, the tree the launcher took and the
   frame that laid it out, each stamped on the app's monotonic clock. The
-  app records them only while the control channel is on. `just bench-view`
+  app records them only while the control channel is on. `tools/bench-view`
   types a query in a test instance and prints the time of each interval.
 
 ### Changed

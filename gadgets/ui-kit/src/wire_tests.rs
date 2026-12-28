@@ -427,7 +427,7 @@ fn an_unknown_field_is_refused_at_any_depth() {
             "tint",
         ),
         // A misspelt slot or flag of an actionable would drop the action
-        // or its confirmation (F1).
+        // or its confirmation.
         (
             json!({ "actionable": {
                 "key": "a", "label": "A", "child": { "text": { "text": "a" } },
@@ -939,7 +939,7 @@ fn an_inline_tree_leaves_out_its_defaults_and_reads_back() {
     assert_eq!(read, inline);
 }
 
-/// One naming scheme for the whole tree (F20): an action's slots and an
+/// One naming scheme for the whole tree: an action's slots and an
 /// icon's kinds are snake_case as the primitives and their props are.
 #[test]
 fn slots_and_icon_kinds_are_snake_case_on_the_wire() {
@@ -986,7 +986,7 @@ fn icon(icon: Icon) -> Wire {
 }
 
 /// An emoji is drawn as text in the icon's box, so it is one grapheme
-/// cluster of clean text, not blank (F5).
+/// cluster of clean text, not blank.
 #[test]
 fn an_icon_s_emoji_is_one_clean_grapheme_cluster() {
     for fit in [
@@ -1013,7 +1013,7 @@ fn an_icon_s_emoji_is_one_clean_grapheme_cluster() {
 }
 
 /// A Heroicons name is a short `[a-z0-9-]` string; a well-formed name the
-/// host does not know draws the fallback glyph (F5).
+/// host does not know draws the fallback glyph.
 #[test]
 fn an_icon_s_heroicons_name_is_short_and_lowercase() {
     for fit in [
@@ -1043,7 +1043,7 @@ fn an_icon_s_heroicons_name_is_short_and_lowercase() {
 }
 
 /// The renderer walks a text's highlights with one cursor beside its
-/// characters, so the offsets are strictly ascending (F3).
+/// characters, so the offsets are strictly ascending.
 #[test]
 fn a_text_s_highlights_are_strictly_ascending() {
     let highlighted = |highlights: Vec<u32>| {

@@ -214,7 +214,7 @@ impl View for Pick {
 crate::wire_gadget!(ArchiveWiring for Archive, views: [Letters, Pick]);
 
 /// The host tells a view the key path of the stop the selection rests in
-/// beside the key, as keys are unique only among siblings (F19).
+/// beside the key, as keys are unique only among siblings.
 #[test]
 fn a_selection_reaches_the_view_with_its_stop_s_key_path() {
     let archive = testing::start::<Archive>().expect("starts");

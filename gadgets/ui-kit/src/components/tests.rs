@@ -90,8 +90,7 @@ fn full_entry() -> ListEntry<String> {
 
 /// The host builds the result rows with `list_entry` from offsets its
 /// matcher and the gadgets gave, and no check sees those trees, so the
-/// entry sorts and dedups them into the ascending offsets a text takes
-/// (F3).
+/// entry sorts and dedups them into the ascending offsets a text takes.
 #[test]
 fn a_list_entry_sorts_and_dedups_its_highlights() {
     let tree: Tree = list_entry(ListEntry {
@@ -1632,7 +1631,7 @@ fn progress_fills_its_track_to_the_fraction_or_slides_without_one() {
 }
 
 /// A fraction of 0/0 or a division by zero, as a copy of no bytes gives,
-/// draws an empty track instead of a tree the host refuses (F15).
+/// draws an empty track instead of a tree the host refuses.
 #[test]
 fn progress_draws_a_fraction_that_is_no_number_as_none_done() {
     for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {

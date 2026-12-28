@@ -134,7 +134,7 @@ pub fn set_close_enabled(window: &Window, platform: Option<&MainThreadPlatform>,
 // =========================================================
 
 /// Activates the app. An Accessory app's titled window becomes key only
-/// after this call (the windowing probe, section 1).
+/// after this call.
 pub fn activate_app(cx: &App) {
     Surface::of(cx).activate(cx);
 }

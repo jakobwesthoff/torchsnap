@@ -670,7 +670,7 @@ impl<'t> Walk<'t> {
     /// are leaves. A row takes its index in the whole collection as its
     /// position, as the renderer names it.
     ///
-    /// A row has one action (F11): a selectable row is an actionable at
+    /// A row has one action: a selectable row is an actionable at
     /// its root, which selection, the remembered item and frecency all go
     /// by, and its further actions are its slots. An actionable anywhere
     /// else in a row is refused; a row without one is no choice.

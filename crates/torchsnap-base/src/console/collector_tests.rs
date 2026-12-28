@@ -804,7 +804,7 @@ fn switching_the_console_changes_the_answer_at_once() {
     assert!(!collector.wants_guest_record(Level::Debug));
 }
 
-// ---- off: D22 -----------------------------------------------
+// ---- off ----------------------------------------------------
 
 #[test]
 fn a_collector_that_is_off_holds_nothing_after_a_burst_of_every_entry() {

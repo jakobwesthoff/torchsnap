@@ -1134,7 +1134,7 @@ fn a_permission_list_the_scene_asks_for_starts_open_and_the_others_stay_closed(
 }
 
 // =========================================================
-// Window contract (architecture 9.1)
+// Window contract
 // =========================================================
 
 fn user_gadget_with_a_permission() -> GadgetDescription {

@@ -46,7 +46,7 @@ pub fn startup(cx: &mut App) {
     cx.set_global(ReopenSettings(startup.reopen_settings));
 }
 
-/// Builds the install model over `port` (start step 15). The app quits
+/// Builds the install model over `port`. The app quits
 /// once a restart is on its way.
 pub fn init(port: Arc<dyn InstallPort>, cx: &mut App) {
     let model = cx.new(|cx| InstallModel::new(port, cx));
@@ -68,8 +68,8 @@ pub fn provide(model: Entity<InstallModel>, cx: &mut App) {
     cx.set_global(Install(model));
 }
 
-/// The install model. Panics before start step 13, when no window that
-/// shows installs can exist yet.
+/// The install model. Panics before the `feature_models` step, when no window
+/// that shows installs can exist yet.
 pub fn model(cx: &App) -> Entity<InstallModel> {
     cx.global::<Install>().0.clone()
 }

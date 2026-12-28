@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What the platform start step installs for the app, installed for a test:
-//! the pool the models run their calls on and the surface of GPUI's
+//! What the `platform` step of the start installs for the app, installed for
+//! a test: the pool the models run their calls on and the surface of GPUI's
 //! application object.
 
 use gpui::App;

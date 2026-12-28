@@ -9,14 +9,10 @@
 // minimal environment, timeout enforcement, and output
 // capping. The gadget declares `[[permissions.command]]`
 // rules in its manifest; the bridge compiles them via
-// `argv_matcher` and passes them here. At runtime, `run()`
+// `argv_matcher` and passes them here. At runtime, `start()`
 // matches the requested `(binary, argv)` against the compiled
-// rules — no match means `Denied`.
-//
-// All I/O (spawn, stdin write, stdout/stderr drain) happens
-// inside `tokio::task::block_in_place` so the synchronous-
-// from-the-guest's-perspective call doesn't block the tokio
-// executor.
+// rules, where no match means `Denied`, and returns the future
+// that runs the child and drains its output.
 // =========================================================
 
 use std::path::PathBuf;
@@ -870,7 +866,7 @@ fn rule_cwd_denied(root: &std::path::Path, reason: &str) -> CommandCapError {
 const SPAWN_DIR_PREFIX: &str = "torchsnap-command-";
 
 /// Spawn directories older than this are left over from a host that
-/// exited without removing them; a call lasts at most a minute.
+/// exited without removing them; it is longer than any command may run.
 const STALE_SPAWN_DIR_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Remove spawn directories in `base` that a crashed or killed host

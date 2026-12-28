@@ -5,9 +5,9 @@
 //! The calls the app makes on GPUI's application object that a test has to
 //! see: activating the app and setting the menu bar and the Dock menu.
 //!
-//! The platform start step installs the GPUI surface. A test installs a
-//! recorder in its place, because GPUI's test platform drops the Dock menu
-//! and does not tell when the app was asked to activate.
+//! The `platform` step of the start installs the GPUI surface. A test
+//! installs a recorder in its place, because GPUI's test platform drops the
+//! Dock menu and does not tell when the app was asked to activate.
 
 use std::rc::Rc;
 
@@ -52,8 +52,8 @@ impl Surface {
         Self(Rc::new(Gpui))
     }
 
-    /// The surface the app was started with. Panics before the platform
-    /// start step installed it, when no window can exist yet.
+    /// The surface the app was started with. Panics before the
+    /// `platform` step installed it, when no window can exist yet.
     pub fn of(cx: &App) -> Rc<dyn AppSurface> {
         Rc::clone(&cx.global::<Self>().0)
     }

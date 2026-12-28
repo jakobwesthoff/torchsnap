@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `GadgetSource`: the source of a gadget's page (architecture section
-//! 8.5).
+//! `GadgetSource`: the source of a gadget's page (ADR 15).
 //!
 //! Values live under `gadgets.<id>.<key>`. The settings model announces
 //! a write to the gadget host, which tells the gadget through the

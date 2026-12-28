@@ -48,23 +48,18 @@ use torchsnap_gadget_services::host_api::views::{
 /// guest calls go through the Mutex-protected Store to
 /// satisfy `Send + Sync` requirements.
 ///
-/// `newest_search` powers a per-instance "latest-wins"
-/// elision pattern around the store mutex. WASM components
-/// are single-threaded by spec, so search calls serialize on
-/// `store.lock()`. When a guest's host import blocks for
-/// seconds (e.g. `website-metadata::lookup` in `Blocking`
-/// mode), every later keystroke's search call queues on
-/// the mutex behind it. Without elision, FIFO drains every
-/// queued call after the slow one releases, wasting compute
-/// on results the launcher would discard by generation
-/// anyway and delaying the user's current query's call
-/// behind a chain of stale ones. Each `query.answer` call that
-/// carries the host's order records it when it is the
-/// newest, and looks again after acquiring the mutex; a call
-/// that is older in host order than one already recorded
-/// returns without running and answers nothing. The order is
-/// the host's, not the order calls reach the instance, so a
-/// stale call that arrives late is the one skipped.
+/// `newest_search` powers a per-instance "latest-wins" elision pattern around
+/// the store mutex. WASM components are single-threaded by spec, so search
+/// calls serialize on `store.lock()`. While one call runs long, every later
+/// keystroke's search call queues on the mutex behind it. Without elision,
+/// FIFO drains every queued call after the slow one releases, wasting compute
+/// on results the launcher would discard by generation anyway and delaying
+/// the user's current query's call behind a chain of stale ones. Each
+/// `query.answer` call that carries the host's order records it when it is
+/// the newest, and looks again after acquiring the mutex; a call that is
+/// older in host order than one already recorded returns without running and
+/// answers nothing. The order is the host's, not the order calls reach the
+/// instance, so a stale call that arrives late is the one skipped.
 pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
     pub(crate) exports: GadgetExports,
@@ -1287,7 +1282,6 @@ impl WasmGadgetInstance {
     }
 }
 
-/// The WIT form of a queued event.
 /// The events of one call as the console's `events` field shows them:
 /// each in its own text form, in the order the guest got them, joined by
 /// `, `. Nothing is redacted. A value that holds a `, ` itself reads the
@@ -1300,6 +1294,7 @@ fn event_list<E: std::fmt::Display>(events: impl IntoIterator<Item = E>) -> Stri
         .join(", ")
 }
 
+/// The WIT form of a queued event.
 fn wit_event(event: &Event) -> wit_events::GadgetEvent {
     use crate::bindings::torchsnap::gadget::ui_types::SettingChange;
     match event {

@@ -19,7 +19,7 @@
 //! the process-wide `LauncherSession` model; this module applies its rules
 //! when the window shows, hides and dismisses.
 //!
-//! TODO: a window-scoped `LauncherModel` (F6).
+//! TODO: a window-scoped `LauncherModel`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

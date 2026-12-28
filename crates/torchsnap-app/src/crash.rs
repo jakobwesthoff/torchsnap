@@ -7,7 +7,7 @@
 //! A panic that ends the process writes `<log dir>/crash.log`, next to the
 //! log file, one report for the last crash. It is a plain text file that a person can
 //! attach to a bug report. The console shows a note about it the next
-//! time it opens (LG1 design 8.5, owned by the console package), and only
+//! time it opens, and only
 //! while the console setting is on: the file itself is written regardless,
 //! as it never leaves the machine. It is not the log file: the `Off` level
 //! of `log_file.level` leaves it alone, and the panic's own error record

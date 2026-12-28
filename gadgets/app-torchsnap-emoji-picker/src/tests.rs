@@ -151,7 +151,7 @@ fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {
 // zeros (`00A9-FE0F`), so these are the emoji a hexcode
 // without padding cannot find.
 /// Every emoji of the catalogue is one an `icon` may show, as the host
-/// checks it: one grapheme cluster of clean text (F5).
+/// checks it: one grapheme cluster of clean text.
 #[test]
 fn every_catalogue_emoji_passes_the_host_s_icon_check() {
     let entries = parse_emoji_data();

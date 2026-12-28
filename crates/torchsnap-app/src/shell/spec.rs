@@ -141,7 +141,7 @@ pub enum ShellError {
         source: Cause,
     },
     /// The screenshot of the window could not be written.
-    #[error("the {window:?} window did not open: cannot write {}", path.display())]
+    #[error("cannot write the screenshot of the {window:?} window to {}", path.display())]
     ScreenshotNotWritten {
         window: WindowId,
         path: PathBuf,

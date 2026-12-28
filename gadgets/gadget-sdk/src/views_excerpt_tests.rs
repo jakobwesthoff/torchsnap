@@ -341,7 +341,7 @@ fn opening_takes_the_excerpt_the_host_asks_for() {
 }
 
 /// A tree over the host's cap goes once, as it is: the host refuses it,
-/// and the SDK's warn record names its node count (F22).
+/// and the SDK's warn record names its node count.
 #[test]
 fn a_detail_too_large_beside_the_excerpt_is_sent_once_and_warned_of() {
     opened(None);

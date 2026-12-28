@@ -57,7 +57,7 @@ pub fn init(cx: &mut App) {
         }),
     };
     let (platform, mut main_thread) = native::build(&sinks, cx);
-    // The start steps run `main_thread` before this one, so the queue is
+    // The start runs the `main_thread` step before this one, so the queue is
     // there.
     watch_reduce_motion(&platform.appearance, appearance_target);
     // A refused flag stops the start in the next step, before anything
@@ -74,9 +74,9 @@ pub fn init(cx: &mut App) {
     install_app_services(platform, handlers, cx);
 }
 
-/// The globals the app's windows and models read, which no start step after
-/// this one installs: the hotkey handlers, the app state, the pool of the
-/// blocking calls and the surface of GPUI's application object.
+/// The globals the app's windows and models read, which no step of the start
+/// after this one installs: the hotkey handlers, the app state, the pool of
+/// the blocking calls and the surface of GPUI's application object.
 pub(crate) fn install_app_services(
     platform: Platform,
     handlers: Arc<HotkeyHandlers>,
@@ -330,7 +330,7 @@ pub fn watch_reduce_motion(
 }
 
 /// Reads Reduce Motion from the system and hands it to the theme. The
-/// start step of the theme runs before [`init`] builds the services, so
+/// `theme` step runs before [`init`] builds the services, so
 /// this reads the system itself instead of going through `AppState`.
 /// Later changes arrive through [`watch_reduce_motion`].
 pub fn read_system_reduce_motion(cx: &mut App) {

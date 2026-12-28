@@ -237,7 +237,7 @@ fn a_held_space_presses_neither_button_and_a_fresh_space_does(cx: &mut TestAppCo
     );
 }
 
-/// The case of finding S4: with confirmations off, a held Cmd+Backspace
+/// With confirmations off, a held Cmd+Backspace
 /// deleted on every repeat.
 #[gpui::test]
 fn with_confirmations_off_a_held_cmd_backspace_deletes_one_row(cx: &mut TestAppContext) {

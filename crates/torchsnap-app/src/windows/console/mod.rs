@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The developer console window (LG1 design section 8, ADR 0037).
+//! The developer console window (ADR 0037).
 //!
 //! A column: two toolbar rows of fixed height, then the list, which takes
 //! the rest. A row shows its whole line, and a record with details expands
@@ -102,7 +102,7 @@ actions!(
 
 /// The height a row has before it is measured. Rows run from one line to
 /// a few, and the list's scroll range is made of this value for every
-/// row it has not measured yet (F5's stress findings), so it sits near
+/// row it has not measured yet, so it sits near
 /// the mean: two lines of 16 px and the row padding.
 const ESTIMATED_ROW_HEIGHT: f32 = 40.0;
 
@@ -477,7 +477,7 @@ impl WindowSpec for ConsoleWindow {
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ConsolePortGlobal(port) = cx.global::<ConsolePortGlobal>().clone();
-        // The models exist from start step 14 on, before any window can
+        // The models exist from the `models` step on, before any window can
         // open.
         let gadgets = app_state::models(cx).gadgets;
         Self::with_port(port, gadgets, window, cx)

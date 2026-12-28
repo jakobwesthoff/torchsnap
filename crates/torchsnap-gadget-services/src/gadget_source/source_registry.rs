@@ -14,8 +14,8 @@ use crate::gadget_source::source::GadgetSource;
 // =========================================================
 
 /// Shared registry mapping gadget IDs to their sources.
-/// Populated during gadget loading, read by the protocol
-/// handler on every asset request.
+/// Populated during gadget loading, read by `CoreLauncher` and
+/// `CoreGadgets`.
 pub type GadgetSourceRegistry = Arc<RwLock<HashMap<GadgetId, Arc<dyn GadgetSource>>>>;
 
 /// Create an empty registry.

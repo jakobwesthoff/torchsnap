@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! View tests of the page renderer (architecture section 8.4), over a
+//! View tests of the page renderer, over a
 //! `HostSource` on a real `SettingsModel` with a scripted store and
 //! scripted stats and actions.
 

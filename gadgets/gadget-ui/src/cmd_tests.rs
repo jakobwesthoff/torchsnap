@@ -460,8 +460,8 @@ fn a_view_rebuild_may_only_show_a_message() {
     );
 }
 
-/// Keys are unique only among siblings, so `select` may name the stop
-/// (F19); a bare key selects in the first stop in tree order that holds it.
+/// Keys are unique only among siblings, so `select` may name the stop;
+/// a bare key selects in the first stop in tree order that holds it.
 #[test]
 fn a_select_target_names_its_stop_or_none() {
     let bare = SelectTarget::from("clip-2");

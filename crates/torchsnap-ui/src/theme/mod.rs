@@ -204,8 +204,8 @@ struct ThemeState {
 
 impl Global for ThemeState {}
 
-/// Installs the theme of the system's appearance, the start step of this
-/// module.
+/// Installs the theme of the system's appearance, this module's step of the
+/// start.
 pub fn init(cx: &mut App) {
     Theme::sync(cx.window_appearance(), cx);
 }

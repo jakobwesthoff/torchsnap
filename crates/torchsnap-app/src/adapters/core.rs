@@ -6,8 +6,9 @@
 //! the one 0.16 used: the data directory and `settings.json` are shared
 //! with it. Returns the ports the app's models use and core's shutdown.
 //!
-//! The settings store opens first (start step 11), on its own, because
-//! the install start-up (step 12) reads it before the gadget host starts.
+//! The settings store opens first, in the `open_store` step, on its own,
+//! because the `install_startup` step reads it before the gadget host
+//! starts.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -152,7 +153,7 @@ fn enable_control_channel(store: &Arc<dyn SettingsStore>) {
     store.set(keys::ControlChannelViewTrace::KEY, serde_json::json!(true));
 }
 
-/// Opens the settings store (start step 11). A failure surfaces when
+/// Opens the settings store. A failure surfaces when
 /// `start` takes the store.
 pub fn open_store(cx: &mut App) {
     // The flag is checked before any file is touched: an instance that

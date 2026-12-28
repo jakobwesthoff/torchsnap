@@ -12,12 +12,11 @@
 //! thread, where a host call that asks the main thread would wait for
 //! itself.
 //!
-//! How each `HostServices` method reaches its target (section 5.4 of the
-//! architecture): directories are values captured at start; opener and
-//! clipboard call the platform on the calling thread; windows and quit
-//! are posted to the main thread; `emit` goes to a broadcast channel the
-//! models pump; `register_shortcuts` registers directly on the main thread
-//! and asks it from anywhere else.
+//! How each `HostServices` method reaches its target: directories are values
+//! captured at start; opener and clipboard call the platform on the calling
+//! thread; windows and quit are posted to the main thread; `emit` goes to a
+//! broadcast channel the models pump; `register_shortcuts` registers directly
+//! on the main thread and asks it from anywhere else.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

@@ -1033,7 +1033,7 @@ impl View for Crowded {
 }
 
 /// A tree over the node cap is built once and goes as it is, for the
-/// host's check to refuse; the view's warnings name its node count (F22).
+/// host's check to refuse; the view's warnings name its node count.
 #[test]
 fn a_tree_over_the_node_cap_goes_once_and_is_warned_of() {
     use torchsnap_gadget_ui::limits::MAX_TREE_NODES;

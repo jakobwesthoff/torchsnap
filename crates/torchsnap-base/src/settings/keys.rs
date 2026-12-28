@@ -124,7 +124,7 @@ setting_key!(
 );
 setting_key!(
     /// Whether the developer console collects logs and is offered in the
-    /// tray and the launcher (D22).
+    /// tray and the launcher.
     DevConsoleEnabled,
     "dev_console.enabled",
     bool,

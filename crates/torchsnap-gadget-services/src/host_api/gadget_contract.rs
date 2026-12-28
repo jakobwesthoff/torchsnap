@@ -6,8 +6,8 @@
 // Gadget contract
 //
 // The traits a gadget implements and the types around them. The
-// native gadgets live in `gadgets`, the WASM bridge implements the
-// same traits.
+// built-in gadgets live in `torchsnap-builtin-gadgets`, the WASM
+// bridge implements the same traits.
 //
 // Search covers both modes (ADR 0008):
 //
@@ -142,7 +142,7 @@ pub struct GadgetMessage(pub String);
 /// 8. `setting_changed()` is called whenever a key in
 ///    `gadgets.<id>.*` changes at runtime
 /// 9. `disable()` is called when the user toggles the gadget off
-///    or during `RunEvent::Exit`
+///    or the app quits
 pub trait Gadget: ErasedSearch {
     fn id(&self) -> &GadgetId;
 

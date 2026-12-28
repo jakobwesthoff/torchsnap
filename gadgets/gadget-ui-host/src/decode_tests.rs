@@ -199,7 +199,7 @@ fn one_row(item: &str) -> torchsnap_gadget_ui::model::TreeJson {
 
 /// A row may carry a field this host does not know, but a row's actions
 /// are strict as an actionable's: a misspelt slot or flag would drop the
-/// action or its confirmation (F1).
+/// action or its confirmation.
 #[test]
 fn a_row_ignores_an_unknown_field_but_its_actions_refuse_one() {
     validate_results(&one_row(r#""tint":"red""#), &Caps::HOST)
@@ -225,7 +225,7 @@ fn a_row_ignores_an_unknown_field_but_its_actions_refuse_one() {
     }
 }
 
-/// The rows' JSON is snake_case as the primitives' is (F20).
+/// The rows' JSON is snake_case as the primitives' is.
 #[test]
 fn a_row_s_fields_slots_and_icon_kinds_are_snake_case() {
     let row = one_row(

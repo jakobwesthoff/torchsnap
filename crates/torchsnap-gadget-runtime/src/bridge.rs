@@ -6,10 +6,10 @@
 // WASM Gadget Bridge
 //
 // Host-side representation of a WASM gadget. Owns the
-// gadget's full lifecycle: compiles the component at
-// construction, lazily instantiates a `WasmGadgetInstance`
-// on enable, and drops it on disable so the wasmtime
-// `Store` and all guest-side linear memory are reclaimed.
+// gadget's full lifecycle: the first enable compiles the
+// component, each enable instantiates a `WasmGadgetInstance`
+// and disable drops it, so the wasmtime `Store` and all
+// guest-side linear memory are reclaimed.
 // Implements the native `Gadget` trait so WASM gadgets
 // participate in the existing `GadgetHost` dispatch
 // pipeline alongside native gadgets.

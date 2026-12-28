@@ -5,9 +5,8 @@
 //! The real host: `torchsnap-gadget-host`'s gadget host and `torchsnap-gadget-services`'s favicon store behind the launcher's `LauncherPort` trait.
 //!
 //! Searches run on the core's tokio runtime. Their messages are converted
-//! to the UI's types on the way out: UTF-16 match offsets become char
-//! indices, filled slots become actions, host-only post actions fold into
-//! the two the launcher acts on.
+//! to the UI's types on the way out: filled slots become actions, and
+//! the core's post actions become the launcher's `PostAction`.
 
 use std::path::Path;
 use std::sync::Arc;

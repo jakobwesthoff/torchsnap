@@ -397,7 +397,7 @@ fn select_key_selects_in_the_first_stop_that_holds_it_and_keeps_the_active_one()
 }
 
 /// Keys are unique only among siblings, so a `select` that names a stop's
-/// key path selects there, past an earlier stop holding the same key (F19).
+/// key path selects there, past an earlier stop holding the same key.
 #[test]
 fn select_key_in_a_named_stop_passes_an_earlier_holder_of_the_key() {
     let tree = div(
@@ -614,7 +614,7 @@ fn select_path_selects_a_member_or_a_row_by_its_path() {
     assert!(!keyboard.select_path("view/root/elsewhere"));
 }
 
-// ---- behind an overlay (O13) ----------------------------------------------
+// ---- behind an overlay ----------------------------------------------
 
 /// `behind` with a dialog of two buttons over it.
 fn under_a_dialog(behind: Tree) -> Tree {
@@ -692,7 +692,7 @@ fn a_selection_behind_an_overlay_follows_its_key_into_a_new_tree() {
     assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("c"));
 }
 
-// ---- reveals (O1, O10, O15) -------------------------------------------------
+// ---- reveals -------------------------------------------------
 
 #[test]
 fn a_move_by_key_reveals_the_selection_and_the_pointer_does_not() {

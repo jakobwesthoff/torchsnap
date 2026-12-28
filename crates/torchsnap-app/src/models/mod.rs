@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The process-wide models (section 5.2 of the architecture). A model
+//! The process-wide models. A model
 //! that lives with one window belongs to that window's module.
 
 pub mod app_pool;
@@ -26,7 +26,7 @@ use crate::app_state::{AppState, Models};
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::settings::SettingsPort;
 
-/// Builds the process-wide models (start step 14) into `AppState`.
+/// Builds the process-wide models into `AppState`.
 pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: &mut App) {
     let settings = settings::new(settings, cx);
     let gadgets = gadgets::new(gadgets, settings.clone(), cx);

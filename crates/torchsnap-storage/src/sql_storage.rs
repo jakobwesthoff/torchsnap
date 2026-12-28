@@ -6,17 +6,17 @@
 // SQL Storage
 //
 // Lightweight wrapper around a single SQLite database with
-// WAL-mode pragmas and schema migration support. Each gadget
-// gets its own database file; this struct manages the
-// connection, configuration, and migration lifecycle.
+// WAL-mode pragmas and schema migration support, for the host's
+// own stores and the built-in gadgets. A WASM gadget's database
+// is a `GuestDatabase`. This struct manages the connection,
+// configuration, and migration lifecycle.
 //
 // The public API uses `SqlValue` and `SqlRow` instead of
 // rusqlite types, so callers never depend on the underlying
-// database driver. This abstraction is designed to be
-// serde-serializable for a future WASM gadget boundary.
+// database driver.
 //
-// Gadgets send SQL verbatim, so every connection is confined
-// to its own database file (see `torchsnap_gadget_sql::confine`).
+// Every connection is confined to its own database file (see
+// `torchsnap_gadget_sql::confine`).
 // =========================================================
 
 use std::path::PathBuf;

@@ -27,7 +27,7 @@
     },
     {
       "name": "a link inside an actionable",
-      "about": "an actionable is a leaf: its link is clicked, never a stop (F9)",
+      "about": "an actionable is a leaf: its link is clicked, never a stop",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"markdown": {"source": "[docs](https://a.example)"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}},
       "stops": ["/r/a", "/r/b"]
     },
@@ -51,7 +51,7 @@
     },
     {
       "name": "disabled actionables",
-      "about": "a disabled actionable is no member and no stop, and a tabgroup of only disabled members is no stop; the check still counts them (F21)",
+      "about": "a disabled actionable is no member and no stop, and a tabgroup of only disabled members is no stop; the check still counts them",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "disabled": true, "child": {"text": {"text": "b"}}}}]}}}}, {"tabgroup": {"key": "off", "child": {"div": {"children": [{"actionable": {"key": "c", "label": "c", "disabled": true, "child": {"text": {"text": "c"}}}}]}}}}, {"actionable": {"key": "lone", "label": "lone", "disabled": true, "child": {"text": {"text": "lone"}}}}, {"actionable": {"key": "on", "label": "on", "child": {"text": {"text": "on"}}}}]}},
       "stops": ["/r/g", "/r/on"]
     },
@@ -63,19 +63,19 @@
     },
     {
       "name": "a list in a tabgroup",
-      "about": "a list is a stop of its own, so its rows are no members of the group (F7)",
+      "about": "a list is a stop of its own, so its rows are no members of the group",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 1, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/rows"}
     },
     {
       "name": "a list of no rows in a tabgroup",
-      "about": "the same tree with empty rows is refused for the same reason at the same node (F7)",
+      "about": "the same tree with empty rows is refused for the same reason at the same node",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 0, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/rows"}
     },
     {
       "name": "a grid in a tabgroup",
-      "about": "as a list (F7)",
+      "about": "as a list",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"total": 1, "key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/cells"}
     },
@@ -99,43 +99,43 @@
     },
     {
       "name": "an overlay in an actionable",
-      "about": "the walk does not enter an actionable, so nothing would confine Tab to the overlay (F8)",
+      "about": "the walk does not enter an actionable, so nothing would confine Tab to the overlay",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/#0"}
     },
     {
       "name": "an overlay in a row",
-      "about": "the walk does not enter rows (F8)",
+      "about": "the walk does not enter rows",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 1, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0"}
     },
     {
       "name": "an overlay in a cell",
-      "about": "the walk does not enter cells (F8)",
+      "about": "the walk does not enter cells",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"total": 1, "key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/cells/#0"}
     },
     {
       "name": "a scrolling div in an actionable",
-      "about": "it could only work as a stop, and an actionable is a leaf (F9)",
+      "about": "it could only work as a stop, and an actionable is a leaf",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"text": {"text": "x"}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/pane"}
     },
     {
       "name": "a list in an actionable",
-      "about": "as a scrolling div (F9)",
+      "about": "as a scrolling div",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 1, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"text": {"text": "x"}}], "placeholder": {"text": {"text": ""}}}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/p/rows"}
     },
     {
       "name": "a grid in an actionable",
-      "about": "as a scrolling div (F9)",
+      "about": "as a scrolling div",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"total": 1, "key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"text": {"text": "x"}}], "placeholder": {"text": {"text": ""}}}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/p/cells"}
     },
     {
       "name": "a div scrolled from the field in an actionable",
-      "about": "Ctrl+D and Ctrl+U would scroll a div Tab never reaches (F9)",
+      "about": "Ctrl+D and Ctrl+U would scroll a div Tab never reaches",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "detail", "overflow": {"y": "auto"}, "scrolled_by_search_field": true, "children": [{"text": {"text": "x"}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/detail"}
     },
@@ -171,49 +171,49 @@
     },
     {
       "name": "actionables inside a row's div",
-      "about": "a selectable row is an actionable at its root, and its other actions are slots, so the first actionable below the row's div is refused (F11)",
+      "about": "a selectable row is an actionable at its root, and its other actions are slots, so the first actionable below the row's div is refused",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 1, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"div": {"key": "line", "children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}, {"actionable": {"key": "copy", "label": "copy", "child": {"text": {"text": "copy"}}}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/line/open"}
     },
     {
       "name": "an actionable inside a cell's div",
-      "about": "a cell follows the rule of a row (F11)",
+      "about": "a cell follows the rule of a row",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"total": 1, "key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"div": {"key": "tile", "children": [{"actionable": {"key": "pick", "label": "pick", "child": {"text": {"text": "pick"}}}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/cells/tile/pick"}
     },
     {
       "name": "an animate around a row's actionable",
-      "about": "the actionable stands below the row's root, so it is refused as in a div (F11)",
+      "about": "the actionable stands below the row's root, so it is refused as in a div",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 1, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"animate": {"animation": "pulse", "child": {"actionable": {"key": "row", "label": "row", "child": {"text": {"text": "row"}}}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0/row"}
     },
     {
       "name": "an actionable inside the placeholder's div",
-      "about": "the placeholder stands for a row and follows its rule (F11)",
+      "about": "the placeholder stands for a row and follows its rule",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 0, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"div": {"key": "wait", "children": [{"actionable": {"key": "retry", "label": "retry", "child": {"text": {"text": "retry"}}}}]}}}}]}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/wait/retry"}
     },
     {
       "name": "rows of actionables and rows without one",
-      "about": "an actionable at a row's root is the row, and a row without one is accepted (F11)",
+      "about": "an actionable at a row's root is the row, and a row without one is accepted",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"total": 2, "key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "one", "label": "one", "child": {"div": {"children": [{"text": {"text": "one"}}, {"text": {"text": "first"}}]}}}}, {"div": {"key": "note", "children": [{"text": {"text": "note"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "stops": ["/r/p/rows"]
     },
     {
       "name": "two tabgroups under one key path",
-      "about": "a tabgroup's selection and focus live under its key path, so a second one there is refused (F6)",
+      "about": "a tabgroup's selection and focus live under its key path, so a second one there is refused",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}]}}}}]}}, {"div": {"children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}]}}]}},
       "refused": {"kind": "duplicate_key", "path": "/r/#1/g"}
     },
     {
       "name": "a scrolling div and a list under one key path",
-      "about": "scrolling divs, tabgroups, lists and grids share one set of key paths (F6)",
+      "about": "scrolling divs, tabgroups, lists and grids share one set of key paths",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"children": [{"div": {"key": "pane", "overflow": {"y": "auto"}}}]}}, {"div": {"children": [{"virtual_list": {"total": 0, "key": "pane", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "refused": {"kind": "duplicate_key", "path": "/r/#1/pane"}
     },
     {
       "name": "lone actionables under one key path",
-      "about": "a lone actionable's focus goes by its path, so two cards may each hold a button keyed open (F6)",
+      "about": "a lone actionable's focus goes by its path, so two cards may each hold a button keyed open",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "one", "children": [{"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}}, {"div": {"key": "two", "children": [{"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}}, {"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}, {"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}},
       "stops": ["/r/one/#0/open", "/r/two/#0/open", "/r/#2/open", "/r/#3/open"]
     }

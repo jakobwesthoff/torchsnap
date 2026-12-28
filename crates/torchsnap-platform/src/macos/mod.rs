@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The macOS implementations. A service without one yet is wired to
-//! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
-//! names the package that implements it.
+//! The macOS implementations.
 
 pub mod activation;
 pub mod alerts;

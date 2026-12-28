@@ -164,7 +164,6 @@ struct Described<'a> {
     path: Option<&'a str>,
 }
 
-/// The entry of a grant with nothing but a sentence.
 /// The SQL database grant: as it reads for the default bound, with the
 /// bound when the gadget asks for another.
 fn database_text(max_bytes: u64) -> String {
@@ -184,6 +183,7 @@ fn database_text(max_bytes: u64) -> String {
     format!("its own database of up to {size}")
 }
 
+/// The entry of a grant with nothing but a sentence.
 fn plain(item: &PermissionItem, text: impl Into<String>) -> GroupEntry {
     GroupEntry {
         text: text.into(),

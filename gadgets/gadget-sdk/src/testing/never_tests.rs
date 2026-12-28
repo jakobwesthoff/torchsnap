@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A gadget whose rows run nothing, so its message type is `Never`
-//! (architecture 12.3), wires up and runs like any other.
+//!, wires up and runs like any other.
 
 use torchsnap_gadget_ui::{Cmd, Never, QueryResponse, ui};
 

@@ -62,7 +62,7 @@ impl From<BridgeError> for SharedError {
 #[derive(Clone)]
 pub struct MainThread {
     sender: mpsc::UnboundedSender<Job>,
-    /// Set once when quit starts (section 5.6 of the architecture); from
+    /// Set once when quit starts; from
     /// then on nothing new reaches the foreground.
     closing: Arc<AtomicBool>,
     timeout: Duration,
@@ -74,7 +74,8 @@ pub struct MainThread {
 
 impl Global for MainThread {}
 
-/// Creates the queue and keeps it as a global for the start steps after.
+/// Creates the queue and keeps it as a global for the steps of the start
+/// after it.
 pub fn init(cx: &mut App) {
     let main_thread = MainThread::start(cx);
     cx.set_global(main_thread);

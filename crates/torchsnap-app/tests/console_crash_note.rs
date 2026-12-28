@@ -6,7 +6,7 @@
 //! with the real hook installed, and the console of the next run shows
 //! one `app.crash` row, writes `crash.seen`, and shows nothing the
 //! second time. While the console setting is off the note waits and no
-//! marker is written (O20).
+//! marker is written.
 
 use std::path::Path;
 use std::process::Command;

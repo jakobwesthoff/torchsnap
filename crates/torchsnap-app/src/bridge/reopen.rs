@@ -9,7 +9,7 @@ use gpui::{App, Application};
 
 use super::main_thread::MainThread;
 
-/// Registers the handler on the application builder (start step 5).
+/// Registers the handler on the application builder.
 pub fn on_reopen(application: Application) -> Application {
     application.on_reopen(handle_reopen);
     application
@@ -17,7 +17,7 @@ pub fn on_reopen(application: Application) -> Application {
 
 /// Posts the show to the foreground queue rather than showing here, since
 /// AppKit calls this from inside its own event handling. An event that
-/// arrives before `MainThread` exists (start step 9) is dropped: the start
+/// arrives before `MainThread` exists is dropped: the start
 /// shows what it has to show by itself.
 fn handle_reopen(cx: &mut App) {
     let Some(main_thread) = cx.try_global::<MainThread>() else {

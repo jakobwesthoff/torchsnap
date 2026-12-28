@@ -458,7 +458,6 @@ impl TextField {
         self.state.text()
     }
 
-    /// Selection, marked range and the rest, for reading.
     /// Names the option of the owner's list the user moved to, such as the
     /// selected search result, so assistive technology announces it while
     /// focus stays in the field. `None` when there is none.
@@ -475,6 +474,7 @@ impl TextField {
         self.active_option.as_ref().filter(|_| !self.masked)
     }
 
+    /// Selection, marked range and the rest, for reading.
     pub fn state(&self) -> &EditorState {
         &self.state
     }
@@ -507,8 +507,6 @@ impl TextField {
         cx.notify();
     }
 
-    /// A disabled field ignores keys, mouse and typed text, passes its
-    /// keys on to the window and is no tab stop.
     /// Gives the field a way to ask what it should show instead of its
     /// text. While the source returns a text, the field paints it with the
     /// caret at its end and keeps its own text and its `Changed` events
@@ -544,6 +542,8 @@ impl TextField {
         true
     }
 
+    /// A disabled field ignores keys, mouse and typed text, passes its
+    /// keys on to the window and is no tab stop.
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);

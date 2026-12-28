@@ -10,7 +10,7 @@
 //! gadget's compile does and maps and runs what the helper compiled, in a
 //! temporary directory. A helper that is missing, does not start, was
 //! built with another engine configuration, or whose output this process
-//! may not run fails the mode. It runs before any other start step and
+//! may not run fails the mode. It runs before anything else of the start and
 //! never opens a window.
 
 use anyhow::Context as _;

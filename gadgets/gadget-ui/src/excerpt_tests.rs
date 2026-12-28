@@ -202,7 +202,7 @@ fn a_select_centres_the_excerpt_in_the_list_that_holds_the_key() {
 }
 
 /// A `select` that names a stop's key path centres that list only, past
-/// an earlier one holding the key (F19).
+/// an earlier one holding the key.
 #[test]
 fn a_select_in_a_named_list_centres_that_list() {
     let mut tree = div(None, vec![rows("rows", 400), rows("other", 400)]);
@@ -347,7 +347,7 @@ fn an_ask_that_starts_before_the_last_budget_of_items_starts_where_asked() {
 }
 
 /// A tree over the host's node cap is built once and goes out as it is,
-/// for the host to refuse; what it reports names its node count (F22).
+/// for the host to refuse; what it reports names its node count.
 #[test]
 fn render_builds_once_and_reports_a_tree_over_the_node_cap() {
     let mut children: Vec<Tree> = (0..1_500).map(|_| text("x")).collect();
@@ -387,7 +387,7 @@ fn render_keeps_an_excerpt_that_fits_and_reports_nothing() {
 
 /// The first row the excerpt wants is over the node budget alone: no row
 /// goes, none is forced, and the cut says so with the row's nodes and the
-/// budget (F23).
+/// budget.
 #[test]
 fn an_excerpt_whose_first_row_is_over_the_budget_is_starved() {
     let mut tree = heavy_rows();
@@ -419,7 +419,7 @@ fn an_excerpt_whose_first_row_is_over_the_budget_is_starved() {
 
 /// The host refuses a list or grid higher than its scroll offset reaches;
 /// the cut reckons the height as the host does, so the author hears it
-/// from the SDK too (F2).
+/// from the SDK too.
 #[test]
 fn a_collection_taller_than_the_host_scrolls_is_reported() {
     let source = RowSource::new(500_000, |range: Range<usize>| {

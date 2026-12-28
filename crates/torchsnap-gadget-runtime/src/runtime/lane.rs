@@ -172,7 +172,7 @@ pub trait LaneTarget: Send + Sync + 'static {
         took: Duration,
     );
 
-    /// Marks the outcome of a request as handed to the coming call.
+    /// Asks whether the outcome of request `id` goes to the coming call.
     /// `false` when the request is gone, so its completion is dropped.
     fn deliver(&self, id: RequestId) -> bool;
 

@@ -45,8 +45,8 @@ pub(crate) struct SearchAnswer {
 /// What the host makes of a search answer.
 #[derive(Debug)]
 pub(crate) struct Converted {
-    /// `None`: no batch for this gadget (see D4 of the inline plan: a
-    /// gadget that takes no part in the list sends none).
+    /// `None`: no batch for this gadget (a gadget that takes no part in
+    /// the list sends none).
     pub response: Option<GadgetResponse>,
     /// Icons that failed the gate, for the gadget's `gadget.search` log.
     pub warnings: Vec<String>,

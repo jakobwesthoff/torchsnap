@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The process-wide `UpdateModel` and the start steps of the updater:
-//! the hidden verify mode (step 1), the model (step 15), the marker that
-//! shows the launcher once after an update (step 20) and the schedule of
-//! automatic checks (step 22).
+//! The process-wide `UpdateModel` and what the updater does at the start:
+//! the hidden verify mode, the model, the marker that shows the launcher
+//! once after an update and the schedule of automatic checks.
 
 pub mod commands;
 pub mod verify_mode;
@@ -37,7 +36,7 @@ struct UpdateGlobal(Entity<UpdateModel>);
 
 impl Global for UpdateGlobal {}
 
-/// The update model. Panics before start step 15.
+/// The update model. Panics before the `feature_models` step of the start.
 pub fn model(cx: &App) -> Entity<UpdateModel> {
     cx.global::<UpdateGlobal>().0.clone()
 }
@@ -48,7 +47,7 @@ pub fn model(cx: &App) -> Entity<UpdateModel> {
 
 /// The hidden `--verify-update` mode of `release-build`: verifies an
 /// archive with the compiled-in key. Returns the exit code when this run
-/// is that mode, before any other start step.
+/// is that mode, before anything else of the start.
 pub fn verify_mode() -> Option<i32> {
     verify_mode::run()
 }
@@ -104,8 +103,8 @@ fn follow_pending_changes(cx: &mut App) -> Arc<AtomicUsize> {
     count
 }
 
-/// The update model, `None` before start step 15 or when core did not
-/// start.
+/// The update model, `None` before the `feature_models` step or when core did
+/// not start.
 pub fn try_model(cx: &App) -> Option<Entity<UpdateModel>> {
     cx.try_global::<UpdateGlobal>()
         .map(|global| global.0.clone())

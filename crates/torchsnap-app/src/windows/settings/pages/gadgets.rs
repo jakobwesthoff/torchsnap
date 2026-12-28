@@ -9,9 +9,6 @@
 //! pending change for it. A gadget installed since start has no loaded
 //! form yet and gets a row of its own, so the list shows it before the
 //! restart that loads it.
-//!
-//! TODO: S6 adds the install area (file picker and drop zone) and the
-//! restart prompt above the list.
 
 use std::collections::HashMap;
 #[cfg(test)]

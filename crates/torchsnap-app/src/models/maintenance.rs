@@ -160,7 +160,7 @@ struct Maintenance(Entity<MaintenanceModel>);
 
 impl Global for Maintenance {}
 
-/// Builds the model over the two stores (start step 13).
+/// Builds the model over the two stores.
 pub fn init(frecency: Arc<FrecencyStore>, metadata: Arc<WebsiteMetadataService>, cx: &mut App) {
     let model = cx.new(|_| MaintenanceModel::new(frecency, metadata));
     install(model, cx);
@@ -171,8 +171,8 @@ pub fn install(model: Entity<MaintenanceModel>, cx: &mut App) {
     cx.set_global(Maintenance(model));
 }
 
-/// The maintenance model. Panics before start step 13, when no settings
-/// page can exist yet.
+/// The maintenance model. Panics before the `feature_models` step, when no
+/// settings page can exist yet.
 pub fn model(cx: &App) -> Entity<MaintenanceModel> {
     cx.global::<Maintenance>().0.clone()
 }

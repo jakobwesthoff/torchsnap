@@ -472,10 +472,6 @@ fn present_created<W: WindowSpec>(
     }
 }
 
-/// The theme is one for the whole app, so it takes the appearance of each
-/// window as it opens and whenever that window's appearance changes. A
-/// window opened from the menu bar while no other window is shown would
-/// otherwise draw in the appearance the app last saw.
 /// Sends the system's close of the window (the close button the system
 /// draws, a close the desktop asks for such as Alt+F4) through [`close`], so
 /// `may_close` and the fade apply to it as to every other close. GPUI is
@@ -491,6 +487,10 @@ fn close_through_the_registry<W: WindowSpec>(window: &mut Window, cx: &mut App) 
     });
 }
 
+/// The theme is one for the whole app, so it takes the appearance of each
+/// window as it opens and whenever that window's appearance changes. A
+/// window opened from the menu bar while no other window is shown would
+/// otherwise draw in the appearance the app last saw.
 fn follow_appearance(window: &mut Window, cx: &mut App) {
     theme::set_appearance(window.appearance(), cx);
     window

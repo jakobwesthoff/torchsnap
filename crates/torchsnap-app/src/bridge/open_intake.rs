@@ -9,7 +9,7 @@
 //! `.torchsnap` archive double-clicked in Finder), the command line, and a
 //! second launch forwarded by the single-instance guard. The first two can
 //! come before the install model exists, so the intake keeps them until
-//! `install::attach_intake` (start step 18) attaches its sink; after that
+//! `install::attach_intake` attaches its sink; after that
 //! it hands every path over at once.
 
 use std::path::PathBuf;
@@ -89,7 +89,7 @@ impl OpenIntake {
     }
 }
 
-/// Registers the intake on the application builder (start step 4).
+/// Registers the intake on the application builder.
 pub fn register(application: Application) -> Application {
     application.on_open_urls(|urls| intake().push(paths_from_urls(&urls)));
     application

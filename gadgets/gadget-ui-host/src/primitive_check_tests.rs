@@ -170,7 +170,7 @@ fn a_list_of_lines_to_read_is_never_marked_active() {
 
 /// An icon's emoji is one clean grapheme cluster and its Heroicons name a
 /// short `[a-z0-9-]` string; a well-formed name the host does not know
-/// keeps the fallback glyph (F5).
+/// keeps the fallback glyph.
 #[test]
 fn an_icon_value_the_host_cannot_draw_is_a_bad_value() {
     let icon = |value: Value| json!({ "div": { "key": "root", "children": [{ "icon": { "icon": value } }] } });
@@ -565,8 +565,7 @@ fn two_lists_under_one_key_path_are_refused() {
 
 /// The kit dialog's buttons are the tabgroup at `<dialog key>/buttons`; a
 /// view's group under a `div` keyed like the dialog, below unkeyed
-/// parents, has the same key path and would share its selection and focus
-/// (F6).
+/// parents, has the same key path and would share its selection and focus.
 #[test]
 fn a_view_group_at_the_key_path_of_a_dialog_s_buttons_is_refused() {
     use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
@@ -962,7 +961,7 @@ fn the_kit_counts_a_tree_s_nodes_as_the_check_does() {
 }
 
 // =========================================================
-// The text of a tree (F4)
+// The text of a tree
 // =========================================================
 
 /// The least `tree_text_bytes` that takes `tree` as `root`: the bytes of

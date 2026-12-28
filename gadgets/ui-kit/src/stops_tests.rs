@@ -242,7 +242,7 @@ fn the_stops_behind_an_overlay_stay_apart_from_its_own() {
 }
 
 // =========================================================
-// Disabled actionables (F21)
+// Disabled actionables
 // =========================================================
 
 fn disabled(key: &str) -> Value {
@@ -332,7 +332,7 @@ fn the_field_scrolls_the_marked_div_else_the_first_list_to_read() {
 }
 
 /// Behind the scrim the field scrolls nothing, so Ctrl+D and Ctrl+U and
-/// the footer's Scroll go by what the overlay holds (S5).
+/// the footer's Scroll go by what the overlay holds.
 #[test]
 fn while_an_overlay_shows_the_field_scrolls_only_what_is_inside_it() {
     let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scrolled_by_search_field": true } });
@@ -481,7 +481,7 @@ fn an_actionable_in_a_row_is_the_row_and_no_refusal() {
     assert_eq!(Stops::of(&tree, "").refusals, []);
 }
 
-/// One action per row (F11): the row's further actions are its slots.
+/// One action per row: the row's further actions are its slots.
 #[test]
 fn an_actionable_below_a_row_s_root_is_refused_and_told_to_use_slots() {
     let below = first_refusal(list(
@@ -638,7 +638,7 @@ fn a_hover_look_stands_anywhere() {
 }
 
 // =========================================================
-// One key path for each stop with state (F6)
+// One key path for each stop with state
 // =========================================================
 
 fn tabgroup(key: &str, children: Vec<Value>) -> Value {

@@ -7,7 +7,7 @@
 //! shown recently, which steer the next mascot draw. The mascot itself
 //! belongs to the window.
 //!
-//! The rules (section 5.2 of the architecture):
+//! The rules:
 //! - Hiding the launcher keeps its query for the next show.
 //! - Dismissing it clears the query.
 //! - A damaged `settings.json` that was moved aside at start is reported

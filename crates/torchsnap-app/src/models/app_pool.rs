@@ -4,9 +4,9 @@
 
 //! The pool the app's models and windows run their blocking calls on.
 //!
-//! The platform start step installs core's pool. A model or a window that
-//! builds its own helpers reads the pool from here, so a test installs the
-//! pool it wants and nothing in the production path asks whether it runs
+//! The `platform` step of the start installs core's pool. A model or a window
+//! that builds its own helpers reads the pool from here, so a test installs
+//! the pool it wants and nothing in the production path asks whether it runs
 //! in a test.
 
 use gpui::{App, Global};

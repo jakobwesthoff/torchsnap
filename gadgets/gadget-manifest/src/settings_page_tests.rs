@@ -102,7 +102,7 @@ const CALCULATOR: &str = r#"
     "#;
 
 // =====================================================
-// The calculator page of the architecture plan
+// The calculator page
 // =====================================================
 
 #[test]

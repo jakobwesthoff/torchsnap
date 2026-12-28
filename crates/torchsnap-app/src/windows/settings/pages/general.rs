@@ -17,8 +17,8 @@
 //! explains the desktop's shortcut in place of the recorder.
 //!
 //! The three things that belong to other windows (build info, Check for
-//! Updates, Show Welcome) go through [`GeneralHost`], so those windows can
-//! land without this page changing.
+//! Updates, Show Welcome) go through [`GeneralHost`], which tests and
+//! screenshots replace with a host of their own.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -90,7 +90,7 @@ const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest v
 // What other windows provide
 // =========================================================
 
-/// The page's calls into parts of the app that other packages own.
+/// The page's calls into other parts of the app.
 pub trait GeneralHost {
     /// The version and git hash for the build line; `None` hides it.
     fn build_info(&self) -> Option<BuildInfo>;

@@ -186,7 +186,7 @@ fn an_overlay_whose_buttons_run_other_commands_has_no_escape_label() {
 
 /// A disabled button stays in the table, so the footer can name it, but
 /// nothing of it runs: not Return, not a slot key, not an activation the
-/// host is asked for (F21).
+/// host is asked for.
 #[test]
 fn a_disabled_actionable_runs_none_of_its_actions() {
     use torchsnap_ui_kit::components::{Button, button};
