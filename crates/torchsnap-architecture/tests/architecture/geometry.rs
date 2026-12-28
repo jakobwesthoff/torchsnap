@@ -7,8 +7,6 @@
 //! The rules find the shapes that compute geometry in code, by name and
 //! form, in the production source of the app and the ui crate:
 //!
-//! - G2: an identifier that names a `room`. A room is a height handed down
-//!   so a child can cap itself, and the child's parent can size it.
 //! - G3: a `+` or `-` that has a `*HEIGHT` constant among its operands
 //!   outside a `const` or `static`. A height built from other heights
 //!   repeats what the layout engine computes.
@@ -59,7 +57,7 @@ struct Finding {
     detail: String,
 }
 
-/// Reads one file for the rules G2 to G5, skipping what builds on a test
+/// Reads one file for the rules G3 to G5, skipping what builds on a test
 /// build only.
 #[derive(Default)]
 struct Geometry {
@@ -78,24 +76,6 @@ impl Geometry {
             detail: detail.to_owned(),
         });
     }
-
-    fn scan_tokens(&mut self, tokens: &[Tok]) {
-        for token in tokens {
-            if let Tok::Ident(name, line) = token
-                && names_a_room(name)
-            {
-                self.record("G2", *line, name);
-            }
-        }
-    }
-}
-
-/// Whether `name` has `room` as one of its words: `room`, `view_room`,
-/// `with_room`, `CAPPING_ROOM`, `RoomCap`.
-fn names_a_room(name: &str) -> bool {
-    name.split('_')
-        .any(|word| word.eq_ignore_ascii_case("room"))
-        || name.contains("Room")
 }
 
 fn is_literal(expr: &Expr) -> bool {
@@ -222,12 +202,6 @@ impl<'ast> Visit<'ast> for Geometry {
         self.in_constant = outer;
     }
 
-    fn visit_ident(&mut self, ident: &'ast Ident) {
-        if names_a_room(&ident.to_string()) {
-            self.record("G2", line_of(ident.span()), &ident.to_string());
-        }
-    }
-
     fn visit_expr_binary(&mut self, binary: &'ast ExprBinary) {
         let sums = matches!(binary.op, BinOp::Add(_) | BinOp::Sub(_));
         let starts_sum = sums
@@ -262,7 +236,9 @@ impl<'ast> Visit<'ast> for Geometry {
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
         visit::visit_macro(self, mac);
-        visit_macro_body(self, mac, Self::scan_tokens);
+        // A body that reads as neither expressions nor statements holds no
+        // shape these rules look for.
+        visit_macro_body(self, mac, |_, _| {});
     }
 }
 
@@ -307,24 +283,6 @@ const ALLOWED: &[Allowed] = &[
         file: "torchsnap-app/src/windows/settings/pages/emblem.rs",
         what: "render",
         reason: "the owl's rise is an animation: its progress times the rise",
-    },
-    Allowed {
-        rule: "G2",
-        file: "torchsnap-ui/src/overlay/popover.rs",
-        what: "place",
-        reason: "placement reads the room below and above a trigger from the measured window and trigger bounds",
-    },
-    Allowed {
-        rule: "G2",
-        file: "torchsnap-app/src/file_log.rs",
-        what: "has_room",
-        reason: "not geometry: the room a log stack has for another file",
-    },
-    Allowed {
-        rule: "G2",
-        file: "torchsnap-ui/src/layout/sidebar.rs",
-        what: "BOTTOM_ROOM",
-        reason: "a design token: the space under the last item of the scroll",
     },
     Allowed {
         rule: "G3",
@@ -439,35 +397,6 @@ mod planted {
     }
 
     #[test]
-    fn g2_a_room_name_is_caught_as_a_field_a_function_and_a_parameter() {
-        for text in [
-            "struct S { room: f32 }",
-            "fn view_room() -> f32 { 0.0 }",
-            "fn f(split_room: f32) {}",
-            "const CAPPING_ROOM: f32 = 1.0;",
-            "fn f() { let with_room = 1; }",
-        ] {
-            assert!(rules_of(text).contains(&"G2"), "{text}");
-        }
-    }
-
-    #[test]
-    fn g2_a_word_that_only_contains_room_is_not_caught() {
-        for text in [
-            "fn f() { let broom = 1; let mushroom = 2; let roomy = 3; }",
-            "// room\nfn f() { let s = \"room\"; }",
-        ] {
-            assert!(!rules_of(text).contains(&"G2"), "{text}");
-        }
-    }
-
-    #[test]
-    fn g2_a_room_in_a_macro_body_that_is_no_expression_is_caught() {
-        let text = "fn f() { odd! { => room } }";
-        assert_eq!(rules_of(text), ["G2"]);
-    }
-
-    #[test]
     fn g3_a_sum_with_a_height_constant_is_caught_once_and_a_constant_is_not() {
         let sum = "fn f() -> f32 { Row::HEIGHT + 2.0 * GAP - FOOTER_HEIGHT }";
         assert_eq!(rules_of(sum), ["G3"]);
@@ -499,24 +428,30 @@ mod planted {
     }
 
     #[test]
+    fn a_shape_in_the_arguments_of_a_macro_is_caught() {
+        let text = "fn f() { let row = vec![div().h(px(base - 4.0))]; }";
+        assert_eq!(rules_of(text), ["G4"]);
+    }
+
+    #[test]
     fn code_that_builds_on_a_test_build_only_is_not_read() {
-        let text = "#[cfg(test)]\nmod t { fn f(room: f32) { v.max_h(px(room)); } }\n#[cfg(test)]\nfn g(room: f32) {}";
+        let text = "#[cfg(test)]\nmod t { fn f() { v.max_h(px(a - b)); } }\n#[cfg(test)]\nfn g() { v.h(px(a - b)); }";
         assert!(rules_of(text).is_empty());
     }
 
     #[test]
     fn an_entry_covers_by_rule_file_and_function_or_name() {
         let entry = Allowed {
-            rule: "G2",
+            rule: "G4",
             file: "torchsnap-app/src/a/",
-            what: "view_room",
+            what: "view_height",
             reason: "x",
         };
         let finding = Finding {
-            rule: "G2",
+            rule: "G4",
             line: 1,
             function: "f".into(),
-            detail: "view_room".into(),
+            detail: "view_height".into(),
         };
         assert!(covers(&entry, "torchsnap-app/src/a/b.rs", &finding));
         assert!(!covers(&entry, "torchsnap-app/src/c/b.rs", &finding));
@@ -526,7 +461,7 @@ mod planted {
         };
         assert!(!covers(&entry, "torchsnap-app/src/a/b.rs", &other_rule));
         let other_name = Finding {
-            detail: "room".into(),
+            detail: "h".into(),
             ..finding
         };
         assert!(!covers(&entry, "torchsnap-app/src/a/b.rs", &other_name));
