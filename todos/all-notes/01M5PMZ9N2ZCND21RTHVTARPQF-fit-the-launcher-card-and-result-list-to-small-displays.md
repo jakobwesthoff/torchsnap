@@ -27,7 +27,7 @@ The gadget UI architecture document attached to the todo "Finish the declarative
 
 Checked on 2026-12-05. The inline view takes its room from the same cap: `page_rows` in `crates/torchsnap-app/src/windows/launcher/mod.rs` subtracts the measured inline height from the card height that `fit_to_work_height` fixes, keeps at least one row, and `inline_tests.rs` covers it (`page_keys_walk_the_rows_beside_the_view_on_a_short_work_area`, `a_page_of_one_row_moves_one_row_from_the_view_and_back`). An open launcher view fills the height the card leaves (`view_panel.rs`), so its room follows the cap too.
 
-What remains is the check and the tests for the full launcher view (rows, grid, detail) and the emoji grid (a virtual grid, `crates/torchsnap-ui/src/primitive/virtual_grid.rs`): that they scroll inside the room the cap leaves and keep the selected cell in view. `view_session_tests.rs` has no test under a short work area (no call of `fit_to_work_height`).
+What remains is the check and the tests for the full launcher view (rows, grid, detail) and the emoji grid (a virtual grid, `crates/torchsnap-ui/src/primitive/virtual_grid.rs`): that they scroll inside the room the cap leaves and keep the selected cell in view. No test in `view_session_tests/` runs under a short work area (no call of `fit_to_work_height`).
 
 ## Tests to plan
 

@@ -1691,5 +1691,5 @@ impl Launcher {
 }
 
 #[cfg(test)]
-#[path = "view_session_tests.rs"]
+#[path = "view_session_tests/mod.rs"]
 mod tests;
