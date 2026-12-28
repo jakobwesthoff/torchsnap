@@ -473,9 +473,14 @@ pub fn load_failure_text(failure: &LoadFailure) -> String {
     format!("{} could not be loaded: {}", failure.name, failure.reason())
 }
 
-/// What the launcher notice says about one gadget that crashed.
-pub fn crash_notice_text(name: &str) -> String {
-    format!("{name} crashed and was turned off")
+/// What the launcher notice says about one gadget that crashed. A gadget
+/// that is `always_on` has no switch that could be off.
+pub fn crash_notice_text(name: &str, always_on: bool) -> String {
+    if always_on {
+        format!("{name} crashed")
+    } else {
+        format!("{name} crashed and was turned off")
+    }
 }
 
 /// What Settings say under a gadget's switch, and on its page, after

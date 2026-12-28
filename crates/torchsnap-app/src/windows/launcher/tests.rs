@@ -1582,6 +1582,26 @@ fn several_failed_gadgets_have_a_notice_each(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_crashed_gadget_that_is_always_on_is_not_said_to_be_off(cx: &mut TestAppContext) {
+    let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+    let commands = crate::ports::gadgets::GadgetDescription {
+        always_on: true,
+        ..crate::test_support::gadgets::native("commands", "Torchsnap Commands")
+    };
+    fake.set_gadgets(vec![commands]);
+    cx.update(|_, cx| {
+        let gadgets = session::services(cx).gadgets.clone();
+        gadgets.update(cx, |model, cx| model.reread_list(cx));
+    });
+    fake.set_crashes([("commands", "wasm trap")]);
+    cx.run_until_parked();
+    assert_eq!(
+        notice(&launcher, cx).as_deref(),
+        Some("Torchsnap Commands crashed")
+    );
+}
+
+#[gpui::test]
 fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
     fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);

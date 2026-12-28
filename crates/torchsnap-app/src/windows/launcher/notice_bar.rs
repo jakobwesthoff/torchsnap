@@ -117,7 +117,7 @@ fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
         .into_iter()
         .map(|(id, name)| GadgetProblem {
             key: crash_key(&id),
-            line: crash_notice_text(&name),
+            line: crash_notice_text(&name, model.is_always_on(&id)),
             name,
             crashed: true,
         });

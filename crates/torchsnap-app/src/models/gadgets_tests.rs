@@ -251,9 +251,10 @@ fn the_problem_text_says_that_the_gadget_reported_it() {
 #[test]
 fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
     assert_eq!(
-        crash_notice_text("Clipboard"),
+        crash_notice_text("Clipboard", false),
         "Clipboard crashed and was turned off"
     );
+    assert_eq!(crash_notice_text("Clipboard", true), "Clipboard crashed");
     assert_eq!(
         crash_banner_text("Clipboard"),
         "Clipboard crashed and was turned off. Details in the log file."
