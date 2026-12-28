@@ -44,7 +44,7 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub const WIDTH: f32 = 220.0;
+    pub const WIDTH: f32 = 200.0;
     /// The space between the sidebar's edge and its first group.
     pub const PADDING: f32 = 8.0;
     /// The extra space at the top when the window's title bar runs over
@@ -438,9 +438,8 @@ impl WholeName {
     fn element(self, max_width: Pixels, cx: &App) -> AnyElement {
         let palette = theme::palette(cx);
         let metrics = theme::metrics(cx);
-        let mut shadow = vec![
-            BoxShadow::new(px(0.), px(4.), palette.elevation_shadow_near).blur_radius(px(16.)),
-        ];
+        let mut shadow =
+            vec![BoxShadow::new(px(0.), px(3.), palette.sidebar_name_shadow).blur_radius(px(14.))];
         if self.focused {
             // Fills the space up to the ring, where the end of the cut
             // entry's ring would show.

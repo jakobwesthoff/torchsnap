@@ -78,6 +78,9 @@ pub struct Colors {
     /// Background of a sidebar entry under the pointer, painted over
     /// `surface_subtle`.
     pub sidebar_hover: Hsla,
+    /// The shadow of a whole sidebar name that lies over the page. Dark
+    /// needs a stronger one, as black hardly shows on its surfaces.
+    pub sidebar_name_shadow: Hsla,
 
     // Status and interaction
     /// The solid colour of an error: the fill of a destructive button, the
@@ -146,6 +149,11 @@ impl Colors {
             row_hover: neutral(3),
             sidebar_selection: if dark { warm_grey } else { accent(4) },
             sidebar_hover: if dark { neutral(4) } else { neutral(3) },
+            sidebar_name_shadow: if dark {
+                rgba(0x000000aa).into()
+            } else {
+                rgba(0x00000046).into()
+            },
 
             danger: DANGER.step(9, dark),
             danger_text: DANGER.step(11, dark),

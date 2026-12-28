@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of one line that counts the gadgets with a problem. From four
   notices on, the third line reads "and 2 more" and leads to the gadget
   settings. Crashed gadgets come first.
-- The sidebar of Settings is a little wider. When a name is still too long for
-  it, the whole name shows at once as you move the pointer over it.
+- When a name is too long for the sidebar of Settings, the whole name shows at
+  once as you move the pointer over it.
 - The launcher closes at once in winter, also when it is full of snow. If you
   want to see the snow slide off first, turn on "Let full snow slide off" in
   Settings under Appearance. If you have set the switch before, it stays as you

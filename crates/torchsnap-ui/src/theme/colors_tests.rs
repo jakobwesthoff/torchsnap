@@ -187,6 +187,11 @@ fn the_sidebar_selection_is_orange_4_in_light_and_warm_grey_in_dark_over_a_hover
     assert_eq!(dark.sidebar_hover, NEUTRAL.step(4, true));
 }
 
+#[test]
+fn a_whole_sidebar_name_throws_a_stronger_shadow_in_dark() {
+    assert!(Colors::dark().sidebar_name_shadow.a > Colors::light().sidebar_name_shadow.a);
+}
+
 /// The pairs that must reach their floor on the window surface: text
 /// at 4.5:1, and the focus ring and the error colour as a field's border
 /// at 3:1 (WCAG 1.4.3, 1.4.11). Each returns its name, foreground,
