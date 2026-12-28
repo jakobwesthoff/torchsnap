@@ -47,10 +47,10 @@ fn due_reads_the_stored_revision() {
     let state = WelcomeState::default();
     assert!(state.is_due(&settings));
 
-    settings.set(SEEN_REVISION_KEY, json!(WELCOME_REVISION));
+    settings.set(WelcomeSeenRevision::KEY, json!(WELCOME_REVISION));
     assert!(!state.is_due(&settings));
 
-    settings.set(SEEN_REVISION_KEY, json!("garbage"));
+    settings.set(WelcomeSeenRevision::KEY, json!("garbage"));
     assert!(state.is_due(&settings));
 }
 
@@ -184,9 +184,12 @@ fn storing_writes_both_answers_to_disk() {
     .unwrap();
 
     let reopened = store_in(&dir);
-    assert_eq!(reopened.get(AUTOMATIC_CHECKS_KEY), Some(json!(false)));
     assert_eq!(
-        reopened.get(SEEN_REVISION_KEY),
+        reopened.get(UpdatesAutomaticChecks::KEY),
+        Some(json!(false))
+    );
+    assert_eq!(
+        reopened.get(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
     assert!(!WelcomeState::default().is_due(&reopened));
@@ -196,14 +199,14 @@ fn storing_writes_both_answers_to_disk() {
 fn storing_overwrites_a_malformed_revision() {
     let dir = tempfile::tempdir().unwrap();
     let settings = store_in(&dir);
-    settings.set(SEEN_REVISION_KEY, json!("x"));
+    settings.set(WelcomeSeenRevision::KEY, json!("x"));
     Finish {
         automatic_checks: true,
     }
     .store(&settings)
     .unwrap();
     assert_eq!(
-        settings.get(SEEN_REVISION_KEY),
+        settings.get(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
 }
@@ -219,8 +222,8 @@ fn quitting_before_finishing_stores_nothing() {
         // state alone never writes.
     }
 
-    assert_eq!(settings.get(SEEN_REVISION_KEY), None);
-    assert_eq!(settings.get(AUTOMATIC_CHECKS_KEY), None);
+    assert_eq!(settings.get(WelcomeSeenRevision::KEY), None);
+    assert_eq!(settings.get(UpdatesAutomaticChecks::KEY), None);
     assert!(!dir.path().join("settings.json").exists());
     assert!(WelcomeState::default().is_due(&settings));
 }
@@ -232,5 +235,5 @@ fn finishing_the_state_alone_stores_nothing() {
     let state = WelcomeState::default();
     state.ready_to_finish(true);
     state.finish().expect("ready");
-    assert_eq!(settings.get(SEEN_REVISION_KEY), None);
+    assert_eq!(settings.get(WelcomeSeenRevision::KEY), None);
 }

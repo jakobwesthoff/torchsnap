@@ -4170,7 +4170,7 @@ fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.add_gadget(Arc::new(ShortcutGadget {
         id: gid("things"),
         on_press: Mutex::new(None),
@@ -4194,7 +4194,7 @@ fn a_gadget_that_is_switched_off_registers_no_shortcut() {
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.add_gadget(Arc::new(ShortcutGadget {
         id: gid("things"),
         on_press: Mutex::new(None),
@@ -4213,10 +4213,10 @@ fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
     let fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.host.register_all_shortcuts(&fixture.services());
 
-    press(&fixture.services, LAUNCHER_SETTINGS_KEY);
+    press(&fixture.services, GlobalShortcut::KEY);
 
     assert!(
         fixture
@@ -4259,7 +4259,7 @@ fn press_shortcut_answering_after(
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.add_gadget(Arc::new(ShortcutGadget {
         id: gid("things"),
         on_press: Mutex::new(Some(outcome)),
@@ -4469,7 +4469,7 @@ fn a_failing_gadget_shortcut_handler_does_not_reach_the_host() {
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.add_gadget(Arc::new(ShortcutGadget {
         id: gid("things"),
         on_press: Mutex::new(None),
@@ -4489,7 +4489,7 @@ fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     fixture.add_gadget(Arc::new(ShortcutGadget {
         id: gid("things"),
         on_press: Mutex::new(None),
@@ -4522,16 +4522,16 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
 
     fixture.host.register_all_shortcuts(&fixture.services());
     assert_eq!(
-        fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+        fixture.host.shortcut_problems().get(GlobalShortcut::KEY),
         Some(&ShortcutProblem::Missing)
     );
 
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("NotAKey+++"));
+        .set(GlobalShortcut::KEY, serde_json::json!("NotAKey+++"));
     fixture.host.register_all_shortcuts(&fixture.services());
     assert!(matches!(
-        fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+        fixture.host.shortcut_problems().get(GlobalShortcut::KEY),
         Some(ShortcutProblem::Invalid { .. })
     ));
     assert!(registered_keys(&fixture.services).is_empty());
@@ -4549,7 +4549,7 @@ fn fixture_with_shortcuts(gadgets: &[(&'static str, &str)]) -> Fixture {
     let mut fixture = fixture();
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     for (id, combo) in gadgets {
         fixture.store.set(
             &format!("gadgets.{id}.openShortcut"),
@@ -4690,7 +4690,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
     // appears, then the host does not answer.
     fixture
         .store
-        .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+KeyL"));
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+KeyL"));
     let mut fixture = fixture;
     fixture
         .store
@@ -4711,7 +4711,7 @@ fn an_unanswered_registration_keeps_what_did_not_change() {
         None,
         "an unchanged key that worked still does"
     );
-    for changed in [LAUNCHER_SETTINGS_KEY, "gadgets.c.openShortcut"] {
+    for changed in [GlobalShortcut::KEY, "gadgets.c.openShortcut"] {
         assert_eq!(
             rejection(&fixture, changed).as_deref(),
             Some("the app did not answer in time"),
@@ -4756,7 +4756,7 @@ fn a_first_registration_that_is_not_answered_marks_every_requested_key() {
 
     fixture.host.register_all_shortcuts(&fixture.services());
 
-    for key in [LAUNCHER_SETTINGS_KEY, "gadgets.a.openShortcut"] {
+    for key in [GlobalShortcut::KEY, "gadgets.a.openShortcut"] {
         assert_eq!(
             rejection(&fixture, key).as_deref(),
             Some("the app did not answer in time"),
@@ -4775,7 +4775,7 @@ fn the_reactor_tries_once_more_after_an_unanswered_registration() {
         .lock()
         .expect("not poisoned")
         .insert(
-            LAUNCHER_SETTINGS_KEY.to_string(),
+            GlobalShortcut::KEY.to_string(),
             "held by another app".to_string(),
         );
     script(&fixture, |call| match call {
@@ -4783,7 +4783,7 @@ fn the_reactor_tries_once_more_after_an_unanswered_registration() {
         _ => RegisterBehaviour::Apply,
     });
     fixture.host.register_all_shortcuts(&fixture.services());
-    assert!(rejection(&fixture, LAUNCHER_SETTINGS_KEY).is_some());
+    assert!(rejection(&fixture, GlobalShortcut::KEY).is_some());
     // The OS lets go of the combo, and the next registration does not
     // answer in time although it registered.
     fixture
@@ -4821,7 +4821,7 @@ fn the_reactor_tries_once_more_after_an_unanswered_registration() {
             .iter()
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>(),
-        vec![LAUNCHER_SETTINGS_KEY]
+        vec![GlobalShortcut::KEY]
     );
 }
 

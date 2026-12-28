@@ -21,7 +21,9 @@ use torchsnap_base::console::Collector;
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_base::runtime;
-use torchsnap_base::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
+use torchsnap_base::settings::keys::{
+    self, SettingKey as _, WebsiteMetadataCacheTtlDays, WelcomeSeenRevision,
+};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{
     Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore,
@@ -36,7 +38,7 @@ use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::{Platform, ResourceName, Resources};
-use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
+use torchsnap_updates::welcome::{WELCOME_REVISION, WelcomeState};
 
 use super::clipboard::PlatformClipboard;
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
@@ -141,7 +143,10 @@ fn open_in(
     let (store, recovered) = open(dir.join("settings.json")).context("open settings.json")?;
     let store: Arc<dyn SettingsStore> = Arc::new(store);
     if recovered.is_some() {
-        store.set(SEEN_REVISION_KEY, serde_json::Value::from(WELCOME_REVISION));
+        store.set(
+            WelcomeSeenRevision::KEY,
+            serde_json::Value::from(WELCOME_REVISION),
+        );
     }
     keys::ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
     Ok((store, recovered))

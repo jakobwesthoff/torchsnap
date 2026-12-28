@@ -121,7 +121,10 @@ fn a_first_start_opens_the_welcome(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_older_revision_opens_the_welcome(cx: &mut TestAppContext) {
-    rig(&[(SEEN_REVISION_KEY, json!(WELCOME_REVISION - 1))], cx);
+    rig(
+        &[(WelcomeSeenRevision::KEY, json!(WELCOME_REVISION - 1))],
+        cx,
+    );
     cx.update(maybe_open);
     cx.run_until_parked();
     assert!(is_open(cx));
@@ -129,7 +132,7 @@ fn an_older_revision_opens_the_welcome(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_malformed_revision_counts_as_never_seen(cx: &mut TestAppContext) {
-    rig(&[(SEEN_REVISION_KEY, json!("2"))], cx);
+    rig(&[(WelcomeSeenRevision::KEY, json!("2"))], cx);
     cx.update(maybe_open);
     cx.run_until_parked();
     assert!(is_open(cx));
@@ -137,7 +140,7 @@ fn a_malformed_revision_counts_as_never_seen(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_current_revision_keeps_the_welcome_closed(cx: &mut TestAppContext) {
-    rig(&[(SEEN_REVISION_KEY, json!(WELCOME_REVISION))], cx);
+    rig(&[(WelcomeSeenRevision::KEY, json!(WELCOME_REVISION))], cx);
     cx.update(maybe_open);
     assert!(!is_open(cx));
     assert!(!cx.update(|cx| is_pending(cx)));
@@ -156,7 +159,7 @@ fn a_welcome_opened_at_start_is_pending_until_it_finishes(cx: &mut TestAppContex
 
 #[gpui::test]
 fn show_welcome_reopens_a_window_that_finished(cx: &mut TestAppContext) {
-    let rig = rig(&[(SEEN_REVISION_KEY, json!(WELCOME_REVISION))], cx);
+    let rig = rig(&[(WelcomeSeenRevision::KEY, json!(WELCOME_REVISION))], cx);
     crate::shell::testing::open(OpenRequest::Welcome, cx).expect("opens");
     assert!(is_open(cx));
 
@@ -196,11 +199,11 @@ fn the_link_stores_the_answers_closes_the_window_and_shows_the_launcher(cx: &mut
     cx.run_until_parked();
 
     assert_eq!(
-        rig.settings.stored(AUTOMATIC_CHECKS_KEY),
+        rig.settings.stored(UpdatesAutomaticChecks::KEY),
         Some(json!(false))
     );
     assert_eq!(
-        rig.settings.stored(SEEN_REVISION_KEY),
+        rig.settings.stored(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
     assert!(!is_open(cx));
@@ -216,9 +219,12 @@ fn the_launcher_shortcut_finishes_on_the_last_page_and_is_consumed(cx: &mut Test
     assert!(cx.update(launcher_shortcut_pressed));
     cx.run_until_parked();
 
-    assert_eq!(rig.settings.stored(AUTOMATIC_CHECKS_KEY), Some(json!(true)));
     assert_eq!(
-        rig.settings.stored(SEEN_REVISION_KEY),
+        rig.settings.stored(UpdatesAutomaticChecks::KEY),
+        Some(json!(true))
+    );
+    assert_eq!(
+        rig.settings.stored(WelcomeSeenRevision::KEY),
         Some(json!(WELCOME_REVISION))
     );
     assert!(!is_open(cx));
@@ -316,6 +322,8 @@ fn quitting_stores_nothing_and_the_welcome_is_due_again(cx: &mut TestAppContext)
     cx.run_until_parked();
 
     assert!(rig.settings.writes().is_empty());
-    assert_eq!(rig.settings.stored(SEEN_REVISION_KEY), None);
-    assert!(welcome_due(rig.settings.stored(SEEN_REVISION_KEY).as_ref()));
+    assert_eq!(rig.settings.stored(WelcomeSeenRevision::KEY), None);
+    assert!(welcome_due(
+        rig.settings.stored(WelcomeSeenRevision::KEY).as_ref()
+    ));
 }

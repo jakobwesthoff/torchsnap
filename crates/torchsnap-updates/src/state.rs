@@ -62,20 +62,14 @@ use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend,
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
 use super::{marker, schedule};
+use torchsnap_base::settings::keys::{
+    SettingKey as _, UpdatesAutomaticChecks, UpdatesLastCheck, UpdatesSkippedVersion,
+};
 use torchsnap_base::settings::store::SettingsStore;
 
 // =========================================================
 // Settings and fixed values
 // =========================================================
-
-/// `true` or `false` once the user answered in the welcome window or
-/// flipped the switch in Settings. Missing means no automatic checks.
-/// The one definition of this key; the welcome window reads it from here.
-pub const AUTOMATIC_CHECKS_KEY: &str = "updates.automatic_checks";
-/// Unix seconds of the last successful check, manual or automatic.
-pub const LAST_CHECK_KEY: &str = "updates.last_check";
-/// Version the user chose "Skip This Version" for.
-pub const SKIPPED_VERSION_KEY: &str = "updates.skipped_version";
 
 /// Text of the tray item while no update waits.
 pub const TRAY_CHECK_TEXT: &str = "Check for Updates...";
@@ -722,7 +716,7 @@ impl UpdateMachine {
             (effects.record_last_check, effects)
         });
         if record {
-            self.store(LAST_CHECK_KEY, now_unix_seconds.into(), None);
+            self.store(UpdatesLastCheck::KEY, now_unix_seconds.into(), None);
         }
     }
 
@@ -843,7 +837,7 @@ impl UpdateMachine {
         });
         if let Some(version) = skipped {
             let thread = update_thread(&version);
-            self.store(SKIPPED_VERSION_KEY, version.into(), Some(&thread));
+            self.store(UpdatesSkippedVersion::KEY, version.into(), Some(&thread));
         }
     }
 
@@ -863,13 +857,18 @@ impl UpdateMachine {
     /// Run an automatic check when the user agreed to them and one is
     /// due.
     pub fn check_if_due(&self, interval: Duration) {
-        if !automatic_checks_enabled(self.config.settings.get(AUTOMATIC_CHECKS_KEY).as_ref()) {
+        if !automatic_checks_enabled(
+            self.config
+                .settings
+                .get(UpdatesAutomaticChecks::KEY)
+                .as_ref(),
+        ) {
             return;
         }
         let last_check_unix_seconds = self
             .config
             .settings
-            .get(LAST_CHECK_KEY)
+            .get(UpdatesLastCheck::KEY)
             .and_then(|v| v.as_i64());
         let last_failure_unix_seconds = self.lock().last_failure_unix_seconds;
         if schedule::check_is_due(
@@ -887,7 +886,7 @@ impl UpdateMachine {
     fn skipped_version(&self) -> Option<String> {
         self.config
             .settings
-            .get(SKIPPED_VERSION_KEY)
+            .get(UpdatesSkippedVersion::KEY)
             .and_then(|v| v.as_str().map(str::to_string))
     }
 

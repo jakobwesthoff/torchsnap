@@ -123,6 +123,13 @@ setting_key!(
     None
 );
 setting_key!(
+    /// The revision of the welcome window the user last finished.
+    WelcomeSeenRevision,
+    "welcome.seen_revision",
+    Option<u64>,
+    None
+);
+setting_key!(
     /// Whether the developer console collects logs and is offered in the
     /// tray and the launcher.
     DevConsoleEnabled,
@@ -289,9 +296,10 @@ fn ensure<K: SettingKey>(init: SettingsInit) -> SettingsInit {
     init.ensure(K::KEY, to_stored::<K>(&K::default()))
 }
 
-/// Writes the defaults of the keys the Tauri build writes at start-up
-/// into `init`, so both builds leave the same file. The update keys and
-/// `dev_console.enabled` stay unset until the user sets them.
+/// Writes the defaults of the keys below into `init` at start-up.
+/// [`GlobalShortcut`] depends on it: the host, the General page and the
+/// welcome read its stored value and take a missing key as no shortcut.
+/// The other keys read as their default without it.
 pub fn ensure_start_defaults(init: SettingsInit) -> SettingsInit {
     let init = ensure::<GlobalShortcut>(init);
     let init = ensure::<MascotMode>(init);

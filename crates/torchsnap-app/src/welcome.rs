@@ -18,9 +18,10 @@ use std::time::Duration;
 
 use gpui::{App, Global};
 use serde_json::Value;
-use torchsnap_updates::welcome::{
-    AUTOMATIC_CHECKS_KEY, Finish, SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState, welcome_due,
+use torchsnap_base::settings::keys::{
+    SettingKey as _, UpdatesAutomaticChecks, WelcomeSeenRevision,
 };
+use torchsnap_updates::welcome::{Finish, WELCOME_REVISION, WelcomeState, welcome_due};
 
 use crate::app_state;
 use crate::shell::registry;
@@ -61,7 +62,7 @@ pub fn maybe_open(cx: &mut App) {
     let stored = app_state::models(cx)
         .settings
         .read(cx)
-        .get_raw(SEEN_REVISION_KEY)
+        .get_raw(WelcomeSeenRevision::KEY)
         .cloned();
     if !welcome_due(stored.as_ref()) {
         return;
@@ -152,11 +153,11 @@ fn carry_out(finish: Option<Finish>, cx: &mut App) -> bool {
     let settings = app_state::models(cx).settings;
     settings.update(cx, |settings, cx| {
         settings.set_raw(
-            AUTOMATIC_CHECKS_KEY,
+            UpdatesAutomaticChecks::KEY,
             Value::Bool(finish.automatic_checks),
             cx,
         );
-        settings.set_raw(SEEN_REVISION_KEY, Value::from(WELCOME_REVISION), cx);
+        settings.set_raw(WelcomeSeenRevision::KEY, Value::from(WELCOME_REVISION), cx);
         settings.flush(cx);
     });
 

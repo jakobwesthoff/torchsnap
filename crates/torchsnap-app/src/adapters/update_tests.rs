@@ -4,11 +4,12 @@
 
 use serde_json::json;
 use torchsnap_base::error::find_source;
+use torchsnap_base::settings::keys::{SettingKey as _, UpdatesSkippedVersion};
 use torchsnap_base::settings::store::{Durability, FileSettingsStore};
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::failure_sentence;
 use torchsnap_updates::marker;
-use torchsnap_updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
+use torchsnap_updates::state::{Available, FailedStep};
 
 use super::*;
 use crate::test_support::update::{FakeBackend, offer};
@@ -226,7 +227,10 @@ fn skip_stores_the_version_and_returns_to_idle() {
     rig.update.skip("0.17.0");
 
     assert_eq!(rig.update.phase(), Phase::Idle);
-    assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.17.0")));
+    assert_eq!(
+        rig.settings.get(UpdatesSkippedVersion::KEY),
+        Some(json!("0.17.0"))
+    );
 }
 
 #[test]

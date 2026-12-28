@@ -20,9 +20,6 @@ pub use global_hotkey::hotkey::HotKey as Shortcut;
 
 use torchsnap_base::error::SharedError;
 
-/// Settings key of the launcher toggle shortcut.
-pub const LAUNCHER_SETTINGS_KEY: &str = "global_shortcut";
-
 /// A shortcut the host wants registered.
 pub struct ShortcutRequest<T> {
     /// Where the combo is stored, which is also how Settings finds

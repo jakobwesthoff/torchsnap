@@ -36,6 +36,7 @@ use tokio::task::JoinSet;
 use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::coalescing_dispatcher::CoalescingDispatcher;
+use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::{SettingsInit, SettingsStore};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
@@ -58,8 +59,7 @@ use torchsnap_gadget_services::host_api::gadget_status::{
 use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
 use torchsnap_gadget_services::host_api::shortcuts::{
-    LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
-    ShortcutRequest, plan_shortcuts,
+    Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems, ShortcutRequest, plan_shortcuts,
 };
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -1597,7 +1597,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         // Collect watched keys for reactive re-registration
         // -------------------------------------------------------
-        self.watched_keys.insert(LAUNCHER_SETTINGS_KEY.to_string());
+        self.watched_keys.insert(GlobalShortcut::KEY.to_string());
 
         let mut keys_to_watch = Vec::new();
         for slot in &self.slots {
@@ -1979,9 +1979,9 @@ impl GadgetHost {
     /// settings defaults always store one.
     fn shortcut_requests(&self) -> Vec<ShortcutRequest<ShortcutTarget>> {
         let mut requests = vec![ShortcutRequest {
-            settings_key: LAUNCHER_SETTINGS_KEY.to_string(),
+            settings_key: GlobalShortcut::KEY.to_string(),
             label: LAUNCHER_SHORTCUT_LABEL.to_string(),
-            combo: self.stored_combo(LAUNCHER_SETTINGS_KEY),
+            combo: self.stored_combo(GlobalShortcut::KEY),
             target: ShortcutTarget::Launcher,
         }];
 
