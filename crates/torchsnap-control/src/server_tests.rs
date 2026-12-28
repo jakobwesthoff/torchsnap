@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use super::host::testing::MockControlHost;
 use super::*;
+use crate::host::testing::MockControlHost;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 
 /// Send one request line over the socket and read the response line.

@@ -4,8 +4,10 @@
 
 use serde_json::json;
 
-use super::host::testing::MockControlHost;
 use super::*;
+use crate::handler::ControlError;
+use crate::handlers;
+use crate::host::testing::MockControlHost;
 
 fn registry() -> HandlerRegistry {
     let mut registry = HandlerRegistry::new();
@@ -69,7 +71,7 @@ fn params_reach_the_handler() {
 #[test]
 fn a_handler_error_becomes_an_error_object_with_its_code() {
     let host = MockControlHost::default();
-    *host.fail_with.lock().expect("not poisoned") = Some(|| handler::ControlError::Internal {
+    *host.fail_with.lock().expect("not poisoned") = Some(|| ControlError::Internal {
         message: "boom".to_string(),
     });
 
