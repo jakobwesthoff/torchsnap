@@ -74,7 +74,7 @@ no IP filtering on either.
   the redirect in (b)), it controls the favicon URL. That means any http or https
   host, port, or path, since reqwest rejects non-http(s) schemes. The only mitigations are a
   2 s timeout and a 256 KB cap. This path is **blind to the gadget**. The
-  response is stored to disk (`FaviconStore`) and returned as an
+  response is stored to disk (`FaviconStore`) and returned as a
   `favicon` reference (`EntryIcon::Favicon` in the host), not as bytes, so the guest never
   reads the favicon body. At most it learns "image-shaped" (a favicon
   versus the `globe-alt` HeroIcon). This is a blind internal GET, with side effects and port
@@ -82,9 +82,9 @@ no IP filtering on either.
 - **(d) `data:` inline.** `decode_data_uri` (`metadata.rs`, around line 99)
   accepts only `image/*`, decodes inline with no network access, and stores the
   bytes. A gadget can store arbitrary attacker bytes labelled as an
-  image, including SVG. That is served via `torchsnap-favicon://` and rendered
-  in an `<img>` (a non-scripted context), so embedded SVG script does not
-  execute. The trust-chain risk here is low, and this is confirmed.
+  image, including SVG. Torchsnap rasterises an SVG itself after
+  `parse_untrusted_svg` (`crates/torchsnap-ui/src/image.rs`) accepted it, so
+  embedded SVG script does not execute. The trust-chain risk here is low, and this is confirmed.
 
 **Net:** gadget-driven SSRF with (i) a direct internal-HTTPS
 reachability oracle from the `domain` argument, (ii) redirect-based
