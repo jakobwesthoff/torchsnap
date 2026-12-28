@@ -5,6 +5,8 @@
 //! A result row's destructive action asks first, as a view's does, while
 //! the user has "Confirm destructive actions" on.
 
+use crate::ports::launcher::ResultSource;
+use crate::test_support::ids::gid;
 use gpui::{TestAppContext, VisualTestContext};
 use torchsnap_ui_kit::Slot;
 
@@ -460,7 +462,7 @@ fn held_notes<'a>(
     send(
         port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: vec![note(0, "alpha"), note(1, "beta")],
         },
         cx,
@@ -482,7 +484,7 @@ fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppCon
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: vec![kept, note(1, "beta")],
         },
         cx,
@@ -501,7 +503,7 @@ fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppCo
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: vec![note(0, "alpha"), note(1, "beta"), note(2, "gamma")],
         },
         cx,

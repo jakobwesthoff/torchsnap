@@ -44,7 +44,8 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
-    Action, InlineView, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
+    Action, InlineView, LauncherPort, PostAction, ResultSource, SearchHandle, SearchMessage,
+    SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{IconCache, IconKey, template_icon_file};
 use crate::shared::launcher_parts::mascot;
@@ -888,7 +889,7 @@ impl Launcher {
             }
             SearchMessage::Refreshed { source, entries } => {
                 let before = self.selected_entry().cloned();
-                self.merge_batch(source, entries, cx);
+                self.merge_batch(ResultSource::Gadget { id: source }, entries, cx);
                 let after = self.selected_entry();
                 if before
                     .as_ref()
@@ -996,7 +997,7 @@ impl Launcher {
 
     /// Puts the rows of `source` into the list and keeps the selection on
     /// the row it was on.
-    fn merge_batch(&mut self, source: String, mut entries: Vec<SourcedEntry>, cx: &App) {
+    fn merge_batch(&mut self, source: ResultSource, mut entries: Vec<SourcedEntry>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
         if !session::services(cx)

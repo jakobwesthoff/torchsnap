@@ -18,9 +18,7 @@ use torchsnap_base::runtime;
 use torchsnap_gadget_host::GadgetHost;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_gadget_services::host_api::commands::types::{
-    self as core_types, Effect, ResultSource,
-};
+use torchsnap_gadget_services::host_api::commands::types::{self as core_types, Effect};
 use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::images::image_pool;
@@ -410,14 +408,11 @@ fn convert_message(message: core_types::SearchMessage) -> SearchMessage {
         core_types::SearchMessage::SearchResults {
             source, entries, ..
         } => SearchMessage::Results {
-            source: match source {
-                ResultSource::Catalog => "catalog".to_owned(),
-                ResultSource::Gadget { id } => id.to_string(),
-            },
+            source,
             entries: entries.into_iter().map(convert_entry).collect(),
         },
         core_types::SearchMessage::Refreshed { source, entries } => SearchMessage::Refreshed {
-            source: source.to_string(),
+            source,
             entries: entries.into_iter().map(convert_entry).collect(),
         },
         core_types::SearchMessage::Done => SearchMessage::Done,

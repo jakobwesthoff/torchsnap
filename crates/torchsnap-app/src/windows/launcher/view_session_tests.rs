@@ -15,6 +15,7 @@
 //! the row keyed `apple` of the list keyed `fruit` at the root; the
 //! renderer names it `view:<session>/fruit/apple`.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::gid;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -132,7 +133,7 @@ impl LauncherPort for ViewPort {
         self.state().searches.push(query);
         if !self.entries.is_empty() {
             sink(SearchMessage::Results {
-                source: "test".into(),
+                source: ResultSource::Gadget { id: gid("test") },
                 entries: self.entries.clone(),
             });
         }

@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a masked field, such as a secret in a gadget's settings, the keys that
   delete a word now delete only the selection when there is one, as in other
   fields. They deleted everything on one side of the cursor before.
+- A gadget with the id `catalog` no longer makes its own rows or the
+  applications and commands disappear from the result list.
 
 ## [0.18.0] - 2026-12-27
 

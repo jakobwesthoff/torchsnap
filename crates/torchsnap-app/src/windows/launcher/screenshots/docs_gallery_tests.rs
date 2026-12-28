@@ -6,6 +6,7 @@
 //! refuses fails the scene instead of becoming a picture.
 
 use super::*;
+use crate::ports::launcher::ResultSource;
 
 /// A scene whose view is `tree`, opened by the prefix `bad `.
 fn scene_of(tree: fn() -> Tree) -> GalleryScene {
@@ -393,10 +394,12 @@ fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
 fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
     let mut set = crate::windows::launcher::results::ResultSet::default();
     for message in search_messages(backend) {
-        if let SearchMessage::Results { source, entries }
-        | SearchMessage::Refreshed { source, entries } = message
-        {
-            set.apply_batch(source, entries);
+        match message {
+            SearchMessage::Results { source, entries } => set.apply_batch(source, entries),
+            SearchMessage::Refreshed { source, entries } => {
+                set.apply_batch(ResultSource::Gadget { id: source }, entries);
+            }
+            _ => {}
         }
     }
     set.entries().to_vec()
@@ -542,7 +545,7 @@ fn row_with(source: &str, icon: Icon) -> SourcedEntry {
 fn found(rows: Vec<SourcedEntry>) -> Vec<SearchMessage> {
     vec![
         SearchMessage::Results {
-            source: "any".into(),
+            source: ResultSource::Gadget { id: gid("any") },
             entries: rows,
         },
         SearchMessage::Done,
@@ -644,11 +647,11 @@ fn row_of_gadget(source: &str, title: &str, subtitle: Option<&str>) -> SourcedEn
 fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
     let answer = vec![
         SearchMessage::Results {
-            source: "a".into(),
+            source: ResultSource::Gadget { id: gid("a") },
             entries: vec![row_of("first")],
         },
         SearchMessage::Refreshed {
-            source: "b".into(),
+            source: gid("b"),
             entries: vec![row_of("second")],
         },
         SearchMessage::Inline(None),

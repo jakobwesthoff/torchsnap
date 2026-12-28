@@ -13,7 +13,7 @@
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::ports::launcher::SourcedEntry;
+use crate::ports::launcher::{ResultSource, SourcedEntry};
 
 /// Rows shown at once on a roomy screen, and the most a page ever holds:
 /// the card's tallest page is this many rows.
@@ -46,7 +46,7 @@ fn compare_entries(a: &PlacedEntry, b: &PlacedEntry) -> Ordering {
 
 /// One source's rows, in the order the host sent them.
 struct Batch {
-    source: String,
+    source: ResultSource,
     /// Counts up per search in arrival order. A batch that replaces its
     /// source keeps the number, so a refresh does not move its rows behind
     /// those of later batches.
@@ -90,7 +90,7 @@ impl ResultSet {
     /// Replaces the batch of `source`. An empty batch removes the source,
     /// so a gadget that stops matching drops its old rows; when the source
     /// sends rows again, they come as a new batch with a new number.
-    pub fn apply_batch(&mut self, source: String, entries: Vec<SourcedEntry>) {
+    pub fn apply_batch(&mut self, source: ResultSource, entries: Vec<SourcedEntry>) {
         let existing = self.batches.iter().position(|batch| batch.source == source);
         match (existing, entries.is_empty()) {
             (Some(index), true) => {

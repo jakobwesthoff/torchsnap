@@ -10,6 +10,7 @@
 //! the real one does, so these tests compare heights with each other and
 //! with the frame's bounds, never with the height of a real glyph run.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -328,7 +329,7 @@ fn answered<'a>(
     send(
         port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries,
         },
         cx,
@@ -602,7 +603,7 @@ fn a_page_key_on_a_list_that_emptied_goes_up_to_the_view_only(cx: &mut TestAppCo
     send(
         &port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: Vec::new(),
         },
         cx,
@@ -1276,7 +1277,7 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
     send(
         &port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: rows(12),
         },
         cx,
@@ -1630,7 +1631,7 @@ fn view_after_typing<'a>(
     send(
         port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: rows(2),
         },
         cx,

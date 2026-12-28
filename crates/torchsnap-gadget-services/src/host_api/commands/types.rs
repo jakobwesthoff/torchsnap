@@ -389,7 +389,7 @@ pub enum SearchMessage {
 /// `Catalog` is one aggregated batch mixing rows from every
 /// catalog-providing gadget — it replaces the catalog layer
 /// wholesale, not per-gadget.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResultSource {
     Gadget { id: GadgetId },
     Catalog,

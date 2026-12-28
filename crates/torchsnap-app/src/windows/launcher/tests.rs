@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::ops::Range;
@@ -45,7 +46,7 @@ impl LauncherPort for TestBackend {
             .cloned()
             .collect();
         sink(SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries,
         });
         sink(SearchMessage::Done);
@@ -1844,7 +1845,7 @@ impl LauncherPort for TwoGadgetBackend {
                 .map(|(_, entry)| entry.clone())
                 .collect();
             sink(SearchMessage::Results {
-                source: source.into(),
+                source: ResultSource::Gadget { id: gid(source) },
                 entries,
             });
         }
@@ -2209,9 +2210,10 @@ fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
     // One notify that changes the height (rows and footer appear).
     launcher.update(cx, |launcher, cx| {
         launcher.query = "app".into();
-        launcher
-            .results
-            .apply_batch("test".into(), entries(&[("app", &[Slot::Copy])]));
+        launcher.results.apply_batch(
+            ResultSource::Gadget { id: gid("test") },
+            entries(&[("app", &[Slot::Copy])]),
+        );
         cx.notify();
     });
     cx.run_until_parked();
@@ -2361,7 +2363,9 @@ fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
     // A row that arrives without a notify, then a draw: render shows
     // the icon as loading but does not ask for it.
     launcher.update(cx, |launcher, _| {
-        launcher.results.apply_batch("test".into(), vec![with_icon]);
+        launcher
+            .results
+            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -2385,7 +2389,9 @@ fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
     let key = cx.update(|window, _| IconKey::new(icon, icon_pixel_size(window)));
 
     launcher.update(cx, |launcher, cx| {
-        launcher.results.apply_batch("test".into(), vec![with_icon]);
+        launcher
+            .results
+            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
         cx.notify();
     });
     cx.run_until_parked();
@@ -2406,7 +2412,9 @@ fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppConte
     let key = cx.update(|window, _| IconKey::new(icon.clone(), icon_pixel_size(window)));
 
     launcher.update(cx, |launcher, cx| {
-        launcher.results.apply_batch("test".into(), vec![with_icon]);
+        launcher
+            .results
+            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
         cx.notify();
     });
     cx.run_until_parked();
@@ -2983,7 +2991,7 @@ pub(super) fn launcher_with_rows<'a>(
     send(
         port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]),
         },
         cx,
@@ -3021,7 +3029,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
     send(
         &port,
         SearchMessage::Results {
-            source: "other".into(),
+            source: ResultSource::Gadget { id: gid("other") },
             entries: vec![SourcedEntry {
                 source: gid("other"),
                 ..entry(5, "gamma", &[])
@@ -3033,7 +3041,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: entries(&[("alpha", &[Slot::Primary]), ("delta", &[])]),
         },
         vcx,
@@ -3060,7 +3068,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
     send(
         &port,
         SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: unscored(&["zeta", "alpha", "mu"]),
         },
         vcx,
@@ -3070,7 +3078,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: unscored(&["new", "zeta", "alpha", "mu"]),
         },
         vcx,
@@ -3093,7 +3101,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
@@ -3117,7 +3125,7 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
@@ -3146,7 +3154,7 @@ fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_bac
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: entries(&[
                 ("alpha", &[Slot::Primary]),
                 ("beta", &[Slot::Primary]),
@@ -3169,7 +3177,7 @@ fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAp
     send(
         &port,
         SearchMessage::Refreshed {
-            source: "test".into(),
+            source: gid("test"),
             entries: entries(&[
                 ("alpha", &[Slot::Primary, Slot::Copy]),
                 ("beta", &[Slot::Primary]),
@@ -3204,7 +3212,7 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
             .lock()
             .expect("no test thread panics while holding the lock");
         sinks[sink](SearchMessage::Results {
-            source: "test".into(),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: vec![entry(0, title, &[])],
         });
         sinks[sink](SearchMessage::Done);

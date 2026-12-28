@@ -12,6 +12,7 @@
 //! only come from a pool thread. The rest run the jobs on GPUI's test
 //! executor, where the order of events is the test's.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::{address, gid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
@@ -334,7 +335,9 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {
-                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                launcher
+                    .results
+                    .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
                 cx.notify();
             })
             .expect("the window exists");
@@ -376,7 +379,9 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {
-                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                launcher
+                    .results
+                    .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
                 cx.notify();
             })
             .expect("the window exists");
@@ -447,7 +452,9 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
             handle
                 .update(cx, |launcher, _, cx| {
                     launcher.results.clear();
-                    launcher.results.apply_batch("test".into(), entries);
+                    launcher
+                        .results
+                        .apply_batch(ResultSource::Gadget { id: gid("test") }, entries);
                     cx.notify();
                 })
                 .expect("the window exists");
@@ -794,7 +801,9 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {
-                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                launcher
+                    .results
+                    .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
                 cx.notify();
             })
             .expect("the window exists");

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::gid;
 
 fn entry(source: &str, id: &str, score: u32) -> SourcedEntry {
@@ -16,6 +17,14 @@ fn entry(source: &str, id: &str, score: u32) -> SourcedEntry {
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
         actions: Vec::new(),
+    }
+}
+
+/// The batch key of `name`: the catalog's, or the gadget's of that id.
+fn source(name: &str) -> ResultSource {
+    match name {
+        "catalog" => ResultSource::Catalog,
+        id => ResultSource::Gadget { id: gid(id) },
     }
 }
 
@@ -33,11 +42,24 @@ fn filled(count: usize) -> Vec<SourcedEntry> {
 }
 
 #[test]
+fn a_gadget_named_catalog_adds_its_rows_beside_the_catalogs() {
+    let mut set = ResultSet::default();
+
+    set.apply_batch(source("catalog"), vec![entry("apps", "safari", 10)]);
+    set.apply_batch(
+        ResultSource::Gadget { id: gid("catalog") },
+        vec![entry("catalog", "mine", 5)],
+    );
+
+    assert_eq!(ids(&set), ["safari", "mine"]);
+}
+
+#[test]
 fn sorts_by_score_then_gadget_then_arrival() {
     let mut set = ResultSet::default();
     // The catalog batch in the host's order: score, gadget id, entry id.
     set.apply_batch(
-        "catalog".into(),
+        source("catalog"),
         vec![
             entry("z", "z", 9),
             entry("a", "b", 5),
@@ -45,15 +67,15 @@ fn sorts_by_score_then_gadget_then_arrival() {
             entry("b", "x", 5),
         ],
     );
-    set.apply_batch("b".into(), vec![entry("b", "c", 9), entry("b", "a", 5)]);
+    set.apply_batch(source("b"), vec![entry("b", "c", 9), entry("b", "a", 5)]);
     assert_eq!(ids(&set), ["c", "z", "b", "y", "x", "a"]);
 }
 
 #[test]
 fn gadget_ids_compare_in_code_point_order() {
     let mut set = ResultSet::default();
-    set.apply_batch("ab".into(), vec![entry("ab", "one", 1)]);
-    set.apply_batch("a-z".into(), vec![entry("a-z", "two", 1)]);
+    set.apply_batch(source("ab"), vec![entry("ab", "one", 1)]);
+    set.apply_batch(source("a-z"), vec![entry("a-z", "two", 1)]);
     assert_eq!(ids(&set), ["two", "one"]);
 }
 
@@ -91,7 +113,7 @@ fn rows_of_equal_score_and_gadget_compare_by_batch_then_by_index() {
 fn one_sources_rows_of_equal_score_keep_the_order_they_came_in() {
     let mut set = ResultSet::default();
     set.apply_batch(
-        "s".into(),
+        source("s"),
         vec![entry("s", "zeta", 0), entry("s", "alpha", 0)],
     );
     assert_eq!(ids(&set), ["zeta", "alpha"]);
@@ -100,47 +122,47 @@ fn one_sources_rows_of_equal_score_keep_the_order_they_came_in() {
 #[test]
 fn a_gadgets_later_batch_follows_its_earlier_one_at_equal_score() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), vec![entry("apps", "zeta", 5)]);
-    set.apply_batch("apps".into(), vec![entry("apps", "alpha", 5)]);
+    set.apply_batch(source("catalog"), vec![entry("apps", "zeta", 5)]);
+    set.apply_batch(source("apps"), vec![entry("apps", "alpha", 5)]);
     assert_eq!(ids(&set), ["zeta", "alpha"]);
 }
 
 #[test]
 fn a_replaced_batch_keeps_its_place_among_equal_scores() {
     let mut set = ResultSet::default();
-    set.apply_batch("one".into(), vec![entry("g", "x", 0)]);
-    set.apply_batch("two".into(), vec![entry("g", "a", 0)]);
-    set.apply_batch("one".into(), vec![entry("g", "y", 0)]);
+    set.apply_batch(source("one"), vec![entry("g", "x", 0)]);
+    set.apply_batch(source("two"), vec![entry("g", "a", 0)]);
+    set.apply_batch(source("one"), vec![entry("g", "y", 0)]);
     assert_eq!(ids(&set), ["y", "a"]);
 }
 
 #[test]
 fn a_batch_that_comes_back_after_its_eviction_goes_last_among_equal_scores() {
     let mut set = ResultSet::default();
-    set.apply_batch("one".into(), vec![entry("g", "x", 0)]);
-    set.apply_batch("two".into(), vec![entry("g", "a", 0)]);
-    set.apply_batch("one".into(), Vec::new());
-    set.apply_batch("one".into(), vec![entry("g", "y", 0)]);
+    set.apply_batch(source("one"), vec![entry("g", "x", 0)]);
+    set.apply_batch(source("two"), vec![entry("g", "a", 0)]);
+    set.apply_batch(source("one"), Vec::new());
+    set.apply_batch(source("one"), vec![entry("g", "y", 0)]);
     assert_eq!(ids(&set), ["a", "y"]);
 }
 
 #[test]
 fn a_batch_replaces_its_source_and_keeps_the_others() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), vec![entry("apps", "safari", 10)]);
-    set.apply_batch("calc".into(), vec![entry("calc", "1", 5)]);
-    set.apply_batch("calc".into(), vec![entry("calc", "2", 20)]);
+    set.apply_batch(source("catalog"), vec![entry("apps", "safari", 10)]);
+    set.apply_batch(source("calc"), vec![entry("calc", "1", 5)]);
+    set.apply_batch(source("calc"), vec![entry("calc", "2", 20)]);
     assert_eq!(ids(&set), ["2", "safari"]);
 }
 
 #[test]
 fn an_empty_batch_evicts_its_source() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), vec![entry("apps", "safari", 10)]);
-    set.apply_batch("calc".into(), vec![entry("calc", "1", 5)]);
-    set.apply_batch("calc".into(), Vec::new());
+    set.apply_batch(source("catalog"), vec![entry("apps", "safari", 10)]);
+    set.apply_batch(source("calc"), vec![entry("calc", "1", 5)]);
+    set.apply_batch(source("calc"), Vec::new());
     assert_eq!(ids(&set), ["safari"]);
-    set.apply_batch("unknown".into(), Vec::new());
+    set.apply_batch(source("unknown"), Vec::new());
     assert_eq!(set.len(), 1);
     set.clear();
     assert!(set.is_empty());
@@ -362,12 +384,12 @@ fn the_wheel_does_nothing_on_a_list_that_fits() {
 #[test]
 fn a_moved_selection_stays_on_its_entry_after_a_late_batch() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), filled(3));
+    set.apply_batch(source("catalog"), filled(3));
     let mut list = ListState::default();
     list.move_by(1, set.len());
     let previous = set.entries()[1].clone();
 
-    set.apply_batch("late".into(), vec![entry("late", "top", 5000)]);
+    set.apply_batch(source("late"), vec![entry("late", "top", 5000)]);
     list.keep_entry_after_merge(Some(&previous), set.entries());
     assert_eq!(set.entries()[list.selected()].id, previous.id);
     assert_eq!(list.selected(), 2);
@@ -377,7 +399,7 @@ fn a_moved_selection_stays_on_its_entry_after_a_late_batch() {
 fn a_moved_selection_follows_its_row_when_a_refresh_puts_a_row_above_it() {
     let mut set = ResultSet::default();
     set.apply_batch(
-        "s".into(),
+        source("s"),
         vec![
             entry("g", "zeta", 0),
             entry("g", "alpha", 0),
@@ -389,7 +411,7 @@ fn a_moved_selection_follows_its_row_when_a_refresh_puts_a_row_above_it() {
     let previous = set.entries()[1].clone();
 
     set.apply_batch(
-        "s".into(),
+        source("s"),
         vec![
             entry("g", "new", 0),
             entry("g", "zeta", 0),
@@ -405,14 +427,14 @@ fn a_moved_selection_follows_its_row_when_a_refresh_puts_a_row_above_it() {
 #[test]
 fn a_moved_selection_follows_its_row_when_a_refresh_changes_its_score() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), filled(3));
+    set.apply_batch(source("catalog"), filled(3));
     let mut list = ListState::default();
     list.move_by(2, set.len());
     let previous = set.entries()[2].clone();
 
     let mut refreshed = filled(3);
     refreshed[2].score = 1001;
-    set.apply_batch("catalog".into(), refreshed);
+    set.apply_batch(source("catalog"), refreshed);
     list.keep_entry_after_merge(Some(&previous), set.entries());
     assert_eq!(ids(&set), ["02", "00", "01"]);
     assert_eq!(set.entries()[list.selected()].id, "02");
@@ -421,11 +443,11 @@ fn a_moved_selection_follows_its_row_when_a_refresh_changes_its_score() {
 #[test]
 fn a_selection_at_the_top_stays_at_the_top_after_a_late_batch() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), filled(3));
+    set.apply_batch(source("catalog"), filled(3));
     let mut list = ListState::default();
     let previous = set.entries()[0].clone();
 
-    set.apply_batch("late".into(), vec![entry("late", "top", 5000)]);
+    set.apply_batch(source("late"), vec![entry("late", "top", 5000)]);
     list.keep_entry_after_merge(Some(&previous), set.entries());
     assert_eq!(list.selected(), 0);
     assert_eq!(set.entries()[0].id, "top");
@@ -434,12 +456,12 @@ fn a_selection_at_the_top_stays_at_the_top_after_a_late_batch() {
 #[test]
 fn a_selection_whose_entry_left_keeps_its_index_within_bounds() {
     let mut set = ResultSet::default();
-    set.apply_batch("catalog".into(), filled(10));
+    set.apply_batch(source("catalog"), filled(10));
     let mut list = ListState::default();
     list.move_by(9, set.len());
     let previous = set.entries()[9].clone();
 
-    set.apply_batch("catalog".into(), filled(4));
+    set.apply_batch(source("catalog"), filled(4));
     list.keep_entry_after_merge(Some(&previous), set.entries());
     assert_eq!(list.selected(), 3);
     assert_eq!(list.window_start, 0);

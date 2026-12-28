@@ -11,6 +11,7 @@
 //! another thread, then `Done`. Some entries fail on purpose so the
 //! footer's error line can be seen.
 
+use crate::ports::launcher::ResultSource;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -357,7 +358,7 @@ impl LauncherPort for MockLauncher {
                     return;
                 }
                 sink(SearchMessage::Results {
-                    source: "catalog".into(),
+                    source: ResultSource::Catalog,
                     entries: search_catalog(&catalog, &query),
                 });
                 std::thread::sleep(QUERY_GADGET_DELAY);
@@ -365,7 +366,9 @@ impl LauncherPort for MockLauncher {
                     return;
                 }
                 sink(SearchMessage::Results {
-                    source: "app-torchsnap-bangs".into(),
+                    source: ResultSource::Gadget {
+                        id: gid("app-torchsnap-bangs"),
+                    },
                     entries: vec![web_search_entry(&query)],
                 });
                 sink(SearchMessage::Done);

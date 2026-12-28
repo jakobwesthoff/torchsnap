@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
@@ -119,6 +120,25 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
     assert_eq!(source, "weather");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].title, "Weather");
+}
+
+#[test]
+fn a_gadget_named_catalog_keeps_its_batch_apart_from_the_catalogs() {
+    let source_of = |source| {
+        let message = core_types::SearchMessage::SearchResults {
+            source,
+            entries: Vec::new(),
+        };
+        let SearchMessage::Results { source, .. } = convert_message(message) else {
+            panic!("results stay results");
+        };
+        source
+    };
+
+    assert_ne!(
+        source_of(ResultSource::Gadget { id: gid("catalog") }),
+        source_of(ResultSource::Catalog)
+    );
 }
 
 #[test]
@@ -1888,7 +1908,7 @@ fn what_a_dropped_search_still_gets_answered_does_not_reach_its_sink() {
     assert!(
         after_the_drop.iter().all(|message| !matches!(
             message,
-            SearchMessage::Results { source, .. } if source == "gated"
+            SearchMessage::Results { source, .. } if *source == ResultSource::Gadget { id: gid("gated") }
         )),
         "{after_the_drop:?}"
     );

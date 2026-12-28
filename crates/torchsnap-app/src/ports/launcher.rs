@@ -123,15 +123,15 @@ pub enum SearchMessage {
     /// All current entries of one result source. A later batch of the same
     /// source replaces this one; an empty batch removes the source.
     Results {
-        source: String,
+        source: ResultSource,
         entries: Vec<SourcedEntry>,
     },
     /// A gadget answered the search again, because it asked for a refresh.
-    /// The entries replace the ones of `source`, as a later `Results` does,
-    /// but the user did not type anything: the rows may change under their
-    /// eyes.
+    /// The entries replace the ones of the gadget `source`, as a later
+    /// `Results` does, but the user did not type anything: the rows may
+    /// change under their eyes.
     Refreshed {
-        source: String,
+        source: GadgetId,
         entries: Vec<SourcedEntry>,
     },
     /// The inline view that wins for this search, or `None` when no gadget
@@ -238,6 +238,7 @@ pub use torchsnap_gadget_services::host_api::views::{
 };
 
 pub use torchsnap_gadget_host::Route;
+pub use torchsnap_gadget_services::host_api::commands::types::ResultSource;
 
 /// One open view: the gadget and the session id the host minted for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

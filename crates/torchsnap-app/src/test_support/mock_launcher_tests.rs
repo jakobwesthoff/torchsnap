@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::ports::launcher::ResultSource;
 use crate::test_support::ids::{address, gid};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui_kit::Slot;
@@ -42,10 +43,10 @@ fn search_streams_catalog_then_slow_source_then_done() {
     let SearchMessage::Results { source, entries } = &messages[0] else {
         panic!("catalog first");
     };
-    assert_eq!(source, "catalog");
+    assert_eq!(*source, ResultSource::Catalog);
     assert!(entries.iter().any(|entry| entry.id == "quit"));
     assert!(
-        matches!(&messages[1], SearchMessage::Results { source, .. } if source == "app-torchsnap-bangs")
+        matches!(&messages[1], SearchMessage::Results { source, .. } if *source == ResultSource::Gadget { id: gid("app-torchsnap-bangs") })
     );
     assert_eq!(messages[2], SearchMessage::Done);
 }

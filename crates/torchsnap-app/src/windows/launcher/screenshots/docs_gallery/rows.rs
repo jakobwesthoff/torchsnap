@@ -11,6 +11,7 @@ use super::gadget_rows;
 use super::native_rows::{self, NativeLauncher};
 use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
+use crate::ports::launcher::ResultSource;
 use crate::ports::launcher::{IconBytes, Route};
 use crate::test_support::builtin_launcher::Setup;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
@@ -320,7 +321,7 @@ impl RowsBackend {
             rows: FixtureBackend(Vec::new()),
             messages: vec![
                 SearchMessage::Results {
-                    source: "fixture".into(),
+                    source: ResultSource::Gadget { id: gid("fixture") },
                     entries,
                 },
                 SearchMessage::Done,
