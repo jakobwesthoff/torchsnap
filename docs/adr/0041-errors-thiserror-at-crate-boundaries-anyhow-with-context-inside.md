@@ -6,6 +6,8 @@ Date: 2026-11-16
 
 Accepted
 
+Amended by [87. Add an error context where it tells something the callee does not](0087-add-an-error-context-where-it-tells-something-the-callee-does-not.md)
+
 ## Context
 
 The four crates of the host handled errors in several ways at once.

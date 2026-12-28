@@ -486,9 +486,12 @@ workspace.
 ## Errors
 
 ADR 0041 sets how errors are built: `thiserror` types at crate
-boundaries, and `anyhow` with a `.context()` before every `?` inside a
-crate. A few rules come on top, mostly about where the chain of causes
-shows up.
+boundaries, and `anyhow` inside a crate. A `?` on an error from another
+crate, the standard library or the operating system gets a `.context()`
+that names the step. A `?` on a function of our own code gets one only
+when the caller knows something the callee does not, such as which file
+or which gadget (ADR 87). A few rules come on top, mostly about where the
+chain of causes shows up.
 
 - The texts a user or a gadget reads keep their short wording: the
   footer of the system commands, the install review, the WIT errors a
