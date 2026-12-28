@@ -259,6 +259,11 @@ impl ShortcutRecorder {
 
     /// A disabled recorder cannot start a recording. One in progress ends.
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        // An owner may pass the state on every frame, and a notify per
+        // frame would redraw the window without end.
+        if self.disabled == disabled {
+            return;
+        }
         self.disabled = disabled;
         if disabled {
             self.cancel(cx);

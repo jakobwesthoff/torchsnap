@@ -545,6 +545,11 @@ impl TextField {
     /// A disabled field ignores keys, mouse and typed text, passes its
     /// keys on to the window and is no tab stop.
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        // An owner may pass the state on every frame, and a notify per
+        // frame would redraw the window without end.
+        if self.disabled == disabled {
+            return;
+        }
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);
         cx.notify();

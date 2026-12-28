@@ -365,17 +365,8 @@ fn shortcut_renderer(gadget: GadgetId, cx: &mut App) -> ShortcutRenderer {
             )
         });
 
-        // The recorder is told once per change: telling it on every frame
-        // would notify it, and so redraw the window, without end.
         let disabled = !models.gadgets.read(cx).is_enabled(&gadget, cx);
-        let applied =
-            window.use_keyed_state(SharedString::from(format!("{id}-disabled")), cx, |_, _| {
-                false
-            });
-        if *applied.read(cx) != disabled {
-            applied.update(cx, |applied, _| *applied = disabled);
-            section.update(cx, |section, cx| section.set_disabled(disabled, cx));
-        }
+        section.update(cx, |section, cx| section.set_disabled(disabled, cx));
         section.into_any_element()
     })
 }

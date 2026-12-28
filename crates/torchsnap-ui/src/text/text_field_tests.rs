@@ -439,6 +439,20 @@ fn a_disabled_field_takes_no_input_and_no_tab_stop(cx: &mut TestAppContext) {
     assert!(cx.update(|window, _| field_focus.is_focused(window)));
 }
 
+#[gpui::test]
+fn disabling_a_disabled_field_again_does_not_redraw(cx: &mut TestAppContext) {
+    let (_, field, cx) = host(cx);
+    let redraws = Rc::new(RefCell::new(0));
+    let counter = redraws.clone();
+    let _subscription =
+        cx.update(|_, cx| cx.observe(&field, move |_, _| *counter.borrow_mut() += 1));
+    field.update(cx, |field, cx| field.set_disabled(false, cx));
+    assert_eq!(*redraws.borrow(), 0);
+    field.update(cx, |field, cx| field.set_disabled(true, cx));
+    field.update(cx, |field, cx| field.set_disabled(true, cx));
+    assert_eq!(*redraws.borrow(), 1);
+}
+
 /// The window position of the boundary before byte `index`, from the
 /// layout the field painted.
 fn position_of(

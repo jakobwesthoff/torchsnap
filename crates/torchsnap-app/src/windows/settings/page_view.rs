@@ -761,11 +761,9 @@ impl PageView {
                 let Some(field) = self.fields.get(&pos) else {
                     return Vec::new();
                 };
-                if field.entity.read(cx).is_disabled() != off {
-                    field
-                        .entity
-                        .update(cx, |field, cx| field.set_disabled(off, cx));
-                }
+                field
+                    .entity
+                    .update(cx, |field, cx| field.set_disabled(off, cx));
                 let framed = self.field_control(pos, field, off, weak);
                 let mut elements = vec![
                     row(row_id, label, description, control(pos, framed), off).into_any_element(),
