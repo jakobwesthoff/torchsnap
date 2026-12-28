@@ -262,13 +262,13 @@ fn two_stagings_of_the_same_file_get_separate_copies() {
 }
 
 #[test]
-fn discard_removes_the_staged_copy() {
+fn dropping_a_staged_archive_removes_the_copy() {
     let (_root, area) = staging();
     let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
     let staged = area.stage(&archive).expect("staging should succeed");
     let path = staged.path().to_path_buf();
 
-    staged.discard();
+    drop(staged);
 
     assert!(!path.exists());
 }
