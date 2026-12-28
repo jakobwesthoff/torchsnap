@@ -163,7 +163,7 @@ fn a_test_instance_registers_no_global_shortcut() {
     let refused = main_thread.hotkeys.replace(vec![binding()]);
 
     assert_eq!(refused.keys().collect::<Vec<_>>(), ["global_shortcut"]);
-    assert!(fake.state().hotkeys.is_empty());
+    assert!(fake.state().live_hotkeys().is_empty());
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn a_normal_instance_registers_its_shortcut() {
     let refused = fake.main_thread().hotkeys.replace(vec![binding()]);
 
     assert!(refused.is_empty());
-    assert_eq!(fake.state().hotkeys.len(), 1);
+    assert_eq!(fake.state().live_hotkeys().len(), 1);
 }
 
 #[gpui::test]

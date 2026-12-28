@@ -168,7 +168,7 @@ fn a_press_runs_the_handler_of_its_hotkey_only() {
     block_on(handlers.press(id).expect("the hotkey has a handler")).expect("the handler ran");
     assert_eq!(first.load(Ordering::Relaxed), 0);
     assert_eq!(second.load(Ordering::Relaxed), 1);
-    assert_eq!(fake.state().hotkeys.len(), 2);
+    assert_eq!(fake.state().live_hotkeys().len(), 2);
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn register_shortcuts_on_the_main_thread_registers_directly(cx: &mut TestAppCont
         .expect("the main thread answers itself");
 
     assert!(refused.is_empty());
-    assert_eq!(fake.state().hotkeys.len(), 1);
+    assert_eq!(fake.state().live_hotkeys().len(), 1);
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
 }
 
@@ -550,7 +550,7 @@ fn register_shortcuts_off_the_main_thread_asks_it(cx: &mut TestAppContext) {
         .expect("the caller did not panic")
         .expect("the main thread answered");
     assert!(refused.is_empty());
-    assert_eq!(fake.state().hotkeys.len(), 1);
+    assert_eq!(fake.state().live_hotkeys().len(), 1);
 }
 
 /// The bridge failure behind the `Err` of `register_shortcuts`.
@@ -604,7 +604,7 @@ fn register_shortcuts_reports_a_timeout_as_one_error_and_cancels_the_closure(
     // The foreground reaches the closure only after the timeout and
     // skips it.
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
-    assert!(fake.state().hotkeys.is_empty());
+    assert!(fake.state().live_hotkeys().is_empty());
 }
 
 #[gpui::test]
