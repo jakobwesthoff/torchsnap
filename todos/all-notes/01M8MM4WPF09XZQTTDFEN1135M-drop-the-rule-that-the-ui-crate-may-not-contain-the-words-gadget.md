@@ -12,7 +12,7 @@ An architecture test reads every file of `torchsnap-ui` and fails when an identi
 
 ## Changes a decision
 
-ADR 0033 (Build the UI in GPUI and split the host into crates with a fixed layering), "The ui crate": "The ui crate names none of the words Torchsnap, gadget, launcher, React and Tailwind outside its gallery, test support, theme, `lib.rs`, `assets.rs`, `released.rs` and test modules." The same section says that seams only another project needs are added when a second consumer exists. The todo [Decide that `torchsnap-ui` is Torchsnap's own component crate and not a library for others](01MAT296YVWVSTG103V0Y22GYG-decide-that-torchsnap-ui-is-torchsnaps-own-component-crate-and-not-a.md) has the text of the amending ADR for this rule and two related ones, and answers the question under "To assess".
+ADR 0033 (Build the UI in GPUI and split the host into crates with a fixed layering), "The ui crate": "The ui crate names none of the words Torchsnap, gadget, launcher, React and Tailwind outside its gallery, test support, theme, `lib.rs`, `assets.rs`, `released.rs` and test modules." The same section says that seams only another project needs are added when a second consumer exists.
 
 ## Finding
 

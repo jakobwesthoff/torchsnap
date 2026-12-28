@@ -12,7 +12,7 @@ The theme of `torchsnap-ui` is built for an exchangeable set of colours: `ThemeS
 
 ## Changes a decision
 
-ADR 0033 (Build the UI in GPUI and split the host into crates with a fixed layering), "The ui crate": "`Theme::install(ThemeSet, cx)` replaces the colours of both appearances. `ThemeSet` holds colours only; metrics and fonts stay the standard ones." The todo [Decide that `torchsnap-ui` is Torchsnap's own component crate and not a library for others](01MAT296YVWVSTG103V0Y22GYG-decide-that-torchsnap-ui-is-torchsnaps-own-component-crate-and-not-a.md) has the text of the amending ADR for this and two related points.
+ADR 0033 (Build the UI in GPUI and split the host into crates with a fixed layering), "The ui crate": "`Theme::install(ThemeSet, cx)` replaces the colours of both appearances. `ThemeSet` holds colours only; metrics and fonts stay the standard ones."
 
 ## Finding
 
