@@ -15,7 +15,7 @@ Every other port of `torchsnap-app` has one fake in `test_support/` that its tes
 Implementations of `LauncherPort` (`crates/torchsnap-app/src/ports/launcher.rs`, five required methods) in test code, with the length of the `impl` block (2026-12-27):
 
 - `windows/launcher/tests.rs`: `TestBackend` (72), `TwoGadgetBackend` (56), `HeldSearches` (46)
-- `windows/launcher/view_session_tests.rs`: `ViewPort` (83)
+- `windows/launcher/view_session_tests/support.rs`: `ViewPort`
 - `windows/launcher/inline_tests.rs`: `InlinePort` (62)
 - `windows/launcher/jobs_tests.rs`: `Probe` (56)
 - `windows/launcher/session_tests.rs`: `EmptyPort` (38)
@@ -51,7 +51,7 @@ What would be lost: nothing a user sees. The screenshot scenes keep their fixed 
 
 ## Effort and risk
 
-Medium: mechanical, but it touches the launcher's largest test files (`view_session_tests.rs` has about 9000 lines). Do it file by file; each file's tests must pass unchanged. The screenshots must stay pixel-equal.
+Medium: mechanical, but it touches the launcher's largest test files (`view_session_tests/` has about 9000 lines). Do it file by file; each file's tests must pass unchanged. The screenshots must stay pixel-equal.
 
 ## To assess
 
@@ -64,7 +64,7 @@ Found by Fable in the review of 2026-11-29 (tests).
 
 I filed the same finding a minute after this one and folded it in here. Agreed on the whole; what I add:
 
-- `view_session_tests.rs`'s `ViewPort` already routes prefixes to views and opens them on the shared `ViewRecorder`. So the mock's view scripting and its three tests of it (`a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins`, `view_calls_are_recorded_in_the_order_they_came`, `a_test_drives_a_session_through_its_sink`) duplicate a fake that the view tests use. `ViewPort` is the natural seed of the shared fake.
+- `view_session_tests/support.rs`'s `ViewPort` already routes prefixes to views and opens them on the shared `ViewRecorder`. So the mock's view scripting and its three tests of it (`a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins`, `view_calls_are_recorded_in_the_order_they_came`, `a_test_drives_a_session_through_its_sink`) duplicate a fake that the view tests use. `ViewPort` is the natural seed of the shared fake.
 - `content_images_tests.rs` never calls the port: its tests count decodes on the pool. Any inert port does, so step one (delete the mock, hand that file an inert port) is a small change of its own and needs nothing from the shared fake.
 - `app_icons_come_from_the_workspace` and its Linux twin `app_icons_come_from_the_desktop_file` in `mock_launcher_tests.rs` test the mock's icon path against the real platform. Deleting the mock removes both.
 - On the cheaper first step: I would not put default bodies on `LauncherPort` itself, since `CoreLauncher` would then no longer be forced to implement them. A test-only helper (a base fake whose methods a test overrides through closures) keeps the product trait strict.

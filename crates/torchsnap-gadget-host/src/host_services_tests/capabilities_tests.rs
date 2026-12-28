@@ -1,0 +1,389 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The capabilities built from the services.
+
+use super::super::*;
+use super::support::*;
+use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::caps::CapRequest;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
+use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, dirs_below};
+
+// =========================================================
+// Capabilities built from the services
+// =========================================================
+
+#[test]
+fn the_clipboard_cap_writes_through_the_services() {
+    let fixture = fixture();
+    let copied = vec![ClipContent::Text("copied".to_owned())];
+    let concealed = WriteMarks {
+        concealed: true,
+        ..WriteMarks::default()
+    };
+
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("notes"),
+        &[CapRequest::Clipboard],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    caps.clipboard
+        .as_ref()
+        .expect("clipboard cap")
+        .write(copied.clone(), &concealed)
+        .expect("writes");
+
+    assert_eq!(
+        *fixture.services.clipboard.lock().expect("not poisoned"),
+        [(copied, concealed)]
+    );
+}
+
+#[test]
+fn a_clipboard_failure_carries_the_services_message() {
+    let fixture = fixture();
+    *fixture
+        .services
+        .clipboard_error
+        .lock()
+        .expect("not poisoned") = Some("pasteboard busy".to_string());
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("notes"),
+        &[CapRequest::Clipboard],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let error = caps
+        .clipboard
+        .as_ref()
+        .expect("clipboard cap")
+        .write(
+            vec![ClipContent::Text("copied".to_owned())],
+            &WriteMarks::default(),
+        )
+        .expect_err("the services refuse");
+
+    assert!(error.guest_message().contains("pasteboard busy"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_granted() {
+    let fixture = fixture();
+    fixture
+        .services
+        .pick_script
+        .lock()
+        .expect("not poisoned")
+        .push_back(PickBehaviour::Cancel);
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("importer"),
+        &[CapRequest::Filesystem {
+            permissions: FsPermissionsDef {
+                read: Vec::new(),
+                pick: true,
+            },
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let picked = caps
+        .filesystem
+        .as_ref()
+        .expect("filesystem cap")
+        .start_pick(vec!["txt".to_owned()])
+        .expect("the panel opens")
+        .await
+        .expect("delivered")
+        .expect("no error");
+
+    assert!(picked.is_none(), "the user cancelled");
+    assert_eq!(fixture.services.calls(), ["pick_file Choose"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("reader"),
+        &[CapRequest::Filesystem {
+            permissions: FsPermissionsDef {
+                read: vec!["${home}/*.txt".to_owned()],
+                pick: false,
+            },
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let refused = caps
+        .filesystem
+        .as_ref()
+        .expect("filesystem cap")
+        .start_pick(vec!["txt".to_owned()])
+        .expect_err("no pick grant");
+
+    assert!(matches!(
+        refused,
+        torchsnap_gadget_services::caps::PickCapError::Denied
+    ));
+    assert!(fixture.services.calls().is_empty());
+}
+
+#[test]
+fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("remote"),
+        &[CapRequest::AppCommands {
+            permissions: [torchsnap_gadget_manifest::permissions::AppCommand::Quit].into(),
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let commands = caps.app_commands.as_ref().expect("app commands cap");
+
+    commands.quit().expect("granted");
+    commands.open_settings().expect_err("not granted");
+
+    assert_eq!(fixture.services.calls(), ["quit"]);
+}
+
+#[test]
+fn the_opener_cap_opens_through_the_services_within_its_permissions() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("links"),
+        &[CapRequest::Opener {
+            permissions: OpenerPermissionsDef {
+                schemes: vec!["https".to_string()],
+                open_path: false,
+                reveal_path: true,
+            },
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let opener = caps.opener.as_ref().expect("opener cap");
+
+    opener
+        .open_url(
+            "https://torchsnap.app",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect("opens");
+    opener
+        .reveal_path(
+            "/tmp/file",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect("reveals");
+    assert!(
+        opener
+            .open_path(
+                "/tmp/file",
+                &torchsnap_gadget_services::host_api::host::OpenLimit::none()
+            )
+            .is_err()
+    );
+    assert!(
+        opener
+            .open_url(
+                "ftp://example.test",
+                &torchsnap_gadget_services::host_api::host::OpenLimit::none()
+            )
+            .is_err()
+    );
+
+    assert_eq!(
+        fixture.services.calls(),
+        vec!["open_url https://torchsnap.app", "reveal_path /tmp/file"]
+    );
+}
+
+#[test]
+fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("links"),
+        &[CapRequest::Opener {
+            permissions: OpenerPermissionsDef {
+                schemes: vec![],
+                open_path: true,
+                reveal_path: true,
+            },
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let opener = caps.opener.as_ref().expect("opener cap");
+
+    opener
+        .open_path(
+            "rel",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect_err("relative");
+    opener
+        .reveal_path(
+            "rel",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect_err("relative");
+    opener
+        .reveal_path(
+            "/tmp/file",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect("absolute");
+
+    assert_eq!(fixture.services.calls(), vec!["reveal_path /tmp/file"]);
+}
+
+#[test]
+fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
+    let fixture = fixture();
+
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("notes"),
+        &[CapRequest::SqlStorage {
+            config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
+                max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+            },
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let database = dirs_below(fixture.dir.path())
+        .app_data_dir
+        .join("gadget-home/notes/sql/storage.sqlite3");
+    assert!(
+        !database.exists(),
+        "provisioning opened {}",
+        database.display()
+    );
+    let cap = caps.sql_storage.as_ref().expect("sql cap");
+    assert_eq!(cap.db_path(), database);
+    cap.open().expect("the database opens");
+    assert!(database.exists(), "{}", database.display());
+}
+
+/// A turn-off or a quit cuts the migrations, so a long limit holds
+/// nothing the user cannot stop, and a migration that rebuilds a large
+/// database gets its time.
+#[test]
+fn the_migrations_of_a_gadget_get_five_minutes() {
+    assert_eq!(
+        super::super::MIGRATION_TIMEOUT,
+        std::time::Duration::from_secs(300)
+    );
+}
+
+#[test]
+fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisioning() {
+    // On a thread of its own, so a migration that nothing stops fails
+    // the test after ten seconds instead of hanging it.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let opening = std::thread::spawn(move || {
+        let fixture = fixture();
+        let context = ProvisioningContext {
+            migration_limit: std::time::Duration::from_millis(200),
+            ..fixture.context()
+        };
+        let caps = GadgetHost::build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::SqlStorage {
+                config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                    migrations: vec![
+                        "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                            .to_string(),
+                    ],
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                },
+            }],
+            &context,
+            &fixture.services(),
+            None,
+            &Collector::new(false).log(),
+        )
+        .expect("provisioning runs no migration");
+        let result = caps
+            .sql_storage
+            .as_ref()
+            .expect("sql cap")
+            .open()
+            .map(|_| ())
+            .map_err(|error| format!("{error:#}"));
+        torchsnap_base::best_effort::discard(
+            sender.send(result),
+            "the test gave up waiting and dropped the receiver",
+        );
+    });
+    let result = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the migration ran past every bound");
+    // The thread drops the fixture, which removes its directory, only
+    // after it has sent the result.
+    opening.join().expect("the opening thread does not panic");
+
+    let error = result.expect_err("the migration never finishes");
+    assert!(error.contains("ran past the call's time limit"), "{error}");
+}
+
+#[test]
+fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
+    let fixture = fixture();
+    fixture
+        .store
+        .set("gadgets.notes.fontSize", serde_json::json!(14));
+
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("notes"),
+        &[CapRequest::Settings],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    assert_eq!(
+        caps.settings
+            .as_ref()
+            .expect("settings cap")
+            .get::<u32>("fontSize"),
+        Some(14)
+    );
+}

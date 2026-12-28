@@ -25,8 +25,9 @@ use torchsnap_storage::StorageKey;
 use super::{CachedIcon, IconCache};
 
 /// Resolves a platform-native application identifier (on macOS a
-/// bundle identifier) to the cached icon of that application. Returns `None` when the identifier can't
-/// be resolved to an installed application.
+/// bundle identifier) to the cached icon of that application. Returns
+/// `None` when the identifier can't be resolved to an installed
+/// application.
 pub trait ResolveAppIcon {
     fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<CachedIcon>;
 }

@@ -17,7 +17,7 @@ The remaining fakes (checked 2026-12-26):
 - `crates/torchsnap-gadget-runtime/src/runtime/lane_tests.rs` (line 370): `jobs: Mutex<Vec<(Duration, TimerJob)>>`, `after` returns `TimerCancel::none()`, helpers `delays` and `fire_all`. About 25 lines.
 - `crates/torchsnap-gadget-host/src/search_refresh_tests.rs` (line 16): the same struct and helpers, with `expect("not poisoned")` instead of `unwrap()`. About 30 lines.
 - `crates/torchsnap-gadget-runtime/src/runtime/session_request_tests.rs` (`HandTimers`, line 82): the same struct and helpers once more under another name. About 30 lines.
-- `crates/torchsnap-gadget-runtime/src/bridge_tests.rs` (`HandTimers`): `jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>` without delays, and `fire` runs the oldest armed job and says whether there was one. About 30 lines.
+- `crates/torchsnap-gadget-runtime/src/bridge_tests/migrations_tests.rs` (`HandTimers`): `jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>` without delays, and `fire` runs the oldest armed job and says whether there was one. About 30 lines.
 
 `FakeClock` (`crates/torchsnap-gadget-runtime/src/runtime/clock.rs`, `#[cfg(any(test, feature = "test-support"))]`) is what the first three pair the timers with. `ManualTime` has a wall clock of its own, so a test that needs both must decide which clock the code under test reads.
 
@@ -27,7 +27,7 @@ Each copy is small, so the cost is not lines but drift: the copies return `Timer
 
 ## Proposal
 
-Replace the four copies with `ManualTime`, which the dev-dependencies of both crates already enable (`torchsnap-base` with `test-support`). The lane, session-request and refresh-gate tests may then add a check that a cancelled timer is cancelled where that matters, which is optional. `ManualTime` has no one-at-a-time `fire`, so the `bridge_tests.rs` copy either stays or `ManualTime` gains a method that fires the oldest armed job.
+Replace the four copies with `ManualTime`, which the dev-dependencies of both crates already enable (`torchsnap-base` with `test-support`). The lane, session-request and refresh-gate tests may then add a check that a cancelled timer is cancelled where that matters, which is optional. `ManualTime` has no one-at-a-time `fire`, so the `bridge_tests/migrations_tests.rs` copy either stays or `ManualTime` gains a method that fires the oldest armed job.
 
 Alternative: leave the copies. They are test code, nobody outside sees them, and four is a small number.
 
@@ -47,4 +47,4 @@ Found by Opus in the review of 2026-11-29 (tests).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- The `bridge_tests.rs` copy fires the oldest job, so the shared fake needs a one-at-a-time `fire` too, or that copy stays.
+- The `bridge_tests/migrations_tests.rs` copy fires the oldest job, so the shared fake needs a one-at-a-time `fire` too, or that copy stays.
