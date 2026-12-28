@@ -35,9 +35,11 @@ use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
-use super::Launcher;
 use super::actions::{CONFIRM_CONTEXT, CONTENT_FOCUS};
+use super::view::node_at;
+use super::{Launcher, Runnable, session};
 use crate::ports::launcher::SourcedEntry;
+use crate::views::activation::UserActivation;
 
 /// A destructive action waiting for the user's word: its slot on the
 /// `target`, and the words the question uses.
@@ -374,6 +376,104 @@ impl Launcher {
                     .child(tree),
             )
             .into_any_element()
+    }
+
+    /// Asks `confirmation` before its destructive action runs. Its dialog
+    /// opens with the action's button selected.
+    pub(super) fn ask(&mut self, confirmation: Confirmation, cx: &mut Context<Self>) {
+        self.confirm_keys.open(&confirmation);
+        self.confirm = Some(confirmation);
+        cx.notify();
+    }
+
+    /// The confirmation's action button: pressing it is the user's input
+    /// that confirms.
+    pub(super) fn click_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The actionable must show and run as when the question opened, in
+        // the tree painted now; otherwise the question ends unanswered.
+        if !self.confirmation_holds_on_painted() {
+            self.confirm = None;
+            cx.notify();
+            return;
+        }
+        let Some(confirmation) = self.confirm.take() else {
+            return;
+        };
+        match confirmation.target {
+            ConfirmTarget::ViewActionable { version, path, .. } => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the key press is the user's input that confirms the view's action"
+                )]
+                let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+                self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
+            }
+            ConfirmTarget::Row(entry) => {
+                self.execute(Runnable::row(&entry), confirmation.slot, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Closes the confirmation without running its action.
+    pub(super) fn cancel_confirmation(&mut self, cx: &mut Context<Self>) {
+        if self.confirm.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Runs the destructive action that waited on an actionable of the
+    /// view, as the user's fresh `activation` confirmed it. It runs on the
+    /// tree painted now: a tree that changed the actionable ended the
+    /// question, so it still shows and runs as when the question opened,
+    /// while the host may have dropped the table of that older version once
+    /// a newer one was painted.
+    fn confirm_view_action(
+        &mut self,
+        slot: Slot,
+        (version, path): (u64, String),
+        activation: UserActivation,
+        cx: &mut Context<Self>,
+    ) {
+        let now = cx.background_executor().now();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        open.user_input(now);
+        let id = open.session.id;
+        self.send_held_selection(id, cx);
+        let Some(open) = self.view.as_ref() else {
+            return;
+        };
+        let version = open
+            .painted
+            .as_ref()
+            .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
+            .map_or(version, |(painted, _)| *painted);
+        let ran =
+            session::services(cx)
+                .port
+                .activate(&open.session, version, &path, slot, activation);
+        if !ran {
+            log::debug!("the host dropped the confirmed activation of {path} in view session {id}");
+        }
+    }
+
+    /// Whether a waiting question about a view's actionable is still about
+    /// the actionable as the painted tree has it. A question about a row,
+    /// or none, holds.
+    pub(super) fn confirmation_holds_on_painted(&self) -> bool {
+        let Some(Confirmation {
+            target: ConfirmTarget::ViewActionable { path, shown, .. },
+            ..
+        }) = &self.confirm
+        else {
+            return true;
+        };
+        self.view
+            .as_ref()
+            .and_then(|open| open.painted.as_ref())
+            .is_some_and(|(_, tree)| node_at(&tree.tree, path) == Some(shown))
     }
 
     /// The confirmation's answer: the action runs, or the question ends.

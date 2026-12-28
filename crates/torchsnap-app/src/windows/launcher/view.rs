@@ -37,7 +37,7 @@ use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::{CHANGE_DELAY, FooterLine, Launcher, Runnable, gadget_effects, session};
+use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, session};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
@@ -920,7 +920,7 @@ impl Launcher {
     }
 
     /// Sends the selection that waits for its rest to session `id` now.
-    fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             return;
         };
@@ -1614,43 +1614,6 @@ impl Launcher {
         }
     }
 
-    /// Runs the destructive action that waited on an actionable of the
-    /// view, as the user's fresh `activation` confirmed it. It runs on the
-    /// tree painted now: a tree that changed the actionable ended the
-    /// question, so it still shows and runs as when the question opened,
-    /// while the host may have dropped the table of that older version once
-    /// a newer one was painted.
-    fn confirm_view_action(
-        &mut self,
-        slot: Slot,
-        (version, path): (u64, String),
-        activation: UserActivation,
-        cx: &mut Context<Self>,
-    ) {
-        let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        open.user_input(now);
-        let id = open.session.id;
-        self.send_held_selection(id, cx);
-        let Some(open) = self.view.as_ref() else {
-            return;
-        };
-        let version = open
-            .painted
-            .as_ref()
-            .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
-            .map_or(version, |(painted, _)| *painted);
-        let ran =
-            session::services(cx)
-                .port
-                .activate(&open.session, version, &path, slot, activation);
-        if !ran {
-            log::debug!("the host dropped the confirmed activation of {path} in view session {id}");
-        }
-    }
-
     /// A click or key press on link `index` of the markdown at `path` of
     /// session `session`'s tree `version` in `window`: the host opens it if
     /// the gadget may open its scheme. A tree that changed under the user
@@ -1700,50 +1663,6 @@ impl Launcher {
         }
     }
 
-    /// Asks `confirmation` before its destructive action runs. Its dialog
-    /// opens with the action's button selected.
-    pub(super) fn ask(&mut self, confirmation: Confirmation, cx: &mut Context<Self>) {
-        self.confirm_keys.open(&confirmation);
-        self.confirm = Some(confirmation);
-        cx.notify();
-    }
-
-    /// The confirmation's action button: pressing it is the user's input
-    /// that confirms.
-    pub(super) fn click_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The actionable must show and run as when the question opened, in
-        // the tree painted now; otherwise the question ends unanswered.
-        if !self.confirmation_holds_on_painted() {
-            self.confirm = None;
-            cx.notify();
-            return;
-        }
-        let Some(confirmation) = self.confirm.take() else {
-            return;
-        };
-        match confirmation.target {
-            ConfirmTarget::ViewActionable { version, path, .. } => {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "the key press is the user's input that confirms the view's action"
-                )]
-                let activation = UserActivation::from_user_input(session::interaction(cx).bump());
-                self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
-            }
-            ConfirmTarget::Row(entry) => {
-                self.execute(Runnable::row(&entry), confirmation.slot, window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    /// Closes the confirmation without running its action.
-    pub(super) fn cancel_confirmation(&mut self, cx: &mut Context<Self>) {
-        if self.confirm.take().is_some() {
-            cx.notify();
-        }
-    }
-
     /// The launcher paints the open view in `window`: a tree it did not
     /// paint before is reported, so the host drops the action tables of
     /// older ones.
@@ -1764,23 +1683,6 @@ impl Launcher {
                 .port
                 .report_painted(&open.session, version);
         }
-    }
-
-    /// Whether a waiting question about a view's actionable is still about
-    /// the actionable as the painted tree has it. A question about a row,
-    /// or none, holds.
-    fn confirmation_holds_on_painted(&self) -> bool {
-        let Some(Confirmation {
-            target: ConfirmTarget::ViewActionable { path, shown, .. },
-            ..
-        }) = &self.confirm
-        else {
-            return true;
-        };
-        self.view
-            .as_ref()
-            .and_then(|open| open.painted.as_ref())
-            .is_some_and(|(_, tree)| node_at(&tree.tree, path) == Some(shown))
     }
 
     /// Whether the launcher's notice already names `gadget`'s crash.
