@@ -127,7 +127,7 @@ const CORE_FAMILY_BANS: &[&str] = &[
 /// this is a direct ban.
 const CORE_FAMILY_DIRECT_BANS: &[&str] = &["objc2*"];
 
-/// Table 4.1 of the architecture and ADR 33. `gpui` itself depends on
+/// The bans between the crates (ADR 86). `gpui` itself depends on
 /// `objc2`, so `objc2` is banned only as a direct dependency.
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
@@ -284,19 +284,19 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-gadget-runtime",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-builtin-gadgets",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-gadget-host",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
 ];
 
@@ -369,7 +369,7 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 }
 
 /// The `torchsnap-*` crates each crate of the core family may depend on
-/// directly, which is the layering of ADR 33: `base` (with the console and
+/// directly, which is the layering of ADR 86: `base` (with the console and
 /// the settings) at the bottom, `storage` above it, then
 /// `gadget-services` (the host contract, the gadget sources, the
 /// capabilities, images and network), the runtime and the built-in gadgets

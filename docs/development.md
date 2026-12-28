@@ -396,17 +396,10 @@ plants a violation, so you can see what the rule matches.
 
 The dependency rules read the resolved graph from `cargo metadata` for
 the targets in `SHIPPED_TARGETS`. Only normal dependencies count, not
-dev-dependencies or build-dependencies. "The host logic" in the table is
-every crate from `torchsnap-base` up to `torchsnap-gadget-host`, with
-`updates`, `control` and `install`.
-
-| Crate | Must not depend on, even through another crate | Must not depend on directly |
-|-------|---------------------------------------|-----------------------------|
-| each crate of the host logic | `gpui*`, `torchsnap-platform`, `torchsnap-clipboard`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
-| `torchsnap-platform` | `gpui*`, every `torchsnap-*` crate but `torchsnap-clipboard` | |
-| `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
-| `torchsnap-app` | | `objc2*` |
-| the small crates, such as `torchsnap-clipboard`, `torchsnap-markdown`, `torchsnap-gadget-ui` or `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but the few their `*_MAY_USE` list names | |
+dev-dependencies or build-dependencies. What each crate may not reach
+is the table `CRATE_RULES` in
+[`tests/architecture/dependencies.rs`](../crates/torchsnap-architecture/tests/architecture/dependencies.rs),
+and ADR 86 names the borders it keeps.
 
 So `torchsnap-app` is the only crate that sees the host logic, the
 platform and the UI together, and calls into the operating system go
