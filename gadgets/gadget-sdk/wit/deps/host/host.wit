@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.17.0;
+package torchsnap:host@0.18.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -751,14 +751,17 @@ interface filesystem {
 interface website-metadata {
   use requests.{request-id, start-error};
 
+  /// A favicon in the host's store, to use as the `favicon` of an icon.
+  record favicon {
+    reference: string,
+  }
+
   /// Cached metadata payload.
   record cache-entry {
     title: option<string>,
     description: option<string>,
-    /// The favicon as an asset reference: a path the host serves or a
-    /// `torchsnap-favicon://` URL, to use as an `asset-icon`. `none` when
-    /// the site has no favicon.
-    favicon: option<string>,
+    /// `none` when the site has no favicon.
+    favicon: option<favicon>,
   }
 
   /// Result of a lookup. `pending` is only ever returned by `lookup`

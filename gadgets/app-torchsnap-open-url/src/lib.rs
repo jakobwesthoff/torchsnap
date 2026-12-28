@@ -164,7 +164,7 @@ enum Command {
 enum Site {
     Found {
         title: Option<String>,
-        favicon: Option<String>,
+        favicon: Option<Favicon>,
     },
     /// Reachable, but the host extracted no title or favicon.
     NoData,
@@ -251,8 +251,8 @@ fn url_row(key: String, title: String, url: &str, icon: Icon) -> ui::Item<Comman
 
 /// The icon for a site: its favicon reference when the host has one,
 /// the generic globe otherwise.
-fn site_icon(favicon: Option<String>) -> Icon {
-    favicon.map_or_else(|| Icon::HeroIcon("globe-alt".to_string()), Icon::AssetIcon)
+fn site_icon(favicon: Option<Favicon>) -> Icon {
+    favicon.map_or_else(|| Icon::Hero("globe-alt".to_string()), Icon::Favicon)
 }
 
 impl Gadget for OpenUrlGadget {

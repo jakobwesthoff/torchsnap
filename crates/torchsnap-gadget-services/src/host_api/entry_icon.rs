@@ -14,7 +14,7 @@ use torchsnap_gadget_manifest::GadgetId;
 
 use super::commands::types::MAX_DATA_URL_BYTES;
 use crate::images::icons::{CachedIcon, TemplateIcon};
-use crate::network::website_metadata::favicon_url::FaviconRef;
+use crate::network::website_metadata::favicon_ref::FaviconRef;
 
 /// What the launcher draws for an entry, or for an icon of a tree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

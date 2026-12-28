@@ -197,7 +197,7 @@ impl KeepAwakeBackend for AmphetamineBackend {
     }
 
     fn entry_icon(&self) -> Option<Icon> {
-        Some(Icon::AppIcon(AMPHETAMINE_BUNDLE_ID.to_string()))
+        Some(Icon::App(AMPHETAMINE_BUNDLE_ID.to_string()))
     }
 }
 

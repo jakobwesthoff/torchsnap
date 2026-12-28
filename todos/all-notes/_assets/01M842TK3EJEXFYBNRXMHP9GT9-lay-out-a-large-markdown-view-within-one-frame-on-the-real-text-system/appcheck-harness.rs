@@ -67,7 +67,7 @@ fn view_of(node: ui::Node<String>) -> ValidView<String> {
                 .expect("a valid view")
                 .value
                 .map_icons(&mut |icon| match icon {
-                    torchsnap_gadget_ui::Icon::HeroIcon(name) => Some(name),
+                    torchsnap_gadget_ui::Icon::Hero(name) => Some(name),
                     _ => None,
                 })
         },

@@ -32,7 +32,7 @@ fn text(text: &str) -> Wire {
 /// shared component builds one.
 fn every_primitive() -> Wire {
     let icon = Wire::from(IconProps {
-        icon: Icon::HeroIcon("clipboard".into()),
+        icon: Icon::Hero("clipboard".into()),
         size: IconSize::Sm,
         color: Color::TextSecondary,
         color_in: States::default(),
@@ -291,7 +291,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
         "layout": { "axis": "horizontal", "align": "center" },
         "look": { "selected": { "fill": "selection", "border": { "accent": 9 } } },
         "children": [
-            { "icon": { "icon": { "hero_icon": "clipboard" } } },
+            { "icon": { "icon": { "hero": "clipboard" } } },
             { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
         ]
     } });
@@ -946,7 +946,7 @@ fn slots_and_icon_kinds_are_snake_case_on_the_wire() {
     let actionable = |actions: serde_json::Value| {
         json!({ "actionable": {
             "key": "a", "label": "A", "actions": actions,
-            "child": { "icon": { "icon": { "hero_icon": "cog-6-tooth" } } }
+            "child": { "icon": { "icon": { "hero": "cog-6-tooth" } } }
         } })
     };
     let snake = actionable(json!({ "open_settings": { "command": "settings" } }));
@@ -961,11 +961,12 @@ fn slots_and_icon_kinds_are_snake_case_on_the_wire() {
         "{kebab}"
     );
     for (icon, kind) in [
-        (Icon::HeroIcon("bolt".into()), "hero_icon"),
-        (Icon::DataUrl("data:,".into()), "data_url"),
-        (Icon::AssetIcon("icon.png".into()), "asset_icon"),
+        (Icon::Hero("bolt".into()), "hero"),
+        (Icon::Data("data:,".into()), "data"),
+        (Icon::Asset("icon.png".into()), "asset"),
+        (Icon::Favicon(crate::Favicon::new("a.png")), "favicon"),
         (Icon::Emoji("🙂".into()), "emoji"),
-        (Icon::AppIcon("com.example".into()), "app_icon"),
+        (Icon::App("com.example".into()), "app"),
     ] {
         let written = serde_json::to_value(&icon).expect("an icon writes");
         assert!(written.get(kind).is_some(), "{written}");
@@ -1022,7 +1023,7 @@ fn an_icon_s_heroicons_name_is_short_and_lowercase() {
         "chat-bubble-bottom-center-text",
         "no-such-icon-9",
     ] {
-        assert_eq!(problems(&icon(Icon::HeroIcon(fit.into()))), [], "{fit:?}");
+        assert_eq!(problems(&icon(Icon::Hero(fit.into()))), [], "{fit:?}");
     }
     let long = "a".repeat(65);
     for unfit in [
@@ -1034,9 +1035,9 @@ fn an_icon_s_heroicons_name_is_short_and_lowercase() {
         "ä",
         long.as_str(),
     ] {
-        let found = problems(&icon(Icon::HeroIcon(unfit.into())));
+        let found = problems(&icon(Icon::Hero(unfit.into())));
         assert!(
-            matches!(found.as_slice(), [(field, _)] if field == "icon.hero_icon"),
+            matches!(found.as_slice(), [(field, _)] if field == "icon.hero"),
             "{unfit:?}: {found:?}"
         );
     }

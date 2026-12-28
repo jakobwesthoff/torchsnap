@@ -27,8 +27,8 @@
 // =========================================================
 
 mod cache;
+pub mod favicon_ref;
 pub mod favicon_store;
-pub mod favicon_url;
 mod fetch;
 mod html_fields;
 mod metadata;
@@ -39,7 +39,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use torchsnap_base::recurring::{RecurringRun, RecurringWork};
-use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
 use serde_json::Value;
@@ -49,8 +48,8 @@ use crate::network::Http;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_storage::SqlStorage;
 
+use self::favicon_ref::FaviconRef;
 use self::favicon_store::{FaviconStore, StoreOutcome};
-use self::favicon_url::host_favicon_url;
 use self::fetch::FetchError;
 
 #[cfg(test)]
@@ -76,7 +75,7 @@ const RETENTION_INTERVAL: Duration = Duration::from_secs(30 * 60);
 pub struct WebsiteMetadata {
     pub title: Option<String>,
     pub description: Option<String>,
-    pub favicon: Icon,
+    pub favicon: Option<FaviconRef>,
 }
 
 /// Internal three-state result of a network fetch.
@@ -523,13 +522,9 @@ impl WebsiteMetadataService {
             return MetadataResult::ReachableNoData;
         }
 
-        // Build the renderable URL directly from `(key, ext)` —
-        // we don't need to resolve to a filesystem path here.
-        // The host's favicon resolver resolves the URL on demand
-        // when the launcher loads the icon. If the file no longer
-        // exists on disk (cleanup raced ahead of the cache row),
-        // the resolver finds nothing and the launcher shows its
-        // fallback icon.
+        // The reference names the file without looking for it. If the file is
+        // gone (cleanup raced ahead of the cache row), the host finds nothing
+        // and the launcher shows its fallback icon.
         let favicon = match (&entry.favicon_key, &entry.favicon_ext) {
             (Some(key), Some(ext)) => {
                 // The favicon may have been stored in an earlier run; the
@@ -538,9 +533,9 @@ impl WebsiteMetadataService {
                 if let Some(favicon_url) = &entry.favicon_url {
                     self.favicons.learn_website(key, favicon_url);
                 }
-                Icon::AssetIcon(host_favicon_url(key, ext))
+                favicon_ref(key, ext)
             }
-            _ => Icon::HeroIcon("globe-alt".to_string()),
+            _ => None,
         };
 
         MetadataResult::Found(WebsiteMetadata {
@@ -565,12 +560,12 @@ impl WebsiteMetadataService {
         for favicon_url in &candidates {
             match self.fetch_and_store_favicon(favicon_url) {
                 FaviconFetch::Stored(stored) => {
-                    let icon = Icon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
+                    let favicon = favicon_ref(&stored.key, &stored.ext);
                     return FaviconPick {
                         url: Some(favicon_url.clone()),
                         key: Some(stored.key),
                         ext: Some(stored.ext),
-                        icon,
+                        favicon,
                         unavailable: false,
                     };
                 }
@@ -694,19 +689,18 @@ impl WebsiteMetadataService {
         }
 
         // Attempt to fetch and store the favicon image.
-        let globe = || Icon::HeroIcon("globe-alt".to_string());
         let (favicon_key, favicon_ext, favicon, unavailable) =
             if let Some(ref favicon_url) = page_metadata.favicon_url {
                 match self.fetch_and_store_favicon(favicon_url) {
                     FaviconFetch::Stored(stored) => {
-                        let icon = Icon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
-                        (Some(stored.key), Some(stored.ext), icon, false)
+                        let favicon = favicon_ref(&stored.key, &stored.ext);
+                        (Some(stored.key), Some(stored.ext), favicon, false)
                     }
-                    FaviconFetch::Absent | FaviconFetch::Hung => (None, None, globe(), false),
-                    FaviconFetch::Unavailable => (None, None, globe(), true),
+                    FaviconFetch::Absent | FaviconFetch::Hung => (None, None, None, false),
+                    FaviconFetch::Unavailable => (None, None, None, true),
                 }
             } else {
-                (None, None, globe(), false)
+                (None, None, None, false)
             };
 
         let result = MetadataResult::Found(WebsiteMetadata {
@@ -738,7 +732,7 @@ impl WebsiteMetadataService {
             MetadataResult::Found(WebsiteMetadata {
                 title: None,
                 description: None,
-                favicon: pick.icon.clone(),
+                favicon: pick.favicon.clone(),
             })
         } else {
             MetadataResult::ReachableNoData
@@ -794,7 +788,7 @@ struct FaviconPick {
     url: Option<String>,
     key: Option<String>,
     ext: Option<String>,
-    icon: Icon,
+    favicon: Option<FaviconRef>,
     /// The search stopped because the image pool was unavailable.
     unavailable: bool,
 }
@@ -805,7 +799,7 @@ impl FaviconPick {
             url: None,
             key: None,
             ext: None,
-            icon: Icon::HeroIcon("globe-alt".to_string()),
+            favicon: None,
             unavailable: false,
         }
     }
@@ -814,6 +808,12 @@ impl FaviconPick {
 // =========================================================
 // Helpers
 // =========================================================
+
+/// The reference of the stored favicon `key` with the extension `ext`.
+/// `None` for a row that names no file the store writes.
+fn favicon_ref(key: &str, ext: &str) -> Option<FaviconRef> {
+    FaviconRef::parse(&format!("{key}.{ext}"))
+}
 
 /// Validate a domain string for syntactic correctness without
 /// touching the network. PSL/eTLD+1 validation is the caller's

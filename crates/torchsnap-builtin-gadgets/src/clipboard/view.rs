@@ -349,10 +349,10 @@ impl HistoryView {
     }
 
     fn empty_state(&self) -> ui::Primitive<HistoryMsg> {
-        let history_icon = Icon::HeroIcon("clipboard-document-list".into());
+        let history_icon = Icon::Hero("clipboard-document-list".into());
         let (icon, title, description) = match (&self.failed, &self.filter) {
             (Some(error), _) => (
-                Icon::HeroIcon("exclamation-triangle".into()),
+                Icon::Hero("exclamation-triangle".into()),
                 "Search failed",
                 Some(error.as_str()),
             ),
@@ -712,7 +712,7 @@ fn files_body(
     let icon = match preview {
         PreviewState::Ready(_) => preview_image(entry, "File icon"),
         _ => ui::Primitive::from(primitives::IconProps {
-            icon: Icon::HeroIcon("document-duplicate".into()),
+            icon: Icon::Hero("document-duplicate".into()),
             size: ui::tokens::IconSize::Lg,
             color: ui::tokens::Color::Text,
             color_in: Default::default(),
@@ -747,7 +747,7 @@ fn format_icon(format: ClipFormat) -> Icon {
         ClipFormat::Files => "folder",
         ClipFormat::Image => "photo",
     };
-    Icon::HeroIcon(name.into())
+    Icon::Hero(name.into())
 }
 
 fn format_label(format: ClipFormat) -> &'static str {

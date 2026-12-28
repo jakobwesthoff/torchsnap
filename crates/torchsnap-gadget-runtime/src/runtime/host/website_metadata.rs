@@ -16,7 +16,6 @@
 use crate::bindings;
 use torchsnap_gadget_services::caps::WebsiteMetadataCapError;
 use torchsnap_gadget_services::network::website_metadata::LookupResult;
-use torchsnap_ui_kit::Icon;
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};
@@ -98,12 +97,11 @@ impl From<LookupResult> for bindings::torchsnap::host::website_metadata::LookupR
             LookupResult::Hit(meta) => WitResult::Hit(CacheEntry {
                 title: meta.title,
                 description: meta.description,
-                // The host's stand-in icon for a site without a favicon is
-                // no reference the gadget could use.
-                favicon: match meta.favicon {
-                    Icon::AssetIcon(reference) => Some(reference),
-                    _ => None,
-                },
+                favicon: meta.favicon.map(|favicon| {
+                    bindings::torchsnap::host::website_metadata::Favicon {
+                        reference: favicon.to_string(),
+                    }
+                }),
             }),
             LookupResult::ReachableNoData => WitResult::ReachableNoData,
             LookupResult::Unreachable => WitResult::Unreachable,

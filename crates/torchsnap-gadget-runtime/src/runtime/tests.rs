@@ -621,7 +621,7 @@ async fn website_metadata_lookup_returns_a_hit_once_the_cache_is_filled() {
         .expect("the update call succeeded")
         .expect("guest returned Ok");
 
-    assert_eq!(result, "hit:WS Title:WS Desc:asset-icon");
+    assert_eq!(result, "hit:WS Title:WS Desc:favicon");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -748,7 +748,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.17"
+api = "0.18"
 "#,
     )
     .expect("write manifest");
@@ -784,7 +784,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.17"
+api = "0.18"
 "#;
     let (dir, path) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,

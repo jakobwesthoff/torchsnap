@@ -234,14 +234,14 @@ pub(crate) fn lift_search_response(
 // An `Icon` is text a gadget chose. Every icon of a gadget passes here
 // once, and what comes out says by its type where its bytes come from:
 //
-// - `AssetIcon` holds a path inside the gadget's package
-//   (`assets/icon.svg`), or a `torchsnap-favicon://localhost/<key>.<ext>`
-//   URL the host handed the gadget with a site's metadata. A gadget can
-//   write any text there, so a URL passes only in the shape the host
-//   issues and with the `website-metadata` permission. Everything else
-//   that is no path inside the package (an absolute path, another scheme)
-//   is dropped: a gadget never names a file of the host.
-// - `AppIcon` names an application, which the injected [`ResolveAppIcon`]
+// - `Asset` holds a path inside the gadget's package (`assets/icon.svg`).
+//   Anything else (an absolute path, a scheme) is dropped: a gadget never
+//   names a file of the host.
+// - `Favicon` holds the `<key>.<extension>` the host handed the gadget
+//   with a site's metadata. A gadget can write any text there, so it
+//   passes only in the shape the host issues and with the
+//   `website-metadata` permission.
+// - `App` names an application, which the injected [`ResolveAppIcon`]
 //   turns into an icon of the host's cache.
 //
 // No arm makes a template icon: those are the host's own gadgets'.
@@ -254,9 +254,7 @@ use torchsnap_gadget_services::host_api::entry_icon::{
     AssetPathError, DataUrl, EntryIcon, GadgetAssetPath,
 };
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
-use torchsnap_gadget_services::network::website_metadata::favicon_url::{
-    HOST_FAVICON_SCHEME, parse_host_favicon_url,
-};
+use torchsnap_gadget_services::network::website_metadata::favicon_ref::FaviconRef;
 use torchsnap_ui_kit::Icon;
 
 /// What the gate knows of the gadget whose icons it takes.
@@ -298,9 +296,9 @@ pub(crate) fn accept_icon(
     warnings: &mut Vec<String>,
 ) -> Option<EntryIcon> {
     match icon {
-        Icon::HeroIcon(name) => Some(EntryIcon::Hero(name)),
+        Icon::Hero(name) => Some(EntryIcon::Hero(name)),
         Icon::Emoji(emoji) => Some(EntryIcon::Emoji(emoji)),
-        Icon::DataUrl(url) => {
+        Icon::Data(url) => {
             // A payload over the limit never reaches the icon cache.
             let url = DataUrl::new(url);
             if url.is_none() {
@@ -308,10 +306,10 @@ pub(crate) fn accept_icon(
             }
             url.map(EntryIcon::Data)
         }
-        Icon::AppIcon(identifier) => {
+        Icon::App(identifier) => {
             let Some(apps) = grants.app_icons else {
                 warnings.push(format!(
-                    "AppIcon `{identifier}` requires the `app-icons` permission; \
+                    "App icon `{identifier}` requires the `app-icons` permission; \
                      dropping icon."
                 ));
                 return None;
@@ -324,48 +322,55 @@ pub(crate) fn accept_icon(
             }
             cached.map(EntryIcon::Cached)
         }
-        Icon::AssetIcon(text) => accept_asset(&text, grants, warnings),
+        Icon::Asset(path) => accept_asset(&path, grants.gadget, warnings),
+        Icon::Favicon(favicon) => accept_favicon(favicon.as_str(), grants, warnings),
     }
 }
 
-/// The gate for an `AssetIcon`, whose text is a favicon URL of the host or
-/// a path inside the gadget's package.
-fn accept_asset(text: &str, grants: &IconGrants, warnings: &mut Vec<String>) -> Option<EntryIcon> {
-    let refused = if text.starts_with(HOST_FAVICON_SCHEME) {
-        match parse_host_favicon_url(text) {
-            Some(favicon) if grants.favicons => return Some(EntryIcon::Favicon(favicon)),
-            Some(_) => "is a favicon, which requires the `website-metadata` permission",
-            None => "is no favicon of the host cache",
+/// The gate for a `Favicon`.
+fn accept_favicon(
+    reference: &str,
+    grants: &IconGrants,
+    warnings: &mut Vec<String>,
+) -> Option<EntryIcon> {
+    let refused = match FaviconRef::parse(reference) {
+        Some(favicon) if grants.favicons => return Some(EntryIcon::Favicon(favicon)),
+        Some(_) => "requires the `website-metadata` permission",
+        None => "is no favicon of the host cache",
+    };
+    warnings.push(format!("Favicon `{reference}` {refused}. Dropping icon."));
+    None
+}
+
+/// The gate for an `Asset`: a path inside the package of `gadget`.
+fn accept_asset(path: &str, gadget: &GadgetId, warnings: &mut Vec<String>) -> Option<EntryIcon> {
+    let refused = match GadgetAssetPath::parse(path) {
+        Ok(path) => {
+            return Some(EntryIcon::GadgetFile {
+                gadget: gadget.clone(),
+                path,
+            });
         }
-    } else {
-        match GadgetAssetPath::parse(text) {
-            Ok(path) => {
-                return Some(EntryIcon::GadgetFile {
-                    gadget: grants.gadget.clone(),
-                    path,
-                });
-            }
-            Err(AssetPathError::Absolute) => {
-                "is absolute; gadgets must reference bundled assets with a relative path \
-                 (e.g. `assets/icon.svg`)"
-            }
-            Err(AssetPathError::QualifiedUrl) => {
-                "is a fully-qualified URL; gadgets must reference bundled assets with a \
-                 relative path (e.g. `assets/icon.svg`)"
-            }
-            Err(AssetPathError::ParentSegment) => {
-                "has a `..` segment; gadgets must reference bundled assets inside their \
-                 own archive"
-            }
-            Err(AssetPathError::Backslash) => {
-                "has a backslash; asset paths separate their segments with `/`"
-            }
-            Err(AssetPathError::Colon) => {
-                "has a colon before its first `/`, which reads as a scheme or a drive"
-            }
+        Err(AssetPathError::Absolute) => {
+            "is absolute; gadgets must reference bundled assets with a relative path \
+             (e.g. `assets/icon.svg`)"
+        }
+        Err(AssetPathError::QualifiedUrl) => {
+            "is a fully-qualified URL; gadgets must reference bundled assets with a \
+             relative path (e.g. `assets/icon.svg`)"
+        }
+        Err(AssetPathError::ParentSegment) => {
+            "has a `..` segment; gadgets must reference bundled assets inside their \
+             own archive"
+        }
+        Err(AssetPathError::Backslash) => {
+            "has a backslash; asset paths separate their segments with `/`"
+        }
+        Err(AssetPathError::Colon) => {
+            "has a colon before its first `/`, which reads as a scheme or a drive"
         }
     };
-    warnings.push(format!("AssetIcon path `{text}` {refused}. Dropping icon."));
+    warnings.push(format!("Asset path `{path}` {refused}. Dropping icon."));
     None
 }
 

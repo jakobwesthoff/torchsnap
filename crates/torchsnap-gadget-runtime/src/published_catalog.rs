@@ -169,7 +169,7 @@ impl PublishedCatalog {
         let missed_an_app_icon = raw
             .iter()
             .zip(&entries)
-            .any(|(sent, read)| matches!(sent.icon, Some(Icon::AppIcon(_))) && read.icon.is_none());
+            .any(|(sent, read)| matches!(sent.icon, Some(Icon::App(_))) && read.icon.is_none());
         let resolved: Arc<[CatalogEntry]> = Arc::from(entries);
 
         // Two readers that resolved the same list at once both store it;

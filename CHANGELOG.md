@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gadget API is 0.18. Gadgets built for 0.17 no longer load until they are
+  rebuilt with this SDK.
+- Gadget SDK (Rust): `Icon::HeroIcon`, `AssetIcon`, `AppIcon` and `DataUrl` are
+  now `Hero`, `Asset`, `App` and `Data`. A website's favicon is
+  `Icon::Favicon(Favicon)`, and `website_metadata::CacheEntry.favicon` is an
+  `Option<Favicon>`.
 - Gadget SDK (Rust): every query returns `Row`, a transaction dereferences to
   its `SqlHandle`, and a job's step gets `&Transaction<'_>`. A gadget that
   uses SQL changes its source when it moves to this SDK.

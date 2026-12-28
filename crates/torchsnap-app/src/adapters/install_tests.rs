@@ -27,7 +27,7 @@ fn weather() -> Manifest {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.17"
+            api = "0.18"
             "#,
     )
     .expect("the manifest parses")

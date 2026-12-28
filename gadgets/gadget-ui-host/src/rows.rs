@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Checks the rows of a search response and of a published catalog, which
-//! stay data records in gadget API 0.17: the trees of views, inline views
+//! stay data records in gadget API 0.18: the trees of views, inline views
 //! and stats are trees of primitives (`primitive_check`).
 //!
 //! The decoder (`decode`) has refused what the types cannot hold, among
@@ -157,11 +157,12 @@ fn check_nodes_of(nodes: usize, caps: &Caps) -> Result<(), Refusal> {
 
 fn icon_value(icon: &Icon) -> &str {
     match icon {
-        Icon::HeroIcon(value)
-        | Icon::DataUrl(value)
-        | Icon::AssetIcon(value)
+        Icon::Hero(value)
         | Icon::Emoji(value)
-        | Icon::AppIcon(value) => value,
+        | Icon::Asset(value)
+        | Icon::App(value)
+        | Icon::Data(value) => value,
+        Icon::Favicon(favicon) => favicon.as_str(),
     }
 }
 

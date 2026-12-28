@@ -22,7 +22,7 @@ does:
 ```rust
 ui::item("template-echo", query)
     .subtitle("Typed after the tpl: prefix")
-    .icon(Icon::HeroIcon("puzzle-piece".into()))
+    .icon(Icon::Hero("puzzle-piece".into()))
     .primary("Run demo", Command::Demo)
     .scored(1000)
 ```

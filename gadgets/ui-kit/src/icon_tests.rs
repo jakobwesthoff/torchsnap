@@ -7,13 +7,13 @@ use super::*;
 #[test]
 fn an_icon_the_host_has_to_load_is_a_picture() {
     for icon in [
-        Icon::DataUrl("data:,".into()),
-        Icon::AssetIcon("icon.png".into()),
-        Icon::AppIcon("com.example".into()),
+        Icon::Data("data:,".into()),
+        Icon::Asset("icon.png".into()),
+        Icon::App("com.example".into()),
     ] {
         assert!(icon.is_picture(), "{icon:?}");
     }
-    for icon in [Icon::HeroIcon("bolt".into()), Icon::Emoji("🙂".into())] {
+    for icon in [Icon::Hero("bolt".into()), Icon::Emoji("🙂".into())] {
         assert!(!icon.is_picture(), "{icon:?}");
     }
 }

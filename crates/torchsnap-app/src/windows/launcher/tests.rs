@@ -2244,7 +2244,7 @@ fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
     let (_, cx) = launcher(backend(Vec::new()), cx);
     let row = torchsnap_ui_kit::components::list_entry::<String>(
         torchsnap_ui_kit::components::ListEntry {
-            icon: Some(torchsnap_ui_kit::Icon::AssetIcon("app.png".into())),
+            icon: Some(torchsnap_ui_kit::Icon::Asset("app.png".into())),
             ..torchsnap_ui_kit::components::ListEntry::new(
                 "app",
                 torchsnap_ui_kit::text::Line::sanitized("app"),

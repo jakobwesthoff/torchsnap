@@ -153,10 +153,9 @@ pub struct GadgetMeta {
 
     /// Gadget icon for the settings sidebar and section header.
     ///
-    /// Two formats are supported:
-    /// - `"heroicons:<name>"` — resolved to a HeroIcon component
-    /// - Any other string — treated as a path to a WebP image
-    ///   within the gadget archive/directory
+    /// One string, in one of the forms of [`GadgetIcon`]:
+    /// `heroicons:<name>`, `emoji:<characters>`, a `data:` URL, or else the
+    /// path of an image file within the gadget archive or directory.
     pub icon: GadgetIcon,
 
     /// The gadget API the component was built for, as `major.minor` of

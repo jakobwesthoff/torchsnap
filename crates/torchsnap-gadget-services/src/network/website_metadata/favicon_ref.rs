@@ -3,28 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Host favicon URLs
+// Favicon references
 //
-// The `torchsnap-favicon://` URLs the website-metadata service puts
-// into entry icons. The host that renders the icons serves them:
-// `torchsnap-app` resolves the key itself.
+// A favicon travels to a gadget and back as its file name in the store,
+// `<64 hex>.<extension>`, which the gadget may replace with any text.
+// Only `FaviconRef::parse` turns that text into a reference again.
 // =========================================================
 
 use torchsnap_storage::StorageKey;
-
-/// URI scheme prefix used by host-issued favicons. Single
-/// source of truth — the website-metadata service formats
-/// output with this prefix and the WASM bridge resolver
-/// recognizes it on the response path.
-pub const HOST_FAVICON_SCHEME: &str = "torchsnap-favicon://";
-
-/// Format a favicon URL for the host-owned scheme. Used by
-/// `WebsiteMetadataService` to populate
-/// `Icon::AssetIcon(...)` with a renderable reference
-/// instead of an absolute filesystem path.
-pub fn host_favicon_url(key: &str, ext: &str) -> String {
-    format!("{HOST_FAVICON_SCHEME}localhost/{key}.{ext}")
-}
 
 /// The file extensions the favicon store writes: `webp` for converted
 /// rasters, the rest from the content type of a favicon kept as sent.
@@ -66,16 +52,6 @@ impl std::fmt::Display for FaviconRef {
     }
 }
 
-/// The favicon a host favicon URL names, or `None` when `url` is not
-/// exactly `torchsnap-favicon://localhost/` and a favicon's file name. A
-/// gadget can put any text behind the scheme.
-pub fn parse_host_favicon_url(url: &str) -> Option<FaviconRef> {
-    let file_name = url
-        .strip_prefix(HOST_FAVICON_SCHEME)?
-        .strip_prefix("localhost/")?;
-    FaviconRef::parse(file_name)
-}
-
 #[cfg(test)]
-#[path = "favicon_url_tests.rs"]
+#[path = "favicon_ref_tests.rs"]
 mod tests;

@@ -4,18 +4,39 @@
 
 use serde::{Deserialize, Serialize};
 
-/// An icon, of a row or of an `icon` primitive.
+/// An icon, of a row or of an `icon` primitive. Each variant names where the
+/// icon comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Icon {
-    HeroIcon(String),
-    DataUrl(String),
-    /// A path relative to the gadget root, or a `torchsnap-favicon://`
-    /// reference the host handed out.
-    AssetIcon(String),
+    /// A Heroicon by name.
+    Hero(String),
     Emoji(String),
+    /// A path relative to the gadget root.
+    Asset(String),
+    /// A website's favicon, as the host handed it out with the site's
+    /// metadata. Drawing it needs the `website-metadata` permission.
+    Favicon(Favicon),
     /// A platform application identifier, such as a macOS bundle id.
-    AppIcon(String),
+    App(String),
+    /// An image as a `data:` URL.
+    Data(String),
+}
+
+/// The reference of a favicon in the host's store. Only the host's answer
+/// to a metadata lookup gives a gadget one that draws.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Favicon(String);
+
+impl Favicon {
+    pub fn new(reference: impl Into<String>) -> Self {
+        Self(reference.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Icon {
@@ -23,8 +44,8 @@ impl Icon {
     /// glyph or an emoji it draws from the name alone.
     pub fn is_picture(&self) -> bool {
         match self {
-            Self::DataUrl(_) | Self::AssetIcon(_) | Self::AppIcon(_) => true,
-            Self::HeroIcon(_) | Self::Emoji(_) => false,
+            Self::Asset(_) | Self::Favicon(_) | Self::App(_) | Self::Data(_) => true,
+            Self::Hero(_) | Self::Emoji(_) => false,
         }
     }
 }

@@ -62,7 +62,7 @@ fn text(text: &str) -> Primitive<String> {
 
 fn entry(key: &str, title: &str, size: EntrySize) -> Primitive<String> {
     list_entry(ListEntry {
-        icon: Some(Icon::HeroIcon("clipboard".into())),
+        icon: Some(Icon::Hero("clipboard".into())),
         subtitle: Some(Subtitle::Text(line(
             "Copied from the terminal, with a subtitle long enough to wrap onto a second line",
         ))),
@@ -104,7 +104,7 @@ fn compact_entries(_: &mut Window, _: &mut App) -> AnyElement {
         rows.into_iter()
             .map(|(key, icon, title, seconds_ago)| {
                 list_entry(ListEntry {
-                    icon: Some(Icon::HeroIcon(icon.into())),
+                    icon: Some(Icon::Hero(icon.into())),
                     subtitle: Some(Subtitle::Time {
                         unix_seconds: 1_764_201_600 - seconds_ago,
                     }),
@@ -257,7 +257,7 @@ fn buttons(_: &mut Window, _: &mut App) -> AnyElement {
         })
         .chain([button(Button {
             size: ButtonSize::Small,
-            icon: Some(Icon::HeroIcon("star".into())),
+            icon: Some(Icon::Hero("star".into())),
             ..Button::new("small", line("Star"), Actions::new())
         })])
         .collect();
@@ -274,7 +274,7 @@ fn buttons(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn empty(_: &mut Window, _: &mut App) -> AnyElement {
     drawn(empty_state(EmptyState {
-        icon: Some(Icon::HeroIcon("inbox".into())),
+        icon: Some(Icon::Hero("inbox".into())),
         description: Some(line("Copy something to see it here.")),
         ..EmptyState::new(line("No clips yet"))
     }))

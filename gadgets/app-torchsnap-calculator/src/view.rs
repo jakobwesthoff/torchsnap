@@ -251,7 +251,7 @@ pub(crate) fn hint() -> ui::Primitive<CalcMsg> {
 /// expression, beside the danger icon.
 pub(crate) fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
     let icon = ui::Primitive::from(IconProps {
-        icon: Icon::HeroIcon("exclamation-circle".into()),
+        icon: Icon::Hero("exclamation-circle".into()),
         size: IconSize::Md,
         color: Color::Danger(Step::of(9)),
         color_in: Default::default(),
@@ -285,7 +285,7 @@ pub(crate) fn error_notice(message: &str, expression: &str) -> ui::Primitive<Cal
 /// The current result above the history: the value over the expression.
 pub(crate) fn result_entry(calculation: &Calculation) -> ui::Primitive<CalcMsg> {
     ui::list_entry(ui::ListEntry {
-        icon: Some(Icon::HeroIcon("calculator".into())),
+        icon: Some(Icon::Hero("calculator".into())),
         subtitle: Some(ui::Subtitle::Text(calculation.expression.as_str().into())),
         actions: copy_actions(CalcMsg::Copy(calculation.clone())),
         ..ui::ListEntry::new(RESULT_KEY, calculation.result.as_str())
@@ -316,7 +316,7 @@ impl ShownRow {
 pub(crate) fn history_entry(shown: &ShownRow, matcher: &ui::Matcher) -> ui::Primitive<CalcMsg> {
     let row = &shown.row;
     ui::list_entry(ui::ListEntry {
-        icon: Some(Icon::HeroIcon("clock".into())),
+        icon: Some(Icon::Hero("clock".into())),
         subtitle: Some(ui::Subtitle::Text(shown.result.clone())),
         accessories: vec![ui::Accessory::Time {
             unix_seconds: row.computed_at_unix_seconds,

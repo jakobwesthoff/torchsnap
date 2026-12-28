@@ -472,21 +472,21 @@ impl PrimitiveProps for IconProps {
             }
             // A name names a file of the bundled set, so it holds no path
             // and no case; one the set lacks draws the fallback glyph.
-            Icon::HeroIcon(name) => {
+            Icon::Hero(name) => {
                 let fit = (1..=MAX_HERO_ICON_NAME_BYTES).contains(&name.len())
                     && name
                         .bytes()
                         .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'));
                 if !fit {
                     report.problem(
-                        "icon.hero_icon",
+                        "icon.hero",
                         format!(
                             "a Heroicons name is 1 to {MAX_HERO_ICON_NAME_BYTES} characters of a-z, 0-9 and -"
                         ),
                     );
                 }
             }
-            Icon::DataUrl(_) | Icon::AssetIcon(_) | Icon::AppIcon(_) => {}
+            Icon::Asset(_) | Icon::Favicon(_) | Icon::App(_) | Icon::Data(_) => {}
         }
     }
 }

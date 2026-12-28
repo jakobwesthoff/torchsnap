@@ -112,7 +112,7 @@ fn column(gap: f32, children: Vec<Primitive<String>>) -> Primitive<String> {
 /// selection fill and an accent edge, its subtitle the normal tone.
 fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     let icon = Primitive::from(IconProps {
-        icon: Icon::HeroIcon("clipboard".into()),
+        icon: Icon::Hero("clipboard".into()),
         size: torchsnap_ui_kit::tokens::IconSize::Md,
         color: Color::TextSecondary,
         color_in: States {
@@ -474,7 +474,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         .into_iter()
         .map(|name| {
             let icon = Primitive::from(IconProps {
-                icon: Icon::HeroIcon(name.into()),
+                icon: Icon::Hero(name.into()),
                 size: torchsnap_ui_kit::tokens::IconSize::Md,
                 color: Color::Text,
                 color_in: States::default(),
@@ -611,7 +611,7 @@ fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
         })
     };
     let icon = Primitive::from(IconProps {
-        icon: Icon::HeroIcon("clipboard".into()),
+        icon: Icon::Hero("clipboard".into()),
         size: Default::default(),
         color: Color::TextSecondary,
         color_in: Default::default(),
@@ -660,7 +660,7 @@ fn failed_pictures(_: &mut Window, _: &mut App) -> AnyElement {
     });
     let icon = |size| {
         Primitive::from(IconProps {
-            icon: Icon::AssetIcon("icon.png".into()),
+            icon: Icon::Asset("icon.png".into()),
             size,
             color: Color::Text,
             color_in: States::default(),

@@ -259,7 +259,7 @@ fn open_settings() -> (ui::Key, Actions<ViewMsg>) {
 
 fn not_installed() -> ui::Primitive<ViewMsg> {
     ui::empty_state(ui::EmptyState {
-        icon: Some(Icon::HeroIcon("language".to_owned())),
+        icon: Some(Icon::Hero("language".to_owned())),
         description: Some("Install the Ding word list in Settings.".into()),
         actions: Some(open_settings()),
         ..ui::EmptyState::new("No dictionary installed")
@@ -268,7 +268,7 @@ fn not_installed() -> ui::Primitive<ViewMsg> {
 
 fn import_failed(reason: &str) -> ui::Primitive<ViewMsg> {
     ui::empty_state(ui::EmptyState {
-        icon: Some(Icon::HeroIcon("exclamation-triangle".to_owned())),
+        icon: Some(Icon::Hero("exclamation-triangle".to_owned())),
         description: Some(reason.into()),
         actions: Some(open_settings()),
         ..ui::EmptyState::new("The import failed")

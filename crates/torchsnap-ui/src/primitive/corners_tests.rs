@@ -420,7 +420,7 @@ fn an_image_fills_across() {
 fn a_spin_a_slide_and_the_leaves_fill_nothing() {
     let text: Primitive<String> = Primitive::from(TextProps::default());
     let icon = Primitive::from(IconProps {
-        icon: Icon::HeroIcon("clipboard".into()),
+        icon: Icon::Hero("clipboard".into()),
         size: Default::default(),
         color: Color::Text,
         color_in: Default::default(),

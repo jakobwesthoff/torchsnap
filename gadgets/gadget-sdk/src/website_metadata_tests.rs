@@ -9,28 +9,21 @@ fn favicon_or_returns_an_icon_of_the_model_crate() {
     let fakes = crate::testing::fakes();
     fakes.set_website(
         "example.com",
-        Metadata::Found(CacheEntry::new(
-            None,
-            None,
-            Some("torchsnap-favicon://localhost/e.png"),
-        )),
+        Metadata::Found(CacheEntry::new(None, None, Some("e.png"))),
     );
-    let fallback = Icon::HeroIcon("globe-alt".into());
+    let fallback = Icon::Hero("globe-alt".into());
 
     assert_eq!(
         favicon_or("example.com", fallback.clone()),
-        Icon::AssetIcon("torchsnap-favicon://localhost/e.png".into())
+        Icon::Favicon(Favicon::new("e.png"))
     );
     assert_eq!(favicon_or("unknown.example", fallback.clone()), fallback);
 }
 
 #[test]
-fn a_favicon_reference_becomes_an_asset_icon() {
-    let icon = icon_of(
-        Some("torchsnap-favicon://localhost/a.png".into()),
-        Icon::Emoji("x".into()),
-    );
-    assert!(matches!(icon, Icon::AssetIcon(ref r) if r == "torchsnap-favicon://localhost/a.png"));
+fn a_favicon_reference_becomes_a_favicon_icon() {
+    let icon = icon_of(Some(Favicon::new("a.png")), Icon::Emoji("x".into()));
+    assert!(matches!(icon, Icon::Favicon(ref f) if f.as_str() == "a.png"));
 }
 
 #[test]
@@ -41,10 +34,10 @@ fn a_site_without_a_favicon_gets_the_fallback() {
 
 #[test]
 fn an_entry_for_a_test_is_built_from_its_three_texts() {
-    let entry = CacheEntry::new(Some("T"), None, Some("torchsnap-favicon://x"));
+    let entry = CacheEntry::new(Some("T"), None, Some("x.png"));
     assert_eq!(entry.title.as_deref(), Some("T"));
     assert_eq!(entry.description, None);
-    assert_eq!(entry.favicon.as_deref(), Some("torchsnap-favicon://x"));
+    assert_eq!(entry.favicon, Some(Favicon::new("x.png")));
     assert_eq!(wit::CacheEntry::from(entry).title.as_deref(), Some("T"));
 }
 

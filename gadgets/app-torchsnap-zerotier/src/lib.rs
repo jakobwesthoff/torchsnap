@@ -526,8 +526,8 @@ fn failure_entry(
     if !query::addresses_zerotier(intent, known) {
         return None;
     }
-    let row = ui::item(format!("failure:{title}"), title)
-        .icon(Icon::HeroIcon("exclamation-triangle".into()));
+    let row =
+        ui::item(format!("failure:{title}"), title).icon(Icon::Hero("exclamation-triangle".into()));
     let row = if opens_settings {
         row.primary("Open settings", Command::OpenSettings)
     } else {
@@ -565,7 +565,7 @@ fn with_network_actions(
 // gadget's package. The SVG itself is a CC0 derivative, see
 // `assets/ATTRIBUTIONS.md`.
 fn network_icon() -> Icon {
-    Icon::AssetIcon("assets/icon.svg".into())
+    Icon::Asset("assets/icon.svg".into())
 }
 
 // Title shape: `<network-name> · <ZeroTier action>`. The name

@@ -93,7 +93,7 @@ fn a_published_tree_becomes_entries_with_every_field() {
     rig.publish(&tree(&[
         ui::item("greet", "Say Hello")
             .subtitle("Hello World WASM gadget")
-            .icon(Icon::HeroIcon("hand-raised".into()))
+            .icon(Icon::Hero("hand-raised".into()))
             .keywords(["hello", "greet"])
             .primary("Run", "run")
             .secondary("Again", "again")
@@ -101,10 +101,10 @@ fn a_published_tree_becomes_entries_with_every_field() {
             .reveal(UiAction::labeled("Show", "reveal"))
             .delete("delete")
             .open_settings("settings"),
-        titled("data").icon(Icon::DataUrl("data:image/png;base64,AA==".into())),
-        titled("asset").icon(Icon::AssetIcon("assets/a.svg".into())),
+        titled("data").icon(Icon::Data("data:image/png;base64,AA==".into())),
+        titled("asset").icon(Icon::Asset("assets/a.svg".into())),
         titled("emoji").icon(Icon::Emoji("👋".into())),
-        titled("app").icon(Icon::AppIcon("com.example.App".into())),
+        titled("app").icon(Icon::App("com.example.App".into())),
     ]));
 
     let entries = rig.entries();
@@ -113,7 +113,7 @@ fn a_published_tree_becomes_entries_with_every_field() {
     assert_eq!(greet.id, "greet");
     assert_eq!(greet.title, "Say Hello");
     assert_eq!(greet.subtitle.as_deref(), Some("Hello World WASM gadget"));
-    assert_eq!(greet.icon, Some(Icon::HeroIcon("hand-raised".into())));
+    assert_eq!(greet.icon, Some(Icon::Hero("hand-raised".into())));
     assert_eq!(greet.keywords, ["hello", "greet"]);
     assert_eq!(
         greet.actions,
@@ -129,10 +129,10 @@ fn a_published_tree_becomes_entries_with_every_field() {
     assert_eq!(
         icons,
         [
-            Some(Icon::DataUrl("data:image/png;base64,AA==".into())),
-            Some(Icon::AssetIcon("assets/a.svg".into())),
+            Some(Icon::Data("data:image/png;base64,AA==".into())),
+            Some(Icon::Asset("assets/a.svg".into())),
             Some(Icon::Emoji("👋".into())),
-            Some(Icon::AppIcon("com.example.App".into())),
+            Some(Icon::App("com.example.App".into())),
         ]
     );
 }
@@ -335,11 +335,11 @@ fn through_the_gate(
 fn icons_pass_the_asset_gate_when_the_list_is_read() {
     let rig = Rig::new();
     rig.publish(&tree(&[
-        titled("parent").icon(Icon::AssetIcon("../x".into())),
-        titled("abs").icon(Icon::AssetIcon("/abs".into())),
-        titled("win").icon(Icon::AssetIcon("C:\\x".into())),
-        titled("rel").icon(Icon::AssetIcon("assets/a.svg".into())),
-        titled("app").icon(Icon::AppIcon("com.example.App".into())),
+        titled("parent").icon(Icon::Asset("../x".into())),
+        titled("abs").icon(Icon::Asset("/abs".into())),
+        titled("win").icon(Icon::Asset("C:\\x".into())),
+        titled("rel").icon(Icon::Asset("assets/a.svg".into())),
+        titled("app").icon(Icon::App("com.example.App".into())),
     ]));
 
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -367,7 +367,7 @@ fn icons_pass_the_asset_gate_when_the_list_is_read() {
 fn an_app_icon_that_does_not_resolve_is_dropped_with_a_warning() {
     let rig = Rig::new();
     rig.publish(&tree(&[
-        titled("app").icon(Icon::AppIcon("com.example.App".into()))
+        titled("app").icon(Icon::App("com.example.App".into()))
     ]));
     let resolver = Resolver(None);
     let entries = rig.catalog.snapshot(through_the_gate(&resolver));
@@ -417,7 +417,7 @@ impl ResolveAppIcon for MissesOnce {
 fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
     let rig = Rig::new();
     rig.publish(&tree(&[
-        titled("app").icon(Icon::AppIcon("com.example.App".into()))
+        titled("app").icon(Icon::App("com.example.App".into()))
     ]));
     let dir = tempfile::tempdir().expect("a temp dir");
     let cached = cached_icon(dir.path(), "app");
@@ -450,7 +450,7 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
 #[test]
 fn the_warnings_of_a_list_are_written_once() {
     let rig = Rig::new();
-    rig.publish(&tree(&[titled("abs").icon(Icon::AssetIcon("/abs".into()))]));
+    rig.publish(&tree(&[titled("abs").icon(Icon::Asset("/abs".into()))]));
     let resolver = Resolver(None);
     rig.catalog.snapshot(through_the_gate(&resolver));
     rig.catalog.snapshot(through_the_gate(&resolver));

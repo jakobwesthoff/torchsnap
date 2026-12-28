@@ -48,9 +48,9 @@ impl RowIcon {
     /// icon that is no Heroicon or emoji, and the text names nothing.
     fn kit(&self) -> Icon {
         match self {
-            Self::Hero(name) => Icon::HeroIcon(name.clone()),
+            Self::Hero(name) => Icon::Hero(name.clone()),
             Self::Emoji(emoji) => Icon::Emoji(emoji.clone()),
-            Self::Template(_) | Self::Picture(_) => Icon::AssetIcon(String::new()),
+            Self::Template(_) | Self::Picture(_) => Icon::Asset(String::new()),
         }
     }
 }

@@ -30,7 +30,7 @@ fn encoded<M: Serialize>(message: &M) -> String {
 }
 
 fn hero(name: &str) -> Icon {
-    Icon::HeroIcon(name.into())
+    Icon::Hero(name.into())
 }
 
 fn points(x: f32, y: f32) -> ui::Edges<f32> {

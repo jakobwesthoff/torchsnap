@@ -667,12 +667,12 @@ fn op_round_trips_through_json() {
 /// icon `spec_to_entry` was given" apart from "the default
 /// bolt icon" by construction rather than by value overlap.
 fn app_icon() -> Icon {
-    Icon::AppIcon("com.if.Amphetamine".to_string())
+    Icon::App("com.if.Amphetamine".to_string())
 }
 
 fn assert_is_app_icon(icon: Option<&Icon>) {
     assert!(
-        matches!(icon, Some(Icon::AppIcon(id)) if id == "com.if.Amphetamine"),
+        matches!(icon, Some(Icon::App(id)) if id == "com.if.Amphetamine"),
         "expected the icon passed to spec_to_entry, got {icon:?}"
     );
 }
@@ -743,10 +743,10 @@ fn error_entry_carries_no_action() {
 #[test]
 fn resolve_icon_error_status_is_default_even_with_a_backend_icon() {
     let status: Result<SessionStatus, String> = Err("boom".to_string());
-    assert!(matches!(resolve_icon(&status, None), Icon::HeroIcon(ref name) if name == "bolt"));
+    assert!(matches!(resolve_icon(&status, None), Icon::Hero(ref name) if name == "bolt"));
     assert!(matches!(
         resolve_icon(&status, Some(app_icon())),
-        Icon::HeroIcon(ref name) if name == "bolt"
+        Icon::Hero(ref name) if name == "bolt"
     ));
 }
 
@@ -754,7 +754,7 @@ fn resolve_icon_error_status_is_default_even_with_a_backend_icon() {
 fn resolve_icon_ok_status_falls_back_to_default_without_a_backend_icon() {
     assert!(matches!(
         resolve_icon(&inactive(), None),
-        Icon::HeroIcon(ref name) if name == "bolt"
+        Icon::Hero(ref name) if name == "bolt"
     ));
 }
 
@@ -762,6 +762,6 @@ fn resolve_icon_ok_status_falls_back_to_default_without_a_backend_icon() {
 fn resolve_icon_ok_status_uses_the_backend_icon_when_present() {
     assert!(matches!(
         resolve_icon(&inactive(), Some(app_icon())),
-        Icon::AppIcon(ref id) if id == "com.if.Amphetamine"
+        Icon::App(ref id) if id == "com.if.Amphetamine"
     ));
 }

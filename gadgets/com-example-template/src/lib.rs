@@ -235,7 +235,7 @@ impl Gadget for TemplateGadget {
         vec![
             ui::item("template-demo", "Template Demo")
                 .subtitle("Template WASM gadget demo")
-                .icon(Icon::HeroIcon("puzzle-piece".into()))
+                .icon(Icon::Hero("puzzle-piece".into()))
                 .keywords(["template", "demo"])
                 .primary("Open", Command::Demo),
         ]
@@ -315,7 +315,7 @@ enum Command {
 fn echo_entry(query: &str) -> Scored<Command> {
     ui::item("template-echo", query)
         .subtitle("Typed after the tpl: prefix")
-        .icon(Icon::HeroIcon("puzzle-piece".into()))
+        .icon(Icon::Hero("puzzle-piece".into()))
         .primary("Run demo", Command::Demo)
         .scored(1000)
 }
@@ -423,7 +423,7 @@ fn settle(query: &str) -> Cmd<Command> {
 fn settled_entry(query: &str) -> Scored<Command> {
     ui::item("template-settled", format!("Settled on \"{query}\""))
         .subtitle("Shown once typing paused")
-        .icon(Icon::HeroIcon("clock".into()))
+        .icon(Icon::Hero("clock".into()))
         .primary("Run demo", Command::Demo)
         .scored(900)
 }

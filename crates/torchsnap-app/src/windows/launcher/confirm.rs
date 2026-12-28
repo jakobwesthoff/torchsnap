@@ -106,7 +106,7 @@ impl Confirmation {
         dialog(Dialog {
             key: "confirmation".into(),
             tone: Scale::Danger,
-            icon: Some(Icon::HeroIcon("exclamation-triangle".into())),
+            icon: Some(Icon::Hero("exclamation-triangle".into())),
             title: Line::sanitized(&self.question()),
             message: None,
             confirm: DialogAction {

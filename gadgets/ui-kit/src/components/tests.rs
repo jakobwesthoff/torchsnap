@@ -69,7 +69,7 @@ fn texts(tree: &Tree) -> Vec<String> {
 
 fn full_entry() -> ListEntry<String> {
     ListEntry {
-        icon: Some(Icon::HeroIcon("clipboard".into())),
+        icon: Some(Icon::Hero("clipboard".into())),
         subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
         size: EntrySize::Double,
         accessories: vec![
@@ -81,7 +81,7 @@ fn full_entry() -> ListEntry<String> {
                 label: line("Pinned"),
                 scale: Scale::Accent,
             },
-            Accessory::Icon(Icon::HeroIcon("star".into())),
+            Accessory::Icon(Icon::Hero("star".into())),
         ],
         title_highlights: vec![0, 1],
         ..ListEntry::new("clip-1", line("cargo test"))
@@ -194,11 +194,11 @@ fn entry_icon(icon: Icon) -> crate::primitives::IconProps {
 
 fn every_kind_of_icon() -> [Icon; 5] {
     [
-        Icon::HeroIcon("clipboard".into()),
+        Icon::Hero("clipboard".into()),
         Icon::Emoji("📋".into()),
-        Icon::DataUrl("data:image/png;base64,AA==".into()),
-        Icon::AssetIcon("icon.png".into()),
-        Icon::AppIcon("com.apple.Safari".into()),
+        Icon::Data("data:image/png;base64,AA==".into()),
+        Icon::Asset("icon.png".into()),
+        Icon::App("com.apple.Safari".into()),
     ]
 }
 
@@ -236,7 +236,7 @@ fn entry_row(tree: &Tree) -> &crate::primitives::DivProps<Tree> {
 #[test]
 fn a_compact_list_entry_is_44_points_high_around_its_36_point_icon_box() {
     let tree: Tree = list_entry(ListEntry {
-        icon: Some(Icon::HeroIcon("clipboard".into())),
+        icon: Some(Icon::Hero("clipboard".into())),
         subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
         size: EntrySize::Compact,
         ..ListEntry::new("one", line("One"))
@@ -920,7 +920,7 @@ fn a_disabled_button_keeps_its_base_look() {
 fn an_empty_state_with_actions_is_an_actionable_under_their_key() {
     let actions = crate::Actions::new().primary("Open settings", "settings".to_owned());
     let with_action: Tree = empty_state(EmptyState {
-        icon: Some(Icon::HeroIcon("inbox".into())),
+        icon: Some(Icon::Hero("inbox".into())),
         description: Some(line("Copy something to see it here.")),
         actions: Some(("empty".into(), actions.clone())),
         ..EmptyState::new(line("No clips yet"))
@@ -1071,7 +1071,7 @@ fn a_dialogs_title_is_semibold_over_its_message_in_the_secondary_text() {
 
 #[test]
 fn a_dialogs_icon_is_large_in_step_9_of_its_tone() {
-    let tree = delete_dialog(Scale::Danger, Some(Icon::HeroIcon("trash".into())), true);
+    let tree = delete_dialog(Scale::Danger, Some(Icon::Hero("trash".into())), true);
     let icons: Vec<(IconSize, Color)> = nodes(&tree)
         .into_iter()
         .filter_map(|node| match node {
@@ -1111,7 +1111,7 @@ fn head_align(tree: &Tree) -> Align {
 
 #[test]
 fn a_dialogs_head_centres_a_lone_title_beside_the_icon_and_tops_one_with_a_message() {
-    let warning = Some(Icon::HeroIcon("exclamation-triangle".into()));
+    let warning = Some(Icon::Hero("exclamation-triangle".into()));
     let with_message = delete_dialog(Scale::Danger, warning.clone(), true);
     assert_eq!(head_align(&with_message), Align::Start);
 

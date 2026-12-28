@@ -185,7 +185,7 @@ fn line(text: &str) -> Line {
 }
 
 fn hero(name: &str) -> Icon {
-    Icon::HeroIcon(name.into())
+    Icon::Hero(name.into())
 }
 
 /// `content` as text in `size`, `weight` and `color`.

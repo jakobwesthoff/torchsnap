@@ -22,8 +22,8 @@ use torchsnap_gadget_services::host_api::commands::types::{self as core_types, E
 use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
 use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
 use torchsnap_gadget_services::images::image_pool;
+use torchsnap_gadget_services::network::website_metadata::favicon_ref::FaviconRef;
 use torchsnap_gadget_services::network::website_metadata::favicon_store::FaviconStore;
-use torchsnap_gadget_services::network::website_metadata::favicon_url::FaviconRef;
 
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};

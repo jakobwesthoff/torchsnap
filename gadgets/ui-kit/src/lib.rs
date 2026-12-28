@@ -27,7 +27,7 @@ mod walk;
 
 pub use actions::{Action, Actions, Slot};
 pub use check::{Problem, Report};
-pub use icon::Icon;
+pub use icon::{Favicon, Icon};
 pub use primitive::{Primitive, PrimitiveKind};
 pub use primitives::PrimitiveProps;
 pub use roots::{InlineTree, MAX_INLINE_SCORE};

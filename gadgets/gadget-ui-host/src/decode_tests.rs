@@ -229,7 +229,7 @@ fn a_row_ignores_an_unknown_field_but_its_actions_refuse_one() {
 #[test]
 fn a_row_s_fields_slots_and_icon_kinds_are_snake_case() {
     let row = one_row(
-        r#""title_highlights":[0,1],"subtitle":"Beta","subtitle_highlights":[0],"icon":{"hero_icon":"bolt"},"actions":{"open_settings":{"command":"s"}}"#,
+        r#""title_highlights":[0,1],"subtitle":"Beta","subtitle_highlights":[0],"icon":{"hero":"bolt"},"actions":{"open_settings":{"command":"s"}}"#,
     );
     let checked = validate_results(&row, &Caps::HOST).expect("a snake_case row reads");
     let item = &checked.items()[0];

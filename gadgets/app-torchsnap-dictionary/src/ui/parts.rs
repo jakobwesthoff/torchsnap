@@ -81,7 +81,7 @@ pub fn inset<A>(x: f32, y: f32, child: ui::Primitive<A>) -> ui::Primitive<A> {
 
 pub fn icon<A>(name: &str, size: IconSize, color: Color) -> ui::Primitive<A> {
     ui::Primitive::from(IconProps {
-        icon: Icon::HeroIcon(name.to_owned()),
+        icon: Icon::Hero(name.to_owned()),
         size,
         color,
         color_in: Default::default(),

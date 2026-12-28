@@ -169,7 +169,7 @@ fn time_in(color_in: States<Color>) -> Primitive<String> {
 
 fn icon_in(color_in: States<Color>) -> Primitive<String> {
     Primitive::from(IconProps {
-        icon: Icon::HeroIcon("stop".into()),
+        icon: Icon::Hero("stop".into()),
         size: IconSize::Xl,
         color: Color::Text,
         color_in,

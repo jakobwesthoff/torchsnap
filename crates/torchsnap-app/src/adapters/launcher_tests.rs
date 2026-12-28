@@ -428,7 +428,7 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
             version = "1.0.0"
             wasm = "pictured.wasm"
             icon = "heroicons:cube"
-            api = "0.17"
+            api = "0.18"
             "#,
     )
     .expect("the manifest is written");
@@ -624,7 +624,7 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
             version = "1.0.0"
             wasm = "lying.wasm"
             icon = "heroicons:cube"
-            api = "0.17"
+            api = "0.18"
         "#;
     let (_dir, path) = write_archive_declaring(manifest, "icon.png", &png, u64::MAX);
     let source: Arc<dyn GadgetSource> =
@@ -1069,7 +1069,7 @@ fn the_launchers_inputs_become_the_hosts_events() {
 fn core_tree() -> Arc<core_views::ViewTree> {
     use torchsnap_ui_kit::components::{List, ListEntry, list, list_entry};
     let row = list_entry(ListEntry {
-        icon: Some(GadgetIcon::HeroIcon("star".into())),
+        icon: Some(GadgetIcon::Hero("star".into())),
         actions: torchsnap_ui_kit::Actions::new().primary("Copy", "copy".to_owned()),
         title_highlights: vec![3],
         ..ListEntry::new("c", torchsnap_ui_kit::text::Line::sanitized("😀 é"))

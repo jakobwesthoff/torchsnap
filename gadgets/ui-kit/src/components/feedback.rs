@@ -99,7 +99,7 @@ pub fn spinner<A>() -> Primitive<A> {
     Primitive::from(AnimateProps {
         animation: Animation::Spin,
         child: Primitive::from(IconProps {
-            icon: Icon::HeroIcon("arrow-path".into()),
+            icon: Icon::Hero("arrow-path".into()),
             size: IconSize::Md,
             color: Color::TextSecondary,
             color_in: Default::default(),

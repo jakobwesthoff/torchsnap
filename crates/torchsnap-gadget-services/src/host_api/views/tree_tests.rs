@@ -54,7 +54,7 @@ fn from_checked_derives_the_tables_and_asks_for_markdown_and_icons() {
     use torchsnap_ui_kit::text::{Block, Line};
 
     let row = list_entry(ListEntry {
-        icon: Some(Icon::DataUrl("data:image/png;base64,AA==".into())),
+        icon: Some(Icon::Data("data:image/png;base64,AA==".into())),
         actions: Actions::new().primary("Open", "open:a".to_owned()),
         ..ListEntry::new("a", Line::sanitized("A"))
     });
@@ -99,7 +99,7 @@ fn from_checked_derives_the_tables_and_asks_for_markdown_and_icons() {
     );
     assert_eq!(
         asked_icons,
-        [Icon::DataUrl("data:image/png;base64,AA==".into())]
+        [Icon::Data("data:image/png;base64,AA==".into())]
     );
     let (action, entry) = view
         .actions

@@ -25,7 +25,7 @@ logic of its own. Everything goes through Amphetamine:
 | Timer | Amphetamine's. The gadget reads `session time remaining` and never counts down itself |
 | Session state | Amphetamine's. The backends are stateless (`backend/mod.rs`: "all state lives in the backing tool") |
 | Status freshness | Probe cached 15 s in a `RateLimitCache`, invalidated after every `execute` |
-| Icon | `EntryIcon::AppIcon("com.if.Amphetamine")`, needs `icon-cache` |
+| Icon | `Icon::App("com.if.Amphetamine")`, needs `icon-cache` |
 
 The data model already separates the launcher from the mechanism.
 `backend/mod.rs` defines a `KeepAwakeBackend` trait (`status`, `start`,

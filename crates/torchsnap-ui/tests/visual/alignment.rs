@@ -20,7 +20,7 @@ use crate::stories::primitives::{drawn, line};
 
 fn entry() -> AnyElement {
     drawn(list_entry(ListEntry {
-        icon: Some(KitIcon::HeroIcon("globe-alt".into())),
+        icon: Some(KitIcon::Hero("globe-alt".into())),
         subtitle: Some(Subtitle::Text(line("/Applications/Safari.app"))),
         title_highlights: vec![0, 1],
         ..ListEntry::new("alignment-entry", line("Safari"))

@@ -89,7 +89,7 @@ impl Gadget for HelloWorld {
         vec![
             ui::item("greet", "Say Hello")
                 .subtitle("Hello World WASM gadget")
-                .icon(Icon::HeroIcon("hand-raised".into()))
+                .icon(Icon::Hero("hand-raised".into()))
                 .keywords(["hello", "greet", "test"])
                 .primary("Run", Command::Greet),
         ]

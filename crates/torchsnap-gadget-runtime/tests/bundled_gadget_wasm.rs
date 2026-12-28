@@ -1184,7 +1184,7 @@ fn open_url_answers_a_known_site_with_its_title() {
         assert_eq!(
             answered_rows(bridge, "example.com", None),
             Some(vec![
-                r#"example.com | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.com | Example Domain | Some("Open https://example.com") | Some(Hero("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1201,7 +1201,7 @@ fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
         assert_eq!(
             answered_rows(bridge, "https://example.org", None),
             Some(vec![
-                r#"example.org | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.org | example.org | Some("Open https://example.org/") | Some(Hero("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1243,7 +1243,7 @@ fn bangs_answers_a_bang_from_its_database() {
         assert_eq!(
             answered_rows(bridge, "!tsfixture rust", None),
             Some(vec![
-                r#"!tsfixture | Open 'rust' in Fixture Search | Some("https://fixture.example/?q=rust") | Some(HeroIcon("arrow-top-right-on-square")) | 1000 | Utf16Positions([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"!tsfixture | Open 'rust' in Fixture Search | Some("https://fixture.example/?q=rust") | Some(Hero("arrow-top-right-on-square")) | 1000 | Utf16Positions([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) Utf16Positions([]) | Actions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://fixture.example/?q=rust\"}", destructive: false }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -1551,7 +1551,7 @@ end if";
         let dropped_icon = console.records().iter().any(|record| {
             record.level == Level::Warn
                 && record.message
-                    == "AppIcon `com.if.Amphetamine` requires the `app-icons` permission; \
+                    == "App icon `com.if.Amphetamine` requires the `app-icons` permission; \
                         dropping icon."
         });
         assert!(dropped_icon, "the row's app icon names Amphetamine");

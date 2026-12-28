@@ -15,10 +15,10 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The names written as `heroicons:<name>` or `HeroIcon("<name>"`.
+/// The names written as `heroicons:<name>` or `Hero("<name>"`.
 fn icon_names(source: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for marker in ["heroicons:", "HeroIcon(\""] {
+    for marker in ["heroicons:", "Hero(\""] {
         for (at, _) in source.match_indices(marker) {
             let rest = &source[at + marker.len()..];
             let end = rest
@@ -67,7 +67,7 @@ fn bundled_ids() -> Vec<String> {
 
 #[test]
 fn the_name_scan_reads_both_spellings() {
-    let found = icon_names(r#"icon = "heroicons:cog-8-tooth" Icon::HeroIcon("bolt".into())"#);
+    let found = icon_names(r#"icon = "heroicons:cog-8-tooth" Icon::Hero("bolt".into())"#);
     assert_eq!(
         found.into_iter().collect::<Vec<_>>(),
         ["bolt", "cog-8-tooth"]

@@ -210,7 +210,7 @@ fn entry_icon_is_amphetamine_app_icon() {
     assert!(
         matches!(
             AmphetamineBackend.entry_icon(),
-            Some(Icon::AppIcon(ref id)) if id == "com.if.Amphetamine"
+            Some(Icon::App(ref id)) if id == "com.if.Amphetamine"
         ),
         "expected the Amphetamine bundle id app icon"
     );

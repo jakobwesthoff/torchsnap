@@ -94,21 +94,21 @@ fn picture_icons_are_found_in_tree_order_with_their_side() {
         })
     };
     let content = stack(vec![
-        icon(Icon::DataUrl("data:a".into()), IconSize::Sm),
+        icon(Icon::Data("data:a".into()), IconSize::Sm),
         // A Heroicon is drawn from the bundle, not loaded.
-        icon(Icon::HeroIcon("star".into()), IconSize::Lg),
-        stack(vec![icon(Icon::AssetIcon("b.png".into()), IconSize::Lg)]),
+        icon(Icon::Hero("star".into()), IconSize::Lg),
+        stack(vec![icon(Icon::Asset("b.png".into()), IconSize::Lg)]),
     ]);
     let found = crate::views::owner::tree_icons(&content);
     assert_eq!(
         found,
         [
             (
-                Icon::DataUrl("data:a".into()),
+                Icon::Data("data:a".into()),
                 torchsnap_ui::primitive::style::icon_side(IconSize::Sm)
             ),
             (
-                Icon::AssetIcon("b.png".into()),
+                Icon::Asset("b.png".into()),
                 torchsnap_ui::primitive::style::icon_side(IconSize::Lg)
             ),
         ]

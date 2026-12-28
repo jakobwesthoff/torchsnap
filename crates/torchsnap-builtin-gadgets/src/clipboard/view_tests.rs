@@ -476,7 +476,7 @@ fn empty_state(view: &Tree) -> (String, Option<String>, Option<Icon>) {
 }
 
 fn hero(name: &str) -> Icon {
-    Icon::HeroIcon(name.into())
+    Icon::Hero(name.into())
 }
 
 // ----- the list -------------------------------------------------------------

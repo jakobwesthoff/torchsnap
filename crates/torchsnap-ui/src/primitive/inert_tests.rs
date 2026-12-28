@@ -35,7 +35,7 @@ fn an_inert_tree_has_no_pictures_and_no_state() {
         Picture::Failed
     ));
     assert!(matches!(
-        TreeOwner::<String>::icon_image(&owner, &Icon::AssetIcon("icon.png".into()), 16.0),
+        TreeOwner::<String>::icon_image(&owner, &Icon::Asset("icon.png".into()), 16.0),
         Picture::Failed
     ));
     assert_eq!(

@@ -178,8 +178,8 @@ fn an_icon_value_the_host_cannot_draw_is_a_bad_value() {
         (json!({ "emoji": "🙂🙂" }), "icon.emoji"),
         (json!({ "emoji": "🙂\u{202e}" }), "icon.emoji"),
         (json!({ "emoji": " " }), "icon.emoji"),
-        (json!({ "hero_icon": "Bolt" }), "icon.hero_icon"),
-        (json!({ "hero_icon": "../bolt" }), "icon.hero_icon"),
+        (json!({ "hero": "Bolt" }), "icon.hero"),
+        (json!({ "hero": "../bolt" }), "icon.hero"),
     ] {
         let (kind, detail) = refused(icon(value.clone()));
         assert_eq!(kind, RefusalKind::BadValue, "{value}");
@@ -188,8 +188,7 @@ fn an_icon_value_the_host_cannot_draw_is_a_bad_value() {
             "{value}: {detail}"
         );
     }
-    check(icon(json!({ "hero_icon": "no-such-icon" })))
-        .expect("an unknown name draws the fallback");
+    check(icon(json!({ "hero": "no-such-icon" }))).expect("an unknown name draws the fallback");
     check(icon(json!({ "emoji": "\u{1f469}\u{200d}\u{1f4bb}" })))
         .expect("a joined emoji is one cluster");
 }
@@ -204,7 +203,7 @@ fn highlights_out_of_order_are_a_bad_value() {
 
 #[test]
 fn a_spin_turns_only_an_icon() {
-    let icon = json!({ "icon": { "icon": { "hero_icon": "arrow-path" } } });
+    let icon = json!({ "icon": { "icon": { "hero": "arrow-path" } } });
     check(json!({ "animate": { "animation": "spin", "child": icon } })).expect("a spinning icon");
     let text = json!({ "text": { "text": "busy" } });
     assert_eq!(
@@ -324,7 +323,7 @@ mod components {
 
     fn entry(key: &str) -> Primitive<String> {
         list_entry(ListEntry {
-            icon: Some(Icon::HeroIcon("clipboard".into())),
+            icon: Some(Icon::Hero("clipboard".into())),
             subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
             accessories: vec![
                 Accessory::Text(line("2 KB")),
@@ -383,7 +382,7 @@ mod components {
         passes(
             "empty state",
             empty_state(EmptyState {
-                icon: Some(Icon::HeroIcon("inbox".into())),
+                icon: Some(Icon::Hero("inbox".into())),
                 description: Some(line("Copy something to see it here.")),
                 actions: Some((
                     "empty".into(),
@@ -397,7 +396,7 @@ mod components {
             dialog(Dialog {
                 key: "delete-clip".into(),
                 tone: Scale::Danger,
-                icon: Some(Icon::HeroIcon("trash".into())),
+                icon: Some(Icon::Hero("trash".into())),
                 title: line("Delete this clip?"),
                 message: Some(Block::sanitized("It cannot be undone.")),
                 confirm: DialogAction {

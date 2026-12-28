@@ -129,7 +129,7 @@ fn written(collector: &Collector, target: &str) -> Vec<(Level, String)> {
 #[test]
 fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() {
     let collector = Collector::new(true);
-    let tree = tree_json(&json!({ "icon": { "icon": { "app_icon": "com.example.app" } } }));
+    let tree = tree_json(&json!({ "icon": { "icon": { "app": "com.example.app" } } }));
 
     let reply = take_view(
         &ViewTrees::new(gid("test-gadget")),
@@ -363,7 +363,7 @@ fn threads_of(collector: &Collector, target: &str) -> Vec<Vec<String>> {
 fn the_warnings_and_the_refusal_of_a_tree_are_in_the_thread_of_its_session() {
     let collector = Collector::new(true);
     let views = ViewTrees::new(gid("test-gadget"));
-    let icon = tree_json(&json!({ "icon": { "icon": { "app_icon": "com.example.app" } } }));
+    let icon = tree_json(&json!({ "icon": { "icon": { "app": "com.example.app" } } }));
 
     take_view(&views, &collector.log(), SessionId(4), &icon);
     take_view(

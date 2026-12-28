@@ -65,7 +65,7 @@ fn the_owner_draws_the_row_selected_and_gives_its_picture_for_its_icon() {
         icon: Some(RowIcon::Picture(Some(Arc::clone(&picture)))),
     };
     assert!(owner.actionable_state("row/row").selected);
-    let Picture::Ready(drawn) = owner.icon_image(&Icon::AssetIcon("app.png".into()), 28.0) else {
+    let Picture::Ready(drawn) = owner.icon_image(&Icon::Asset("app.png".into()), 28.0) else {
         panic!("the row's picture");
     };
     assert!(Arc::ptr_eq(&drawn, &picture));
@@ -78,7 +78,7 @@ fn the_owner_gives_a_picture_the_launcher_has_not_decoded_as_on_its_way() {
         icon: Some(RowIcon::Picture(None)),
     };
     assert!(matches!(
-        owner.icon_image(&Icon::AssetIcon(String::new()), 28.0),
+        owner.icon_image(&Icon::Asset(String::new()), 28.0),
         Picture::Loading
     ));
 }
@@ -90,7 +90,7 @@ fn the_row_hands_out_a_template_icons_svg_and_nothing_for_others() {
         selected: false,
         icon: Some(icon),
     };
-    let asked = Icon::AssetIcon(String::new());
+    let asked = Icon::Asset(String::new());
     assert_eq!(
         owner(RowIcon::Template(svg.clone())).template_icon(&asked),
         Some(svg)

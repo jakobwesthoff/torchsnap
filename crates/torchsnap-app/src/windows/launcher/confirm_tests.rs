@@ -53,9 +53,7 @@ fn the_question_is_the_kits_dialog_in_danger_with_the_warning_icon_the_action_an
         dialog(Dialog {
             key: "confirmation".into(),
             tone: torchsnap_ui_kit::tokens::Scale::Danger,
-            icon: Some(torchsnap_ui_kit::Icon::HeroIcon(
-                "exclamation-triangle".into()
-            )),
+            icon: Some(torchsnap_ui_kit::Icon::Hero("exclamation-triangle".into())),
             title: Line::sanitized("Delete: Trip ideas?"),
             message: None,
             confirm: DialogAction {

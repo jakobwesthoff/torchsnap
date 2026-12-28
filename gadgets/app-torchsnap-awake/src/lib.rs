@@ -323,7 +323,7 @@ fn build_spec(status: &Result<SessionStatus, String>, parsed: &Query) -> EntrySp
 /// point at: the error entry, and any entry the backend does not
 /// supply its own icon for.
 fn default_icon() -> Icon {
-    Icon::HeroIcon("bolt".to_string())
+    Icon::Hero("bolt".to_string())
 }
 
 /// Choose the icon for the entry `query()` is about to build.

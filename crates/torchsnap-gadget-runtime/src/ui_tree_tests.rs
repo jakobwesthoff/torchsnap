@@ -73,7 +73,7 @@ fn rows_become_entries_with_every_field_and_the_commands_untouched() {
     let rows = vec![
         ui::item("b", "Beta")
             .subtitle("Second")
-            .icon(Icon::HeroIcon("bolt".into()))
+            .icon(Icon::Hero("bolt".into()))
             .title_highlights(vec![0, 2])
             .subtitle_highlights(vec![1])
             .primary("Open", "open-b")
@@ -367,20 +367,20 @@ fn a_refused_inline_is_named_and_never_costs_the_rows() {
 fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     let rows = rows_tree(vec![
         ui::item("good", "Good")
-            .icon(Icon::AssetIcon("assets/a.png".into()))
+            .icon(Icon::Asset("assets/a.png".into()))
             .scored(1),
         ui::item("escape", "Escape")
-            .icon(Icon::AssetIcon("../escape.png".into()))
+            .icon(Icon::Asset("../escape.png".into()))
             .scored(1),
         ui::item("absolute", "Absolute")
-            .icon(Icon::AssetIcon("/etc/passwd".into()))
+            .icon(Icon::Asset("/etc/passwd".into()))
             .scored(1),
     ]);
     let inline = inline_of(
         "t",
         json!({ "div": { "children": [
-            { "icon": { "icon": { "asset_icon": "assets/b.png" } } },
-            { "icon": { "icon": { "asset_icon": "C:\\x.png" } } }
+            { "icon": { "icon": { "asset": "assets/b.png" } } },
+            { "icon": { "icon": { "asset": "C:\\x.png" } } }
         ] } }),
     );
 
@@ -398,11 +398,11 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     assert_eq!(entries[1].icon, None);
     assert_eq!(entries[2].icon, None);
     assert_eq!(
-        offer.icons.get(&Icon::AssetIcon("assets/b.png".into())),
+        offer.icons.get(&Icon::Asset("assets/b.png".into())),
         Some(&calc_file("assets/b.png"))
     );
     assert_eq!(
-        offer.icons.get(&Icon::AssetIcon("C:\\x.png".into())),
+        offer.icons.get(&Icon::Asset("C:\\x.png".into())),
         None,
         "the node stays and draws no icon"
     );
@@ -419,11 +419,9 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     let resolver = Resolver(tempfile::tempdir().expect("a temp dir"));
     let cached = |identifier| EntryIcon::Cached(cached_icon(resolver.0.path(), identifier));
     let rows = rows_tree(vec![
-        ui::item("a", "A")
-            .icon(Icon::AppIcon("com.x".into()))
-            .scored(1),
+        ui::item("a", "A").icon(Icon::App("com.x".into())).scored(1),
     ]);
-    let inline = inline_of("t", json!({ "icon": { "icon": { "app_icon": "com.y" } } }));
+    let inline = inline_of("t", json!({ "icon": { "icon": { "app": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
         &grants(&gid("calc"), Some(&resolver)),
@@ -439,7 +437,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     };
     assert_eq!(entries[0].icon, Some(cached("com.x")));
     assert_eq!(
-        offer.icons.get(&Icon::AppIcon("com.y".into())),
+        offer.icons.get(&Icon::App("com.y".into())),
         Some(&cached("com.y"))
     );
 }
@@ -481,7 +479,7 @@ fn a_view_s_tables_are_taken_by_path_from_its_tree() {
         { "div": { "key": "pane", "children": [list_of("rows", 100, 40, 2)] } },
         { "markdown": { "source": "[a](https://example.com/a)" } },
         { "image": { "source": { "key": "chart" }, "alt": "decorative" } },
-        { "icon": { "icon": { "asset_icon": "assets/i.png" } } },
+        { "icon": { "icon": { "asset": "assets/i.png" } } },
         { "overlay": { "label": "Sure?", "dismiss": "cancel", "child": entry("ok") } }
     ] } }));
 
@@ -519,7 +517,7 @@ fn a_view_s_tables_are_taken_by_path_from_its_tree() {
             ))
     );
     assert_eq!(
-        view.icons.get(&Icon::AssetIcon("assets/i.png".into())),
+        view.icons.get(&Icon::Asset("assets/i.png".into())),
         Some(&calc_file("assets/i.png"))
     );
     let rows = view

@@ -42,7 +42,7 @@ pub(super) fn render<A: Clone + 'static>(
         .items_center()
         .justify_center();
     let picture: AnyElement = match &props.icon {
-        Icon::HeroIcon(name) => {
+        Icon::Hero(name) => {
             // An SVG takes its colour from its own style, not from the
             // frame's, so the state colours go on the glyph.
             let glyph = svg()

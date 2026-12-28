@@ -8420,7 +8420,7 @@ fn a_frame_of_the_view_draws_the_hosts_tree_without_copying_it(cx: &mut TestAppC
 fn a_views_picture_icons_are_walked_once_per_tree(cx: &mut TestAppContext) {
     let icon = |file: &str| {
         Tree::from(torchsnap_ui_kit::primitives::IconProps {
-            icon: torchsnap_ui_kit::Icon::AssetIcon(file.into()),
+            icon: torchsnap_ui_kit::Icon::Asset(file.into()),
             size: torchsnap_ui_kit::tokens::IconSize::Lg,
             color: torchsnap_ui_kit::tokens::Color::Text,
             color_in: Default::default(),
@@ -8453,7 +8453,7 @@ fn a_views_picture_icons_are_walked_once_per_tree(cx: &mut TestAppContext) {
             .iter()
             .map(|(icon, side)| (format!("{icon:?}"), *side))
             .collect::<Vec<_>>(),
-        [(r#"AssetIcon("a.png")"#.to_owned(), 28.0)]
+        [(r#"Asset("a.png")"#.to_owned(), 28.0)]
     );
 
     cx.update(|window, _| window.refresh());

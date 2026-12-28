@@ -204,7 +204,7 @@ impl Gadget for BangsGadget {
         // keystroke replaces it.
         let mut lookup = Cmd::none();
         let icon = match website_metadata::lookup_cached(&bang.domain) {
-            Metadata::Found(site) => site.favicon.map(Icon::AssetIcon),
+            Metadata::Found(site) => site.favicon.map(Icon::Favicon),
             Metadata::Pending => {
                 let domain = bang.domain.clone();
                 lookup = Cmd::task(FAVICON_TASK, async move {
@@ -218,7 +218,7 @@ impl Gadget for BangsGadget {
             // No data, unreachable, and any outcome a later SDK names.
             _ => None,
         }
-        .unwrap_or_else(|| Icon::HeroIcon("arrow-top-right-on-square".to_string()));
+        .unwrap_or_else(|| Icon::Hero("arrow-top-right-on-square".to_string()));
 
         let entry = url_row(format!("!{bang_trigger}"), title, resolved_url)
             .icon(icon)

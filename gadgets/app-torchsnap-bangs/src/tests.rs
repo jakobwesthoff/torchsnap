@@ -293,18 +293,12 @@ fn the_row_shows_the_favicon_the_host_has() {
     let gadget = started_offline();
     Fakes::current().set_website(
         "www.google.com",
-        Metadata::Found(CacheEntry::new(
-            None,
-            None,
-            Some("torchsnap-favicon://localhost/g.png"),
-        )),
+        Metadata::Found(CacheEntry::new(None, None, Some("g.png"))),
     );
     let (response, _) = testing::query(&gadget, "!g x");
     assert_eq!(
         response.rows()[0].item.icon_ref(),
-        Some(&Icon::AssetIcon(
-            "torchsnap-favicon://localhost/g.png".into()
-        ))
+        Some(&Icon::Favicon(Favicon::new("g.png")))
     );
 }
 
@@ -319,7 +313,7 @@ fn a_row_on_a_cold_cache_asks_for_the_favicon_and_shows_it_once_it_arrives() {
 
     assert_eq!(
         response.rows()[0].item.icon_ref(),
-        Some(&Icon::HeroIcon("arrow-top-right-on-square".into())),
+        Some(&Icon::Hero("arrow-top-right-on-square".into())),
         "the row shows the generic icon until the lookup answers"
     );
     let waiting: Vec<String> = pending()
@@ -331,13 +325,7 @@ fn a_row_on_a_cold_cache_asks_for_the_favicon_and_shows_it_once_it_arrives() {
 
     // The host's fetch fills its cache, which the fake models by
     // setting the site.
-    let hit = || {
-        Metadata::Found(CacheEntry::new(
-            None,
-            None,
-            Some("torchsnap-favicon://localhost/g.png"),
-        ))
-    };
+    let hit = || Metadata::Found(CacheEntry::new(None, None, Some("g.png")));
     Fakes::current().set_website("www.google.com", hit());
     let cmd = answer_metadata(&mut gadget, "www.google.com", Ok(hit()));
 
@@ -345,9 +333,7 @@ fn a_row_on_a_cold_cache_asks_for_the_favicon_and_shows_it_once_it_arrives() {
     let (response, _) = testing::query(&gadget, "!g x");
     assert_eq!(
         response.rows()[0].item.icon_ref(),
-        Some(&Icon::AssetIcon(
-            "torchsnap-favicon://localhost/g.png".into()
-        ))
+        Some(&Icon::Favicon(Favicon::new("g.png")))
     );
 }
 
@@ -360,7 +346,7 @@ fn a_site_the_host_found_unreachable_gets_no_lookup_and_the_generic_icon() {
 
     assert_eq!(
         response.rows()[0].item.icon_ref(),
-        Some(&Icon::HeroIcon("arrow-top-right-on-square".into()))
+        Some(&Icon::Hero("arrow-top-right-on-square".into()))
     );
     assert!(
         pending()

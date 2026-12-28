@@ -28,13 +28,7 @@ fn error_records() -> usize {
 #[test]
 fn a_site_the_host_knows_shows_its_title_and_favicon() {
     let gadget = started();
-    Fakes::current().set_website(
-        "example.com",
-        hit(
-            Some("Example Domain"),
-            Some("torchsnap-favicon://localhost/e.png"),
-        ),
-    );
+    Fakes::current().set_website("example.com", hit(Some("Example Domain"), Some("e.png")));
     let response = answer(&gadget, "example.com/page");
     let rows = response.rows();
     assert_eq!(rows.len(), 1);
@@ -42,12 +36,7 @@ fn a_site_the_host_knows_shows_its_title_and_favicon() {
     assert_eq!(row.key(), "example.com");
     assert_eq!(row.title_text(), "Example Domain");
     assert_eq!(row.subtitle_text(), Some("Open https://example.com/page"));
-    assert_eq!(
-        row.icon_ref(),
-        Some(&Icon::AssetIcon(
-            "torchsnap-favicon://localhost/e.png".into()
-        ))
-    );
+    assert_eq!(row.icon_ref(), Some(&Icon::Favicon(Favicon::new("e.png"))));
     assert_eq!(rows[0].score, URL_SCORE);
 }
 
@@ -60,7 +49,7 @@ fn a_site_without_a_title_is_titled_by_its_domain() {
     assert_eq!(rows[0].item.title_text(), "example.com");
     assert_eq!(
         rows[0].item.icon_ref(),
-        Some(&Icon::HeroIcon("globe-alt".into()))
+        Some(&Icon::Hero("globe-alt".into()))
     );
 }
 
@@ -73,7 +62,7 @@ fn a_reachable_site_without_data_gets_the_globe_and_its_domain() {
     assert_eq!(rows[0].item.title_text(), "quiet.example.com");
     assert_eq!(
         rows[0].item.icon_ref(),
-        Some(&Icon::HeroIcon("globe-alt".into()))
+        Some(&Icon::Hero("globe-alt".into()))
     );
 }
 
@@ -240,10 +229,7 @@ fn the_answer_to_a_lookup_refreshes_the_search_and_the_row_appears() {
     let cmd = answer_metadata(
         &mut gadget,
         "example.com",
-        Ok(hit(
-            Some("Example Domain"),
-            Some("torchsnap-favicon://localhost/e.png"),
-        )),
+        Ok(hit(Some("Example Domain"), Some("e.png"))),
     );
     assert_eq!(cmd.effects(), [Effect::RerunQuery]);
     let response = answer(&gadget, "example.com");
@@ -252,9 +238,7 @@ fn the_answer_to_a_lookup_refreshes_the_search_and_the_row_appears() {
     assert_eq!(rows[0].item.title_text(), "Example Domain");
     assert_eq!(
         rows[0].item.icon_ref(),
-        Some(&Icon::AssetIcon(
-            "torchsnap-favicon://localhost/e.png".into()
-        ))
+        Some(&Icon::Favicon(Favicon::new("e.png")))
     );
     assert!(
         waiting_for().is_empty(),
@@ -486,16 +470,16 @@ fn url_actions_open_on_enter_and_copy_on_cmd_c() {
 }
 
 #[test]
-fn a_favicon_reference_becomes_an_asset_icon() {
+fn a_favicon_reference_becomes_a_favicon_icon() {
     assert_eq!(
-        site_icon(Some("torchsnap-favicon://localhost/a.png".into())),
-        Icon::AssetIcon("torchsnap-favicon://localhost/a.png".into())
+        site_icon(Some(Favicon::new("a.png"))),
+        Icon::Favicon(Favicon::new("a.png"))
     );
 }
 
 #[test]
 fn a_site_without_a_favicon_gets_the_globe() {
-    assert_eq!(site_icon(None), Icon::HeroIcon("globe-alt".into()));
+    assert_eq!(site_icon(None), Icon::Hero("globe-alt".into()));
 }
 
 #[test]

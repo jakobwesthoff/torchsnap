@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use image::ImageReader;
 
-use super::favicon_url::HOST_FAVICON_EXTENSIONS;
+use super::favicon_ref::HOST_FAVICON_EXTENSIONS;
 use crate::images::icons;
 use crate::images::image_pool::{DecodeSource, ImageDecodeError, ImagePool};
 use torchsnap_storage::{FileStorage, StorageKey};

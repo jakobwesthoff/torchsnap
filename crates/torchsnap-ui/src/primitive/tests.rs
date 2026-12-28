@@ -2118,7 +2118,7 @@ fn a_list_entry_asks_for_its_picture_at_36_points(cx: &mut TestAppContext) {
     use torchsnap_ui_kit::components::{ListEntry, list_entry};
     let host = Rc::new(TestHost::default());
     let entry = list_entry(ListEntry {
-        icon: Some(Icon::AssetIcon("icon.png".into())),
+        icon: Some(Icon::Asset("icon.png".into())),
         ..ListEntry::new("picture", line("Picture"))
     });
     draw(cx, host.clone(), entry);
@@ -2557,7 +2557,7 @@ fn framed_image() -> Primitive<String> {
 /// A `div` keyed "frame" around a picture icon of 20 points.
 fn framed_picture_icon() -> Primitive<String> {
     let icon = Primitive::from(IconProps {
-        icon: Icon::AssetIcon("icon.png".into()),
+        icon: Icon::Asset("icon.png".into()),
         size: torchsnap_ui_kit::tokens::IconSize::Md,
         color: Color::Text,
         color_in: States::default(),
@@ -2824,7 +2824,7 @@ fn a_failed_picture_in_a_box_narrower_than_48_points_shows_no_glyph(cx: &mut Tes
 #[gpui::test]
 fn a_failed_picture_icon_of_the_largest_size_shows_no_glyph(cx: &mut TestAppContext) {
     let icon = Primitive::from(IconProps {
-        icon: Icon::AssetIcon("icon.png".into()),
+        icon: Icon::Asset("icon.png".into()),
         size: torchsnap_ui_kit::tokens::IconSize::Xl,
         color: Color::Text,
         color_in: States::default(),

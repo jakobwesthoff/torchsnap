@@ -5,7 +5,7 @@ description = "Test-only fixture exercising the website-metadata host import"
 version = "0.0.0"
 wasm = "website_metadata_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.17"
+api = "0.18"
 
 [permissions]
 website-metadata = true

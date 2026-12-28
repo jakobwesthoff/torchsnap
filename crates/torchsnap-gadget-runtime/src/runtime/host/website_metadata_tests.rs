@@ -5,7 +5,7 @@
 use super::*;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::network::website_metadata::favicon_ref::FaviconRef;
 
 use std::sync::Arc;
 
@@ -210,10 +210,11 @@ async fn shim_returns_a_hit_once_the_cache_is_filled() {
         wit::LookupResult::Hit(entry) => {
             assert_eq!(entry.title.as_deref(), Some("My Title"));
             assert_eq!(entry.description.as_deref(), Some("Some desc"));
-            let url = entry.favicon.as_deref().expect("a hit with a favicon");
+            let favicon = entry.favicon.expect("a hit with a favicon");
             assert!(
-                url.starts_with("torchsnap-favicon://localhost/"),
-                "unexpected favicon URL: {url}"
+                FaviconRef::parse(&favicon.reference).is_some(),
+                "unexpected favicon reference: {}",
+                favicon.reference
             );
         }
         other => panic!("expected Hit, got {other:?}"),
@@ -274,7 +275,7 @@ async fn shim_maps_native_hero_icon_to_wit_variant() {
     match result {
         wit::LookupResult::Hit(entry) => {
             assert_eq!(entry.title.as_deref(), Some("OnlyTitle"));
-            assert_eq!(entry.favicon, None);
+            assert!(entry.favicon.is_none());
         }
         other => panic!("expected Hit, got {other:?}"),
     }
@@ -308,31 +309,28 @@ async fn an_invalid_domain_is_recorded_with_the_domain() {
 }
 
 #[test]
-fn only_an_asset_icon_is_a_favicon_reference_for_the_gadget() {
-    let hit = |favicon| {
-        wit::LookupResult::from(LookupResult::Hit(
+fn a_gadget_gets_the_reference_of_a_site_s_favicon() {
+    let reference = format!(
+        "{}.png",
+        &*torchsnap_storage::StorageKey::new("https://example.test/icon.png")
+    );
+    let favicon_of = |favicon| {
+        let hit = LookupResult::Hit(
             torchsnap_gadget_services::network::website_metadata::WebsiteMetadata {
                 title: Some("Title".into()),
                 description: None,
                 favicon,
             },
-        ))
-    };
-    let favicon_of = |result: wit::LookupResult| match result {
-        wit::LookupResult::Hit(entry) => entry.favicon,
-        other => panic!("expected Hit, got {other:?}"),
+        );
+        match wit::LookupResult::from(hit) {
+            wit::LookupResult::Hit(entry) => entry.favicon.map(|favicon| favicon.reference),
+            other => panic!("expected Hit, got {other:?}"),
+        }
     };
 
     assert_eq!(
-        favicon_of(hit(Icon::AssetIcon("torchsnap-favicon://a".into()))).as_deref(),
-        Some("torchsnap-favicon://a")
+        favicon_of(FaviconRef::parse(&reference)),
+        Some(reference.clone())
     );
-    for stand_in in [
-        Icon::HeroIcon("globe-alt".into()),
-        Icon::DataUrl("data:image/png;base64,AA".into()),
-        Icon::Emoji("x".into()),
-        Icon::AppIcon("com.example.app".into()),
-    ] {
-        assert_eq!(favicon_of(hit(stand_in.clone())), None, "{stand_in:?}");
-    }
+    assert_eq!(favicon_of(None), None);
 }

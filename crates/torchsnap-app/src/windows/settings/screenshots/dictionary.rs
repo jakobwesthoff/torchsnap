@@ -83,7 +83,7 @@ fn installed_facts() -> Vec<Primitive<String>> {
     vec![
         row(vec![
             Primitive::from(IconProps {
-                icon: Icon::HeroIcon("check-circle".into()),
+                icon: Icon::Hero("check-circle".into()),
                 size: IconSize::Md,
                 color: Color::Success(Step::of(9)),
                 color_in: Default::default(),

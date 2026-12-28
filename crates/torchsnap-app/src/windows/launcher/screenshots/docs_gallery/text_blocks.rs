@@ -183,7 +183,7 @@ impl Gadget for HelloWorld {
     fn catalog(&self) -> Vec<ui::Item<Command>> {
         vec![
             ui::item(\"greet\", \"Say Hello\")
-                .icon(Icon::HeroIcon(\"hand-raised\".into()))
+                .icon(Icon::Hero(\"hand-raised\".into()))
                 .primary(\"Run\", Command::Greet),
         ]
     }

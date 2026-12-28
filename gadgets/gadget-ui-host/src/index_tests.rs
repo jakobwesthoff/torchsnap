@@ -59,8 +59,8 @@ fn the_overlay_markdown_images_and_picture_icons_are_found() {
     let tree = tree(json!({ "div": { "children": [
         { "markdown": { "source": "[a](https://example.com)" } },
         { "image": { "source": { "key": "chart" }, "alt": "decorative" } },
-        { "icon": { "icon": { "hero_icon": "star" } } },
-        { "icon": { "icon": { "asset_icon": "icon.png" } } },
+        { "icon": { "icon": { "hero": "star" } } },
+        { "icon": { "icon": { "asset": "icon.png" } } },
         { "overlay": { "label": "Sure?", "dismiss": "cancel", "child": entry("ok") } }
     ] } }));
     let found = index(&tree);
@@ -69,7 +69,7 @@ fn the_overlay_markdown_images_and_picture_icons_are_found() {
         [("/#0/#0".to_owned(), "[a](https://example.com)")]
     );
     assert_eq!(found.images.len(), 1);
-    assert_eq!(found.icons, [&Icon::AssetIcon("icon.png".into())]);
+    assert_eq!(found.icons, [&Icon::Asset("icon.png".into())]);
     assert_eq!(
         found.overlay,
         Some(("/#0/#4".to_owned(), Some(&"cancel".to_owned())))

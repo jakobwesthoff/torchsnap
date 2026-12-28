@@ -5,7 +5,7 @@
 use super::*;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::network::website_metadata::favicon_url::FaviconRef;
+use torchsnap_gadget_services::network::website_metadata::favicon_ref::FaviconRef;
 
 // =====================================================
 // The search response: two trees and a wake
@@ -218,7 +218,7 @@ fn a_host_record_converts_field_by_field() {
             torchsnap_gadget_services::network::website_metadata::WebsiteMetadata {
                 title: Some("t".into()),
                 description: None,
-                favicon: torchsnap_ui_kit::Icon::AssetIcon("f".into()),
+                favicon: None,
             },
         )
         .into();
@@ -433,7 +433,7 @@ fn gated(icon: Icon, grants: &IconGrants) -> (Option<EntryIcon>, Vec<String>) {
 }
 
 fn asset(path: &str) -> Icon {
-    Icon::AssetIcon(path.into())
+    Icon::Asset(path.into())
 }
 
 /// The warning of an `AssetIcon` `path` that the gate refuses for a gadget
@@ -547,7 +547,7 @@ fn dots_inside_a_segment_are_not_a_parent_segment() {
 fn heroicons_and_emoji_pass_as_they_are() {
     let gadget = gid("zerotier");
     assert_eq!(
-        gated(Icon::HeroIcon("globe-alt".into()), &grants(&gadget)),
+        gated(Icon::Hero("globe-alt".into()), &grants(&gadget)),
         (Some(EntryIcon::Hero("globe-alt".into())), Vec::new())
     );
     assert_eq!(
@@ -559,7 +559,7 @@ fn heroicons_and_emoji_pass_as_they_are() {
 #[test]
 fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
     let url = "x".repeat(native::MAX_DATA_URL_BYTES + 1);
-    let (accepted, warnings) = gated(Icon::DataUrl(url), &grants(&gid("zerotier")));
+    let (accepted, warnings) = gated(Icon::Data(url), &grants(&gid("zerotier")));
     assert_eq!(accepted, None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
@@ -567,7 +567,7 @@ fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
 #[test]
 fn a_data_url_at_the_size_limit_passes_unchanged() {
     let url = "x".repeat(native::MAX_DATA_URL_BYTES);
-    let (accepted, warnings) = gated(Icon::DataUrl(url.clone()), &grants(&gid("zerotier")));
+    let (accepted, warnings) = gated(Icon::Data(url.clone()), &grants(&gid("zerotier")));
     assert_eq!(
         accepted,
         Some(EntryIcon::Data(DataUrl::new(url).expect("at the limit")))
@@ -575,28 +575,30 @@ fn a_data_url_at_the_size_limit_passes_unchanged() {
     assert!(warnings.is_empty());
 }
 
-#[test]
-fn a_favicon_url_of_the_host_is_a_favicon() {
+/// The reference of a favicon the store would name `<hash>.<extension>`.
+fn reference(extension: &str) -> String {
     let key = torchsnap_storage::StorageKey::new("https://example.test/icon.png");
-    let url = torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url(
-        &key, "webp",
-    );
-    let (accepted, warnings) = gated(asset(&url), &with_favicons(&gid("any-gadget")));
+    format!("{}.{extension}", &*key)
+}
+
+fn favicon(reference: &str) -> Icon {
+    Icon::Favicon(torchsnap_ui_kit::Favicon::new(reference))
+}
+
+#[test]
+fn a_favicon_reference_of_the_host_is_a_favicon() {
+    let reference = reference("webp");
+    let (accepted, warnings) = gated(favicon(&reference), &with_favicons(&gid("any-gadget")));
     assert_eq!(
         accepted,
-        FaviconRef::parse(&format!("{}.webp", &*key)).map(EntryIcon::Favicon)
+        FaviconRef::parse(&reference).map(EntryIcon::Favicon)
     );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]
 fn a_favicon_without_the_website_metadata_permission_is_dropped_with_a_warning() {
-    let key = torchsnap_storage::StorageKey::new("https://example.test/icon.png");
-    let url = torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url(
-        &key, "png",
-    );
-
-    let (accepted, warnings) = gated(asset(&url), &grants(&gid("any-gadget")));
+    let (accepted, warnings) = gated(favicon(&reference("png")), &grants(&gid("any-gadget")));
 
     assert_eq!(accepted, None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -604,22 +606,36 @@ fn a_favicon_without_the_website_metadata_permission_is_dropped_with_a_warning()
 }
 
 #[test]
-fn a_favicon_url_that_names_no_cache_file_is_dropped_with_a_warning() {
-    let key = torchsnap_storage::StorageKey::new("https://example.test/icon.png");
-    let hex: &str = &key;
+fn a_favicon_that_names_no_cache_file_is_dropped_with_a_warning() {
+    let hex = torchsnap_storage::StorageKey::new("https://example.test/icon.png").to_string();
     let cases = [
-        "torchsnap-favicon://localhost/a.png".to_string(),
-        "torchsnap-favicon://localhost/../../x.png".to_string(),
-        format!("torchsnap-favicon://localhost/{hex}.exe"),
-        format!("torchsnap-favicon://localhost/{}.png", hex.to_uppercase()),
-        format!("torchsnap-favicon://localhost//etc/{hex}.png"),
+        "a.png".to_string(),
+        "../../x.png".to_string(),
+        format!("{hex}.exe"),
+        format!("{}.png", hex.to_uppercase()),
+        format!("/etc/{hex}.png"),
+        format!("torchsnap-favicon://localhost/{hex}.png"),
     ];
-    for url in cases {
+    for text in cases {
+        let (accepted, warnings) = gated(favicon(&text), &with_favicons(&gid("any-gadget")));
+        assert_eq!(accepted, None, "{text}");
         assert_eq!(
-            refusal(&url),
-            format!("AssetIcon path `{url}` is no favicon of the host cache. Dropping icon.")
+            warnings,
+            vec![format!(
+                "Favicon `{text}` is no favicon of the host cache. Dropping icon."
+            )]
         );
     }
+}
+
+/// A favicon is a variant of its own: in `Asset` its text is a path into
+/// the gadget's package like any other.
+#[test]
+fn a_favicon_url_as_an_asset_path_is_dropped_as_a_url() {
+    refusal(&format!(
+        "torchsnap-favicon://localhost/{}",
+        reference("png")
+    ));
 }
 
 // =====================================================
@@ -650,7 +666,7 @@ impl ResolveAppIcon for StubAppIconResolver {
 }
 
 fn app(identifier: &str) -> Icon {
-    Icon::AppIcon(identifier.into())
+    Icon::App(identifier.into())
 }
 
 #[test]
@@ -711,7 +727,7 @@ fn a_catalog_keeps_every_entry_and_takes_the_icons_that_pass() {
     };
     let sent = [
         entry("app", app("com.if.Amphetamine")),
-        entry("hero", Icon::HeroIcon("bolt".into())),
+        entry("hero", Icon::Hero("bolt".into())),
     ];
 
     let awake = gid("awake");

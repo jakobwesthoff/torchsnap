@@ -35,14 +35,14 @@
 //!
 //! let icon = website_metadata::favicon_or(
 //!     "example.com",
-//!     Icon::HeroIcon("globe-alt".into()),
+//!     Icon::Hero("globe-alt".into()),
 //! );
 //! ```
 
-use crate::Icon;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::website_metadata as host;
 use crate::torchsnap::host::website_metadata as wit;
+use crate::{Favicon, Icon};
 
 /// The metadata the host holds for a site.
 #[non_exhaustive]
@@ -50,10 +50,9 @@ use crate::torchsnap::host::website_metadata as wit;
 pub struct CacheEntry {
     pub title: Option<String>,
     pub description: Option<String>,
-    /// The favicon as an asset reference to use as an `Icon::AssetIcon`: a path
-    /// the host serves or a `torchsnap-favicon://` URL. `None` when the
-    /// site has none.
-    pub favicon: Option<String>,
+    /// The favicon, to use as an `Icon::Favicon`. `None` when the site has
+    /// none.
+    pub favicon: Option<Favicon>,
 }
 
 impl CacheEntry {
@@ -62,7 +61,7 @@ impl CacheEntry {
         Self {
             title: title.map(str::to_owned),
             description: description.map(str::to_owned),
-            favicon: favicon.map(str::to_owned),
+            favicon: favicon.map(Favicon::new),
         }
     }
 }
@@ -72,7 +71,7 @@ impl From<wit::CacheEntry> for CacheEntry {
         Self {
             title: entry.title,
             description: entry.description,
-            favicon: entry.favicon,
+            favicon: entry.favicon.map(|favicon| Favicon::new(favicon.reference)),
         }
     }
 }
@@ -82,7 +81,9 @@ impl From<CacheEntry> for wit::CacheEntry {
         Self {
             title: entry.title,
             description: entry.description,
-            favicon: entry.favicon,
+            favicon: entry.favicon.map(|favicon| wit::Favicon {
+                reference: favicon.as_str().to_owned(),
+            }),
         }
     }
 }
@@ -192,8 +193,8 @@ pub fn favicon_or(domain: &str, fallback: Icon) -> Icon {
 
 /// The favicon reference of a cache entry as an icon, or `fallback` for a
 /// site without one.
-fn icon_of(favicon: Option<String>, fallback: Icon) -> Icon {
-    favicon.map_or(fallback, Icon::AssetIcon)
+fn icon_of(favicon: Option<Favicon>, fallback: Icon) -> Icon {
+    favicon.map_or(fallback, Icon::Favicon)
 }
 
 // =========================================================

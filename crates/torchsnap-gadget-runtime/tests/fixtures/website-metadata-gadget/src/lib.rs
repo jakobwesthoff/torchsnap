@@ -80,7 +80,7 @@ fn probe(method: String, payload: String) -> Result<String, String> {
 /// Compact, parseable serialisation of `LookupResult` for tests.
 ///
 /// `hit` carries title/description/favicon tag separated by colons.
-/// Empty strings stand in for `None`. The favicon tag is `asset-icon`
+/// Empty strings stand in for `None`. The favicon tag is `favicon`
 /// for a reference and `none` for a site without one, since the
 /// reference is a host temp-dir path not worth asserting against in
 /// integration tests.
@@ -90,7 +90,7 @@ fn format_result(r: LookupResult) -> String {
             let title = entry.title.as_deref().unwrap_or("");
             let desc = entry.description.as_deref().unwrap_or("");
             let icon = match entry.favicon {
-                Some(_) => "asset-icon",
+                Some(_) => "favicon",
                 None => "none",
             };
             format!("hit:{title}:{desc}:{icon}")

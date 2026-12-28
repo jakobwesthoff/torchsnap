@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Reads a tree of layout primitives, as gadget API 0.17 sends it: the
+//! Reads a tree of layout primitives, as gadget API 0.18 sends it: the
 //! JSON text is decoded strictly (`decode`), then walked once. Whatever is
 //! wrong refuses the whole tree with the node's path and the reason, so
 //! the author fixes it where it comes from; nothing is repaired. A text
@@ -690,11 +690,12 @@ fn actions_text_bytes(actions: &Actions<String>) -> usize {
 /// The bytes of an icon's value: a name, a path, a URL or an emoji.
 fn icon_text_bytes(icon: &Icon) -> usize {
     match icon {
-        Icon::HeroIcon(value)
-        | Icon::DataUrl(value)
-        | Icon::AssetIcon(value)
+        Icon::Hero(value)
         | Icon::Emoji(value)
-        | Icon::AppIcon(value) => value.len(),
+        | Icon::Asset(value)
+        | Icon::App(value)
+        | Icon::Data(value) => value.len(),
+        Icon::Favicon(favicon) => favicon.as_str().len(),
     }
 }
 
