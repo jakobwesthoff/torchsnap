@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
@@ -146,7 +147,7 @@ impl LauncherPort for ViewPort {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 

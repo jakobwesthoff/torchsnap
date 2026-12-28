@@ -18,6 +18,7 @@
 use std::path::{Path, PathBuf};
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::OpenLimit;
 
 use super::icon::SystemIcon;
@@ -53,10 +54,9 @@ pub struct SettingsPane {
     /// `SettingsDiscovery::icon`.
     pub icon_source: PathBuf,
 
-    /// The `AssetIcon` text of the pane's icon: the cached icon file, or
-    /// a template icon's URL. Populated during gadget setup; `None` until
-    /// then or if icon extraction failed.
-    pub icon_path: Option<String>,
+    /// The pane's icon. Populated during gadget setup; `None` until then
+    /// or if icon extraction failed.
+    pub icon: Option<EntryIcon>,
 }
 
 /// Discovers and manages system settings panes on the current

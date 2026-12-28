@@ -57,7 +57,8 @@ impl Action {
     }
 }
 
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcedEntry {
@@ -67,7 +68,7 @@ pub struct SourcedEntry {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<Icon>,
+    pub icon: Option<EntryIcon>,
     pub score: u32,
     /// UTF-16 offsets into `title` of the characters the query matched,
     /// as the host and the kit's list entry count them.
@@ -106,7 +107,7 @@ pub struct InlineView {
     pub content: torchsnap_ui_kit::Primitive<String>,
     /// The picture icons the content shows that passed the host's gate,
     /// with what the launcher draws for each.
-    pub icons: HashMap<torchsnap_ui_kit::Icon, Icon>,
+    pub icons: HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
     /// A gadget's refresh replaced the view the user was looking at.
     pub refreshed: bool,
     /// The host's parse of the content's markdown, by node path. Its
@@ -341,28 +342,15 @@ pub trait LauncherPort: Send + Sync + 'static {
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;
 
-    /// The encoded image behind an `Icon::AssetIcon` or `DataUrl`. `None` when it
-    /// cannot be read; the row then shows the fallback icon.
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes>;
-
-    /// Whether the host itself encoded the image behind `icon`: a file
-    /// below the root of core's icon cache. `LauncherJobs` decodes such an
-    /// icon on core's pool, and every other icon on the image pool, since a
-    /// gadget can name any file.
-    ///
-    /// The check is lexical, with no file system access: it runs on the
-    /// main thread, where a stat of a slow or hung mount would block the
-    /// UI, and only the host writes below the cache root, so a path cannot
-    /// be made to lead out of it except by `..` or `.`, which fail the
-    /// check.
-    fn is_host_icon(&self, _icon: &Icon) -> bool {
-        false
-    }
+    /// The encoded image behind a picture icon
+    /// ([`EntryIcon::is_picture`]). `None` when it cannot be read; the row
+    /// then shows the fallback icon.
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
 
     /// The share of the image pool whose turn the decode of `icon` takes:
     /// by default the gadget `owner` whose row shows it. A port that knows
-    /// a website's favicon by its path names the website instead.
-    fn decode_source(&self, owner: &GadgetId, _icon: &Icon) -> DecodeSource {
+    /// which website a favicon came from names the website instead.
+    fn decode_source(&self, owner: &GadgetId, _icon: &EntryIcon) -> DecodeSource {
         DecodeSource::Gadget(owner.clone())
     }
 

@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::OpenLimit;
 
 use super::icon::SystemIcon;
@@ -54,10 +55,9 @@ pub struct DiscoveredApp {
     /// as its English name in a German session.
     pub keywords: Vec<String>,
 
-    /// The `AssetIcon` text of the app's icon: the cached icon file, or
-    /// a template icon's URL. Populated during gadget setup; `None`
-    /// until then or if icon extraction failed.
-    pub icon_path: Option<String>,
+    /// The app's icon. Populated during gadget setup; `None` until then
+    /// or if icon extraction failed.
+    pub icon: Option<EntryIcon>,
 }
 
 /// Discovers and manages installed applications on the current

@@ -360,8 +360,6 @@ pub fn start(
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
-    // The launcher judges which icons the host made against this very
-    // cache, the one the gadgets write into.
     let icon_cache =
         Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
     let maintenance_frecency = Arc::clone(&frecency);
@@ -435,7 +433,6 @@ pub fn start(
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),
         metadata_service.favicon_store(),
-        icon_cache,
         Arc::clone(&source_registry),
     ));
     // The set of gadgets is final once the host started: the registry

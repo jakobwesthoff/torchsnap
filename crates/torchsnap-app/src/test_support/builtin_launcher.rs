@@ -273,7 +273,6 @@ impl BuiltinLauncher {
         let launcher = Arc::new(CoreLauncher::new(
             host,
             metadata.favicon_store(),
-            icon_cache,
             Arc::new(source_registry),
         ));
         Ok(Self {

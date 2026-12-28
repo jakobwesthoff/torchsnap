@@ -19,6 +19,7 @@ use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_ui::Effect;
 
 /// The probe of a bridge in a test: a start that reaches a window runs
@@ -4196,10 +4197,7 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     assert_eq!(greet.id, "greet");
     assert_eq!(greet.title, "Say Hello");
     assert_eq!(greet.subtitle.as_deref(), Some("Hello World WASM gadget"));
-    assert_eq!(
-        greet.icon,
-        Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".into()))
-    );
+    assert_eq!(greet.icon, Some(EntryIcon::Hero("hand-raised".into())));
     assert_eq!(greet.keywords, ["hello", "greet", "test"]);
     assert_eq!(
         greet.actions.primary,

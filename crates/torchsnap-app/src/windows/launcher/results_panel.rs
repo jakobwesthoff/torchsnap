@@ -8,13 +8,14 @@
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::Card;
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_ui_kit::Slot;
 
 use gpui::{
     App, Context, Corners, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, Pixels,
-    RenderImage, RenderOnce, ScrollEvent, Styled, WeakEntity, Window, div, prelude::*, px,
+    RenderOnce, ScrollEvent, Styled, WeakEntity, Window, div, prelude::*, px,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::FALLBACK_ICON_NAME;
@@ -28,8 +29,8 @@ use super::results::{Hovered, ROW_HEIGHT};
 use super::{
     FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
 };
-use crate::shared::launcher_parts::icons::{IconKey, IconState, template_icon_file};
-use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
+use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::shared::launcher_parts::{LauncherFooter, ResultRow, RowIcon};
 use crate::views::owner;
 
 /// What the card shows while a query has results: under a hairline the
@@ -147,12 +148,12 @@ impl Launcher {
             .map(|index| {
                 let entry = &self.results.entries()[index];
                 let clicked = entry.clone();
-                let (icon, picture) = self.row_icon(entry.icon.as_ref(), icon_pixels);
+                let icon = self.row_icon(entry.icon.as_ref(), icon_pixels);
                 ResultRow::new(format!("row:{index}"), entry.title.clone())
                     .title_highlights(entry.title_positions.clone())
                     .when_some(entry.subtitle.clone(), ResultRow::subtitle)
                     .subtitle_highlights(entry.subtitle_positions.clone())
-                    .icon(icon, picture)
+                    .icon(icon)
                     .selected(Some(index) == selected)
                     // The pointer selects a row only on arriving at it by a
                     // move (see `HoverGate`).
@@ -334,36 +335,33 @@ impl Launcher {
         }
     }
 
-    /// The icon of a result row, and its picture once the icon cache holds
-    /// it decoded at `icon_pixels`. A picture not asked for yet is asked
-    /// for by the next `request_visible_icons`; until then its box shows
-    /// the placeholder of a picture on its way.
-    pub(super) fn row_icon(
-        &self,
-        icon: Option<&Icon>,
-        icon_pixels: u32,
-    ) -> (Icon, Option<Arc<RenderImage>>) {
-        let fallback = || (Icon::HeroIcon(FALLBACK_ICON_NAME.to_owned()), None);
-        let (asset, drawn) = match icon {
-            None => return fallback(),
-            Some(Icon::HeroIcon(name)) => return (Icon::HeroIcon(name.clone()), None),
-            Some(Icon::Emoji(emoji)) => return (Icon::Emoji(emoji.clone()), None),
-            // The host rewrites an app icon into an asset icon before the
-            // launcher gets it.
-            Some(Icon::AppIcon(_)) => return fallback(),
-            // The row draws a template icon from its file.
-            Some(template @ Icon::AssetIcon(_)) if template_icon_file(template).is_some() => {
-                return (template.clone(), None);
-            }
-            Some(asset @ Icon::AssetIcon(path)) => (asset, Icon::AssetIcon(path.clone())),
-            Some(asset @ Icon::DataUrl(url)) => (asset, Icon::DataUrl(url.clone())),
+    /// What a result row draws for its icon, with the decoded picture of
+    /// one the icon cache holds at `icon_pixels`. A picture not asked for
+    /// yet is asked for by the next `request_visible_icons`; until then its
+    /// box shows the placeholder of a picture on its way.
+    pub(super) fn row_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32) -> RowIcon {
+        let fallback = || RowIcon::Hero(FALLBACK_ICON_NAME.to_owned());
+        let Some(icon) = icon else {
+            return fallback();
         };
-        let key = IconKey::new(asset.clone(), icon_pixels);
+        match icon {
+            EntryIcon::Hero(name) => return RowIcon::Hero(name.clone()),
+            EntryIcon::Emoji(emoji) => return RowIcon::Emoji(emoji.clone()),
+            // The row draws a template icon from its file.
+            EntryIcon::Template(template) => {
+                return RowIcon::Template(template.file().to_path_buf());
+            }
+            EntryIcon::Data(_)
+            | EntryIcon::GadgetFile { .. }
+            | EntryIcon::Favicon(_)
+            | EntryIcon::Cached(_) => {}
+        }
+        let key = IconKey::new(icon.clone(), icon_pixels);
         match self.icons.peek(&key) {
-            Some(IconState::Ready(image)) => (drawn, Some(image.clone())),
+            Some(IconState::Ready(image)) => RowIcon::Picture(Some(image.clone())),
             Some(IconState::Failed) => fallback(),
             Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => fallback(),
-            Some(IconState::Loading) | None => (drawn, None),
+            Some(IconState::Loading) | None => RowIcon::Picture(None),
         }
     }
 }

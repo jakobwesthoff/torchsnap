@@ -24,8 +24,9 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_ui_kit::Actions;
 
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
@@ -160,7 +161,7 @@ fn settings_page() -> SettingsPage {
 }
 
 /// Render and cache icons for each settings pane, populating
-/// their `icon_path` field. Returns the set of valid cache keys
+/// their `icon` field. Returns the set of valid cache keys
 /// for orphan cleanup.
 fn cache_pane_icons(
     icon_cache: &IconCache,
@@ -173,7 +174,7 @@ fn cache_pane_icons(
     for pane in panes.iter_mut() {
         let key = icon_key(&pane.id, theme.as_deref());
 
-        if let Some(path) = entry_icon(
+        if let Some(icon) = entry_icon(
             icon_cache,
             &ID,
             &key,
@@ -184,7 +185,7 @@ fn cache_pane_icons(
                     .context("draw the icon of a settings pane")
             },
         ) {
-            pane.icon_path = Some(path);
+            pane.icon = Some(icon);
         }
         valid_keys.insert(key);
     }
@@ -271,10 +272,9 @@ impl Search for SystemPreferencesGadget {
                 title: pane.name.clone(),
                 subtitle: Some("Settings".into()),
                 icon: Some(
-                    pane.icon_path
-                        .as_ref()
-                        .map(|p| Icon::AssetIcon(p.clone()))
-                        .unwrap_or_else(|| Icon::HeroIcon("cog-6-tooth".into())),
+                    pane.icon
+                        .clone()
+                        .unwrap_or_else(|| EntryIcon::Hero("cog-6-tooth".into())),
                 ),
                 keywords: pane
                     .keywords

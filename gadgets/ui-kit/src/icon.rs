@@ -17,3 +17,18 @@ pub enum Icon {
     /// A platform application identifier, such as a macOS bundle id.
     AppIcon(String),
 }
+
+impl Icon {
+    /// Whether the icon is a picture the host has to load, rather than a
+    /// glyph or an emoji it draws from the name alone.
+    pub fn is_picture(&self) -> bool {
+        match self {
+            Self::DataUrl(_) | Self::AssetIcon(_) | Self::AppIcon(_) => true,
+            Self::HeroIcon(_) | Self::Emoji(_) => false,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "icon_tests.rs"]
+mod tests;

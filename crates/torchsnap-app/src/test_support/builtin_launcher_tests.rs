@@ -252,7 +252,10 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
         .expect("the row carries the title of the page");
     assert_eq!(row.source.as_str(), "app-torchsnap-open-url");
     assert!(
-        matches!(row.icon, Some(torchsnap_ui_kit::Icon::AssetIcon(_))),
+        matches!(
+            row.icon,
+            Some(torchsnap_gadget_services::host_api::entry_icon::EntryIcon::Cached(_))
+        ),
         "the row shows the favicon the site served: {:?}",
         row.icon
     );

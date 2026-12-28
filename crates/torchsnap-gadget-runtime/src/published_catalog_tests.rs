@@ -15,10 +15,12 @@ use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::{Action as UiAction, Icon};
 
 use super::*;
-use crate::bindings::{IconGrants, resolve_catalog_entries_asset_icons};
+use crate::bindings::{IconGrants, accept_catalog_icons};
+use crate::test_trees::cached_icon;
 use torchsnap_base::console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::images::icons::ResolveAppIcon;
+use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
+use torchsnap_gadget_services::images::icons::{CachedIcon, ResolveAppIcon};
 
 // ---- helpers ------------------------------------------------
 
@@ -52,15 +54,17 @@ impl Rig {
         self.catalog.replace(tree, Some(7))
     }
 
-    /// The list as the host reads it, with icons passed through as sent.
-    fn entries(&self) -> Vec<CatalogEntry> {
-        self.catalog.snapshot(|_| Vec::new()).to_vec()
+    /// The published list, with its icons as the gadget sent them.
+    fn entries(&self) -> Vec<SentEntry> {
+        let state = self.catalog.state.read().expect("not poisoned");
+        state.raw.to_vec()
     }
 
     fn ids(&self) -> Vec<String> {
-        self.entries()
-            .into_iter()
-            .map(|entry| String::from(entry.id))
+        self.catalog
+            .snapshot(without_icons)
+            .iter()
+            .map(|entry| entry.id.to_string())
             .collect()
     }
 
@@ -71,6 +75,14 @@ impl Rig {
             .filter(|record| record.target == "gadget.catalog" && record.level == level)
             .collect()
     }
+}
+
+/// A read that keeps no icon and warns of nothing, for tests that are not
+/// about icons.
+fn without_icons(entries: &[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>) {
+    let entries = entries.iter().cloned();
+    let entries = entries.map(|entry| entry.and_then_icon(|_| None));
+    (entries.collect(), Vec::new())
 }
 
 // ---- conversion ---------------------------------------------
@@ -297,17 +309,17 @@ fn a_row_that_breaks_a_rule_refuses_the_whole_catalog_and_the_list_stays() {
 
 // ---- icons --------------------------------------------------
 
-struct Resolver(Option<&'static str>);
+struct Resolver(Option<CachedIcon>);
 
 impl ResolveAppIcon for Resolver {
-    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<String> {
-        self.0.map(str::to_owned)
+    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<CachedIcon> {
+        self.0.clone()
     }
 }
 
 fn through_the_gate(
     resolver: &dyn ResolveAppIcon,
-) -> impl FnOnce(&mut [CatalogEntry]) -> Vec<String> + '_ {
+) -> impl FnOnce(&[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>) + '_ {
     move |entries| {
         let cat = gid("cat");
         let grants = IconGrants {
@@ -315,7 +327,7 @@ fn through_the_gate(
             app_icons: Some(resolver),
             favicons: false,
         };
-        resolve_catalog_entries_asset_icons(entries, &grants)
+        accept_catalog_icons(entries, &grants)
     }
 }
 
@@ -330,27 +342,24 @@ fn icons_pass_the_asset_gate_when_the_list_is_read() {
         titled("app").icon(Icon::AppIcon("com.example.App".into())),
     ]));
 
-    let resolver = Resolver(Some("/cache/app.webp"));
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let cached = cached_icon(dir.path(), "app");
+    let resolver = Resolver(Some(cached.clone()));
     let entries = rig.catalog.snapshot(through_the_gate(&resolver));
 
-    let icons: Vec<Option<Icon>> = entries.iter().map(|e| e.icon.clone()).collect();
+    let icons: Vec<Option<EntryIcon>> = entries.iter().map(|e| e.icon.clone()).collect();
     assert_eq!(
         icons,
         [
             None,
             None,
             None,
-            Some(Icon::AssetIcon(
-                "torchsnap-gadget://localhost/cat/assets/a.svg".into()
-            )),
-            Some(Icon::AssetIcon("/cache/app.webp".into())),
+            Some(EntryIcon::GadgetFile {
+                gadget: gid("cat"),
+                path: GadgetAssetPath::parse("assets/a.svg").expect("a relative path"),
+            }),
+            Some(EntryIcon::Cached(cached)),
         ]
-    );
-    assert_eq!(rig.ids().len(), 5, "an entry whose icon is dropped stays");
-    assert_eq!(
-        rig.records(Level::Warn).len(),
-        3,
-        "one warning per dropped icon"
     );
 }
 
@@ -371,9 +380,9 @@ fn icons_are_resolved_once_per_published_list() {
     let rig = Rig::new();
     let calls = Cell::new(0);
     let counting = || {
-        |_: &mut [CatalogEntry]| {
+        |entries: &[SentEntry]| {
             calls.set(calls.get() + 1);
-            Vec::new()
+            without_icons(entries)
         }
     };
     rig.publish(&tree(&[titled("a")]));
@@ -389,18 +398,18 @@ fn icons_are_resolved_once_per_published_list() {
     assert_eq!(entries[0].id, "b");
 }
 
-/// Answers no path on its first call and `path` on every later one, as an
+/// Answers no file on its first call and `icon` on every later one, as an
 /// icon cache that could not extract an icon the first time does.
 struct MissesOnce {
     calls: Mutex<u32>,
-    path: &'static str,
+    icon: CachedIcon,
 }
 
 impl ResolveAppIcon for MissesOnce {
-    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<String> {
+    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<CachedIcon> {
         let mut calls = self.calls.lock().expect("not poisoned");
         *calls += 1;
-        (*calls > 1).then(|| self.path.to_owned())
+        (*calls > 1).then(|| self.icon.clone())
     }
 }
 
@@ -410,11 +419,13 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
     rig.publish(&tree(&[
         titled("app").icon(Icon::AppIcon("com.example.App".into()))
     ]));
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let cached = cached_icon(dir.path(), "app");
     let resolver = MissesOnce {
         calls: Mutex::new(0),
-        path: "/cache/app.webp",
+        icon: cached.clone(),
     };
-    let gate = |entries: &mut [CatalogEntry]| through_the_gate(&resolver)(entries);
+    let gate = |entries: &[SentEntry]| through_the_gate(&resolver)(entries);
 
     let first = rig.catalog.snapshot(gate);
     assert_eq!(first[0].icon, None, "the first read misses");
@@ -422,7 +433,7 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
 
     assert_eq!(
         second[0].icon,
-        Some(Icon::AssetIcon("/cache/app.webp".into())),
+        Some(EntryIcon::Cached(cached)),
         "the list with the missed icon was not kept"
     );
     assert_eq!(
@@ -450,9 +461,9 @@ fn the_warnings_of_a_list_are_written_once() {
 fn a_list_resolved_while_a_publish_came_in_is_not_kept_for_the_new_one() {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("old")]));
-    let read = rig.catalog.snapshot(|_| {
+    let read = rig.catalog.snapshot(|entries| {
         rig.publish(&tree(&[titled("new")]));
-        Vec::new()
+        without_icons(entries)
     });
     assert_eq!(
         read[0].id, "old",
@@ -467,7 +478,7 @@ fn a_list_resolved_while_a_publish_came_in_is_not_kept_for_the_new_one() {
 fn a_list_taken_before_a_publish_stays_as_it_was() {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("a")]));
-    let before = rig.catalog.snapshot(|_| Vec::new());
+    let before = rig.catalog.snapshot(without_icons);
     rig.publish(&tree(&[titled("b"), titled("c")]));
     assert_eq!(before.len(), 1);
     assert_eq!(before[0].id, "a");
@@ -483,7 +494,7 @@ fn a_publish_through_one_handle_is_read_through_the_other() {
 
     in_the_store.replace(&tree(&[titled("a")]), None);
 
-    let read = catalog.snapshot(|_| Vec::new());
+    let read = catalog.snapshot(without_icons);
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].id, "a");
 }

@@ -118,7 +118,7 @@ fn app_icons_come_from_the_workspace() {
     let platform =
         torchsnap_platform::macos::platform(&torchsnap_platform::PlatformSinks::discard());
     let backend = MockLauncher::new(platform);
-    let icon = Icon::AssetIcon("/System/Applications/Calculator.app".into());
+    let icon = super::app_icon(std::path::Path::new("/System/Applications/Calculator.app"));
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
     assert_eq!(bytes.format, IconFormat::Png);
     assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
@@ -152,7 +152,7 @@ fn app_icons_come_from_the_desktop_file() {
     );
     let backend = MockLauncher::new(platform);
 
-    let icon = Icon::AssetIcon(desktop_file.display().to_string());
+    let icon = super::app_icon(&desktop_file);
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
 
     assert_eq!(bytes.format, IconFormat::Png);

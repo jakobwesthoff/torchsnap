@@ -2,9 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_trees::cached_icon;
 use serde_json::{Value, json};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
+use torchsnap_gadget_services::images::icons::CachedIcon;
 use torchsnap_ui_kit::{Action, Icon};
 
 use super::*;
@@ -87,7 +90,7 @@ fn rows_become_entries_with_every_field_and_the_commands_untouched() {
     assert_eq!(entries[0].id, "b");
     assert_eq!(entries[0].title, "Beta");
     assert_eq!(entries[0].subtitle.as_deref(), Some("Second"));
-    assert_eq!(entries[0].icon, Some(Icon::HeroIcon("bolt".into())));
+    assert_eq!(entries[0].icon, Some(EntryIcon::Hero("bolt".into())));
     assert_eq!(entries[0].score, 900);
     assert_eq!(entries[0].title_positions.0, vec![0, 2]);
     assert_eq!(entries[0].subtitle_positions.0, vec![1]);
@@ -391,19 +394,12 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     else {
         panic!("expected rows and an offer");
     };
-    assert_eq!(
-        entries[0].icon,
-        Some(Icon::AssetIcon(
-            "torchsnap-gadget://localhost/calc/assets/a.png".into()
-        ))
-    );
+    assert_eq!(entries[0].icon, Some(calc_file("assets/a.png")));
     assert_eq!(entries[1].icon, None);
     assert_eq!(entries[2].icon, None);
     assert_eq!(
         offer.icons.get(&Icon::AssetIcon("assets/b.png".into())),
-        Some(&Icon::AssetIcon(
-            "torchsnap-gadget://localhost/calc/assets/b.png".into()
-        ))
+        Some(&calc_file("assets/b.png"))
     );
     assert_eq!(
         offer.icons.get(&Icon::AssetIcon("C:\\x.png".into())),
@@ -414,12 +410,14 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
 
 #[test]
 fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
-    struct Resolver;
+    struct Resolver(tempfile::TempDir);
     impl ResolveAppIcon for Resolver {
-        fn resolve(&self, _: &GadgetId, identifier: &str) -> Option<String> {
-            Some(format!("/cache/{identifier}.png"))
+        fn resolve(&self, _: &GadgetId, identifier: &str) -> Option<CachedIcon> {
+            Some(cached_icon(self.0.path(), identifier))
         }
     }
+    let resolver = Resolver(tempfile::tempdir().expect("a temp dir"));
+    let cached = |identifier| EntryIcon::Cached(cached_icon(resolver.0.path(), identifier));
     let rows = rows_tree(vec![
         ui::item("a", "A")
             .icon(Icon::AppIcon("com.x".into()))
@@ -428,7 +426,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     let inline = inline_of("t", json!({ "icon": { "icon": { "app_icon": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
-        &grants(&gid("calc"), Some(&Resolver)),
+        &grants(&gid("calc"), Some(&resolver)),
         true,
     );
     assert!(converted.warnings.is_empty());
@@ -439,14 +437,19 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     else {
         panic!("expected rows and an offer");
     };
-    assert_eq!(
-        entries[0].icon,
-        Some(Icon::AssetIcon("/cache/com.x.png".into()))
-    );
+    assert_eq!(entries[0].icon, Some(cached("com.x")));
     assert_eq!(
         offer.icons.get(&Icon::AppIcon("com.y".into())),
-        Some(&Icon::AssetIcon("/cache/com.y.png".into()))
+        Some(&cached("com.y"))
     );
+}
+
+/// The file at `path` of the package of the `calc` gadget.
+fn calc_file(path: &str) -> EntryIcon {
+    EntryIcon::GadgetFile {
+        gadget: gid("calc"),
+        path: GadgetAssetPath::parse(path).expect("a path inside the package"),
+    }
 }
 
 // ---- views -----------------------------------------------
@@ -517,9 +520,7 @@ fn a_view_s_tables_are_taken_by_path_from_its_tree() {
     );
     assert_eq!(
         view.icons.get(&Icon::AssetIcon("assets/i.png".into())),
-        Some(&Icon::AssetIcon(
-            "torchsnap-gadget://localhost/calc/assets/i.png".into()
-        ))
+        Some(&calc_file("assets/i.png"))
     );
     let rows = view
         .collection("pane/rows")

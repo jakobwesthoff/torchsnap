@@ -12,7 +12,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
+use torchsnap_gadget_services::images::icons::TemplateIcon;
 use torchsnap_ui_kit::Action;
 
 #[test]
@@ -170,7 +172,7 @@ fn app(name: &str) -> DiscoveredApp {
         path: PathBuf::from(format!("/Applications/{name}.app")),
         bundle_id: Some(format!("test.{name}")),
         keywords: Vec::new(),
-        icon_path: None,
+        icon: None,
     }
 }
 
@@ -388,16 +390,13 @@ fn an_entry_carries_its_apps_texts_and_actions() {
 #[test]
 fn an_app_without_an_icon_shows_the_rocket() {
     let mut safari = app("Safari");
-    safari.icon_path = None;
+    safari.icon = None;
     assert_eq!(
         catalog_entry(&safari).icon,
-        Some(Icon::HeroIcon("rocket-launch".into()))
+        Some(EntryIcon::Hero("rocket-launch".into()))
     );
-    safari.icon_path = Some("/icons/safari.webp".into());
-    assert_eq!(
-        catalog_entry(&safari).icon,
-        Some(Icon::AssetIcon("/icons/safari.webp".into()))
-    );
+    safari.icon = Some(EntryIcon::Emoji("x".into()));
+    assert_eq!(catalog_entry(&safari).icon, safari.icon);
 }
 
 #[test]
@@ -451,12 +450,12 @@ fn cached_ids(gadget: &AppLauncherGadget) -> Vec<String> {
     cache.apps.iter().map(|app| app.id.clone()).collect()
 }
 
-fn cached_icon_paths(gadget: &AppLauncherGadget) -> Vec<String> {
+fn cached_icons(gadget: &AppLauncherGadget) -> Vec<EntryIcon> {
     let cache = gadget.cache.read().expect("app cache not poisoned");
     cache
         .apps
         .iter()
-        .filter_map(|app| app.icon_path.clone())
+        .filter_map(|app| app.icon.clone())
         .collect()
 }
 
@@ -738,7 +737,7 @@ fn a_failed_refresh_keeps_the_list_and_the_icon_files() {
     let gadget = gadget_with(dir.path(), discovery);
     gadget.enable().expect("discovery succeeds");
     let ids = cached_ids(&gadget);
-    let icons = cached_icon_paths(&gadget);
+    let icons = cached_icons(&gadget);
     assert_eq!(ids.len(), 2);
     assert_eq!(icons.len(), 2);
     make_due(&gadget);
@@ -747,9 +746,13 @@ fn a_failed_refresh_keeps_the_list_and_the_icon_files() {
 
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(cached_ids(&gadget), ids);
-    assert_eq!(cached_icon_paths(&gadget), icons);
+    assert_eq!(cached_icons(&gadget), icons);
     assert_eq!(files_below(dir.path()).len(), 2);
-    assert!(icons.iter().all(|path| Path::new(path).exists()));
+    assert!(
+        icons
+            .iter()
+            .all(|icon| matches!(icon, EntryIcon::Cached(cached) if cached.path().exists()))
+    );
 }
 
 #[test]
@@ -934,7 +937,7 @@ fn a_rescan_replaces_the_list_and_the_icons_and_reports_the_count() {
             "/Applications/Four.app"
         ]
     );
-    assert_eq!(cached_icon_paths(&gadget).len(), 3);
+    assert_eq!(cached_icons(&gadget).len(), 3);
     assert_eq!(files_below(dir.path()).len(), 3, "the icon of One is gone");
 }
 
@@ -1040,7 +1043,7 @@ fn a_failed_rescan_keeps_the_list_and_the_icons_and_says_why() {
     let gadget = gadget_with(dir.path(), discovery);
     gadget.enable().expect("discovery succeeds");
     let ids = cached_ids(&gadget);
-    let icons = cached_icon_paths(&gadget);
+    let icons = cached_icons(&gadget);
 
     let reply = rescan(&gadget);
 
@@ -1053,7 +1056,7 @@ fn a_failed_rescan_keeps_the_list_and_the_icons_and_says_why() {
     );
     assert_eq!(reply.notice, None);
     assert_eq!(cached_ids(&gadget), ids);
-    assert_eq!(cached_icon_paths(&gadget), icons);
+    assert_eq!(cached_icons(&gadget), icons);
     assert_eq!(files_below(dir.path()).len(), 2);
 }
 
@@ -1250,8 +1253,10 @@ fn an_app_with_a_template_icon_shows_its_svg_and_caches_nothing() {
     extract_icons(&cache, &discovery, &mut apps);
 
     assert_eq!(
-        apps[0].icon_path.as_deref(),
-        Some(torchsnap_gadget_services::images::icons::template_icon_url(&svg).as_str())
+        apps[0].icon,
+        Some(EntryIcon::Template(
+            TemplateIcon::new(svg.clone()).expect("an absolute path"),
+        ))
     );
     assert!(files_below(dir.path()).is_empty());
 }

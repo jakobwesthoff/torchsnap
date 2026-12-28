@@ -309,7 +309,7 @@ impl ImageIntake {
         warnings: &mut Vec<String>,
     ) -> Option<Vec<u8>> {
         let assets = self.assets.as_ref()?;
-        if !crate::bindings::is_package_asset_path(path) {
+        if torchsnap_gadget_services::host_api::entry_icon::GadgetAssetPath::parse(path).is_err() {
             warnings.push(format!(
                 "The image file {path:?} of {of} is no path inside the gadget's package; it shows the placeholder"
             ));

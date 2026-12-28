@@ -606,7 +606,7 @@ async fn a_cached_favicon_tells_the_store_its_website() {
     let Icon::AssetIcon(favicon_url) = metadata.favicon else {
         panic!("the row has no stored favicon");
     };
-    let (key, _extension) =
+    let favicon =
         super::favicon_url::parse_host_favicon_url(&favicon_url).expect("a host favicon URL");
 
     let host = url::Url::parse(&env.server.base_url())
@@ -615,7 +615,7 @@ async fn a_cached_favicon_tells_the_store_its_website() {
         .expect("the mock server has a host")
         .to_owned();
     assert_eq!(
-        restarted.favicon_store().website_of(key),
+        restarted.favicon_store().website_of(favicon.key()),
         Some(crate::images::image_pool::DecodeSource::Website(host))
     );
 }

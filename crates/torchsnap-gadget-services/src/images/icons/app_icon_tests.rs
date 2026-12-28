@@ -89,15 +89,12 @@ fn resolve_with_caches_on_cold_miss() {
     );
 
     let path = result.expect("should resolve to a cached path");
-    assert!(path.ends_with(".webp"), "cached file should be WebP");
     assert!(
-        std::path::Path::new(&path).is_absolute(),
-        "cached path should be absolute"
+        path.path().extension() == Some("webp".as_ref()),
+        "cached file should be WebP"
     );
-    assert!(
-        std::path::Path::new(&path).exists(),
-        "cached file should exist on disk"
-    );
+    assert!(path.path().is_absolute(), "cached path should be absolute");
+    assert!(path.path().exists(), "cached file should exist on disk");
     assert_eq!(extract_calls.get(), 1);
 }
 
@@ -197,8 +194,8 @@ fn the_resolver_asks_the_lookup_of_the_cache() {
         .resolve(&gid("test-gadget"), "com.example.known")
         .expect("a known identifier resolves");
 
-    assert!(path.ends_with(".webp"));
-    assert!(std::path::Path::new(&path).exists());
+    assert!(path.path().extension() == Some("webp".as_ref()));
+    assert!(path.path().exists());
     assert_eq!(lookup.extractions.load(Ordering::SeqCst), 1);
     assert_eq!(
         resolver.resolve(&gid("test-gadget"), "com.example.unknown"),

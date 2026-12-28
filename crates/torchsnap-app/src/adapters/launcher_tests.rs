@@ -13,6 +13,8 @@ use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
+use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
+use torchsnap_gadget_services::images::icons::IconCache;
 
 #[test]
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
@@ -32,7 +34,6 @@ fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
 #[test]
 fn the_favicons_of_one_website_decode_in_that_websites_share() {
     use torchsnap_gadget_services::images::image_pool::DecodeSource;
-    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let fixture = fixture(&[]);
     for url in [
@@ -41,7 +42,7 @@ fn the_favicons_of_one_website_decode_in_that_websites_share() {
     ] {
         let key = StorageKey::new(url).to_string();
         fixture.favicons.learn_website(&key, url);
-        let favicon = asset(&host_favicon_url(&key, "svg"));
+        let favicon = favicon(&format!("{key}.svg"));
         assert_eq!(
             favicon_source(&favicon, &fixture.favicons),
             Some(DecodeSource::Website("cdn.example.com".to_owned())),
@@ -53,17 +54,13 @@ fn the_favicons_of_one_website_decode_in_that_websites_share() {
 #[test]
 fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
     use torchsnap_gadget_services::images::image_pool::DecodeSource;
-    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let fixture = fixture(&[]);
     let key = StorageKey::new("https://unseen.example/i.svg").to_string();
-    let url = host_favicon_url(&key, "svg");
-    let stored = url
-        .strip_prefix(HOST_FAVICON_SCHEME)
-        .expect("the formatter writes the scheme");
+    let stored = format!("{key}.svg");
     assert_eq!(
-        favicon_source(&asset(&url), &fixture.favicons),
-        Some(DecodeSource::Website(stored.to_owned()))
+        favicon_source(&favicon(&stored), &fixture.favicons),
+        Some(DecodeSource::Website(stored))
     );
 }
 
@@ -71,9 +68,9 @@ fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
 fn icons_that_are_no_favicon_decode_in_their_gadgets_share() {
     let fixture = fixture(&[]);
     for other in [
-        Icon::AssetIcon("torchsnap-gadget://calculator/icon.png".into()),
-        Icon::DataUrl("data:image/png;base64,AAAA".to_owned()),
-        Icon::HeroIcon("star".to_owned()),
+        asset("icon.png"),
+        data("data:image/png;base64,AAAA".to_owned()),
+        EntryIcon::Hero("star".to_owned()),
     ] {
         assert_eq!(favicon_source(&other, &fixture.favicons), None, "{other:?}");
     }
@@ -456,16 +453,33 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
     }
 }
 
-fn asset(path: &str) -> Icon {
-    Icon::AssetIcon(path.into())
+/// The file at `path` of the fixture's gadget.
+fn asset(path: &str) -> EntryIcon {
+    file_of("pictured", path)
+}
+
+fn file_of(gadget: &str, path: &str) -> EntryIcon {
+    EntryIcon::GadgetFile {
+        gadget: gid(gadget),
+        path: GadgetAssetPath::parse(path).expect("a path inside the package"),
+    }
+}
+
+fn data(url: String) -> EntryIcon {
+    EntryIcon::Data(DataUrl::new(url).expect("within the limit"))
+}
+
+/// The favicon the store holds as `file_name`.
+fn favicon(file_name: &str) -> EntryIcon {
+    EntryIcon::Favicon(FaviconRef::parse(file_name).expect("a favicon's file name"))
 }
 
 #[test]
 fn a_data_url_icon_gives_its_image() {
     let fixture = fixture(&[]);
     let url = data_url(&encoded(8, image::ImageFormat::Png));
-    let icon = icon_bytes_of(&Icon::DataUrl(url), &fixture.favicons, &fixture.registry)
-        .expect("the image is read");
+    let icon =
+        icon_bytes_of(&data(url), &fixture.favicons, &fixture.registry).expect("the image is read");
     assert_eq!(icon.format, crate::ports::launcher::IconFormat::Png);
 }
 
@@ -478,7 +492,7 @@ fn a_data_url_icon_that_is_no_image_of_a_known_format_gives_none() {
         "data:text/plain;base64,AAAA".to_owned(),
         "data:image/png;base64,!!".to_owned(),
     ] {
-        let icon = Icon::DataUrl(url);
+        let icon = data(url);
         assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
     }
 }
@@ -487,27 +501,26 @@ fn a_data_url_icon_that_is_no_image_of_a_known_format_gives_none() {
 fn a_relative_asset_icon_reads_the_file_from_the_gadget() {
     let png = encoded(8, image::ImageFormat::Png);
     let fixture = fixture(&[("assets/icon.png", &png)]);
-    let icon = asset("torchsnap-gadget://localhost/pictured/assets/icon.png");
+    let icon = asset("assets/icon.png");
     let read =
         icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).expect("the file is read");
     assert_eq!(read.bytes, png);
 }
 
+/// A `GadgetAssetPath` cannot spell these, and the source refuses them
+/// on its own as well.
 #[test]
-fn a_relative_asset_icon_cannot_leave_the_gadget() {
+fn a_gadget_source_does_not_read_a_path_that_leaves_it() {
     let fixture = fixture(&[]);
-    let outside = fixture.outside.display();
+    let outside = fixture.outside.display().to_string();
+    let source = fixture.registry.get(&gid("pictured")).expect("registered");
     for path in [
-        "torchsnap-gadget://localhost/pictured/../secret.png".to_owned(),
-        "torchsnap-gadget://localhost/pictured/assets/../../secret.png".to_owned(),
-        format!("torchsnap-gadget://localhost/pictured/{outside}"),
-        format!("torchsnap-gadget://localhost/pictured//{outside}"),
-        "torchsnap-gadget://localhost/pictured/..\\secret.png".to_owned(),
+        "../secret.png",
+        "assets/../../secret.png",
+        outside.as_str(),
+        "..\\secret.png",
     ] {
-        assert!(
-            icon_bytes_of(&asset(&path), &fixture.favicons, &fixture.registry).is_none(),
-            "{path}"
-        );
+        assert!(source.read_file_capped(path, u64::MAX).is_err(), "{path}");
     }
 }
 
@@ -516,7 +529,7 @@ fn a_relative_asset_icon_cannot_follow_a_link_out_of_the_gadget() {
     let fixture = fixture(&[]);
     std::os::unix::fs::symlink(&fixture.outside, fixture.gadget_root.join("link.png"))
         .expect("the link is created");
-    let icon = asset("torchsnap-gadget://localhost/pictured/link.png");
+    let icon = asset("link.png");
     assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
 }
 
@@ -524,16 +537,14 @@ fn a_relative_asset_icon_cannot_follow_a_link_out_of_the_gadget() {
 fn a_relative_asset_icon_of_an_unknown_gadget_or_a_missing_file_gives_none() {
     let png = encoded(8, image::ImageFormat::Png);
     let fixture = fixture(&[("icon.png", &png)]);
-    for path in [
-        "torchsnap-gadget://localhost/other/icon.png",
-        "torchsnap-gadget://localhost/pictured/missing.png",
-        "torchsnap-gadget://localhost/pictured",
-        "torchsnap-gadget://localhost/pictured/",
-        "torchsnap-gadget://other-host/pictured/icon.png",
+    for icon in [
+        file_of("other", "icon.png"),
+        asset("missing.png"),
+        asset("."),
     ] {
         assert!(
-            icon_bytes_of(&asset(path), &fixture.favicons, &fixture.registry).is_none(),
-            "{path}"
+            icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none(),
+            "{icon:?}"
         );
     }
 }
@@ -545,7 +556,7 @@ fn a_gadget_file_over_the_limits_is_refused() {
     let too_wide = encoded(gadget_icon::MAX_SIDE + 1, image::ImageFormat::Png);
     let fixture = fixture(&[("long.png", &too_long), ("wide.png", &too_wide)]);
     for name in ["long.png", "wide.png"] {
-        let icon = asset(&format!("torchsnap-gadget://localhost/pictured/{name}"));
+        let icon = asset(name);
         assert!(
             icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none(),
             "{name}"
@@ -565,15 +576,13 @@ fn a_website_favicon_resolves_through_the_favicon_store() {
         )
         .stored()
         .expect("the favicon is stored");
-    let url = format!(
-        "torchsnap-favicon://localhost/{}.{}",
-        stored.key, stored.ext
-    );
-    let icon = icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry)
-        .expect("the favicon is read");
+    let stored = favicon(&format!("{}.{}", stored.key, stored.ext));
+    let icon =
+        icon_bytes_of(&stored, &fixture.favicons, &fixture.registry).expect("the favicon is read");
     assert_eq!(icon.format, crate::ports::launcher::IconFormat::Webp);
-    let unknown = "torchsnap-favicon://localhost/0000.webp";
-    assert!(icon_bytes_of(&asset(unknown), &fixture.favicons, &fixture.registry).is_none());
+    let unknown = torchsnap_storage::StorageKey::new("https://example.org/other.png");
+    let unknown = favicon(&format!("{}.webp", &*unknown));
+    assert!(icon_bytes_of(&unknown, &fixture.favicons, &fixture.registry).is_none());
 }
 
 #[test]
@@ -586,7 +595,8 @@ fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
         .expect("nothing else holds the registry")
         .insert(gid("recorded"), source.clone());
 
-    let bytes = gadget_asset_bytes(&fixture.registry, "localhost/recorded/assets/icon.png");
+    let path = GadgetAssetPath::parse("assets/icon.png").expect("a relative path");
+    let bytes = gadget_asset_bytes(&fixture.registry, &gid("recorded"), &path);
 
     assert_eq!(bytes, Some(b"picture".to_vec()));
     assert_eq!(
@@ -623,60 +633,11 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
         .expect("nothing else holds the registry")
         .insert(gid("lying"), source);
 
-    let icon = asset("torchsnap-gadget://localhost/lying/icon.png");
+    let icon = file_of("lying", "icon.png");
     let read =
         icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).expect("the icon is read");
 
     assert_eq!(read.bytes, png);
-}
-
-#[test]
-fn a_favicon_url_with_a_key_that_is_no_hash_gives_none() {
-    let fixture = fixture(&[]);
-    let stored = fixture
-        .favicons
-        .store(
-            "https://example.org/favicon.png",
-            &encoded(16, image::ImageFormat::Png),
-            "image/png",
-        )
-        .stored()
-        .expect("the favicon is stored");
-    for url in [
-        "torchsnap-favicon://localhost/a.png".to_owned(),
-        "torchsnap-favicon://localhost/\u{e9}.png".to_owned(),
-        format!(
-            "torchsnap-favicon://localhost/{}.{}?x",
-            stored.key, stored.ext
-        ),
-        format!("torchsnap-favicon://localhost/{}/../../x.png", stored.key),
-        format!("torchsnap-favicon://localhost/{}.exe", stored.key),
-    ] {
-        assert!(
-            icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry).is_none(),
-            "{url}"
-        );
-    }
-}
-
-#[test]
-fn a_favicon_url_cannot_reach_an_image_outside_the_cache() {
-    let fixture = fixture(&[]);
-    let dir = fixture.outside.parent().expect("the temp dir");
-    // The relative key walks up from `a/b/favicons` to `secret.png`.
-    let cache = dir.join("a/b/favicons");
-    std::fs::create_dir_all(&cache).expect("the cache folder is created");
-    let favicons = FaviconStore::new(cache);
-    let absolute = fixture.outside.display();
-    for url in [
-        "torchsnap-favicon://localhost/../../secret.png".to_owned(),
-        format!("torchsnap-favicon://localhost/{absolute}"),
-    ] {
-        assert!(
-            icon_bytes_of(&asset(&url), &favicons, &fixture.registry).is_none(),
-            "{url}"
-        );
-    }
 }
 
 const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
@@ -691,12 +652,9 @@ fn a_website_favicon_stored_as_svg_is_read() {
         .stored()
         .expect("the favicon is stored");
     assert_eq!(stored.ext, "svg");
-    let url = format!(
-        "torchsnap-favicon://localhost/{}.{}",
-        stored.key, stored.ext
-    );
-    let icon = icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry)
-        .expect("the favicon is read");
+    let stored = favicon(&format!("{}.{}", stored.key, stored.ext));
+    let icon =
+        icon_bytes_of(&stored, &fixture.favicons, &fixture.registry).expect("the favicon is read");
     assert_eq!(icon.format, crate::ports::launcher::IconFormat::Svg);
 }
 
@@ -707,12 +665,12 @@ fn an_svg_data_url_icon_and_an_svg_gadget_file_are_read() {
         "data:image/svg+xml,{}",
         "%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E"
     );
-    let data = icon_bytes_of(&Icon::DataUrl(url), &fixture.favicons, &fixture.registry);
+    let data = icon_bytes_of(&data(url), &fixture.favicons, &fixture.registry);
     assert_eq!(
         data.map(|icon| icon.format),
         Some(crate::ports::launcher::IconFormat::Svg)
     );
-    let file = asset("torchsnap-gadget://localhost/pictured/icon.svg");
+    let file = asset("icon.svg");
     let file = icon_bytes_of(&file, &fixture.favicons, &fixture.registry);
     assert_eq!(
         file.map(|icon| icon.format),
@@ -721,19 +679,35 @@ fn an_svg_data_url_icon_and_an_svg_gadget_file_are_read() {
 }
 
 #[test]
-fn an_absolute_path_reads_the_cached_file_and_other_urls_give_none() {
+fn an_icon_of_the_hosts_cache_reads_the_cached_file() {
     let fixture = fixture(&[]);
-    let path = fixture.outside.to_str().expect("a UTF-8 path");
-    assert!(icon_bytes_of(&asset(path), &fixture.favicons, &fixture.registry).is_some());
-    for url in ["https://example.org/a.png", "file:///etc/hosts"] {
-        assert!(icon_bytes_of(&asset(url), &fixture.favicons, &fixture.registry).is_none());
-    }
+    let dir = fixture.outside.parent().expect("the temp dir");
+    let cached = IconCache::new(dir.join("icons"))
+        .ensure_icon(
+            &gid("pictured"),
+            &torchsnap_storage::StorageKey::new("app"),
+            None,
+            || Ok(Some(image::DynamicImage::new_rgba8(8, 8))),
+        )
+        .expect("the icon is cached");
+
+    let read = icon_bytes_of(
+        &EntryIcon::Cached(cached),
+        &fixture.favicons,
+        &fixture.registry,
+    )
+    .expect("the file is read");
+
+    assert_eq!(read.format, crate::ports::launcher::IconFormat::Webp);
 }
 
 #[test]
 fn heroicons_and_emoji_have_no_file() {
     let fixture = fixture(&[]);
-    for icon in [Icon::HeroIcon("cube".into()), Icon::Emoji("🧮".into())] {
+    for icon in [
+        EntryIcon::Hero("cube".into()),
+        EntryIcon::Emoji("🧮".into()),
+    ] {
         assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
     }
 }
@@ -859,16 +833,10 @@ fn launcher_over<G: Gadget + 'static>(
         GadgetSourceKind::Builtin,
     )
     .expect("the gadget registers");
-    let icon_cache = Arc::clone(&context.icon_cache);
     host.initialize_and_start();
     let host = Arc::new(host);
     host.start_gadgets();
-    let launcher = CoreLauncher::new(
-        Arc::clone(&host),
-        metadata.favicon_store(),
-        icon_cache,
-        Arc::default(),
-    );
+    let launcher = CoreLauncher::new(Arc::clone(&host), metadata.favicon_store(), Arc::default());
     runtime::block_on(host.search(query, sink));
     (launcher, dir)
 }
@@ -1068,66 +1036,6 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
         outcome.expect("an unknown entry is not an error"),
         PostAction::KeepOpen
     );
-}
-
-// ---------------------------------------------------------
-// Icons the host made
-// ---------------------------------------------------------
-
-#[test]
-fn a_file_below_the_root_is_below_it() {
-    let root = Path::new("/cache/icons");
-    assert!(is_below(
-        Path::new("/cache/icons/app-torchsnap-launcher/ab/abcdef.webp"),
-        root
-    ));
-}
-
-#[test]
-fn a_path_that_only_looks_like_the_root_is_not_below_it() {
-    let root = Path::new("/cache/icons");
-    for path in [
-        "/cache/icons",
-        "/cache/icons/",
-        "/cache/icons-evil/x.webp",
-        "/cache/iconsx/x.webp",
-        "/cache/other/x.webp",
-        "icons/x.webp",
-    ] {
-        assert!(!is_below(Path::new(path), root), "{path}");
-    }
-}
-
-#[test]
-fn a_dot_or_dot_dot_segment_leaves_the_host_icons() {
-    let root = Path::new("/cache/icons");
-    for path in [
-        "/cache/icons/../secret.png",
-        "/cache/icons/a/../../secret.png",
-        "/cache/icons/./x.webp",
-        "/cache/icons/a/./x.webp",
-    ] {
-        assert!(!is_below(Path::new(path), root), "{path}");
-    }
-}
-
-#[test]
-fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
-    let (launcher, dir) = launcher_after_a_search();
-    let root = dir.path().join("icons");
-    let below = Icon::AssetIcon(
-        root.join("app-torchsnap-launcher/ab/abcdef.webp")
-            .display()
-            .to_string(),
-    );
-    let sibling = Icon::AssetIcon(format!("{}-evil/x.webp", root.display()));
-    let dotted = Icon::AssetIcon(root.join("../x.webp").display().to_string());
-
-    assert!(launcher.is_host_icon(&below));
-    assert!(!launcher.is_host_icon(&sibling));
-    assert!(!launcher.is_host_icon(&dotted));
-    assert!(!launcher.is_host_icon(&Icon::DataUrl("data:,x".into())));
-    assert!(!launcher.is_host_icon(&Icon::HeroIcon("bolt".into())));
 }
 
 // ---- views ----
@@ -1727,7 +1635,6 @@ fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
 
 #[test]
 fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
-    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let (launcher, _heard, _dir) = launcher_with_items();
     let url = "https://cdn.example.com/a.svg";
@@ -1735,11 +1642,11 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
     launcher.favicons.learn_website(&key, url);
 
     assert_eq!(
-        launcher.decode_source(&gid("views"), &asset(&host_favicon_url(&key, "svg"))),
+        launcher.decode_source(&gid("views"), &favicon(&format!("{key}.svg"))),
         image_pool::DecodeSource::Website("cdn.example.com".to_owned())
     );
     assert_eq!(
-        launcher.decode_source(&gid("views"), &Icon::Emoji("x".into())),
+        launcher.decode_source(&gid("views"), &EntryIcon::Emoji("x".into())),
         image_pool::DecodeSource::Gadget(gid("views"))
     );
 }

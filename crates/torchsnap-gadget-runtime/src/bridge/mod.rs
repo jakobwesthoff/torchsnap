@@ -756,7 +756,7 @@ impl ErasedSearch for WasmGadgetBridge {
             return Arc::from([]);
         };
         catalog.snapshot(|entries| {
-            crate::bindings::resolve_catalog_entries_asset_icons(entries, &self.slot.icon_grants())
+            crate::bindings::accept_catalog_icons(entries, &self.slot.icon_grants())
         })
     }
 

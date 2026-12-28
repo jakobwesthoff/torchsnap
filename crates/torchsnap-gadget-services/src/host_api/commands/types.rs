@@ -15,6 +15,8 @@ use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_ui_kit::{Actions, Icon};
 
+use crate::host_api::entry_icon::EntryIcon;
+
 // =========================================================
 // What a native gadget answers to an executed action
 // =========================================================
@@ -125,7 +127,7 @@ impl NativeOutcome {
 /// picture; a bigger file is refused instead of decoded.
 pub const MAX_ICON_FILE_BYTES: usize = 1024 * 1024;
 
-/// The longest `Icon::DataUrl` the host passes on: a base64 payload
+/// The longest `data:` URL of an icon the host passes on: a base64 payload
 /// of [`MAX_ICON_FILE_BYTES`] plus its header.
 pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
 
@@ -139,7 +141,7 @@ pub struct ScoredEntry<C = String> {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<Icon>,
+    pub icon: Option<EntryIcon>,
     pub score: u32,
     pub title_positions: Utf16Positions,
     pub subtitle_positions: Utf16Positions,
@@ -182,24 +184,38 @@ impl FrecencyTarget for ScoredEntry {
 /// gadgets produce these, the catalog registry scores them, and
 /// `SourcedEntry` is what reaches the launcher.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CatalogEntry<C = String> {
+pub struct CatalogEntry<C = String, I = EntryIcon> {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<Icon>,
+    /// `I` is the gadget's own icon for an entry a gadget published and the
+    /// host has not checked yet.
+    pub icon: Option<I>,
     /// Additional match targets beyond the title. These are used
     /// for scoring but their match positions are not highlighted.
     pub keywords: Vec<String>,
     pub actions: Actions<C>,
 }
 
-impl<C> CatalogEntry<C> {
+impl<C, I> CatalogEntry<C, I> {
+    /// The entry with the icon `convert` makes of its own, if it makes one.
+    pub fn and_then_icon<J>(self, convert: impl FnOnce(I) -> Option<J>) -> CatalogEntry<C, J> {
+        CatalogEntry {
+            icon: self.icon.and_then(convert),
+            id: self.id,
+            title: self.title,
+            subtitle: self.subtitle,
+            keywords: self.keywords,
+            actions: self.actions,
+        }
+    }
+
     /// Convert the commands of every action; see
     /// [`Actions::try_map`].
     pub fn try_map_commands<D, E>(
         self,
         mut convert: impl FnMut(&C) -> Result<D, E>,
-    ) -> Result<CatalogEntry<D>, E> {
+    ) -> Result<CatalogEntry<D, I>, E> {
         Ok(CatalogEntry {
             actions: self
                 .actions
@@ -297,7 +313,7 @@ pub struct InlineOffer {
     /// The picture icons the content shows that passed the host's gate,
     /// with what the launcher draws for each. An icon missing here draws
     /// nothing.
-    pub icons: std::collections::HashMap<Icon, Icon>,
+    pub icons: std::collections::HashMap<Icon, EntryIcon>,
     /// The parsed markdown of the content, by node path. A search has no
     /// session that could open a link, so every link keeps its text and
     /// has no target.

@@ -229,50 +229,35 @@ pub(crate) fn lift_search_response(
 }
 
 // =========================================================
-// Icon resolution on the response path
+// The icon gate
 //
-// `AssetIcon` carries one of three things:
+// An `Icon` is text a gadget chose. Every icon of a gadget passes here
+// once, and what comes out says by its type where its bytes come from:
 //
-// 1. Gadget-relative paths (`assets/icon.svg`). Gadgets
-//    bundle assets inside their `.torchsnap` archive and
-//    reference them by relative path. We rewrite these into
-//    `torchsnap-gadget://localhost/<gadget-id>/<path>` URLs
-//    which `torchsnap-app`'s launcher adapter parses: it reads
-//    the file from the gadget's directory and shows the fallback
-//    icon when it cannot.
+// - `AssetIcon` holds a path inside the gadget's package
+//   (`assets/icon.svg`), or a `torchsnap-favicon://localhost/<key>.<ext>`
+//   URL the host handed the gadget with a site's metadata. A gadget can
+//   write any text there, so a URL passes only in the shape the host
+//   issues and with the `website-metadata` permission. Everything else
+//   that is no path inside the package (an absolute path, another scheme)
+//   is dropped: a gadget never names a file of the host.
+// - `AppIcon` names an application, which the injected [`ResolveAppIcon`]
+//   turns into an icon of the host's cache.
 //
-// 2. `torchsnap-favicon://localhost/<key>.<ext>` URLs
-//    produced by `WebsiteMetadataService`. The host owns
-//    the scheme and serves bytes from the favicon cache. These travel
-//    host → guest → host (the gadget embeds the URL the
-//    host handed it back into the search response). A gadget
-//    can write any text behind the scheme, so only a URL
-//    `parse_host_favicon_url` accepts (a 64-character hex key and an
-//    extension the store writes) passes; the icon of any other is
-//    dropped with a warning.
+// No arm makes a template icon: those are the host's own gadgets'.
 //
-// 3. Anything else — absolute filesystem paths, arbitrary
-//    qualified URLs from gadgets. Rejected: the icon is
-//    dropped (`None`) and a warning is recorded for the
-//    caller to log. Gadgets have no business pointing
-//    `AssetIcon` at arbitrary host filesystem locations or
-//    cross-gadget protocol URLs; the host-favicon scheme is
-//    the one whitelisted exception.
-//
-// `AppIcon` carries a platform-native application identifier
-// rather than a path. An injected [`ResolveAppIcon`] turns it
-// into an absolute cached icon path, which is then assigned
-// directly into the `AssetIcon` slot — that path is
-// host-resolved, not gadget-authored, so it skips the
-// `classify_gadget_asset_path` validation above. Without a
-// resolver, or when the resolver can't find the application,
-// the icon is dropped and a warning is recorded.
+// A dropped icon costs the entry or node its picture only, and leaves a
+// warning for the gadget's log.
 // =========================================================
 
+use torchsnap_gadget_services::host_api::entry_icon::{
+    AssetPathError, DataUrl, EntryIcon, GadgetAssetPath,
+};
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
+use torchsnap_ui_kit::Icon;
 
 /// What the gate knows of the gadget whose icons it takes.
 #[derive(Clone, Copy)]
@@ -286,185 +271,102 @@ pub(crate) struct IconGrants<'a> {
     pub favicons: bool,
 }
 
-/// Rewrite gadget-relative `AssetIcon` paths and resolve `AppIcon`
-/// entries in catalog entries. Returns warning messages for any rejected
-/// icons, for the caller to route to the gadget's log.
+/// The catalog a gadget published with its icons through the gate, and the
+/// warnings about the icons it dropped, for the caller to route to the
+/// gadget's log.
 #[must_use = "warnings should be surfaced to the gadget's log"]
-pub(crate) fn resolve_catalog_entries_asset_icons(
-    entries: &mut [native::CatalogEntry],
+pub(crate) fn accept_catalog_icons(
+    entries: &[native::CatalogEntry<String, Icon>],
     grants: &IconGrants,
-) -> Vec<String> {
+) -> (Vec<native::CatalogEntry>, Vec<String>) {
     let mut warnings = Vec::new();
-    for entry in entries {
-        resolve_entry_icon(&mut entry.icon, grants, &mut warnings);
-    }
-    warnings
+    let entries = entries
+        .iter()
+        .map(|entry| {
+            entry
+                .clone()
+                .and_then_icon(|icon| accept_icon(icon, grants, &mut warnings))
+        })
+        .collect();
+    (entries, warnings)
 }
 
-pub(crate) fn resolve_entry_icon(
-    slot: &mut Option<torchsnap_ui_kit::Icon>,
+/// What the launcher draws for `icon`, or `None` with a warning.
+pub(crate) fn accept_icon(
+    icon: Icon,
     grants: &IconGrants,
     warnings: &mut Vec<String>,
-) {
-    let IconGrants {
-        gadget: gadget_id,
-        app_icons,
-        favicons,
-    } = *grants;
-    if let Some(torchsnap_ui_kit::Icon::AppIcon(identifier)) = slot.as_ref() {
-        // Cloned so the identifier is still available for the warning
-        // message after `slot` is reassigned below.
-        let identifier = identifier.clone();
-        match app_icons.and_then(|r| r.resolve(gadget_id, &identifier)) {
-            Some(cached_path) => *slot = Some(torchsnap_ui_kit::Icon::AssetIcon(cached_path)),
-            None if app_icons.is_none() => {
+) -> Option<EntryIcon> {
+    match icon {
+        Icon::HeroIcon(name) => Some(EntryIcon::Hero(name)),
+        Icon::Emoji(emoji) => Some(EntryIcon::Emoji(emoji)),
+        Icon::DataUrl(url) => {
+            // A payload over the limit never reaches the icon cache.
+            let url = DataUrl::new(url);
+            if url.is_none() {
+                warnings.push("a data URL icon over the size limit is dropped".to_owned());
+            }
+            url.map(EntryIcon::Data)
+        }
+        Icon::AppIcon(identifier) => {
+            let Some(apps) = grants.app_icons else {
                 warnings.push(format!(
                     "AppIcon `{identifier}` requires the `app-icons` permission; \
                      dropping icon."
                 ));
-                *slot = None;
-            }
-            None => {
+                return None;
+            };
+            let cached = apps.resolve(grants.gadget, &identifier);
+            if cached.is_none() {
                 warnings.push(format!(
                     "app icon for `{identifier}` could not be resolved; dropping icon."
                 ));
-                *slot = None;
+            }
+            cached.map(EntryIcon::Cached)
+        }
+        Icon::AssetIcon(text) => accept_asset(&text, grants, warnings),
+    }
+}
+
+/// The gate for an `AssetIcon`, whose text is a favicon URL of the host or
+/// a path inside the gadget's package.
+fn accept_asset(text: &str, grants: &IconGrants, warnings: &mut Vec<String>) -> Option<EntryIcon> {
+    let refused = if text.starts_with(HOST_FAVICON_SCHEME) {
+        match parse_host_favicon_url(text) {
+            Some(favicon) if grants.favicons => return Some(EntryIcon::Favicon(favicon)),
+            Some(_) => "is a favicon, which requires the `website-metadata` permission",
+            None => "is no favicon of the host cache",
+        }
+    } else {
+        match GadgetAssetPath::parse(text) {
+            Ok(path) => {
+                return Some(EntryIcon::GadgetFile {
+                    gadget: grants.gadget.clone(),
+                    path,
+                });
+            }
+            Err(AssetPathError::Absolute) => {
+                "is absolute; gadgets must reference bundled assets with a relative path \
+                 (e.g. `assets/icon.svg`)"
+            }
+            Err(AssetPathError::QualifiedUrl) => {
+                "is a fully-qualified URL; gadgets must reference bundled assets with a \
+                 relative path (e.g. `assets/icon.svg`)"
+            }
+            Err(AssetPathError::ParentSegment) => {
+                "has a `..` segment; gadgets must reference bundled assets inside their \
+                 own archive"
+            }
+            Err(AssetPathError::Backslash) => {
+                "has a backslash; asset paths separate their segments with `/`"
+            }
+            Err(AssetPathError::Colon) => {
+                "has a colon before its first `/`, which reads as a scheme or a drive"
             }
         }
-        return;
-    }
-
-    // A payload over the limit never reaches the icon cache.
-    if let Some(torchsnap_ui_kit::Icon::DataUrl(url)) = slot.as_ref()
-        && url.len() > native::MAX_DATA_URL_BYTES
-    {
-        warnings.push("a data URL icon over the size limit is dropped".to_owned());
-        *slot = None;
-        return;
-    }
-
-    let path = match slot.as_mut() {
-        Some(torchsnap_ui_kit::Icon::AssetIcon(path)) => path,
-        _ => return,
     };
-    match classify_gadget_asset_path(path) {
-        AssetPathClass::Relative => {
-            *path = format!("torchsnap-gadget://localhost/{gadget_id}/{path}");
-        }
-        // A host-issued URL passes through unchanged.
-        AssetPathClass::HostFavicon if favicons => {}
-        AssetPathClass::HostFavicon => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` is a favicon, which requires the \
-                 `website-metadata` permission; dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::InvalidHostFavicon => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` is no favicon of the host cache; \
-                 dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::AbsolutePath => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` is absolute; gadgets must reference \
-                 bundled assets with a relative path (e.g. `assets/icon.svg`). \
-                 Dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::QualifiedUrl => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` is a fully-qualified URL; gadgets \
-                 must reference bundled assets with a relative path (e.g. \
-                 `assets/icon.svg`). Dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::ParentSegment => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` has a `..` segment; gadgets must \
-                 reference bundled assets inside their own archive. \
-                 Dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::Backslash => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` has a backslash; asset paths \
-                 separate their segments with `/`. Dropping icon."
-            ));
-            *slot = None;
-        }
-        AssetPathClass::Colon => {
-            warnings.push(format!(
-                "AssetIcon path `{path}` has a colon before its first `/`, \
-                 which reads as a scheme or a drive. Dropping icon."
-            ));
-            *slot = None;
-        }
-    }
-}
-
-/// Whether `path` names a file inside the gadget's own package, by the
-/// rule an asset icon's path follows.
-pub(crate) fn is_package_asset_path(path: &str) -> bool {
-    matches!(classify_gadget_asset_path(path), AssetPathClass::Relative)
-}
-
-enum AssetPathClass {
-    Relative,
-    AbsolutePath,
-    QualifiedUrl,
-    HostFavicon,
-    InvalidHostFavicon,
-    ParentSegment,
-    Backslash,
-    /// A `:` before the first `/`: a scheme or a drive letter.
-    Colon,
-}
-
-fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
-    // Match the host-favicon scheme before the generic `://`
-    // arm so it doesn't fall through to `QualifiedUrl`.
-    if path.starts_with(HOST_FAVICON_SCHEME) {
-        return if parse_host_favicon_url(path).is_some() {
-            AssetPathClass::HostFavicon
-        } else {
-            AssetPathClass::InvalidHostFavicon
-        };
-    }
-    if path.contains("://") {
-        return AssetPathClass::QualifiedUrl;
-    }
-    if path.starts_with('/') {
-        return AssetPathClass::AbsolutePath;
-    }
-    let bytes = path.as_bytes();
-    if bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/')
-    {
-        return AssetPathClass::AbsolutePath;
-    }
-    // The archive reader's containment check also stops `..`; refusing it
-    // here keeps the rule from resting on that one check.
-    if path.split(['/', '\\']).any(|segment| segment == "..") {
-        return AssetPathClass::ParentSegment;
-    }
-    // The containment check at read time would stop these too; the rule
-    // here keeps a path inside the gadget's root without resting on it.
-    if path.contains('\\') {
-        return AssetPathClass::Backslash;
-    }
-    let first_segment = path.split('/').next().unwrap_or_default();
-    if first_segment.contains(':') {
-        return AssetPathClass::Colon;
-    }
-    AssetPathClass::Relative
+    warnings.push(format!("AssetIcon path `{text}` {refused}. Dropping icon."));
+    None
 }
 
 // =========================================================

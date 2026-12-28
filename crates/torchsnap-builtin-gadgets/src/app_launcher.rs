@@ -37,8 +37,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_ui_kit::Actions;
 
 use anyhow::Context;
 
@@ -229,10 +230,9 @@ fn catalog_entry(app: &DiscoveredApp) -> CatalogEntry<Command> {
         title: app.name.clone(),
         subtitle: Some(app.path.to_string_lossy().into_owned()),
         icon: Some(
-            app.icon_path
-                .as_ref()
-                .map(|p| Icon::AssetIcon(p.clone()))
-                .unwrap_or_else(|| Icon::HeroIcon("rocket-launch".into())),
+            app.icon
+                .clone()
+                .unwrap_or_else(|| EntryIcon::Hero("rocket-launch".into())),
         ),
         keywords: app.keywords.clone(),
         actions: app_actions(&app.id),
@@ -410,7 +410,7 @@ fn refresh_is_due(
 }
 
 /// Run icon extraction for each discovered app, populating their
-/// `icon_path` field and returning the set of valid cache keys
+/// `icon` field and returning the set of valid cache keys
 /// for orphan cleanup.
 fn extract_icons(
     icon_cache: &IconCache,
@@ -432,12 +432,12 @@ fn extract_icons(
 
         let source_mtime = torchsnap_gadget_services::images::icons::source_mtime(&app.path);
 
-        if let Some(path) = entry_icon(icon_cache, &ID, &key, source_mtime, || {
+        if let Some(icon) = entry_icon(icon_cache, &ID, &key, source_mtime, || {
             discovery
                 .icon(app)
                 .context("draw the icon of an application")
         }) {
-            app.icon_path = Some(path);
+            app.icon = Some(icon);
         }
         valid_keys.insert(key);
     }

@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::ports::launcher::ResultSource;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 /// A scene whose view is `tree`, opened by the prefix `bad `.
 fn scene_of(tree: fn() -> Tree) -> GalleryScene {
@@ -167,7 +168,9 @@ fn row_of(title: &str) -> SourcedEntry {
         id: title.into(),
         title: title.into(),
         subtitle: None,
-        icon: Some(Icon::AssetIcon(format!("{title}.png"))),
+        icon: Some(crate::test_support::mock_launcher::app_icon(
+            std::path::Path::new(&format!("{title}.png")),
+        )),
         score: 1,
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
@@ -429,7 +432,7 @@ fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
     let found = rows_of(&backend);
     let icon = found[0].icon.clone().expect("the row has an icon");
 
-    assert!(matches!(icon, Icon::AssetIcon(_)), "{icon:?}");
+    assert!(matches!(icon, EntryIcon::Cached(_)), "{icon:?}");
     let served = backend
         .icon_bytes(&icon)
         .expect("the file the gadget wrote is served");
@@ -447,7 +450,7 @@ fn the_system_settings_scene_finds_the_sound_pane() {
     };
     assert_eq!(pane.title, "Sound");
     assert_eq!(pane.subtitle.as_deref(), Some("Settings"));
-    assert!(matches!(pane.icon, Some(Icon::AssetIcon(_))), "{pane:?}");
+    assert!(matches!(pane.icon, Some(EntryIcon::Cached(_))), "{pane:?}");
 }
 
 #[test]
@@ -534,7 +537,7 @@ fn the_search_scene_is_skipped_on_this_system() {
     assert!(matches!(prepared, rows::Prepared::Skipped(_)));
 }
 
-fn row_with(source: &str, icon: Icon) -> SourcedEntry {
+fn row_with(source: &str, icon: EntryIcon) -> SourcedEntry {
     SourcedEntry {
         source: gid(source),
         icon: Some(icon),
@@ -561,7 +564,7 @@ fn an_answer_without_a_row_is_not_settled() {
 fn an_app_row_with_a_placeholder_icon_is_not_settled() {
     let answer = found(vec![row_with(
         "app-torchsnap-launcher",
-        Icon::HeroIcon("rocket-launch".into()),
+        EntryIcon::Hero("rocket-launch".into()),
     )]);
 
     assert!(!super::native_rows::is_settled(&answer));
@@ -569,9 +572,10 @@ fn an_app_row_with_a_placeholder_icon_is_not_settled() {
 
 #[test]
 fn an_app_row_with_its_icon_file_is_settled() {
+    let dir = tempfile::tempdir().expect("a temp dir");
     let answer = found(vec![row_with(
         "app-torchsnap-launcher",
-        Icon::AssetIcon("/icons/a.webp".into()),
+        crate::test_support::icons::cached_icon(dir.path()),
     )]);
 
     assert!(super::native_rows::is_settled(&answer));
@@ -581,7 +585,7 @@ fn an_app_row_with_its_icon_file_is_settled() {
 fn a_command_row_settles_with_its_hero_icon() {
     let answer = found(vec![row_with(
         "app-torchsnap-builtin-commands",
-        Icon::HeroIcon("x-circle".into()),
+        EntryIcon::Hero("x-circle".into()),
     )]);
 
     assert!(super::native_rows::is_settled(&answer));

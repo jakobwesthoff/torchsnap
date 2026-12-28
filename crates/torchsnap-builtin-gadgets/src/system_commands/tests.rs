@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Mutex;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Action;
 
 use super::*;
@@ -134,7 +135,7 @@ fn an_entry_carries_its_texts_and_runs_its_command_on_enter() {
     assert_eq!(entry.id, "sleep");
     assert_eq!(entry.title, "Sleep");
     assert_eq!(entry.subtitle.as_deref(), Some("Put this Mac to sleep"));
-    assert_eq!(entry.icon, Some(Icon::HeroIcon("moon".into())));
+    assert_eq!(entry.icon, Some(EntryIcon::Hero("moon".into())));
     assert_eq!(entry.keywords, ["sleep", "suspend"]);
     assert_eq!(entry.actions, run_on_enter("sleep", "Sleep"));
 }

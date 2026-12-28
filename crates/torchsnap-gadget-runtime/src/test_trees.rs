@@ -6,16 +6,31 @@
 //! taken through the host's own intake: the check, the index, the icon
 //! gate and the markdown parse, every link kept.
 
+use std::path::Path;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use serde_json::{Value, json};
 use torchsnap_gadget_services::host_api::views::{SessionId, TreeReply, ViewTree};
+use torchsnap_gadget_services::images::icons::{CachedIcon, IconCache};
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::ui_tree::convert_view;
 use crate::view_markdown::MarkdownIntake;
 use torchsnap_gadget_ui_host::Root;
+
+/// An icon of an icon cache in `dir`, as a test's resolver hands one out.
+/// Two names give two icons.
+pub(crate) fn cached_icon(dir: &Path, name: &str) -> CachedIcon {
+    IconCache::new(dir.to_path_buf())
+        .ensure_icon(
+            &gid("test"),
+            &torchsnap_storage::StorageKey::new(name),
+            None,
+            || Ok(Some(image::DynamicImage::new_rgba8(4, 4))),
+        )
+        .expect("the icon is cached")
+}
 
 /// `tree` as the wire table a gadget sends.
 pub(crate) fn tree_json(tree: &Value) -> TreeJson {

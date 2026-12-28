@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
+use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
 
@@ -49,7 +50,7 @@ struct CatalogItem {
     id: String,
     title: String,
     subtitle: Option<String>,
-    icon: Icon,
+    icon: EntryIcon,
     actions: Vec<Action>,
 }
 
@@ -131,6 +132,17 @@ impl MockLauncher {
     }
 }
 
+/// The mock's icon of the file at the absolute `path`. It stands for a
+/// file below `/`, so the mock needs no icon cache.
+pub(crate) fn app_icon(path: &std::path::Path) -> EntryIcon {
+    let below_root = path.strip_prefix("/").unwrap_or(path);
+    EntryIcon::GadgetFile {
+        gadget: gid("app-torchsnap-launcher"),
+        path: GadgetAssetPath::parse(&below_root.to_string_lossy())
+            .expect("an app's path has no scheme or `..`"),
+    }
+}
+
 fn apps() -> Vec<CatalogItem> {
     let mut apps: Vec<CatalogItem> = APP_DIRS
         .iter()
@@ -149,7 +161,7 @@ fn apps() -> Vec<CatalogItem> {
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 subtitle: Some(path_text.clone()),
-                icon: Icon::AssetIcon(path_text.clone()),
+                icon: app_icon(&path),
                 actions: vec![
                     Action::labeled(Slot::Primary, "Open"),
                     Action::labeled(Slot::Secondary, "Reveal in Finder"),
@@ -169,7 +181,7 @@ fn commands() -> Vec<CatalogItem> {
             id: id.into(),
             title: title.into(),
             subtitle: Some(subtitle.into()),
-            icon: Icon::HeroIcon(icon.into()),
+            icon: EntryIcon::Hero(icon.into()),
             actions,
         };
     let home = std::env::var("HOME").unwrap_or_default();
@@ -206,7 +218,7 @@ fn commands() -> Vec<CatalogItem> {
             id: "fire".into(),
             title: "fire".into(),
             subtitle: Some("Emoji".into()),
-            icon: Icon::Emoji("🔥".into()),
+            icon: EntryIcon::Emoji("🔥".into()),
             actions: vec![Action::labeled(Slot::Primary, "Copy emoji")],
         },
     ]
@@ -285,7 +297,7 @@ fn web_search_entry(query: &str) -> SourcedEntry {
         id: ItemId::new(format!("web:{query}")),
         title: format!("Search the web for \u{201c}{query}\u{201d}"),
         subtitle: Some("DuckDuckGo".into()),
-        icon: Some(Icon::HeroIcon("globe-alt".into())),
+        icon: Some(EntryIcon::Hero("globe-alt".into())),
         score: 1,
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
@@ -414,11 +426,11 @@ impl LauncherPort for MockLauncher {
         Err(SharedError::msg("the mock backend shows no inline view"))
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
-        let Icon::AssetIcon(path) = icon else {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        let EntryIcon::GadgetFile { path, .. } = icon else {
             return None;
         };
-        let path = std::path::Path::new(path);
+        let path = &std::path::Path::new("/").join(path.as_str());
         // An app is its bundle on macOS and its `.desktop` file on Linux;
         // the platform draws the icon either names.
         if path

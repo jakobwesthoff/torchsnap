@@ -561,11 +561,9 @@ fn with_network_actions(
     }
 }
 
-// Bundled ZeroTier brand glyph in `assets/icon.svg`. The host
-// bridge resolves this gadget-relative path to the launcher's
-// `torchsnap-gadget://` asset URL automatically; see the WIT
-// docs on `entry-icon::asset-icon`. The SVG itself is a CC0
-// derivative — see `assets/ATTRIBUTIONS.md`.
+// Bundled ZeroTier brand glyph in `assets/icon.svg`, a path inside this
+// gadget's package. The SVG itself is a CC0 derivative, see
+// `assets/ATTRIBUTIONS.md`.
 fn network_icon() -> Icon {
     Icon::AssetIcon("assets/icon.svg".into())
 }

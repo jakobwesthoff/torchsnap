@@ -240,7 +240,11 @@ fn greeting_entry() -> CatalogEntry {
         id: ItemId::new("greet"),
         title: "Say Hello".to_owned(),
         subtitle: Some("Hello World WASM gadget".to_owned()),
-        icon: Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".to_owned())),
+        icon: Some(
+            torchsnap_gadget_services::host_api::entry_icon::EntryIcon::Hero(
+                "hand-raised".to_owned(),
+            ),
+        ),
         keywords: vec!["hello".into(), "greet".into(), "test".into()],
         actions: Actions::new().primary("Run", "\"Greet\"".to_owned()),
     }

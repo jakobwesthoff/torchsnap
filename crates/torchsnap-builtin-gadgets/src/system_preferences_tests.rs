@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
+use torchsnap_gadget_services::images::icons::TemplateIcon;
 use torchsnap_ui_kit::Action;
 
 #[test]
@@ -269,7 +271,7 @@ fn pane(name: &str) -> SettingsPane {
         name: name.to_owned(),
         keywords: Vec::new(),
         icon_source: PathBuf::from(format!("/System/{name}.appex")),
-        icon_path: None,
+        icon: None,
     }
 }
 
@@ -369,11 +371,13 @@ fn a_rescan_draws_the_icons_of_the_panes_it_found_and_drops_the_others() {
         .read()
         .expect("settings cache not poisoned")
         .iter()
-        .map(|pane| pane.icon_path.clone())
+        .map(|pane| pane.icon.clone())
         .collect();
     assert_eq!(icons.len(), 1);
-    let icon = icons[0].as_deref().expect("the pane has its icon");
-    assert!(std::path::Path::new(icon).exists());
+    let Some(EntryIcon::Cached(icon)) = &icons[0] else {
+        panic!("the pane has its cached icon: {:?}", icons[0]);
+    };
+    assert!(icon.path().exists());
     assert_eq!(
         files_below(dir.path()).len(),
         1,
@@ -582,8 +586,10 @@ fn a_pane_with_a_template_icon_shows_its_svg() {
     let keys = cache_pane_icons(&cache, &TemplatePanes { svg: svg.clone() }, &mut panes);
 
     assert_eq!(
-        panes[0].icon_path.as_deref(),
-        Some(torchsnap_gadget_services::images::icons::template_icon_url(&svg).as_str())
+        panes[0].icon,
+        Some(EntryIcon::Template(
+            TemplateIcon::new(svg.clone()).expect("an absolute path"),
+        ))
     );
     assert_eq!(
         keys,

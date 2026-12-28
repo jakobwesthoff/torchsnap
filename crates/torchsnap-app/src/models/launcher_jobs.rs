@@ -17,7 +17,8 @@
 
 use std::sync::Arc;
 use std::time::Duration;
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{App, ImageFormat, RenderImage, Task};
 use torchsnap_base::error::{Chain, SharedError};
@@ -204,19 +205,19 @@ impl LauncherJobs {
     }
 
     /// The icon behind `request`, read and decoded to `pixel_size` square
-    /// in one job. An icon the host made itself (see
-    /// `LauncherPort::is_host_icon`) runs on core's pool, any other on the
-    /// image pool, with a deadline from submission on, in the share the
+    /// in one job. An icon the host's icon cache encoded runs on core's
+    /// pool. Every other one, since a gadget chose what it holds, runs on
+    /// the image pool, with a deadline from submission on, in the share the
     /// port names for it and `owner`, the gadget whose row shows it.
     pub fn icon(
         &self,
         owner: &GadgetId,
-        request: Icon,
+        request: EntryIcon,
         pixel_size: u32,
         cx: &App,
     ) -> Task<IconLoad> {
         let port = self.port.clone();
-        let pool = if port.is_host_icon(&request) {
+        let pool = if matches!(request, EntryIcon::Cached(_)) {
             self.pool
         } else {
             self.decode_pool

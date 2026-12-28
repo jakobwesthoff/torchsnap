@@ -11,6 +11,7 @@
 
 pub mod clipboard;
 pub mod commands;
+pub mod entry_icon;
 pub mod frecency;
 pub mod gadget_contract;
 pub mod gadget_name;

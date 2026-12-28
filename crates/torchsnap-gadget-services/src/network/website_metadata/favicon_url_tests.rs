@@ -25,10 +25,9 @@ fn a_url_the_service_formats_parses_back_to_its_key_and_extension() {
     let key = key();
     for extension in HOST_FAVICON_EXTENSIONS {
         let url = host_favicon_url(&key, extension);
-        assert_eq!(
-            parse_host_favicon_url(&url),
-            Some((key.as_str(), extension))
-        );
+        let favicon = parse_host_favicon_url(&url).expect("a URL the service formats");
+        assert_eq!((favicon.key(), favicon.extension()), (&*key, extension));
+        assert_eq!(favicon.to_string(), format!("{key}.{extension}"));
     }
 }
 

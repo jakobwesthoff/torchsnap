@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
@@ -96,12 +97,14 @@ impl LauncherPort for FixtureBackend {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         match icon {
-            Icon::AssetIcon(path) if path == GRADIENT_ICON => Some(IconBytes {
-                format: crate::ports::launcher::IconFormat::Png,
-                bytes: gradient_png(),
-            }),
+            EntryIcon::GadgetFile { path, .. } if path.as_str() == GRADIENT_ICON => {
+                Some(IconBytes {
+                    format: crate::ports::launcher::IconFormat::Png,
+                    bytes: gradient_png(),
+                })
+            }
             _ => None,
         }
     }
@@ -155,7 +158,7 @@ impl LauncherPort for InlineFixtureBackend {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 
@@ -395,7 +398,7 @@ impl LauncherPort for ViewFixtureBackend {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 
@@ -1523,7 +1526,7 @@ fn fixture_entries() -> Vec<SourcedEntry> {
         id: (*title).into(),
         title: (*title).into(),
         subtitle: Some((*subtitle).into()),
-        icon: Some(Icon::HeroIcon((*icon).into())),
+        icon: Some(EntryIcon::Hero((*icon).into())),
         score: 1000 - index as u32,
         title_positions: vec![0, 1],
         subtitle_positions: Vec::new(),
@@ -1544,24 +1547,24 @@ fn icon_kind_entries() -> Vec<SourcedEntry> {
         (
             "Calculator",
             "A Heroicon",
-            Icon::HeroIcon("calculator".into()),
+            EntryIcon::Hero("calculator".into()),
         ),
-        ("Calendar", "An emoji", Icon::Emoji("📅".into())),
+        ("Calendar", "An emoji", EntryIcon::Emoji("📅".into())),
         (
             "Camera roll",
             "A picture",
-            Icon::AssetIcon(GRADIENT_ICON.into()),
+            crate::test_support::mock_launcher::app_icon(std::path::Path::new(GRADIENT_ICON)),
         ),
         (
             "Cache cleaner",
             "A picture that does not load",
-            Icon::AssetIcon("missing.png".into()),
+            crate::test_support::mock_launcher::app_icon(std::path::Path::new("missing.png")),
         ),
         (
             "Captain's log of the long voyage around the cape, with every stop and every storm on the way",
             "A title and a subtitle too long for the row: both end in an ellipsis where the row ends, \
              and neither wraps onto a second line",
-            Icon::HeroIcon("book-open".into()),
+            EntryIcon::Hero("book-open".into()),
         ),
     ];
     rows.into_iter()
@@ -1700,7 +1703,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 id: "empty-trash".into(),
                 title: "Empty Trash".into(),
                 subtitle: Some("System command".into()),
-                icon: Some(Icon::HeroIcon("trash".into())),
+                icon: Some(EntryIcon::Hero("trash".into())),
                 score: 1000,
                 title_positions: (0..5).collect(),
                 subtitle_positions: Vec::new(),

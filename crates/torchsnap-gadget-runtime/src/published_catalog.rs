@@ -29,6 +29,9 @@ use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_gadget_services::host_api::commands::types::CatalogEntry;
 
+/// A catalog entry as the gadget sent it, its icon not checked yet.
+pub type SentEntry = CatalogEntry<String, Icon>;
+
 /// The target of every record about a gadget's catalog.
 const TARGET: &str = "gadget.catalog";
 
@@ -40,7 +43,7 @@ struct Published {
     /// list it resolved is still the current one.
     generation: u64,
     /// The entries as the gadget sent them, icons unresolved.
-    raw: Arc<[CatalogEntry]>,
+    raw: Arc<[SentEntry]>,
     /// The entries with their icons resolved, and the generation they
     /// were resolved for.
     resolved: Option<(u64, Arc<[CatalogEntry]>)>,
@@ -69,7 +72,7 @@ pub struct PublishOutcome {
 /// entry's score and highlights are dropped, since the host scores and
 /// highlights a catalog entry against each query itself. Icons stay as
 /// the gadget sent them.
-pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<CatalogEntry>, Refusal> {
+pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<SentEntry>, Refusal> {
     let entries = validate_catalog(tree, &Caps::HOST)?
         .into_items()
         .into_iter()
@@ -150,7 +153,7 @@ impl PublishedCatalog {
     /// taken here stays as it is when a publish follows.
     pub fn snapshot(
         &self,
-        resolve: impl FnOnce(&mut [CatalogEntry]) -> Vec<String>,
+        resolve: impl FnOnce(&[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>),
     ) -> Arc<[CatalogEntry]> {
         let (generation, raw) = {
             let state = self.state.read().unwrap_or_else(|e| e.into_inner());
@@ -162,8 +165,7 @@ impl PublishedCatalog {
             (state.generation, Arc::clone(&state.raw))
         };
 
-        let mut entries = raw.to_vec();
-        let warnings = resolve(&mut entries);
+        let (entries, warnings) = resolve(&raw);
         let missed_an_app_icon = raw
             .iter()
             .zip(&entries)

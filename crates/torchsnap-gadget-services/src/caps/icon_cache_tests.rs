@@ -23,11 +23,11 @@ fn ensure_icon_caches_on_miss() {
     let path = cache.ensure_icon(&gid("test-gadget"), &key, None, || Ok(Some(test_image())));
     assert!(path.is_some(), "should return a cached path");
     let path = path.unwrap();
-    assert!(path.ends_with(".webp"), "cached file should be WebP");
     assert!(
-        std::path::Path::new(&path).exists(),
-        "cached file should exist on disk"
+        path.path().extension() == Some("webp".as_ref()),
+        "cached file should be WebP"
     );
+    assert!(path.path().exists(), "cached file should exist on disk");
 }
 
 #[test]
@@ -92,14 +92,14 @@ fn cleanup_removes_orphaned_entries() {
         })
         .expect("cache orphan");
 
-    assert!(std::path::Path::new(&orphan_path).exists());
+    assert!(orphan_path.path().exists());
 
     let mut valid_keys = std::collections::HashSet::new();
     valid_keys.insert(keep_key);
     cache.cleanup(&gid("test-gadget"), &valid_keys);
 
     assert!(
-        !std::path::Path::new(&orphan_path).exists(),
+        !orphan_path.path().exists(),
         "orphaned icon should be removed after cleanup"
     );
 }

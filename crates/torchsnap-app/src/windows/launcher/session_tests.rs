@@ -4,7 +4,8 @@
 
 use gpui::{AppContext as _, TestAppContext};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use super::super::mascot_lifecycle::{self, PreparedMascot};
 use super::*;
@@ -45,7 +46,7 @@ impl LauncherPort for EmptyPort {
     ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 

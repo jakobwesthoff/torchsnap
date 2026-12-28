@@ -91,7 +91,7 @@ fn an_app_is_known_by_its_bundle_path() {
     assert_eq!(apps[0].name, "Safari");
     assert_eq!(apps[0].path, PathBuf::from("/Applications/Safari.app"));
     assert_eq!(apps[0].bundle_id.as_deref(), Some("com.apple.Safari"));
-    assert_eq!(apps[0].icon_path, None);
+    assert_eq!(apps[0].icon, None);
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn a_pane_carries_its_keywords_and_icon_source() {
         panes[0].icon_source,
         PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex")
     );
-    assert_eq!(panes[0].icon_path, None);
+    assert_eq!(panes[0].icon, None);
 }
 
 #[test]

@@ -31,7 +31,11 @@ fn a_publish_replaces_the_list_of_the_instance_under_the_running_call() {
 
     state.publish(one_entry());
 
-    let entries = catalog.snapshot(|_| Vec::new());
+    let entries = catalog.snapshot(|sent| {
+        let entries = sent.iter().cloned();
+        let entries = entries.map(|entry| entry.and_then_icon(|_| None));
+        (entries.collect(), Vec::new())
+    });
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].id, "greet");
     let published = collector

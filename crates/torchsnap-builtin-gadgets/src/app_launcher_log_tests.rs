@@ -34,7 +34,7 @@ impl InstalledApps for FixedDiscovery {
                 path: PathBuf::from(format!("/Applications/{name}.app")),
                 bundle_id: None,
                 keywords: Vec::new(),
-                icon_path: None,
+                icon: None,
             })
             .collect())
     }

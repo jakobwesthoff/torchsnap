@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 use torchsnap_gadget_manifest::test_support::gid;
 
@@ -26,12 +27,15 @@ fn a_picture_is_cached_and_its_file_is_the_icon() {
     )
     .expect("an icon");
 
-    assert!(Path::new(&icon).starts_with(tmp.path()), "{icon}");
-    assert!(Path::new(&icon).is_file());
+    let EntryIcon::Cached(cached) = &icon else {
+        panic!("a picture is cached: {icon:?}");
+    };
+    assert!(cached.path().starts_with(tmp.path()), "{cached:?}");
+    assert!(cached.path().is_file());
 }
 
 #[test]
-fn a_template_icon_is_its_url_and_not_cached() {
+fn a_template_icon_is_its_svg_and_not_cached() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let cache = IconCache::new(tmp.path().to_path_buf());
     let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
@@ -44,7 +48,12 @@ fn a_template_icon_is_its_url_and_not_cached() {
         || Ok(Some(SystemIcon::TemplateIcon(svg.clone()))),
     );
 
-    assert_eq!(icon, Some(template_icon_url(&svg)));
+    assert_eq!(
+        icon,
+        Some(EntryIcon::Template(
+            TemplateIcon::new(svg.clone()).expect("an absolute path"),
+        ))
+    );
     assert!(
         std::fs::read_dir(tmp.path())
             .expect("the cache folder")

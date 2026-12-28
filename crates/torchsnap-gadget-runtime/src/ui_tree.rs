@@ -27,11 +27,12 @@ use torchsnap_gadget_ui_host::model::{Caps, validate_results_with};
 use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui_kit::{Icon, InlineTree, Primitive};
 
-use super::bindings::{IconGrants, resolve_entry_icon};
+use super::bindings::{IconGrants, accept_icon};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_services::host_api::commands::types::{
     GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::views::{ParsedMarkdown, ViewTree};
 
 /// The tables of one search answer, as lifted from the guest.
@@ -54,16 +55,6 @@ pub(crate) struct Converted {
     pub ui_records: Vec<String>,
 }
 
-/// Run an icon through the gate every icon of a gadget passes: relative
-/// asset paths become the gadget's asset URL, app icons go through the
-/// resolver, and anything else is dropped with a warning. The node or row
-/// the icon belonged to stays.
-fn gate_icon(icon: Icon, grants: &IconGrants, warnings: &mut Vec<String>) -> Option<Icon> {
-    let mut slot = Some(icon);
-    resolve_entry_icon(&mut slot, grants, warnings);
-    slot
-}
-
 /// The gate every icon of a row of `gadget_id` passes. The validator runs
 /// it once, over the rows it keeps.
 struct Gate<'a> {
@@ -72,10 +63,10 @@ struct Gate<'a> {
 }
 
 impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
-    type Icon = Icon;
+    type Icon = EntryIcon;
 
-    fn icon(&mut self, icon: Icon) -> Option<Icon> {
-        gate_icon(icon, self.grants, self.warnings)
+    fn icon(&mut self, icon: Icon) -> Option<EntryIcon> {
+        accept_icon(icon, self.grants, self.warnings)
     }
 }
 
@@ -86,13 +77,13 @@ fn gate_icons(
     icons: &[&Icon],
     grants: &IconGrants,
     warnings: &mut Vec<String>,
-) -> HashMap<Icon, Icon> {
+) -> HashMap<Icon, EntryIcon> {
     let mut gated = HashMap::new();
     for icon in icons {
         if gated.contains_key(*icon) {
             continue;
         }
-        if let Some(drawn) = gate_icon((*icon).clone(), grants, warnings) {
+        if let Some(drawn) = accept_icon((*icon).clone(), grants, warnings) {
             gated.insert((*icon).clone(), drawn);
         }
     }

@@ -28,5 +28,5 @@ pub mod slots;
 pub use launcher_footer::LauncherFooter;
 pub use launcher_mascot::LauncherMascot;
 pub use launcher_notice::LauncherNotice;
-pub use result_row::ResultRow;
+pub use result_row::{ResultRow, RowIcon};
 pub use search_row::search_row;

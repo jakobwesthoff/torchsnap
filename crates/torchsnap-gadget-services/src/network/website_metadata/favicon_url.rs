@@ -30,19 +30,50 @@ pub fn host_favicon_url(key: &str, ext: &str) -> String {
 /// rasters, the rest from the content type of a favicon kept as sent.
 pub const HOST_FAVICON_EXTENSIONS: [&str; 7] = ["webp", "svg", "png", "ico", "jpg", "gif", "bin"];
 
-/// The key and extension of a host favicon URL, or `None` when `url` is
-/// not exactly `torchsnap-favicon://localhost/<64 hex>.<extension>` with
-/// an extension the store writes. A gadget can put any text behind the
-/// scheme, so nothing but this shape reaches the cache directory.
-pub fn parse_host_favicon_url(url: &str) -> Option<(&str, &str)> {
+/// A favicon of the host's store: the key and extension of its file. Its
+/// text form is `<64 hex>.<extension>` with an extension the store writes.
+/// Nothing else can be turned into one, so nothing else reaches the cache
+/// directory.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FaviconRef {
+    key: StorageKey,
+    extension: &'static str,
+}
+
+impl FaviconRef {
+    pub fn parse(file_name: &str) -> Option<Self> {
+        let (key, extension) = file_name.rsplit_once('.')?;
+        Some(Self {
+            key: StorageKey::parse(key)?,
+            extension: HOST_FAVICON_EXTENSIONS
+                .into_iter()
+                .find(|known| *known == extension)?,
+        })
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn extension(&self) -> &'static str {
+        self.extension
+    }
+}
+
+impl std::fmt::Display for FaviconRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.key(), self.extension)
+    }
+}
+
+/// The favicon a host favicon URL names, or `None` when `url` is not
+/// exactly `torchsnap-favicon://localhost/` and a favicon's file name. A
+/// gadget can put any text behind the scheme.
+pub fn parse_host_favicon_url(url: &str) -> Option<FaviconRef> {
     let file_name = url
         .strip_prefix(HOST_FAVICON_SCHEME)?
         .strip_prefix("localhost/")?;
-    let (key, extension) = file_name.rsplit_once('.')?;
-    StorageKey::parse(key)?;
-    HOST_FAVICON_EXTENSIONS
-        .contains(&extension)
-        .then_some((key, extension))
+    FaviconRef::parse(file_name)
 }
 
 #[cfg(test)]

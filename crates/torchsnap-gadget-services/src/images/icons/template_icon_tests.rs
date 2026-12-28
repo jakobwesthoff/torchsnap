@@ -2,30 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{template_icon_file, template_icon_url};
+use super::TemplateIcon;
 
 #[test]
-fn a_template_icons_url_gives_back_its_file() {
-    let svg = Path::new("/usr/share/icons/hicolor/symbolic/apps/display-symbolic.svg");
-    let url = template_icon_url(svg);
-    assert_eq!(
-        url,
-        "torchsnap-template-icon:///usr/share/icons/hicolor/symbolic/apps/display-symbolic.svg"
-    );
-    assert_eq!(template_icon_file(&url), Some(svg));
+fn a_template_icon_gives_back_its_file() {
+    let svg = "/usr/share/icons/hicolor/symbolic/apps/display-symbolic.svg";
+    let icon = TemplateIcon::new(PathBuf::from(svg)).expect("an absolute path");
+    assert_eq!(icon.file(), Path::new(svg));
 }
 
 #[test]
-fn other_icons_and_relative_paths_are_no_template_icons() {
-    assert_eq!(template_icon_file("/usr/share/icons/display.svg"), None);
-    assert_eq!(
-        template_icon_file("torchsnap-favicon://localhost/key.png"),
-        None
-    );
-    assert_eq!(
-        template_icon_file("torchsnap-template-icon://icons/a.svg"),
-        None
-    );
+fn a_relative_path_is_no_template_icon() {
+    assert_eq!(TemplateIcon::new(PathBuf::from("icons/a.svg")), None);
+    assert_eq!(TemplateIcon::new(PathBuf::new()), None);
 }

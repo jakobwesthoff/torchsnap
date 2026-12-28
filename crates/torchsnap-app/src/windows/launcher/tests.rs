@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ports::launcher::ResultSource;
+use crate::shared::launcher_parts::RowIcon;
 use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::ops::Range;
@@ -10,7 +11,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
@@ -94,7 +97,7 @@ impl LauncherPort for TestBackend {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 
@@ -1850,7 +1853,7 @@ impl LauncherPort for TwoGadgetBackend {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 
@@ -2259,56 +2262,51 @@ fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_row_shows_its_asset_icon_s_picture_once_it_is_decoded(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
-    let icon = Icon::AssetIcon("app.png".into());
+    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
     let picture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
         image::RgbaImage::new(1, 1),
     )]));
-    let drawn = torchsnap_ui_kit::Icon::AssetIcon("app.png".into());
     launcher.update_in(cx, |launcher, window, cx| {
         let pixels = icon_pixel_size(window);
         let key = IconKey::new(icon.clone(), pixels);
 
         // While it loads, the row keeps the icon's box, empty.
         launcher.icons.mark_loading(key.clone());
-        let (loading, none) = launcher.row_icon(Some(&icon), pixels);
-        assert_eq!(loading, drawn);
-        assert!(none.is_none());
+        assert_eq!(
+            launcher.row_icon(Some(&icon), pixels),
+            RowIcon::Picture(None)
+        );
 
         launcher
             .icons
             .finish(key, Some(Arc::clone(&picture)), window, cx);
-        let (ready, shown) = launcher.row_icon(Some(&icon), pixels);
-        assert_eq!(ready, drawn);
-        assert!(shown.is_some_and(|shown| Arc::ptr_eq(&shown, &picture)));
+        let RowIcon::Picture(Some(shown)) = launcher.row_icon(Some(&icon), pixels) else {
+            panic!("the decoded picture");
+        };
+        assert!(Arc::ptr_eq(&shown, &picture));
     });
 }
 
 #[gpui::test]
 fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
-    let fallback =
-        torchsnap_ui_kit::Icon::HeroIcon(torchsnap_ui::assets::FALLBACK_ICON_NAME.into());
-    let failed = Icon::AssetIcon("broken.png".into());
+    let fallback = RowIcon::Hero(torchsnap_ui::assets::FALLBACK_ICON_NAME.into());
+    let failed = crate::test_support::mock_launcher::app_icon(std::path::Path::new("broken.png"));
     launcher.update_in(cx, |launcher, window, cx| {
         let pixels = icon_pixel_size(window);
         let key = IconKey::new(failed.clone(), pixels);
         launcher.icons.mark_loading(key.clone());
         launcher.icons.finish(key, None, window, cx);
-        for icon in [
-            None,
-            Some(Icon::AppIcon("com.example.app".into())),
-            Some(failed.clone()),
-        ] {
-            let (drawn, picture) = launcher.row_icon(icon.as_ref(), pixels);
+        for icon in [None, Some(failed.clone())] {
+            let drawn = launcher.row_icon(icon.as_ref(), pixels);
             assert_eq!(drawn, fallback, "{icon:?}");
-            assert!(picture.is_none(), "{icon:?}");
         }
     });
 }
 
 #[gpui::test]
 fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
-    let icon = Icon::AssetIcon("app.png".into());
+    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2336,7 +2334,8 @@ fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
-    let icon = Icon::DataUrl("data:image/png;base64,AAAA".into());
+    let url = DataUrl::new("data:image/png;base64,AAAA".into()).expect("within the limit");
+    let icon = EntryIcon::Data(url);
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2357,9 +2356,9 @@ fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppContext) {
-    let icon = Icon::AssetIcon(torchsnap_gadget_services::images::icons::template_icon_url(
-        std::path::Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg"),
-    ));
+    let svg = std::path::Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
+    let template = torchsnap_gadget_services::images::icons::TemplateIcon::new(svg.into());
+    let icon = EntryIcon::Template(template.expect("an absolute path"));
     let mut with_icon = entry(0, "Displays", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2375,9 +2374,8 @@ fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppConte
 
     launcher.update_in(cx, |launcher, window, _| {
         assert!(launcher.icons.peek(&key).is_none(), "no load was asked for");
-        let (drawn, picture) = launcher.row_icon(Some(&icon), icon_pixel_size(window));
-        assert_eq!(drawn, icon);
-        assert!(picture.is_none());
+        let drawn = launcher.row_icon(Some(&icon), icon_pixel_size(window));
+        assert_eq!(drawn, RowIcon::Template(svg.into()));
     });
 }
 
@@ -2885,7 +2883,7 @@ impl LauncherPort for HeldSearches {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 
@@ -3227,9 +3225,11 @@ fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext)
         ("alpha mood", &[]),
         ("alpha plain", &[]),
     ]);
-    with_icons[0].icon = Some(Icon::AssetIcon("/cache/icons/alpha.webp".into()));
-    with_icons[1].icon = Some(Icon::HeroIcon("cog-6-tooth".into()));
-    with_icons[2].icon = Some(Icon::Emoji("x".into()));
+    with_icons[0].icon = Some(crate::test_support::mock_launcher::app_icon(
+        std::path::Path::new("/cache/icons/alpha.webp"),
+    ));
+    with_icons[1].icon = Some(EntryIcon::Hero("cog-6-tooth".into()));
+    with_icons[2].icon = Some(EntryIcon::Emoji("x".into()));
     let (_window, _fake) = open_launcher(backend(with_icons), cx);
 
     cx.update(|cx| session::set_query("alpha".into(), cx));
@@ -3240,7 +3240,7 @@ fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext)
     assert_eq!(
         icons,
         [
-            Some("asset:/cache/icons/alpha.webp"),
+            Some("asset:app-torchsnap-launcher/cache/icons/alpha.webp"),
             Some("heroicon:cog-6-tooth"),
             Some("emoji:x"),
             None

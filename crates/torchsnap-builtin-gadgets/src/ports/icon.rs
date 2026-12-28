@@ -14,7 +14,8 @@ use std::time::SystemTime;
 
 use image::DynamicImage;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::images::icons::{IconCache, template_icon_url};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon};
 use torchsnap_storage::StorageKey;
 
 /// An icon the platform has for an application or a settings pane.
@@ -28,8 +29,8 @@ pub enum SystemIcon {
     TemplateIcon(PathBuf),
 }
 
-/// The `AssetIcon` text of an entry's icon: the cached file of a picture
-/// or the template icon URL of an SVG. `draw` runs when the cache holds
+/// An entry's icon: the cached file of a picture, or the template icon of
+/// an SVG. `draw` runs when the cache holds
 /// no valid picture under `key`, and a template icon is never cached, so
 /// it is asked for on every pass. `None` when there is no icon or it
 /// failed, which the icon cache logs.
@@ -39,7 +40,7 @@ pub(crate) fn entry_icon(
     key: &StorageKey,
     source_mtime: Option<SystemTime>,
     draw: impl FnOnce() -> anyhow::Result<Option<SystemIcon>>,
-) -> Option<String> {
+) -> Option<EntryIcon> {
     let mut template = None;
     let cached = icon_cache.ensure_icon(gadget_id, key, source_mtime, || {
         Ok(match draw()? {
@@ -51,7 +52,10 @@ pub(crate) fn entry_icon(
             None => None,
         })
     });
-    template.map(|svg| template_icon_url(&svg)).or(cached)
+    template
+        .and_then(TemplateIcon::new)
+        .map(EntryIcon::Template)
+        .or(cached.map(EntryIcon::Cached))
 }
 
 /// The cache key of an icon whose `source` is drawn from `theme`: a

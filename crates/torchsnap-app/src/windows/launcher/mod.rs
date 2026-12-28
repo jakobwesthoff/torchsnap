@@ -20,7 +20,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, OperatingSystem,
@@ -47,7 +48,7 @@ use crate::ports::launcher::{
     Action, InlineView, LauncherPort, PostAction, ResultSource, SearchHandle, SearchMessage,
     SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{IconCache, IconKey, template_icon_file};
+use crate::shared::launcher_parts::icons::{IconCache, IconKey};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -421,14 +422,18 @@ impl Focusable for Launcher {
     }
 }
 
-/// The icon in the control channel's `<kind>:<value>` form.
-fn snapshot_icon(icon: &Icon) -> String {
+/// The icon in the control channel's `<kind>:<value>` form. A file of a
+/// gadget's package goes by `asset:<gadget>/<path>`, one of the host's
+/// icon cache by its absolute path.
+fn snapshot_icon(icon: &EntryIcon) -> String {
     match icon {
-        Icon::HeroIcon(name) => format!("heroicon:{name}"),
-        Icon::AssetIcon(path) => format!("asset:{path}"),
-        Icon::Emoji(emoji) => format!("emoji:{emoji}"),
-        Icon::DataUrl(url) => url.clone(),
-        Icon::AppIcon(identifier) => format!("app-icon:{identifier}"),
+        EntryIcon::Hero(name) => format!("heroicon:{name}"),
+        EntryIcon::Emoji(emoji) => format!("emoji:{emoji}"),
+        EntryIcon::Data(url) => url.as_str().to_owned(),
+        EntryIcon::GadgetFile { gadget, path } => format!("asset:{gadget}/{}", path.as_str()),
+        EntryIcon::Favicon(favicon) => format!("favicon:{favicon}"),
+        EntryIcon::Cached(cached) => format!("asset:{}", cached.path().display()),
+        EntryIcon::Template(template) => format!("template:{}", template.file().display()),
     }
 }
 
@@ -1588,7 +1593,7 @@ impl Launcher {
         // view's tree, at the sizes they are drawn.
         let scale = window.scale_factor();
         let tree_assets = |icons: &[(torchsnap_ui_kit::Icon, f32)],
-                           entries: &HashMap<torchsnap_ui_kit::Icon, Icon>,
+                           entries: &HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
                            owner: &GadgetId| {
             icons
                 .iter()
@@ -1608,12 +1613,9 @@ impl Launcher {
                 .unwrap_or_default()
         });
         let inline = inline.chain(view);
-        let assets: Vec<(Icon, u32, GadgetId)> = inline
+        let assets: Vec<(EntryIcon, u32, GadgetId)> = inline
             .chain(rows)
-            .filter(|(icon, _, _)| {
-                matches!(icon, Icon::AssetIcon(_) | Icon::DataUrl(_))
-                    && template_icon_file(icon).is_none()
-            })
+            .filter(|(icon, _, _)| icon.is_picture())
             .collect();
         let mut in_view = HashSet::new();
         for (asset, pixel_size, owner) in assets {

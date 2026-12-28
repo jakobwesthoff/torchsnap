@@ -29,7 +29,7 @@ fn a_row_is_56_points_high_with_and_without_a_subtitle(cx: &mut TestAppContext) 
     assert_eq!(ResultRow::HEIGHT, 56.0);
     let plain = laid_out_height(cx, || {
         ResultRow::new("row", "Safari")
-            .icon(Icon::HeroIcon("globe-alt".into()), None)
+            .icon(RowIcon::Hero("globe-alt".into()))
             .into_any_element()
     });
     assert_eq!(plain, ResultRow::HEIGHT);
@@ -37,7 +37,7 @@ fn a_row_is_56_points_high_with_and_without_a_subtitle(cx: &mut TestAppContext) 
         ResultRow::new("row", "Safari")
             .subtitle("/Applications/Safari.app")
             .title_highlights(vec![0, 1])
-            .icon(Icon::HeroIcon("globe-alt".into()), None)
+            .icon(RowIcon::Hero("globe-alt".into()))
             .selected(true)
             .into_any_element()
     });
@@ -62,7 +62,7 @@ fn the_owner_draws_the_row_selected_and_gives_its_picture_for_its_icon() {
     )]));
     let owner = RowOwner {
         selected: true,
-        picture: Some(Arc::clone(&picture)),
+        icon: Some(RowIcon::Picture(Some(Arc::clone(&picture)))),
     };
     assert!(owner.actionable_state("row/row").selected);
     let Picture::Ready(drawn) = owner.icon_image(&Icon::AssetIcon("app.png".into()), 28.0) else {
@@ -75,27 +75,25 @@ fn the_owner_draws_the_row_selected_and_gives_its_picture_for_its_icon() {
 fn the_owner_gives_a_picture_the_launcher_has_not_decoded_as_on_its_way() {
     let owner = RowOwner {
         selected: false,
-        picture: None,
+        icon: Some(RowIcon::Picture(None)),
     };
     assert!(matches!(
-        owner.icon_image(&Icon::AssetIcon("app.png".into()), 28.0),
+        owner.icon_image(&Icon::AssetIcon(String::new()), 28.0),
         Picture::Loading
     ));
 }
 
 #[test]
 fn the_row_hands_out_a_template_icons_svg_and_nothing_for_others() {
-    let owner = RowOwner {
+    let svg = std::path::PathBuf::from("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
+    let owner = |icon| RowOwner {
         selected: false,
-        picture: None,
+        icon: Some(icon),
     };
-    let svg = std::path::Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
-    let template = Icon::AssetIcon(torchsnap_gadget_services::images::icons::template_icon_url(
-        svg,
-    ));
-    assert_eq!(owner.template_icon(&template).as_deref(), Some(svg));
+    let asked = Icon::AssetIcon(String::new());
     assert_eq!(
-        owner.template_icon(&Icon::AssetIcon("/cache/app.webp".into())),
-        None
+        owner(RowIcon::Template(svg.clone())).template_icon(&asked),
+        Some(svg)
     );
+    assert_eq!(owner(RowIcon::Picture(None)).template_icon(&asked), None);
 }

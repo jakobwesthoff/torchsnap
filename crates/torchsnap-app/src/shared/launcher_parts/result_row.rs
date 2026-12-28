@@ -11,6 +11,7 @@
 //! actions, so it neither takes the focus nor runs anything on a click.
 //! The outer element's handlers do that for the launcher.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -29,6 +30,31 @@ use torchsnap_ui_kit::text::Line;
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
 
+/// What a result row draws in its icon box.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowIcon {
+    Hero(String),
+    Emoji(String),
+    /// A one-colour SVG file, drawn in the text colour.
+    Template(PathBuf),
+    /// A decoded picture. While there is none the box shows the placeholder
+    /// of a picture on its way.
+    Picture(Option<Arc<RenderImage>>),
+}
+
+impl RowIcon {
+    /// The kit's icon of the row's entry. A template or a picture is the
+    /// owner's to hand out ([`RowOwner`]): the kit asks the owner for any
+    /// icon that is no Heroicon or emoji, and the text names nothing.
+    fn kit(&self) -> Icon {
+        match self {
+            Self::Hero(name) => Icon::HeroIcon(name.clone()),
+            Self::Emoji(emoji) => Icon::Emoji(emoji.clone()),
+            Self::Template(_) | Self::Picture(_) => Icon::AssetIcon(String::new()),
+        }
+    }
+}
+
 #[derive(IntoElement)]
 pub struct ResultRow {
     /// Names the row's element and its tree among the rows of a window.
@@ -39,10 +65,7 @@ pub struct ResultRow {
     title_highlights: Vec<u32>,
     /// UTF-16 offsets into `subtitle`.
     subtitle_highlights: Vec<u32>,
-    icon: Option<Icon>,
-    /// The decoded picture of an icon that is no Heroicon or emoji. While
-    /// it is missing the icon's box stays empty.
-    picture: Option<Arc<RenderImage>>,
+    icon: Option<RowIcon>,
     selected: bool,
     /// The curve of the card's corners the row stands in, if any.
     corners: Corners<Pixels>,
@@ -65,7 +88,6 @@ impl ResultRow {
             title_highlights: Vec::new(),
             subtitle_highlights: Vec::new(),
             icon: None,
-            picture: None,
             selected: false,
             corners: Corners::default(),
             on_click: None,
@@ -94,11 +116,9 @@ impl ResultRow {
         self
     }
 
-    /// The row's icon, with the decoded picture of one that is a picture.
     #[must_use]
-    pub fn icon(mut self, icon: Icon, picture: Option<Arc<RenderImage>>) -> Self {
+    pub fn icon(mut self, icon: RowIcon) -> Self {
         self.icon = Some(icon);
-        self.picture = picture;
         self
     }
 
@@ -154,7 +174,7 @@ impl ResultRow {
     /// gadget's line is; the highlights keep their offsets.
     fn entry(&self) -> ListEntry<String> {
         ListEntry {
-            icon: self.icon.clone(),
+            icon: self.icon.as_ref().map(RowIcon::kit),
             subtitle: self
                 .subtitle
                 .as_deref()
@@ -173,7 +193,7 @@ impl RenderOnce for ResultRow {
             Arc::new(list_entry(self.entry())),
             Rc::new(RowOwner {
                 selected: self.selected,
-                picture: self.picture.clone(),
+                icon: self.icon.clone(),
             }) as Rc<dyn TreeOwner<String>>,
         )
         .no_stops()
@@ -190,11 +210,11 @@ impl RenderOnce for ResultRow {
 }
 
 /// The owner of a row's tree: it draws the row selected when the launcher
-/// selected it and hands out the row's picture. The entry has no actions
+/// selected it and hands out the row's picture or template icon. The entry has no actions
 /// and no stops, so nothing in it runs, dismisses or points for the owner.
 struct RowOwner {
     selected: bool,
-    picture: Option<Arc<RenderImage>>,
+    icon: Option<RowIcon>,
 }
 
 impl TreeOwner<String> for RowOwner {
@@ -208,13 +228,17 @@ impl TreeOwner<String> for RowOwner {
     /// The entry holds one icon, so the row's picture is that icon's, on
     /// its way until the launcher has it decoded.
     fn icon_image(&self, _: &Icon, _: f32) -> Picture {
-        self.picture
-            .clone()
-            .map_or(Picture::Loading, Picture::Ready)
+        match &self.icon {
+            Some(RowIcon::Picture(Some(image))) => Picture::Ready(image.clone()),
+            _ => Picture::Loading,
+        }
     }
 
-    fn template_icon(&self, icon: &Icon) -> Option<std::path::PathBuf> {
-        super::icons::template_icon_file(icon).map(std::path::Path::to_path_buf)
+    fn template_icon(&self, _: &Icon) -> Option<PathBuf> {
+        match &self.icon {
+            Some(RowIcon::Template(svg)) => Some(svg.clone()),
+            _ => None,
+        }
     }
 
     fn now(&self) -> Now {

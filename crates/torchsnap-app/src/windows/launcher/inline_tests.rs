@@ -16,7 +16,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 use torchsnap_ui_kit::Primitive;
@@ -93,7 +94,7 @@ impl LauncherPort for InlinePort {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
 

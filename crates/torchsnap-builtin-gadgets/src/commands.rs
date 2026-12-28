@@ -12,8 +12,9 @@
 // =========================================================
 
 use std::sync::LazyLock;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_ui_kit::Actions;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
@@ -68,7 +69,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "quit".into(),
                 title: "Quit Torchsnap".into(),
                 subtitle: Some("Exit the application".into()),
-                icon: Some(Icon::HeroIcon("x-circle".into())),
+                icon: Some(EntryIcon::Hero("x-circle".into())),
                 keywords: vec!["exit".into(), "close".into()],
                 actions: Actions::new().primary("Quit", Command::Quit),
             },
@@ -76,7 +77,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "settings".into(),
                 title: "Settings".into(),
                 subtitle: Some("Open Torchsnap preferences".into()),
-                icon: Some(Icon::HeroIcon("cog-6-tooth".into())),
+                icon: Some(EntryIcon::Hero("cog-6-tooth".into())),
                 keywords: vec!["preferences".into(), "config".into(), "options".into()],
                 actions: Actions::new().primary("Open", Command::ShowSettings),
             },
@@ -84,7 +85,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "check-for-updates".into(),
                 title: "Check for Updates".into(),
                 subtitle: Some("Look for a new version of Torchsnap".into()),
-                icon: Some(Icon::HeroIcon("arrow-path".into())),
+                icon: Some(EntryIcon::Hero("arrow-path".into())),
                 keywords: vec!["update".into(), "upgrade".into(), "new version".into()],
                 actions: Actions::new().primary("Check", Command::CheckForUpdates),
             },
@@ -92,7 +93,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "devtools".into(),
                 title: "Developer Tools".into(),
                 subtitle: Some("Open Torchsnap developer tools".into()),
-                icon: Some(Icon::HeroIcon("wrench-screwdriver".into())),
+                icon: Some(EntryIcon::Hero("wrench-screwdriver".into())),
                 keywords: vec![
                     "debug".into(),
                     "console".into(),

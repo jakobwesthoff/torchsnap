@@ -71,7 +71,7 @@ impl core_apps::InstalledApps for PlatformApps {
                 path: app.path,
                 bundle_id: app.bundle_id,
                 keywords: app.keywords,
-                icon_path: None,
+                icon: None,
             })
             .collect())
     }
@@ -130,7 +130,7 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
                 name: pane.name,
                 keywords: pane.keywords,
                 icon_source: pane.icon_source,
-                icon_path: None,
+                icon: None,
             })
             .collect())
     }

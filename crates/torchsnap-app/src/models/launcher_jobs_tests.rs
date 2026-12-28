@@ -6,7 +6,8 @@ use crate::test_support::ids::{address, gid};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::TestAppContext;
 use torchsnap_base::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
@@ -45,7 +46,7 @@ impl LauncherPort for Unreachable {
         unreachable!("a lost job never runs")
     }
 
-    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         unreachable!("a lost job never runs")
     }
 
@@ -130,7 +131,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
 
 #[gpui::test]
 async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
-    let icon = Icon::AssetIcon("app.png".into());
+    let icon = icon_file("app.png");
 
     let image = cx
         .update(|cx| lost_jobs().icon(&gid("g"), icon, 32, cx))
@@ -192,11 +193,11 @@ impl LauncherPort for HungIcons {
         Ok(PostAction::Dismiss)
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         self.icon_reads.fetch_add(1, Ordering::SeqCst);
         *self.icon_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
-        if self.is_host_icon(icon) {
+        if matches!(icon, EntryIcon::Cached(_)) {
             return Some(IconBytes {
                 format: crate::ports::launcher::IconFormat::Png,
                 bytes: png(16),
@@ -204,10 +205,6 @@ impl LauncherPort for HungIcons {
         }
         self.gate.pass();
         None
-    }
-
-    fn is_host_icon(&self, icon: &Icon) -> bool {
-        matches!(icon, Icon::AssetIcon(path) if path.starts_with("host"))
     }
 
     // A test port opens no view.
@@ -234,12 +231,17 @@ fn png(edge: u32) -> Vec<u8> {
     bytes
 }
 
-fn request(n: u32) -> Icon {
-    Icon::AssetIcon(format!("icon-{n}.png"))
+/// A picture whose file a gadget chose.
+fn icon_file(path: &str) -> EntryIcon {
+    crate::test_support::mock_launcher::app_icon(std::path::Path::new(path))
 }
 
-fn icon(path: &str) -> Icon {
-    Icon::AssetIcon(path.into())
+fn request(n: u32) -> EntryIcon {
+    icon_file(&format!("icon-{n}.png"))
+}
+
+fn icon(path: &str) -> EntryIcon {
+    icon_file(path)
 }
 
 /// Holds the threads of `pool` and the room it has left, so that no
@@ -321,6 +323,7 @@ async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContex
 
 #[gpui::test]
 async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temp dir");
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
@@ -330,7 +333,14 @@ async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut
     arrivals.wait(2);
 
     let app_icon = cx
-        .update(|cx| jobs.icon(&gid("g"), Icon::AssetIcon("host/app.png".into()), 36, cx))
+        .update(|cx| {
+            jobs.icon(
+                &gid("g"),
+                crate::test_support::icons::cached_icon(dir.path()),
+                36,
+                cx,
+            )
+        })
         .await;
 
     assert!(
@@ -482,11 +492,11 @@ impl LauncherPort for SomeHung {
         unreachable!("the tests run no action")
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
-        let Icon::AssetIcon(path) = icon else {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        let EntryIcon::GadgetFile { path, .. } = icon else {
             return None;
         };
-        if path.starts_with("hang") {
+        if path.as_str().starts_with("hang/") {
             self.hung_reads.fetch_add(1, Ordering::SeqCst);
             self.hang.pass();
             return None;

@@ -21,6 +21,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui::text::editor_state::single_line;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::stops::Stop;
@@ -178,7 +179,7 @@ pub(super) struct OpenedView {
     pub(super) tree_icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
     /// What the launcher draws for each picture icon of `tree`, which the
     /// frames that draw it share.
-    pub(super) icon_entries: Arc<HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>>,
+    pub(super) icon_entries: Arc<HashMap<torchsnap_ui_kit::Icon, EntryIcon>>,
     /// The pictures the last frame drew, by path, against which the next
     /// frame tells a picture it drew on its way although the launcher held
     /// it.

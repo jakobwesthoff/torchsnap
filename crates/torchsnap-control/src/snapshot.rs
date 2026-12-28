@@ -33,8 +33,11 @@ pub struct SnapshotEntry {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    /// The icon as `<kind>:<value>`: `asset:<path>`, `heroicon:<name>` or
-    /// `emoji:<text>`. A host that has none to report leaves it out.
+    /// The icon as `<kind>:<value>`: `asset:<gadget>/<path>` for a file of a
+    /// gadget's package, `asset:<path>` for a file of the host's icon cache,
+    /// `favicon:<file>`, `template:<path>`, `heroicon:<name>` or
+    /// `emoji:<text>`, and a data URL as it is. A host that has none to
+    /// report leaves it out.
     #[serde(default)]
     pub icon: Option<String>,
     /// The filled action slots (`primary`, `secondary`, `copy`, `reveal`,

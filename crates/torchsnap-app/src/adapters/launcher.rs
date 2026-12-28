@@ -8,10 +8,10 @@
 //! to the UI's types on the way out: filled slots become actions, and
 //! the core's post actions become the launcher's `PostAction`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_ui_kit::Slot;
 
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
@@ -19,13 +19,11 @@ use torchsnap_gadget_host::GadgetHost;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_gadget_services::host_api::commands::types::{self as core_types, Effect};
+use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
 use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
-use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::images::image_pool;
 use torchsnap_gadget_services::network::website_metadata::favicon_store::FaviconStore;
-use torchsnap_gadget_services::network::website_metadata::favicon_url::{
-    HOST_FAVICON_SCHEME, parse_host_favicon_url,
-};
+use torchsnap_gadget_services::network::website_metadata::favicon_url::FaviconRef;
 
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};
@@ -42,27 +40,18 @@ use crate::views::activation::UserActivation;
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
     favicons: Arc<FaviconStore>,
-    /// The cache the host writes the icons of apps and System Settings
-    /// panes into.
-    icon_cache: Arc<IconCache>,
     registry: GadgetSourceRegistry,
 }
-
-/// The scheme under which the core rewrites a gadget-relative
-/// `AssetIcon` path: `torchsnap-gadget://localhost/<gadget id>/<path>`.
-const GADGET_ASSET_SCHEME: &str = "torchsnap-gadget://";
 
 impl CoreLauncher {
     pub fn new(
         host: Arc<GadgetHost>,
         favicons: Arc<FaviconStore>,
-        icon_cache: Arc<IconCache>,
         registry: GadgetSourceRegistry,
     ) -> Self {
         Self {
             host,
             favicons,
-            icon_cache,
             registry,
         }
     }
@@ -124,15 +113,11 @@ impl LauncherPort for CoreLauncher {
         convert_effects(&effects).map_err(SharedError::msg)
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         icon_bytes_of(icon, &self.favicons, &self.registry)
     }
 
-    fn is_host_icon(&self, icon: &Icon) -> bool {
-        matches!(icon, Icon::AssetIcon(path) if is_below(Path::new(path), self.icon_cache.root()))
-    }
-
-    fn decode_source(&self, owner: &GadgetId, icon: &Icon) -> image_pool::DecodeSource {
+    fn decode_source(&self, owner: &GadgetId, icon: &EntryIcon) -> image_pool::DecodeSource {
         favicon_source(icon, &self.favicons)
             .unwrap_or_else(|| image_pool::DecodeSource::Gadget(owner.clone()))
     }
@@ -160,30 +145,15 @@ impl LauncherPort for CoreLauncher {
 /// favicons it serves and whichever gadget shows them. A favicon the store
 /// has not learned in this process takes the share of its stored file.
 /// `None` for any other icon.
-fn favicon_source(icon: &Icon, favicons: &FaviconStore) -> Option<image_pool::DecodeSource> {
-    let Icon::AssetIcon(path) = icon else {
+fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<image_pool::DecodeSource> {
+    let EntryIcon::Favicon(favicon) = icon else {
         return None;
     };
-    let stored = path.strip_prefix(HOST_FAVICON_SCHEME)?;
-    let website = parse_host_favicon_url(path).and_then(|(key, _)| favicons.website_of(key));
-    Some(website.unwrap_or_else(|| image_pool::DecodeSource::Website(stored.to_owned())))
-}
-
-/// Whether `path` names something below `root`, judged by its components
-/// alone. `strip_prefix` compares whole components, so `<root>-evil/x` is
-/// not below `<root>`; a `.` or `..` segment anywhere fails the check,
-/// since `Path::components` would drop the one and keep the other.
-fn is_below(path: &Path, root: &Path) -> bool {
-    let Ok(rest) = path.strip_prefix(root) else {
-        return false;
-    };
-    path.is_absolute()
-        && rest.components().next().is_some()
-        && path
-            .as_os_str()
-            .as_encoded_bytes()
-            .split(|byte| *byte == b'/')
-            .all(|segment| segment != b"." && segment != b"..")
+    Some(
+        favicons
+            .website_of(favicon.key())
+            .unwrap_or_else(|| image_pool::DecodeSource::Website(favicon.to_string())),
+    )
 }
 
 // =========================================================
@@ -194,63 +164,60 @@ fn is_below(path: &Path, root: &Path) -> bool {
 /// `None` when there is none, with a log record when the file is there
 /// but refused.
 fn icon_bytes_of(
-    icon: &Icon,
+    icon: &EntryIcon,
     favicons: &FaviconStore,
     registry: &GadgetSourceRegistry,
 ) -> Option<IconBytes> {
     let bytes = match icon {
-        Icon::DataUrl(url) => gadget_icon::data_url_bytes(url),
-        Icon::AssetIcon(path) => {
-            if path.starts_with(HOST_FAVICON_SCHEME) {
-                read_limited(&resolve_favicon(favicons, path)?)
-            } else if let Some(rest) = path.strip_prefix(GADGET_ASSET_SCHEME) {
-                gadget_asset_bytes(registry, rest)
-            } else if path.contains("://") {
-                None
-            } else {
-                read_limited(path)
-            }
-        }
-        Icon::HeroIcon(_) | Icon::Emoji(_) | Icon::AppIcon(_) => None,
+        EntryIcon::Data(url) => gadget_icon::data_url_bytes(url.as_str()),
+        EntryIcon::GadgetFile { gadget, path } => gadget_asset_bytes(registry, gadget, path),
+        EntryIcon::Favicon(favicon) => read_limited(&resolve_favicon(favicons, favicon)?),
+        EntryIcon::Cached(cached) => read_limited(cached.path()),
+        EntryIcon::Hero(_) | EntryIcon::Emoji(_) | EntryIcon::Template(_) => None,
     }?;
     gadget_icon::checked_icon(&bytes)
 }
 
-/// The cached file of a host favicon URL. A gadget can write any text
-/// behind the scheme: only a URL of the shape the website metadata
-/// service issues reaches the cache.
-fn resolve_favicon(favicons: &FaviconStore, url: &str) -> Option<String> {
-    let (key, extension) = parse_host_favicon_url(url)?;
-    favicons.resolve(key, extension)
+/// The cached file of a favicon, if the store still holds it.
+fn resolve_favicon(favicons: &FaviconStore, favicon: &FaviconRef) -> Option<PathBuf> {
+    favicons
+        .resolve(favicon.key(), favicon.extension())
+        .map(PathBuf::from)
 }
 
 /// A file's bytes, unless it is longer than an icon may be. The limit
 /// keeps a path that names a huge file from being read whole.
-fn read_limited(path: &str) -> Option<Vec<u8>> {
+fn read_limited(path: impl AsRef<Path>) -> Option<Vec<u8>> {
     use std::io::Read as _;
 
+    let path = path.as_ref();
     let mut bytes = Vec::new();
     std::fs::File::open(path)
-        .inspect_err(|error| log::debug!("cannot open the icon file {path}: {error}"))
+        .inspect_err(|error| log::debug!("cannot open the icon file {}: {error}", path.display()))
         .ok()?
         .take(gadget_icon::MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
-        .inspect_err(|error| log::debug!("cannot read the icon file {path}: {error}"))
+        .inspect_err(|error| log::debug!("cannot read the icon file {}: {error}", path.display()))
         .ok()?;
     Some(bytes)
 }
 
-/// The file `localhost/<gadget id>/<path>` names inside the gadget's
-/// source. The source refuses a path that is absolute or leaves the
-/// gadget.
-fn gadget_asset_bytes(registry: &GadgetSourceRegistry, rest: &str) -> Option<Vec<u8>> {
-    let (id, path) = rest.strip_prefix("localhost/")?.split_once('/')?;
-    let source = registry.get(id)?;
+/// The file at `path` inside the source of `gadget`. The source refuses a
+/// path or a link that leaves the gadget.
+fn gadget_asset_bytes(
+    registry: &GadgetSourceRegistry,
+    gadget: &GadgetId,
+    path: &GadgetAssetPath,
+) -> Option<Vec<u8>> {
+    let source = registry.get(gadget)?;
+    let path = path.as_str();
     // An icon is held in memory and checked against its own limit, so
     // the read stops there instead of decompressing a file of any size.
     source
         .read_file_capped(path, gadget_icon::MAX_FILE_BYTES as u64)
-        .inspect_err(|error| log::warn!("reading the icon file {path} of {id} failed: {error:#}"))
+        .inspect_err(|error| {
+            log::warn!("reading the icon file {path} of {gadget} failed: {error:#}");
+        })
         .ok()
 }
 

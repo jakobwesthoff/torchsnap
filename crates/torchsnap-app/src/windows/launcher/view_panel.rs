@@ -13,6 +13,7 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, div, px,
 };
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
@@ -219,7 +220,7 @@ impl Launcher {
     pub(super) fn icon_pictures(
         &self,
         icons: &[(torchsnap_ui_kit::Icon, f32)],
-        entries: &Arc<std::collections::HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>>,
+        entries: &Arc<std::collections::HashMap<torchsnap_ui_kit::Icon, EntryIcon>>,
         window: &Window,
     ) -> IconPictures {
         let scale = window.scale_factor();

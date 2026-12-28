@@ -50,8 +50,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_base::recurring::RecurringRun;
 use torchsnap_base::recurring::RecurringWork;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_ui_kit::Actions;
 
 use anyhow::{Context, Result};
 use torchsnap_gadget_manifest::GadgetId;
@@ -396,7 +397,7 @@ impl Search for ClipboardGadget {
             id: "clipboard-history".into(),
             title: "Clipboard History".into(),
             subtitle: Some("Browse and paste from clipboard history".into()),
-            icon: Some(Icon::HeroIcon("clipboard-document-list".into())),
+            icon: Some(EntryIcon::Hero("clipboard-document-list".into())),
             keywords: vec![
                 "clipboard".into(),
                 "paste".into(),

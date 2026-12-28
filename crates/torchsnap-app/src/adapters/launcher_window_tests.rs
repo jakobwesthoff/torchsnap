@@ -11,7 +11,8 @@
 
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_ui_kit::Slot;
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
@@ -152,18 +153,14 @@ impl LauncherPort for CorePort {
         self.core.execute_inline(owner, key, serial, slot, stamp)
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         self.core.icon_bytes(icon)
-    }
-
-    fn is_host_icon(&self, icon: &Icon) -> bool {
-        self.core.is_host_icon(icon)
     }
 
     fn decode_source(
         &self,
         owner: &GadgetId,
-        icon: &Icon,
+        icon: &EntryIcon,
     ) -> torchsnap_gadget_services::images::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
     }

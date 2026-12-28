@@ -15,6 +15,7 @@ use crate::ports::launcher::ResultSource;
 use crate::ports::launcher::{IconBytes, Route};
 use crate::test_support::builtin_launcher::Setup;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 /// What the gallery shows of the plain launcher.
 pub(super) struct RowsScene {
@@ -374,16 +375,13 @@ impl LauncherPort for RowsBackend {
             .execute_inline(gadget, inline, version, slot, stamp)
     }
 
-    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
-        match icon {
-            Icon::AssetIcon(path) => self
-                .icons
-                .get(path)
-                .cloned()
-                .or_else(|| self.gadgets.as_ref()?.launcher.icon_bytes(icon))
-                .or_else(|| self.rows.icon_bytes(icon)),
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        let made = match icon {
+            EntryIcon::GadgetFile { path, .. } => self.icons.get(path.as_str()).cloned(),
             _ => None,
-        }
+        };
+        made.or_else(|| self.gadgets.as_ref()?.launcher.icon_bytes(icon))
+            .or_else(|| self.rows.icon_bytes(icon))
     }
 
     fn route(&self, _query: &str) -> Route {

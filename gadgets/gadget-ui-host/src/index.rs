@@ -174,10 +174,7 @@ fn node<'t, A>(primitive: &'t Primitive<A>, at: &Place<'_>, found: &mut TreeInde
         }
         Primitive::Image(image) => found.images.push(&image.source),
         Primitive::Icon(icon) => {
-            if matches!(
-                icon.icon,
-                Icon::DataUrl(_) | Icon::AssetIcon(_) | Icon::AppIcon(_)
-            ) {
+            if icon.icon.is_picture() {
                 found.icons.push(&icon.icon);
             }
         }

@@ -13,8 +13,7 @@
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
 use crate::ports::launcher::{LauncherPort, Route, SearchMessage, SourcedEntry};
@@ -179,7 +178,8 @@ impl NativeLauncher {
 pub(super) fn is_settled(messages: &[SearchMessage]) -> bool {
     let rows = rows_of(messages);
     let waiting = rows.iter().any(|row| {
-        ICON_SOURCES.contains(&row.source.as_str()) && !matches!(row.icon, Some(Icon::AssetIcon(_)))
+        ICON_SOURCES.contains(&row.source.as_str())
+            && !matches!(row.icon, Some(EntryIcon::Cached(_)))
     });
     let inline = messages
         .iter()

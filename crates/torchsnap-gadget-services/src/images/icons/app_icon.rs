@@ -22,14 +22,13 @@ use image::DynamicImage;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_storage::StorageKey;
 
-use super::IconCache;
+use super::{CachedIcon, IconCache};
 
 /// Resolves a platform-native application identifier (on macOS a
-/// bundle identifier) to the absolute path of a cached icon file
-/// for that application. Returns `None` when the identifier can't
+/// bundle identifier) to the cached icon of that application. Returns `None` when the identifier can't
 /// be resolved to an installed application.
 pub trait ResolveAppIcon {
-    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<String>;
+    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<CachedIcon>;
 }
 
 /// The two platform questions behind an application icon. The embedding
@@ -43,7 +42,7 @@ pub trait AppLookup: Send + Sync {
     fn icon_for_path(&self, path: &str) -> anyhow::Result<Option<DynamicImage>>;
 }
 
-/// Resolves application identifiers to cached icon paths on
+/// Resolves application identifiers to cached icons on
 /// behalf of WASM gadgets holding the `app-icons` permission.
 ///
 /// Without an [`AppLookup`] on the cache no identifier resolves.
@@ -72,7 +71,7 @@ fn resolve_with(
     identifier: &str,
     lookup: impl FnOnce(&str) -> Option<String>,
     extract: impl FnOnce(&str) -> anyhow::Result<Option<DynamicImage>>,
-) -> Option<String> {
+) -> Option<CachedIcon> {
     let path = lookup(identifier)?;
     let mtime = super::source_mtime(Path::new(&path));
     let key = StorageKey::new(&format!("app-icon:{identifier}:{path}"));
@@ -80,7 +79,7 @@ fn resolve_with(
 }
 
 impl ResolveAppIcon for AppIconResolver {
-    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<String> {
+    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<CachedIcon> {
         let lookup = self.cache.app_lookup()?;
         resolve_with(
             &self.cache,

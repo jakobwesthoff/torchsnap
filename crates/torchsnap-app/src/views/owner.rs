@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Pixels, Point, SharedString, Window};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_markdown::Document;
 use torchsnap_ui::primitive::report::FrameReport;
 use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeOwner};
@@ -149,10 +150,7 @@ pub(crate) fn tree_icons<A>(tree: &Primitive<A>) -> Vec<(Icon, f32)> {
     let mut icons = Vec::new();
     tree.walk(&mut |node| {
         if let Primitive::Icon(props) = node
-            && matches!(
-                props.icon,
-                Icon::AssetIcon(_) | Icon::DataUrl(_) | Icon::AppIcon(_)
-            )
+            && props.icon.is_picture()
         {
             icons.push((
                 props.icon.clone(),
@@ -168,8 +166,8 @@ pub(crate) fn tree_icons<A>(tree: &Primitive<A>) -> Vec<(Icon, f32)> {
 #[derive(Default)]
 pub(crate) struct IconPictures {
     /// What the launcher draws for each icon of the tree.
-    pub(crate) entries: Arc<HashMap<Icon, Icon>>,
-    pub(crate) pictures: HashMap<(Icon, u32), Picture>,
+    pub(crate) entries: Arc<HashMap<Icon, EntryIcon>>,
+    pub(crate) pictures: HashMap<(EntryIcon, u32), Picture>,
     pub(crate) scale: f32,
 }
 

@@ -4,14 +4,14 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_ui_kit::Actions;
 
 fn sample_scored_entry() -> ScoredEntry {
     ScoredEntry {
         id: ItemId::new("test-id"),
         title: "Test Title".to_string(),
         subtitle: Some("A subtitle".to_string()),
-        icon: Some(Icon::HeroIcon("star".to_string())),
+        icon: Some(EntryIcon::Hero("star".to_string())),
         score: 42,
         title_positions: Utf16Positions(vec![0, 1, 2]),
         subtitle_positions: Utf16Positions::empty(),

@@ -15,13 +15,13 @@
 pub const LABEL: &str = "System Commands";
 
 use std::sync::{Arc, LazyLock};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Action, Actions};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
-use torchsnap_ui_kit::Icon;
 
 use crate::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
@@ -171,7 +171,7 @@ fn entry(action: SystemAction) -> CatalogEntry<RunCommand> {
         id: id.into(),
         title: text.title.into(),
         subtitle: Some(text.subtitle.into()),
-        icon: Some(Icon::HeroIcon(text.icon.into())),
+        icon: Some(EntryIcon::Hero(text.icon.into())),
         keywords: text
             .keywords
             .iter()

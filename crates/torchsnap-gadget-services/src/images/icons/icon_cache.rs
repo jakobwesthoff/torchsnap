@@ -59,6 +59,29 @@ pub fn source_mtime(path: &Path) -> Option<SystemTime> {
 }
 
 // =========================================================
+// CachedIcon
+// =========================================================
+
+/// An icon file the cache wrote. Only the cache makes one, so whoever holds
+/// it knows the host encoded the file and may decode it without the caution
+/// a file a gadget names calls for.
+///
+/// ```compile_fail,E0423
+/// use torchsnap_gadget_services::images::icons::CachedIcon;
+///
+/// // The field is private to the icon cache.
+/// let forged = CachedIcon(std::path::PathBuf::from("/etc/passwd"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CachedIcon(PathBuf);
+
+impl CachedIcon {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+// =========================================================
 // IconCache
 // =========================================================
 
@@ -102,7 +125,7 @@ impl IconCache {
         self.storage.base_dir()
     }
 
-    /// Return the absolute path to a valid cached icon, processing
+    /// Return the valid cached icon, processing
     /// and storing the result of `image_fn` on cache miss.
     ///
     /// - `gadget_id` scopes the cache subdirectory.
@@ -120,12 +143,11 @@ impl IconCache {
         key: &StorageKey,
         source_mtime: Option<SystemTime>,
         image_fn: impl FnOnce() -> anyhow::Result<Option<DynamicImage>>,
-    ) -> Option<String> {
+    ) -> Option<CachedIcon> {
         let gadget_storage = self.storage.scoped(gadget_id.as_str());
 
         if self.is_cache_valid(&gadget_storage, key, source_mtime) {
-            let icon_path = gadget_storage.resolve(key, ICON_EXT);
-            return Some(icon_path.to_string_lossy().into_owned());
+            return Some(CachedIcon(gadget_storage.resolve(key, ICON_EXT)));
         }
 
         // Cache miss or stale — call the image provider, then
@@ -141,10 +163,7 @@ impl IconCache {
                 };
 
                 match gadget_storage.store(key, &webp_bytes, ICON_EXT) {
-                    Ok(()) => {
-                        let icon_path = gadget_storage.resolve(key, ICON_EXT);
-                        Some(icon_path.to_string_lossy().into_owned())
-                    }
+                    Ok(()) => Some(CachedIcon(gadget_storage.resolve(key, ICON_EXT))),
                     Err(e) => {
                         log::warn!("write icon cache: {e:#}");
                         None
