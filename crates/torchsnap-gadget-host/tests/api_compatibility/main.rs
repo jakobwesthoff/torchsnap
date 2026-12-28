@@ -315,6 +315,7 @@ mod tests {
                 "R3 torchsnap:host/requests/http-response",
                 "R3 torchsnap:host/requests/lookup-result",
                 "R3 torchsnap:host/requests/website-metadata-error",
+                "R3 torchsnap:host/website-metadata/cache-entry",
                 "R3 torchsnap:host/website-metadata/website-metadata-error",
                 "R5 torchsnap:gadget/world/gadget/export/search",
                 "R5 torchsnap:gadget/world/gadget/import/torchsnap:host:command-types",
