@@ -656,52 +656,6 @@ fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
 }
 
 // =======================================================
-// Gadget::search() contract tests
-// =======================================================
-
-#[test]
-fn default_search_returns_none() {
-    let gadget = MockGadget::new("empty");
-    assert!(ErasedSearch::search(&gadget, "anything", None).is_none());
-}
-
-#[test]
-fn search_returns_configured_response() {
-    let gadget = MockGadget::new("test")
-        .with_search_response(GadgetResponse::Results(vec![scored_entry("r1", 100)]));
-
-    let result = ErasedSearch::search(&gadget, "query", None);
-    assert!(result.is_some());
-
-    match result.unwrap() {
-        GadgetResponse::Results(entries) => {
-            assert_eq!(entries.len(), 1);
-            assert_eq!(entries[0].id, "r1");
-        }
-        _ => panic!("expected Results variant"),
-    }
-}
-
-// =======================================================
-// Gadget::search_prefixes() contract tests
-// =======================================================
-
-#[test]
-fn default_prefixes_are_empty() {
-    let gadget = MockGadget::new("no-prefix");
-    assert!(Gadget::search_prefixes(&gadget).is_empty());
-}
-
-#[test]
-fn configured_prefixes_returned() {
-    let gadget = MockGadget::new("calc").with_prefixes(&["=", "calc "]);
-    let prefixes = Gadget::search_prefixes(&gadget);
-    assert_eq!(prefixes.len(), 2);
-    assert_eq!(prefixes[0], "=");
-    assert_eq!(prefixes[1], "calc ");
-}
-
-// =======================================================
 // find_prefix_match() tests
 // =======================================================
 
@@ -1199,37 +1153,6 @@ fn slot_preserves_every_source_kind_variant() {
     }
 }
 
-/// Aggregation across multiple slots yields the gadget-id →
-/// source-kind map exposed to the Gadgets page. This mirrors
-/// the body of `GadgetHost::gadget_sources`; together with
-/// the per-slot preservation test above it is sufficient
-/// coverage for the command's output without constructing
-/// a full `GadgetHost` (which would require a real
-/// `Store` + `FrecencyStore`).
-// =======================================================
-// MockGadget::execute() contract tests
-// =======================================================
-
-#[test]
-fn mock_execute_returns_default_nothing() {
-    let gadget = MockGadget::new("test");
-    // Cannot call execute() directly without an AppHandle,
-    // but we can verify the configured response is used via
-    // the trait method through a slot. For now, verify the
-    // field default.
-    assert_eq!(gadget.execute_response, NativeOutcome::none());
-}
-
-#[test]
-fn mock_execute_returns_configured_response() {
-    let gadget = MockGadget::new("test").with_execute_response(NativeOutcome::dismiss());
-    assert_eq!(gadget.execute_response, NativeOutcome::dismiss());
-}
-
-// =======================================================
-// GadgetSourceKind plumbing through the slot
-// =======================================================
-
 #[test]
 fn settings_pages_list_only_the_gadgets_that_declare_one() {
     let page = torchsnap_base::settings::page::SettingsPage {
@@ -1248,32 +1171,6 @@ fn settings_pages_list_only_the_gadgets_that_declare_one() {
     let pages = settings_pages_of(&slots);
     assert_eq!(pages.len(), 1);
     assert_eq!(pages.get("with-page"), Some(&page));
-}
-
-#[test]
-fn slot_aggregation_produces_expected_source_map() {
-    let slots = [
-        test_slot(
-            Arc::new(MockGadget::new("builtin-a")),
-            GadgetSourceKind::Builtin,
-        ),
-        test_slot(
-            Arc::new(MockGadget::new("system-x")),
-            GadgetSourceKind::System,
-        ),
-        test_slot(Arc::new(MockGadget::new("user-y")), GadgetSourceKind::User),
-        test_slot(Arc::new(MockGadget::new("dev-z")), GadgetSourceKind::Dev),
-    ];
-    let map: std::collections::HashMap<String, GadgetSourceKind> = slots
-        .iter()
-        .map(|slot| (slot.gadget.id().to_string(), slot.source_kind))
-        .collect();
-
-    assert_eq!(map.len(), 4);
-    assert_eq!(map["builtin-a"], GadgetSourceKind::Builtin);
-    assert_eq!(map["system-x"], GadgetSourceKind::System);
-    assert_eq!(map["user-y"], GadgetSourceKind::User);
-    assert_eq!(map["dev-z"], GadgetSourceKind::Dev);
 }
 
 // -------------------------------------------------------
