@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Gadget SDK (Rust): the hook `Gadget::catalog_published` with
+  `CatalogOutcome`, and `StatsReply::into_rows`. The SDK writes the warning
+  about a refused catalog itself.
 - Gadget SDK (Rust): `sql_storage::query_one` and `query_all`, now methods of
   `SqlHandle`, and `jobs::Tx`.
 

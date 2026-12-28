@@ -53,11 +53,6 @@ impl StatsReply {
         Err(format!("gadget has no statistics: {item}"))
     }
 
-    /// The rows, in the order they were added.
-    pub fn into_rows(self) -> Vec<StatRow> {
-        self.rows
-    }
-
     /// The reply as the tree the host reads: the rows as facts in rows,
     /// each label and value cleaned and cut to a line.
     pub fn into_tree(self) -> torchsnap_gadget_ui::wire::TreeJson {

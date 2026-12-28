@@ -446,14 +446,6 @@ pub fn stats<G: Gadget>(request: &StatsRequest) -> Result<StatsReply, String> {
     lease.gadget().stats(request)
 }
 
-/// Tell the gadget what the host did with its published catalog. The call
-/// does not mark the catalog dirty: the gadget's value did not change.
-pub(crate) fn catalog_published<G: Gadget>(outcome: &crate::CatalogOutcome) {
-    if let Ok(mut lease) = lease::<G>() {
-        lease.gadget().catalog_published(outcome);
-    }
-}
-
 pub fn catalog<G: Gadget>() -> Result<Vec<ui::Item<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("catalog", why))?;
     Ok(lease.gadget().catalog())

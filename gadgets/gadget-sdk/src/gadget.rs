@@ -145,39 +145,6 @@ pub trait Gadget: Sized + 'static {
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
     }
-
-    /// What the host did with the list the SDK just published, when it
-    /// refused the list. The default writes a warn record. The
-    /// SDK passes an outcome only when it differs from the one it passed
-    /// last, so a catalog the host keeps refusing does not report itself
-    /// with every call.
-    fn catalog_published(&mut self, outcome: &CatalogOutcome) {
-        if !outcome.accepted {
-            let reason = outcome.reason.as_deref().unwrap_or("no reason given");
-            crate::warn!("The host refused the catalog and keeps the entries it had: {reason}");
-        }
-    }
-}
-
-/// What the host did with the catalog the SDK published for the gadget.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CatalogOutcome {
-    /// The host took the catalog. When it did not, the entries it held
-    /// before stay and the SDK sends the same list again after the next
-    /// call that may have changed it.
-    pub accepted: bool,
-    /// Why the host refused the catalog.
-    pub reason: Option<String>,
-}
-
-impl CatalogOutcome {
-    pub(crate) fn from_wit(outcome: crate::wit_catalog::PublishOutcome) -> Self {
-        Self {
-            accepted: outcome.accepted,
-            reason: outcome.reason,
-        }
-    }
 }
 
 /// What the host asks of [`Gadget::query`]: the query as typed and, when

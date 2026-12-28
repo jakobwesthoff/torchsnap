@@ -555,11 +555,12 @@ fn a_refused_catalog_is_reported_and_published_again() {
     enabled::<Huge>();
     assert_eq!(published().len(), 1);
     let first = warnings();
-    assert!(
-        first
-            .iter()
-            .any(|line| line.contains("refused the catalog")),
-        "{first:?}"
+    assert_eq!(
+        first,
+        [
+            "The host refused the catalog and keeps the entries it had: \
+             /k0000: a row needs a title that shows something"
+        ]
     );
 
     // The host kept no list, so the same list goes out again after the
@@ -577,6 +578,35 @@ fn a_refused_catalog_is_reported_and_published_again() {
             .any(|line| line.contains("refused the catalog")),
         "{second:?}"
     );
+}
+
+#[test]
+fn a_refusal_after_an_accepted_catalog_is_reported_again() {
+    let update = || {
+        adapter::gadget_events_update::<Huge>(crate::test_support::wire_update(vec![action(
+            &Msg::Keep,
+        )]))
+        .expect("the update succeeds");
+    };
+    let refusals = || {
+        warnings()
+            .iter()
+            .filter(|line| line.contains("refused the catalog"))
+            .count()
+    };
+
+    declare(3);
+    TITLE.with(|title| title.set("   "));
+    enabled::<Huge>();
+    assert_eq!(refusals(), 1);
+
+    TITLE.with(|title| title.set("Entry"));
+    update();
+    assert_eq!(refusals(), 0);
+
+    TITLE.with(|title| title.set("   "));
+    update();
+    assert_eq!(refusals(), 1);
 }
 
 #[test]
