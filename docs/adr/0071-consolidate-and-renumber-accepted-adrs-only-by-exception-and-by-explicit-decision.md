@@ -8,6 +8,8 @@ Accepted
 
 Amends [1. Record architecture decisions](0001-record-architecture-decisions.md)
 
+Amended by [88. Correct names, paths and tools in an accepted ADR and amend a changed decision](0088-correct-names-paths-and-tools-in-an-accepted-adr-and-amend-a-changed-decision.md)
+
 ## Context
 
 ADR 1 follows Michael Nygard's ADRs. An accepted ADR stays as it is, and

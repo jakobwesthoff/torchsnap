@@ -151,6 +151,9 @@ Record decisions in `docs/adr/`:
 - Link changed ADRs both ways, below the status: `Amends [N. Title](file)`
   in the new one, `Amended by [N. Title](file)` in the old one.
 - Record only what was decided; no invented rationale.
+- A changed decision gets a new ADR, linked both ways at the top. The text
+  of the old one stays. A name, a path or a tool that changes without
+  changing the decision is corrected in the ADR.
 
 ## Releases
 
