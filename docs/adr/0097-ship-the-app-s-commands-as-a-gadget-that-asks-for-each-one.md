@@ -21,8 +21,8 @@ which the gadget host turned into a call of the app.
 
 ## Decision
 
-The four entries come from a bundled WASM gadget, Commands. It keeps the id
-`app-torchsnap-builtin-commands` and the ids of its entries.
+The four entries come from a bundled WASM gadget, Torchsnap Commands. It keeps
+the id `app-torchsnap-builtin-commands` and the ids of its entries.
 
 The host offers the commands as the import interface `app-commands`, with one
 function per command: `quit`, `open-settings`, `check-for-updates` and
@@ -34,7 +34,7 @@ A call needs its command granted and a user interaction in the last 30
 seconds, as ADR 77 has it for opening and copying.
 
 Settings list the gadget with a switch, like every bundled gadget. A
-disabled or crashed Commands gadget gets no special case.
+disabled or crashed Torchsnap Commands gadget gets no special case.
 
 The launcher keeps leaving out the Developer Tools entry while the console
 is off.
@@ -49,8 +49,8 @@ native gadget.
   updates. The install review names what it asks for.
 - While the console is off, the app ignores `open-developer-tools`. ADR 37
   says that of the host effect this call replaces.
-- A quit can reach the Commands gadget while its own call still runs. The
-  quit turns the gadget off as it does every other, and the caller of the
+- A quit can reach the Torchsnap Commands gadget while its own call still
+  runs. The quit turns the gadget off as it does every other, and the caller of the
   entry may be told that the gadget was turned off. The app has closed its
   windows by then.
 - ADR 25 describes the Check for Updates entry as `Command::CheckForUpdates`

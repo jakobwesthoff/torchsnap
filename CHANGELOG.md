@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - You can turn off Quit, Settings, Check for Updates and Developer Tools. They
-  now come from a bundled gadget named Commands, which Settings lists with a
-  switch.
+  now come from a bundled gadget named Torchsnap Commands, which Settings lists
+  with a switch.
 - The gadget API is 0.18. Gadgets built for 0.17 no longer load until they are
   rebuilt with this SDK.
 - Gadget SDK (Rust): `Icon::HeroIcon`, `AssetIcon`, `AppIcon` and `DataUrl` are

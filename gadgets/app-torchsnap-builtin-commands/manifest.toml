@@ -2,7 +2,7 @@
 # The id the gadget had while it was compiled into the app. The host files
 # frecency under it, so the use history of the rows stays with them.
 id = "app-torchsnap-builtin-commands"
-name = "Commands"
+name = "Torchsnap Commands"
 description = "Quit Torchsnap, open its settings, check for updates and open the developer tools."
 version = "0.1.0"
 wasm = "commands_gadget.wasm"

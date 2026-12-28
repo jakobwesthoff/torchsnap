@@ -461,8 +461,8 @@ share, such as opening Settings, and hands the rest to the launcher.
 Some calls of a WASM gadget act on the user's desktop: it opens a URL or a
 path, reveals a path, writes to the clipboard or runs an app command. An app
 command is something Torchsnap does when a gadget asks, such as `quit` or
-`open-settings`, and the bundled Commands gadget builds its entries from
-them. The `app-commands` interface in
+`open-settings`, and the bundled Torchsnap Commands gadget builds its entries
+from them. The `app-commands` interface in
 `gadgets/gadget-sdk/wit/deps/host/host.wit` lists them all.
 
 A gadget may run only the commands its manifest names under

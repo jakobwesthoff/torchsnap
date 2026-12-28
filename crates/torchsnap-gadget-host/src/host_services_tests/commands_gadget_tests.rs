@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The built Commands gadget on a host: what running one of its rows asks
-//! of the app, and a quit that reaches the gadget while its own call
-//! still runs.
+//! The built Torchsnap Commands gadget on a host: what running one of its
+//! rows asks of the app, and a quit that reaches the gadget while its own
+//! call still runs.
 //!
 //! The component comes from `target/bundled-gadgets/` or from
 //! `cargo build --release` in `gadgets/`. With neither, a test skips

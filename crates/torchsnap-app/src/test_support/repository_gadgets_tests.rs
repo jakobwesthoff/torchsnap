@@ -33,11 +33,11 @@ fn the_gadgets_are_listed_by_name_as_the_app_lists_them() {
             "Calculator",
             "Calendar",
             "Clipboard",
-            "Commands",
             "Dictionary",
             "Emoji Picker",
             "Open URL",
             "System Settings",
+            "Torchsnap Commands",
             "ZeroTier",
         ]
     );

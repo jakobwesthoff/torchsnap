@@ -678,7 +678,7 @@ fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppCont
 #[test]
 fn the_filtered_entry_belongs_to_the_bundled_commands_gadget() {
     let manifest = crate::test_support::repository_gadgets::manifest_of(DEVELOPER_TOOLS_SOURCE);
-    assert_eq!(manifest.gadget.name, "Commands");
+    assert_eq!(manifest.gadget.name, "Torchsnap Commands");
     let source = include_str!("../../../../../gadgets/app-torchsnap-builtin-commands/src/lib.rs");
     assert!(
         source.contains(&format!("ui::item(\"{DEVELOPER_TOOLS_ID}\"")),

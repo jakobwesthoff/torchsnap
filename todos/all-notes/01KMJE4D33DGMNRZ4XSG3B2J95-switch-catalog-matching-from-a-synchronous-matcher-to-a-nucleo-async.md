@@ -9,7 +9,7 @@ status: needs-discussion
 
 The search uses nucleo's synchronous `Matcher` API. It iterates over all
 entries and scores each one on every keystroke. That is fine for small
-catalogs such as the Commands gadget's, but it will not scale to
+catalogs such as the Torchsnap Commands gadget's, but it will not scale to
 hundreds or thousands of entries (app launcher, contacts, emoji).
 
 ## Where the matching happens

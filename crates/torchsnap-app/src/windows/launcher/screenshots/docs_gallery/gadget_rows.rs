@@ -50,7 +50,7 @@ pub(super) fn awake() -> Result<Setup, String> {
     })
 }
 
-/// The Commands gadget, which reaches nothing while it only answers.
+/// The Torchsnap Commands gadget, which reaches nothing while it only answers.
 pub(super) fn commands() -> Result<Setup, String> {
     Ok(Setup {
         wasm: vec![WasmGadget::bundled(
@@ -121,7 +121,7 @@ pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
     })
 }
 
-/// The Commands gadget's rows are there once it started.
+/// The Torchsnap Commands gadget's rows are there once it started.
 pub(super) fn commands_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-builtin-commands")
