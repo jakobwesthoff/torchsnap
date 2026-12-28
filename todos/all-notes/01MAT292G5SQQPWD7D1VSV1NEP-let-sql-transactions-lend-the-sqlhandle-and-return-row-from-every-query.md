@@ -75,7 +75,3 @@ Recommendation: 1. It removes the most, and the compiler still keeps a step from
 `Deref` on something that is not a smart pointer is debated in Rust. Here the transaction does nothing but borrow the handle, so I think it fits.
 
 Effort: medium.
-
-## Relations
-
-- Relates to: [Load the bang list with a transaction and a batch statement](01MAT292D46H9XHYFN51PE24G3-load-the-bang-list-with-a-transaction-and-a-batch-statement.md), which can land before this one
