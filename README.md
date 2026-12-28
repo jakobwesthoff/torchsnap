@@ -34,10 +34,10 @@ depends on.
 ![The crates of the root workspace in layers, with the crates of gadgets/ they depend on](docs/development/crates.svg)
 
 [docs/development.md](docs/development.md) says what each crate holds and
-which crate may depend on which (ADR 0033). The most important of these
-rules are also checked in code: the architecture tests in
-`crates/torchsnap-architecture` fail when a crate depends on one it must
-not, and they run with every `just test`.
+how the layers may depend on each other (ADR 0033 and 0086). The
+architecture tests in `crates/torchsnap-architecture` hold the table of
+which crate may depend on which. They fail when a crate depends on one it
+must not, and they run with every `just test`.
 
 ### Gadgets
 

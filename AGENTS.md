@@ -35,7 +35,7 @@
   `just lint`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
-- The crates of the root workspace keep their direction (ADR 0033):
+- The crates of the root workspace keep their direction (ADR 0033, 0086):
   `crates/torchsnap-architecture/` checks which crate may
   depend on which and which modules of the app may name which.
 - `docs/development.md` lists the lints, the environment variables, how
