@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The element that paints a [`TextField`](super::TextField): it shapes
+//! The element that paints a [`TextField`]: it shapes
 //! the line, draws the selection and the cursor and registers the field as
 //! the window's receiver of typed text.
 
