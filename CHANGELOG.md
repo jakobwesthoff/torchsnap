@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses SQL changes its source when it moves to this SDK.
 - Gadget SDK (Rust): `Gadget::query` takes `&mut self`. A gadget with a
   `query` changes its signature when it moves to this SDK.
+- Gadget template: it reads a setting where it uses it, and it no longer asks
+  for the permission to open links, which it had no use for.
 
 ### Removed
 

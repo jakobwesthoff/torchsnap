@@ -13,9 +13,7 @@
 //! ```ignore
 //! use torchsnap_gadget_sdk::prelude::*;
 //!
-//! struct Pomodoro {
-//!     minutes: u32,
-//! }
+//! struct Pomodoro;
 //!
 //! #[derive(Serialize, Deserialize)]
 //! enum Msg {
@@ -26,12 +24,12 @@
 //!     type Msg = Msg;
 //!
 //!     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-//!         let minutes = settings::get_or("minutes", 25);
-//!         Ok((Pomodoro { minutes }, Cmd::none()))
+//!         Ok((Pomodoro, Cmd::none()))
 //!     }
 //!
 //!     fn query(&mut self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
-//!         let row = ui::item("start", format!("Focus for {} minutes", self.minutes))
+//!         let minutes: u32 = settings::get_or("minutes", 25);
+//!         let row = ui::item("start", format!("Focus for {minutes} minutes"))
 //!             .primary("Start", Msg::Start)
 //!             .scored(500);
 //!         (QueryResponse::results(vec![row]), Cmd::none())

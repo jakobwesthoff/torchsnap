@@ -78,13 +78,10 @@ impl Gadget for TemplateGadget {
     const PREFIXES: &'static [&'static str] = &["tpl:"];
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        // Read each setting once at startup so internal state
-        // matches whatever the user configured (or whatever
-        // `manifest.toml`'s `[settings]` defaults set). For
-        // settings read frequently from a hot path, keep the
-        // parsed value in a field of the gadget and refresh it
-        // from `GadgetEvent::SettingChanged`; this example just logs
-        // the values to keep the wiring visible.
+        // A setting is what the user chose, or else the default in
+        // `manifest.toml`'s `[settings]`. Read one where the gadget
+        // uses it: the read is one line, and a copy kept in a field
+        // could go stale.
         let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
         let verbose: bool = settings::get_or("verbose", false);
 
@@ -141,10 +138,6 @@ impl Gadget for TemplateGadget {
                     Err(e) => Cmd::show_message(format!("add a row: {e}")),
                 }
             }
-            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
-                Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::show_message(format!("open URL: {e}")),
-            },
 
             // The message of the settle task `query` started. The
             // model keeps the answer and the launcher queries again, so
@@ -154,12 +147,12 @@ impl Gadget for TemplateGadget {
                 Cmd::rerun_query()
             }
 
-            // The host coalesces rapid same-key writes (e.g. a
-            // slider being dragged) before this fires, so it is
-            // safe to react to every change; there is no need to
-            // debounce on the gadget side. Push the parsed value
-            // into a field here so later calls see the latest
-            // state. This example just logs the change.
+            // For a gadget that has to act on a change, as ZeroTier
+            // does when its token changes. The host coalesces rapid
+            // writes to one key, such as those of a dragged slider,
+            // before this fires, so the gadget needs no debounce. A
+            // gadget that only reads its settings ignores the event.
+            // The template logs it.
             GadgetEvent::SettingChanged { key, value } => {
                 info!(key = key, value = value.to_string(); "Setting `{key}` changed");
                 Cmd::none()
@@ -204,8 +197,8 @@ impl Gadget for TemplateGadget {
         }
     }
 
-    // Answers the `stats` item of the settings page by its `message`
-    // value from `manifest.toml`; any other item is the default's error.
+    // Answers the `stats` item of the settings page by its `id` in
+    // `manifest.toml`; any other item is the default's error.
     fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
         let item = request.item.as_str();
         match item {
@@ -310,8 +303,6 @@ enum Command {
     Demo,
     /// A row for `enable_log`, from the settings page's view.
     AddRow,
-    /// Open a website.
-    OpenUrl(String),
     /// The settle task finished for this query.
     Settled(String),
     /// The heartbeat timer fired.

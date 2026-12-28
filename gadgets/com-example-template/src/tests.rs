@@ -5,7 +5,7 @@
 use super::*;
 
 use torchsnap_gadget_sdk::logging::Level;
-use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
+use torchsnap_gadget_sdk::testing::{self, Fakes};
 
 fn started() -> testing::TestGadget<TemplateGadget> {
     testing::start::<TemplateGadget>().expect("the template starts")
@@ -170,51 +170,6 @@ fn the_demo_catalog_entry_runs_and_dismisses() {
     assert_eq!(entries[0].key(), "template-demo");
     let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Demo));
     assert_eq!(cmd.effects(), [Effect::Dismiss]);
-}
-
-#[test]
-fn opening_a_url_asks_the_opener_and_dismisses() {
-    let mut gadget = started();
-    let cmd = testing::update(
-        &mut gadget,
-        GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
-    );
-    assert_eq!(cmd.effects(), [Effect::Dismiss]);
-    assert_eq!(
-        Fakes::current().opened(),
-        [Opened::Url("https://example.com".into())]
-    );
-}
-
-#[test]
-fn opening_a_plain_http_url_is_refused_like_on_the_host() {
-    let mut gadget = started();
-    let cmd = testing::update(
-        &mut gadget,
-        GadgetEvent::Msg(Command::OpenUrl("http://example.com".into())),
-    );
-    match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => {
-            assert!(text.contains("scheme not permitted: http"), "{text}");
-        }
-        other => panic!("expected the refusal, got {other:?}"),
-    }
-    assert!(Fakes::current().opened().is_empty());
-}
-
-#[test]
-fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
-    let mut gadget = started();
-    Fakes::current().fail_opener(true);
-    let cmd = testing::update(
-        &mut gadget,
-        GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
-    );
-    match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
-        other => panic!("expected the failure message, got {other:?}"),
-    }
-    assert!(Fakes::current().take_messages(Level::Error).is_empty());
 }
 
 #[test]

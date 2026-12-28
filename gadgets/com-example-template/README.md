@@ -161,9 +161,9 @@ before you change things:
   picked, a timer, a changed setting, a finished task.
 - `subscriptions` returns the gadget's two timers, `heartbeat` and
   `trim-log`, whose messages reach `update`.
-- `manifest.toml` declares the permission to open `https` links, the
-  settings, the database migrations and the settings page. `ToolsView`
-  draws the buttons on that page, and `stats` fills its statistics.
+- `manifest.toml` declares the settings, the database migrations and the
+  settings page. `ToolsView` draws the buttons on that page, and `stats`
+  fills its statistics.
 
 The tests are in `src/tests.rs`. They run on your own machine through
 the SDK's `testing` feature, which answers every call to Torchsnap from
