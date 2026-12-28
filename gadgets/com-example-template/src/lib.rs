@@ -60,20 +60,20 @@ use torchsnap_gadget_sdk::prelude::*;
 
 /// The gadget's state. Its data lives in the SQL table, except for the
 /// query the settle task last finished for.
-struct TemplatePlugin {
+struct TemplateGadget {
     /// The query the user stopped typing at, as the settle task reported
     /// it. `query` shows the settled row while the query on screen is
     /// this one.
     settled: Option<String>,
 }
 
-define_gadget!(TemplatePlugin, views: [ToolsView]);
+define_gadget!(TemplateGadget, views: [ToolsView]);
 
 // =========================================================
 // The gadget
 // =========================================================
 
-impl Gadget for TemplatePlugin {
+impl Gadget for TemplateGadget {
     type Msg = Command;
     const PREFIXES: &'static [&'static str] = &["tpl:"];
 
@@ -100,8 +100,8 @@ impl Gadget for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        let plugin = TemplatePlugin { settled: None };
-        Ok((plugin, Cmd::none()))
+        let gadget = TemplateGadget { settled: None };
+        Ok((gadget, Cmd::none()))
     }
 
     fn stop(self) {
@@ -358,19 +358,19 @@ impl View for ToolsView {
     const NAME: &'static str = "tools";
     const TITLE: Option<&'static str> = Some("Tools");
 
-    type Context = TemplatePlugin;
+    type Context = TemplateGadget;
     type Msg = ToolsMsg;
 
     fn open(
-        _plugin: &TemplatePlugin,
+        _gadget: &TemplateGadget,
         _request: OpenRequest,
     ) -> Result<(Self, Cmd<ToolsMsg>), String> {
         Ok((ToolsView { greeted: false }, Cmd::none()))
     }
 
-    fn update(&mut self, _plugin: &TemplatePlugin, event: Event<ToolsMsg>) -> Cmd<ToolsMsg> {
+    fn update(&mut self, _gadget: &TemplateGadget, event: Event<ToolsMsg>) -> Cmd<ToolsMsg> {
         match event {
-            // `to_gadget` runs `TemplatePlugin::update` with the
+            // `to_gadget` runs `TemplateGadget::update` with the
             // message before the view draws again, so the statistics
             // the page reloads count the new row.
             Event::Msg(ToolsMsg::AddRow) => Self::to_gadget(Command::AddRow),

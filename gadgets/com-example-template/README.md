@@ -150,9 +150,9 @@ lies beside it.
 each part has a comment where it starts. A few places are worth knowing
 before you change things:
 
-- `TemplatePlugin` holds the gadget's state, and its `impl Gadget` is
+- `TemplateGadget` holds the gadget's state, and its `impl Gadget` is
   where Torchsnap's calls to the gadget arrive.
-  `define_gadget!(TemplatePlugin, views: [ToolsView])` above that block
+  `define_gadget!(TemplateGadget, views: [ToolsView])` above that block
   connects the gadget and its view to Torchsnap.
 - `query` answers what the user types behind the prefix. `catalog`
   returns the entry that is always in the launcher, here "Template

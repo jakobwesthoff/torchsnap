@@ -7,13 +7,13 @@ use super::*;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
 
-fn started() -> testing::TestGadget<TemplatePlugin> {
-    testing::start::<TemplatePlugin>().expect("the template starts")
+fn started() -> testing::TestGadget<TemplateGadget> {
+    testing::start::<TemplateGadget>().expect("the template starts")
 }
 
 /// The count the settings page shows under Statistics, asked as the
 /// page asks it.
-fn counted_rows(gadget: &testing::TestGadget<TemplatePlugin>) -> String {
+fn counted_rows(gadget: &testing::TestGadget<TemplateGadget>) -> String {
     let reply = testing::stats(gadget, "stats").expect("the stats item answers");
     let value = serde_json::Value::from(reply);
     assert_eq!(value["rows"][0]["label"], "Rows in enable_log");
@@ -253,7 +253,7 @@ fn the_prefix_shows_the_query_as_a_row() {
 use std::time::Duration;
 use torchsnap_gadget_sdk::testing::RequestKind;
 
-fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<String> {
+fn row_titles(gadget: &testing::TestGadget<TemplateGadget>, query: &str) -> Vec<String> {
     testing::query_with_prefix(gadget, "tpl:", query)
         .0
         .rows()
@@ -337,7 +337,7 @@ fn a_settle_message_survives_the_json_the_host_carries_it_in() {
 // The view on the settings page
 // =========================================================
 
-fn settings_tools(gadget: &testing::TestGadget<TemplatePlugin>) -> testing::TestSession<ToolsView> {
+fn settings_tools(gadget: &testing::TestGadget<TemplateGadget>) -> testing::TestSession<ToolsView> {
     let request = OpenRequest::new("").with_surface(Surface::Settings);
     testing::open::<ToolsView>(gadget, request).expect("the page's view opens")
 }
