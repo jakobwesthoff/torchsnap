@@ -14,18 +14,6 @@ use torchsnap_platform::fake::Fake;
 use super::*;
 use crate::bridge::main_thread::{BridgeError, Recorder};
 
-fn dirs() -> AppDirs {
-    AppDirs {
-        home_dir: "/Users/jane".into(),
-        config_dir: "/Users/jane/Library/Application Support".into(),
-        data_dir: "/Users/jane/Library/Application Support".into(),
-        app_config_dir: "/Users/jane/Library/Application Support/app.torchsnap".into(),
-        app_data_dir: "/Users/jane/Library/Application Support/app.torchsnap".into(),
-        app_cache_dir: "/Users/jane/Library/Caches/app.torchsnap".into(),
-        log_dir: "/Users/jane/Library/Logs/Torchsnap".into(),
-    }
-}
-
 /// The adapter over a fake platform and a recording `MainThread`.
 fn services(
     fake: &Fake,
@@ -33,8 +21,6 @@ fn services(
 ) -> (Arc<GpuiHostServices>, broadcast::Receiver<HostEvent>) {
     let (events, received) = broadcast::channel(8);
     let services = Arc::new(GpuiHostServices::new(
-        dirs(),
-        None,
         main_thread,
         fake.platform(),
         Arc::new(HotkeyHandlers::default()),
@@ -81,8 +67,6 @@ fn every_open_hands_its_deadline_and_cancel_flag_to_the_platform() {
     let (main_thread, _main) = MainThread::recording();
     let (events, _received) = broadcast::channel(8);
     let services = GpuiHostServices::new(
-        dirs(),
-        None,
         main_thread,
         platform,
         Arc::new(HotkeyHandlers::default()),

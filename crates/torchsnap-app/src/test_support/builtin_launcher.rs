@@ -196,16 +196,6 @@ impl BuiltinLauncher {
             Arc::clone(&platform.icons),
         ));
         let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
-            AppDirs {
-                home_dir: dir.into(),
-                config_dir: dir.into(),
-                data_dir: dir.into(),
-                app_config_dir: dir.into(),
-                app_data_dir: dir.into(),
-                app_cache_dir: dir.into(),
-                log_dir: dir.into(),
-            },
-            None,
             main_thread,
             platform,
             Arc::new(HotkeyHandlers::default()),
@@ -213,8 +203,18 @@ impl BuiltinLauncher {
             crate::interaction::InteractionCounter::default(),
         ));
         let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));
+        let dirs = AppDirs {
+            home_dir: dir.into(),
+            config_dir: dir.into(),
+            data_dir: dir.into(),
+            app_config_dir: dir.into(),
+            app_data_dir: dir.into(),
+            app_cache_dir: dir.into(),
+            log_dir: dir.into(),
+        };
         let context = ProvisioningContext {
-            services: Arc::clone(&services),
+            paths: Arc::new(dirs.platform_paths()),
+            dirs: Arc::new(dirs),
             store: Arc::clone(&store),
             frecency: Arc::clone(&frecency),
             icon_cache: Arc::clone(&icon_cache),
@@ -227,7 +227,7 @@ impl BuiltinLauncher {
         for (key, value) in settings {
             store.set(key, value);
         }
-        let mut host = GadgetHost::new(Arc::clone(&store), frecency);
+        let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
         match native {
             Native::All => torchsnap_gadget_host::gadget_loader::register_builtin_gadgets(
                 &mut host,
@@ -249,8 +249,8 @@ impl BuiltinLauncher {
                 .context("register the clipboard gadget over its seeded history")?,
             Native::None => {}
         }
-        let source_registry =
-            torchsnap_gadget_services::gadget_source::source_registry::new_registry();
+        let mut source_registry =
+            torchsnap_gadget_services::gadget_source::source_registry::GadgetSources::new();
         if !wasm.is_empty() {
             let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
                 torchsnap_gadget_runtime::runtime::Compiler::InProcess,
@@ -261,21 +261,20 @@ impl BuiltinLauncher {
                     &mut host,
                     &context,
                     &runtime,
-                    &source_registry,
+                    &mut source_registry,
                     dir,
                     gadget,
                 )?;
             }
         }
-        host.initialize_and_start(context);
+        host.initialize_and_start();
         let host = Arc::new(host);
         host.start_gadgets();
         let launcher = Arc::new(CoreLauncher::new(
             host,
-            services,
             metadata.favicon_store(),
             icon_cache,
-            source_registry,
+            Arc::new(source_registry),
         ));
         Ok(Self {
             launcher,

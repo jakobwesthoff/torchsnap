@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `HostServices` for core: directories, the platform's opener and
+//! `HostServices` for core: the platform's opener and
 //! clipboard, the launcher shortcut and the gadgets' global shortcuts.
 //!
 //! The platform's `Hotkeys` reports presses by id only. The id to handler
@@ -12,14 +12,13 @@
 //! thread, where a host call that asks the main thread would wait for
 //! itself.
 //!
-//! How each `HostServices` method reaches its target: directories are values
-//! captured at start; opener and clipboard call the platform on the calling
+//! How each `HostServices` method reaches its target: opener and clipboard call the platform on the calling
 //! thread; windows and quit are posted to the main thread; `emit` goes to a
 //! broadcast channel the models pump; `register_shortcuts` registers directly
 //! on the main thread and asks it from anywhere else.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_manifest::GadgetId;
@@ -28,7 +27,6 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
-use torchsnap_base::app_dirs::{AppDirs, OwnDir};
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
@@ -68,8 +66,6 @@ impl HotkeyHandlers {
 }
 
 pub struct GpuiHostServices {
-    dirs: AppDirs,
-    resource_dir: Option<PathBuf>,
     main_thread: MainThread,
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
@@ -79,8 +75,6 @@ pub struct GpuiHostServices {
 
 impl GpuiHostServices {
     pub fn new(
-        dirs: AppDirs,
-        resource_dir: Option<PathBuf>,
         main_thread: MainThread,
         platform: Platform,
         hotkeys: Arc<HotkeyHandlers>,
@@ -88,8 +82,6 @@ impl GpuiHostServices {
         interactions: InteractionCounter,
     ) -> Self {
         Self {
-            dirs,
-            resource_dir,
             main_thread,
             platform,
             hotkeys,
@@ -159,28 +151,6 @@ pub(super) fn platform_limit(limit: &HostOpenLimit) -> OpenLimit {
 }
 
 impl HostServices for GpuiHostServices {
-    fn home_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.dirs.home_dir.clone())
-    }
-    fn config_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.dirs.config_dir.clone())
-    }
-    fn data_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.dirs.data_dir.clone())
-    }
-    fn app_data_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.dirs.app_data_dir.clone())
-    }
-    fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
-        Ok(self.dirs.app_cache_dir.clone())
-    }
-    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError> {
-        Ok(self.dirs.own_dirs())
-    }
-    fn resource_dir(&self) -> Option<PathBuf> {
-        self.resource_dir.clone()
-    }
-
     fn open_url(&self, url: &str, limit: &HostOpenLimit) -> Result<(), HostError> {
         self.platform
             .opener

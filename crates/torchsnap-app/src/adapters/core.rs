@@ -18,7 +18,6 @@ use gpui::{App, Global};
 use tokio::sync::broadcast;
 use torchsnap_base::app_dirs::{AppDirs, test_instance_from_env};
 use torchsnap_base::console::Collector;
-use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_base::runtime;
 use torchsnap_base::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
@@ -30,6 +29,7 @@ use torchsnap_control as control;
 use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices};
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -301,11 +301,7 @@ pub fn start(
     let log_dir = dirs.log_dir.clone();
     // The directories gadget provisioning resolves command rules against,
     // so a review refuses the rules loading would refuse.
-    let platform_paths = Arc::new(PlatformPaths {
-        home: dirs.home_dir.clone(),
-        xdg_config: dirs.config_dir.clone(),
-        xdg_data: dirs.data_dir.clone(),
-    });
+    let platform_paths = Arc::new(dirs.platform_paths());
     let own_dirs = dirs.own_dirs();
     let command_profile = crate::platform::command_profile(&dirs.home_dir);
     let bundle = Arc::clone(&platform.bundle);
@@ -333,8 +329,6 @@ pub fn start(
     let interactions = crate::interaction::InteractionCounter::default();
     cx.set_global(interactions.clone());
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
-        dirs,
-        resource_dir.clone(),
         main_thread.clone(),
         platform,
         hotkeys,
@@ -350,30 +344,33 @@ pub fn start(
     // here and the website metadata cleanup below.
     let recurring_work = RecurringWork::system();
     frecency.start_age_sweep(&recurring_work);
-    let cache_dir = services
-        .app_cache_dir()
-        .context("resolve the app cache directory")?;
     let ttl_days = keys::read::<WebsiteMetadataCacheTtlDays>(
         settings.get(WebsiteMetadataCacheTtlDays::KEY).as_ref(),
     )
     .unwrap_or_else(|(default, _)| default);
     let metadata_service = Arc::new(
-        WebsiteMetadataService::new(cache_dir.join("website-metadata"), &notifier, ttl_days)
+        WebsiteMetadataService::new(app_cache_dir.join("website-metadata"), &notifier, ttl_days)
             .context("start the website metadata service")?,
     );
     metadata_service.start_retention(&recurring_work);
 
-    let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
+    let mut host = GadgetHost::new(
+        Arc::clone(&settings),
+        Arc::clone(&frecency),
+        Arc::clone(&services),
+    );
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
     // The launcher judges which icons the host made against this very
     // cache, the one the gadgets write into.
-    let icon_cache = Arc::new(IconCache::new(cache_dir.join("icons")).with_app_lookup(app_lookup));
+    let icon_cache =
+        Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
     let maintenance_frecency = Arc::clone(&frecency);
     let maintenance_metadata = Arc::clone(&metadata_service);
     let context = ProvisioningContext {
-        services: Arc::clone(&services),
+        dirs: Arc::new(dirs),
+        paths: Arc::clone(&platform_paths),
         store: Arc::clone(&settings),
         frecency,
         icon_cache: Arc::clone(&icon_cache),
@@ -389,11 +386,11 @@ pub fn start(
         clipboard,
         system_actions,
     );
-    let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
+    let mut sources = GadgetSources::new();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
         &collector.log(),
-        &source_registry,
+        &mut sources,
         &app_data_dir,
         resource_dir.as_deref(),
         &context,
@@ -401,10 +398,11 @@ pub fn start(
     ) {
         log::error!("WASM gadgets failed to load: {error:#}");
     }
-    host.initialize_and_start(context);
+    host.initialize_and_start();
     let host = Arc::new(host);
     host.start_gadgets();
-    host.start_shortcut_reactor(Arc::clone(&services));
+    host.start_shortcut_reactor();
+    let source_registry = Arc::new(sources);
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     let control_host = GpuiControl::new(
         main_thread,
@@ -438,21 +436,15 @@ pub fn start(
     };
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),
-        Arc::clone(&services),
         metadata_service.favicon_store(),
         icon_cache,
         Arc::clone(&source_registry),
     ));
     // The set of gadgets is final once the host started: the registry
     // snapshot stays right for the whole process.
-    let registered = RegisteredGadgets::from_host(
-        host.gadget_sources(),
-        &source_registry
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
-    .with_bundled_ids(gadget_loader::bundled_gadget_ids())
-    .with_bundled_names(host.bundled_names().to_vec());
+    let registered = RegisteredGadgets::from_host(host.gadget_sources(), &source_registry)
+        .with_bundled_ids(gadget_loader::bundled_gadget_ids())
+        .with_bundled_names(host.bundled_names().to_vec());
     let relaunch: super::install::Relaunch = Arc::new(move || {
         let app = bundle.locate().context("locate the app bundle")?;
         bundle.relaunch(&app).context("start the app again")
@@ -472,7 +464,7 @@ pub fn start(
         host_events.clone(),
     ));
     let shortcuts: Arc<dyn ShortcutsPort> =
-        Arc::new(CoreShortcuts::new(Arc::clone(&host), services, host_events));
+        Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,

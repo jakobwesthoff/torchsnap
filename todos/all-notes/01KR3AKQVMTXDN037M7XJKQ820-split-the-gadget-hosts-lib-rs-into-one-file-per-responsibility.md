@@ -28,7 +28,7 @@ behind a single struct:
 Further facts for the split:
 
 - View sessions (noted 2026-12-26): `GadgetHost` has eight public view methods (`open_view`, `send_view`, `activate_view`, `report_view_painted`, `want_view_excerpt`, `open_view_link`, `dismiss_view_overlay`, `close_view`). Six of them are `self.sessions_of(gadget)?.<call>(..)` with a doc comment that repeats the one on `ViewSessions`; only `open_view` (checks that the gadget runs and has the view) and `activate_view` (records frecency) add something. Whichever part of the split owns the slots can offer `view_sessions(gadget)` and keep the two that do work. Before handing out the lane, check that a caller holding it across a turn-off and turn-on of the gadget does no harm: today every call looks the gadget up again.
-- Services (noted 2026-12-26): `execute`, `execute_inline`, `trigger_shortcut` and `start_shortcut_reactor` take `HostServices` as a parameter although `ProvisioningContext` already carried it into the host; [Hand the gadget host its directories as a value and its services once](01MAT28Z89YB98N4T3K72SY6XN-hand-the-gadget-host-its-directories-as-a-value-and-its-services-once.md) removes the parameter.
+- `GadgetHost::new` takes the store, the frecency store and the services (ADR 90). The larger form, `new(ctx, console)` in place of `new`, `set_console` and the context handed to every registration, belongs to this split.
 
 ## Partially addressed
 

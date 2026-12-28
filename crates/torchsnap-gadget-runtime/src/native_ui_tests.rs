@@ -279,10 +279,8 @@ fn a_view_whose_close_panics_leaves_a_warning_and_the_stop_ends() {
 
 #[test]
 fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let services = Arc::new(
-        torchsnap_gadget_services::host_api::host::testing::RecordingHost::rooted_at(dir.path()),
-    );
+    let services =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     let views = super::NativeViews::new(
         Arc::new(torchsnap_gadget_services::host_api::views::ViewHost::<
             torchsnap_gadget_services::host_api::views::native::testing::NotesView,

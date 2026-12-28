@@ -5,10 +5,9 @@
 // =========================================================
 // Application directories
 //
-// The directories a host without Tauri's path resolver hands to
-// `HostServices`. On macOS the data and cache directories resolve as
+// Where the app keeps its files, as one value. On macOS the data and cache directories resolve as
 // Tauri's resolver does for the same bundle identifier, so a build
-// without Tauri finds the profile of the Tauri build: `settings.json`,
+// finds the profile of the Tauri build: `settings.json`,
 // the databases and user gadgets. On Linux every directory is the XDG
 // one the `dirs` crate names.
 // =========================================================
@@ -18,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use torchsnap_gadget_manifest::GadgetId;
+
+use crate::paths::PlatformPaths;
 
 /// Names a throw-away profile directory. With it set, every directory
 /// the app writes to lies inside it, the single-instance and control
@@ -49,6 +50,15 @@ pub struct AppDirs {
 }
 
 impl AppDirs {
+    /// The directories of these that a gadget's permission rules can name.
+    pub fn platform_paths(&self) -> PlatformPaths {
+        PlatformPaths {
+            home: self.home_dir.clone(),
+            xdg_config: self.config_dir.clone(),
+            xdg_data: self.data_dir.clone(),
+        }
+    }
+
     /// The platform's directories for the app named by the bundle
     /// `identifier` (`app.torchsnap`), or the profile named by
     /// [`PROFILE_DIR_ENV`].

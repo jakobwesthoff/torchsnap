@@ -82,9 +82,11 @@ list into the gadget's `ProvisionedCaps`, in which everything the gadget
 didn't ask for is `None`. The gadget's constructor then receives the
 finished bundle.
 
-What the capabilities are built from, such as the settings store and the
-icon cache, is in the `ProvisioningContext`. The app creates it once at
-start, and no gadget ever sees it.
+What the capabilities are built from, such as the app's directories, the
+settings store and the icon cache, is in the `ProvisioningContext`. The
+app creates it once at start, and no gadget ever sees it. The
+capabilities that call into the system get the `HostServices` that
+`GadgetHost::new` took.
 
 ### Where the requests come from
 

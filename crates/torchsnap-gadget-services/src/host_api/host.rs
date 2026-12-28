@@ -6,8 +6,7 @@
 // Host services
 //
 // Everything the core needs from the program that embeds it and
-// cannot do itself: where the app's directories are, opening URLs and
-// paths, the clipboard, windows, global shortcuts and the events the
+// cannot do itself: opening URLs and paths, the clipboard, windows, global shortcuts and the events the
 // Settings UI listens to. `torchsnap-app` implements this trait over
 // `torchsnap-platform` and its window registry.
 // =========================================================
@@ -21,7 +20,6 @@ use std::time::{Duration, Instant};
 use crate::host_api::clipboard::{ClipContent, WriteMarks};
 use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
-use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::error::{Cause, Chain, SharedError};
 use torchsnap_gadget_manifest::GadgetId;
 
@@ -30,13 +28,6 @@ use torchsnap_gadget_manifest::GadgetId;
 /// host reported.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
-    /// The host cannot name one of the app's directories.
-    #[error("the host cannot provide the {which} directory")]
-    Directory {
-        which: &'static str,
-        #[source]
-        source: Cause,
-    },
     #[error("open the URL")]
     OpenUrl(#[source] Cause),
     #[error("open the path")]
@@ -59,8 +50,7 @@ impl HostError {
     /// words the step itself.
     pub fn into_cause(self) -> Cause {
         match self {
-            Self::Directory { source, .. }
-            | Self::OpenUrl(source)
+            Self::OpenUrl(source)
             | Self::OpenPath(source)
             | Self::RevealPath(source)
             | Self::Clipboard(source)
@@ -139,26 +129,6 @@ impl OpenLimit {
 }
 
 pub trait HostServices: Send + Sync + 'static {
-    // -------------------------------------------------------
-    // Directories
-    // -------------------------------------------------------
-
-    fn home_dir(&self) -> Result<PathBuf, HostError>;
-    fn config_dir(&self) -> Result<PathBuf, HostError>;
-    fn data_dir(&self) -> Result<PathBuf, HostError>;
-    /// Where the app keeps its own data (databases, user gadgets, the
-    /// control socket). `settings.json` lies in `<config_dir>/<identifier>`,
-    /// which on macOS is this same directory.
-    fn app_data_dir(&self) -> Result<PathBuf, HostError>;
-    fn app_cache_dir(&self) -> Result<PathBuf, HostError>;
-    /// The directories of Torchsnap's own files, which a gadget's command
-    /// rules may not point into (see
-    /// [`torchsnap_base::app_dirs::AppDirs::own_dirs`]).
-    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError>;
-    /// Where bundled resources (the shipped gadgets) live; `None` when
-    /// the program runs outside a bundle.
-    fn resource_dir(&self) -> Option<PathBuf>;
-
     // -------------------------------------------------------
     // Opening things and the clipboard
     // -------------------------------------------------------

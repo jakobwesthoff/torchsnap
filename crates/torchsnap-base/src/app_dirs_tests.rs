@@ -230,3 +230,15 @@ fn on_linux_the_settings_are_in_the_xdg_config_directory() {
     );
     assert_ne!(dirs.app_config_dir, dirs.app_data_dir);
 }
+
+#[test]
+fn the_platform_paths_are_the_home_config_and_data_directories() {
+    let dirs = AppDirs::resolve_in("app.torchsnap", Some(Path::new("/tmp/ts-profile")))
+        .expect("a test machine has a home");
+
+    let paths = dirs.platform_paths();
+
+    assert_eq!(paths.home, dirs.home_dir);
+    assert_eq!(paths.xdg_config, dirs.config_dir);
+    assert_eq!(paths.xdg_data, dirs.data_dir);
+}

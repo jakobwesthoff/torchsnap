@@ -363,8 +363,7 @@ mod pick {
         Arc<RecordingHost>,
         std::sync::mpsc::Receiver<()>,
     ) {
-        let tmp = std::env::temp_dir();
-        let host = Arc::new(RecordingHost::rooted_at(&tmp));
+        let host = Arc::new(RecordingHost::default());
         host.pick_script
             .lock()
             .expect("not poisoned")

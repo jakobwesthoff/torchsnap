@@ -27,6 +27,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::paths::PlatformPaths;
 use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
@@ -89,9 +91,13 @@ mod page_error_texts;
 ///
 /// Host-internal: gadgets never see this struct. The app builds it
 /// when it starts and passes it to `register_with_caps` and
-/// `initialize_and_start`.
+/// `initialize_and_start`. The capabilities that call the system get
+/// the host services from the [`GadgetHost`] itself.
 pub struct ProvisioningContext {
-    pub services: Arc<dyn HostServices>,
+    pub dirs: Arc<AppDirs>,
+    /// The directories of `dirs` that a gadget's rules can name. The
+    /// install review checks the rules against the same value.
+    pub paths: Arc<PlatformPaths>,
     pub store: Arc<dyn SettingsStore>,
     pub frecency: Arc<FrecencyStore>,
     pub icon_cache: Arc<IconCache>,
@@ -106,7 +112,8 @@ pub struct ProvisioningContext {
 impl Clone for ProvisioningContext {
     fn clone(&self) -> Self {
         Self {
-            services: Arc::clone(&self.services),
+            dirs: Arc::clone(&self.dirs),
+            paths: Arc::clone(&self.paths),
             store: Arc::clone(&self.store),
             frecency: Arc::clone(&self.frecency),
             icon_cache: Arc::clone(&self.icon_cache),
@@ -985,6 +992,9 @@ pub struct GadgetHost {
     slots: Vec<GadgetSlot>,
     store: Arc<dyn SettingsStore>,
     frecency: Arc<FrecencyStore>,
+    /// The calls into the system: what the capabilities of a gadget use and
+    /// where the effects of its actions and shortcuts go.
+    services: Arc<dyn HostServices>,
     entry_store: EntryStore,
 
     watched_keys: HashSet<String>,
@@ -1043,11 +1053,7 @@ enum Registration {
 /// tasks. After a registration the host did not answer, one more runs
 /// without a signal, since the unanswered one may have been applied
 /// after all. That retry is not retried; the next signal starts over.
-async fn run_shortcut_reactor(
-    host: Arc<GadgetHost>,
-    services: Arc<dyn HostServices>,
-    mut signals: mpsc::Receiver<()>,
-) {
+async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
     let mut retry_pending = false;
     loop {
         if !retry_pending && signals.recv().await.is_none() {
@@ -1059,11 +1065,9 @@ async fn run_shortcut_reactor(
         let is_retry = std::mem::take(&mut retry_pending);
 
         let round_host = Arc::clone(&host);
-        let round_services = Arc::clone(&services);
-        let round = torchsnap_base::runtime::spawn_blocking(move || {
-            round_host.register_all_shortcuts(&round_services)
-        })
-        .await;
+        let round =
+            torchsnap_base::runtime::spawn_blocking(move || round_host.register_all_shortcuts())
+                .await;
         match round {
             Ok(Registration::Answered) => {}
             Ok(Registration::Unanswered) => retry_pending = !is_retry,
@@ -1084,12 +1088,17 @@ async fn run_shortcut_reactor(
 pub const MIGRATION_TIMEOUT: std::time::Duration = torchsnap_storage::LONG_SQL_TIMEOUT;
 
 impl GadgetHost {
-    pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
+    pub fn new(
+        store: Arc<dyn SettingsStore>,
+        frecency: Arc<FrecencyStore>,
+        services: Arc<dyn HostServices>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(1);
         Self {
             slots: Vec::new(),
             store,
             frecency,
+            services,
             entry_store: EntryStore::new(),
             watched_keys: HashSet::new(),
             shortcut_signal_tx: tx,
@@ -1335,12 +1344,13 @@ impl GadgetHost {
         gadget_id: &GadgetId,
         requests: &[torchsnap_gadget_services::caps::CapRequest],
         ctx: &ProvisioningContext,
+        services: &Arc<dyn HostServices>,
         source_path: Option<&std::path::Path>,
         console: &Log,
     ) -> anyhow::Result<Arc<torchsnap_gadget_services::caps::ProvisionedCaps>> {
         use anyhow::Context;
         use std::path::PathBuf;
-        use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+        use torchsnap_base::paths::GadgetPaths;
         use torchsnap_base::settings::GadgetSettings;
         use torchsnap_gadget_services::caps::*;
         use torchsnap_gadget_services::host_api::frecency::GadgetFrecency;
@@ -1358,40 +1368,21 @@ impl GadgetHost {
             )
         });
 
-        let gadget_paths = if needs_paths {
-            let home = ctx.services.home_dir().context("resolve home directory")?;
-            let xdg_config = ctx
-                .services
-                .config_dir()
-                .context("resolve config directory")?;
-            let xdg_data = ctx.services.data_dir().context("resolve data directory")?;
-
-            let app_data_dir = ctx
-                .services
-                .app_data_dir()
-                .context("resolve app data directory")?;
-
-            let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
-            let gadget_archive = source_path.map(PathBuf::from).unwrap_or_default();
-
-            Some(GadgetPaths {
-                platform: Arc::new(PlatformPaths {
-                    home,
-                    xdg_config,
-                    xdg_data,
-                }),
-                gadget_data,
-                gadget_archive,
-            })
-        } else {
-            None
-        };
+        let gadget_paths = needs_paths.then(|| GadgetPaths {
+            platform: Arc::clone(&ctx.paths),
+            gadget_data: ctx
+                .dirs
+                .app_data_dir
+                .join("gadget-home")
+                .join(gadget_id.as_str()),
+            gadget_archive: source_path.map(PathBuf::from).unwrap_or_default(),
+        });
 
         for request in requests {
             match request {
                 CapRequest::Opener { permissions } => {
                     caps.opener = Some(Arc::new(OpenerCap::from_services(
-                        Arc::clone(&ctx.services),
+                        Arc::clone(services),
                         permissions.clone(),
                     )));
                 }
@@ -1405,7 +1396,7 @@ impl GadgetHost {
                     let fs_cap = FilesystemCap::new(&permissions.read, paths)
                         .context("compile filesystem patterns")?;
                     let fs_cap = if permissions.pick {
-                        fs_cap.with_file_picker(Arc::clone(&ctx.services))
+                        fs_cap.with_file_picker(Arc::clone(services))
                     } else {
                         fs_cap
                     };
@@ -1415,10 +1406,7 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Command requested");
-                    let own_dirs = ctx
-                        .services
-                        .own_dirs()
-                        .context("resolve Torchsnap's own directories")?;
+                    let own_dirs = ctx.dirs.own_dirs();
                     let cmd_cap =
                         CommandCap::new(permissions, paths, &own_dirs, ctx.command_profile.clone())
                             .context("compile command rules")?
@@ -1426,11 +1414,9 @@ impl GadgetHost {
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
-                    let app_data_dir = ctx
-                        .services
-                        .app_data_dir()
-                        .context("resolve app data directory for sql")?;
-                    let db_path = app_data_dir
+                    let db_path = ctx
+                        .dirs
+                        .app_data_dir
                         .join("gadget-home")
                         .join(gadget_id.as_str())
                         .join("sql")
@@ -1445,7 +1431,7 @@ impl GadgetHost {
                     ));
                 }
                 CapRequest::Clipboard => {
-                    let services = Arc::clone(&ctx.services);
+                    let services = Arc::clone(services);
                     caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
                         move |contents, marks| services.write_clipboard(contents, marks),
                     ))));
@@ -1503,9 +1489,15 @@ impl GadgetHost {
         G: Gadget + 'static,
         F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
-        let caps =
-            Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)
-                .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
+        let caps = Self::build_provisioned_caps(
+            gadget_id,
+            &requests,
+            ctx,
+            &self.services,
+            source_path,
+            &self.console,
+        )
+        .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
         self.slots.push(
             build_slot(
                 caps,
@@ -1549,7 +1541,7 @@ impl GadgetHost {
     ///
     /// Must be called exactly once after all gadgets are registered
     /// and before the host goes into its `Arc`.
-    pub fn initialize_and_start(&mut self, ctx: ProvisioningContext) {
+    pub fn initialize_and_start(&mut self) {
         // -------------------------------------------------------
         // Phase 1: Initialize gadget settings defaults (synchronous)
         // -------------------------------------------------------
@@ -1561,14 +1553,14 @@ impl GadgetHost {
             initialized.apply(&self.store, &prefix);
 
             let sink: Arc<dyn GadgetEffectSink> = Arc::new(ServicesSink {
-                services: Arc::clone(&ctx.services),
+                services: Arc::clone(&self.services),
                 problems: Arc::clone(&self.problem_notes),
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
             });
             if let Some(native) = &slot.native {
                 native.set_sink(Arc::clone(&sink));
-                native.set_link_opener(Arc::clone(&ctx.services));
+                native.set_link_opener(Arc::clone(&self.services));
             }
             slot.gadget.set_effect_sink(sink);
 
@@ -1611,7 +1603,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         // Register initial shortcuts
         // -------------------------------------------------------
-        self.register_all_shortcuts(&ctx.services);
+        self.register_all_shortcuts();
 
         // -------------------------------------------------------
         // Phase 2: announce failures
@@ -1620,16 +1612,16 @@ impl GadgetHost {
         // they change. The gadgets themselves start in `start_gadgets`,
         // once the host is shared.
         // -------------------------------------------------------
-        let services = Arc::clone(&ctx.services);
+        let services = Arc::clone(&self.services);
         self.enable_failures
             .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
+        let services = Arc::clone(&self.services);
         self.crash_notes
             .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
+        let services = Arc::clone(&self.services);
         self.problem_notes
             .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
-        let services = Arc::clone(&ctx.services);
+        let services = Arc::clone(&self.services);
         self.status
             .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
     }
@@ -1767,7 +1759,7 @@ impl GadgetHost {
     /// Spawn the shortcut reactor task. Called once after the host
     /// is wrapped in `Arc`, so we can
     /// pass `Arc<GadgetHost>` into the async task.
-    pub fn start_shortcut_reactor(self: &Arc<Self>, services: Arc<dyn HostServices>) {
+    pub fn start_shortcut_reactor(self: &Arc<Self>) {
         let rx = self
             .shortcut_signal_rx
             .lock()
@@ -1775,7 +1767,7 @@ impl GadgetHost {
             .take()
             .expect("start_shortcut_reactor called exactly once");
 
-        torchsnap_base::runtime::spawn(run_shortcut_reactor(Arc::clone(self), services, rx));
+        torchsnap_base::runtime::spawn(run_shortcut_reactor(Arc::clone(self), rx));
     }
 
     /// Check whether a settings key change should trigger shortcut
@@ -1854,7 +1846,7 @@ impl GadgetHost {
         )
     }
 
-    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) -> Registration {
+    fn register_all_shortcuts(&self) -> Registration {
         // Plan before unregistering: a missing, invalid or duplicate
         // combo is found here and costs only its own shortcut.
         let ShortcutPlan {
@@ -1874,7 +1866,7 @@ impl GadgetHost {
                     target,
                     ..
                 } = request;
-                let press_services = Arc::clone(services);
+                let press_services = Arc::clone(&self.services);
                 let press_console = self.console.clone();
                 let press_problems = Arc::clone(&self.problem_notes);
                 let press_refresh = Arc::clone(&self.refresh);
@@ -1894,7 +1886,7 @@ impl GadgetHost {
             })
             .collect();
 
-        let outcome = match services.register_shortcuts(registrations) {
+        let outcome = match self.services.register_shortcuts(registrations) {
             Ok(refused) => {
                 for (settings_key, error) in refused {
                     problems.insert(settings_key, ShortcutProblem::Rejected { error });
@@ -1930,7 +1922,7 @@ impl GadgetHost {
             );
         }
         self.shortcut_problems.replace(problems);
-        services.emit(HostEvent::ShortcutProblemsChanged);
+        self.services.emit(HostEvent::ShortcutProblemsChanged);
         outcome
     }
 
@@ -2006,12 +1998,7 @@ impl GadgetHost {
     /// does, for a user who triggers it by name instead of by a registered
     /// key. The names come from the user: one that no active gadget has
     /// writes a console line and nothing else happens.
-    pub fn trigger_shortcut(
-        &self,
-        services: &dyn HostServices,
-        gadget_id: &str,
-        shortcut_id: &str,
-    ) {
+    pub fn trigger_shortcut(&self, gadget_id: &str, shortcut_id: &str) {
         let declaring = self
             .slots
             .iter()
@@ -2030,7 +2017,7 @@ impl GadgetHost {
             return;
         };
         dispatch_shortcut(
-            services,
+            &*self.services,
             &self.problem_notes,
             &self.refresh,
             &self.console,
@@ -2599,7 +2586,6 @@ impl GadgetHost {
         entry: &EntryRef,
         slot: Slot,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let EntryRef {
             gadget: source,
@@ -2640,7 +2626,7 @@ impl GadgetHost {
             }
         };
 
-        self.run_command(source, &command, stamp, services)
+        self.run_command(source, &command, stamp)
     }
 
     /// Hand `command` to `source`'s gadget and apply what it answers.
@@ -2649,18 +2635,17 @@ impl GadgetHost {
         source: &GadgetId,
         command: &str,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        apply_host_effect(services, outcome.host);
+        apply_host_effect(&*self.services, outcome.host);
         // The host's share leaves the launcher nothing to show.
         let mut effects = outcome.effects;
         if outcome.host.is_some() {
             effects.push(Effect::Dismiss);
         }
         Ok(apply_effects(
-            services,
+            &*self.services,
             &self.problem_notes,
             &self.refresh,
             &self.console.with_op(outcome.op),
@@ -2684,7 +2669,6 @@ impl GadgetHost {
         serial: u64,
         slot: Slot,
         stamp: Option<UserStamp>,
-        services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let command = match self.entry_store.inline_command(source, key, serial, slot) {
             Ok(command) => command,
@@ -2709,7 +2693,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
         };
-        self.run_command(source, &command, stamp, services)
+        self.run_command(source, &command, stamp)
     }
 
     /// The tree of a stats item of `source`'s settings page. Every gadget's

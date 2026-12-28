@@ -58,12 +58,13 @@ use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, encode_
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
 
+const ID_TEXT: &str = "app-torchsnap-launcher";
+
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
 /// The id of the gadget, built once from a literal that follows the id rule.
-static ID: LazyLock<GadgetId> = LazyLock::new(|| {
-    GadgetId::new("app-torchsnap-launcher").expect("a literal that follows the id rule")
-});
+static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new(ID_TEXT).expect("a literal that follows the id rule"));
 
 const REFRESH_INTERVAL_SECS: i64 = 300; // 5 minutes
 
@@ -452,7 +453,7 @@ pub fn gadget_id() -> &'static GadgetId {
 
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
-        id: "app-torchsnap-launcher",
+        id: ID_TEXT,
         label: "App Launcher",
         description: "Search and launch installed applications",
         icon: "heroicons:magnifying-glass",

@@ -14,6 +14,8 @@ Amended by [16. Give the gadget API its shape and name the manifest ids and perm
 
 Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [90. Hand the gadget host its directories as a value and its services once](0090-hand-the-gadget-host-its-directories-as-a-value-and-its-services-once.md)
+
 ## Context
 
 A meaningful class of gadgets wraps a command line program: git, a package

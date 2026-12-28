@@ -220,11 +220,7 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
-    let registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
-    registry
-        .write()
-        .expect("nothing else holds the registry")
-        .insert(gid("pictured"), source);
+    let registry = Arc::new(std::collections::HashMap::from([(gid("pictured"), source)]));
     assert_eq!(
         registry_icon(&registry, &gid("pictured")),
         Some(b"picture".to_vec())
@@ -371,24 +367,24 @@ fn host_fixture() -> HostFixture {
     let (events, received) = broadcast::channel(8);
     let services: Arc<dyn torchsnap_gadget_services::host_api::host::HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
-            AppDirs {
-                home_dir: dir.path().into(),
-                config_dir: dir.path().into(),
-                data_dir: dir.path().into(),
-                app_config_dir: dir.path().into(),
-                app_data_dir: dir.path().into(),
-                app_cache_dir: dir.path().into(),
-                log_dir: dir.path().into(),
-            },
-            None,
             main_thread,
             fake.platform(),
             Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
             events.clone(),
             crate::interaction::InteractionCounter::default(),
         ));
+    let dirs = AppDirs {
+        home_dir: dir.path().into(),
+        config_dir: dir.path().into(),
+        data_dir: dir.path().into(),
+        app_config_dir: dir.path().into(),
+        app_data_dir: dir.path().into(),
+        app_cache_dir: dir.path().into(),
+        log_dir: dir.path().into(),
+    };
     let context = ProvisioningContext {
-        services,
+        paths: Arc::new(dirs.platform_paths()),
+        dirs: Arc::new(dirs),
         store: Arc::clone(&store),
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
@@ -400,7 +396,7 @@ fn host_fixture() -> HostFixture {
     };
     let gadget = ProbeGadget::default();
     let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
-    let mut host = GadgetHost::new(store, frecency);
+    let mut host = GadgetHost::new(store, frecency, services);
     host.register_with_caps::<ProbeGadget, _>(
         &gid("probe"),
         vec![],
@@ -410,12 +406,8 @@ fn host_fixture() -> HostFixture {
         GadgetSourceKind::Builtin,
     )
     .expect("the gadget registers");
-    host.initialize_and_start(context);
-    let port = CoreGadgets::new(
-        Arc::new(host),
-        torchsnap_gadget_services::gadget_source::source_registry::new_registry(),
-        events,
-    );
+    host.initialize_and_start();
+    let port = CoreGadgets::new(Arc::new(host), Arc::default(), events);
     HostFixture {
         port,
         sink,
@@ -608,4 +600,27 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let shown = error.to_string();
     assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
     assert!(shown.contains("panic"), "{shown}");
+}
+
+#[test]
+fn a_gadget_without_a_description_is_logged_and_the_internal_ones_are_not() {
+    let sources = std::collections::HashMap::from(
+        [
+            "app-torchsnap-builtin-commands",
+            "app-torchsnap-system-commands",
+            "forgotten",
+        ]
+        .map(|id| (crate::test_support::ids::gid(id), GadgetSourceKind::Builtin)),
+    );
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        let described = describe(sources, &Default::default(), Default::default());
+        assert!(described.is_empty(), "none of them can be listed");
+    });
+
+    let [record] = records.as_slice() else {
+        panic!("one record, for the forgotten gadget: {records:?}");
+    };
+    assert_eq!(record.level, log::Level::Warn);
+    assert!(record.message.contains("forgotten"), "{}", record.message);
 }

@@ -17,7 +17,7 @@ fn picking(
     tmp: &TempDir,
     script: impl IntoIterator<Item = PickBehaviour>,
 ) -> (Arc<FilesystemCap>, Arc<RecordingHost>) {
-    let host = Arc::new(RecordingHost::rooted_at(tmp.path()));
+    let host = Arc::new(RecordingHost::default());
     host.pick_script
         .lock()
         .expect("not poisoned")

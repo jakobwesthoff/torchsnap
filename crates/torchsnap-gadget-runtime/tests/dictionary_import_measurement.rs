@@ -504,7 +504,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         .path()
         .join("gadget-home")
         .join("app-torchsnap-dictionary");
-    let panel = Arc::new(RecordingHost::rooted_at(data.path()));
+    let panel = Arc::new(RecordingHost::default());
     // Each import of the measurement is one choice of the user.
     panel
         .pick_script

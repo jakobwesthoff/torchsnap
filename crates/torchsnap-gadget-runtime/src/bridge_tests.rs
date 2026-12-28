@@ -1493,9 +1493,8 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
     let tmp = tempfile::tempdir().expect("tempdir");
-    let host = Arc::new(
-        torchsnap_gadget_services::host_api::host::testing::RecordingHost::rooted_at(tmp.path()),
-    );
+    let host =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         opener: Some(Arc::new(
             torchsnap_gadget_services::caps::OpenerCap::from_services(

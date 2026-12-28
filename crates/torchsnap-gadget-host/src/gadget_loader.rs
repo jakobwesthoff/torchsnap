@@ -5,6 +5,9 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use torchsnap_builtin_gadgets::{
+    app_launcher, clipboard, commands, system_commands, system_preferences,
+};
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::discovery::{
     enumerate_search_roots, scan_gadget_entries,
@@ -12,6 +15,7 @@ use torchsnap_gadget_services::gadget_source::discovery::{
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
 };
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::gadget_name::{
     ProtectedName, check_display_name, fixed_protected_names,
 };
@@ -27,117 +31,121 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 ///
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
-/// start. It fails when the host cannot name a directory the gadget asks
-/// for.
+/// start.
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,
     app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
-    clipboard: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard>,
+    system_clipboard: std::sync::Arc<
+        dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard,
+    >,
     system_actions: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
     >,
 ) {
-    // The name Settings lists, where the gadget has one.
-    let mut outcomes = Vec::new();
-    outcomes.push((
-        torchsnap_builtin_gadgets::commands::gadget_id(),
-        "app-torchsnap-builtin-commands",
-        host.register_with_caps::<torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget, _>(
-            torchsnap_builtin_gadgets::commands::gadget_id(),
-            vec![],
-            prov_ctx,
-            None,
-            |_caps| Ok(torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget),
-            GadgetSourceKind::Builtin,
-        ),
-    ));
-    outcomes.push((
-        torchsnap_builtin_gadgets::system_commands::gadget_id(),
-        "app-torchsnap-system-commands",
-        host.register_with_caps::<torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget, _>(
-            torchsnap_builtin_gadgets::system_commands::gadget_id(),
-            torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget::cap_requests(),
-            prov_ctx,
-            None,
-            |caps| {
-                Ok(torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget::new(
-                    caps,
-                    system_actions,
-                ))
-            },
-            GadgetSourceKind::Builtin,
-        ),
-    ));
-    outcomes.push((
-        torchsnap_builtin_gadgets::app_launcher::gadget_id(),
-        torchsnap_builtin_gadgets::app_launcher::metadata().label,
-        host.register_with_caps::<torchsnap_builtin_gadgets::app_launcher::AppLauncherGadget, _>(
-            torchsnap_builtin_gadgets::app_launcher::gadget_id(),
-            torchsnap_builtin_gadgets::app_launcher::AppLauncherGadget::cap_requests(),
-            prov_ctx,
-            None,
-            |caps| {
-                Ok(
-                    torchsnap_builtin_gadgets::app_launcher::AppLauncherGadget::new(
-                        caps,
-                        app_discovery,
-                    ),
-                )
-            },
-            GadgetSourceKind::Builtin,
-        ),
-    ));
-    outcomes.push((
-        torchsnap_builtin_gadgets::system_preferences::gadget_id(),
-        torchsnap_builtin_gadgets::system_preferences::metadata().label,
-        host.register_with_caps::<torchsnap_builtin_gadgets::system_preferences::SystemPreferencesGadget, _>(
-            torchsnap_builtin_gadgets::system_preferences::gadget_id(),
-            torchsnap_builtin_gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
-            prov_ctx,
-            None,
-            |caps| {
-                Ok(
-                    torchsnap_builtin_gadgets::system_preferences::SystemPreferencesGadget::new(
-                        caps,
-                        settings_discovery,
-                    ),
-                )
-            },
-            GadgetSourceKind::Builtin,
-        ),
-    ));
-    outcomes.push((
-        torchsnap_builtin_gadgets::clipboard::gadget_id(),
-        torchsnap_builtin_gadgets::clipboard::metadata().label,
-        host.register_with_caps::<torchsnap_builtin_gadgets::clipboard::ClipboardGadget, _>(
-            torchsnap_builtin_gadgets::clipboard::gadget_id(),
-            torchsnap_builtin_gadgets::clipboard::ClipboardGadget::cap_requests(),
-            prov_ctx,
-            None,
-            |caps| {
-                Ok(torchsnap_builtin_gadgets::clipboard::ClipboardGadget::new(
-                    caps, clipboard,
-                ))
-            },
-            GadgetSourceKind::Builtin,
-        ),
-    ));
+    let outcome = host.register_with_caps::<commands::BuiltInCommandsGadget, _>(
+        commands::gadget_id(),
+        vec![],
+        prov_ctx,
+        None,
+        |_caps| Ok(commands::BuiltInCommandsGadget),
+        GadgetSourceKind::Builtin,
+    );
+    report_builtin(
+        host,
+        commands::gadget_id(),
+        commands::gadget_id().as_str(),
+        outcome,
+    );
+    let outcome = host.register_with_caps::<system_commands::SystemCommandsGadget, _>(
+        system_commands::gadget_id(),
+        system_commands::SystemCommandsGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(system_commands::SystemCommandsGadget::new(
+                caps,
+                system_actions,
+            ))
+        },
+        GadgetSourceKind::Builtin,
+    );
+    report_builtin(
+        host,
+        system_commands::gadget_id(),
+        system_commands::gadget_id().as_str(),
+        outcome,
+    );
+    let outcome = host.register_with_caps::<app_launcher::AppLauncherGadget, _>(
+        app_launcher::gadget_id(),
+        app_launcher::AppLauncherGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| Ok(app_launcher::AppLauncherGadget::new(caps, app_discovery)),
+        GadgetSourceKind::Builtin,
+    );
+    report_builtin(
+        host,
+        app_launcher::gadget_id(),
+        app_launcher::metadata().label,
+        outcome,
+    );
+    let outcome = host.register_with_caps::<system_preferences::SystemPreferencesGadget, _>(
+        system_preferences::gadget_id(),
+        system_preferences::SystemPreferencesGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(system_preferences::SystemPreferencesGadget::new(
+                caps,
+                settings_discovery,
+            ))
+        },
+        GadgetSourceKind::Builtin,
+    );
+    report_builtin(
+        host,
+        system_preferences::gadget_id(),
+        system_preferences::metadata().label,
+        outcome,
+    );
+    let outcome = host.register_with_caps::<clipboard::ClipboardGadget, _>(
+        clipboard::gadget_id(),
+        clipboard::ClipboardGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| Ok(clipboard::ClipboardGadget::new(caps, system_clipboard)),
+        GadgetSourceKind::Builtin,
+    );
+    report_builtin(
+        host,
+        clipboard::gadget_id(),
+        clipboard::metadata().label,
+        outcome,
+    );
+}
 
-    for (id, name, outcome) in outcomes {
-        if let Err(error) = outcome {
-            torchsnap_base::record!(
-                host.console(),
-                Error,
-                "gadget.load",
-                source = format!("{:?}", GadgetSourceKind::Builtin);
-                "Could not register the built-in gadget {id}: {error:#}"
-            );
-            host.record_load_failure(crate::LoadFailure::new(name.to_owned(), None, error));
-        }
-    }
+/// Log a built-in gadget that did not register and keep it for Settings
+/// under `name`, the name Settings lists where the gadget has one.
+fn report_builtin(
+    host: &mut crate::GadgetHost,
+    id: &GadgetId,
+    name: &str,
+    outcome: anyhow::Result<()>,
+) {
+    let Err(error) = outcome else {
+        return;
+    };
+    torchsnap_base::record!(
+        host.console(),
+        Error,
+        "gadget.load",
+        source = format!("{:?}", GadgetSourceKind::Builtin);
+        "Could not register the built-in gadget {id}: {error:#}"
+    );
+    host.record_load_failure(crate::LoadFailure::new(name.to_owned(), None, error));
 }
 
 // =========================================================
@@ -171,7 +179,7 @@ pub fn register_builtin_gadgets(
 pub fn load_wasm_gadgets(
     host: &mut crate::GadgetHost,
     console: &torchsnap_base::console::Log,
-    source_registry: &torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
+    source_registry: &mut GadgetSources,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::ProvisioningContext,
@@ -467,8 +475,7 @@ struct GadgetLoadContext<'a> {
     runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
     host: &'a mut crate::GadgetHost,
     console: &'a torchsnap_base::console::Log,
-    source_registry:
-        &'a torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
+    source_registry: &'a mut GadgetSources,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::ProvisioningContext,
     /// The system the app runs on; a gadget whose `platforms` leave it out
@@ -482,7 +489,7 @@ impl<'a> GadgetLoadContext<'a> {
         runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
         host: &'a mut crate::GadgetHost,
         console: &'a torchsnap_base::console::Log,
-        source_registry: &'a torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
+        source_registry: &'a mut GadgetSources,
         app_data_dir: &'a std::path::Path,
         prov_ctx: &'a crate::ProvisioningContext,
     ) -> Self {
@@ -518,12 +525,8 @@ fn load_single_wasm_gadget(
     let runtime = Arc::clone(&ctx.runtime);
     let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
-    let app_cache_dir = ctx
-        .prov_ctx
-        .services
-        .app_cache_dir()
-        .context("resolve the app cache directory")?;
-    let compile_cache = torchsnap_base::app_dirs::compile_cache_dir(&app_cache_dir, &gadget_id);
+    let compile_cache =
+        torchsnap_base::app_dirs::compile_cache_dir(&ctx.prov_ctx.dirs.app_cache_dir, &gadget_id);
 
     let prefix_context = prefix_context_for(ctx, source_kind, &gadget_id);
 
@@ -551,10 +554,7 @@ fn load_single_wasm_gadget(
 
     // Retain the source in the registry so icon files can be
     // read from it.
-    ctx.source_registry
-        .write()
-        .expect("source registry not poisoned")
-        .insert(gadget_id.clone(), source);
+    ctx.source_registry.insert(gadget_id.clone(), source);
 
     Ok(gadget_id)
 }

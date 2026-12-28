@@ -15,5 +15,24 @@ pub mod commands;
 pub mod ports;
 pub mod system_commands;
 pub mod system_preferences;
+
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata;
+
+/// The built-in gadgets Settings lists.
+pub fn listed_metadata() -> [GadgetMetadata; 3] {
+    [
+        app_launcher::metadata(),
+        clipboard::metadata(),
+        system_preferences::metadata(),
+    ]
+}
+
+/// The built-in gadgets Settings leaves out on purpose. They are internal
+/// and always on.
+pub fn unlisted_ids() -> [&'static GadgetId; 2] {
+    [commands::gadget_id(), system_commands::gadget_id()]
+}
+
 #[cfg(test)]
 mod view_names_tests;
