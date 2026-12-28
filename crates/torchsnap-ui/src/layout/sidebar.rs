@@ -11,9 +11,9 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, Corners, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement,
-    Styled, Text, Window, div, px,
+    AnyElement, App, AvailableSpace, BoxShadow, Corners, Edges, ElementId, FocusHandle, FontWeight,
+    Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Text, Window, canvas, div, px,
 };
 
 use super::Handler;
@@ -21,9 +21,8 @@ use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::controls::Ring;
 use crate::controls::interaction::{interactive, stop_activation_keys};
-use crate::focus_ring::{REACH, RingGroup};
+use crate::focus_ring::{GAP, REACH, RingGroup, box_ring};
 use crate::icon::Icon;
-use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollSource;
 use crate::scroll::ScrollView;
@@ -45,7 +44,7 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub const WIDTH: f32 = 200.0;
+    pub const WIDTH: f32 = 220.0;
     /// The space between the sidebar's edge and its first group.
     pub const PADDING: f32 = 8.0;
     /// The extra space at the top when the window's title bar runs over
@@ -418,6 +417,84 @@ fn label_style(selected: bool, palette: &Colors) -> (FontWeight, gpui::Hsla) {
     }
 }
 
+/// A whole entry of the sidebar, drawn over the one whose name is cut.
+struct WholeName {
+    icon: Option<Icon>,
+    label: SharedString,
+    weight: FontWeight,
+    colour: Hsla,
+    fill: Hsla,
+    /// The entry has keyboard focus. Its own ring ends under this one, so
+    /// this one draws a ring as well.
+    focused: bool,
+}
+
+impl WholeName {
+    const BORDER: f32 = 1.;
+
+    /// The entry on one line, at most `max_width` wide. Icon and name stand
+    /// where the entry below has them. It takes no part in hit testing, so
+    /// the pointer still meets the entry, or the page, under it.
+    fn element(self, max_width: Pixels, cx: &App) -> AnyElement {
+        let palette = theme::palette(cx);
+        let metrics = theme::metrics(cx);
+        let mut shadow = vec![
+            BoxShadow::new(px(0.), px(4.), palette.elevation_shadow_near).blur_radius(px(16.)),
+        ];
+        if self.focused {
+            // Fills the space up to the ring, where the end of the cut
+            // entry's ring would show.
+            shadow.push(
+                BoxShadow::new(px(0.), px(0.), palette.surface_subtle).spread_radius(px(GAP)),
+            );
+        }
+        div()
+            .debug_selector(|| "sidebar-whole-name".into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(metrics.control_lg)
+            .max_w(max_width)
+            .px(px(8. - Self::BORDER))
+            .border(px(Self::BORDER))
+            .border_color(palette.border)
+            .rounded(metrics.radius_lg)
+            .bg(self.fill)
+            .shadow(shadow)
+            .text_scale(TextSize::Base, &metrics)
+            .font_weight(self.weight)
+            .text_color(self.colour)
+            .children(self.icon.map(|icon| icon.size(IconStep::Sm)))
+            .child(div().min_w_0().truncate().child(self.label))
+            .when(self.focused, |entry| {
+                entry.child(box_ring(
+                    Edges::all(px(Self::BORDER)),
+                    Some(metrics.radius_lg),
+                    palette.focus_ring,
+                ))
+            })
+            .into_any_element()
+    }
+
+    /// A child of the entry that draws this over it if the entry is too
+    /// narrow for it, above everything else in the window.
+    fn over_a_cut_entry(self) -> impl IntoElement {
+        canvas(
+            move |entry, window, cx| {
+                let room = window.viewport_size().width - entry.left() - px(Sidebar::PADDING);
+                let mut whole = self.element(room, cx);
+                let size = whole.layout_as_root(AvailableSpace::min_size(), window, cx);
+                if size.width > entry.size.width {
+                    window.defer_draw(whole, entry.origin, 0, None);
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
 impl RenderOnce for SidebarItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -448,6 +525,27 @@ impl RenderOnce for SidebarItem {
                 cx,
             ),
         };
+        let hovered = window.use_keyed_state((self.id.clone(), "hovered"), cx, |_, _| false);
+        let focused = window.last_input_was_keyboard()
+            && self
+                .roving
+                .as_ref()
+                .is_some_and(|roving| roving.handles[roving.index].is_focused(window));
+        let whole_name = (*hovered.read(cx) || focused).then(|| {
+            WholeName {
+                icon: self.icon.clone(),
+                label: self.label.clone(),
+                weight: label_weight,
+                colour: label_colour,
+                fill: if self.selected {
+                    palette.sidebar_selection
+                } else {
+                    palette.sidebar_hover
+                },
+                focused,
+            }
+            .over_a_cut_entry()
+        });
         let button = stop_activation_keys(interactive(
             div().id(self.id),
             accessible,
@@ -495,9 +593,12 @@ impl RenderOnce for SidebarItem {
                 item.hover(|style| style.bg(palette.sidebar_hover))
             })
             .children(self.icon.map(|icon| icon.size(IconStep::Sm)))
-            // A name wider than the entry is cut to one line, and the
-            // tooltip carries the whole of it.
-            .tooltip(Tooltip::text(self.label.clone()))
+            .on_hover(move |now, _, cx| {
+                hovered.update(cx, |hovered, cx| {
+                    *hovered = *now;
+                    cx.notify();
+                });
+            })
             .child(
                 div()
                     .debug_selector(move || label_selector)
@@ -506,6 +607,7 @@ impl RenderOnce for SidebarItem {
                     .truncate()
                     .child(self.label),
             )
+            .children(whole_name)
     }
 }
 

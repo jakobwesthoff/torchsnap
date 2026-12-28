@@ -57,9 +57,10 @@ fn the_groups_keep_their_gaps_in_the_scrolling_column(cx: &mut TestAppContext) {
     assert_eq!(d - c, step);
 }
 
-/// Sixty characters in a 200 pt sidebar: wider than the 162 pt a
-/// label has even without an icon.
+/// Too long for the sidebar even without an icon.
 const LONG_NAME: &str = "A gadget whose author gave it a name that goes on and on forever";
+
+const WHOLE_NAME: &str = "sidebar-whole-name";
 
 fn long_named() -> gpui::AnyElement {
     div()
@@ -101,16 +102,64 @@ fn a_long_name_stays_on_one_line_inside_its_item(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_long_name_shows_in_full_as_a_tooltip_on_hover(cx: &mut TestAppContext) {
+fn a_cut_name_shows_in_full_over_its_item_as_soon_as_the_pointer_is_on_it(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, long_named);
     let item = cx.debug_bounds("sidebar-item-long").expect("the item");
-    assert!(cx.debug_bounds("tooltip").is_none());
+    let next = cx.debug_bounds("sidebar-item-next").expect("the next item");
+    assert!(cx.debug_bounds(WHOLE_NAME).is_none());
 
+    // No clock advances: there is no delay.
     cx.simulate_mouse_move(item.center(), None, Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("tooltip").is_some(), "no tooltip on hover");
+    let whole = cx.debug_bounds(WHOLE_NAME).expect("the whole name");
+    assert_eq!(whole.origin, item.origin);
+    assert_eq!(whole.size.height, item.size.height);
+    assert!(
+        whole.right() > px(Sidebar::WIDTH),
+        "it reaches over the page"
+    );
+
+    cx.simulate_mouse_move(next.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds(WHOLE_NAME).is_none(),
+        "a name that fits shows nothing more"
+    );
+}
+
+#[gpui::test]
+fn the_whole_name_leaves_with_the_pointer_that_moves_onto_the_page(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, long_named);
+    let item = cx.debug_bounds("sidebar-item-long").expect("the item");
+    cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    let whole = cx.debug_bounds(WHOLE_NAME).expect("the whole name");
+
+    let over_the_page = gpui::point(whole.right() - px(4.), whole.center().y);
+    cx.simulate_mouse_move(over_the_page, None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(WHOLE_NAME).is_none());
+}
+
+#[gpui::test]
+fn a_cut_name_shows_in_full_while_its_item_has_keyboard_focus(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, long_named);
+    focus_tab_stop(cx, 1);
+    assert!(cx.debug_bounds(WHOLE_NAME).is_some());
+    press(cx, "down");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(WHOLE_NAME).is_none());
+}
+
+#[gpui::test]
+fn a_whole_name_too_long_for_the_window_ends_inside_it(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, long_named);
+    cx.simulate_resize(gpui::size(px(Sidebar::WIDTH + 60.), px(400.)));
+    let item = cx.debug_bounds("sidebar-item-long").expect("the item");
+    cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    let whole = cx.debug_bounds(WHOLE_NAME).expect("the whole name");
+    assert_eq!(whole.right(), px(Sidebar::WIDTH + 60. - Sidebar::PADDING));
 }
 
 #[gpui::test]

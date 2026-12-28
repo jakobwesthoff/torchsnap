@@ -27,7 +27,7 @@ enum IconSource {
     Image(Arc<RenderImage>),
 }
 
-#[derive(IntoElement)]
+#[derive(Clone, IntoElement)]
 pub struct Icon {
     source: IconSource,
     size: IconStep,

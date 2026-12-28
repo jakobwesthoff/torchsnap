@@ -418,6 +418,16 @@ fn settings_prepared(
     section: &'static str,
     prepare: fn(&FakeGadgets),
 ) -> RgbaImage {
+    settings_with_pointer(appearance, section, prepare, None)
+}
+
+/// The window as [`settings_prepared`], with the pointer at `pointer`.
+fn settings_with_pointer(
+    appearance: WindowAppearance,
+    section: &'static str,
+    prepare: fn(&FakeGadgets),
+    pointer: Option<(f32, f32)>,
+) -> RgbaImage {
     let store = FakeSettings::new(Vec::new());
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
@@ -437,7 +447,24 @@ fn settings_prepared(
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
         },
-        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+            let Some((x, y)) = pointer else {
+                return;
+            };
+            cx.update_window((*handle).into(), |_, window, cx| {
+                // The pointer hits what the last frame drew.
+                window.draw(cx).clear(cx);
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position: gpui::point(px(x), px(y)),
+                        pressed_button: None,
+                        modifiers: gpui::Modifiers::none(),
+                    }),
+                    cx,
+                );
+            })
+            .expect("the window is open");
             cx.run_until_parked();
         },
     ))
@@ -446,6 +473,15 @@ fn settings_prepared(
 fn check_prepared(name: &str, section: &'static str, prepare: fn(&FakeGadgets)) {
     check_both(&format!("settings-{name}"), |appearance| {
         settings_prepared(appearance, section, prepare)
+    });
+}
+
+/// The pointer on the last entry of the sidebar, whose name is cut: the
+/// whole entry lies over the page.
+#[test]
+fn settings_sidebar_whole_name() {
+    check_both("settings-sidebar-whole-name", |appearance| {
+        settings_with_pointer(appearance, "general", |_| {}, Some((100., 448.)))
     });
 }
 

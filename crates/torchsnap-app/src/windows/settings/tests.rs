@@ -644,7 +644,10 @@ fn at_the_minimum_size_the_page_keeps_a_usable_width(cx: &mut TestAppContext) {
     let content = cx
         .debug_bounds("settings-content")
         .expect("the page column");
-    assert_eq!(f32::from(content.size.width), MINIMUM_SIZE.0 - 200.0);
+    assert_eq!(
+        f32::from(content.size.width),
+        MINIMUM_SIZE.0 - torchsnap_ui::layout::sidebar::Sidebar::WIDTH
+    );
     assert_eq!(f32::from(content.size.height), MINIMUM_SIZE.1);
 }
 

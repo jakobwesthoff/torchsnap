@@ -37,6 +37,9 @@ pub const STORIES: &[Story] = &[
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
     Story::new("Sidebar", "short window", sidebar_short).sized(240.0, 240.0),
     Story::new("Sidebar", "long names", sidebar_long_names).sized(240.0, 200.0),
+    Story::new("Sidebar", "whole name", sidebar_whole_name)
+        .sized(480.0, 200.0)
+        .focus_tab(1),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
     Story::new("Window chrome", "client titled", window_chrome_client).sized(420.0, 200.0),
@@ -259,6 +262,15 @@ fn sidebar_long_names(_: &mut Window, _: &mut App) -> AnyElement {
                 )
                 .into_any_element(),
         )
+        .into_any_element()
+}
+
+/// The focused entry, whose name is cut, shows it in full over the page.
+fn sidebar_whole_name(window: &mut Window, cx: &mut App) -> AnyElement {
+    div()
+        .flex()
+        .child(sidebar_long_names(window, cx))
+        .child(sample_text("The page beside it", cx).p(px(16.)))
         .into_any_element()
 }
 
