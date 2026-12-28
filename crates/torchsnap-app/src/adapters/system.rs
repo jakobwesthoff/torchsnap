@@ -53,8 +53,8 @@ impl AppLookup for PlatformAppLookup {
     }
 }
 
-/// The system actions of the system commands gadget: the actions of each
-/// service whose feature this platform has.
+/// The system actions of the system commands gadget: those this platform
+/// has the feature of.
 pub struct PlatformSystemActions {
     features: Features,
     session: Arc<dyn UserSession>,
@@ -80,28 +80,21 @@ impl PlatformSystemActions {
 impl SystemActions for PlatformSystemActions {
     fn available(&self) -> Vec<SystemAction> {
         let features = self.features;
-        let mut actions = Vec::new();
-        if features.user_session {
-            actions.extend([
-                SystemAction::LockScreen,
-                SystemAction::Sleep,
-                SystemAction::Restart,
-                SystemAction::ShutDown,
-                SystemAction::LogOut,
-            ]);
-        }
-        let others = [
+        let actions = [
+            (features.lock_screen, SystemAction::LockScreen),
+            (features.sleep, SystemAction::Sleep),
+            (features.restart, SystemAction::Restart),
+            (features.shut_down, SystemAction::ShutDown),
+            (features.log_out, SystemAction::LogOut),
             (features.dark_mode, SystemAction::ToggleDarkMode),
             (features.trash, SystemAction::EmptyTrash),
             (features.screen_saver, SystemAction::StartScreenSaver),
             (features.disc_drive, SystemAction::EjectDisc),
         ];
-        actions.extend(
-            others
-                .into_iter()
-                .filter_map(|(exists, action)| exists.then_some(action)),
-        );
         actions
+            .into_iter()
+            .filter_map(|(exists, action)| exists.then_some(action))
+            .collect()
     }
 
     fn run(&self, action: SystemAction) -> anyhow::Result<()> {

@@ -153,16 +153,38 @@ fn each_feature_offers_only_its_own_actions() {
     let cases = [
         (
             Features {
-                user_session: true,
+                lock_screen: true,
                 ..Features::NONE
             },
-            vec![
-                SystemAction::LockScreen,
-                SystemAction::Sleep,
-                SystemAction::Restart,
-                SystemAction::ShutDown,
-                SystemAction::LogOut,
-            ],
+            vec![SystemAction::LockScreen],
+        ),
+        (
+            Features {
+                sleep: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::Sleep],
+        ),
+        (
+            Features {
+                restart: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::Restart],
+        ),
+        (
+            Features {
+                shut_down: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::ShutDown],
+        ),
+        (
+            Features {
+                log_out: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::LogOut],
         ),
         (
             Features {

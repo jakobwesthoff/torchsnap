@@ -433,7 +433,8 @@ pub trait SystemInfo: Send + Sync {
 
 /// The user's session on this computer. Each call returns once the system
 /// took the request on and blocks until then, so callers run it off the
-/// main thread. [`Features::user_session`] says whether it exists.
+/// main thread. [`Features`] has a flag for each call, which says whether
+/// it exists.
 pub trait UserSession: Send + Sync {
     fn lock_screen(&self) -> PlatformResult<()>;
     fn sleep(&self) -> PlatformResult<()>;
@@ -764,8 +765,16 @@ pub struct Features {
     /// Global shortcuts the app registers itself through [`Hotkeys`] and
     /// records through [`KeyCapture`].
     pub global_shortcut: bool,
-    /// Lock, sleep, restart, shut down and log out through [`UserSession`].
-    pub user_session: bool,
+    /// Locking the screen through [`UserSession::lock_screen`].
+    pub lock_screen: bool,
+    /// Putting the computer to sleep through [`UserSession::sleep`].
+    pub sleep: bool,
+    /// Restarting the computer through [`UserSession::restart`].
+    pub restart: bool,
+    /// Shutting the computer down through [`UserSession::shut_down`].
+    pub shut_down: bool,
+    /// Logging the user out through [`UserSession::log_out`].
+    pub log_out: bool,
     /// Switching the system's dark mode through [`DarkMode`].
     pub dark_mode: bool,
     /// Emptying the trash through [`Trash`].
@@ -781,7 +790,11 @@ impl Features {
         dock: true,
         login_item: true,
         global_shortcut: true,
-        user_session: true,
+        lock_screen: true,
+        sleep: true,
+        restart: true,
+        shut_down: true,
+        log_out: true,
         dark_mode: true,
         trash: true,
         screen_saver: true,
@@ -792,7 +805,11 @@ impl Features {
         dock: false,
         login_item: false,
         global_shortcut: false,
-        user_session: false,
+        lock_screen: false,
+        sleep: false,
+        restart: false,
+        shut_down: false,
+        log_out: false,
         dark_mode: false,
         trash: false,
         screen_saver: false,
