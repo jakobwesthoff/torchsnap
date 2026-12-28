@@ -320,3 +320,26 @@ fn the_website_metadata_key_asks_for_the_metadata_service() {
         );
     }
 }
+
+#[test]
+fn the_system_actions_key_asks_for_the_actions_it_names() {
+    let with =
+        requests_for_manifest("\n[permissions]\nsystem-actions = [\"sleep\", \"restart\"]\n");
+    let granted = with.iter().find_map(|request| match request {
+        torchsnap_gadget_services::caps::CapRequest::SystemActions { permissions } => {
+            Some(permissions.iter().map(|action| action.name()).collect())
+        }
+        _ => None,
+    });
+    assert_eq!(granted, Some(vec!["sleep", "restart"]));
+    for tail in ["", "\n[permissions]\nsystem-actions = []\n"] {
+        let without = requests_for_manifest(tail);
+        assert!(
+            !without.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::SystemActions { .. }
+            )),
+            "{tail:?}"
+        );
+    }
+}

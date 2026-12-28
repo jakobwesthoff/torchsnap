@@ -6,6 +6,7 @@ use super::*;
 use crate::decision::InstallDecision;
 use crate::review::{EnvRule, build_review};
 use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 
 fn item(permission: Permission, severity: Severity, change: Change) -> PermissionItem {
     PermissionItem {
@@ -304,6 +305,38 @@ fn each_app_command_is_an_entry_of_its_own() {
             "open the settings",
             "check for a new version",
             "open the developer tools",
+        ]
+    );
+}
+
+#[test]
+fn each_system_action_has_a_line_of_its_own() {
+    let actions = SystemAction::ALL.map(|action| notice(Permission::SystemAction(action)));
+
+    let groups = group_permissions(&actions, &[], Platform::MacOs);
+
+    let [group] = groups.as_slice() else {
+        panic!("one group: {groups:?}");
+    };
+    assert_eq!(group.title, "Controls your computer");
+    assert!(!group.broad);
+    let entries: Vec<&str> = group
+        .entries
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            "lock the screen",
+            "put the computer to sleep",
+            "restart the computer",
+            "shut the computer down",
+            "log you out",
+            "switch between dark and light mode",
+            "empty the trash",
+            "start the screen saver",
+            "eject a disc",
         ]
     );
 }

@@ -22,6 +22,7 @@ use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::error::{Cause, Chain, SharedError};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 
 /// What a host service could not do. The variant says which service
 /// failed, for a caller that branches on it, and the source is what the
@@ -38,6 +39,8 @@ pub enum HostError {
     Clipboard(#[source] Cause),
     #[error("ask for a file")]
     PickFile(#[source] Cause),
+    #[error("run the system action")]
+    SystemAction(#[source] Cause),
     /// The host could not carry out a shortcut registration. The
     /// outcome is unknown: the host may or may not have applied the
     /// registrations.
@@ -55,6 +58,7 @@ impl HostError {
             | Self::RevealPath(source)
             | Self::Clipboard(source)
             | Self::PickFile(source)
+            | Self::SystemAction(source)
             | Self::Shortcuts(source) => source,
         }
     }
@@ -141,6 +145,23 @@ pub trait HostServices: Send + Sync + 'static {
     /// user answers leaves the panel on screen and its answer is
     /// discarded.
     fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath>;
+
+    // -------------------------------------------------------
+    // Actions of the computer
+    // -------------------------------------------------------
+
+    /// The actions this computer offers, in the order of
+    /// [`SystemAction::ALL`].
+    fn system_actions(&self) -> Vec<SystemAction>;
+
+    /// Starts `action` and answers once the system took it on, or with what
+    /// it reported. The system may wait for the user's consent, and nothing
+    /// ends an action that started: a receiver dropped early leaves it
+    /// running. The work runs on a thread that quit does not wait for.
+    fn start_system_action(
+        &self,
+        action: SystemAction,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>>;
 
     // -------------------------------------------------------
     // Windows and the launcher

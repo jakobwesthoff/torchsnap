@@ -34,6 +34,7 @@ use crate::command::{CommandError, CommandResult};
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Dropped, Entry};
+use crate::system_actions::SystemActionError;
 use crate::views::GadgetViews;
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 use crate::{Gadget, GadgetEvent, StatsReply, data, executor};
@@ -370,6 +371,7 @@ pub enum RequestKind {
     Metadata,
     Sleep,
     Pick,
+    SystemAction,
 }
 
 impl fmt::Display for RequestKind {
@@ -380,6 +382,7 @@ impl fmt::Display for RequestKind {
             RequestKind::Metadata => "website-metadata",
             RequestKind::Sleep => "sleep",
             RequestKind::Pick => "pick-file",
+            RequestKind::SystemAction => "system-action",
         })
     }
 }
@@ -437,6 +440,9 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
                     StartedRequest::Metadata(domain) => (RequestKind::Metadata, domain.clone()),
                     StartedRequest::Sleep(ms) => (RequestKind::Sleep, format!("{ms} ms")),
                     StartedRequest::Pick(extensions) => (RequestKind::Pick, extensions.join(", ")),
+                    StartedRequest::SystemAction(action) => {
+                        (RequestKind::SystemAction, action.name().to_owned())
+                    }
                 };
                 PendingRequest {
                     id: *id,
@@ -575,6 +581,17 @@ pub(super) trait Driven {
         self.answered(id)
     }
 
+    /// The system took on the action `pick` names, or reported a failure.
+    fn answer_system_action(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<(), SystemActionError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::SystemAction, &pick);
+        Fakes::current().finish_system_action(id, outcome);
+        self.answered(id)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep that runs out
     /// within it finishes, earliest first, and its task runs.
     fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
@@ -644,6 +661,15 @@ pub fn answer_pick<G: Gadget>(
     outcome: Result<Option<ChosenFile>, PickError>,
 ) -> Cmd<G::Msg> {
     Driven::answer_pick(gadget, pick, outcome)
+}
+
+/// The system took on the action `pick` names, or reported a failure.
+pub fn answer_system_action<G: Gadget>(
+    gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<(), SystemActionError>,
+) -> Cmd<G::Msg> {
+    Driven::answer_system_action(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out

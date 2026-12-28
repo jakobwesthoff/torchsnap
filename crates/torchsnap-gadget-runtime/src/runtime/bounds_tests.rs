@@ -282,6 +282,7 @@ impl ClipboardGate {
             frecency: defaults.frecency.clone(),
             path_resolver: defaults.path_resolver.clone(),
             app_commands: defaults.app_commands.clone(),
+            system_actions: defaults.system_actions.clone(),
         });
         (caps, Self { arrived, pass })
     }

@@ -86,6 +86,7 @@ pub mod runtime;
 pub mod settings;
 pub mod settings_page;
 pub mod sql_storage;
+pub mod system_actions;
 pub mod time;
 mod tree;
 #[doc(hidden)]
@@ -149,7 +150,7 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 // Every host service has an SDK module of its own with the types it shows
 // (`app_commands`, `assets`, `clipboard`, `command`, `filesystem`,
 // `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform`,
-// `settings`, `sql_storage`, `time`, `website_metadata`). The modules call the
+// `settings`, `sql_storage`, `system_actions`, `time`, `website_metadata`). The modules call the
 // generated imports through the alias below, and no generated item is
 // public API.
 // =========================================================
@@ -183,7 +184,8 @@ pub mod prelude {
     //! modules of the host services (`app_commands`, `assets`, `cache`,
     //! `clipboard`, `command`, `filesystem`, `frecency`, `http`, `logging`,
     //! `opener`, `path_resolver`, `platform`, `settings`, `sql_storage`,
-    //! `time`, `website_metadata`) and the logging macros.
+    //! `system_actions`, `time`, `website_metadata`) and the logging macros.
+    pub use super::system_actions;
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Favicon, Icon, Never, OpenRequest, QueryResponse,
         RequestError, Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,

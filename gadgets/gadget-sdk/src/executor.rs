@@ -30,7 +30,8 @@ use torchsnap_gadget_ui::{TaskSpec, TaskWork};
 use crate::command::{CommandError, CommandResult};
 use crate::filesystem::{PickError, PickedFile};
 use crate::http::{HttpError, HttpResponse};
-use crate::imports::{command, filesystem, http, requests, website_metadata};
+use crate::imports::{command, filesystem, http, requests, system_actions, website_metadata};
+use crate::system_actions::SystemActionError;
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
 type TaskId = u32;
@@ -505,6 +506,12 @@ impl Outcome for Result<Metadata, WebsiteMetadataError> {
     fn take(request: RequestId) -> Option<Self> {
         website_metadata::take_fetch(request)
             .map(|outcome| outcome.map(Into::into).map_err(Into::into))
+    }
+}
+
+impl Outcome for Result<(), SystemActionError> {
+    fn take(request: RequestId) -> Option<Self> {
+        system_actions::take(request).map(|outcome| outcome.map_err(Into::into))
     }
 }
 

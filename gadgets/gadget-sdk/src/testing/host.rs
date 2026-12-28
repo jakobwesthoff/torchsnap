@@ -486,6 +486,55 @@ pub mod http {
     }
 }
 
+pub mod system_actions {
+    pub use crate::torchsnap::host::system_actions::*;
+
+    use crate::system_actions::SystemActionError as SdkError;
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{RequestKind, not_declared, requests, state};
+
+    pub fn available() -> Vec<SystemAction> {
+        state::with(|s| s.system_actions.iter().copied().map(Into::into).collect())
+    }
+
+    /// The host's checks of a start: the manifest names some action, this
+    /// one among them, and the computer offers it.
+    pub fn start(action: SystemAction) -> Result<RequestId, StartError> {
+        let action = crate::system_actions::SystemAction::from(action);
+        if let Some(granted) = super::limited(|p| p.system_actions.clone()) {
+            if granted.is_empty() {
+                return Err(StartError::Denied(not_declared("system-actions")));
+            }
+            if !granted
+                .iter()
+                .any(|granted| granted.name() == action.name())
+            {
+                return Err(StartError::Denied(format!("{} not granted", action.name())));
+            }
+        }
+        if !state::with(|s| s.system_actions.contains(&action)) {
+            return Err(StartError::Other(format!(
+                "this computer does not offer {}",
+                action.name()
+            )));
+        }
+        super::injected_refusal(RequestKind::SystemAction)?;
+        Ok(requests::mint(StartedRequest::SystemAction(action)))
+    }
+
+    pub fn take(request: RequestId) -> Option<Result<(), SystemActionError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::SystemAction(_)) => match s.requests.held.remove(&request) {
+                Some(Held::SystemAction(outcome)) => Some(outcome.map_err(SdkError::into)),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
 pub mod command {
     pub use crate::torchsnap::host::command::*;
 

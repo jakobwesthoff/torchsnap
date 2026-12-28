@@ -7,7 +7,7 @@ use std::path::Path;
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_gadget_manifest::Manifest;
-use torchsnap_gadget_manifest::permissions::AppCommand;
+use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
 use torchsnap_gadget_manifest::test_support::gid;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
@@ -129,6 +129,7 @@ const EVERYTHING: &str = r#"
         path-resolver = true
         inline-view = true
         app-commands = ["quit", "check-for-updates"]
+        system-actions = ["restart", "lock-screen"]
 
         [permissions.opener]
         schemes = ["https", "mailto"]
@@ -237,6 +238,8 @@ fn every_permission_becomes_its_own_item() {
             &Permission::InlineView,
             &Permission::AppCommand(AppCommand::Quit),
             &Permission::AppCommand(AppCommand::CheckForUpdates),
+            &Permission::SystemAction(SystemAction::LockScreen),
+            &Permission::SystemAction(SystemAction::Restart),
         ]
     );
 }
@@ -457,6 +460,10 @@ fn severity_follows_the_documented_rules() {
         (Permission::PathResolver, Severity::Info),
         (Permission::InlineView, Severity::Notice),
         (Permission::AppCommand(AppCommand::Quit), Severity::Notice),
+        (
+            Permission::SystemAction(SystemAction::Restart),
+            Severity::Notice,
+        ),
     ];
     for (permission, expected) in cases {
         assert_eq!(severity(&permission), expected, "{permission:?}");

@@ -34,6 +34,7 @@ app-icons = true
 path-resolver = true
 inline-view = true
 app-commands = ["quit", "open-settings", "check-for-updates", "open-developer-tools"]
+system-actions = ["lock-screen", "sleep", "restart", "shut-down", "log-out", "toggle-dark-mode", "empty-trash", "start-screen-saver", "eject-disc"]
 
 [permissions.opener]
 schemes = ["https"]

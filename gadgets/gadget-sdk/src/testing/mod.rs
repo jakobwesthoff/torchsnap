@@ -28,9 +28,9 @@
 //! faked, never a panic.
 //!
 //! A task that awaits `http::fetch`, `command::run(..).output()`,
-//! `website_metadata::lookup` or `time::sleep` leaves a request
-//! pending. [`pending`] lists them, and [`answer_http`],
-//! [`answer_command`], [`answer_metadata`], [`answer_pick`] and [`elapse`] say how the
+//! `website_metadata::lookup`, `system_actions::run` or `time::sleep`
+//! leaves a request pending. [`pending`] lists them, and the `answer_*`
+//! functions, such as [`answer_command`], and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the
 //! effects come back. [`tick`] fires a timer the gadget subscribed to.
 
@@ -152,6 +152,14 @@ impl Fakes {
     /// Make app command calls fail (or work again).
     pub fn fail_app_commands(&self, fails: bool) {
         state::with(|s| s.app_commands_fail = fails);
+    }
+
+    // ---- system actions -----------------------------------
+
+    /// What the computer offers, which is every action until a test says
+    /// otherwise.
+    pub fn set_system_actions(&self, actions: &[crate::system_actions::SystemAction]) {
+        state::with(|s| s.system_actions = actions.to_vec());
     }
 
     // ---- opener -------------------------------------------
@@ -344,6 +352,16 @@ impl Fakes {
             id,
             Held::Command(outcome.map(Into::into).map_err(Into::into)),
         );
+    }
+
+    /// The system took on the action of request `id`, or reported a
+    /// failure.
+    pub fn finish_system_action(
+        &self,
+        id: u64,
+        outcome: Result<(), crate::system_actions::SystemActionError>,
+    ) {
+        self.hold(id, Held::SystemAction(outcome));
     }
 
     pub fn finish_metadata(&self, id: u64, outcome: Result<Metadata, WebsiteMetadataError>) {

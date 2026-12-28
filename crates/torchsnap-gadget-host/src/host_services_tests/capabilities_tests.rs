@@ -170,6 +170,32 @@ fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
 }
 
 #[test]
+fn the_system_actions_cap_starts_the_granted_actions_through_the_services() {
+    use torchsnap_gadget_manifest::permissions::SystemAction;
+
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("remote"),
+        &[CapRequest::SystemActions {
+            permissions: [SystemAction::Sleep].into(),
+        }],
+        &fixture.context(),
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let actions = caps.system_actions.as_ref().expect("system actions cap");
+
+    drop(actions.start(SystemAction::Sleep).expect("granted"));
+    actions
+        .start(SystemAction::Restart)
+        .expect_err("not granted");
+
+    assert_eq!(fixture.services.calls(), ["start_system_action sleep"]);
+}
+
+#[test]
 fn the_opener_cap_opens_through_the_services_within_its_permissions() {
     let fixture = fixture();
     let caps = GadgetHost::build_provisioned_caps(

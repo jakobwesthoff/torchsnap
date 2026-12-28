@@ -4,10 +4,10 @@
 ///
 /// Torchsnap host services: what the host provides to gadgets. `clipboard`,
 /// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`,
-/// `website-metadata` and `app-commands` are gated by the gadget's manifest:
-/// a gadget that imports one without its grant is refused at load. `logging`,
-/// `platform`, `assets`, `requests`, `settings` and `frecency` are open to
-/// every gadget.
+/// `website-metadata`, `app-commands` and `system-actions` are gated by the
+/// gadget's manifest: a gadget that imports one without its grant is refused
+/// at load. `logging`, `platform`, `assets`, `requests`, `settings` and
+/// `frecency` are open to every gadget.
 package torchsnap:host@0.18.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
@@ -595,6 +595,55 @@ interface requests {
 
   /// Stop the work. No `completed` event follows. Unknown ids are ignored.
   cancel: func(request: request-id);
+}
+
+/// Actions of the computer itself, such as locking the screen or restarting.
+///
+/// Gated by `[permissions] system-actions`, which names the actions the
+/// gadget may start. Each name is a grant of its own.
+interface system-actions {
+  use requests.{request-id, start-error};
+
+  /// One action of the computer.
+  enum system-action {
+    lock-screen,
+    sleep,
+    restart,
+    shut-down,
+    log-out,
+    toggle-dark-mode,
+    empty-trash,
+    start-screen-saver,
+    eject-disc,
+  }
+
+  /// Why a started action failed.
+  variant system-action-error {
+    /// The system refused or reported a failure. The string is what it
+    /// said.
+    failed(string),
+    /// A failure no case above names.
+    other(string),
+  }
+
+  /// The actions this computer offers, whether the manifest names them or
+  /// not. Empty where the system offers none.
+  available: func() -> list<system-action>;
+
+  /// Start `action`. It may take as long as the system waits for the user's
+  /// consent, so the outcome comes later, with a `completed` event.
+  ///
+  /// Fails with `denied` when the manifest does not name the action or the
+  /// call does not follow a user action within 30 seconds, with `busy` while
+  /// the same action is still running, and with `other` when the computer
+  /// does not offer it. `requests.cancel` stops the wait for the outcome,
+  /// not the action.
+  start: func(action: system-action) -> result<request-id, start-error>;
+
+  /// The outcome of an action whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the event
+  /// has returned.
+  take: func(request: request-id) -> option<result<_, system-action-error>>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's

@@ -354,6 +354,19 @@ fn the_app_commands_of_the_schema_parse_under_their_own_names() {
     assert_eq!(parsed, values);
 }
 
+#[test]
+fn the_system_actions_of_the_schema_are_the_actions() {
+    let schema = schema();
+    let values: Vec<&str> = schema["values"]["permissions.system-actions"]
+        .as_array()
+        .expect("action names")
+        .iter()
+        .map(|value| value.as_str().expect("a string"))
+        .collect();
+    let names = crate::permissions::SystemAction::ALL.map(|action| action.name());
+    assert_eq!(values, names);
+}
+
 // ----- the manifest that uses every key -------------------------------
 
 fn all_keys() -> String {

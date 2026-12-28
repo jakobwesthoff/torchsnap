@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use super::*;
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 
 /// A registered shortcut: its settings key and what its press does.
 pub type Registered = (String, Arc<dyn Fn() + Send + Sync>);
@@ -29,7 +30,6 @@ pub fn dirs_below(root: &Path) -> AppDirs {
 }
 
 /// Records every call.
-#[derive(Default)]
 pub struct RecordingHost {
     pub calls: Mutex<Vec<String>>,
     /// Wakes `wait_for_call` on each recorded call.
@@ -58,6 +58,40 @@ pub struct RecordingHost {
     /// The panels `PickBehaviour::Hold` left open, oldest first: answering
     /// one is the user's choice in the panel.
     pub held_panels: Mutex<Vec<tokio::sync::oneshot::Sender<PickedPath>>>,
+    /// What `system_actions` answers, every action unless a test says
+    /// otherwise.
+    pub system_actions: Mutex<Vec<SystemAction>>,
+    /// Makes every started action fail with this message.
+    pub system_action_error: Mutex<Option<String>>,
+    /// Leaves started actions unanswered, as a system that waits for the
+    /// user does; their senders collect in `held_system_actions`.
+    pub hold_system_actions: std::sync::atomic::AtomicBool,
+    /// The actions left unanswered, oldest first.
+    pub held_system_actions: Mutex<Vec<tokio::sync::oneshot::Sender<Result<(), HostError>>>>,
+}
+
+impl Default for RecordingHost {
+    fn default() -> Self {
+        Self {
+            system_actions: Mutex::new(SystemAction::ALL.to_vec()),
+            calls: Mutex::default(),
+            calls_changed: std::sync::Condvar::new(),
+            open_url_error: Mutex::default(),
+            clipboard: Mutex::default(),
+            registrations: Mutex::default(),
+            refuse: Mutex::default(),
+            clipboard_error: Mutex::default(),
+            register_script: Mutex::default(),
+            register_calls: std::sync::atomic::AtomicUsize::new(0),
+            stamp: Mutex::default(),
+            on_quit: Mutex::default(),
+            pick_script: Mutex::default(),
+            held_panels: Mutex::default(),
+            system_action_error: Mutex::default(),
+            hold_system_actions: std::sync::atomic::AtomicBool::new(false),
+            held_system_actions: Mutex::default(),
+        }
+    }
 }
 
 /// What one `pick_file` call does.
@@ -164,6 +198,38 @@ impl HostServices for RecordingHost {
         };
         debug_assert!(sent.is_ok(), "the receiver is still here");
         panel
+    }
+    fn system_actions(&self) -> Vec<SystemAction> {
+        self.system_actions.lock().expect("not poisoned").clone()
+    }
+    fn start_system_action(
+        &self,
+        action: SystemAction,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        self.record(format!("start_system_action {}", action.name()));
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        if self
+            .hold_system_actions
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            self.held_system_actions
+                .lock()
+                .expect("not poisoned")
+                .push(answer);
+            return receiver;
+        }
+        let error = self
+            .system_action_error
+            .lock()
+            .expect("not poisoned")
+            .clone();
+        let outcome = match error {
+            Some(error) => Err(HostError::SystemAction(error.into())),
+            None => Ok(()),
+        };
+        let sent = answer.send(outcome);
+        debug_assert!(sent.is_ok(), "the receiver is still here");
+        receiver
     }
     fn quit(&self) {
         self.record("quit");

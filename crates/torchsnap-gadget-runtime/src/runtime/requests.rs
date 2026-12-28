@@ -28,6 +28,7 @@ use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::bindings::torchsnap::host::command::{CommandError, CommandResult};
 use crate::bindings::torchsnap::host::http::{HttpError, HttpResponse};
+use crate::bindings::torchsnap::host::system_actions::SystemActionError;
 use crate::bindings::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 use super::clock::Clock;
@@ -68,16 +69,26 @@ pub(crate) enum Kind {
     Sleep,
     /// The user's answer in the system's file panel.
     Pick,
+    /// An action of the computer, which the system may hold back until the
+    /// user consents.
+    SystemAction,
 }
 
 impl Kind {
     /// Whether the request runs against the shared limit of network
-    /// requests. A sleep and a pick wait for a clock or a person and use
-    /// no network, so they neither take a permit nor count against the
-    /// limit; each is bounded in its own way (`MAX_SLEEPS`, one panel per
-    /// gadget).
+    /// requests. A sleep, a pick and a system action wait for a clock, a
+    /// person or the system and use no network, so they neither take a
+    /// permit nor count against the limit; each is bounded in its own way
+    /// (`MAX_SLEEPS`, one panel per gadget, one running action of each kind).
     fn is_network(self) -> bool {
-        !matches!(self, Self::Sleep | Self::Pick)
+        !matches!(self, Self::Sleep | Self::Pick | Self::SystemAction)
+    }
+
+    /// Whether the completion carries the stamp of the call that started
+    /// the request, so that what follows may show a message or dismiss the
+    /// launcher.
+    fn lends_stamp(self) -> bool {
+        self.is_network() || self == Self::SystemAction
     }
 }
 
@@ -95,6 +106,7 @@ pub(crate) enum Outcome {
             torchsnap_gadget_services::caps::PickCapError,
         >,
     ),
+    SystemAction(Result<(), SystemActionError>),
 }
 
 /// How the table ends a request the gadget cancels.
@@ -633,7 +645,7 @@ impl Shared {
             let owner = entry.owner;
             let stamp = entry
                 .stamp
-                .filter(|stamp| kind.is_network() && stamp.is_alive(self.clock.now()));
+                .filter(|stamp| kind.lends_stamp() && stamp.is_alive(self.clock.now()));
 
             let mut outcome = outcome;
             let mut bytes = outcome.held_bytes();
@@ -669,7 +681,8 @@ impl Outcome {
             | Self::Command(Err(_))
             | Self::Metadata(_)
             | Self::Slept
-            | Self::Pick(_) => 0,
+            | Self::Pick(_)
+            | Self::SystemAction(_) => 0,
         }
     }
 
@@ -682,7 +695,9 @@ impl Outcome {
         match self {
             Self::Http(_) => Self::Http(Err(HttpError::Other(message))),
             Self::Command(_) => Self::Command(Err(CommandError::SpawnFailed(message))),
-            other @ (Self::Metadata(_) | Self::Slept | Self::Pick(_)) => other,
+            other @ (Self::Metadata(_) | Self::Slept | Self::Pick(_) | Self::SystemAction(_)) => {
+                other
+            }
         }
     }
 }

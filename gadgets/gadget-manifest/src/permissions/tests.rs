@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::Manifest;
+use crate::permissions::SystemAction;
 use crate::test_helpers::minimal;
 
 // =====================================================
@@ -60,6 +61,29 @@ fn a_command_the_host_does_not_have_refuses_the_manifest() {
     .expect_err("there is no `restart`");
     let chain = crate::chain::Chain(&error).to_string();
     assert!(chain.contains("unknown variant `restart`"), "{chain}");
+}
+
+#[test]
+fn each_system_action_parses_under_the_name_it_reports() {
+    for action in SystemAction::ALL {
+        let manifest = Manifest::parse(&minimal(&format!(
+            "[permissions]\nsystem-actions = [\"{}\"]",
+            action.name()
+        )))
+        .expect("should parse");
+        let actions = manifest.permissions.expect("permissions").system_actions;
+        assert_eq!(actions.into_iter().collect::<Vec<_>>(), [action]);
+    }
+}
+
+#[test]
+fn a_system_action_the_host_does_not_have_refuses_the_manifest() {
+    let error = Manifest::parse(&minimal(
+        "[permissions]\nsystem-actions = [\"sleep\", \"hibernate\"]",
+    ))
+    .expect_err("there is no `hibernate`");
+    let chain = crate::chain::Chain(&error).to_string();
+    assert!(chain.contains("unknown variant `hibernate`"), "{chain}");
 }
 
 #[test]

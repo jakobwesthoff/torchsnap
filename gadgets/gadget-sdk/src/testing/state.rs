@@ -13,13 +13,14 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use torchsnap_gadget_manifest::permissions::AppCommand;
+use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction as ManifestAction};
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::clipboard::{ClipContent, WriteMarks};
 use crate::command::CommandOptions;
 use crate::http::Request as HttpRequest;
 use crate::logging::{Field, Level};
+use crate::system_actions::{SystemAction, SystemActionError};
 use crate::torchsnap::host::command::{CommandError, CommandResult};
 use crate::torchsnap::host::filesystem::PickError;
 use crate::torchsnap::host::frecency::FrecencyItem;
@@ -73,6 +74,8 @@ pub(crate) struct Permissions {
     pub opener: Option<OpenerGrant>,
     /// The commands of `[permissions] app-commands`.
     pub app_commands: BTreeSet<AppCommand>,
+    /// The actions of `[permissions] system-actions`.
+    pub system_actions: BTreeSet<ManifestAction>,
     /// The origins of `[permissions.http]`.
     pub http: Option<Vec<String>>,
     /// The patterns of `[permissions.filesystem] read`.
@@ -112,6 +115,7 @@ pub enum StartedRequest {
     Sleep(u32),
     /// A file pick, with the extensions the gadget asked for.
     Pick(Vec<String>),
+    SystemAction(SystemAction),
 }
 
 /// The outcome the host holds for a finished request.
@@ -122,6 +126,7 @@ pub(crate) enum Held {
     Metadata(Result<LookupResult, WebsiteMetadataError>),
     Sleep,
     Pick(Result<Option<ChosenFile>, PickError>),
+    SystemAction(Result<(), SystemActionError>),
 }
 
 /// A file the test lets the user choose in the file panel.
@@ -186,6 +191,8 @@ pub(crate) struct State {
     pub opener_fails: bool,
     pub app_commands: Vec<AppCommandCall>,
     pub app_commands_fail: bool,
+    /// What the computer offers, every action unless a test says otherwise.
+    pub system_actions: Vec<SystemAction>,
     pub settings: HashMap<String, String>,
     pub frecency_enabled: bool,
     pub frecency_items: Vec<FrecencyItem>,
@@ -284,6 +291,17 @@ impl Default for State {
             notified: Vec::new(),
             next_session: 0,
             call_stamped: false,
+            system_actions: vec![
+                SystemAction::LockScreen,
+                SystemAction::Sleep,
+                SystemAction::Restart,
+                SystemAction::ShutDown,
+                SystemAction::LogOut,
+                SystemAction::ToggleDarkMode,
+                SystemAction::EmptyTrash,
+                SystemAction::StartScreenSaver,
+                SystemAction::EjectDisc,
+            ],
             views: Vec::new(),
             refusals: Vec::new(),
             sql_failures: Vec::new(),

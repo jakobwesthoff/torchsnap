@@ -36,6 +36,9 @@ use super::error::PermissionError;
 mod app_commands;
 pub use app_commands::AppCommand;
 
+mod system_actions;
+pub use system_actions::SystemAction;
+
 pub(super) mod opener;
 pub use opener::OpenerPermissionsDef;
 
@@ -96,6 +99,10 @@ pub struct PermissionsDef {
     /// may run through the `app-commands` import.
     #[serde(default, rename = "app-commands")]
     pub app_commands: BTreeSet<AppCommand>,
+    /// `permissions.system-actions` — the actions of the computer the
+    /// gadget may start through the `system-actions` import.
+    #[serde(default, rename = "system-actions")]
+    pub system_actions: BTreeSet<SystemAction>,
 }
 
 // =========================================================
@@ -138,6 +145,7 @@ pub(super) fn validate_permissions(
         path_resolver: permissions.path_resolver,
         inline_view: permissions.inline_view,
         app_commands: permissions.app_commands,
+        system_actions: permissions.system_actions,
     })
 }
 

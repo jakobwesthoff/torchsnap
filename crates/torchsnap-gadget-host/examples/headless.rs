@@ -59,6 +59,7 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::permissions::SystemAction as HostAction;
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
@@ -189,6 +190,22 @@ impl HostServices for HeadlessServices {
             )))
             .expect("the receiver is still here");
         panel
+    }
+    fn system_actions(&self) -> Vec<HostAction> {
+        Vec::new()
+    }
+    fn start_system_action(
+        &self,
+        action: HostAction,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        // The receiver is held here, so the send cannot fail.
+        answer
+            .send(Err(HostError::SystemAction(
+                format!("a headless launcher does not run {}", action.name()).into(),
+            )))
+            .expect("the receiver is still here");
+        receiver
     }
     fn quit(&self) {
         std::process::exit(0);

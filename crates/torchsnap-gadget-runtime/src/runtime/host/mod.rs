@@ -32,6 +32,7 @@ pub mod platform;
 pub mod requests;
 pub mod settings;
 pub mod sql;
+pub mod system_actions;
 pub mod ui_host;
 pub mod website_metadata;
 
@@ -44,7 +45,7 @@ use super::GadgetState;
 
 impl GadgetState {
     /// Refuses a call that does not answer a recent user interaction, which
-    /// an open, a clipboard write and an app command need (ADR 77). The
+    /// an open, a clipboard write, an app command and a system action need (ADR 77). The
     /// error is the reason the gadget reads.
     pub(crate) fn require_user_action(&self) -> Result<(), String> {
         let now = Instant::now();

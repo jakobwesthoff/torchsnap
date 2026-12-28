@@ -277,6 +277,10 @@ fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
         Arc::new(RecordingHost::default()),
         BTreeSet::new(),
     )));
+    caps.system_actions = Some(Arc::new(SystemActionsCap::new(
+        Arc::new(RecordingHost::default()),
+        BTreeSet::new(),
+    )));
     (caps, dir)
 }
 
@@ -332,7 +336,7 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
 #[test]
 fn each_gated_interface_is_refused_without_its_own_capability() {
     type Withdraw = fn(&mut ProvisionedCaps);
-    let withdrawals: [(&str, Withdraw); 9] = [
+    let withdrawals: [(&str, Withdraw); 10] = [
         ("app-commands", |caps| caps.app_commands = None),
         ("clipboard", |caps| caps.clipboard = None),
         ("command", |caps| caps.command = None),
@@ -342,6 +346,7 @@ fn each_gated_interface_is_refused_without_its_own_capability() {
         ("path-resolver", |caps| caps.path_resolver = None),
         ("sql-storage", |caps| caps.sql_storage = None),
         ("website-metadata", |caps| caps.website_metadata = None),
+        ("system-actions", |caps| caps.system_actions = None),
     ];
     assert_eq!(
         withdrawals.map(|(interface, _)| interface).as_slice(),

@@ -456,10 +456,11 @@ gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.
 
-### Opening, copying and app commands
+### Opening, copying, app commands and system actions
 
 Some calls of a WASM gadget act on the user's desktop: it opens a URL or a
-path, reveals a path, writes to the clipboard or runs an app command. An app
+path, reveals a path, writes to the clipboard, runs an app command or starts
+a system action. An app
 command is something Torchsnap does when a gadget asks, such as `quit` or
 `open-settings`, and the bundled Torchsnap Commands gadget builds its entries
 from them. The `app-commands` interface in
@@ -469,11 +470,25 @@ A gadget may run only the commands its manifest names under
 `[permissions] app-commands`. The interface gate asks whether the manifest
 names any, and `AppCommandsCap` checks the name on every call.
 
+A system action is something the computer does, such as going to sleep or
+emptying the trash. The `system-actions` interface names them, and a gadget
+may start those its manifest names under `[permissions] system-actions`,
+which `SystemActionsCap` checks on every start. The interface's `available`
+lists what this computer offers, whatever the manifest grants.
+
+The system may ask the user for consent before it acts, so a start returns at
+once with a request, as an HTTP fetch does, and the outcome arrives as a
+`completed` event. Turning the gadget off drops the wait, not the action,
+which the system may still carry out. The host runs each action on a thread
+of its own, so quitting Torchsnap doesn't wait for one. While an action runs,
+a second start of it by the same gadget fails with `busy`.
+
 Each of these calls also has to follow a user action. The gadget's call
 carries the stamp of the key press or click that caused it, and so do the
-results of the requests it starts. The call works only while that stamp is at
-most 30 seconds old (`UserStamp::ACTIVATION_WINDOW`), which
-`GadgetState::require_user_action` checks in the host imports.
+results of its HTTP requests, commands and system actions. The call works
+only while that stamp is at most 30 seconds old
+(`UserStamp::ACTIVATION_WINDOW`), which `GadgetState::require_user_action`
+checks in the host imports.
 
 Without a recent stamp the call fails with `denied`, and the gadget's console
 gets a warning. A timer, a sleep and a setting change have no stamp, so a

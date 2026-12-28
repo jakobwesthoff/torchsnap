@@ -70,6 +70,7 @@ const GATED: &[(&str, Provisioned)] = &[
     ("path-resolver", |caps| caps.path_resolver.is_some()),
     ("sql-storage", |caps| caps.sql_storage.is_some()),
     ("website-metadata", |caps| caps.website_metadata.is_some()),
+    ("system-actions", |caps| caps.system_actions.is_some()),
 ];
 
 // =========================================================

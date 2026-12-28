@@ -13,7 +13,7 @@
 //! itself.
 //!
 //! How each `HostServices` method reaches its target: opener and clipboard call the platform on the calling
-//! thread; windows and quit are posted to the main thread; `emit` goes to a
+//! thread; a system action runs on a thread of its own; windows and quit are posted to the main thread; `emit` goes to a
 //! broadcast channel the models pump; `register_shortcuts` registers directly
 //! on the main thread and asks it from anywhere else.
 
@@ -22,6 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use gpui::PathPromptOptions;
@@ -36,6 +37,7 @@ use torchsnap_platform::{
 };
 
 use super::clipboard;
+use super::system::PlatformSystemActions;
 use crate::bridge::main_thread::MainThread;
 use crate::interaction::InteractionCounter;
 use crate::shell::registry;
@@ -205,6 +207,17 @@ impl HostServices for GpuiHostServices {
         });
         panel
     }
+    fn system_actions(&self) -> Vec<SystemAction> {
+        PlatformSystemActions::new(&self.platform).offered()
+    }
+
+    fn start_system_action(
+        &self,
+        action: SystemAction,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        PlatformSystemActions::new(&self.platform).start(action)
+    }
+
     fn quit(&self) {
         self.main_thread.post(crate::app_state::quit);
     }

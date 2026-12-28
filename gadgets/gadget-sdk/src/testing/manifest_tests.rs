@@ -419,3 +419,32 @@ fn loading_a_refused_manifest_fails_and_seeds_nothing() {
         "no grant is seeded"
     );
 }
+
+#[test]
+fn a_manifest_grants_the_system_actions_it_names() {
+    use crate::system_actions::SystemAction;
+    use crate::torchsnap::host::system_actions::SystemAction as Wit;
+
+    let dir = gadget_dir(
+        "system-actions",
+        &manifest("", "[permissions]\nsystem-actions = [\"sleep\"]"),
+    );
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    crate::imports::system_actions::start(Wit::Sleep).expect("sleep is granted");
+    let denied = crate::imports::system_actions::start(Wit::Restart).expect_err("not granted");
+    assert!(matches!(
+        denied,
+        crate::torchsnap::host::requests::StartError::Denied(why) if why == "restart not granted"
+    ));
+
+    crate::testing::Fakes::current().set_system_actions(&[SystemAction::Restart]);
+    let missing = crate::imports::system_actions::start(Wit::Sleep).expect_err("not offered");
+    assert!(matches!(
+        missing,
+        crate::torchsnap::host::requests::StartError::Other(why)
+            if why == "this computer does not offer sleep"
+    ));
+}

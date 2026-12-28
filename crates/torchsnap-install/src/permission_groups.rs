@@ -21,7 +21,7 @@
 //! command rule's working directory and variables as written, so what a
 //! person reads bounds what the rule allows.
 
-use torchsnap_gadget_manifest::permissions::AppCommand;
+use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
 
 use super::review::{
     ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
@@ -39,6 +39,7 @@ pub enum GroupId {
     OwnData,
     Interface,
     App,
+    Computer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +85,7 @@ pub struct PermissionGroup {
 /// describes every command grant the same way and names no programs:
 /// what a program does with its arguments and configuration is not
 /// something the review can judge.
-const GROUPS: [(GroupId, &str, &str, Option<&str>); 8] = [
+const GROUPS: [(GroupId, &str, &str, Option<&str>); 9] = [
     (
         GroupId::Programs,
         "Runs programs",
@@ -106,6 +107,12 @@ const GROUPS: [(GroupId, &str, &str, Option<&str>); 8] = [
         GroupId::App,
         "Controls Torchsnap",
         "heroicons:cog-6-tooth",
+        None,
+    ),
+    (
+        GroupId::Computer,
+        "Controls your computer",
+        "heroicons:computer-desktop",
         None,
     ),
 ];
@@ -374,6 +381,20 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
                 AppCommand::OpenDeveloperTools => "open the developer tools",
             };
             (GroupId::App, plain(item, text), None)
+        }
+        Permission::SystemAction(action) => {
+            let text = match action {
+                SystemAction::LockScreen => "lock the screen",
+                SystemAction::Sleep => "put the computer to sleep",
+                SystemAction::Restart => "restart the computer",
+                SystemAction::ShutDown => "shut the computer down",
+                SystemAction::LogOut => "log you out",
+                SystemAction::ToggleDarkMode => "switch between dark and light mode",
+                SystemAction::EmptyTrash => "empty the trash",
+                SystemAction::StartScreenSaver => "start the screen saver",
+                SystemAction::EjectDisc => "eject a disc",
+            };
+            (GroupId::Computer, plain(item, text), None)
         }
     };
     Described { group, entry, path }

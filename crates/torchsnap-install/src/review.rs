@@ -16,7 +16,7 @@ use std::path::Path;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use torchsnap_gadget_manifest::permissions::AppCommand;
+use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
 use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
 
 // =========================================================
@@ -65,6 +65,7 @@ pub enum Permission {
     InlineView,
     /// One of the app's own commands.
     AppCommand(AppCommand),
+    SystemAction(SystemAction),
 }
 
 /// What a call of a command rule can get at most: the rule's bounds cut
@@ -229,6 +230,12 @@ fn declared_permissions(
             .flat_map(|declared| &declared.app_commands)
             .map(|command| Permission::AppCommand(*command)),
     );
+    permissions.extend(
+        declared
+            .into_iter()
+            .flat_map(|declared| &declared.system_actions)
+            .map(|action| Permission::SystemAction(*action)),
+    );
 
     permissions
 }
@@ -343,7 +350,8 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::WebsiteMetadata
         // It draws above the results without the user naming the gadget.
         | Permission::InlineView
-        | Permission::AppCommand(_) => Severity::Notice,
+        | Permission::AppCommand(_)
+        | Permission::SystemAction(_) => Severity::Notice,
         Permission::SqlStorage { .. }
         | Permission::AppIcons
         | Permission::PathResolver => Severity::Info,
