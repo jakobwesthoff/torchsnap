@@ -18,7 +18,7 @@ fn an_iconify_name_of_another_set_has_no_picture() {
 
 #[test]
 fn a_manifests_heroicon_names_a_heroicon() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::HeroIcon("calculator".to_owned()));
+    let icon = GadgetIconRef::Manifest(GadgetIcon::Hero("calculator".to_owned()));
     assert_eq!(picture(&icon), Picture::Hero("calculator"));
 }
 
@@ -52,19 +52,19 @@ fn base64_of(bytes: &[u8]) -> String {
 
 #[test]
 fn a_manifests_emoji_icon_names_a_character() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Asset("emoji:🧮".to_owned()));
+    let icon = GadgetIconRef::Manifest(GadgetIcon::Emoji("🧮".to_owned()));
     assert_eq!(picture(&icon), Picture::Emoji("🧮"));
 }
 
 #[test]
 fn an_emoji_icon_without_a_character_has_no_picture() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Asset("emoji:".to_owned()));
+    let icon = GadgetIconRef::Manifest(GadgetIcon::Emoji(String::new()));
     assert_eq!(picture(&icon), Picture::Fallback);
 }
 
 #[test]
 fn a_manifests_data_url_names_an_image() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Asset("data:image/png;base64,AAAA".to_owned()));
+    let icon = GadgetIconRef::Manifest(GadgetIcon::Data("data:image/png;base64,AAAA".to_owned()));
     assert_eq!(picture(&icon), Picture::Image);
 }
 

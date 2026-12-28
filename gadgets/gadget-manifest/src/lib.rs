@@ -367,22 +367,23 @@ pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
 // Gadget Icon
 // =========================================================
 
-/// Either a HeroIcon reference or a path to an image file
-/// within the gadget source (archive or directory).
-///
-/// The image variant stores a path relative to the gadget
-/// root — it is not a filesystem path. At load time the host
-/// reads the image bytes via `GadgetSource::read_file`.
+/// A gadget's own icon, written in the manifest as one string whose prefix
+/// names the variant.
 #[derive(Debug, Clone)]
 pub enum GadgetIcon {
-    /// A HeroIcon name (e.g., `"clipboard-document-list"`).
-    HeroIcon(String),
+    /// A Heroicon by name (`heroicons:clipboard-document-list`).
+    Hero(String),
 
-    /// A relative path to a WebP image within the gadget
-    /// source (e.g., `"assets/icon.webp"`). MUST be read via
-    /// `GadgetSource::read_file` — this is never a filesystem
-    /// path.
+    /// The characters after `emoji:`, drawn as text.
+    Emoji(String),
+
+    /// The path of an image file relative to the gadget root, inside its
+    /// archive or directory. It MUST be read via `GadgetSource::read_file`
+    /// and is never a filesystem path.
     Asset(String),
+
+    /// An image as a `data:` URL, the whole string.
+    Data(String),
 }
 
 impl<'de> Deserialize<'de> for GadgetIcon {
@@ -397,7 +398,11 @@ impl<'de> Deserialize<'de> for GadgetIcon {
                     "heroicons: prefix requires an icon name",
                 ));
             }
-            Ok(GadgetIcon::HeroIcon(name.to_string()))
+            Ok(GadgetIcon::Hero(name.to_string()))
+        } else if let Some(emoji) = raw.strip_prefix("emoji:") {
+            Ok(GadgetIcon::Emoji(emoji.to_string()))
+        } else if raw.starts_with("data:") {
+            Ok(GadgetIcon::Data(raw))
         } else {
             Ok(GadgetIcon::Asset(raw))
         }

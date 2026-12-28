@@ -34,14 +34,10 @@ fn picture(icon: &GadgetIconRef) -> Picture<'_> {
             Some(hero) => Picture::Hero(hero),
             None => Picture::Fallback,
         },
-        GadgetIconRef::Manifest(GadgetIcon::HeroIcon(name)) => Picture::Hero(name),
-        // The manifest parser keeps every icon that is no `heroicons:`
-        // name as a string, so the other ADR 0014 prefixes arrive here.
-        GadgetIconRef::Manifest(GadgetIcon::Asset(value)) => match value.strip_prefix("emoji:") {
-            Some("") => Picture::Fallback,
-            Some(emoji) => Picture::Emoji(emoji),
-            None => Picture::Image,
-        },
+        GadgetIconRef::Manifest(GadgetIcon::Hero(name)) => Picture::Hero(name),
+        GadgetIconRef::Manifest(GadgetIcon::Emoji(emoji)) if emoji.is_empty() => Picture::Fallback,
+        GadgetIconRef::Manifest(GadgetIcon::Emoji(emoji)) => Picture::Emoji(emoji),
+        GadgetIconRef::Manifest(GadgetIcon::Asset(_) | GadgetIcon::Data(_)) => Picture::Image,
     }
 }
 

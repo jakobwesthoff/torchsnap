@@ -90,18 +90,18 @@ pub(crate) fn describe(
 /// The bytes of the image `source`'s manifest names as its icon: a file
 /// of the gadget, or the payload of a `data:` URL.
 fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
-    let GadgetIcon::Asset(path) = &source.manifest().gadget.icon else {
-        return None;
+    let path = match &source.manifest().gadget.icon {
+        GadgetIcon::Asset(path) => path,
+        GadgetIcon::Data(url) => {
+            return gadget_icon::data_url_bytes(url).or_else(|| {
+                log::warn!(
+                    "the icon of the gadget is no base64 image data URL within the size limit"
+                );
+                None
+            });
+        }
+        GadgetIcon::Hero(_) | GadgetIcon::Emoji(_) => return None,
     };
-    if path.starts_with("emoji:") {
-        return None;
-    }
-    if path.starts_with("data:") {
-        return gadget_icon::data_url_bytes(path).or_else(|| {
-            log::warn!("the icon of the gadget is no base64 image data URL within the size limit");
-            None
-        });
-    }
     // The icon limit also bounds the read, so an entry that expands
     // beyond it fails instead of filling memory.
     source

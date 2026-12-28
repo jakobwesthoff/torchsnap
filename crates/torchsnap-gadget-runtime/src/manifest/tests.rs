@@ -94,7 +94,7 @@ fn parse_minimal_manifest() {
     assert_eq!(m.gadget.description, "A test gadget");
     assert_eq!(m.gadget.version, "0.1.0");
     assert_eq!(m.gadget.wasm, "test.wasm");
-    assert!(matches!(m.gadget.icon, GadgetIcon::HeroIcon(ref n) if n == "beaker"));
+    assert!(matches!(m.gadget.icon, GadgetIcon::Hero(ref n) if n == "beaker"));
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
 }
@@ -234,8 +234,8 @@ fn parse_heroicon() {
     let toml = minimal("");
     let m = Manifest::parse(&toml).expect("should parse");
     match &m.gadget.icon {
-        GadgetIcon::HeroIcon(name) => assert_eq!(name, "beaker"),
-        GadgetIcon::Asset(p) => panic!("expected HeroIcon, got Asset({p})"),
+        GadgetIcon::Hero(name) => assert_eq!(name, "beaker"),
+        other => panic!("expected a Heroicon, got {other:?}"),
     }
 }
 
@@ -254,7 +254,7 @@ fn parse_asset_icon_simple_path() {
     let m = Manifest::parse(toml).expect("should parse");
     match &m.gadget.icon {
         GadgetIcon::Asset(path) => assert_eq!(path, "assets/icon.webp"),
-        GadgetIcon::HeroIcon(n) => panic!("expected Asset, got HeroIcon({n})"),
+        other => panic!("expected an asset, got {other:?}"),
     }
 }
 
@@ -272,6 +272,31 @@ fn parse_asset_icon_bare_filename() {
         "#;
     let m = Manifest::parse(toml).expect("should parse");
     assert!(matches!(&m.gadget.icon, GadgetIcon::Asset(p) if p == "icon.webp"));
+}
+
+#[test]
+fn an_emoji_icon_keeps_the_characters_after_the_prefix() {
+    for (written, emoji) in [("emoji:🧮", "🧮"), ("emoji:", "")] {
+        let toml = minimal("").replace("heroicons:beaker", written);
+        let m = Manifest::parse(&toml).expect("should parse");
+        assert!(
+            matches!(&m.gadget.icon, GadgetIcon::Emoji(e) if e == emoji),
+            "{written}: {:?}",
+            m.gadget.icon
+        );
+    }
+}
+
+#[test]
+fn a_data_url_icon_is_kept_whole() {
+    let url = "data:image/svg+xml,<svg/>";
+    let toml = minimal("").replace("heroicons:beaker", url);
+    let m = Manifest::parse(&toml).expect("should parse");
+    assert!(
+        matches!(&m.gadget.icon, GadgetIcon::Data(d) if d == url),
+        "{:?}",
+        m.gadget.icon
+    );
 }
 
 #[test]
