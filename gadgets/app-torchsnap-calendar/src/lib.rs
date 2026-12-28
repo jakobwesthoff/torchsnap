@@ -463,7 +463,7 @@ impl MonthView {
             CELL,
             vec![text(&number, TextSize::Sm, weight, color)],
         ))];
-        cells.extend(week.into_iter().map(|day| self.day(day)));
+        cells.extend(week.into_iter().map(|day| self.day(day, current)));
         let mut row = flex(Axis::Horizontal, 0.0, cells);
         if current {
             row.look.base = Style {
@@ -477,13 +477,17 @@ impl MonthView {
 
     /// A day's square cell. Today is an accent ring on a faint accent
     /// fill, a Sunday red, and a day of a neighbouring month so faint
-    /// that the month's own days stand out as a shape.
-    fn day(&self, day: Date) -> Node {
+    /// that the month's own days stand out as a shape. `on_band` says that
+    /// the cell lies on the band of today's week.
+    fn day(&self, day: Date, on_band: bool) -> Node {
         let today = day == self.today;
         let in_month = day.month() == self.month.month();
+        // In the dark theme the band has almost the brightness of step 6, so
+        // a number in that shade could not be seen on it.
+        let faint = Color::Neutral(Step::of(if on_band { 8 } else { 6 }));
         let color = match (today, in_month, day.weekday() == Weekday::Sunday) {
             (true, ..) => Color::Accent(Step::of(11)),
-            (_, false, _) => Color::Neutral(Step::of(6)),
+            (_, false, _) => faint,
             (_, _, true) => Color::Danger(Step::of(11)),
             _ => Color::Text,
         };

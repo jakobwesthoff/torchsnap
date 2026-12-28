@@ -278,6 +278,35 @@ fn another_month_marks_today_only_where_its_weeks_reach_it() {
     assert_eq!(marked(&session, ringed), [vec!["30"]]);
 }
 
+/// The colors of the texts that read `label`, in tree order.
+fn colors_of(session: &TestSession<MonthView>, label: &str) -> Vec<Color> {
+    let mut colors = Vec::new();
+    session.tree().walk(&mut |node| {
+        if let ui::Primitive::Text(text) = node
+            && text.text.as_str() == label
+        {
+            colors.push(text.color);
+        }
+    });
+    colors
+}
+
+#[test]
+fn a_day_of_a_neighbouring_month_is_a_shade_stronger_on_the_band() {
+    // December 2026 shows 30 November in a plain week and 1 to 3 January
+    // in the week of the 28th.
+    let plain = Color::Neutral(Step::of(6));
+    let on_the_band = Color::Neutral(Step::of(8));
+
+    let session = opened_on(date(2026, 12, 28), "en", "");
+    assert_eq!(colors_of(&session, "30"), [plain, Color::Text]);
+    // The first of the two is December's own day.
+    assert_eq!(colors_of(&session, "1"), [Color::Text, on_the_band]);
+
+    let session = opened_on(date(2026, 12, 9), "en", "");
+    assert_eq!(colors_of(&session, "1"), [Color::Text, plain]);
+}
+
 #[test]
 fn todays_weekday_is_accented_and_underlined_in_the_header() {
     // 9 December 2026 is a Wednesday.

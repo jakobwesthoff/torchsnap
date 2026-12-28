@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applications and commands disappear from the result list.
 - A gadget could show a website's stored favicon without the
   `website-metadata` permission.
+- In the dark theme, the Calendar gadget's days of the previous or next month
+  could not be seen in the highlighted week.
 
 ## [0.18.0] - 2026-12-27
 
