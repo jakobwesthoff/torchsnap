@@ -21,7 +21,6 @@ use torchsnap_updates::state::Phase;
 use crate::app_state::{self, AppState};
 use crate::keymap;
 use crate::models::settings::SettingsModel;
-use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
@@ -73,6 +72,17 @@ pub struct TrayView {
 }
 
 impl TrayView {
+    /// The facts as the models have them, so they are right at start and
+    /// need no tray. A model that does not exist yet counts as off.
+    pub(crate) fn of(settings: Option<&Entity<SettingsModel>>, cx: &App) -> Self {
+        Self {
+            waiting_update: crate::update::try_model(cx)
+                .and_then(|model| waiting_update(model.read(cx).phase())),
+            developer_tools: settings
+                .is_some_and(|settings| settings.read(cx).get::<DevConsoleEnabled>()),
+        }
+    }
+
     pub(crate) fn check_label(&self) -> String {
         match &self.waiting_update {
             Some(version) => format!("Update to {version}..."),
@@ -181,25 +191,21 @@ pub(crate) fn install(tray: Rc<dyn Tray>, cx: &mut App) {
         return;
     }
     tray_id(cx).set(tray.id());
-    let settings = settings_model(cx);
-    let shown = Shown {
+    cx.set_global(Shown {
         tray,
+        // `show` makes every item visible with the labels of `menu`. The
+        // view starts as that, so the first `sync` changes what differs.
         view: TrayView {
-            developer_tools: settings
-                .as_ref()
-                .is_some_and(|settings| settings.read(cx).get::<DevConsoleEnabled>()),
-            ..TrayView::default()
+            developer_tools: true,
+            waiting_update: None,
         },
         deactivated: false,
-    };
-    // `show` makes every item visible; the view decides whether the
-    // developer tools stay so.
-    shown.set_developer_tools(shown.view.developer_tools);
-    cx.set_global(shown);
-    if let Some(settings) = settings {
+    });
+    if let Some(settings) = settings_model(cx) {
         observe_settings(&settings, cx);
     }
     observe_update(cx);
+    sync_with_models(cx);
 }
 
 /// The settings model, absent before the app's models exist.
@@ -210,57 +216,37 @@ pub(crate) fn settings_model(cx: &App) -> Option<Entity<SettingsModel>> {
         .map(|models| models.settings.clone())
 }
 
+/// Brings the tray in line with what the models say now.
+fn sync_with_models(cx: &mut App) {
+    let view = TrayView::of(settings_model(cx).as_ref(), cx);
+    sync(view, cx);
+}
+
 /// Shows or hides "Developer Tools..." as `dev_console.enabled` changes.
 /// Every change of the model arrives here, and `sync` drops the ones that
 /// leave the view as it was.
 fn observe_settings(settings: &Entity<SettingsModel>, cx: &mut App) {
-    cx.observe(settings, |settings, cx| {
-        let developer_tools = settings.read(cx).get::<DevConsoleEnabled>();
-        let Some(shown) = cx.try_global::<Shown>() else {
-            return;
-        };
-        // The update label stays as it is.
-        let view = TrayView {
-            developer_tools,
-            ..shown.view.clone()
-        };
-        sync(view, cx);
-    })
-    .detach();
+    cx.observe(settings, |_, cx| sync_with_models(cx)).detach();
 }
 
 /// Relabels "Check for Updates..." as the update model's phase changes,
-/// and once for the phase it has now. Without a model or a shown tray
-/// there is nothing to follow.
+/// and once for the phase it has now. Without a model there is nothing to
+/// follow.
 pub fn observe_update(cx: &mut App) {
     let Some(model) = crate::update::try_model(cx) else {
         return;
     };
-    sync_update_label(&model, cx);
-    cx.observe(&model, |model, cx| sync_update_label(&model, cx))
-        .detach();
+    sync_with_models(cx);
+    cx.observe(&model, |_, cx| sync_with_models(cx)).detach();
 }
 
 /// The version of the update that waits in `phase`, which relabels
-/// "Check for Updates..." wherever it is offered.
-pub(crate) fn waiting_update(phase: &Phase) -> Option<String> {
+/// "Check for Updates...".
+fn waiting_update(phase: &Phase) -> Option<String> {
     match phase {
         Phase::Available(available) => Some(available.version.clone()),
         _ => None,
     }
-}
-
-fn sync_update_label(model: &Entity<UpdateModel>, cx: &mut App) {
-    let waiting_update = waiting_update(model.read(cx).phase());
-    let Some(shown) = cx.try_global::<Shown>() else {
-        return;
-    };
-    // The tray's other facts stay as they are.
-    let view = TrayView {
-        waiting_update,
-        ..shown.view.clone()
-    };
-    sync(view, cx);
 }
 
 /// Brings the tray in line with `view`, touching only what changed.

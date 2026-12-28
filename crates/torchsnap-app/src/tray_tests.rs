@@ -328,14 +328,10 @@ fn an_offer_that_waits_at_start_labels_the_item_at_once(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn the_relabel_keeps_the_developer_tools_flag(cx: &mut TestAppContext) {
-    let fake = installed(cx);
+    let (fake, settings) = installed_with(&[], cx);
     let update = update_model(Phase::Idle, cx);
     cx.update(observe_update);
-    let on = TrayView {
-        developer_tools: true,
-        ..TrayView::default()
-    };
-    cx.update(|cx| sync(on, cx));
+    set_dev_console(&settings, true, cx);
     update.announce_phase(offer("0.17.0"));
     cx.run_until_parked();
     assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));

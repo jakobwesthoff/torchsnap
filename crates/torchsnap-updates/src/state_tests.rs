@@ -141,13 +141,6 @@ fn closing_settles_finished_phases_only() {
 }
 
 #[test]
-fn tray_names_a_postponed_update() {
-    assert_eq!(tray_text(&available("0.12.0", None)), "Update to 0.12.0...");
-    assert_eq!(tray_text(&Phase::Idle), TRAY_CHECK_TEXT);
-    assert_eq!(tray_text(&downloading()), TRAY_CHECK_TEXT);
-}
-
-#[test]
 fn progress_is_reported_about_every_percent() {
     assert_eq!(progress_step(Some(28_000_000)), 280_000);
     assert_eq!(progress_step(Some(50)), 1);

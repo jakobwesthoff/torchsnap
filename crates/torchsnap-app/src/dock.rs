@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{Action, App, Entity, Global, Menu, MenuItem, OsAction, SystemMenuType};
-use torchsnap_base::settings::keys::{DevConsoleEnabled, ShowInDock};
+use torchsnap_base::settings::keys::ShowInDock;
 use torchsnap_platform::{AppActivation, MainThreadPlatform};
 use torchsnap_ui::text::text_field;
 
@@ -360,21 +360,11 @@ fn reactivate(activation: &dyn AppActivation, cx: &mut App) {
     .detach();
 }
 
-/// The facts the menus show, read from the models themselves so they are
-/// right at start and need no tray.
-fn view_from_models(settings: &Entity<SettingsModel>, cx: &App) -> TrayView {
-    TrayView {
-        waiting_update: crate::update::try_model(cx)
-            .and_then(|model| tray::waiting_update(model.read(cx).phase())),
-        developer_tools: settings.read(cx).get::<DevConsoleEnabled>(),
-    }
-}
-
 /// Sets the menu bar and the Dock menu to what the models call for. The
 /// menu bar exists only while the app shows in the Dock; an Accessory
 /// app has none.
 fn sync_menus(settings: &Entity<SettingsModel>, cx: &mut App) {
-    let view = view_from_models(settings, cx);
+    let view = TrayView::of(Some(settings), cx);
     let Some(state) = cx.try_global::<DockState>() else {
         return;
     };
