@@ -137,6 +137,16 @@ fn take_inline(response: &mut GadgetResponse) -> InlineAnswer {
     }
 }
 
+/// How the rows of one gadget's answer are sorted.
+#[derive(Clone, Copy)]
+enum RowOrder {
+    /// One gadget answers behind its prefix: by score alone and stably, so
+    /// its own order holds among equal scores.
+    OfTheGadget,
+    /// The rows go into one list with other gadgets' rows.
+    Merged,
+}
+
 /// The inline view on screen for the search of `generation`, and what
 /// decides which one that is.
 #[derive(Default)]
@@ -1223,11 +1233,7 @@ impl GadgetHost {
         // nothing. Read under the inline lock: either the withdrawal of the
         // stopped gadget comes after and takes the offer out, or it came
         // before and the switch reads as off here.
-        let offer = offer.filter(|_| {
-            self.slots
-                .iter()
-                .any(|slot| slot.gadget.id() == source && slot.is_active())
-        });
+        let offer = offer.filter(|_| self.active_slot(source).is_some());
         state.pool.offer(source, offer);
         let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
         if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
@@ -1652,15 +1658,17 @@ impl GadgetHost {
             return;
         }
         let Some(gadget) = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget_id && slot.is_active())
+            .active_slot(gadget_id)
             .map(|slot| Arc::clone(&slot.gadget))
         else {
             return;
         };
 
-        let prefix_mode = searched.prefix.is_some();
+        let row_order = if searched.prefix.is_some() {
+            RowOrder::OfTheGadget
+        } else {
+            RowOrder::Merged
+        };
         let Searched { query, prefix } = searched;
         let order = self.search_order(generation);
         let console = self.console.clone();
@@ -1685,14 +1693,7 @@ impl GadgetHost {
         let mut closed = false;
 
         if sends_a_batch(&response) {
-            let mut entries = process_gadget_response(response, gadget_id);
-            self.frecency.apply_scores(gadget_id, &mut entries);
-            if prefix_mode {
-                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
-            } else {
-                entries.sort_by(|a, b| a.cmp_sort_key(b));
-            }
-            self.store_sourced_entries(generation, &entries);
+            let entries = self.ranked_rows(generation, gadget_id, response, row_order);
             closed |= search
                 .sink
                 .send(SearchMessage::Refreshed {
@@ -2115,24 +2116,14 @@ impl GadgetHost {
             .expect("the prefix search task catches the gadget's panic")
             .flatten();
 
-            let mut entries = Vec::new();
             let mut inline = InlineAnswer::None;
-
-            if let Some(mut response) = response {
-                inline = take_inline(&mut response);
-                entries.extend(process_gadget_response(response, &source));
-
-                // Exactly one gadget responds in prefix mode,
-                // so a stable score-descending sort preserves
-                // the gadget's intended ordering for equal-
-                // score items. The `cmp_sort_key` tiebreaker
-                // used on the merging path (`entry.id ASC`)
-                // would overwrite that intent.
-                self.frecency.apply_scores(&source, &mut entries);
-                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
-            }
-
-            self.store_sourced_entries(generation, &entries);
+            let entries = match response {
+                Some(mut response) => {
+                    inline = take_inline(&mut response);
+                    self.ranked_rows(generation, &source, response, RowOrder::OfTheGadget)
+                }
+                None => Vec::new(),
+            };
 
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
@@ -2252,12 +2243,7 @@ impl GadgetHost {
             // A gadget with no rows tree takes no part in the list: no
             // batch, so nothing it sent before is evicted or replaced.
             if sends_a_batch(&response) {
-                let mut entries = process_gadget_response(response, &source);
-
-                self.frecency.apply_scores(&source, &mut entries);
-                entries.sort_by(|a, b| a.cmp_sort_key(b));
-
-                self.store_sourced_entries(generation, &entries);
+                let entries = self.ranked_rows(generation, &source, response, RowOrder::Merged);
 
                 // Always emit; a gadget going from results to empty
                 // relies on this message to evict its prior entries.
@@ -2300,6 +2286,34 @@ impl GadgetHost {
         }
     }
 
+    /// The rows of one gadget's answer: checked, named after the gadget,
+    /// scored with frecency, sorted and kept for a later action.
+    fn ranked_rows(
+        &self,
+        generation: SearchGeneration,
+        source: &GadgetId,
+        response: GadgetResponse,
+        order: RowOrder,
+    ) -> Vec<SourcedEntry> {
+        let mut entries = process_gadget_response(response, source);
+        self.frecency.apply_scores(source, &mut entries);
+        match order {
+            RowOrder::OfTheGadget => {
+                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
+            }
+            RowOrder::Merged => entries.sort_by(|a, b| a.cmp_sort_key(b)),
+        }
+        self.store_sourced_entries(generation, &entries);
+        entries
+    }
+
+    /// The slot of the gadget `id`, while the gadget runs.
+    fn active_slot(&self, id: &GadgetId) -> Option<&GadgetSlot> {
+        self.slots
+            .iter()
+            .find(|slot| slot.gadget.id() == id && slot.is_active())
+    }
+
     /// Insert all entries from a `SourcedEntry` slice into the
     /// entry store, grouped by their `source` field. `generation`
     /// is the search that produced them.
@@ -2323,10 +2337,7 @@ impl GadgetHost {
     /// Whether it routes to the view is `route`'s to say: another gadget
     /// may hold the same prefix.
     pub fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        let slot = self.active_slot(gadget)?;
         slot.views()
             .iter()
             .find(|info| info.name == view)
@@ -2338,10 +2349,7 @@ impl GadgetHost {
         &self,
         gadget: &GadgetId,
     ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        let slot = self.active_slot(gadget)?;
         slot.view_sessions()
     }
 
@@ -2357,11 +2365,7 @@ impl GadgetHost {
         torchsnap_gadget_services::host_api::views::OpenRefused,
     > {
         use torchsnap_gadget_services::host_api::views::OpenRefused;
-        let slot = self
-            .slots
-            .iter()
-            .find(|slot| slot.gadget.id() == gadget && slot.is_active())
-            .ok_or(OpenRefused::Closed)?;
+        let slot = self.active_slot(gadget).ok_or(OpenRefused::Closed)?;
         if !slot.views().iter().any(|view| view.name == request.view) {
             return Err(OpenRefused::NoSuchView(request.view));
         }
