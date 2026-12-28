@@ -24,7 +24,7 @@ use torchsnap_gadget_sdk::ui::tokens::TextSize;
 mod petnames;
 
 /// The corpus is generated once, when the gadget starts, and searched on
-/// every keystroke without a prefix.
+/// every keystroke. `!` opens the echo view, so no search has it as a prefix.
 struct HelloWorld {
     petnames: Vec<String>,
 }
@@ -70,14 +70,10 @@ impl Gadget for HelloWorld {
 
     fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
-        let matched_prefix = request.matched_prefix.as_deref();
-        // `!` belongs to the echo view, so `query` only ever runs
-        // without a prefix.
-        if query.is_empty() || matched_prefix.is_some() {
+        if query.is_empty() {
             return (QueryResponse::nothing(), Cmd::none());
         }
 
-        // Without a prefix, fuzzy-search the petname corpus.
         let results = petnames::fuzzy_search(query, &self.petnames);
         trace!(query = query, count = results.len(); "fuzzy search over the petnames");
 

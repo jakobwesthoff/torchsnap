@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Calculator Gadget (WASM port)
+// Calculator Gadget
 //
 // Evaluates math expressions using `evalexpr`. Three ways in, all
 // answered from one gadget value:

@@ -218,12 +218,12 @@ pub fn default_settings(settings: SettingsInit) -> SettingsInit {
 // Gadget Implementation
 // =========================================================
 
-/// How Settings presents this gadget.
 /// The id the host registers the gadget under.
 pub fn gadget_id() -> &'static GadgetId {
     &schema::ID
 }
 
+/// How Settings presents this gadget.
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: PLUGIN_ID,

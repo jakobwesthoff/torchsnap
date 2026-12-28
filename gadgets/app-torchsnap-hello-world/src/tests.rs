@@ -55,7 +55,7 @@ fn an_empty_query_takes_no_part_in_the_search() {
 }
 
 #[test]
-fn the_bang_prefix_belongs_to_the_echo_view_and_no_search_runs_behind_it() {
+fn the_bang_prefix_belongs_to_the_echo_view() {
     assert!(<HelloWorld as Gadget>::PREFIXES.is_empty());
     let views = <HelloWorld as torchsnap_gadget_sdk::GadgetViews>::views();
     assert_eq!(views.len(), 1);
@@ -63,8 +63,6 @@ fn the_bang_prefix_belongs_to_the_echo_view_and_no_search_runs_behind_it() {
         (views[0].name.as_str(), views[0].prefix.as_deref()),
         ("echo", Some("!"))
     );
-    let gadget = started();
-    assert!(testing::query_with_prefix(&gadget, "!", "x").0.is_nothing());
 }
 
 #[test]

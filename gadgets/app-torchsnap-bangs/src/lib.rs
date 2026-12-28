@@ -35,8 +35,7 @@ use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// Score assigned to bang results. High enough to appear
 /// near the top (above mediocre fuzzy matches) but below a
-/// perfect title match + heavy frecency. Matches the native
-/// gadget's value 1:1.
+/// perfect title match + heavy frecency.
 const BANG_SCORE: u32 = 1000;
 
 /// Path inside the gadget archive where the bundled bang
@@ -277,9 +276,7 @@ fn lookup_bang(db: &SqlHandle, trigger: &str) -> Result<Option<BangRecord>, Stri
 // =========================================================
 // Query token parsing
 //
-// Pure functions, exhaustively unit-tested at the bottom of
-// the file. Ported verbatim from the native gadget; no host
-// dependencies.
+// Pure functions without host dependencies.
 // =========================================================
 
 /// Find the first bang token in the query. Returns the
@@ -400,9 +397,8 @@ fn import_bangs(db: &SqlHandle, entries: &[BangEntry], source: &str) -> Result<(
             .map_err(|e| format!("insert bang `{}`: {e}", entry.t))?;
         }
 
-        // Record metadata the settings UI surfaces. Import
-        // date uses SQLite's strftime for consistency with
-        // the native gadget and the calculator history.
+        // Record metadata the settings UI surfaces. SQLite's
+        // strftime gives the import date without a clock import.
         db.execute(
             "INSERT INTO metadata (key, value) \
              VALUES ('import_date', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
@@ -503,7 +499,7 @@ struct BangStats {
 }
 
 /// The rows of the host's settings page: only the figures the
-/// database holds, in the order the former React panel showed them.
+/// database holds.
 fn settings_stats_reply(stats: &BangStats) -> StatsReply {
     let mut reply = StatsReply::new();
     if let Some(count) = stats.bang_count {

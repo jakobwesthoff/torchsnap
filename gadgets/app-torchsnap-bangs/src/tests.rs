@@ -566,7 +566,7 @@ fn rows_of(reply: StatsReply) -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_settings_stats_rows_read_as_the_react_panel_did() {
+fn the_settings_stats_rows_show_the_counts_and_the_import_date() {
     assert_eq!(
         rows_of(settings_stats_reply(&stats(Some("network")))),
         [

@@ -39,9 +39,8 @@ use super::{
 /// event in milliseconds when it is running.
 pub(crate) const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Timeout for start/stop. These are deliberate user actions,
-/// so a generous window is fine; 60s is also the host's hard
-/// ceiling on `command::run` (there is no unlimited timeout).
+/// Timeout for start/stop. These are deliberate user actions, so a
+/// generous window is fine.
 pub(crate) const ACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 // =========================================================

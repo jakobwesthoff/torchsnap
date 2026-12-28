@@ -43,12 +43,12 @@ use torchsnap_storage::StorageKey;
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
-/// The id of the settings page's rescan button.
 /// The id of the gadget, built once from a literal that follows the id rule.
 static ID: LazyLock<GadgetId> = LazyLock::new(|| {
     GadgetId::new("app-torchsnap-system-preferences").expect("a literal that follows the id rule")
 });
 
+/// The id of the settings page's rescan button.
 const RESCAN_ACTION: &str = "rescan";
 
 /// Words every pane is found by, besides its own keywords.
@@ -192,12 +192,12 @@ fn cache_pane_icons(
     valid_keys
 }
 
-/// How Settings presents this gadget.
 /// The id the host registers the gadget under.
 pub fn gadget_id() -> &'static GadgetId {
     &ID
 }
 
+/// How Settings presents this gadget.
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: "app-torchsnap-system-preferences",
