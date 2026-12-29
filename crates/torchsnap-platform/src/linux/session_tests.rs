@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use super::{DisplayServer, LinuxSession, can_work, optical_drive};
+use super::{DisplayServer, LinuxSession, can_work};
 
 /// A made-up environment of `variables`.
 fn session_of(variables: &[(&str, OsString)]) -> LinuxSession {
@@ -283,24 +283,4 @@ fn only_na_and_no_of_logind_rule_an_action_out() {
     }
     assert!(!can_work("na"));
     assert!(!can_work("no"));
-}
-
-#[test]
-fn the_optical_drive_is_the_first_sr_device() {
-    let folder = tempfile::tempdir().expect("create a temp dir");
-    for device in ["sda", "sr1", "sr0"] {
-        write_file(&folder.path().join(device), 0o600);
-    }
-    assert_eq!(
-        optical_drive(folder.path()),
-        Some(PathBuf::from("/dev/sr0"))
-    );
-}
-
-#[test]
-fn a_computer_without_an_sr_device_has_no_optical_drive() {
-    let folder = tempfile::tempdir().expect("create a temp dir");
-    write_file(&folder.path().join("nvme0n1"), 0o600);
-    assert_eq!(optical_drive(folder.path()), None);
-    assert_eq!(optical_drive(&folder.path().join("missing")), None);
 }

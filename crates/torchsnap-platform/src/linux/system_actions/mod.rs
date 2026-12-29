@@ -9,10 +9,10 @@
 //! `super::build` picks the first that exists for each command.
 //! [`LinuxSystemActions`] makes the picked calls.
 
+pub(super) mod desktop_screen_saver;
 pub(super) mod eject;
 pub(super) mod gio_trash;
 pub(super) mod gnome_color_scheme;
-pub(super) mod gnome_screen_saver;
 pub(super) mod gnome_session;
 pub(super) mod ktrash;
 pub(super) mod logind;
@@ -23,7 +23,7 @@ pub(super) mod plasma_shutdown;
 pub(super) mod xfce_session;
 pub(super) mod xflock;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::Context as _;
@@ -48,6 +48,8 @@ pub(super) enum Call {
     ToggleColorScheme(gnome_color_scheme::GnomeColorScheme),
     /// Reading KDE Plasma's global theme and applying the other one.
     TogglePlasmaTheme(plasma_dark_mode::PlasmaDarkMode),
+    /// Looking for the optical drive and ejecting its disc.
+    Eject(eject::Eject),
 }
 
 impl Call {
@@ -62,6 +64,7 @@ impl Call {
                 .map_err(|source| PlatformError::failed(operation, source)),
             Self::ToggleColorScheme(scheme) => scheme.toggle(operation),
             Self::TogglePlasmaTheme(theme) => theme.toggle(operation),
+            Self::Eject(eject) => eject.run(operation, Path::new("/sys/class/block")),
         }
     }
 }

@@ -97,7 +97,7 @@ systemd's login manager `logind` offers them on every desktop we looked at.
 Others belong to the desktop, and each desktop has its own way.
 
 We tried them on the Fedora 45 test machines from `tools/linux-vm`, with GNOME
-and KDE Plasma on Wayland and XFCE on X11. The commands ran as services of the
+and KDE Plasma on Wayland, and XFCE, MATE and Cinnamon on X11. The commands ran as services of the
 logged-in user, as an app started by the desktop does.
 
 ### How each command is carried out
@@ -112,8 +112,17 @@ logged-in user, as an app started by the desktop does.
 | Start Screen Saver | `org.gnome.ScreenSaver` | `org.freedesktop.ScreenSaver` | left out |
 | Eject Disc | `eject` | `eject` | `eject` |
 
+MATE and Cinnamon descend from GNOME and go the same ways as GNOME, with three
+differences:
+
+- **Start Screen Saver** goes to `org.mate.ScreenSaver` or
+  `org.cinnamon.ScreenSaver`.
+- **Restart** and **Shut Down** call `RequestReboot` and `RequestShutdown` on
+  MATE, since its session manager has no `Reboot`.
+- **Toggle Dark / Light Mode** is left out.
+
 A desktop without one of these session managers gets what logind and the tools
-offer.
+offer. Restart, Shut Down and Log Out then end the session without a question.
 
 ### What we tried
 
@@ -121,20 +130,20 @@ First we made each call by hand, with `busctl` and the tools. Then we ran the
 built app in the same machines, typed each command into the launcher and pressed
 Return:
 
-- **All three desktops:** the launcher listed the commands of the table above,
-  and each one did what it says. The disc drive was tried with a disc in it.
-- **Restart with unsaved text in an editor:** GNOME and KDE Plasma asked, XFCE
-  did not. On GNOME we also cancelled the dialogs of Restart and Log Out, and
-  the launcher showed no error.
+- **On every desktop,** the launcher listed the commands named above, and each
+  one did what it says. The disc drive was tried with a disc in it.
+- **Restart with unsaved text in an editor:** every desktop but XFCE stopped to
+  ask. On GNOME we also cancelled the dialogs of Restart and Log Out, and on
+  MATE and Cinnamon that of Log Out. The launcher showed no error.
 - **Lock Screen on XFCE:** without a screen locker, the launcher said that the
   command failed. We did not try it with one.
 
 XFCE has an app of its own named "Log Out", which opens XFCE's dialog. The App
 Launcher lists it, so the launcher shows two rows with that name there.
 
-After the machine slept, the guest did not answer and booted anew on GNOME.
-The virtual machine's firmware or graphics are the likely reason
-_(unverified)_.
+After the machine slept, the guest did not answer on MATE and Cinnamon, and
+booted anew on GNOME. The virtual machine's firmware or graphics are the likely
+reason _(unverified)_.
 
 ### Restart and Shut Down belong to the desktop
 
@@ -153,10 +162,25 @@ XFCE restarted at once. The unsaved text in Mousepad was lost without a
 question. The launcher's **Confirm destructive actions** setting is what asks
 first there.
 
-GNOME's dialog counts down for 60 seconds. When the user cancels it, the call
+MATE restarts at once when nothing is open. With unsaved text in the editor,
+the editor asked whether to save, and MATE named it as "still running", with
+**Cancel** and **Reboot Anyway**. MATE's `Shutdown` opens a dialog that offers
+both restarting and shutting down, so Torchsnap doesn't use it.
+
+Cinnamon always asks first, in a dialog that counts down for 60 seconds.
+
+GNOME's dialog counts down for 60 seconds too. When the user cancels it, the call
 fails with "Operation was cancelled", which Torchsnap does not show as an
 error. GNOME's `Logout` takes a mode: 0 shows the desktop's dialog, 1 shows
 none, and 2 also ignores apps that want to stop it [17].
+
+### Log Out without a session manager we know
+
+logind's `TerminateSession` ends the session of any desktop. It asks the
+programs of the session to end, and systemd stops those that are still there
+after a time limit, 45 seconds on Fedora 45. We tried it on two desktops that
+don't need it: Cinnamon's session was gone within 12 seconds, MATE's after 30.
+No app gets to ask about unsaved work.
 
 ### Lock Screen can fail in silence
 
@@ -166,7 +190,9 @@ XFCE, where no screen locker was installed. XFCE's own `xflock4` exits with 1
 there, so Torchsnap uses it on XFCE and shows that failure.
 
 The id of the session is `auto`. An app that the desktop starts can run outside
-the session, and logind then finds the user's session by that name [16].
+the session, and logind then finds the user's session by that name [16]. In a
+shell over SSH, `auto` is the SSH session itself, so try the call with
+`systemd-run --user`.
 
 ### Dark mode
 
@@ -192,7 +218,8 @@ What follows the theme follows it here too, as with KDE's own switch:
 - The automatic switch by the time of day is turned off, since the tool does
   that unless it gets `--keep-auto`.
 
-We found no way to switch XFCE.
+We found no way to switch XFCE, MATE or Cinnamon in one step. Their themes for
+light and dark are chosen one by one.
 
 ### Screen saver
 
@@ -213,16 +240,20 @@ the disc open, it fails with "target is busy". It takes the drive's name, as
 without one it looks for `/dev/cdrom`, which the machines did not have.
 UDisks2 refuses a mounted disc, so it would need an unmount before.
 
+Torchsnap looks for the drive in `/sys/class/block` when the command runs, so a
+drive plugged in later works. Without a drive, the command says so.
+
 ### How Torchsnap finds out what a desktop offers
 
 `docs/development.md` asks for a check of what the session offers, not of the
 desktop's name. The names on the session bus give that:
 
 - `org.gnome.SessionManager`: Log Out, Restart and Shut Down in GNOME's way.
-  Cinnamon and MATE own the same name [20][21], and we have not tried either.
-  MATE has no `Reboot` there.
+  Cinnamon and MATE own the same name [20][21]. `org.mate.SettingsDaemon` tells
+  MATE from the others.
 - `org.gnome.Shell`: the `color-scheme` setting switches the desktop.
-- `org.gnome.ScreenSaver`: GNOME's screen saver.
+- `org.gnome.ScreenSaver`, `org.mate.ScreenSaver` and
+  `org.cinnamon.ScreenSaver`: the desktop's screen saver.
 - `org.kde.ksmserver`: KDE Plasma runs. `org.kde.Shutdown` itself only starts
   when it is first called.
 - `org.xfce.SessionManager`: XFCE runs.
@@ -250,8 +281,8 @@ may run, so the gadget starts it and takes the result later (ADR 44).
 
 ## 5. Structure
 
-ADR 99 records the gadget and the interface, and ADR 101 how Linux picks the
-way of each command. `docs/development.md` says under "Linux desktops" where a
+ADR 99 records the gadget and the interface, and ADR 101 and 102 how Linux
+picks the way of each command. `docs/development.md` says under "Linux desktops" where a
 new desktop's ways go.
 
 These have to stay the same, or users lose their usage history: the gadget id

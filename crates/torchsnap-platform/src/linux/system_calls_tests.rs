@@ -108,14 +108,18 @@ fn logind_locks_and_suspends_on_any_desktop() {
 }
 
 #[test]
-fn a_desktop_without_a_session_manager_restarts_through_logind_and_cannot_log_out() {
+fn a_desktop_without_a_session_manager_restarts_and_logs_out_through_logind() {
     let calls = system_calls(&LinuxSession {
         logind: Some(ALL_OF_LOGIND),
         ..LinuxSession::default()
     });
     assert_eq!(bus_call(&calls.restart).4, "Reboot");
     assert_eq!(bus_call(&calls.shut_down).4, "PowerOff");
-    assert_eq!(calls.log_out, None);
+    let (.., method, arguments) = bus_call(&calls.log_out);
+    assert_eq!(
+        (method, arguments),
+        ("TerminateSession", Arguments::Text("auto"))
+    );
 }
 
 #[test]
@@ -207,18 +211,12 @@ fn gio_empties_the_trash() {
 }
 
 #[test]
-fn a_disc_is_ejected_from_the_drive_the_computer_has() {
-    let (folder, mut session) = session(&[], &["eject"]);
-    assert_eq!(system_calls(&session).eject_disc, None, "without a drive");
-
-    session.optical_drive = Some(PathBuf::from("/dev/sr0"));
-    assert_eq!(
+fn eject_is_offered_with_the_tool_and_without_asking_for_a_drive() {
+    let (_folder, mut session) = session(&[], &["eject"]);
+    assert!(matches!(
         system_calls(&session).eject_disc,
-        Some(Call::Tool {
-            program: folder.path().join("eject"),
-            arguments: vec!["/dev/sr0".to_owned()],
-        })
-    );
+        Some(Call::Eject(_))
+    ));
 
     session.program_folders.clear();
     assert_eq!(system_calls(&session).eject_disc, None, "without the tool");
@@ -366,7 +364,6 @@ fn each_call_turns_on_its_feature() {
     let (_folder, mut session) = session(&GNOME, &["gsettings", "eject"]);
     session.logind = Some(ALL_OF_LOGIND);
     session.gio = Some(PathBuf::from("/usr/bin/gio"));
-    session.optical_drive = Some(PathBuf::from("/dev/sr0"));
 
     let system_actions = Features {
         dock: false,
@@ -375,4 +372,66 @@ fn each_call_turns_on_its_feature() {
         ..Features::ALL
     };
     assert_eq!(features(&system_calls(&session)), system_actions);
+}
+
+const MATE: [&str; 3] = [
+    "org.gnome.SessionManager",
+    "org.mate.SettingsDaemon",
+    "org.mate.ScreenSaver",
+];
+
+/// MATE's session manager holds GNOME's name and has no `Reboot`.
+#[test]
+fn mate_restarts_and_shuts_down_with_the_methods_its_session_manager_has() {
+    let (_folder, mut session) = session(&MATE, &[]);
+    session.logind = Some(ALL_OF_LOGIND);
+
+    let calls = system_calls(&session);
+
+    let expected = |method, arguments| {
+        let name = "org.gnome.SessionManager";
+        let path = "/org/gnome/SessionManager";
+        (Bus::Session, name, path, name, method, arguments)
+    };
+    assert_eq!(
+        bus_call(&calls.restart),
+        expected("RequestReboot", Arguments::None)
+    );
+    assert_eq!(
+        bus_call(&calls.shut_down),
+        expected("RequestShutdown", Arguments::None)
+    );
+    assert_eq!(
+        bus_call(&calls.log_out),
+        expected("Logout", Arguments::Number(0))
+    );
+}
+
+#[test]
+fn mate_and_cinnamon_start_their_own_screen_saver() {
+    for (name, path) in [
+        ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
+        ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
+    ] {
+        let (_folder, session) = session(&["org.gnome.SessionManager", name], &[]);
+        assert_eq!(
+            bus_call(&system_calls(&session).screen_saver),
+            (
+                Bus::Session,
+                name,
+                path,
+                name,
+                "SetActive",
+                Arguments::Flag(true)
+            )
+        );
+    }
+}
+
+/// Cinnamon's session manager holds GNOME's name and has its methods.
+#[test]
+fn cinnamon_restarts_like_gnome() {
+    let names = ["org.gnome.SessionManager", "org.cinnamon.ScreenSaver"];
+    let (_folder, session) = session(&names, &[]);
+    assert_eq!(bus_call(&system_calls(&session).restart).4, "Reboot");
 }

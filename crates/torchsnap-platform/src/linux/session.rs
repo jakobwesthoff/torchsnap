@@ -58,8 +58,6 @@ pub struct LinuxSession {
     /// What logind, systemd's login manager, offers this user. `None`
     /// without logind.
     pub logind: Option<LogindOffers>,
-    /// The device of the first optical drive, such as `/dev/sr0`.
-    pub optical_drive: Option<PathBuf>,
 }
 
 /// Which actions logind can carry out, as its `CanSuspend`, `CanReboot`
@@ -94,14 +92,13 @@ impl LinuxSession {
                 .map(bus_names)
                 .unwrap_or_default(),
             logind: logind_offers(),
-            optical_drive: optical_drive(Path::new("/sys/class/block")),
             ..session
         }
     }
 
     /// The session of an environment that holds the variables `names`,
     /// whose values `variable` answers by name. It knows nothing of the
-    /// buses and the drives, which are no variables. Tests hand in a
+    /// buses, which are no variables. Tests hand in a
     /// made-up environment.
     fn from_variables(
         display: DisplayServer,
@@ -143,13 +140,12 @@ impl LinuxSession {
             program_folders,
             bus_names: BTreeSet::new(),
             logind: None,
-            optical_drive: None,
         }
     }
 }
 
 // =========================================================
-// Buses and drives
+// Buses
 // =========================================================
 
 /// The names held on the bus at `address`. Without an answer the session
@@ -221,17 +217,6 @@ fn logind_offers() -> Option<LogindOffers> {
 /// change while Torchsnap runs or lead to a password question.
 fn can_work(answer: &str) -> bool {
     !matches!(answer, "na" | "no")
-}
-
-/// The device of the first drive for optical discs, which the kernel
-/// names `sr0`, `sr1` and so on below `block_devices`.
-fn optical_drive(block_devices: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(block_devices)
-        .ok()?
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with("sr"))
-        .min()
-        .map(|name| Path::new("/dev").join(name))
 }
 
 // =========================================================

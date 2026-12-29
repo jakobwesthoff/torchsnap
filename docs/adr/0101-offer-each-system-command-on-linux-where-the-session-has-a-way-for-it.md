@@ -10,6 +10,8 @@ Amends [68. Choose each Linux service's implementation from what the desktop ses
 
 Amends [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
 
+Amended by [102. End the session through logind and look for the optical drive when a command runs](0102-end-the-session-through-logind-and-look-for-the-optical-drive-when-a-command-runs.md)
+
 ## Context
 
 System Commands lists the actions the computer offers (ADR 99), and on

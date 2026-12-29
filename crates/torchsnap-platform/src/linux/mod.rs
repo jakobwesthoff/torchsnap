@@ -79,8 +79,8 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
 /// exists for it.
 fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
     use system_actions::{
-        SystemCalls, eject::Eject, gio_trash::GioTrash, gnome_color_scheme::GnomeColorScheme,
-        gnome_screen_saver::GnomeScreenSaver, gnome_session::GnomeSessionManager, ktrash::Ktrash,
+        SystemCalls, desktop_screen_saver::DesktopScreenSaver, eject::Eject, gio_trash::GioTrash,
+        gnome_color_scheme::GnomeColorScheme, gnome_session::GnomeSessionManager, ktrash::Ktrash,
         logind::Logind, plasma_dark_mode::PlasmaDarkMode, plasma_screen_saver::PlasmaScreenSaver,
         plasma_shutdown::PlasmaShutdown, xfce_session::XfceSessionManager, xflock::Xflock,
     };
@@ -109,10 +109,10 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
         empty_trash: Ktrash::from_session(session)
             .map(|way| way.empty_call())
             .or_else(|| GioTrash::from_session(session).map(|way| way.empty_call())),
-        screen_saver: GnomeScreenSaver::from_session(session)
+        screen_saver: DesktopScreenSaver::from_session(session)
             .map(|way| way.start_call())
             .or_else(|| PlasmaScreenSaver::from_session(session).map(|way| way.start_call())),
-        eject_disc: Eject::from_session(session).map(|way| way.eject_call()),
+        eject_disc: Eject::from_session(session).map(Eject::eject_call),
     }
 }
 

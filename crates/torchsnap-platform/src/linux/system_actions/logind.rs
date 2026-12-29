@@ -47,14 +47,13 @@ impl Logind {
         self.offers.suspend.then(|| interactive("Suspend"))
     }
 
-    /// Restart and shut down at once, without a word to the open apps, so
-    /// only for a desktop without a session manager. logind logs out no
-    /// desktop gracefully, so there is no log out.
+    /// Restart, shut down and log out at once, without a word to the open
+    /// apps, so only for a desktop without a session manager we know.
     pub fn session_end(&self) -> SessionEnd {
         SessionEnd {
             restart: self.offers.reboot.then(|| interactive("Reboot")),
             shut_down: self.offers.power_off.then(|| interactive("PowerOff")),
-            log_out: None,
+            log_out: Some(call("TerminateSession", Arguments::Text("auto"))),
         }
     }
 }
