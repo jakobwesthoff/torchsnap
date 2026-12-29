@@ -330,7 +330,7 @@ fn a_fixture_without_panes_asks_the_system_for_none() {
 }
 
 #[test]
-fn the_icon_log_counts_every_request_and_keeps_the_first_failure() {
+fn the_icon_log_keeps_the_first_failure() {
     struct DrawsOnlyFirst;
     impl Icons for DrawsOnlyFirst {
         fn file_icon(
@@ -352,7 +352,6 @@ fn the_icon_log_counts_every_request_and_keeps_the_first_failure() {
     assert!(icons.file_icon("/second.app".as_ref(), 8).is_err());
     assert!(icons.file_icon("/third.app".as_ref(), 8).is_err());
 
-    assert_eq!(log.requested(), 3);
     let failure = log.failure().expect("the second request failed");
     assert!(failure.contains("/second.app"), "{failure}");
 }
@@ -584,34 +583,47 @@ fn an_answer_without_a_row_is_not_settled() {
 }
 
 #[test]
-fn an_app_row_with_a_placeholder_icon_is_not_settled() {
-    let answer = found(vec![row_with(
-        "app-torchsnap-launcher",
-        EntryIcon::Hero("rocket-launch".into()),
-    )]);
-
-    assert!(!super::native_rows::is_settled(&answer));
-}
-
-#[test]
-fn an_app_row_with_its_icon_file_is_settled() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let answer = found(vec![row_with(
-        "app-torchsnap-launcher",
-        crate::test_support::icons::cached_icon(dir.path()),
-    )]);
-
-    assert!(super::native_rows::is_settled(&answer));
-}
-
-#[test]
-fn a_command_row_settles_with_its_hero_icon() {
+fn an_answer_with_a_row_is_settled() {
     let answer = found(vec![row_with(
         "app-torchsnap-builtin-commands",
         EntryIcon::Hero("x-circle".into()),
     )]);
 
     assert!(super::native_rows::is_settled(&answer));
+}
+
+/// The two "is done" functions of the gadgets whose rows carry icon files,
+/// each with the gadget it asks for.
+type IsDone = fn(&[SourcedEntry]) -> bool;
+const DRAWN_ROWS: [(IsDone, &str); 2] = [
+    (super::gadget_rows::apps_are_done, "app-torchsnap-launcher"),
+    (
+        super::gadget_rows::system_preferences_is_done,
+        "app-torchsnap-system-preferences",
+    ),
+];
+
+#[test]
+fn apps_and_panes_are_not_done_without_a_row_of_their_gadget() {
+    let other = row_with(
+        "app-torchsnap-builtin-commands",
+        EntryIcon::Hero("x-circle".into()),
+    );
+    for (is_done, _) in DRAWN_ROWS {
+        assert!(!is_done(std::slice::from_ref(&other)));
+    }
+}
+
+#[test]
+fn apps_and_panes_are_done_once_no_row_of_their_gadget_shows_a_glyph() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for (is_done, source) in DRAWN_ROWS {
+        let drawn = row_with(source, crate::test_support::icons::cached_icon(dir.path()));
+        let glyph = row_with(source, EntryIcon::Hero("rocket-launch".into()));
+
+        assert!(is_done(std::slice::from_ref(&drawn)));
+        assert!(!is_done(&[drawn, glyph]));
+    }
 }
 
 #[test]

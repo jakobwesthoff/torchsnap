@@ -181,24 +181,25 @@ pub(super) fn system_commands_is_done(rows: &[SourcedEntry]) -> bool {
         .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
 }
 
-/// The System Settings gadget's rows are there once it listed the panes, and
-/// each shows a glyph until its picture is drawn.
-pub(super) fn system_preferences_is_done(rows: &[SourcedEntry]) -> bool {
-    let mut panes = rows
+/// Whether `source` has rows and each shows its picture. A gadget that
+/// lists apps or panes has none before the list is in, and a row shows a
+/// glyph until its picture is drawn.
+fn has_drawn_rows(rows: &[SourcedEntry], source: &str) -> bool {
+    let mut own = rows
         .iter()
-        .filter(|row| row.source.as_str() == "app-torchsnap-system-preferences")
+        .filter(|row| row.source.as_str() == source)
         .peekable();
-    panes.peek().is_some() && panes.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
+    own.peek().is_some() && own.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
 }
 
-/// The App Launcher gadget's rows are there once it listed the apps, and
-/// each shows a glyph until its picture is drawn.
+/// The System Settings gadget listed the panes and their pictures are drawn.
+pub(super) fn system_preferences_is_done(rows: &[SourcedEntry]) -> bool {
+    has_drawn_rows(rows, "app-torchsnap-system-preferences")
+}
+
+/// The App Launcher gadget listed the apps and their pictures are drawn.
 pub(super) fn apps_are_done(rows: &[SourcedEntry]) -> bool {
-    let mut apps = rows
-        .iter()
-        .filter(|row| row.source.as_str() == "app-torchsnap-launcher")
-        .peekable();
-    apps.peek().is_some() && apps.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
+    has_drawn_rows(rows, "app-torchsnap-launcher")
 }
 
 /// The app search for "app" finds apps and settings panes, which two gadgets

@@ -14,7 +14,6 @@
 //! Elsewhere [`system`] says so, and a scene that needs them is skipped.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_platform::{
@@ -51,12 +50,6 @@ impl SystemFixture {
         apps: &[],
         panes: &[],
     };
-
-    /// How many icons the gadgets draw when they start: one per app and
-    /// one per pane.
-    pub(super) fn icon_count(&self) -> usize {
-        self.apps.len() + self.panes.len()
-    }
 }
 
 /// Where a scene gets what only the system knows: the icons, the panes'
@@ -210,16 +203,10 @@ impl SystemSettings for KnownPanes {
 /// What the gadgets' icon requests came to.
 #[derive(Default)]
 pub(super) struct IconLog {
-    drawn: AtomicUsize,
     failure: Mutex<Option<String>>,
 }
 
 impl IconLog {
-    /// How many icons were requested, drawn or not.
-    pub(super) fn requested(&self) -> usize {
-        self.drawn.load(Ordering::SeqCst)
-    }
-
     /// The first icon the system failed to draw, in words.
     pub(super) fn failure(&self) -> Option<String> {
         self.failure
@@ -229,10 +216,9 @@ impl IconLog {
     }
 }
 
-/// Logs the icons drawn through it. The gadgets draw their icons on a
-/// thread of their own after they start, so the log says when they are
-/// done and whether one failed, which the rows alone would show only as
-/// a placeholder icon.
+/// Logs the failures of the icons drawn through it. The rows alone would
+/// show a failed icon only as a placeholder, and the gallery would wait for
+/// its picture until it times out.
 pub(super) struct LoggedIcons {
     inner: Arc<dyn Icons>,
     log: Arc<IconLog>,
@@ -263,7 +249,6 @@ impl Icons for LoggedIcons {
                     format!("the system drew no icon for {}: {error}", path.display())
                 });
         }
-        self.log.drawn.fetch_add(1, Ordering::SeqCst);
         drawn
     }
 }

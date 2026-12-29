@@ -14,29 +14,23 @@
 use crate::test_support::hits;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
 use crate::ports::launcher::{LauncherPort, Route, SearchMessage, SourcedEntry};
 use crate::test_support::builtin_launcher::{BuiltinLauncher, Setup};
 
-/// How long the gadgets get to start and draw their icons.
+/// How long the gadgets get to start and answer.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How often the search is asked again while the gadgets start.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// The gadgets that list apps and panes, which draw an icon file for
-/// every row once they have started.
-const ICON_SOURCES: [&str; 2] = ["app-torchsnap-launcher", "app-torchsnap-system-preferences"];
-
 /// The app's launcher over gadgets that run over a [`SystemFixture`], and
-/// what says when they are done starting.
+/// the log of the icons it draws for them.
 pub(super) struct NativeLauncher {
     pub launcher: Arc<dyn LauncherPort>,
     _gadgets: BuiltinLauncher,
     icon_log: Arc<IconLog>,
-    expected_icons: usize,
 }
 
 /// The launcher over the gadgets of `setup`, which run over `fixture`. The
@@ -63,7 +57,6 @@ pub(super) fn start(
         launcher: gadgets.launcher(),
         _gadgets: gadgets,
         icon_log,
-        expected_icons: fixture.icon_count(),
     })
 }
 
@@ -99,10 +92,10 @@ impl NativeLauncher {
     }
 
     /// What the launcher's search answers `query` with once `accept` takes
-    /// the answer as final and every icon of the made-up system was drawn.
+    /// the answer as final.
     ///
     /// The gadgets start on threads of their own, so the first searches
-    /// can come back without the apps or with placeholder icons, and the
+    /// can come back without their rows or with placeholder icons, and the
     /// search is asked again. A gadget that looks something up answers with
     /// less until the lookup is in.
     #[expect(
@@ -114,21 +107,19 @@ impl NativeLauncher {
         query: &str,
         accept: impl Fn(&[SearchMessage]) -> bool,
     ) -> Result<Vec<SearchMessage>, String> {
-        let (icon_log, expected_icons) = (&self.icon_log, self.expected_icons);
         let started = Instant::now();
         loop {
-            if let Some(failure) = icon_log.failure() {
+            if let Some(failure) = self.icon_log.failure() {
                 return Err(failure);
             }
             let messages = self.ask(query)?;
-            if icon_log.requested() >= expected_icons && accept(&messages) {
+            if accept(&messages) {
                 return Ok(messages);
             }
             if started.elapsed() > START_TIMEOUT {
                 return Err(format!(
-                    "the gadgets did not settle within {START_TIMEOUT:?}: {} of {expected_icons} \
-                     icons were requested and the answer to {query:?} was {messages:?}",
-                    icon_log.requested(),
+                    "the gadgets did not settle within {START_TIMEOUT:?}: the answer to \
+                     {query:?} was {messages:?}"
                 ));
             }
             std::thread::sleep(POLL_INTERVAL);
@@ -165,19 +156,13 @@ impl NativeLauncher {
     }
 }
 
-/// Whether the answer holds a row or an inline view, and no row of a
-/// gadget that draws icon files is still waiting for its file. A query the
+/// Whether the answer holds a row or an inline view. A query the
 /// calculator evaluates is answered by its inline view alone.
 pub(super) fn is_settled(messages: &[SearchMessage]) -> bool {
-    let rows = rows_of(messages);
-    let waiting = rows.iter().any(|row| {
-        ICON_SOURCES.contains(&row.source.as_str())
-            && !matches!(row.icon, Some(EntryIcon::Cached(_)))
-    });
-    let inline = messages
-        .iter()
-        .any(|message| matches!(message, SearchMessage::Inline(Some(_))));
-    (!rows.is_empty() || inline) && !waiting
+    !rows_of(messages).is_empty()
+        || messages
+            .iter()
+            .any(|message| matches!(message, SearchMessage::Inline(Some(_))))
 }
 
 /// Every row the answer holds, from every source.
