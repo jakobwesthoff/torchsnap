@@ -233,7 +233,8 @@ A step outside 1 to 12 does not decode.
 | Border width | points, 0 to 4, for every side that has a border; 1 when no look sets one |
 | Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `2xl` 16 px, `full` |
 
-Lengths (sizes, gaps, padding, border widths) are points or a fraction.
+A size is `auto`, points or a fraction. A gap and a padding are points or a
+fraction. A border width is points.
 The steps of the theme (text sizes, icon sizes, radii) take the names of
 the text scale, `2xs` to `3xl`; each kind offers the steps its theme has.
 The radii are all the radii of the theme. A `clear` border keeps an
@@ -343,7 +344,8 @@ pub struct Style {
 | `actionable` | Makes its subtree one entry that can be selected and clicked, with a key, actions and an accessibility label |
 | `tabgroup` | Groups the actionables inside it into one tab stop, which starts on its `initial` member |
 | `overlay` | A modal dialog over the view |
-| `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`, since GPUI rotates only SVG) |
+| `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`; the renderer turns a Heroicon, and every
+other icon stands still) |
 
 ### Virtual collections
 
@@ -766,10 +768,9 @@ points.
   not been sent, holds its shapes in a row that takes a selected entry's
   look, the selection fill and the accent edge, while the selection rests
   on it; that look stands outside the pulse, so it shows at once and
-  stays still. Before a view's first tree arrives, the host draws
-  `placeholder_rows`, entry placeholders one under the other across the
-  view, with the renderer; a first tree the host refuses leaves the view
-  empty under the footer's reason. Every placeholder shows after
+  stays still. Before a view's first tree arrives, the host draws one entry placeholder in
+its place, `placeholder_rows` with a count of 1. A first tree the host refuses
+leaves the view empty under the footer's reason. Every placeholder shows after
   the same wait of 150 ms, the wait of a `pulse`. Under the system's Reduce
   Motion setting `animate` stands still, and the wait holds.
 - **Button** is an actionable around its label, and an optional `sm`
@@ -819,8 +820,7 @@ pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
 ```
 
 The host reads a tree with `from_wire(&tree, root, &caps)`, from the
-trait `FromWire` of `torchsnap-gadget-ui-host`. `Root::View` and
-`Root::Stats` read a `Primitive`; `Root::Inline` reads an `InlineTree`,
+trait `FromWire` of `torchsnap-gadget-ui-host`. `Root::View`, `Root::SettingsView` and `Root::Stats` read a `Primitive`; `Root::Inline` reads an `InlineTree`,
 the inline view's key, title, score, actions and content. A refusal
 names the root. The host repairs nothing: any problem `check` reports,
 and any other broken rule, refuses the tree with the node's path and the

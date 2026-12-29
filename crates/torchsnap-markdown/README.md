@@ -12,7 +12,9 @@ Both kinds of text come from outside the app. Release notes come from an
 update feed that isn't signed, and a view's Markdown comes from a gadget.
 So `parse` keeps only what a view can draw safely: headings, paragraphs,
 nested lists, code blocks and inline runs with emphasis, strong, code and
-links. Raw HTML and images are dropped together with their content.
+links. HTML blocks and images are dropped together with their content.
+Of inline HTML only the tags are dropped, and the text between them
+stays.
 
 A link keeps its target only when `is_safe_link` accepts it. Otherwise its
 text stays and nothing can be clicked. The rule itself lives in

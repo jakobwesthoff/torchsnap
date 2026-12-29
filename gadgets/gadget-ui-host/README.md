@@ -92,7 +92,9 @@ To make a check stricter or looser, find its rule. Most limits are the
 fields of `Caps` in `src/report.rs`, where `Caps::ANSWER` and
 `Caps::CATALOG` raise some values of `Caps::HOST`. A few of them come from
 `torchsnap_gadget_ui::limits`, which the SDK shows to gadgets as well. A
-rule about where something may stand in a tree is part of the walk in
+rule about tab stops, such as what a tab group or a row may hold, is a
+`Placement` in `gadgets/ui-kit/src/stops.rs`. The rules for trees that
+only display something and for settings pages are part of the walk in
 `src/primitive_check.rs`, and a new kind of refusal gets its variant of
 `RefusalKind` in `src/report.rs`. The rules for rows are in
 `src/rows.rs`, and the checked row is `ValidItem` in
