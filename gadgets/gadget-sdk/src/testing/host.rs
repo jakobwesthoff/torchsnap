@@ -681,7 +681,15 @@ pub mod requests {
             s.requests.next_id += 1;
             let id = s.requests.next_id;
             s.requests.owners.insert(id, owner);
-            if s.call_stamped && !matches!(request, StartedRequest::Sleep(_)) {
+            // As in the host, the completion of a sleep, a file pick or a
+            // list of launchables carries no stamp.
+            let lends_stamp = !matches!(
+                request,
+                StartedRequest::Sleep(_)
+                    | StartedRequest::Pick(_)
+                    | StartedRequest::ListLaunchables(_)
+            );
+            if s.call_stamped && lends_stamp {
                 s.requests.stamped.insert(id);
             }
             s.requests.started.push((id, request));

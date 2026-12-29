@@ -346,7 +346,8 @@ where
     }
 
     /// The host listed what `pick` asked for among the session's pending
-    /// lists, or reported a failure.
+    /// lists, or reported a failure. The list carries no user action, as in
+    /// the host.
     pub fn answer_launchables(
         &mut self,
         pick: impl RequestPick,

@@ -13,10 +13,16 @@ use crate::{Cmd, Effect, Gadget, GadgetEvent, StartContext};
 enum Msg {
     List(LaunchableKind),
     Listed(Result<Vec<Launchable>, String>),
+    /// List, and dismiss the launcher once the list is in.
+    ListThenDismiss,
+    Dismiss,
     Open(LaunchableKind, String),
 }
 
-struct Lister;
+#[derive(Default)]
+struct Lister {
+    listed: Option<Result<Vec<Launchable>, String>>,
+}
 
 crate::wire_gadget!(ListerWiring for Lister);
 
@@ -24,7 +30,7 @@ impl Gadget for Lister {
     type Msg = Msg;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-        Ok((Self, Cmd::none()))
+        Ok((Self::default(), Cmd::none()))
     }
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
@@ -32,8 +38,16 @@ impl Gadget for Lister {
             GadgetEvent::Msg(Msg::List(kind)) => Cmd::task("list", async move {
                 Msg::Listed(list(kind).await.map_err(|error| error.to_string()))
             }),
-            GadgetEvent::Msg(Msg::Listed(Ok(found))) => Cmd::show_message(format!("{found:?}")),
-            GadgetEvent::Msg(Msg::Listed(Err(why))) => Cmd::show_message(why),
+            GadgetEvent::Msg(Msg::Listed(listed)) => {
+                self.listed = Some(listed);
+                Cmd::none()
+            }
+            GadgetEvent::Msg(Msg::ListThenDismiss) => Cmd::task("list", async {
+                // The dismiss is what counts, whatever the host found.
+                list(LaunchableKind::Application).await.ok();
+                Msg::Dismiss
+            }),
+            GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
             GadgetEvent::Msg(Msg::Open(kind, id)) => match open(kind, &id) {
                 Ok(()) => Cmd::dismiss(),
                 Err(why) => Cmd::show_message(why.to_string()),
@@ -72,11 +86,13 @@ fn a_list_asks_for_its_kind_and_hands_over_what_the_host_found() {
         ));
         assert_eq!(lists(), [kind.name()]);
 
-        let listed = testing::answer_launchables(&mut gadget, kind.name(), Ok(vec![notes.clone()]));
-        assert_eq!(
-            listed.effects(),
-            [Effect::ShowMessage(format!("{:?}", [&notes]))]
-        );
+        drop(testing::answer_launchables(
+            &mut gadget,
+            kind.name(),
+            Ok(vec![notes.clone()]),
+        ));
+        let listed = testing::with_gadget(&mut gadget, |lister| lister.listed.clone());
+        assert_eq!(listed, Some(Ok(vec![notes.clone()])));
     }
 }
 
@@ -88,16 +104,26 @@ fn a_failed_list_reports_what_the_host_said() {
         GadgetEvent::Msg(Msg::List(LaunchableKind::Application)),
     ));
 
-    let failed = testing::answer_launchables(
+    drop(testing::answer_launchables(
         &mut gadget,
         0,
         Err(LaunchablesError::Other("no folders".to_owned())),
-    );
+    ));
 
-    assert_eq!(
-        failed.effects()[..],
-        [Effect::ShowMessage("no folders".to_owned())]
-    );
+    let listed = testing::with_gadget(&mut gadget, |lister| lister.listed.clone());
+    assert_eq!(listed, Some(Err("no folders".to_owned())));
+}
+
+#[test]
+#[should_panic(expected = "the gadget asked for the `dismiss` effect")]
+fn a_finished_list_carries_no_user_action() {
+    let mut gadget = testing::start::<Lister>().expect("starts");
+    drop(testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Msg::ListThenDismiss),
+    ));
+
+    drop(testing::answer_launchables(&mut gadget, 0, Ok(Vec::new())));
 }
 
 #[test]

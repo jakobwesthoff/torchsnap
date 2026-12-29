@@ -72,6 +72,9 @@ enum ChecklistMsg {
     Later,
     Spawn,
     Settings,
+    /// List the applications, and dismiss the launcher once the list is in.
+    ListThenDismiss,
+    Dismiss,
     /// An effect kind the host does not know, which it drops.
     Extend,
     Copy(String),
@@ -111,6 +114,14 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Later) => crate::to_gadget::<Tasks, _>(TasksMsg::Later),
             Event::Msg(ChecklistMsg::Spawn) => Cmd::task("mine", async { ChecklistMsg::Tick }),
             Event::Msg(ChecklistMsg::Settings) => Cmd::open_settings(),
+            Event::Msg(ChecklistMsg::ListThenDismiss) => Cmd::task("list", async {
+                // The dismiss is what counts, whatever the host found.
+                crate::launchables::list(crate::launchables::LaunchableKind::Application)
+                    .await
+                    .ok();
+                ChecklistMsg::Dismiss
+            }),
+            Event::Msg(ChecklistMsg::Dismiss) => Cmd::dismiss(),
             Event::Msg(ChecklistMsg::Extend) => Cmd::extension("from-the-future", Vec::new()),
             Event::Msg(ChecklistMsg::Copy(text)) => {
                 crate::clipboard::write_text(&text).ok();
@@ -278,6 +289,14 @@ fn an_effect_the_host_drops_fails_the_test() {
     let mut checklist = session("");
     let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
     let _ = checklist.tick("clock");
+}
+
+#[test]
+#[should_panic(expected = "the host drops the dismiss effect of the view checklist")]
+fn a_list_the_view_asked_for_finishes_without_a_user_action() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::ListThenDismiss);
+    let _ = checklist.answer_launchables(0, Ok(Vec::new()));
 }
 
 #[test]

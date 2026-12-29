@@ -185,7 +185,8 @@ pub(crate) struct Requests {
     /// Who each request started for: the gadget scope or a session.
     pub owners: HashMap<u64, crate::executor::Owner>,
     /// The requests a stamped call started, which a stamp follows through
-    /// their answer. A sleep never carries one.
+    /// their answer. A sleep, a file pick and a list of launchables never
+    /// carry one.
     pub stamped: HashSet<u64>,
     /// The test's clock in milliseconds, which `elapse` advances.
     pub clock_ms: u64,

@@ -548,8 +548,9 @@ pub(super) trait Driven {
     /// stamp the request inherited, if it did.
     fn answered(&mut self, id: u64) -> Cmd<Self::Msg>;
 
-    /// The sleep `id` ran out, or the user answered the file panel `id`: run
-    /// the task it woke. Neither carries a stamp, as the host judges it.
+    /// The sleep `id` ran out, the user answered the file panel `id`, or
+    /// the host listed the launchables of request `id`: run the task it
+    /// woke. None of these carries a stamp, as the host judges it.
     fn woken(&mut self, id: u64) -> Cmd<Self::Msg>;
 
     /// The host answers the HTTP request `pick` names with `outcome`.
@@ -628,7 +629,7 @@ pub(super) trait Driven {
     ) -> Cmd<Self::Msg> {
         let id = pick_pending_of(self.session(), RequestKind::Launchables, &pick);
         Fakes::current().finish_launchables(id, outcome);
-        self.answered(id)
+        self.woken(id)
     }
 
     /// Let `duration` pass on the test's clock: every sleep that runs out
@@ -724,7 +725,9 @@ pub fn answer_dark_mode<G: Gadget>(
 }
 
 /// The host listed what `pick` (`"application"`, `"settings-pane"` or its
-/// position) asked for, or reported a failure.
+/// position) asked for, or reported a failure. As in the host, the list
+/// does not count as following a user action, so a `dismiss` or a
+/// `show-message` after it fails the test.
 pub fn answer_launchables<G: Gadget>(
     gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
