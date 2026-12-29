@@ -665,10 +665,14 @@ fn settings_save_retrying() {
 }
 
 /// The Developer page: the level select, the log file's path with its
-/// button, and the tool switches.
+/// button, and the tool switches. The window is tall enough to show the
+/// whole page.
 #[test]
 fn settings_developer() {
-    check("developer");
+    let height = WINDOW_SIZE.1 + 120.0;
+    check_both("settings-developer", |appearance| {
+        whole_page_image(appearance, "developer", height)
+    });
 }
 
 #[test]
