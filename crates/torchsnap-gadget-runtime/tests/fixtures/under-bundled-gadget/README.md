@@ -1,6 +1,6 @@
 # Under-bundled Test Gadget Fixture
 
-Exports `lifecycle`, `gadget-events` and `search`, and describes the prefix `=x`, which starts with the calculator's
+Exports `lifecycle`, `gadget-events` and `query`, and describes the prefix `=x`, which starts with the calculator's
 bundled prefix `=`. The loader tests install it in the user's gadget directory to prove that the host refuses to
 enable it.
 

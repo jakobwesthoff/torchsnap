@@ -17,8 +17,9 @@ Its view `hx` shows the tree its argument names when it opens:
 | `items:<n>` | a list of `n` rows with a `total` of `n` |
 | `image:<bytes>` | one image of `bytes` bytes under the key `big` |
 
-The search answers `hx:cycle` and `hx:bidi` with an inline view that holds
-that tree; any other query answers nothing.
+The query export answers `hx:deep` and `hx:bidi` with an inline view that
+holds that tree, and `hx:rows:<n>` with `n` ordinary rows. Any other query
+answers nothing.
 
 `ui.update` takes the messages `storm` (it notifies its own view 200 times),
 `n` (it counts the notify), `count` (it shows the count), `loop` (it never

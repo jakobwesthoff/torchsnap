@@ -11,9 +11,8 @@ therefore refuse the manifest the host refuses, with the host's text. The
 tool `cargo torchsnap` reads manifests the same way.
 
 `Manifest` holds a `GadgetMeta` (`[gadget]`) and the tables the host
-knows: `settings`, shortcuts, permissions, storage and the
-settings page. The submodules hold their checks: `permissions`, `storage`,
-`page`, `paths` and `api`.
+knows, such as `settings`, `permissions` and `query`. The submodules hold
+their checks, such as `permissions`, `storage` or `platforms`.
 
 The crate is empty on WebAssembly, and its dependencies are for native
 targets only. No gadget links it.

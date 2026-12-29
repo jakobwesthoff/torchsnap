@@ -20,5 +20,5 @@ for when that fails.
 - Permissions in `manifest.toml`: `clipboard`, `path-resolver`, `http` for
   `http://localhost:9993` and `filesystem` read access to the known token
   and saved-networks paths.
-- Storage: `[storage.sql]` with `migrations/001_init.sql`.
+- Storage: `[storage.sql]` with the files in `migrations/`.
 - Tests: `src/tests.rs` and the `*_tests.rs` files next to each module.

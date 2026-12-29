@@ -271,7 +271,7 @@ before it:
 | `just notarized-bundle` | Notarizes the signed app and staples the ticket. |
 | `just signed-dmg` | Builds the DMG from the notarized app, signs and notarizes the DMG, and checks with `tools/check-notarized` that Gatekeeper accepts the DMG and the app in it. |
 
-`just dmg` builds the styled DMG from the bundle as it is, without
+`just dmg` builds the bundle and packs it into the styled DMG, without
 signing or notarizing anything. Its window layout is
 `packaging/macos/dmg-settings.py` and its background picture
 `assets/dmg-background/dmg-background.tiff`.
@@ -343,11 +343,14 @@ DMG. `xcrun stapler validate <app or dmg>` confirms the stapled ticket.
 
 ## The update archive and the feed
 
-Installed apps update themselves in two steps. They read the feed,
+On macOS, installed apps update themselves in two steps. They read the feed,
 `release.json`, which torchsnap.app serves as `/updates/latest.json`.
 When it names a newer version, they download the archive it points to
 and install the app inside. Only the archive is signed, with the updater
 key, and the app checks that signature before it installs anything.
+
+On Linux the app reads the same feed and shows that a newer version
+exists, with a link to its release page. It installs nothing itself.
 
 > [!IMPORTANT]
 > Installed releases 0.12 to 0.16 still update through
@@ -393,7 +396,8 @@ which macOS the update needs, and downloads nothing.
 ### How installed apps check
 
 With automatic checks on, the app asks the feed 10 seconds after it
-starts. On a first start it waits until the Welcome window is done.
+starts. On a first start it waits until the Welcome window is done, and
+then another 60 seconds.
 After that it looks at the clock every 15 minutes and checks again once
 the last successful check is 24 hours old. A failed check gets another
 try after an hour. `TORCHSNAP_UPDATE_INTERVAL=<seconds>` replaces the

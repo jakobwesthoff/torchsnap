@@ -21,7 +21,7 @@ when a required tool is missing. On macOS, two of them are easy to miss:
   it, and the app icon needs it too.
 
 ImageMagick 7, cargo-audit and cargo-llvm-cov are optional. You only need
-them to regenerate the tray icon, for `just audit` and for
+them to rebuild images such as the tray icon, for `just audit` and for
 `just coverage`.
 
 `just install` gets the checkout ready to build:
@@ -97,7 +97,9 @@ gadget that still needs compiling fails to start.
 
 To see the app the way users get it, run `just start-bundle`. It builds
 the release bundle and opens it. A release build finds the mascots and
-the emblem only inside a bundle.
+the emblem only inside a bundle. The recipe exists on macOS only. On
+Linux, run `just bundle` and then
+`target/bundle/torchsnap/bin/torchsnap`.
 
 ### Bundles
 
@@ -116,13 +118,13 @@ covered in [releasing.md](releasing.md#signing-macos-builds). On Linux
 you get the install prefix `target/bundle/torchsnap/` (ADR 0065), and
 `just tarball` packs it.
 
-If `just bundle` refuses its build directory, here's why. It builds the
-release binary outside your home directory, so no path of your machine
-ends up in the binary: in `/private/tmp/torchsnap-release-<uid>-<hash>/`,
-or wherever `TORCHSNAP_RELEASE_TARGET_DIR` points. The build stops when
-that directory or a parent is a symlink, belongs to another account or is
-writable by others. Point the variable at a directory of your own, and
-it builds.
+If `just bundle` refuses its build directory on macOS, here's why. It
+builds the release binary outside your home directory, so no path of your
+machine ends up in the binary: in
+`/private/tmp/torchsnap-release-<uid>-<hash>/`, or wherever
+`TORCHSNAP_RELEASE_TARGET_DIR` points. The build stops when someone else
+could change that directory. Point the variable at a directory of your
+own outside your home directory, and it builds.
 
 For a quicker check, `just bundle-smoke` puts a bundle together from the
 debug binaries, in `target/bundle-smoke/`. `just fullcycle` ends with it.
@@ -738,8 +740,9 @@ them.
 What reaches the log file, `torchsnap.log`, follows a few rules
 (ADR 0040). They matter whenever you write a log record.
 
-The host writes every `warn` and `error` record of the host and of the
-gadgets to the file, also while the developer console is off. Write
+By default the file gets every `warn` and `error` record of the host and
+of the gadgets, also while the developer console is off. The setting
+`log_file.level` changes the lowest level it takes. Write
 through `Log::write`, `record!` or an `Operation`, or through the `log`
 crate, which reaches the file by the same rules. Don't read the log
 setting yourself: ask the collector's `wants` or the logger's `enabled`
@@ -767,7 +770,8 @@ file. So the host limits two kinds of lines for each gadget:
   HTTP request it made. The gadget can cause those as often as it likes.
 
 Each kind may take 600 lines and 320 KiB per minute and gadget, and its
-messages are cut to 1 KiB. All other host records are cut to 4 KiB and
+messages are cut to 1 KiB. Warnings and errors have a budget of their own,
+so a flood of `info` lines can't push them out. All other host records are cut to 4 KiB and
 have no limit.
 
 The host tells a record about a capability call by two things: the
@@ -1033,9 +1037,10 @@ All windows of the app open and close through one registry,
   the request is taken, and `registry::open_then` calls back once the
   window is shown or the open failed. A second request for a window
   that is still being created doesn't create a second one.
-- Every close goes through `registry::close`, which asks the window's
-  `may_close`. That holds for the close button the app draws and for the
-  system's ways to close a window, such as Alt+F4.
+- When the user closes a window, the close goes through `registry::close`,
+  which asks the window's `may_close`. That holds for the close button the
+  app draws and for the system's ways to close a window, such as Alt+F4.
+  Quitting closes every window without asking.
 
 The auxiliary windows, such as Settings or the console, draw a title bar
 of their own in Torchsnap's look, on every system (ADR 67). We do that
@@ -1187,6 +1192,7 @@ Most are for development and tests.
 | `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascots from, by default the one it was built from. |
 | `TORCHSNAP_RESOURCE_DIR` | A directory laid out like the resource directory of an install, read before the install's own. For a binary that runs outside an install. |
 | `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: tests that load the built gadgets fail for a gadget without a build instead of skipping it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
+| `TORCHSNAP_CONTAINER` | The container engine of the recipes that build in a Linux container. By default podman, or Docker when podman is missing. |
 | `TORCHSNAP_BANG_URL` | The URL `just asset-bang-data` downloads the bang database from. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
 | `TORCHSNAP_GPUI_QUERY` | The text put into the search field after that first show. Only read together with `TORCHSNAP_GPUI_SHOW`. |
@@ -1471,7 +1477,7 @@ built app, on a throw-away profile (see
 [Test instances](https://docs.torchsnap.app/control-api/#test-instances)).
 
 These tests are ignored, so `cargo test --workspace` and `just test`
-leave them out. `just test-control` runs them. We recommend a run when
+leave them out. `just test-control` runs them, on macOS only. We recommend a run when
 you change something they cover, such as showing the launcher or the
 control API itself.
 
@@ -1481,7 +1487,7 @@ second run waits for the first. The lock goes away when a run ends or is
 killed, so there's nothing to clean up.
 
 > [!IMPORTANT]
-> On macOS, run `just test-control` in the logged-in session, such as in
+> Run `just test-control` in the logged-in session, such as in
 > the Terminal app. Over ssh, GPUI renders every window fully
 > transparent, and the screenshot test fails with "the screenshot has no
 > opaque pixel".

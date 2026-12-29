@@ -9,11 +9,11 @@ every gadget.
 | Call | What the guest publishes |
 |---|---|
 | `enable` | one entry, the same as app-torchsnap-hello-world's `Say Hello` |
-| `search("replace")` | one entry with the key `replaced` |
-| `search("clear")` | an empty `ts.results` tree |
-| `search("refuse")` | a tree whose root is `ts.inline` |
-| `search("flood")` | 100 lists in a row; the last holds `flood-99` |
-| `search("trap")` | nothing, the call traps |
+| `query("replace")` | one entry with the key `replaced` |
+| `query("clear")` | a tree without rows |
+| `query("refuse")` | a tree the host refuses, as the title of its row is a number |
+| `query("flood")` | 100 lists in a row; the last holds `flood-99` |
+| `query("trap")` | nothing, the call traps |
 | `setting-changed` of `publish_key` | one entry keyed by the value |
 
 Every other call is a no-op copy of the minimal gadget.

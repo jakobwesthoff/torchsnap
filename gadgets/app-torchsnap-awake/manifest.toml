@@ -38,7 +38,7 @@ read = ["/Applications/Amphetamine.app/Contents/Info.plist"]
 # displaySleepAllowed:true|false}`) with `{`/`}` escaped. The
 # constraints shape the invocation surface as defense-in-depth
 # (ADR 0021); they are not a soundness boundary. The
-# `manifest` tests in `backend/amphetamine.rs` assert this
+# `manifest` tests in `backend/amphetamine_tests.rs` assert this
 # pattern accepts exactly the scripts that module emits.
 [[permissions.command]]
 binary = "osascript"

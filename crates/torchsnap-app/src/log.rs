@@ -11,8 +11,9 @@
 //! - the console's collector, while the console setting is on: Torchsnap's
 //!   own crates at every level, dependencies from `warn` up, so
 //!   GPUI's or wasmtime's debug output does not fill the ring.
-//! - the log file, in release builds: `warn` and `error` of every target,
-//!   whether the console is on or not (ADR 0040, [`crate::file_log`]).
+//! - the log file, in release builds: the records of every target from the
+//!   level of `log_file.level` up, by default `warn`, whether the console
+//!   is on or not (ADR 0040, [`crate::file_log`]).
 //!
 //! The collector lives in core and belongs to the console package. This
 //! module only knows [`RecordSink`], which the console adapter implements
@@ -24,7 +25,7 @@
 //!
 //! With the console off and no log file, a release build logs nothing: the
 //! maximum level is `Off`, so the `log` macros do not even format their
-//! arguments. With the file attached it is `Warn`.
+//! arguments. With the file attached it is at least the file's level.
 
 use std::io::Write as _;
 use std::path::Path;

@@ -15,8 +15,8 @@ the link broke. A link passes when all of these hold:
 - the host is an ASCII name of labels of at most `MAX_LABEL_BYTES` (63)
   bytes, at most `MAX_HOST_BYTES` (253) bytes in all, a dotted quad of four
   decimal parts of 0 to 255 without leading zeros, or a bracketed IPv6
-  address. A name that is not ASCII has to arrive as punycode, and a name
-  whose last label is a number is refused unless it is such a quad;
+  address. A name that is not ASCII has to arrive as punycode. Punycode
+  that stands for plain ASCII is refused. So is a name whose last label is a number, unless it is such a quad;
 - the port, when there is one, is a number of at most 65535.
 
 `torchsnap-markdown` turns a link into a target only when `parse` accepts

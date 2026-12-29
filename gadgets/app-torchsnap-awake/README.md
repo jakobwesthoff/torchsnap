@@ -6,7 +6,7 @@ Keeps the Mac awake from the launcher.
 
 The gadget answers the keywords `awake` and `amphetamine` and lets the
 user start or stop a session that prevents sleep. It drives Amphetamine
-through AppleScript. On another platform, or without Amphetamine
+through AppleScript, so it loads on macOS only. Without Amphetamine
 installed, it stays silent and adds no entries. It probes for the backend
 once, when the gadget is enabled.
 

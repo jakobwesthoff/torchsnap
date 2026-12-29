@@ -62,6 +62,9 @@ either. Every start moves what the profile keeps under an old id to the new
 id, so a user's gadget under the old id would hand its state to Torchsnap's
 gadget. `renamed_gadgets.rs` in `torchsnap-base` holds the table.
 
+A manifest can limit its gadget to some systems with `platforms`. On any
+other system the loader skips the gadget, and Settings doesn't list it.
+
 Once the app has started, the slots stay as they are. That's why
 installing, replacing or removing a gadget takes effect only after a
 restart. [torchsnap-install's README](../crates/torchsnap-install/README.md)
@@ -474,9 +477,11 @@ address and the action slot. The address is the gadget id and the row's
 entry id.
 
 `GadgetHost::execute` looks the row up in the entry store and takes the
-command in that action slot. A row the store doesn't hold, or an action
-slot without an action, is logged as a bug and runs nothing. The launcher
-should only offer rows of the current search with filled action slots.
+command in that action slot. When the store doesn't hold the row, nothing
+runs. That can happen when a refresh takes the row away just before the
+key press, so the gadget's console only gets a `debug` line. An action slot
+without an action runs nothing either, but it's logged as an error, since
+the launcher should only offer filled slots.
 
 The host records the use for frecency before the command runs, so a use
 counts even when the action fails. Opening a row's settings inspects the
