@@ -731,8 +731,8 @@ impl Scheduler {
     /// Brings the `Pictures` note of each of `gadgets` up to date with the
     /// number of hung jobs in its places. Each note is read from the
     /// shares as they stand, so notes queued by two threads in either order
-    /// end on the last state. Notes are written outside the shares' lock:
-    /// a note's listeners may call into the pool.
+    /// end on the last state. Notes are written outside the shares' lock, so
+    /// the status store and the console never run under it.
     fn update_notes(&self, mut gadgets: Vec<GadgetId>) {
         if gadgets.is_empty() {
             return;
@@ -756,7 +756,8 @@ impl Scheduler {
                 .get(&ShareKey::Source(DecodeSource::Gadget(gadget)))
                 .map_or(0, Share::hung);
             // This runs where a job ends, before its waiter gets the
-            // output; a panic of a listener must not take that output.
+            // output; a panic while writing the note must not take that
+            // output.
             let noted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 torchsnap_base::panics::recovering(|| match hung {
                     0 => notes.clear(HostNoteKind::Pictures, PICTURES_HUNG_ENDED),
