@@ -144,8 +144,13 @@ mod checks {
             manual: None,
         },
         Check {
-            name: "show_unhides_a_visible_app_without_activating_it",
-            run: show_unhides_a_visible_app_without_activating_it,
+            name: "show_unhides_a_hidden_app_without_activating_it",
+            run: show_unhides_a_hidden_app_without_activating_it,
+            manual: None,
+        },
+        Check {
+            name: "show_leaves_a_visible_app_visible_and_inactive",
+            run: show_leaves_a_visible_app_visible_and_inactive,
             manual: None,
         },
         Check {
@@ -694,9 +699,30 @@ mod checks {
     }
 
     /// `show` unhides the app before it looks at the handle, so a refused
-    /// handle runs the unhiding without ordering a window in. Only an app
-    /// that is not hidden is checked: hiding it first is a visible effect.
-    fn show_unhides_a_visible_app_without_activating_it(mtm: MainThreadMarker) {
+    /// handle runs the unhiding without ordering a window in. The test
+    /// process has no window on screen, so nobody sees it hide.
+    fn show_unhides_a_hidden_app_without_activating_it(mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        // AppKit hides and unhides in the run loop, not in the call.
+        let becomes = |hidden: bool| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while app.isHidden() != hidden && Instant::now() < deadline {
+                NSRunLoop::currentRunLoop()
+                    .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+            }
+            app.isHidden() == hidden
+        };
+        app.hide(None);
+        assert!(becomes(true), "the test process hides");
+
+        let refused = MacPanelOverlay::new(mtm).show(RawWindowHandle::Web(WebWindowHandle::new(1)));
+
+        assert!(refused.is_err(), "a web handle is not an AppKit window");
+        assert!(becomes(false), "the app is unhidden");
+        assert!(!app.isActive(), "unhiding does not activate the app");
+    }
+
+    fn show_leaves_a_visible_app_visible_and_inactive(mtm: MainThreadMarker) {
         let app = NSApplication::sharedApplication(mtm);
         assert!(!app.isHidden(), "the test process starts visible");
 
@@ -712,9 +738,7 @@ mod checks {
         assert_eq!(MacAppActivation::new(mtm).app_is_active(), app.isActive());
     }
 
-    /// Puts a window on screen. Orders it out again on every path. `show`
-    /// unhides the app first; only an app that is not hidden is checked,
-    /// since hiding it first is a visible effect.
+    /// Puts a window on screen. Orders it out again on every path.
     fn show_orders_front_and_leaves_the_app_visible_and_inactive(mtm: MainThreadMarker) {
         struct OrderOut(Retained<NSWindow>);
         impl Drop for OrderOut {
