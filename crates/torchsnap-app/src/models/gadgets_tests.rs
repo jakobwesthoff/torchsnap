@@ -488,7 +488,6 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
     let rig = rig(&[], cx);
     let reply = SettingsActionReply {
         message: Some("no network".to_owned()),
-        notice: None,
     };
     rig.gadgets.script_action(
         "app-torchsnap-launcher",

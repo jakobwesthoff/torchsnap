@@ -23,7 +23,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
 use crate::views::activation::UserActivation;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, StatsTree};
+use crate::windows::settings::page_view::{PageSource, StatsTree};
 
 pub struct GadgetSource {
     id: GadgetId,
@@ -67,7 +67,7 @@ impl PageSource for GadgetSource {
         self.gadgets.read(cx).stats(&self.id, source, cx)
     }
 
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>> {
         #[expect(
             clippy::disallowed_methods,
             reason = "the click on the button is the user's input that runs the action"
@@ -100,16 +100,12 @@ impl PageSource for GadgetSource {
 // =========================================================
 
 /// How an action's reply reaches the page. A message of the gadget is a
-/// failure: the page shows it in red under the action until the next run.
-/// A notice is the plain note under the action that fades after a few
-/// seconds. This one function decides between the two.
-fn outcome_of_settings_action(reply: SettingsActionReply) -> Result<ActionOutcome, PortError> {
-    if let Some(message) = reply.message.filter(|message| !message.is_empty()) {
-        return Err(PortError::new(message));
+/// failure, which the page shows in red under the action until the next run.
+fn outcome_of_settings_action(reply: SettingsActionReply) -> Result<(), PortError> {
+    match reply.message.filter(|message| !message.is_empty()) {
+        Some(message) => Err(PortError::new(message)),
+        None => Ok(()),
     }
-    Ok(ActionOutcome {
-        message: reply.notice.filter(|notice| !notice.is_empty()),
-    })
 }
 
 #[cfg(test)]

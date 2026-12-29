@@ -14,13 +14,13 @@ use serde_json::Value;
 
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, StatsTree};
+use crate::windows::settings::page_view::{PageSource, StatsTree};
 
 /// What a host page's `stats` and `action` items name: core calls such
 /// as clearing the frecency history. The maintenance model answers them.
 pub trait HostCalls {
     fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>>;
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>>;
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>>;
 }
 
 pub struct HostSource {
@@ -65,7 +65,7 @@ impl PageSource for HostSource {
         self.calls.stats(source, cx)
     }
 
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>> {
         self.calls.run(action, cx)
     }
 

@@ -319,13 +319,11 @@ impl Gadget for ProbeGadget {
         match item {
             "stamp" => Ok(SettingsActionReply {
                 message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
-                notice: None,
             }),
             "fail" => Err(anyhow::anyhow!("the cache is locked")),
             "panic" => panic!("the gadget broke"),
             _ => Ok(SettingsActionReply {
                 message: Some(format!("{item} done")),
-                notice: None,
             }),
         }
     }

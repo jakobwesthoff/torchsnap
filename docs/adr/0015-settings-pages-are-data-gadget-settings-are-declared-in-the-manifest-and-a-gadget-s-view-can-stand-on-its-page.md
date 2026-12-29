@@ -12,6 +12,8 @@ Amended by [35. Build gadget UI from layout primitives shared by host and SDK an
 
 Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
 
+Amended by [107. A settings action reports only a failure](0107-a-settings-action-reports-only-a-failure.md)
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

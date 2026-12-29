@@ -27,9 +27,7 @@ use torchsnap_base::settings::page::{
 use crate::app_state;
 use crate::models::maintenance::{self, MaintenanceModel};
 use crate::ports::PortError;
-use crate::windows::settings::page_view::{
-    ActionOutcome, PageSource, PageView, StatsTree, stats_tree,
-};
+use crate::windows::settings::page_view::{PageSource, PageView, StatsTree, stats_tree};
 use crate::windows::settings::sources::host::{HostCalls, HostSource};
 
 /// The names the host pages give their statistics and actions. They go
@@ -134,15 +132,14 @@ impl HostCalls for MaintenanceCalls {
         })
     }
 
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>> {
         let model = self.model.read(cx);
         let cleared = match action {
             FRECENCY_CLEAR => model.clear_frecency(cx),
             WEBSITE_METADATA_CLEAR => model.clear_website_metadata(cx),
             other => return Task::ready(Err(unknown(other))),
         };
-        cx.background_executor()
-            .spawn(async move { cleared.await.map(|()| ActionOutcome::default()) })
+        cx.background_executor().spawn(cleared)
     }
 }
 

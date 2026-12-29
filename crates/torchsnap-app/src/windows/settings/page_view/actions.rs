@@ -5,7 +5,7 @@
 //! The `action` item: its button, what it shows while the action runs
 //! and the message or error it reports.
 
-use super::{ActionOutcome, PageView, Pos, selected_as};
+use super::{PageView, Pos, selected_as};
 use crate::ports::PortError;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, ElementId, Hsla, IntoElement,
@@ -42,6 +42,8 @@ pub(super) fn action_caption(button: Option<&str>) -> &str {
 pub(super) struct ActionState {
     pub(super) running: bool,
     pub(super) error: Option<String>,
+    /// What the item's view last showed with `show-message`, until it has
+    /// faded.
     pub(super) message: Option<Message>,
     pub(super) task: Option<Task<()>>,
     pub(super) fade: Option<Task<()>>,
@@ -64,8 +66,6 @@ impl PageView {
         let state = self.actions.entry(pos).or_default();
         state.running = true;
         state.error = None;
-        state.message = None;
-        state.fade = None;
         state.task = Some(cx.spawn(async move |this, cx| {
             let result = running.await;
             torchsnap_ui::released::ignore_released(
@@ -78,24 +78,14 @@ impl PageView {
     pub(super) fn action_finished(
         &mut self,
         pos: Pos,
-        result: Result<ActionOutcome, PortError>,
+        result: Result<(), PortError>,
         cx: &mut Context<Self>,
     ) {
         let state = self.actions.entry(pos).or_default();
         state.running = false;
         state.task = None;
-        match result {
-            Ok(ActionOutcome {
-                message: Some(text),
-            }) => {
-                state.message = Some(Message {
-                    text,
-                    fading: false,
-                });
-                self.fade_message_later(pos, cx);
-            }
-            Ok(ActionOutcome { message: None }) => {}
-            Err(error) => state.error = Some(error.to_string()),
+        if let Err(error) = result {
+            state.error = Some(error.to_string());
         }
         // What an action changed shows in the stats whether it worked or
         // failed halfway.
@@ -192,9 +182,5 @@ impl PageView {
 impl PageView {
     pub(crate) fn action_error(&self, pos: Pos) -> Option<String> {
         self.actions.get(&pos)?.error.clone()
-    }
-
-    pub(crate) fn action_message(&self, pos: Pos) -> Option<String> {
-        Some(self.actions.get(&pos)?.message.as_ref()?.text.clone())
     }
 }

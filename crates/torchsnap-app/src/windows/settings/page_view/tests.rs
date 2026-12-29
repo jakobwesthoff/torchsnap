@@ -241,10 +241,6 @@ impl Rig {
         self.shown(|view| view.action_error(pos))
     }
 
-    fn action_message(&mut self, pos: Pos) -> Option<String> {
-        self.shown(|view| view.action_message(pos))
-    }
-
     fn leave_the_page(&mut self) {
         self.harness
             .update(&mut self.cx, |harness, _, cx| {
@@ -973,7 +969,7 @@ fn an_action_disables_its_button_while_it_runs(cx: &mut TestAppContext) {
         ["run settings_clear"],
         "a second press while it runs does nothing"
     );
-    release.send(Ok(ActionOutcome::default())).expect("waiting");
+    release.send(Ok(())).expect("waiting");
     rig.cx.run_until_parked();
     rig.click("control-0-0");
     assert_eq!(rig.calls.calls().len(), 2, "enabled again once it finished");
@@ -996,67 +992,6 @@ fn a_failed_action_shows_its_error_under_the_row(cx: &mut TestAppContext) {
     // The next run starts clean.
     rig.click("control-0-0");
     assert_eq!(rig.action_error((0, 0)), None);
-}
-
-#[gpui::test]
-fn a_returned_message_shows_and_fades_away(cx: &mut TestAppContext) {
-    let mut rig = rig(
-        vec![section(vec![action("settings_refresh", None)])],
-        &[],
-        cx,
-    );
-    rig.calls.script_run(Ok(ActionOutcome {
-        message: Some("Updated 42 entries".to_owned()),
-    }));
-    rig.click("control-0-0");
-    assert_eq!(
-        rig.action_message((0, 0)),
-        Some("Updated 42 entries".to_owned())
-    );
-    assert!(rig.has("action-message-0-0"));
-
-    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
-    rig.cx.run_until_parked();
-    assert!(
-        rig.action_message((0, 0)).is_some(),
-        "still there while it fades"
-    );
-    rig.cx.executor().advance_clock(MESSAGE_FADE_DURATION);
-    rig.cx.run_until_parked();
-    assert_eq!(rig.action_message((0, 0)), None);
-}
-
-#[gpui::test]
-fn an_action_message_stands_in_the_sections_inset(cx: &mut TestAppContext) {
-    let mut rig = rig(
-        vec![section(vec![action("settings_refresh", None)])],
-        &[],
-        cx,
-    );
-    rig.calls.script_run(Ok(ActionOutcome {
-        message: Some("Updated 42 entries".to_owned()),
-    }));
-    rig.click("control-0-0");
-    let note = rig
-        .cx
-        .debug_bounds("action-message-0-0")
-        .expect("the message shows");
-    let text = rig
-        .cx
-        .debug_bounds(RowNote::TEXT_SELECTOR)
-        .expect("the note marks its text");
-    let control = rig
-        .cx
-        .debug_bounds("control-0-0")
-        .expect("the action's button shows");
-    // The note carries no spacing, its frame does.
-    assert_eq!(text.top(), note.top());
-    assert_eq!(text.bottom(), note.bottom());
-    assert_eq!(note.left(), px(Frame::BORDER + Frame::INSET_X));
-    assert_eq!(
-        text.top() - control.bottom(),
-        px(Frame::INSET_Y + Frame::HAIRLINE + Frame::INSET_Y)
-    );
 }
 
 #[gpui::test]
@@ -1083,24 +1018,6 @@ fn a_stats_tree_stands_in_the_rows_inset(cx: &mut TestAppContext) {
         px(Frame::INSET_Y + Frame::HAIRLINE + Frame::INSET_Y),
         "the tree is a child of its own, below the header row"
     );
-}
-
-#[gpui::test]
-fn with_reduce_motion_a_message_goes_without_fading(cx: &mut TestAppContext) {
-    let mut rig = rig(
-        vec![section(vec![action("settings_refresh", None)])],
-        &[],
-        cx,
-    );
-    rig.cx
-        .update(|_, cx| torchsnap_ui::theme::Theme::set_reduce_motion(true, cx));
-    rig.calls.script_run(Ok(ActionOutcome {
-        message: Some("Updated 42 entries".to_owned()),
-    }));
-    rig.click("control-0-0");
-    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
-    rig.cx.run_until_parked();
-    assert_eq!(rig.action_message((0, 0)), None);
 }
 
 #[gpui::test]

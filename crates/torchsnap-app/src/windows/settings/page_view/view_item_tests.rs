@@ -54,8 +54,8 @@ impl PageSource for ViewSource {
         cx.spawn(async move |_| Err(PortError::new("no stats")))
     }
 
-    fn run(&self, _: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
-        cx.spawn(async move |_| Ok(ActionOutcome::default()))
+    fn run(&self, _: &str, cx: &mut App) -> Task<Result<(), PortError>> {
+        cx.spawn(async move |_| Ok(()))
     }
 
     fn views(&self, _: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
@@ -554,6 +554,49 @@ fn a_message_effect_shows_under_the_item(cx: &mut TestAppContext) {
         ),
     );
     assert!(rig.has("action-message-0-0"));
+}
+
+/// The rig of a view item whose view showed a message.
+fn rig_with_a_message(reduce_motion: bool, cx: &mut TestAppContext) -> Rig {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    rig.cx
+        .update(|_, cx| torchsnap_ui::theme::Theme::set_reduce_motion(reduce_motion, cx));
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send(
+        "recent",
+        update_with(
+            session.id,
+            1,
+            Some(tools()),
+            None,
+            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+        ),
+    );
+    assert!(rig.has("action-message-0-0"));
+    rig
+}
+
+#[gpui::test]
+fn a_message_fades_away(cx: &mut TestAppContext) {
+    let mut rig = rig_with_a_message(false, cx);
+
+    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
+    rig.cx.run_until_parked();
+    assert!(rig.has("action-message-0-0"), "still there while it fades");
+
+    rig.cx.executor().advance_clock(MESSAGE_FADE_DURATION);
+    rig.cx.run_until_parked();
+    assert!(!rig.has("action-message-0-0"));
+}
+
+#[gpui::test]
+fn with_reduce_motion_a_message_goes_without_fading(cx: &mut TestAppContext) {
+    let mut rig = rig_with_a_message(true, cx);
+
+    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
+    rig.cx.run_until_parked();
+
+    assert!(!rig.has("action-message-0-0"));
 }
 
 #[gpui::test]

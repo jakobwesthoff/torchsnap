@@ -320,12 +320,6 @@ pub struct SettingsActionReply {
     /// Why the action failed. The page shows it in red under the item
     /// until the action runs again.
     pub message: Option<String>,
-    /// What an action that worked found or did, such as the number of
-    /// entries a rescan found. The page shows it under the item for a few
-    /// seconds; a `message` beside it wins. Only native gadgets set it: the
-    /// WASM bridge answers with `message` alone.
-    #[serde(default)]
-    pub notice: Option<String>,
 }
 
 // =========================================================

@@ -19,7 +19,7 @@ enum Reply<T> {
 #[derive(Default)]
 struct State {
     stats: VecDeque<Reply<Vec<StatLine>>>,
-    runs: VecDeque<Reply<ActionOutcome>>,
+    runs: VecDeque<Reply<()>>,
     calls: Vec<String>,
 }
 
@@ -57,12 +57,12 @@ impl FakeHostCalls {
         sender
     }
 
-    pub fn script_run(&self, answer: Result<ActionOutcome, PortError>) {
+    pub fn script_run(&self, answer: Result<(), PortError>) {
         self.state.borrow_mut().runs.push_back(Reply::Ready(answer));
     }
 
     /// The next `run` call waits for the returned sender.
-    pub fn hold_run(&self) -> oneshot::Sender<Result<ActionOutcome, PortError>> {
+    pub fn hold_run(&self) -> oneshot::Sender<Result<(), PortError>> {
         let (sender, receiver) = oneshot::channel();
         self.state
             .borrow_mut()
@@ -101,12 +101,12 @@ impl HostCalls for FakeHostCalls {
         }
     }
 
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>> {
         let mut state = self.state.borrow_mut();
         state.calls.push(format!("run {action}"));
         match state.runs.pop_front() {
             Some(reply) => answer(reply, cx),
-            None => Task::ready(Ok(ActionOutcome::default())),
+            None => Task::ready(Ok(())),
         }
     }
 }

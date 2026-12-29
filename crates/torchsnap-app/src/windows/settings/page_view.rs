@@ -66,13 +66,6 @@ pub use view_item::keys as view_keys;
 #[cfg(test)]
 mod tests;
 
-/// What a finished action reports.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ActionOutcome {
-    /// Shown under the action's row for a few seconds.
-    pub message: Option<String>,
-}
-
 /// Where a page's values come from and where its stats and actions go.
 pub trait PageSource {
     /// The stored value of a page key.
@@ -89,7 +82,7 @@ pub trait PageSource {
     /// The tree the stats item `source` shows: display only.
     fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>>;
 
-    fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>>;
+    fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>>;
 
     /// The port a `view` item opens its session through. Host pages have
     /// no gadget views, so theirs is `None`.
@@ -540,9 +533,6 @@ impl PageView {
                         error,
                         palette.danger_text,
                     ));
-                }
-                if let Some(message) = state.and_then(|state| state.message.as_ref()) {
-                    elements.push(self.message_note(pos, message, palette.text_secondary));
                 }
                 elements
             }

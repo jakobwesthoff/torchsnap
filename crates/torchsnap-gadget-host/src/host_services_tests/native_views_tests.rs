@@ -139,7 +139,6 @@ impl Gadget for NativeGadget {
         Ok(
             torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply {
                 message: Some("the cache is locked".into()),
-                notice: None,
             },
         )
     }

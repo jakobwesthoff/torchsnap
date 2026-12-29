@@ -640,12 +640,7 @@ impl Gadget for WasmGadgetBridge {
                 text
             }
         });
-        Ok(
-            torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply {
-                message,
-                notice: None,
-            },
-        )
+        Ok(torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply { message })
     }
 
     fn set_crash_hook(

@@ -671,8 +671,7 @@ before Settings sees it, from a WASM and a built-in gadget alike.
 A settings action reaches a WASM gadget as a `settings-action` event on
 its lane, in a call of its own that carries the stamp of the click. The bridge takes the gadget's first
 `show-message` effect as the failure text. A built-in gadget answers both
-calls in its own `Gadget::stats` and `Gadget::settings_action`. Only a
-built-in gadget can also report what an action that worked did.
+calls in its own `Gadget::stats` and `Gadget::settings_action`.
 
 ## Further reading
 
