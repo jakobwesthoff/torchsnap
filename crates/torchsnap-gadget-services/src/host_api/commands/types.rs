@@ -78,11 +78,9 @@ impl NativeOutcome {
 //
 // An entry's actions sit in the UI kit's fixed slots, and the
 // slot alone decides how the user runs an action (ADR 6). Each
-// action carries a command: a gadget-defined value the host
+// action carries a command: a gadget-defined string the host
 // stores with the entry and hands back to the gadget's
-// `execute()`. `C` is the command type. The host holds commands
-// as opaque `String`s; native gadgets use their own type
-// through `gadgets::Search`, which encodes it to a `String`.
+// `execute()`.
 // =========================================================
 
 /// The largest icon file the launcher decodes. An icon is a small
@@ -99,7 +97,7 @@ pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
 /// even think about this field. The host attaches it when wrapping
 /// into `SourcedEntry` via `SourcedEntry::new`.
 #[derive(Debug, Clone)]
-pub struct ScoredEntry<C = String> {
+pub struct ScoredEntry {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
@@ -107,37 +105,14 @@ pub struct ScoredEntry<C = String> {
     pub score: u32,
     pub title_positions: Utf16Positions,
     pub subtitle_positions: Utf16Positions,
-    pub actions: Actions<C>,
-}
-
-impl<C> ScoredEntry<C> {
-    /// Convert the commands of every action; see
-    /// [`Actions::try_map`].
-    pub fn try_map_commands<D, E>(
-        self,
-        mut convert: impl FnMut(&C) -> Result<D, E>,
-    ) -> Result<ScoredEntry<D>, E> {
-        Ok(ScoredEntry {
-            actions: self
-                .actions
-                .try_map(&mut convert)
-                .map_err(|(_, error)| error)?,
-            id: self.id,
-            title: self.title,
-            subtitle: self.subtitle,
-            icon: self.icon,
-            score: self.score,
-            title_positions: self.title_positions,
-            subtitle_positions: self.subtitle_positions,
-        })
-    }
+    pub actions: Actions<String>,
 }
 
 /// A raw catalog entry before scoring. Internal to the Rust side —
 /// gadgets produce these, the host scores them, and [`Hits`] is what
 /// reaches the launcher.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CatalogEntry<C = String, I = EntryIcon> {
+pub struct CatalogEntry<I = EntryIcon> {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
@@ -147,12 +122,12 @@ pub struct CatalogEntry<C = String, I = EntryIcon> {
     /// Additional match targets beyond the title. These are used
     /// for scoring but their match positions are not highlighted.
     pub keywords: Vec<String>,
-    pub actions: Actions<C>,
+    pub actions: Actions<String>,
 }
 
-impl<C, I> CatalogEntry<C, I> {
+impl<I> CatalogEntry<I> {
     /// The entry with the icon `convert` makes of its own, if it makes one.
-    pub fn and_then_icon<J>(self, convert: impl FnOnce(I) -> Option<J>) -> CatalogEntry<C, J> {
+    pub fn and_then_icon<J>(self, convert: impl FnOnce(I) -> Option<J>) -> CatalogEntry<J> {
         CatalogEntry {
             icon: self.icon.and_then(convert),
             id: self.id,
@@ -161,25 +136,6 @@ impl<C, I> CatalogEntry<C, I> {
             keywords: self.keywords,
             actions: self.actions,
         }
-    }
-
-    /// Convert the commands of every action; see
-    /// [`Actions::try_map`].
-    pub fn try_map_commands<D, E>(
-        self,
-        mut convert: impl FnMut(&C) -> Result<D, E>,
-    ) -> Result<CatalogEntry<D, I>, E> {
-        Ok(CatalogEntry {
-            actions: self
-                .actions
-                .try_map(&mut convert)
-                .map_err(|(_, error)| error)?,
-            id: self.id,
-            title: self.title,
-            subtitle: self.subtitle,
-            icon: self.icon,
-            keywords: self.keywords,
-        })
     }
 }
 
@@ -400,15 +356,15 @@ impl Hits {
 /// Return type of a gadget's `search()`. It only passes between gadget
 /// and host within the same process.
 #[derive(Debug, Clone)]
-pub enum GadgetResponse<C = String> {
+pub enum GadgetResponse {
     /// Standard result list entries.
-    Results(Vec<ScoredEntry<C>>),
+    Results(Vec<ScoredEntry>),
     /// A search answer from a gadget with the `inline-view` permission, or
     /// one that carries an inline view: the inline answer next to the
     /// rows. `results: None` is a gadget that takes no part in the list.
     WithInline {
         inline: InlineAnswer,
-        results: Option<Vec<ScoredEntry<C>>>,
+        results: Option<Vec<ScoredEntry>>,
     },
 }
 

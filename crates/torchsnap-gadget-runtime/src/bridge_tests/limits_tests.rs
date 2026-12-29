@@ -91,7 +91,7 @@ fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     let instance = bridge.current_instance().expect("an instance");
 
     let running = Arc::clone(&bridge);
-    let action = std::thread::spawn(move || ErasedSearch::execute(&*running, "loop", None));
+    let action = std::thread::spawn(move || Search::execute(&*running, "loop", None));
     let waiting_since = std::time::Instant::now();
     while instance.running_for().is_none() {
         assert!(
@@ -637,7 +637,7 @@ fn the_published_list_answers_while_the_lane_call_runs_long() {
     let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
     let asking = Arc::clone(&bridge);
 
-    let listed = answers_within_three_seconds(move || ErasedSearch::entries(&*asking));
+    let listed = answers_within_three_seconds(move || Search::entries(&*asking));
 
     let titles: Vec<&str> = listed.iter().map(|entry| entry.title.as_str()).collect();
     assert_eq!(
@@ -693,7 +693,7 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
     let acting = Arc::clone(&bridge);
     std::thread::spawn(move || {
         torchsnap_base::best_effort::discard(
-            answered.send(ErasedSearch::execute(&*acting, "loop", None).is_err()),
+            answered.send(Search::execute(&*acting, "loop", None).is_err()),
             "the test may have given up",
         );
     });
@@ -729,7 +729,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         user_event_at: std::time::Instant::now(),
     };
 
-    let error = ErasedSearch::execute(&*bridge, "late", Some(stamp))
+    let error = Search::execute(&*bridge, "late", Some(stamp))
         .expect_err("the caller stops waiting before the answer");
 
     assert_eq!(format!("{error:#}"), "the gadget is still working on it");

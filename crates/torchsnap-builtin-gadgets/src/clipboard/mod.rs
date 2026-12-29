@@ -382,18 +382,16 @@ impl Gadget for ClipboardGadget {
     }
 }
 
-/// What the clipboard gadget's catalog entry does.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Command {
-    /// Switch the launcher to the clipboard history view.
-    ShowHistory,
-}
+/// The command of the gadget's one catalog entry, which switches the
+/// launcher to the history view.
+const SHOW_HISTORY: &str = "show-history";
 
+// One row and one command string, written out: the clipboard history is the
+// last native gadget, so no layer types commands or builds catalogs for it
+// (header of this crate's `lib.rs`).
 impl Search for ClipboardGadget {
-    type Command = Command;
-
-    fn entries(&self) -> Vec<CatalogEntry<Command>> {
-        vec![CatalogEntry {
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        Arc::from([CatalogEntry {
             id: "clipboard-history".into(),
             title: "Clipboard History".into(),
             subtitle: Some("Browse and paste from clipboard history".into()),
@@ -404,13 +402,14 @@ impl Search for ClipboardGadget {
                 "history".into(),
                 "copy".into(),
             ],
-            actions: Actions::new().primary("Open", Command::ShowHistory),
-        }]
+            actions: Actions::new().primary("Open", SHOW_HISTORY.to_owned()),
+        }])
     }
 
-    fn execute(&self, command: Command, _stamp: Option<UserStamp>) -> Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> Result<NativeOutcome> {
         match command {
-            Command::ShowHistory => Ok(NativeOutcome::open_view(HistoryView::NAME)),
+            SHOW_HISTORY => Ok(NativeOutcome::open_view(HistoryView::NAME)),
+            other => anyhow::bail!("the clipboard gadget has no command \"{other}\""),
         }
     }
 }

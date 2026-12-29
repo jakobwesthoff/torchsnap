@@ -190,7 +190,7 @@ fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
     let command =
         serde_json::json!({ "Do": format!("http-dismiss:{}", server.url("/")) }).to_string();
 
-    torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch::execute(
+    torchsnap_gadget_services::host_api::gadget_contract::Search::execute(
         &bridge,
         &command,
         Some(stamp),
@@ -237,7 +237,7 @@ fn a_search_may_start_a_request() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("requests-gadget", tmp.path());
 
-    ErasedSearch::search(&bridge, "go", None, SearchOrder::of_a_first_search());
+    Search::search(&bridge, "go", None, SearchOrder::of_a_first_search());
 
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert_eq!(lane.target().open_requests(), 1);

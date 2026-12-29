@@ -281,7 +281,7 @@ pub(crate) struct IconGrants<'a> {
 /// gadget's log.
 #[must_use = "warnings should be surfaced to the gadget's log"]
 pub(crate) fn accept_catalog_icons(
-    entries: &[native::CatalogEntry<String, Icon>],
+    entries: &[native::CatalogEntry<Icon>],
     grants: &IconGrants,
 ) -> (Vec<native::CatalogEntry>, Vec<String>) {
     let mut warnings = Vec::new();

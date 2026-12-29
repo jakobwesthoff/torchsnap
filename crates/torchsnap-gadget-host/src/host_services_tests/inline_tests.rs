@@ -12,7 +12,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
     InlineAnswer, InlineOffer, NativeOutcome,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -134,7 +134,7 @@ impl Gadget for ScriptedGadget {
     }
 }
 
-impl ErasedSearch for ScriptedGadget {
+impl Search for ScriptedGadget {
     fn search(
         &self,
         _query: &str,
@@ -768,7 +768,7 @@ struct FailingStart {
     ran: Arc<Mutex<Vec<String>>>,
 }
 
-impl ErasedSearch for FailingStart {
+impl Search for FailingStart {
     fn search(
         &self,
         _query: &str,

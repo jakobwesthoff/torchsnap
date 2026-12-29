@@ -9,7 +9,7 @@ use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 // =========================================================
@@ -75,7 +75,7 @@ struct GatedStart {
     release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
 }
 
-impl ErasedSearch for GatedStart {
+impl Search for GatedStart {
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }

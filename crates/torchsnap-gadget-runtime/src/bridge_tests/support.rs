@@ -314,7 +314,7 @@ pub(super) fn views_bridge_under(
 
 /// Runs the fixture's action `mode` and waits for its answer.
 pub(super) fn do_mode(bridge: &WasmGadgetBridge, mode: &str) {
-    ErasedSearch::execute(bridge, &serde_json::json!({ "Do": mode }).to_string(), None)
+    Search::execute(bridge, &serde_json::json!({ "Do": mode }).to_string(), None)
         .expect("the fixture takes the mode");
 }
 
@@ -758,7 +758,7 @@ pub(super) fn bridge_behind_a_busy_lane(
     );
     let instance = bridge.current_instance().expect("an instance");
     let running = Arc::clone(&bridge);
-    std::thread::spawn(move || ErasedSearch::execute(&*running, "loop", None));
+    std::thread::spawn(move || Search::execute(&*running, "loop", None));
     let waiting_since = std::time::Instant::now();
     while !instance.running_for().is_some_and(|spent| spent > busy) {
         assert!(

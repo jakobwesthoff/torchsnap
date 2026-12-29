@@ -35,7 +35,7 @@ use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
 
 /// A catalog entry as the gadget sent it, its icon not checked yet.
-pub type SentEntry = CatalogEntry<String, Icon>;
+pub type SentEntry = CatalogEntry<Icon>;
 
 /// The target of every record about a gadget's catalog.
 const TARGET: &str = "gadget.catalog";

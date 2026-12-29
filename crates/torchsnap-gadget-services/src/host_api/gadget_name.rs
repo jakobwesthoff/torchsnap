@@ -55,6 +55,8 @@ pub enum DisplayNameError {
 /// The list lives here, not with the gadgets, so that the name check and
 /// everything that installs gadgets need no knowledge of the native ones.
 /// A test in `gadget_loader` compares it with the labels the gadgets report.
+/// It holds one label, as native gadgets are on the way out (header of
+/// `torchsnap-builtin-gadgets`).
 pub const NATIVE_GADGET_LABELS: [&str; 1] = ["Clipboard"];
 
 /// The names no gadget may take before any gadget has loaded: the app's

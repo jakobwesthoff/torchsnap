@@ -47,10 +47,22 @@ fn catalog_entry_opens_the_history_view() {
     let entries = Search::entries(&gadget);
     assert_eq!(entries.len(), 1);
     let primary = entries[0].actions.primary.as_ref().expect("primary action");
-    assert_eq!(primary.command, Command::ShowHistory);
 
-    let outcome = Search::execute(&gadget, Command::ShowHistory, None).expect("runs");
+    let outcome = Search::execute(&gadget, &primary.command, None).expect("runs");
     assert_eq!(outcome, NativeOutcome::open_view("history"));
+}
+
+#[test]
+fn a_command_the_gadget_never_listed_is_an_error_naming_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gadget = gadget_with_data_dir(dir.path());
+
+    let error = Search::execute(&gadget, "wipe", None).expect_err("no such command");
+
+    assert_eq!(
+        error.to_string(),
+        "the clipboard gadget has no command \"wipe\""
+    );
 }
 
 #[test]

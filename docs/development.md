@@ -392,7 +392,7 @@ the crate that runs the step.
 | 6 | `start_search` in `windows/launcher/mod.rs`. |
 | 7 | `CoreLauncher::search` in `adapters/launcher.rs` starts the search on the runtime of `torchsnap-base`. |
 | 8 | `GadgetHost::search` in `lib.rs` asks every gadget on a blocking thread of its own and drops the answers of an older search. |
-| 9 | `search` belongs to `ErasedSearch`, the supertrait of `Gadget`, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
+| 9 | `search` belongs to `Search`, the supertrait of `Gadget`, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
 | 10 | `WasmGadgetInstance::search` in `runtime/instance.rs`, on wasmtime. |
 | 11 | The `sql-storage` host import in `runtime/host/sql.rs` of `torchsnap-gadget-runtime`. |
 | 12 | `GuestDatabase::query` in `guest_sql/mod.rs`, on the worker, under the rules of `torchsnap-gadget-sql`. |
@@ -405,8 +405,8 @@ The runtime holds the gadget's database itself, so a query goes
 straight to `torchsnap-storage`. The other imports, such as HTTP, the
 filesystem or settings, go through the gadget's capabilities in
 `torchsnap-gadget-services`. A built-in gadget implements `Search` of
-`host_api/gadget_contract.rs`, and the host calls it through the same
-`ErasedSearch::search`, with no runtime in between.
+`host_api/gadget_contract.rs` itself, so the host calls it with no runtime
+in between.
 
 ### The architecture rules
 

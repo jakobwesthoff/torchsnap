@@ -12,7 +12,7 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, InlineAnswer, NativeOutcome,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
 
@@ -210,7 +210,7 @@ struct OrderRecorder {
     orders: Mutex<Vec<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
 }
 
-impl ErasedSearch for OrderRecorder {
+impl Search for OrderRecorder {
     fn search(
         &self,
         _query: &str,

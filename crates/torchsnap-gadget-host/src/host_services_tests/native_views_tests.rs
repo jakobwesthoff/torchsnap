@@ -9,7 +9,7 @@ use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 /// A native view that is one markdown link, and reports a problem as
@@ -99,7 +99,7 @@ struct NativeGadget {
     ui: Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>>,
 }
 
-impl ErasedSearch for NativeGadget {
+impl Search for NativeGadget {
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }

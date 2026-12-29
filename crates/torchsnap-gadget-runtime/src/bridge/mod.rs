@@ -27,7 +27,7 @@ use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, GadgetResponse, NativeOutcome,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, Search};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
@@ -756,7 +756,7 @@ impl Gadget for WasmGadgetBridge {
 /// The component's command strings pass through unchanged: the
 /// component encoded them in `search()` and decodes them itself when
 /// `gadget-events.update` hands one back as an `action` event.
-impl ErasedSearch for WasmGadgetBridge {
+impl Search for WasmGadgetBridge {
     /// The list the running instance published, read without a guest
     /// call, the instance lock or the store lock, so it answers at once
     /// while a lane call runs or a start builds its instance. A gadget that

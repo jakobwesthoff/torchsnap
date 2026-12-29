@@ -21,10 +21,8 @@ as such, and a view lets you browse the history and paste an entry.
 A gadget implements the traits `Gadget` and `Search`. `Search` covers the
 launcher entries: what the gadget lists, what it finds for a query, and
 what happens when you run an entry. A gadget says what an entry does with a
-Rust type of its own, its `Command`. The clipboard manager's, for example,
-has `ShowHistory`, which opens the history view. The host never looks inside
-a command. It gets the command as JSON with the entry and hands it back to
-`execute` when you run the entry.
+command, a string of its own. The host never looks inside it. It hands the
+string back to `execute` when you run the entry.
 
 A gadget needs things from the operating system, such as the clipboard. Each
 of these is a trait in `ports`, in the gadgets' own terms. The app

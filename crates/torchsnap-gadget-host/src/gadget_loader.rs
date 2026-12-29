@@ -27,6 +27,9 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
 /// start.
+///
+/// It registers the clipboard history by name: it is the last native gadget,
+/// so there is no table of them (header of `torchsnap-builtin-gadgets`).
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,

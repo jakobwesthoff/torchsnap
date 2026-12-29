@@ -13,7 +13,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, NativeOutcome, ScoredEntry, ViewRequest,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
+use torchsnap_gadget_services::host_api::gadget_contract::{GadgetShortcut, Search};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -30,7 +30,7 @@ pub(super) struct ShortcutGadget {
     pub(super) on_press: Mutex<Option<NativeOutcome>>,
 }
 
-impl ErasedSearch for ShortcutGadget {
+impl Search for ShortcutGadget {
     fn search(
         &self,
         _query: &str,
@@ -239,7 +239,7 @@ impl CrashingProbe {
     }
 }
 
-impl ErasedSearch for CrashingGadget {
+impl Search for CrashingGadget {
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }
@@ -300,7 +300,7 @@ pub(super) struct StampGadget {
     pub(super) sink: SinkSlot,
 }
 
-impl ErasedSearch for StampGadget {
+impl Search for StampGadget {
     fn execute(
         &self,
         command: &str,
@@ -498,7 +498,7 @@ impl RefreshGadget {
     }
 }
 
-impl ErasedSearch for RefreshGadget {
+impl Search for RefreshGadget {
     fn search(
         &self,
         query: &str,

@@ -246,9 +246,7 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::gadget_contract::{
-    ErasedSearch, Gadget, GadgetEffectSink,
-};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetEffectSink, Search};
 use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -264,7 +262,7 @@ struct ProbeGadget {
     notes: Arc<Mutex<Option<HostNotes>>>,
 }
 
-impl ErasedSearch for ProbeGadget {
+impl Search for ProbeGadget {
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::none())
     }

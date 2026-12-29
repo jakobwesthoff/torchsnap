@@ -10,7 +10,7 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, NativeOutcome, ScoredEntry,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};
@@ -196,7 +196,7 @@ impl Gadget for MockGadget {
     }
 }
 
-impl ErasedSearch for MockGadget {
+impl Search for MockGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
         assert!(!self.panics_in_entries, "gadget bug in entries");
         Arc::from(self.catalog_entries.as_slice())
@@ -1685,7 +1685,7 @@ pub(crate) mod setting_dispatch {
         }
     }
 
-    impl ErasedSearch for RecordingGadget {
+    impl Search for RecordingGadget {
         fn execute(
             &self,
             _command: &str,

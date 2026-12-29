@@ -730,7 +730,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, GadgetResponse, NativeOutcome,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
@@ -738,7 +738,7 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 /// command says.
 struct CommandGadget;
 
-impl ErasedSearch for CommandGadget {
+impl Search for CommandGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
         ["fail", "pass"]
             .into_iter()
@@ -857,7 +857,7 @@ struct InlineGadget {
     ran: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
-impl ErasedSearch for InlineGadget {
+impl Search for InlineGadget {
     fn search(
         &self,
         _query: &str,
@@ -1324,7 +1324,7 @@ struct ViewGadget {
     search_prefixes: Vec<String>,
 }
 
-impl ErasedSearch for ViewGadget {
+impl Search for ViewGadget {
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
         Ok(NativeOutcome::dismiss())
     }
@@ -1773,7 +1773,7 @@ struct Gate {
     release: std::sync::mpsc::Receiver<()>,
 }
 
-impl ErasedSearch for GatedGadget {
+impl Search for GatedGadget {
     #[expect(
         clippy::disallowed_methods,
         reason = "the test waits for a host thread, which no GPUI executor drives"

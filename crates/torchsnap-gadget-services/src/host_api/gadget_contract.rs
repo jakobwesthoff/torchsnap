@@ -19,15 +19,11 @@
 // - Hybrid gadgets override both — the host calls both paths
 //   unconditionally.
 //
-// Search lives in two traits (ADR 6). `ErasedSearch` is what
-// the host calls: every action's command is an opaque string.
-// `Search` is what native gadgets implement, with their own
-// command type; a blanket impl provides `ErasedSearch` by
-// encoding commands to JSON. The WASM bridge implements
-// `ErasedSearch` directly and passes the component's command
-// strings through; its `entries()` is the catalog the component
-// published. `Gadget` has `ErasedSearch` as a supertrait, so the host
-// keeps holding object-safe `Arc<dyn Gadget>`.
+// `Search` is what the host calls, and every action's command is an
+// opaque string (ADR 6). The WASM bridge passes the component's command
+// strings through, and its `entries()` is the catalog the component
+// published. `Gadget` has `Search` as a supertrait, so the host keeps
+// holding object-safe `Arc<dyn Gadget>`.
 //
 // Gadgets receive `Arc<ProvisionedCaps>` at construction
 // via the factory-based registration API.
@@ -36,10 +32,7 @@
 use crate::host_api::search_order::SearchOrder;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use serde::{Serialize, de::DeserializeOwned};
-
-use crate::host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome, ScoredEntry};
+use crate::host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
 pub use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_manifest::GadgetId;
@@ -135,14 +128,14 @@ pub struct GadgetMessage(pub String);
 /// 4. `initialize_settings()` is called synchronously at startup
 /// 5. `enable()` is called on a background thread if `enabled.<id>`
 ///    is `true` in the settings store
-/// 6. `entries()` / `search()` (from [`ErasedSearch`]) are called
+/// 6. `entries()` / `search()` (from [`Search`]) are called
 ///    on every search keystroke
 /// 7. `execute()` is called with the triggered action's command
 /// 8. `setting_changed()` is called whenever a key in
 ///    `gadgets.<id>.*` changes at runtime
 /// 9. `disable()` is called when the user toggles the gadget off
 ///    or the app quits
-pub trait Gadget: ErasedSearch {
+pub trait Gadget: Search {
     fn id(&self) -> &GadgetId;
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {
@@ -314,11 +307,15 @@ pub struct SettingsActionReply {
 }
 
 // =========================================================
-// Search Traits
+// Search
 // =========================================================
 
 /// Search as the host calls it. Commands are opaque strings.
-pub trait ErasedSearch: Send + Sync {
+///
+/// A native gadget implements this itself, as a WASM gadget's bridge does.
+/// Native gadgets are on the way out, so no typed layer sits on top, and
+/// none should be added (header of `torchsnap-builtin-gadgets`).
+pub trait Search: Send + Sync {
     /// The entries the host matches against every query without a prefix.
     /// It is asked once per keystroke, so it answers from what the gadget
     /// holds and never waits on the gadget. A shared slice, so a gadget
@@ -345,96 +342,6 @@ pub trait ErasedSearch: Send + Sync {
     fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome>;
 }
 
-/// Search for native gadgets, typed by the gadget's command.
-pub trait Search: Send + Sync {
-    /// What an action does. Encoded to JSON when entries reach the
-    /// host and decoded when the user runs an action.
-    type Command: Serialize + DeserializeOwned;
-
-    fn entries(&self) -> Vec<CatalogEntry<Self::Command>> {
-        vec![]
-    }
-
-    fn search(
-        &self,
-        _query: &str,
-        _matched_prefix: Option<&str>,
-        _order: SearchOrder,
-    ) -> Option<GadgetResponse<Self::Command>> {
-        None
-    }
-
-    fn execute(
-        &self,
-        command: Self::Command,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<NativeOutcome>;
-}
-
-impl<T: Search> ErasedSearch for T {
-    fn entries(&self) -> Arc<[CatalogEntry]> {
-        encode_catalog(Search::entries(self))
-    }
-
-    fn search(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-        order: SearchOrder,
-    ) -> Option<GadgetResponse> {
-        Search::search(self, query, matched_prefix, order).map(encode_response)
-    }
-
-    fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        let command = serde_json::from_str::<T::Command>(command).context("command decode")?;
-        Search::execute(self, command, stamp)
-    }
-}
-
-fn encode_command<C: Serialize>(command: &C) -> Result<String, serde_json::Error> {
-    serde_json::to_string(command)
-}
-
-/// The catalog `entries` as the host matches it, every command encoded
-/// to JSON. An entry whose command does not encode is dropped and logged.
-fn encode_catalog<C: Serialize>(entries: Vec<CatalogEntry<C>>) -> Arc<[CatalogEntry]> {
-    encode_all(entries, |entry| entry.try_map_commands(encode_command)).into()
-}
-
-/// Encode every entry, dropping and logging the ones whose command
-/// does not encode. Dropping the whole entry instead of the one
-/// action keeps an entry from losing its primary action.
-fn encode_all<E, W>(entries: Vec<E>, encode: impl Fn(E) -> Result<W, serde_json::Error>) -> Vec<W> {
-    entries
-        .into_iter()
-        .filter_map(|entry| match encode(entry) {
-            Ok(entry) => Some(entry),
-            Err(e) => {
-                log::warn!("dropped an entry whose command could not be encoded: {e}");
-                None
-            }
-        })
-        .collect()
-}
-
-fn encode_scored<C: Serialize>(entries: Vec<ScoredEntry<C>>) -> Vec<ScoredEntry> {
-    encode_all(entries, |entry| entry.try_map_commands(encode_command))
-}
-
-fn encode_response<C: Serialize>(response: GadgetResponse<C>) -> GadgetResponse {
-    match response {
-        GadgetResponse::Results(results) => GadgetResponse::Results(encode_scored(results)),
-        GadgetResponse::WithInline { inline, results } => GadgetResponse::WithInline {
-            inline,
-            results: results.map(encode_scored),
-        },
-    }
-}
-
 #[cfg(test)]
-#[path = "gadget_contract_search_tests.rs"]
-mod search_tests;
-
-#[cfg(test)]
-#[path = "gadget_contract_settings_page_default_tests.rs"]
-mod settings_page_default_tests;
+#[path = "gadget_contract_tests.rs"]
+mod tests;
