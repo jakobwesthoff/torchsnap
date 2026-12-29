@@ -101,7 +101,7 @@ impl Banner {
         self
     }
 
-    /// A text button after the message, such as "Restart".
+    /// An outlined button after the message, such as "Restart".
     #[must_use]
     pub fn action(
         mut self,
@@ -211,7 +211,8 @@ impl RenderOnce for Banner {
                 f32::from(metrics.radius_md),
                 window,
                 cx,
-            );
+            )
+            .bordered(1.);
             stop_activation_keys(interactive(
                 div().id(("action", 0_usize)),
                 Accessible::labelled(Role::Button, label.clone()),
@@ -222,7 +223,9 @@ impl RenderOnce for Banner {
             .debug_selector(move || format!("{selector}-action"))
             .flex_none()
             .h(metrics.control_sm)
-            .px(px(6.))
+            .px(px(8.))
+            .border_1()
+            .border_color(edge(self.kind, tint, &palette))
             .flex()
             .items_center()
             .rounded(metrics.radius_md)

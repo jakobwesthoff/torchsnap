@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quit, Settings, Check for Updates and Developer Tools now come from a bundled
   gadget named Torchsnap Commands. Settings lists it as **Always on**, since you
   can't turn it off. If it crashes, **Restart** on its card starts it again.
+- The button in an error box of Settings, such as **Retry** or **Restart**, has
+  a border, so you can tell it from the text.
 - The gadget API is 0.18. Gadgets built for 0.17 no longer load until they are
   rebuilt with this SDK.
 - Gadget SDK (Rust): `Icon::HeroIcon`, `AssetIcon`, `AppIcon` and `DataUrl` are
