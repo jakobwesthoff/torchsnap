@@ -21,7 +21,7 @@ a prefix. A measurement on 2026-12-17 over an app launcher catalog of 240
 apps, one release build on the Linux development machine, counted 58
 allocations for a query with one hit (`Safari`) and 2337 for one with
 176 hits (`s`). These counts were taken while each hit's texts and actions were copied into
-its result. Since `33e30e340` and `7849e3c99` a hit points into the published
+its result. Since `25eb87450` and `b56ff291b` a hit points into the published
 list (`Hits::matched` in
 `crates/torchsnap-gadget-services/src/host_api/commands/types.rs`), so a match
 copies no entry. The counts have not been measured since.
