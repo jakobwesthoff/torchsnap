@@ -1276,10 +1276,15 @@ licences of the fonts and icons and the crate licences into one
 `packaging/linux/` holds the Linux counterparts, such as the desktop
 entry and the icons.
 
-`.github/workflows/ci.yml` runs `just fullcycle` and `just test-tools` on
-a macOS runner for every push to `main` and every pull request, and a
-second job checks that the crates without a UI toolkit compile on Linux
-and Windows. It runs only while the repository is public, and it needs no
+`.github/workflows/ci.yml` checks every push to `main` and every pull
+request:
+
+- `fullcycle` runs `just fullcycle` and `just test-tools` on macOS.
+- `visual` runs `just test-visual` on Linux.
+- `portable` checks that the crates without a UI toolkit compile on Linux
+  and Windows.
+
+The workflow runs only while the repository is public. It needs no
 secrets, since releases are built on a maintainer's machine.
 
 ## Visual tests
