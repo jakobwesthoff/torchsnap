@@ -127,12 +127,12 @@ pub enum SearchMessage {
         source: ResultSource,
         entries: Vec<SourcedEntry>,
     },
-    /// A gadget answered the search again, because it asked for a refresh.
-    /// The entries replace the ones of the gadget `source`, as a later
-    /// `Results` does, but the user did not type anything: the rows may
-    /// change under their eyes.
+    /// One source answered the search again, because its answer was out of
+    /// date. The entries replace the ones of `source`, as a later `Results`
+    /// does, but the user did not type anything: the rows may change under
+    /// their eyes.
     Refreshed {
-        source: GadgetId,
+        source: ResultSource,
         entries: Vec<SourcedEntry>,
     },
     /// The inline view that wins for this search, or `None` when no gadget

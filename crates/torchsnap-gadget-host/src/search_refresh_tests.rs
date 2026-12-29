@@ -9,6 +9,10 @@ use super::*;
 use torchsnap_gadget_runtime::runtime::clock::FakeClock;
 use torchsnap_gadget_runtime::runtime::lane::TimerCancel;
 
+fn rows_of(id: &str) -> ResultSource {
+    ResultSource::Gadget { id: gid(id) }
+}
+
 type TimerJob = Box<dyn FnOnce() + Send>;
 
 /// Timers the test fires by hand.
@@ -46,7 +50,7 @@ struct Rig {
     gate: Arc<RefreshGate>,
     clock: Arc<FakeClock>,
     timers: Arc<ManualTimers>,
-    runs: Arc<Mutex<Vec<GadgetId>>>,
+    runs: Arc<Mutex<Vec<ResultSource>>>,
 }
 
 fn rig() -> Rig {
@@ -57,7 +61,7 @@ fn rig() -> Rig {
     let gate = RefreshGate::new(
         clock.clone(),
         timers.clone(),
-        Arc::new(move |gadget| recorded.lock().expect("not poisoned").push(gadget)),
+        Arc::new(move |source| recorded.lock().expect("not poisoned").push(source)),
     );
     Rig {
         gate,
@@ -73,7 +77,10 @@ impl Rig {
             .lock()
             .expect("not poisoned")
             .iter()
-            .map(GadgetId::to_string)
+            .map(|source| match source {
+                ResultSource::Gadget { id } => id.to_string(),
+                ResultSource::Catalog => "catalogs".to_owned(),
+            })
             .collect()
     }
 }
@@ -82,7 +89,7 @@ impl Rig {
 fn the_first_ask_runs_at_once() {
     let rig = rig();
 
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
 
     assert_eq!(rig.runs(), ["weather"]);
     assert!(rig.timers.delays().is_empty());
@@ -91,11 +98,11 @@ fn the_first_ask_runs_at_once() {
 #[test]
 fn an_ask_inside_the_window_waits_for_its_end_and_later_asks_fold_into_it() {
     let rig = rig();
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
     rig.clock.advance(Duration::from_millis(100));
 
-    rig.gate.ask(&gid("weather"));
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
+    rig.gate.ask(&rows_of("weather"));
 
     assert_eq!(rig.runs(), ["weather"], "nothing runs inside the window");
     assert_eq!(
@@ -113,10 +120,10 @@ fn an_ask_inside_the_window_waits_for_its_end_and_later_asks_fold_into_it() {
 #[test]
 fn an_ask_after_the_window_runs_at_once() {
     let rig = rig();
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
     rig.clock.advance(REFRESH_WINDOW);
 
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
 
     assert_eq!(rig.runs(), ["weather", "weather"]);
 }
@@ -125,8 +132,8 @@ fn an_ask_after_the_window_runs_at_once() {
 fn gadgets_do_not_share_a_window() {
     let rig = rig();
 
-    rig.gate.ask(&gid("weather"));
-    rig.gate.ask(&gid("stocks"));
+    rig.gate.ask(&rows_of("weather"));
+    rig.gate.ask(&rows_of("stocks"));
 
     assert_eq!(rig.runs(), ["weather", "stocks"]);
 }
@@ -134,9 +141,9 @@ fn gadgets_do_not_share_a_window() {
 #[test]
 fn an_ask_while_the_gadget_answers_a_keystroke_runs_after_the_answer() {
     let rig = rig();
-    let keystroke = rig.gate.keystroke(&gid("weather"));
+    let keystroke = rig.gate.keystroke(&rows_of("weather"));
 
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
     assert!(rig.runs().is_empty(), "not while the keystroke search runs");
 
     drop(keystroke);
@@ -146,10 +153,10 @@ fn an_ask_while_the_gadget_answers_a_keystroke_runs_after_the_answer() {
 #[test]
 fn a_held_ask_that_meets_an_open_window_after_the_keystroke_waits_for_the_window() {
     let rig = rig();
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
     rig.clock.advance(Duration::from_millis(50));
-    let keystroke = rig.gate.keystroke(&gid("weather"));
-    rig.gate.ask(&gid("weather"));
+    let keystroke = rig.gate.keystroke(&rows_of("weather"));
+    rig.gate.ask(&rows_of("weather"));
 
     drop(keystroke);
 
@@ -163,10 +170,10 @@ fn a_held_ask_that_meets_an_open_window_after_the_keystroke_waits_for_the_window
 #[test]
 fn a_window_that_ends_during_a_keystroke_search_waits_for_the_search() {
     let rig = rig();
-    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
     rig.clock.advance(Duration::from_millis(100));
-    rig.gate.ask(&gid("weather"));
-    let keystroke = rig.gate.keystroke(&gid("weather"));
+    rig.gate.ask(&rows_of("weather"));
+    let keystroke = rig.gate.keystroke(&rows_of("weather"));
     rig.clock.advance(Duration::from_millis(150));
 
     rig.timers.fire_all();
@@ -180,7 +187,7 @@ fn a_window_that_ends_during_a_keystroke_search_waits_for_the_search() {
 fn a_keystroke_search_without_an_ask_runs_nothing() {
     let rig = rig();
 
-    drop(rig.gate.keystroke(&gid("weather")));
+    drop(rig.gate.keystroke(&rows_of("weather")));
 
     assert!(rig.runs().is_empty());
 }
@@ -190,7 +197,7 @@ fn a_keystroke_search_without_an_ask_runs_nothing() {
 fn a_window_that_ends_for_an_unknown_gadget_runs_nothing() {
     let rig = rig();
 
-    rig.gate.window_ended(&gid("nobody"));
+    rig.gate.window_ended(&rows_of("nobody"));
 
     assert!(rig.runs().is_empty());
     assert!(rig.timers.delays().is_empty());
@@ -205,7 +212,7 @@ fn a_keystroke_guard_of_an_unknown_gadget_ends_quietly() {
 
     drop(KeystrokeSearch {
         gate: Arc::clone(&rig.gate),
-        gadget: gid("nobody"),
+        source: rows_of("nobody"),
     });
 
     assert!(rig.runs().is_empty());
@@ -226,12 +233,12 @@ fn an_answer_of_another_search_is_not_recorded() {
     let newer = store.begin_search();
     hub.begin(newer, a_sink());
 
-    hub.record(older, &gid("weather"), "paris", None);
-    assert!(hub.ticket(&gid("weather")).is_none());
+    hub.record(older, &rows_of("weather"), "paris", None);
+    assert!(hub.ticket(&rows_of("weather")).is_none());
 
-    hub.record(newer, &gid("weather"), "paris", Some("w"));
+    hub.record(newer, &rows_of("weather"), "paris", Some("w"));
     let (_, searched) = hub
-        .ticket(&gid("weather"))
+        .ticket(&rows_of("weather"))
         .expect("the current search counts");
     assert_eq!(
         searched,
@@ -248,9 +255,9 @@ fn an_answer_without_a_search_on_screen_is_not_recorded() {
     let hub = RefreshHub::new();
     let generation = crate::entry_store::EntryStore::new().begin_search();
 
-    hub.record(generation, &gid("weather"), "paris", None);
+    hub.record(generation, &rows_of("weather"), "paris", None);
 
-    assert!(hub.ticket(&gid("weather")).is_none());
+    assert!(hub.ticket(&rows_of("weather")).is_none());
 }
 
 /// A gadget's refresh that has no host to run through, because none
@@ -258,14 +265,14 @@ fn an_answer_without_a_search_on_screen_is_not_recorded() {
 #[test]
 fn a_refresh_without_a_live_host_is_dropped() {
     let unbound = RefreshHub::new();
-    unbound.ask(&gid("weather"));
+    unbound.ask(&rows_of("weather"));
     let gone = RefreshHub::new();
     gone.bind(Weak::new());
-    gone.ask(&gid("weather"));
+    gone.ask(&rows_of("weather"));
 
     for hub in [&unbound, &gone] {
-        let gadgets = hub.gate.lock();
-        let state = &gadgets["weather"];
+        let sources = hub.gate.lock();
+        let state = &sources[&rows_of("weather")];
         assert!(state.last_run.is_some(), "the ask took its run");
         assert!(!state.held, "the ask is not held for later");
     }

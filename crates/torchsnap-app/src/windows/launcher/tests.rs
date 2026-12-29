@@ -2988,7 +2988,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[("alpha", &[Slot::Primary]), ("delta", &[])]),
         },
         vcx,
@@ -3025,7 +3025,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: unscored(&["new", "zeta", "alpha", "mu"]),
         },
         vcx,
@@ -3048,7 +3048,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
@@ -3072,7 +3072,7 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
@@ -3101,7 +3101,7 @@ fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_bac
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[
                 ("alpha", &[Slot::Primary]),
                 ("beta", &[Slot::Primary]),
@@ -3124,7 +3124,7 @@ fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAp
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: entries(&[
                 ("alpha", &[Slot::Primary, Slot::Copy]),
                 ("beta", &[Slot::Primary]),

@@ -417,8 +417,8 @@ fn a_refresh_that_changes_the_winner_sends_it_flagged_and_one_that_takes_it_back
     let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("r")));
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("r")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("r")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("r")));
 
     let lines = messages_of(&received);
     assert_eq!(
@@ -437,7 +437,7 @@ fn a_refresh_with_the_same_inline_sends_nothing() {
     let gadget = ScriptedGadget::new("r", vec![offering("r", "k", 500)]);
     let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("r")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("r")));
     assert_eq!(only(&messages_of(&received), "inline"), ["inline r/k"]);
 }
 
@@ -446,7 +446,7 @@ fn a_refresh_answer_without_rows_still_updates_the_inline() {
     let gadget = ScriptedGadget::new("r", vec![offering("r", "a", 500), offering("r", "b", 500)]);
     let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("r")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("r")));
     let lines = messages_of(&received);
     assert_eq!(
         only(&lines, "inline").last().map(String::as_str),
@@ -537,7 +537,7 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("calc")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("calc")));
     assert_eq!(
         only(&messages_of(&received), "inline")
             .last()
@@ -598,7 +598,7 @@ fn every_inline_message_goes_out_under_the_lock_that_picked_it() {
     let (sink, seen) = lock_watching_sink(&host);
 
     torchsnap_base::runtime::block_on(host.search("q", Arc::clone(&sink)));
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("r")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("r")));
     torchsnap_base::runtime::block_on(host.search("=1", Arc::clone(&sink)));
     torchsnap_base::runtime::block_on(host.search("=", Arc::clone(&sink)));
 
@@ -731,14 +731,17 @@ fn a_withdrawal_into_a_closed_sink_ends_the_search() {
     );
     torchsnap_base::runtime::block_on(host.search("q", sink));
     assert!(
-        host.refresh.ticket(&gid("b")).is_some(),
+        host.refresh.ticket(&gadget_rows("b")).is_some(),
         "the search is on screen"
     );
     open.store(false, Ordering::SeqCst);
 
     host.handle_setting_changed("enabled.a", serde_json::json!(false));
 
-    assert!(host.refresh.ticket(&gid("b")).is_none(), "the search ended");
+    assert!(
+        host.refresh.ticket(&gadget_rows("b")).is_none(),
+        "the search ended"
+    );
 }
 
 #[test]

@@ -106,7 +106,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
-        source: gid("weather"),
+        source: ResultSource::Gadget { id: gid("weather") },
         entries: vec![core_types::SourcedEntry::new(gid("weather"), entry)],
     };
 
@@ -114,7 +114,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         panic!("a refresh stays a refresh");
     };
 
-    assert_eq!(source, "weather");
+    assert_eq!(source, ResultSource::Gadget { id: gid("weather") });
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].title, "Weather");
 }
@@ -151,7 +151,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         actions: Actions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
-        source: gid("smileys"),
+        source: ResultSource::Gadget { id: gid("smileys") },
         entries: vec![core_types::SourcedEntry::new(gid("smileys"), entry)],
     };
 

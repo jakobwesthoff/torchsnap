@@ -27,6 +27,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_runtime::RuntimeTimers;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_runtime::runtime::lane::Timers;
+use torchsnap_gadget_services::host_api::commands::types::ResultSource;
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
@@ -34,73 +35,73 @@ use torchsnap_gadget_services::host_api::sinks::ResultSink;
 pub(crate) const REFRESH_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
-struct GadgetState {
+struct SourceState {
     last_run: Option<Instant>,
     /// An ask waits for the window to end or for the keystroke search.
     held: bool,
-    /// A timer will look at this gadget when the window ends.
+    /// A timer will look at this source when the window ends.
     timer_pending: bool,
-    /// How many keystroke searches of this gadget run now.
+    /// How many keystroke searches of this source run now.
     searching: usize,
 }
 
 pub(crate) struct RefreshGate {
     clock: Arc<dyn Clock>,
     timers: Arc<dyn Timers>,
-    run: Arc<dyn Fn(GadgetId) + Send + Sync>,
-    gadgets: Mutex<HashMap<GadgetId, GadgetState>>,
+    run: Arc<dyn Fn(ResultSource) + Send + Sync>,
+    sources: Mutex<HashMap<ResultSource, SourceState>>,
 }
 
-/// Held while a gadget answers a keystroke.
+/// Held while a source answers a keystroke.
 pub(crate) struct KeystrokeSearch {
     gate: Arc<RefreshGate>,
-    gadget: GadgetId,
+    source: ResultSource,
 }
 
 impl RefreshGate {
     pub(crate) fn new(
         clock: Arc<dyn Clock>,
         timers: Arc<dyn Timers>,
-        run: Arc<dyn Fn(GadgetId) + Send + Sync>,
+        run: Arc<dyn Fn(ResultSource) + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(Self {
             clock,
             timers,
             run,
-            gadgets: Mutex::new(HashMap::new()),
+            sources: Mutex::new(HashMap::new()),
         })
     }
 
-    /// The gadget asked for a refresh.
-    pub(crate) fn ask(self: &Arc<Self>, gadget: &GadgetId) {
+    /// What `source` answered is out of date.
+    pub(crate) fn ask(self: &Arc<Self>, source: &ResultSource) {
         let decision = {
-            let mut gadgets = self.lock();
-            let state = gadgets.entry(gadget.clone()).or_default();
+            let mut sources = self.lock();
+            let state = sources.entry(source.clone()).or_default();
             state.held = true;
             self.decide(state)
         };
-        self.carry_out(gadget, decision);
+        self.carry_out(source, decision);
     }
 
-    /// The gadget starts to answer a keystroke. The guard says when it is
+    /// The source starts to answer a keystroke. The guard says when it is
     /// done.
-    pub(crate) fn keystroke(self: &Arc<Self>, gadget: &GadgetId) -> KeystrokeSearch {
-        self.lock().entry(gadget.clone()).or_default().searching += 1;
+    pub(crate) fn keystroke(self: &Arc<Self>, source: &ResultSource) -> KeystrokeSearch {
+        self.lock().entry(source.clone()).or_default().searching += 1;
         KeystrokeSearch {
             gate: Arc::clone(self),
-            gadget: gadget.clone(),
+            source: source.clone(),
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<GadgetId, GadgetState>> {
-        self.gadgets
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ResultSource, SourceState>> {
+        self.sources
             .lock()
             .expect("the gate's lock is never held across a panic")
     }
 
-    /// What the held ask of a gadget does now. Runs under the lock; the
+    /// What the held ask of a source does now. Runs under the lock; the
     /// caller carries the decision out after it let go.
-    fn decide(&self, state: &mut GadgetState) -> GateDecision {
+    fn decide(&self, state: &mut SourceState) -> GateDecision {
         if !state.held || state.searching > 0 {
             return GateDecision::Nothing;
         }
@@ -121,29 +122,29 @@ impl RefreshGate {
         }
     }
 
-    fn carry_out(self: &Arc<Self>, gadget: &GadgetId, decision: GateDecision) {
+    fn carry_out(self: &Arc<Self>, source: &ResultSource, decision: GateDecision) {
         match decision {
             GateDecision::Nothing => {}
-            GateDecision::Run => (self.run)(gadget.clone()),
+            GateDecision::Run => (self.run)(source.clone()),
             GateDecision::Wait(delay) => {
                 let gate = Arc::clone(self);
-                let gadget = gadget.clone();
+                let source = source.clone();
                 self.timers
-                    .after(delay, Box::new(move || gate.window_ended(&gadget)));
+                    .after(delay, Box::new(move || gate.window_ended(&source)));
             }
         }
     }
 
-    fn window_ended(self: &Arc<Self>, gadget: &GadgetId) {
+    fn window_ended(self: &Arc<Self>, source: &ResultSource) {
         let decision = {
-            let mut gadgets = self.lock();
-            let Some(state) = gadgets.get_mut(gadget) else {
+            let mut sources = self.lock();
+            let Some(state) = sources.get_mut(source) else {
                 return;
             };
             state.timer_pending = false;
             self.decide(state)
         };
-        self.carry_out(gadget, decision);
+        self.carry_out(source, decision);
     }
 }
 
@@ -151,12 +152,12 @@ impl RefreshGate {
 // The search a refresh belongs to
 // =========================================================
 
-/// What a gadget was asked in the running search, so a refresh asks it the
+/// What a source was asked in the running search, so a refresh asks it the
 /// same.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Searched {
-    /// The text the gadget's `search` got (the query without a routed
-    /// prefix).
+    /// The text the source matched or the gadget's `search` got (the query
+    /// without a routed prefix).
     pub query: String,
     /// The prefix that routed the search to this gadget alone.
     pub prefix: Option<String>,
@@ -167,14 +168,14 @@ pub(crate) struct Searched {
 pub(crate) struct ActiveSearch {
     pub generation: SearchGeneration,
     pub sink: Arc<dyn ResultSink>,
-    /// The gadgets whose answer to a keystroke reached the sink.
-    pub searched: HashMap<GadgetId, Searched>,
+    /// The sources whose answer to a keystroke reached the sink.
+    pub searched: HashMap<ResultSource, Searched>,
 }
 
 /// The host a hub refreshes through, known once the host is shared.
 type HostSlot = Arc<OnceLock<Weak<GadgetHost>>>;
 
-/// Remembers the search on screen and decides when a gadget may refresh
+/// Remembers the search on screen and decides when a source may refresh
 /// its part of it.
 pub(crate) struct RefreshHub {
     gate: Arc<RefreshGate>,
@@ -188,11 +189,11 @@ impl RefreshHub {
     pub(crate) fn new() -> Arc<Self> {
         let host: HostSlot = Arc::new(OnceLock::new());
         let target = Arc::clone(&host);
-        let run = Arc::new(move |gadget: GadgetId| {
+        let run = Arc::new(move |source: ResultSource| {
             let Some(host) = target.get().and_then(Weak::upgrade) else {
                 return;
             };
-            torchsnap_base::runtime::spawn(async move { host.refresh_run(&gadget).await });
+            torchsnap_base::runtime::spawn(async move { host.refresh_run(&source).await });
         });
         Arc::new(Self {
             gate: RefreshGate::new(Arc::new(SystemClock), Arc::new(RuntimeTimers), run),
@@ -221,12 +222,12 @@ impl RefreshHub {
         });
     }
 
-    /// The gadget's answer to a keystroke of the search `generation`
+    /// The source's answer to a keystroke of the search `generation`
     /// reached the sink.
     pub(crate) fn record(
         &self,
         generation: SearchGeneration,
-        gadget: &GadgetId,
+        source: &ResultSource,
         query: &str,
         prefix: Option<&str>,
     ) {
@@ -235,7 +236,7 @@ impl RefreshHub {
             return;
         };
         active.searched.insert(
-            gadget.clone(),
+            source.clone(),
             Searched {
                 query: query.to_owned(),
                 prefix: prefix.map(str::to_owned),
@@ -243,10 +244,10 @@ impl RefreshHub {
         );
     }
 
-    /// The search on screen and what `gadget` was asked in it.
-    pub(crate) fn ticket(&self, gadget: &GadgetId) -> Option<(ActiveSearch, Searched)> {
+    /// The search on screen and what `source` was asked in it.
+    pub(crate) fn ticket(&self, source: &ResultSource) -> Option<(ActiveSearch, Searched)> {
         let active = self.lock().clone()?;
-        let searched = active.searched.get(gadget)?.clone();
+        let searched = active.searched.get(source)?.clone();
         Some((active, searched))
     }
 
@@ -262,13 +263,13 @@ impl RefreshHub {
         }
     }
 
-    /// The gadget asked for a refresh of its part of the search.
-    pub(crate) fn ask(&self, gadget: &GadgetId) {
-        self.gate.ask(gadget);
+    /// The part `source` has of the search on screen is out of date.
+    pub(crate) fn ask(&self, source: &ResultSource) {
+        self.gate.ask(source);
     }
 
-    pub(crate) fn keystroke(&self, gadget: &GadgetId) -> KeystrokeSearch {
-        self.gate.keystroke(gadget)
+    pub(crate) fn keystroke(&self, source: &ResultSource) -> KeystrokeSearch {
+        self.gate.keystroke(source)
     }
 
     /// The generation and sink of the search on screen.
@@ -297,14 +298,14 @@ enum GateDecision {
 impl Drop for KeystrokeSearch {
     fn drop(&mut self) {
         let decision = {
-            let mut gadgets = self.gate.lock();
-            let Some(state) = gadgets.get_mut(&self.gadget) else {
+            let mut sources = self.gate.lock();
+            let Some(state) = sources.get_mut(&self.source) else {
                 return;
             };
             state.searching -= 1;
             self.gate.decide(state)
         };
-        self.gate.carry_out(&self.gadget, decision);
+        self.gate.carry_out(&self.source, decision);
     }
 }
 

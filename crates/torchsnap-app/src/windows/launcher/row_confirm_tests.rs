@@ -484,7 +484,7 @@ fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppCon
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: vec![kept, note(1, "beta")],
         },
         cx,
@@ -503,7 +503,7 @@ fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppCo
     send(
         &port,
         SearchMessage::Refreshed {
-            source: gid("test"),
+            source: ResultSource::Gadget { id: gid("test") },
             entries: vec![note(0, "alpha"), note(1, "beta"), note(2, "gamma")],
         },
         cx,

@@ -102,7 +102,7 @@ fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     assert_eq!(titles(&received), ["results answer 1", "done"]);
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(
         titles(&received).last().map(String::as_str),
@@ -119,7 +119,7 @@ fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
 fn a_refresh_after_a_fan_out_search_asks_the_whole_query_without_a_prefix() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("weather");
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert!(
         titles(&received)
@@ -146,7 +146,7 @@ fn a_gadget_that_answered_nothing_is_searched_again_on_its_refresh() {
         "{before:?}"
     );
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(
         titles(&received).last().map(String::as_str),
@@ -160,7 +160,7 @@ fn a_refresh_that_answers_nothing_again_sends_nothing() {
         refreshing_host_whose_gadget("weather", |gadget| gadget.answer_nothing_to(2));
     let before = titles(&received);
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(titles(&received), before, "no batch, so nothing is evicted");
 }
@@ -169,7 +169,7 @@ fn a_refresh_that_answers_nothing_again_sends_nothing() {
 fn a_refresh_of_a_gadget_the_search_did_not_ask_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("somebody-else")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("somebody-else")));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -180,7 +180,7 @@ fn a_refresh_after_a_newer_search_began_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     host.entry_store.begin_search();
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(gadget.calls(), 1, "the gadget is not even asked");
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -193,7 +193,7 @@ fn a_refresh_whose_search_moved_on_while_the_gadget_answered_is_dropped() {
     let refreshing = {
         let host = Arc::clone(&host);
         std::thread::spawn(move || {
-            torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")))
+            torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")))
         })
     };
     entered
@@ -212,7 +212,7 @@ fn a_refresh_for_a_gadget_that_is_off_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     host.slots[0].enabled.store(false, Ordering::SeqCst);
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -223,7 +223,7 @@ fn a_refresh_after_the_search_ended_is_dropped() {
     let (host, gadget, _, sink, received, _arrived, _services) = refreshing_host("r:weather");
 
     host.end_search(&sink);
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -251,8 +251,8 @@ fn a_refresh_into_a_closed_sink_ends_the_search() {
     torchsnap_base::runtime::block_on(host.search("r:weather", sink));
     open.store(false, Ordering::SeqCst);
 
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
     assert_eq!(gadget.calls(), 2, "the second refresh finds no search");
 }

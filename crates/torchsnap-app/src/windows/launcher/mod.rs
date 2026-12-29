@@ -890,7 +890,7 @@ impl Launcher {
             }
             SearchMessage::Refreshed { source, entries } => {
                 let before = self.selected_entry().cloned();
-                self.merge_batch(ResultSource::Gadget { id: source }, entries, cx);
+                self.merge_batch(source, entries, cx);
                 let after = self.selected_entry();
                 if before
                     .as_ref()

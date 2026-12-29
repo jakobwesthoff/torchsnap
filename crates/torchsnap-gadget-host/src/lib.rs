@@ -273,7 +273,9 @@ impl GadgetEffectSink for ServicesSink {
             match effect {
                 Effect::ReportProblem(text) => report_problem(&self.status, gadget_id, text),
                 Effect::ClearProblem => self.status.set_problem(gadget_id, None),
-                Effect::RerunQuery => self.refresh.ask(gadget_id),
+                Effect::RerunQuery => self.refresh.ask(&ResultSource::Gadget {
+                    id: gadget_id.clone(),
+                }),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     torchsnap_base::record!(
                         self.console.for_gadget(gadget_id.as_str()),
@@ -347,7 +349,9 @@ fn apply_effects(
             (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
             (_, Effect::ReportProblem(text)) => report_problem(status, gadget_id, text),
             (_, Effect::ClearProblem) => status.set_problem(gadget_id, None),
-            (_, Effect::RerunQuery) => refresh.ask(gadget_id),
+            (_, Effect::RerunQuery) => refresh.ask(&ResultSource::Gadget {
+                id: gadget_id.clone(),
+            }),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
             (EntryPoint::Result, Effect::OpenSettings) => {
@@ -1586,11 +1590,15 @@ impl GadgetHost {
         self.refresh.end(sink);
     }
 
-    /// Runs `gadget_id`'s search again for the search on screen and sends
-    /// the answer as `Refreshed`. Dropped when the gadget was not asked in
-    /// that search, is off, or the search has moved on.
-    pub(crate) async fn refresh_run(&self, gadget_id: &GadgetId) {
-        let Some((search, searched)) = self.refresh.ticket(gadget_id) else {
+    /// Asks `source` again for the search on screen and sends the answer
+    /// as `Refreshed`. Dropped when the source was not asked in that
+    /// search, its gadget is off, or the search has moved on.
+    pub(crate) async fn refresh_run(&self, source: &ResultSource) {
+        // No search records the catalogs, so none of them is asked again.
+        let ResultSource::Gadget { id: gadget_id } = source else {
+            return;
+        };
+        let Some((search, searched)) = self.refresh.ticket(source) else {
             torchsnap_base::record!(
                 self.console.for_gadget(gadget_id.as_str()),
                 Debug,
@@ -1618,9 +1626,9 @@ impl GadgetHost {
         let Searched { query, prefix } = searched;
         let order = self.search_order(generation);
         let console = self.console.clone();
-        let source = gadget_id.clone();
+        let asked = gadget_id.clone();
         let response = torchsnap_base::runtime::spawn_blocking(move || {
-            call_in_search(&console, &source, "search", || {
+            call_in_search(&console, &asked, "search", || {
                 gadget.search(&query, prefix.as_deref(), order)
             })
         })
@@ -1643,7 +1651,7 @@ impl GadgetHost {
             closed |= search
                 .sink
                 .send(SearchMessage::Refreshed {
-                    source: gadget_id.to_owned(),
+                    source: source.clone(),
                     entries,
                 })
                 .is_err();
@@ -2025,7 +2033,8 @@ impl GadgetHost {
             // Held until the search sent `Done`: the gadget's answer is the
             // whole search, so a refresh of it comes after the search ends
             // and cannot overtake its batch or its end.
-            let keystroke = self.refresh.keystroke(&source);
+            let result_source = ResultSource::Gadget { id: source.clone() };
+            let keystroke = self.refresh.keystroke(&result_source);
             let searched_text = stripped.clone();
             let order = self.search_order(generation);
             let console = self.console.clone();
@@ -2050,7 +2059,7 @@ impl GadgetHost {
 
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
-                    source: ResultSource::Gadget { id: source.clone() },
+                    source: result_source.clone(),
                     entries,
                 }),
                 "the receiver may be gone",
@@ -2058,8 +2067,12 @@ impl GadgetHost {
             // A closed sink means the receiver is gone; the search ends
             // with this answer anyway.
             self.update_inline(generation, &source, inline, false, on_results);
-            self.refresh
-                .record(generation, &source, &searched_text, Some(&prefix_owned));
+            self.refresh.record(
+                generation,
+                &result_source,
+                &searched_text,
+                Some(&prefix_owned),
+            );
             self.finish_inline(generation, on_results);
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
@@ -2124,7 +2137,8 @@ impl GadgetHost {
             }
 
             let source = slot.gadget.id().clone();
-            keystrokes.insert(source.clone(), self.refresh.keystroke(&source));
+            let result_source = ResultSource::Gadget { id: source.clone() };
+            keystrokes.insert(source.clone(), self.refresh.keystroke(&result_source));
             let gadget = Arc::clone(&slot.gadget);
             let query = query_owned.clone();
             let may_offer = gadget.may_offer_inline();
@@ -2152,7 +2166,8 @@ impl GadgetHost {
             // Recorded whatever it answered: a gadget that skipped the search
             // (busy or starting) answers nothing and asks for this search
             // again once it can answer.
-            self.refresh.record(generation, &source, query, None);
+            let result_source = ResultSource::Gadget { id: source.clone() };
+            self.refresh.record(generation, &result_source, query, None);
 
             let Some(mut response) = response else {
                 keystrokes.remove(&source);

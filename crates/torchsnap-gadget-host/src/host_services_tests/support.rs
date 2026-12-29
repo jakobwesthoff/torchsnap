@@ -514,6 +514,11 @@ impl Gadget for RefreshGadget {
     }
 }
 
+/// The rows of the gadget `id`, as a source of a search.
+pub(super) fn gadget_rows(id: &str) -> ResultSource {
+    ResultSource::Gadget { id: gid(id) }
+}
+
 /// The messages a search sends, in order.
 pub(super) type Received = Arc<Mutex<Vec<SearchMessage>>>;
 
@@ -551,7 +556,11 @@ pub(super) fn messages_of(received: &Received) -> Vec<String> {
                     .join(",")
             ),
             SearchMessage::Refreshed { source, entries } => format!(
-                "refreshed {source} {}",
+                "refreshed {} {}",
+                match source {
+                    ResultSource::Gadget { id } => id.to_string(),
+                    ResultSource::Catalog => "catalogs".to_owned(),
+                },
                 entries
                     .iter()
                     .map(|e| e.inner.title.as_str())

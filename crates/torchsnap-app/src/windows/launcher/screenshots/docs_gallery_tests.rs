@@ -399,9 +399,7 @@ fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
     for message in search_messages(backend) {
         match message {
             SearchMessage::Results { source, entries } => set.apply_batch(source, entries),
-            SearchMessage::Refreshed { source, entries } => {
-                set.apply_batch(ResultSource::Gadget { id: source }, entries);
-            }
+            SearchMessage::Refreshed { source, entries } => set.apply_batch(source, entries),
             _ => {}
         }
     }
@@ -660,7 +658,7 @@ fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
             entries: vec![row_of("first")],
         },
         SearchMessage::Refreshed {
-            source: gid("b"),
+            source: ResultSource::Gadget { id: gid("b") },
             entries: vec![row_of("second")],
         },
         SearchMessage::Inline(None),

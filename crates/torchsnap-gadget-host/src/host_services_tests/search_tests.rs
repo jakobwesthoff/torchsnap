@@ -147,7 +147,7 @@ fn a_panic_in_a_refresh_leaves_the_shown_rows() {
     let (sink, received, _arrived) = collecting_sink();
     torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
 
-    torchsnap_base::runtime::block_on(fixture.host.refresh_run(&gid("broken")));
+    torchsnap_base::runtime::block_on(fixture.host.refresh_run(&gadget_rows("broken")));
 
     assert_eq!(titles(&received), ["results ", "results broken", "done"]);
     assert_eq!(
@@ -250,9 +250,9 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
     host.slots[0].running.store(true, Ordering::SeqCst);
 
     let _ = search_messages(&host, "plain");
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("recorder")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("recorder")));
     let _ = search_messages(&host, "o:prefixed");
-    torchsnap_base::runtime::block_on(host.refresh_run(&gid("recorder")));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("recorder")));
 
     let keys: Vec<_> = recorder
         .orders
