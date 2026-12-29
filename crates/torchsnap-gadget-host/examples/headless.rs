@@ -432,8 +432,8 @@ fn main() -> anyhow::Result<()> {
     control::start_control_server_reactor(launcher.clone(), &notifier, &settings);
 
     if let Some(text) = query {
-        // `enable()` of the gadgets runs in the background; the app
-        // launcher has no catalog until its first scan finishes.
+        // `enable()` of the gadgets runs in the background, and a gadget
+        // publishes its catalog only once it runs.
         std::thread::sleep(std::time::Duration::from_secs(3));
         let results = launcher.run_query(&text);
         println!("{}", json!({ "query": text, "results": results.len() }));

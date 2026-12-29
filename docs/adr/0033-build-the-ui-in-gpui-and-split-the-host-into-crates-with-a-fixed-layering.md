@@ -83,14 +83,12 @@ The layers and the bans between the crates: [ADR 86](0086-keep-the-crate-and-dep
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
-cache need from the system (`ClipboardOrigin`, `SystemActions`,
-`AppDiscovery`, `SettingsDiscovery`, `AppLookup`) are defined next to
-their users, and `torchsnap-app` implements them over the services of
-`torchsnap-platform` (`ApplicationLookup`, `Clipboard`, `Icons`, the
-discoveries, the system action services) and hands them to
-`register_builtin_gadgets`.
-The icon of an application comes from `Icons::file_icon_png`, which
-draws the representation AppKit picks for 256 points.
+cache need from the system, such as `SystemClipboard` and `AppLookup`, are
+defined next to their users, and `torchsnap-app` implements them over the
+services of `torchsnap-platform`, such as `Clipboard`, `ApplicationLookup`
+and `Icons`.
+The icon of an application comes from `Icons::file_icon`, which draws the
+representation AppKit picks for 256 points.
 
 A seam that other crates' tests need is a `test-support` feature of the
 crate that owns the code. Only dev-dependencies enable it, which the
