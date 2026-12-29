@@ -52,6 +52,6 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 
 ## Relations
 
-- Depends on: [Work out what each native gadget needs to become a WASM gadget](01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md)
+- Depends on: [Work out what the clipboard history needs to become a WASM gadget](01M8MKPGG152CAW8KQ2Z5KRE7V-work-out-what-the-clipboard-history-needs-to-become-a-wasm-gadget.md)
 
 Found by Fable in the review of 2026-11-29 (simplification).

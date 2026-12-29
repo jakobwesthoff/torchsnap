@@ -2,6 +2,8 @@
 title: "Work out what the clipboard history needs to become a WASM gadget"
 kind: investigation
 component: gadget-host
+status: needs-discussion
+horizon: next
 origin: review
 tags: [gpui-rewrite, review-2026-11-29, api-design, capabilities]
 ---
@@ -36,13 +38,32 @@ Read from `crates/torchsnap-builtin-gadgets/src/clipboard/` and `gadgets/gadget-
 - Speed and memory. The history is the gadget that handles the most sensitive data and runs the busiest watcher; the cost of an event per copy and of hundreds of entries through the tree boundary is to be measured.
 - Paste-back into the frontmost application and the "bring to front" bump are part of the same capability or an opener effect; check what the native gadget does today.
 
+## What the last native gadget keeps alive
+
+The clipboard history is the only gadget still compiled into the app. When it moves, more goes than the native view host:
+
+- `crates/torchsnap-builtin-gadgets` with its port, `register_builtin_gadgets`, `listed_metadata` and `NATIVE_GADGET_LABELS`.
+- Much of the `Gadget` trait (`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`). Counted outside tests on 2026-12-26, the WASM bridge alone overrides `abort_start`, `abort_calls`, `begin_shutdown` apart from the native view wrapper, `disable_by`, `set_crash_hook`, `set_host_notes`, `set_effect_sink`, `may_offer_inline` and `answers_root_query`, and the clipboard history alone overrides `ui()`. The trait can shrink to what the bridge needs, or the host can hold the bridge type directly.
+
+## Changes a decision
+
+ADR 0008 ("One `Gadget` trait"), ADR 0015 ("A native gadget returns its page from `Gadget::settings_page()`") and ADR 0046 ("Native gadgets keep `entries()`") describe native gadgets as a second kind that stays. Whoever adds a gadget feature after reading them builds it twice. This work ends in an ADR that amends these three. If the move is confirmed, the text could be:
+
+"A gadget is a WASM gadget. A native gadget stays only while it needs a capability that WASM gadgets do not have, and its module documentation names that capability. A new gadget feature is built for WASM gadgets, and for native ones only when a native gadget that stays needs it. The native view host goes with the last native gadget that has a view."
+
+Lost would be the freedom to write a quick gadget in the app itself.
+
+## Idea for discussion: capabilities only for signed gadgets
+
+Raised by Jakob on 2026-12-14 as one possible way, not decided. Watching the clipboard is too sensitive to offer every WASM gadget, and there is no good answer for it yet. Such a capability could be open only to gadgets that carry a particular signature of ours, meaning gadgets we have approved for it. Those could be our own gadgets that need it, or later third-party gadgets that went through a review with us, which we then sign because what they do with it is fine. The session should weigh this against the other ways to offer such a capability, or none.
+
 ## Open questions
 
 - Which of these is one new capability, and which are separate (a read-clipboard capability, a pasteboard event, an image preview call)?
-- Does the work package belong before or after the other native gadgets' needs are known (see the investigation of all native gadgets)? The clipboard history is likely the largest case, so it can lead.
 - Can `ui-host.notify` go in the same step, with the SDK queueing the message in the session itself?
 
 ## Decisions
 
+- Jakob, asqr round 95, 2026-11-30: the goal is to replace every native gadget with a WASM gadget where that is sensibly possible, fairly soon.
 - Jakob, asqr round 95, 2026-11-30: the clipboard history becomes a WASM gadget; the native view host is not kept for it. A session works out what that needs.
 - Jakob, 2026-12-14, review of the `torchsnap-clipboard` crate: when the crate is wired in, the WIT `clipboard` interface replaces `write-text` with `write`, which takes every format (text, HTML, RTF, files, PNG image) and a record of the marks `own-write` and `concealed`. Built in gadget API 0.17 (ADR 75). Reading stays closed; the read capability, the change event and the move itself remain this todo's work.
