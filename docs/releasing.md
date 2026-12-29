@@ -397,9 +397,8 @@ which macOS the update needs, and downloads nothing.
 
 With automatic checks on, the app asks the feed 10 seconds after it
 starts. On a first start it waits until the Welcome window is done, and
-then another 60 seconds.
-After that it looks at the clock every 15 minutes and checks again once
-the last successful check is 24 hours old. A failed check gets another
+then another 60 seconds. After that it looks at the clock every 15 minutes
+and checks again once the last successful check is 24 hours old. A failed check gets another
 try after an hour. `TORCHSNAP_UPDATE_INTERVAL=<seconds>` replaces the
 24 hours.
 

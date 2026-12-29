@@ -3,9 +3,9 @@
 This crate is Torchsnap's updater. It asks the update feed whether a newer
 release exists, downloads and checks the archive, and hands it to the app
 to put in place. On Linux it only reports that a newer release exists, and
-the app links to its release page. It also holds the state of the first-run welcome. You'll
-end up here when you change how an update is found, checked or installed,
-or what the welcome remembers.
+the app links to its release page. The crate also holds the state of the
+first-run welcome. You'll end up here when you change how an update is
+found, checked or installed, or what the welcome remembers.
 
 ## How it fits together
 

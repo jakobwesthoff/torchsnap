@@ -18,8 +18,9 @@ again after 30 seconds.
 
 ## Making a change
 
-Everything is in `src/lib.rs`: `catalog` builds the rows, `query` decides when a
-search asks again, and `FoundView` draws the line below the button.
+To change what a row shows or does, look at `catalog` in `src/lib.rs`. To change
+when a search asks for the list again, look at `query` there. `FoundView` draws
+the line below the button.
 
 > [!IMPORTANT]
 > Torchsnap counts how often you use an entry by its id, so keep the id the

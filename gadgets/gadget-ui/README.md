@@ -76,10 +76,10 @@ is promised to stay as it is.
 
 To add an effect, add it to `Effect` and give `Cmd` a constructor for it in
 `src/cmd.rs`. Name it in `Effect::honoured_in` there for the calls it works
-in, as the host drops an effect the function does not name. A WASM gadget's effects cross WIT, so the effect also
-needs a variant in the WIT world under `gadgets/gadget-sdk/wit/`, its
-encoding in the SDK's `src/effects.rs` and its decoding in the runtime's
-`src/bindings.rs`. A change to the WIT is a change of the gadget API, which
+in, as the host drops an effect the function does not name. A WASM gadget's
+effects cross WIT, so the effect also needs a variant in the WIT world under
+`gadgets/gadget-sdk/wit/`, its encoding in the SDK's `src/effects.rs` and its
+decoding in the runtime's `src/bindings.rs`. A change to the WIT is a change of the gadget API, which
 [the released-API check](../released-api/README.md) holds to a new
 version.
 

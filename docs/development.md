@@ -742,9 +742,10 @@ What reaches the log file, `torchsnap.log`, follows a few rules
 
 By default the file gets every `warn` and `error` record of the host and
 of the gadgets, also while the developer console is off. The setting
-`log_file.level` changes the lowest level it takes. Write
-through `Log::write`, `record!` or an `Operation`, or through the `log`
-crate, which reaches the file by the same rules. Don't read the log
+`log_file.level` changes the lowest level it takes.
+
+Write through `Log::write`, `record!` or an `Operation`, or through the
+`log` crate, which reaches the file by the same rules. Don't read the log
 setting yourself: ask the collector's `wants` or the logger's `enabled`
 before you format. With the level `off`, no record reaches the file.
 
@@ -771,8 +772,8 @@ file. So the host limits two kinds of lines for each gadget:
 
 Each kind may take 600 lines and 320 KiB per minute and gadget, and its
 messages are cut to 1 KiB. Warnings and errors have a budget of their own,
-so a flood of `info` lines can't push them out. All other host records are cut to 4 KiB and
-have no limit.
+so a flood of `info` lines can't push them out. All other host records are
+cut to 4 KiB and have no limit.
 
 The host tells a record about a capability call by two things: the
 record is written for a gadget (`Log::for_gadget`), and its target
@@ -1477,9 +1478,9 @@ built app, on a throw-away profile (see
 [Test instances](https://docs.torchsnap.app/control-api/#test-instances)).
 
 These tests are ignored, so `cargo test --workspace` and `just test`
-leave them out. `just test-control` runs them, on macOS only. We recommend a run when
-you change something they cover, such as showing the launcher or the
-control API itself.
+leave them out. `just test-control` runs them, on macOS only. We recommend
+a run when you change something they cover, such as showing the launcher or
+the control API itself.
 
 The tests start real app processes, and those open windows on your
 screen. So only one run can go at a time. The recipe holds a lock, and a
@@ -1487,8 +1488,8 @@ second run waits for the first. The lock goes away when a run ends or is
 killed, so there's nothing to clean up.
 
 > [!IMPORTANT]
-> Run `just test-control` in the logged-in session, such as in
-> the Terminal app. Over ssh, GPUI renders every window fully
+> Run `just test-control` in the logged-in session, such as in the
+> Terminal app. Over ssh, GPUI renders every window fully
 > transparent, and the screenshot test fails with "the screenshot has no
 > opaque pixel".
 

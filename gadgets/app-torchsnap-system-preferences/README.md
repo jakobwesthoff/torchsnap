@@ -14,8 +14,8 @@ shows on the gadget's card in **Settings**, and the pages of the last list stay.
 
 ## Making a change
 
-Everything is in `src/lib.rs`: `catalog` builds the rows, and `FoundView` draws
-the line below the button.
+To change what a row shows, look at `catalog` in `src/lib.rs`. `FoundView` there
+draws the line below the button.
 
 > [!IMPORTANT]
 > Torchsnap counts how often you use an entry by its id, so keep the id the
