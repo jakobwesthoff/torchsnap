@@ -77,6 +77,13 @@ impl Harness {
     fn open(&mut self) -> wasmtime::Result<Result<(), LaunchablesError>> {
         Host::open(&mut self.state, GuestKind::Application, "abc".into())
     }
+
+    /// The limit the host was given with the only open that reached it.
+    fn only_limit(&self) -> OpenLimit {
+        let limits = self.host.launchable_limits.lock().expect("not poisoned");
+        assert_eq!(limits.len(), 1, "one open");
+        limits[0].clone()
+    }
 }
 
 #[test]
@@ -225,6 +232,43 @@ fn a_failed_open_reaches_the_gadget_in_the_hosts_words() {
         matches!(&error, LaunchablesError::Other(why) if why == "unknown id"),
         "{error:?}"
     );
+}
+
+#[test]
+fn an_open_waits_until_the_deadline_of_its_call() {
+    let mut harness = after_a_user_action();
+    let started = Instant::now();
+    harness.state.budget.start(started, Duration::from_secs(10));
+
+    harness.open().expect("the call goes on").expect("opens");
+
+    assert_eq!(
+        harness.only_limit().deadline,
+        Some(started + Duration::from_secs(10))
+    );
+}
+
+#[test]
+fn an_open_is_cancelled_by_the_abort_flag_of_its_call() {
+    let mut harness = after_a_user_action();
+    harness
+        .state
+        .budget
+        .start(Instant::now(), Duration::from_secs(10));
+    let _abort = harness.state.budget.abort_handle();
+
+    harness.open().expect("the call goes on").expect("opens");
+
+    let cancel = harness
+        .only_limit()
+        .cancel
+        .expect("the open can be cancelled");
+    let flag = harness
+        .state
+        .budget
+        .abort_flag()
+        .expect("the call can be aborted");
+    assert!(Arc::ptr_eq(&cancel, &flag));
 }
 
 #[test]
