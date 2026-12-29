@@ -10,7 +10,6 @@ fn protected() -> Vec<ProtectedName> {
         ProtectedName::new(None, "Torchsnap"),
         ProtectedName::new(None, "Clipboard"),
         ProtectedName::new(None, "App Launcher"),
-        ProtectedName::new(None, "System Settings"),
         ProtectedName::new(Some(&gid("app-torchsnap-calculator")), "Calculator"),
         ProtectedName::new(Some(&gid("weather")), "Weather & Time"),
     ]
@@ -95,7 +94,6 @@ fn a_name_that_reads_as_a_protected_gadget_is_refused_and_names_it() {
         ("\u{441}alculator", "Calculator"),
         ("Clipboard", "Clipboard"),
         ("clip board", "Clipboard"),
-        ("System Settings", "System Settings"),
         ("App Launcher", "App Launcher"),
         // A capital I reads as a lowercase l in the system font; the
         // skeleton maps it so only before the name is folded.

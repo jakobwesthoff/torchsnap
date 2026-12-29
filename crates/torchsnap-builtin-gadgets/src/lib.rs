@@ -12,17 +12,12 @@
 pub mod app_launcher;
 pub mod clipboard;
 pub mod ports;
-pub mod system_preferences;
 
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata;
 
 /// The built-in gadgets Settings lists.
-pub fn listed_metadata() -> [GadgetMetadata; 3] {
-    [
-        app_launcher::metadata(),
-        clipboard::metadata(),
-        system_preferences::metadata(),
-    ]
+pub fn listed_metadata() -> [GadgetMetadata; 2] {
+    [app_launcher::metadata(), clipboard::metadata()]
 }
 
 #[cfg(test)]

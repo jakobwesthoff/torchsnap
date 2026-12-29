@@ -10,11 +10,9 @@
 // implements them over its platform services (`torchsnap-platform`)
 // and hands them in, so this crate never depends on the platform
 // crate (ADR 33): the clipboard origin of the clipboard gadget, the
-// discoveries of installed applications and system settings and the
-// icon of an application or a settings pane.
+// discovery of installed applications and the icon of an application.
 // =========================================================
 
 pub mod clipboard;
 pub mod icon;
 pub mod installed_apps;
-pub mod settings_discovery;

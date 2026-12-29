@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
-use torchsnap_builtin_gadgets::{app_launcher, clipboard, system_preferences};
+use torchsnap_builtin_gadgets::{app_launcher, clipboard};
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
@@ -22,8 +22,8 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 
 /// Register the gadgets compiled into the binary. They are tagged
 /// `Builtin`, which the Gadgets settings panel uses to suppress the
-/// uninstall action. The app launcher and the system settings gadget
-/// list what the embedding application's discoveries find.
+/// uninstall action. The app launcher lists what the embedding
+/// application's discovery finds.
 ///
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
@@ -32,8 +32,6 @@ pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,
     app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
-    settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
-    + 'static,
     system_clipboard: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard,
     >,
@@ -50,25 +48,6 @@ pub fn register_builtin_gadgets(
         host,
         app_launcher::gadget_id(),
         app_launcher::metadata().label,
-        outcome,
-    );
-    let outcome = host.register_with_caps::<system_preferences::SystemPreferencesGadget, _>(
-        system_preferences::gadget_id(),
-        system_preferences::SystemPreferencesGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(system_preferences::SystemPreferencesGadget::new(
-                caps,
-                settings_discovery,
-            ))
-        },
-        GadgetSourceKind::Builtin,
-    );
-    report_builtin(
-        host,
-        system_preferences::gadget_id(),
-        system_preferences::metadata().label,
         outcome,
     );
     let outcome = host.register_with_caps::<clipboard::ClipboardGadget, _>(

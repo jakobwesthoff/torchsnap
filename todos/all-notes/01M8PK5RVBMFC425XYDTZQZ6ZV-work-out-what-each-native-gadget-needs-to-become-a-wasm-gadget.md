@@ -16,8 +16,7 @@ Jakob's goal (asqr round 95, 2026-11-30) is to replace every native gadget with 
 The gadgets compiled into the app are in `crates/torchsnap-builtin-gadgets/src/`. What each uses that a WASM gadget cannot have yet, read from the code on 2026-11-30 and corrected on 2026-12-26 (to be verified in the session):
 
 - Clipboard history (`clipboard/`, the only one with its own view): a pasteboard read and change event (writing every format with the own-write and concealed marks exists since gadget API 0.17, `clipboard.write`), image files and previews on the host's image pool, the native view host. Its own work package is in the todo linked below.
-- Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the `InstalledApps` port, which the app implements over the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. Settled: it moves over the `launchables` interface below, after the system settings.
-- System preferences (`system_preferences.rs`, id `app-torchsnap-system-preferences`): lists the settings panes through `SettingsDiscovery`, with their icons, and opens a pane through the same trait. Settled: it moves first, over the same interface.
+- Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the `InstalledApps` port, which the app implements over the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. Settled: it moves over the `launchables` interface below.
 
 All of them also take host services through traits (`crates/torchsnap-builtin-gadgets/src/ports/`); a WASM gadget gets the same through capabilities, so each trait is a candidate for a capability or a reason to stay.
 
@@ -30,7 +29,7 @@ An application and a settings pane are the same to a gadget: an id, a name, furt
 - The manifest grants each kind by name, and the install review shows one line per kind.
 - One new icon variant draws the icon of either kind. The gadget never holds the picture.
 
-The host makes the ids, and they stay as they are today, so the launcher keeps its use history: the bundle path of an application and the bundle identifier of a pane on macOS, the desktop file ID of both on Linux. To a gadget an id is a text it hands back unchanged. A path to reveal is a field of its own.
+The host makes the ids, each a hash of the name the system knows the thing by. To a gadget an id is a text it hands back unchanged. A path to reveal is a field of its own. The launcher keeps its use history by id, so a gadget that moves needs a migration of the frecency database, as the system settings have one in `crates/torchsnap-gadget-services/src/host_api/frecency/schema.rs`. The application launcher needs the same for its ids, which are the bundle path on macOS and the desktop file ID on Linux.
 
 Each gadget holds its own list and decides when to ask for a new one. The host scans only when asked. It keeps the table from id to path of the last successful scan and the icon files, and both serve every gadget.
 
@@ -42,12 +41,12 @@ Alternatives that were left out:
 
 ## Context for the session
 
-- The WASM gadgets in the repository: calculator, bangs, emoji-picker, open-url, awake, dictionary, calendar, commands and system commands (bundled), plus hello-world, zerotier and the template `com-example-template` under `gadgets/`.
+- The WASM gadgets in the repository: calculator, bangs, emoji-picker, open-url, awake, dictionary, calendar, commands, system commands and system settings (bundled), plus hello-world, zerotier and the template `com-example-template` under `gadgets/`.
 - The WIT interfaces a gadget can import are in `gadgets/gadget-sdk/wit/deps/host/host.wit`: logging, clipboard (write only), app-commands, system-actions, dark-mode, sql-storage, frecency, settings, opener, requests, http, filesystem, assets, command, platform, path-resolver, website-metadata, and the `ui-host` import.
 - Open work that bears on it: the native view host and `ui-host.notify` (clipboard todo below), the twin platform traits (`01M8MJN4F1P8QYT5VGHECMVA8G-move-the-service-traits-the-built-in-gadgets-and-the-platform-crate.md`), the notification host API for WASM gadgets (`01M414X1HQ141VAAEC7AJ0Y7X6-add-a-notification-host-api-for-wasm-gadgets.md`).
 - If many native gadgets move, the traits of `crates/torchsnap-builtin-gadgets/src/ports/` and the adapters over them in `torchsnap-app` shrink or go, which changes the weighing of the platform-traits todo.
-- What the shared trait costs (counted outside tests on 2026-12-26, cleanup review): of the methods of `Gadget` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`, nine are overridden by the WASM bridge alone (`abort_start`, `abort_calls`, `begin_shutdown` apart from the native view wrapper, `disable_by`, `set_crash_hook`, `set_host_notes`, `set_effect_sink`, `may_offer_inline`, `answers_root_query`); `has_disable` is overridden by three native gadgets only to say "skip me at quit"; `ui()` by the clipboard gadget alone. If every native gadget moves, the trait can shrink to what the bridge needs, or the host can hold the bridge type directly.
-- The application launcher and the system preferences gadget repeat each other (read on 2026-12-26): the settings page with one "Rescan now" button, the reply of `rescan`, the text that counts what was found, and the loop that draws and caches icons (`extract_icons` and `cache_pane_icons`). A shared helper was considered and left out, as both gadgets may move. If they stay native, reconsider it.
+- What the shared trait costs (counted outside tests on 2026-12-26, cleanup review): of the methods of `Gadget` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`, nine are overridden by the WASM bridge alone (`abort_start`, `abort_calls`, `begin_shutdown` apart from the native view wrapper, `disable_by`, `set_crash_hook`, `set_host_notes`, `set_effect_sink`, `may_offer_inline`, `answers_root_query`); `has_disable` is overridden by the app launcher only to say "skip me at quit"; `ui()` by the clipboard gadget alone. If every native gadget moves, the trait can shrink to what the bridge needs, or the host can hold the bridge type directly.
+- The application launcher has a settings page with one "Rescan now" button and a loop that draws and caches icons. The System Settings gadget shows how a WASM gadget does without the loop: it shows the icon of each entry it lists.
 
 ## Changes a decision
 

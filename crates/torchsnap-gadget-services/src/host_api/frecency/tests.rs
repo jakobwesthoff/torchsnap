@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
@@ -718,4 +719,59 @@ fn the_age_sweep_does_not_keep_the_store_alive_and_ends_with_it() {
 
     assert!(weak.upgrade().is_none());
     assert_eq!(time.armed_live(), 0, "the dropped store cancelled its fire");
+}
+
+/// A settings page used under its system id, as the native System Settings
+/// gadget recorded it, counts for the row the WASM gadget shows, whose id is
+/// the host's hash of that system id. That holds for events under the
+/// gadget's id from before the rename, too.
+#[test]
+fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
+    const GADGET: &str = "app-torchsnap-system-preferences";
+    const OLD_GADGET: &str = "system-preferences";
+    const PAGE: &str = "com.apple.Displays-Settings.extension";
+    let dir = tempfile::tempdir().expect("tempdir");
+    let day = 24 * 60 * 60 * 1000;
+    let recent = now_unix_ms() - day;
+    {
+        let db = SqlStorage::open(
+            dir.path().join("frecency.sqlite3"),
+            &schema::MIGRATIONS[..1],
+        )
+        .expect("opens the database of the native gadget");
+        for (gadget, item, timestamp) in [
+            (GADGET, PAGE, recent),
+            (OLD_GADGET, PAGE, recent - day),
+            ("app-torchsnap-calculator", "1+1", recent),
+        ] {
+            db.execute(
+                "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
+                &[
+                    SqlValue::from(gadget),
+                    SqlValue::from(item),
+                    SqlValue::from(timestamp),
+                ],
+            )
+            .expect("inserts");
+        }
+    }
+
+    // The app renames the gadgets before it opens the store.
+    FrecencyStore::rename_gadgets(dir.path(), &[(gid(OLD_GADGET), gid(GADGET))]).expect("renames");
+    let store = FrecencyStore::open(
+        dir.path(),
+        &SettingsNotifier::new(),
+        &MemorySettings::with_keys(&[]),
+    )
+    .expect("opens");
+
+    let row = address(GADGET, &torchsnap_storage::StorageKey::new(PAGE));
+    assert_eq!(
+        store.score(&row),
+        compute_score(&[recent, recent - day], now_unix_ms())
+    );
+    assert_eq!(
+        events_of(dir.path(), "app-torchsnap-calculator"),
+        [("1+1".to_owned(), recent)]
+    );
 }

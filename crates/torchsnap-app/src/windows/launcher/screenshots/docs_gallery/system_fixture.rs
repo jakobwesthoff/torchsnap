@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The apps and settings panes a docs picture's native gadgets find.
+//! The apps and settings panes a docs picture's gadgets find.
 //!
 //! The App Launcher and System Settings gadgets list what the platform's
 //! discoveries return, and draw the icons of what they list. A scene names

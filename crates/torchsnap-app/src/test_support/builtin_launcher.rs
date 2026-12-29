@@ -9,8 +9,8 @@
 //! The docs gallery asks it for the rows and views the gadgets answer a
 //! query with, so the pictures of those come from the gadgets and the
 //! host rather than from text written into a scene. It registers the
-//! gadgets as `core::start` does, over the discoveries and icons of the
-//! platform it is given. What a [`Setup`] adds to that is only what a
+//! gadgets as `core::start` does, over the discovery of applications and
+//! the icons of the platform it is given. What a [`Setup`] adds to that is only what a
 //! picture needs from outside the process: the pages the website metadata
 //! service fetches, settings written before the gadgets start and a history
 //! for the clipboard gadget to start with.
@@ -38,7 +38,7 @@ use torchsnap_platform::Platform;
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::clipboard::PlatformClipboard;
-use crate::adapters::discovery::{PlatformApps, PlatformPanes};
+use crate::adapters::discovery::PlatformApps;
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launchables::PlatformLaunchables;
 use crate::adapters::launcher::CoreLauncher;
@@ -187,10 +187,6 @@ impl BuiltinLauncher {
             Arc::clone(&platform.app_launcher),
             Arc::clone(&platform.icons),
         );
-        let settings_discovery = PlatformPanes::new(
-            Arc::clone(&platform.system_settings),
-            Arc::clone(&platform.icons),
-        );
         let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),
@@ -235,7 +231,6 @@ impl BuiltinLauncher {
                 &mut host,
                 &context,
                 app_discovery,
-                settings_discovery,
                 clipboard,
             ),
             Native::SeededClipboard(entries) => host

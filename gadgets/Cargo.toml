@@ -30,6 +30,7 @@ members = [
     "app-torchsnap-calendar",
     "app-torchsnap-builtin-commands",
     "app-torchsnap-system-commands",
+    "app-torchsnap-system-preferences",
     "app-torchsnap-bangs",
     "app-torchsnap-emoji-picker",
     "app-torchsnap-open-url",

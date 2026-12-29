@@ -444,7 +444,12 @@ fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
 
 #[test]
 fn the_system_settings_scene_finds_the_sound_pane() {
-    let backend = stand_in_backend(&rows::GADGET_SYSTEM_PREFERENCES);
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-system-preferences", Edge::Host).is_none() {
+        return;
+    }
+    let backend = rows::stand_in_backend(&rows::GADGET_SYSTEM_PREFERENCES);
 
     let found = rows_of(&backend);
 
@@ -601,7 +606,7 @@ fn a_command_row_settles_with_its_hero_icon() {
 
 #[test]
 #[ignore = "renders pictures with stand-in icons; `just docs-gallery` runs it"]
-fn docs_gallery_stand_in_native_rows() {
+fn docs_gallery_stand_in_system_rows() {
     for scene in [
         &rows::SEARCH,
         &rows::GADGET_APP_LAUNCHER,

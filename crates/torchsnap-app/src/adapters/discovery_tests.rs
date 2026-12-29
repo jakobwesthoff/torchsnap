@@ -7,9 +7,8 @@ use std::path::PathBuf;
 
 use torchsnap_base::error::{Chain, find_source};
 use torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps as CoreInstalledApps;
-use torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
 use torchsnap_platform::fake::Fake;
-use torchsnap_platform::{DiscoveredApp, IconImage, PlatformError, SettingsPane};
+use torchsnap_platform::{DiscoveredApp, IconImage, PlatformError};
 
 use super::*;
 
@@ -40,15 +39,6 @@ fn safari() -> DiscoveredApp {
     }
 }
 
-fn wifi() -> SettingsPane {
-    SettingsPane {
-        id: "com.apple.wifi-settings-extension".to_owned(),
-        name: "Wi-Fi".to_owned(),
-        keywords: vec!["WLAN".to_owned()],
-        icon_source: PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex"),
-    }
-}
-
 fn apps_of(fake: &Fake) -> PlatformApps {
     let platform = fake.platform();
     PlatformApps::new(
@@ -56,11 +46,6 @@ fn apps_of(fake: &Fake) -> PlatformApps {
         platform.app_launcher,
         platform.icons,
     )
-}
-
-fn panes_of(fake: &Fake) -> PlatformPanes {
-    let platform = fake.platform();
-    PlatformPanes::new(platform.system_settings, platform.icons)
 }
 
 #[test]
@@ -183,7 +168,6 @@ fn the_icon_theme_is_the_platforms() {
     fake.state().icon_theme = Some("Adwaita".to_owned());
 
     assert_eq!(apps_of(&fake).icon_theme().as_deref(), Some("Adwaita"));
-    assert_eq!(panes_of(&fake).icon_theme().as_deref(), Some("Adwaita"));
 }
 
 #[test]
@@ -203,98 +187,6 @@ fn an_icon_that_cannot_be_drawn_is_an_error() {
         "{}",
         Chain(&error)
     );
-}
-
-#[test]
-fn a_pane_carries_its_keywords_and_icon_source() {
-    let fake = Fake::new();
-    fake.state().settings_panes = vec![wifi()];
-
-    let panes = panes_of(&fake)
-        .discover()
-        .expect("the fake lists its panes");
-
-    assert_eq!(panes.len(), 1);
-    assert_eq!(panes[0].id, "com.apple.wifi-settings-extension");
-    assert_eq!(panes[0].name, "Wi-Fi");
-    assert_eq!(panes[0].keywords, ["WLAN"]);
-    assert_eq!(
-        panes[0].icon_source,
-        PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex")
-    );
-    assert_eq!(panes[0].icon, None);
-}
-
-#[test]
-fn a_pane_icon_is_drawn_from_its_bundle() {
-    let fake = Fake::new();
-    fake.state().settings_panes = vec![wifi()];
-    fake.state().file_icons.insert(wifi().icon_source, png(2));
-    let panes = panes_of(&fake);
-    let pane = panes.discover().expect("listed").remove(0);
-
-    let icon = picture(
-        panes
-            .icon(&pane.icon_source)
-            .expect("drawn")
-            .expect("an icon"),
-    );
-
-    assert_eq!((icon.width(), icon.height()), (2, 2));
-}
-
-#[test]
-fn a_pane_opens_through_the_platforms_system_settings() {
-    let fake = Fake::new();
-    let panes = panes_of(&fake);
-
-    panes
-        .open(
-            "com.apple.wifi-settings-extension",
-            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
-        )
-        .expect("opened");
-
-    assert!(
-        fake.calls()
-            .contains(&"SystemSettings::open com.apple.wifi-settings-extension".to_owned()),
-        "{:?}",
-        fake.calls()
-    );
-}
-
-#[test]
-fn a_failed_open_is_an_open_error_with_the_platforms_cause() {
-    let fake = Fake::new();
-    fake.fail("SystemSettings::open");
-
-    let error = panes_of(&fake)
-        .open(
-            "com.apple.wifi-settings-extension",
-            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
-        )
-        .expect_err("the platform fails");
-
-    assert!(matches!(error, SettingsDiscoveryError::Open(_)), "{error}");
-    assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
-}
-
-#[test]
-fn a_failed_pane_listing_is_an_error() {
-    let fake = Fake::new();
-    fake.fail("SystemSettings::panes");
-
-    let error = panes_of(&fake)
-        .discover()
-        .err()
-        .expect("the failure reaches the gadget");
-
-    assert!(matches!(error, SettingsDiscoveryError::Scan(_)), "{error}");
-    assert_eq!(
-        Chain(&error).to_string(),
-        "list the settings panes: SystemSettings::panes failed: set to fail by the test"
-    );
-    assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
 }
 
 #[test]

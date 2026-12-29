@@ -595,10 +595,6 @@ fn a_settings_pane_is_found_and_ready_to_open() {
     assert_eq!(pane["source"], "app-torchsnap-system-preferences", "{pane}");
     assert_eq!(pane["actions"], json!(["primary"]), "{pane}");
     assert!(pane["icon"].is_string(), "{pane}");
-    assert!(
-        pane["id"].as_str().expect("a string").contains("Displays"),
-        "the id names the pane: {pane}"
-    );
     assert!(app.visible(), "nothing ran, so the launcher stays");
     let windows = app.call("windows", Value::Null);
     assert_eq!(windows["windows"].as_array().expect("a list").len(), 5);

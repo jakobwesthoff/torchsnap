@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Core's app and settings discovery traits over the platform.
+//! Core's app discovery trait over the platform.
 //!
-//! Core's app launcher and system settings gadgets list what these
-//! find; the platform crate does the finding and draws the icons.
+//! Core's app launcher gadget lists what it finds; the platform crate
+//! does the finding and draws the icons.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,11 +15,8 @@ use anyhow::Context;
 use image::DynamicImage;
 use torchsnap_builtin_gadgets::ports::icon::SystemIcon;
 use torchsnap_builtin_gadgets::ports::installed_apps::{self as core_apps, InstalledAppsError};
-use torchsnap_builtin_gadgets::ports::settings_discovery::{
-    self as core_panes, SettingsDiscoveryError,
-};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
-use torchsnap_platform::{AppDiscovery, AppLauncher, IconImage, Icons, SystemSettings};
+use torchsnap_platform::{AppDiscovery, AppLauncher, IconImage, Icons};
 
 use super::host_services::platform_limit;
 
@@ -102,53 +99,6 @@ impl core_apps::InstalledApps for PlatformApps {
 
     fn icon_theme(&self) -> Option<String> {
         self.icons.icon_theme()
-    }
-}
-
-/// The panes of the system settings, for core's system settings gadget.
-pub struct PlatformPanes {
-    panes: Arc<dyn SystemSettings>,
-    icons: Arc<dyn Icons>,
-}
-
-impl PlatformPanes {
-    pub fn new(panes: Arc<dyn SystemSettings>, icons: Arc<dyn Icons>) -> Self {
-        Self { panes, icons }
-    }
-}
-
-impl core_panes::SettingsDiscovery for PlatformPanes {
-    fn discover(&self) -> Result<Vec<core_panes::SettingsPane>, SettingsDiscoveryError> {
-        let panes = self
-            .panes
-            .panes()
-            .map_err(|error| SettingsDiscoveryError::Scan(error.into()))?;
-        Ok(panes
-            .into_iter()
-            .map(|pane| core_panes::SettingsPane {
-                id: pane.id,
-                name: pane.name,
-                keywords: pane.keywords,
-                icon_source: pane.icon_source,
-                icon: None,
-            })
-            .collect())
-    }
-
-    fn icon(&self, source: &Path) -> Result<Option<SystemIcon>, SettingsDiscoveryError> {
-        system_icon(self.icons.as_ref(), source)
-            .map(Some)
-            .map_err(|error| SettingsDiscoveryError::Icon(error.into()))
-    }
-
-    fn icon_theme(&self) -> Option<String> {
-        self.icons.icon_theme()
-    }
-
-    fn open(&self, pane_id: &str, limit: &HostOpenLimit) -> Result<(), SettingsDiscoveryError> {
-        self.panes
-            .open(pane_id, &platform_limit(limit))
-            .map_err(|error| SettingsDiscoveryError::Open(error.into()))
     }
 }
 

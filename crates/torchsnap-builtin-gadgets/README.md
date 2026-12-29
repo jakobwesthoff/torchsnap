@@ -19,8 +19,6 @@ that you can search for and run:
 
 - `app_launcher` offers the installed applications, to open them. It
   keeps them in memory and refreshes the list in the background.
-- `system_preferences` offers the panes of the system settings, to open
-  them.
 - `clipboard` is a clipboard manager. It records each clipboard change,
   except passwords that are marked as such, and a view lets you browse the history and paste an
   entry.
@@ -33,9 +31,9 @@ example, is an enum with `Open` and `Reveal`, each holding the app's id.
 The host never looks inside a command. It gets the command as JSON with
 the entry and hands it back to `execute` when you run the entry.
 
-The gadgets need things from the operating system: the installed apps,
-the settings panes and the clipboard. Each of these
-is a trait in `ports`, in the gadgets' own terms.
+The gadgets need things from the operating system, such as the installed
+apps and the clipboard. Each of these is a trait in `ports`, in the
+gadgets' own terms.
 The app implements the ports over `torchsnap-platform` and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. That way this
 crate never depends on the platform crate.
@@ -59,7 +57,7 @@ To add a gadget anyway, write a module that implements `Gadget` and
 something new from the operating system, add a trait to `ports` and
 implement it in the app's adapters, as
 `crates/torchsnap-app/src/adapters/discovery.rs` does for the installed
-applications and the settings panes.
+applications.
 
 ## Tests
 

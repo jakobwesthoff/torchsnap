@@ -118,8 +118,8 @@ pub(super) const WEB_BANGS: WebScene = WebScene {
         RowsScene::gadgets(
             "web-bangs",
             "pantine !crates",
-            gadget_rows::bangs,
-            |answer| gadget_rows::bangs_is_done(&native_rows::rows_of(answer)),
+            gadget_rows::bangs_and_system_preferences,
+            |answer| gadget_rows::bangs_and_panes_are_done(&native_rows::rows_of(answer)),
             Some(SYSTEM_ICONS),
         )
         .over(&WEB_BANGS_SYSTEM)

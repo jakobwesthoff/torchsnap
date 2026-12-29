@@ -121,7 +121,7 @@ pub(super) const MASCOT_SIDEKICK: RowsScene = RowsScene::empty("mascot-sidekick"
     .with_figure(FigureSpec::new(ORIGINAL, MascotMode::Sidekick));
 
 // =========================================================
-// The rows of the native gadgets
+// The rows of apps and settings panes
 //
 // Each scene lists the few apps and panes its picture needs. Ghostty is not
 // one of Apple's apps: the page on searching shows a third-party app, so the
@@ -176,12 +176,14 @@ pub(super) const SYSTEM_ICONS: &str = "the icons of apps and settings panes come
 pub(super) const SEARCH: RowsScene =
     RowsScene::native("search", "ghost", &GHOSTTY_SYSTEM, Some(SYSTEM_ICONS));
 
-pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::native(
+pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::gadgets(
     "gadget-app-launcher",
     "app",
-    &APPLE_SYSTEM,
+    gadget_rows::system_preferences,
+    |answer| gadget_rows::apps_and_panes_are_done(&native_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
-);
+)
+.over(&APPLE_SYSTEM);
 
 /// The app search for `app` in front of the showcase picture in
 /// `assets/showcase/`, with the torch bearer on it.
@@ -191,12 +193,14 @@ pub(super) const SHOWCASE_APP_LAUNCHER: RowsScene = RowsScene {
 }
 .with_figure(FigureSpec::new("torch-raised", MascotMode::Center));
 
-pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::native(
+pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::gadgets(
     "gadget-system-preferences",
     "sound",
-    &SOUND_SYSTEM,
+    gadget_rows::system_preferences,
+    |answer| gadget_rows::system_preferences_is_done(&native_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
-);
+)
+.over(&SOUND_SYSTEM);
 
 // =========================================================
 // The rows of the WASM gadgets
@@ -227,8 +231,7 @@ impl RowsScene {
         }
     }
 
-    /// The scene of WASM gadgets whose native gadgets also list what
-    /// `fixture` holds.
+    /// The scene of WASM gadgets over the made-up system of `fixture`.
     pub(super) const fn over(self, fixture: &'static SystemFixture) -> Self {
         let Rows::Gadgets {
             setup,

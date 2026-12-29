@@ -71,42 +71,6 @@ impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoClipboar
     }
 }
 
-struct NoPanes;
-
-impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery for NoPanes {
-    fn discover(
-        &self,
-    ) -> Result<
-        Vec<torchsnap_builtin_gadgets::ports::settings_discovery::SettingsPane>,
-        torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError,
-    > {
-        Ok(Vec::new())
-    }
-
-    fn icon(
-        &self,
-        _source: &Path,
-    ) -> Result<
-        Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>,
-        torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError,
-    > {
-        Ok(None)
-    }
-
-    fn open(
-        &self,
-        pane_id: &str,
-        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
-    ) -> Result<(), torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError>
-    {
-        Err(
-            torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError::Open(
-                format!("no pane {pane_id}").into(),
-            ),
-        )
-    }
-}
-
 struct Fixture {
     dir: tempfile::TempDir,
     host: GadgetHost,
@@ -342,7 +306,6 @@ fn the_native_gadgets_register_as_builtin() {
         &mut fixture.host,
         &fixture.context,
         NoApps,
-        NoPanes,
         Arc::new(NoClipboard),
     );
 
@@ -351,11 +314,7 @@ fn the_native_gadgets_register_as_builtin() {
     ids.sort();
     assert_eq!(
         ids,
-        [
-            "app-torchsnap-clipboard-manager",
-            "app-torchsnap-launcher",
-            "app-torchsnap-system-preferences",
-        ]
+        ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher",]
     );
     assert!(
         sources
@@ -375,7 +334,6 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
         &mut fixture.host,
         &fixture.context,
         NoApps,
-        NoPanes,
         Arc::new(NoClipboard),
     );
     let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
@@ -399,7 +357,6 @@ fn every_built_in_gadget_is_listed() {
         &mut fixture.host,
         &fixture.context,
         NoApps,
-        NoPanes,
         Arc::new(NoClipboard),
     );
 
@@ -1356,7 +1313,6 @@ fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
         "TORCHSNAP",
         "Clipboard",
         "App Launcher",
-        "System Settings",
         "C1ipboard",
     ] {
         let failure =
@@ -1676,7 +1632,6 @@ fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
     let reported = [
         torchsnap_builtin_gadgets::app_launcher::metadata().label,
         torchsnap_builtin_gadgets::clipboard::metadata().label,
-        torchsnap_builtin_gadgets::system_preferences::metadata().label,
     ];
     assert_eq!(
         torchsnap_gadget_services::host_api::gadget_name::NATIVE_GADGET_LABELS,

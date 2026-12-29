@@ -24,10 +24,11 @@ use crate::adapters::core::open_settings;
 use crate::bridge::call::BlockingPool;
 use crate::models::maintenance::{self, MaintenanceModel};
 
-/// A migration list that makes `SqlStorage::open` accept a database the
-/// real store created: it holds as many steps as the real list (one), so
-/// none runs again, and the text is never executed.
-const ALREADY_MIGRATED: &[&str] = &["SELECT 1"];
+/// Migration lists that make `SqlStorage::open` accept a database a real
+/// store created: each holds as many steps as that store's list, so none
+/// runs again, and the text is never executed.
+const FRECENCY_ALREADY_MIGRATED: &[&str] = &["SELECT 1", "SELECT 1"];
+const METADATA_ALREADY_MIGRATED: &[&str] = &["SELECT 1"];
 
 pub struct MaintenanceStores {
     dir: TempDir,
@@ -63,14 +64,17 @@ impl MaintenanceStores {
     }
 
     fn frecency_db(&self) -> SqlStorage {
-        SqlStorage::open(self.dir.path().join("frecency.sqlite3"), ALREADY_MIGRATED)
-            .expect("a second connection to the frecency database")
+        SqlStorage::open(
+            self.dir.path().join("frecency.sqlite3"),
+            FRECENCY_ALREADY_MIGRATED,
+        )
+        .expect("a second connection to the frecency database")
     }
 
     fn metadata_db(&self) -> SqlStorage {
         SqlStorage::open(
             self.metadata_dir().join("metadata.sqlite3"),
-            ALREADY_MIGRATED,
+            METADATA_ALREADY_MIGRATED,
         )
         .expect("a second connection to the metadata database")
     }

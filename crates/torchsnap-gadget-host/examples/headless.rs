@@ -47,9 +47,6 @@ use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_builtin_gadgets::ports::installed_apps::{
     DiscoveredApp, InstalledApps, InstalledAppsError,
 };
-use torchsnap_builtin_gadgets::ports::settings_discovery::{
-    SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
-};
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -105,26 +102,6 @@ impl SystemClipboard for NoDesktop {
 
     fn write(&self, _contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
         anyhow::bail!("a process without a desktop has no clipboard")
-    }
-}
-
-impl SettingsDiscovery for NoDesktop {
-    fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
-        Ok(Vec::new())
-    }
-
-    fn icon(
-        &self,
-        _source: &std::path::Path,
-    ) -> Result<Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>, SettingsDiscoveryError>
-    {
-        Ok(None)
-    }
-
-    fn open(&self, pane_id: &str, _limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
-        Err(SettingsDiscoveryError::Open(
-            format!("no settings pane `{pane_id}` without a desktop").into(),
-        ))
     }
 }
 
@@ -450,13 +427,7 @@ fn main() -> anyhow::Result<()> {
             std::env::temp_dir(),
         ),
     };
-    gadget_loader::register_builtin_gadgets(
-        &mut host,
-        &context,
-        NoDesktop,
-        NoDesktop,
-        Arc::new(NoDesktop),
-    );
+    gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, Arc::new(NoDesktop));
     let mut sources = GadgetSources::new();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,

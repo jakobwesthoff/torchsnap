@@ -32,3 +32,5 @@ mod stamps_tests;
 mod support;
 #[cfg(test)]
 mod system_commands_gadget_tests;
+#[cfg(test)]
+mod system_preferences_gadget_tests;

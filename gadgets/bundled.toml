@@ -20,6 +20,7 @@ gadgets = [
     "app-torchsnap-calendar",
     "app-torchsnap-builtin-commands",
     "app-torchsnap-system-commands",
+    "app-torchsnap-system-preferences",
 ]
 
 # The bundled gadgets the user can't turn off, by id. The host switches each

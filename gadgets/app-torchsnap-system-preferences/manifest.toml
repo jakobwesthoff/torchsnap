@@ -1,0 +1,28 @@
+[gadget]
+# The host files the usage history, the on/off switch and the settings under
+# this id.
+id = "app-torchsnap-system-preferences"
+name = "System Settings"
+description = "Search and open the system's settings pages"
+version = "0.1.0"
+wasm = "system_preferences_gadget.wasm"
+icon = "heroicons:cog-8-tooth"
+api = "0.18"
+
+[permissions]
+launchables = ["settings-pane"]
+
+# The host matches the published catalog, so no query reaches the gadget.
+[query]
+root = false
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+id = "rescan"
+label = "Rescan settings pages"
+description = "Look for new and removed pages, as after a system update"
+button = "Rescan now"
+[[settings-page.section.item]]
+type = "view"
+view = "found"

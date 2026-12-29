@@ -24,7 +24,7 @@ use crate::test_support::ids::gid;
 
 /// The gadgets that ship inside the app's bundle, as `gadgets/bundled.toml`
 /// lists them.
-pub const BUNDLED: [&str; 9] = [
+pub const BUNDLED: [&str; 10] = [
     "app-torchsnap-calculator",
     "app-torchsnap-emoji-picker",
     "app-torchsnap-bangs",
@@ -34,6 +34,7 @@ pub const BUNDLED: [&str; 9] = [
     "app-torchsnap-calendar",
     "app-torchsnap-builtin-commands",
     "app-torchsnap-system-commands",
+    "app-torchsnap-system-preferences",
 ];
 
 /// The bundled gadget the user can't turn off, as `always_on` of

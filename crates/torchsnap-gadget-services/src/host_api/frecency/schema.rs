@@ -5,9 +5,8 @@
 // =========================================================
 // Frecency Database Schema
 //
-// Single migration that creates the frecency_events table
-// and its age-sweep index. See the plan for rationale on
-// the WITHOUT ROWID layout and composite primary key.
+// The frecency_events table with its age-sweep index, and the
+// migrations of the item ids stored in it.
 // =========================================================
 
 /// Schema migrations for the frecency database. Each entry is
@@ -36,4 +35,10 @@ pub const MIGRATIONS: &[&str] = &[
 
     CREATE INDEX idx_frecency_age
         ON frecency_events (timestamp);",
+    // Migration 2: System Settings names a row by the host's hash of the
+    // system's id, so the events of its pages take that id. They may still
+    // sit under the gadget's id from before its rename, as the rename opens
+    // the database, and so runs this, before it moves them.
+    "UPDATE OR IGNORE frecency_events SET item_id = blake3(item_id)
+        WHERE gadget_id IN ('app-torchsnap-system-preferences', 'system-preferences');",
 ];

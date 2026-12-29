@@ -19,6 +19,7 @@ use crate::test_support::local_services::{
     Network, Page, Site, TORCHSNAP_FAVICON, ZeroTierService,
 };
 use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 /// The title torchsnap.app gives itself, as the site served it on
 /// 2026-12-03.
@@ -73,6 +74,17 @@ pub(super) fn system_commands() -> Result<Setup, String> {
     })
 }
 
+/// System Settings, which lists the panes of the scene's made-up system.
+pub(super) fn system_preferences() -> Result<Setup, String> {
+    Ok(Setup {
+        wasm: vec![WasmGadget::bundled(
+            "app-torchsnap-system-preferences",
+            Edge::Host,
+        )?],
+        ..Setup::native()
+    })
+}
+
 /// Bangs, which finds no website to take a favicon from, so its rows keep
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
@@ -83,6 +95,14 @@ pub(super) fn bangs() -> Result<Setup, String> {
         )),
         ..Setup::native()
     })
+}
+
+/// Bangs and System Settings, so the panes of the scene's made-up system
+/// stand below the bang.
+pub(super) fn bangs_and_system_preferences() -> Result<Setup, String> {
+    let mut setup = bangs()?;
+    setup.wasm.extend(system_preferences()?.wasm);
+    Ok(setup)
 }
 
 /// Open URL, over a website that is torchsnap.app with its title and icon.
@@ -145,9 +165,33 @@ pub(super) fn system_commands_is_done(rows: &[SourcedEntry]) -> bool {
         .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
 }
 
+/// The System Settings gadget's rows are there once it listed the panes, and
+/// each shows a glyph until its picture is drawn.
+pub(super) fn system_preferences_is_done(rows: &[SourcedEntry]) -> bool {
+    let mut panes = rows
+        .iter()
+        .filter(|row| row.source.as_str() == "app-torchsnap-system-preferences")
+        .peekable();
+    panes.peek().is_some() && panes.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
+}
+
+/// The app search for "app" finds apps and settings panes, which two gadgets
+/// list at their own pace.
+pub(super) fn apps_and_panes_are_done(rows: &[SourcedEntry]) -> bool {
+    rows.iter()
+        .any(|row| row.source.as_str() == "app-torchsnap-launcher")
+        && system_preferences_is_done(rows)
+}
+
 pub(super) fn bangs_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-bangs")
+}
+
+/// The bang's row and the panes' rows come from two gadgets, which answer at
+/// their own pace.
+pub(super) fn bangs_and_panes_are_done(rows: &[SourcedEntry]) -> bool {
+    bangs_is_done(rows) && system_preferences_is_done(rows)
 }
 
 /// The calculator answers a query it evaluates with an inline view titled

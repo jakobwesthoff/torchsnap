@@ -42,7 +42,7 @@ use torchsnap_updates::welcome::{WELCOME_REVISION, WelcomeState};
 use super::clipboard::PlatformClipboard;
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
-use super::discovery::{PlatformApps, PlatformPanes};
+use super::discovery::PlatformApps;
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::{CoreInstall, PlatformProvenance};
@@ -312,10 +312,6 @@ pub fn start(
         Arc::clone(&platform.app_launcher),
         Arc::clone(&platform.icons),
     );
-    let settings_discovery = PlatformPanes::new(
-        Arc::clone(&platform.system_settings),
-        Arc::clone(&platform.icons),
-    );
     let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
     let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
     let app_lookup = Arc::new(PlatformAppLookup::new(
@@ -375,13 +371,7 @@ pub fn start(
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
         command_profile,
     };
-    gadget_loader::register_builtin_gadgets(
-        &mut host,
-        &context,
-        app_discovery,
-        settings_discovery,
-        clipboard,
-    );
+    gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, clipboard);
     let mut sources = GadgetSources::new();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,

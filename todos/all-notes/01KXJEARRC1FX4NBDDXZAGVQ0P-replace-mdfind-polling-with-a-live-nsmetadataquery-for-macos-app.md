@@ -238,9 +238,8 @@ for tests should emit the list it was given and let a test push `Changed` events
 
 ### 5. Out of scope
 
-The settings-discovery path (`crates/torchsnap-builtin-gadgets/src/ports/settings_discovery.rs`
-and `crates/torchsnap-platform/src/macos/system_settings.rs`) is a separate trait and keeps its current
-mechanism.
+The settings panes (`crates/torchsnap-platform/src/macos/system_settings.rs`) are a separate
+trait and keep their current mechanism.
 
 ## Test coverage (to be part of the implementation)
 
