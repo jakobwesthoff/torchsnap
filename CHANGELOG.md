@@ -121,8 +121,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An app's icon could stay the old one after an update.
 - A gadget that panics while you type no longer stops the search. The other
   gadgets' results arrive, and the log names the gadget that failed.
-- A crash of a gadget was named nowhere in the launcher while another notice
-  covered the gadget's one.
+- The launcher didn't tell you that a gadget had crashed while it showed a
+  notice about your settings, such as a damaged settings file. It now shows
+  both.
 - In a masked field, such as a secret in a gadget's settings, the keys that
   delete a word now delete only the selection when there is one, as in other
   fields. They deleted everything on one side of the cursor before.
@@ -134,7 +135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could not be seen in the highlighted week.
 - Gadget SDK (Rust): a test fails when a gadget dismisses the launcher or shows
   a message right after the user chose a file, as Torchsnap drops both there.
-- Ending `tools/memsnap sample` with Ctrl-C lost every sample. It now writes
+- For contributors: `tools/memsnap`, the script that measures how much memory
+  Torchsnap uses, lost every sample when you ended it with Ctrl-C. It now writes
   them to the output file.
 
 ## [0.18.0] - 2026-12-27
