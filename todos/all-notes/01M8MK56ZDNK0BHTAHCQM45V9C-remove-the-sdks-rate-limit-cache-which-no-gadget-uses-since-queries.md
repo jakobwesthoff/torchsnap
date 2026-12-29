@@ -29,9 +29,9 @@ What would be lost: a helper an author could write in fifteen lines.
 
 ## The alternative: replace it instead of deleting it
 
-Checked on 2026-12-26: two gadgets hand-write what took the cache's place, a value with its age and the fact that a refresh is running. They are awake (`Probe`, `store_probe`) and ZeroTier (`NetworkList`, `store_poll`). A type such as `Refreshed<T>` could serve both. They differ in one point: after an action awake drops the value, while ZeroTier keeps it and marks it as expired.
+Checked on 2026-12-26: two gadgets hand-write what took the cache's place, a value with its age and the fact that a refresh is running. They are awake (`Probe`, `store_probe`) and ZeroTier (`NetworkList`, `store_poll`). A type such as `Refreshed<T>` could serve both. They differ in one point: after an action awake drops the value, while ZeroTier keeps it and marks it as expired. The App Launcher gadget is a third one (checked on 2026-12-29: `applications`, `listing`, `next_list`). It keeps the old list when a refresh fails and asks again after 30 seconds.
 
-Recommendation: delete, and add no replacement. Two users with different rules are too few for a public type.
+Recommendation: delete, and add no replacement. Three users with different rules are too few for a public type.
 
 ## Effort and risk
 

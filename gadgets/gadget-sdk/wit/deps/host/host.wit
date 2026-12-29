@@ -63,9 +63,8 @@ interface logging {
 /// Reading the clipboard from a sandboxed gadget would let
 /// any gadget slurp arbitrary content the user has copied
 /// from other applications, which is a privacy footgun.
-/// Gadgets that need clipboard read should stay native or
-/// wait for an explicit, audited extension of this
-/// interface.
+/// A gadget that needs clipboard read has to wait for an
+/// explicit, audited extension of this interface.
 ///
 /// A gadget that imports it declares `clipboard = true` under
 /// `[permissions]`; without it the gadget is refused at load.
@@ -556,12 +555,12 @@ interface path-resolver {
 
 /// Start work without waiting for it. A started request has an id; its
 /// `completed` event names the id, and the interface that started it has
-/// the `take` that reads the outcome (`http.take`, `command.take`,
-/// `website-metadata.take-fetch`). A sleep has no outcome to take.
+/// the `take` that reads the outcome, such as `http.take` or
+/// `launchables.take-list`. A sleep has no outcome to take.
 ///
 /// Ungated: `start-sleep` needs no grant. The interfaces that start work on
-/// a capability (`http`, `command`, `website-metadata`) are gated, and a
-/// gadget that imports one without its grant is refused at load.
+/// a capability, such as `http` or `launchables`, are gated, and a gadget
+/// that imports one without its grant is refused at load.
 interface requests {
   /// Minted by the host per gadget when a request starts, never reused
   /// while the process runs. Every function that takes an id looks it up by
@@ -718,6 +717,9 @@ interface launchables {
   /// Starts to list everything of `kind`. Each call reads the system again,
   /// which can take seconds and much disk access. So keep the list, and ask
   /// again only when it may be out of date. Never ask for every query.
+  /// Fails with `denied` for a kind the manifest does not name, and with
+  /// `busy` while a list of the kind still runs. `requests.cancel` stops the
+  /// wait for the answer, not the scan.
   start-list: func(kind: launchable-kind) -> result<request-id, start-error>;
 
   /// The list of a finished `start-list`, once.

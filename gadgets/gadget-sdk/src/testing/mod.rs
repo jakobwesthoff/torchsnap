@@ -172,12 +172,13 @@ impl Fakes {
 
     // ---- opener -------------------------------------------
 
-    /// Every call the opener received, oldest first.
+    /// Everything the gadget opened, through `opener` or
+    /// `launchables::open`, oldest first.
     pub fn opened(&self) -> Vec<Opened> {
         state::with(|s| s.opened.clone())
     }
 
-    /// Make opener calls fail (or work again).
+    /// Make opener calls and `launchables::open` fail (or work again).
     pub fn fail_opener(&self, fails: bool) {
         state::with(|s| s.opener_fails = fails);
     }

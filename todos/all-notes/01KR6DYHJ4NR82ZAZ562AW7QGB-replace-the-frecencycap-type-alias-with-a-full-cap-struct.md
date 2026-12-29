@@ -9,13 +9,11 @@ component: gadget-host
 
 ## Why this matters
 
-1. **Inconsistent API.** The alias exposes the full API of `GadgetFrecency`. A cap struct would expose only the methods of the capability contract.
-
-2. **No room for permission logic.** If the cap gains fine-grained permissions, the alias has no place to put the checks.
+If the cap gains fine-grained permissions, the alias has no place to put the checks. Today it exposes nothing beyond the contract below.
 
 ## Cap contract
 
-`FrecencyCap` exposes `score()`, `scores()`, `apply_scores()`, `top_items()` and `is_enabled()`. `record()` is host-managed (called by `GadgetHost::execute`) and not gadget-facing.
+`FrecencyCap` exposes `top_items()` and `is_enabled()`. The host records uses itself, through `FrecencyStore::record`.
 
 ## Suggested step
 

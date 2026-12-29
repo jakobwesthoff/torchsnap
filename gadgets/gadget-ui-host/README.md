@@ -58,8 +58,11 @@ a checked tree once and lists what the host's tables need, such as the
 actionables with their actions, the images to load and the lists and
 grids whose excerpts the host asks for. Checked rows come out as
 `ValidResults` and `ValidItem`, whose fields only this crate can set, so
-holding one proves the check passed it. The limits work the same way:
-`Caps::HOST` is the only value of `Caps`.
+holding one proves the check passed it. The limits work the same way, as
+only this crate can make a `Caps`. `Caps::HOST` holds the limits of what
+is drawn as a whole, such as a view. The rows of a search answer and a
+published catalog get larger ones, `Caps::ANSWER` and `Caps::CATALOG`,
+because the result list draws only the rows on screen.
 
 No gadget depends on this crate. A gadget's code can't name a check or
 a checked type, and its `.wasm` carries none of the checks. Whatever a
@@ -86,7 +89,8 @@ of one primitive, such as a length or a range, belong in that
 primitive's `check` in the kit.
 
 To make a check stricter or looser, find its rule. Most limits are the
-fields of `Caps::HOST` in `src/report.rs`. A few of them come from
+fields of `Caps` in `src/report.rs`, where `Caps::ANSWER` and
+`Caps::CATALOG` raise some values of `Caps::HOST`. A few of them come from
 `torchsnap_gadget_ui::limits`, which the SDK shows to gadgets as well. A
 rule about where something may stand in a tree is part of the walk in
 `src/primitive_check.rs`, and a new kind of refusal gets its variant of

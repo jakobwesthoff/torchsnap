@@ -25,7 +25,7 @@ root = true
 type = "action"
 id = "rescan"
 label = "Rescan applications"
-description = "Look for new and removed applications, as Torchsnap does on its own every 5 minutes"
+description = "Look for new and removed applications now. A search does the same once the list is 5 minutes old"
 button = "Rescan now"
 [[settings-page.section.item]]
 type = "view"

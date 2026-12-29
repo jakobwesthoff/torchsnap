@@ -8,6 +8,8 @@ Accepted
 
 Amends [15. Settings pages are data, gadget settings are declared in the manifest and a gadget's view can stand on its page](0015-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest-and-a-gadget-s-view-can-stand-on-its-page.md)
 
+Amends [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
+
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
 Amends [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
@@ -25,7 +27,8 @@ Applications and settings panes get one import interface, `launchables`:
   request. `take-list` reads the entries after the request's `completed`
   event.
 - `open` opens an entry of the last list of its kind. It needs a user
-  interaction in the last 30 seconds, as `open-path` does (ADR 77).
+  interaction in the last 30 seconds, as `open-path` does (ADR 77), and waits
+  for the system at most until the deadline of the gadget's call (ADR 45).
 - `[permissions] launchables` names the kinds a gadget may list and open. The
   host checks the kind on every call, and the install review shows one line
   for each kind.

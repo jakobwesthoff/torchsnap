@@ -136,9 +136,9 @@ pub trait Gadget: Sized + 'static {
     /// The host scores each entry against the query itself, so a score
     /// and highlights set on an entry are ignored. The SDK sends the first
     /// 20,000 entries, since the host refuses a list of more. It also
-    /// refuses a list over 8 MiB of text, or with a blank title or a key
-    /// used twice, in which case the entries it had stay. A new list also
-    /// shows in the search on screen, without a `Cmd::rerun_query`, which
+    /// refuses a list over 8 MiB of text or 200,000 keywords, or with a
+    /// blank title or a key used twice, in which case the entries it had
+    /// stay. A new list also shows in the search on screen, without a `Cmd::rerun_query`, which
     /// asks `query` alone.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()

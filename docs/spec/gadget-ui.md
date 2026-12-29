@@ -892,8 +892,9 @@ of a `div` or `child` of an actionable.
 
 - Every name on the wire is snake_case: the primitives, their props, the
   tokens, the slots of an action set (`open_settings`) and the kinds of an
-  icon (`hero`, `emoji`, `asset`, `favicon`, `app`, `data`), in a tree as
-  in rows.
+  icon (`hero`, `emoji`, `asset`, `favicon`, `app`, `data`,
+  `launchable`), in a tree as in rows. Only a row draws a `launchable`
+  icon. Anywhere else the host leaves it out and logs a warning.
 - Every wire type refuses unknown fields (`deny_unknown_fields`). A row
   of a search answer or a catalog ignores a field it does not know, but
   its actions refuse one, as an actionable's do. A gadget

@@ -15,13 +15,11 @@ clears its query on dismiss, then fades the window out and closes it
 not survive a dismiss.
 
 What remains is in the core host. `EntryStore`
-(`crates/torchsnap-gadget-host/src/entry_store.rs`) holds the most recent search
-session's `ScoredEntry` values in a host-side map, so `execute()` can
-pass the full entry back to the gadget. After ADR 0006 it serves the same
-purpose for the per-slot commands: the host takes the chosen slot's
-command from the stored entry. `GadgetHost` owns it in the `entry_store`
-field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it only at
-the start of each search (`entry_store.begin_search`).
+(`crates/torchsnap-gadget-host/src/entry_store.rs`) holds the rows of the
+most recent search, one `Hits` per source, so the host can turn the chosen
+row's slot into its command (ADR 0006). `GadgetHost` owns it in the
+`entry_store` field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it
+only at the start of each search (`entry_store.begin_search`).
 
 When the launcher is dismissed without a new search, the entries stay in
 memory until the next search starts. Still so on 2026-12-05: `begin_search` and `clear_inline` are the
@@ -29,9 +27,11 @@ only clearing calls in `entry_store.rs`. The entry store also holds the
 winning inline view (`InlineSlot`, `insert_inline`), which makes the
 residue larger.
 
-This is bounded: at most one search session's worth of entries
-(typically a few hundred small structs). The stale entries cannot be
-executed because the launcher is gone.
+This is bounded by one search: the rows the gadgets answered and the hits
+of the catalog match. Those hits share the published catalogs, so a catalog
+that its gadget has since replaced, of up to 20,000 entries, stays in memory
+until the next search. The stale entries cannot be executed because the
+launcher is gone.
 
 ## Proposed change
 
@@ -42,8 +42,7 @@ the results the entries belong to. The old Tauri command `search_reset`
 no longer exists, so there is nothing to revive.
 
 Only worth implementing if profiling shows the retained entries consume
-meaningful memory, e.g. gadgets attaching large command payloads to their
-actions.
+meaningful memory, such as large command payloads or a replaced catalog.
 
 ## Related
 

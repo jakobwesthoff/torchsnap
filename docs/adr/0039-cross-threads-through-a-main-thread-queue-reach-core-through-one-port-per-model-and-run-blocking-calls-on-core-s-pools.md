@@ -20,6 +20,8 @@ Amended by [95. Return a handle from a port call that opens something with a lif
 
 Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
 
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is
