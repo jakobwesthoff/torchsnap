@@ -38,8 +38,12 @@ more than a frame. Measured in-process on 2026-12-17, release build on
 the Linux development machine, one `search_catalogs_static` over an app
 launcher catalog of 240 apps with keywords: 64 µs median for `Safari`,
 198 µs for `set` (54 hits), 418 µs for `s` (176 hits), with
-`ui::Matcher` and the shared catalog slice. The cost grows with
-the hits, which the host copies into results; a frame is 16 ms.
+`ui::Matcher` and the shared catalog slice; a frame is 16 ms.
+
+Measured on 2026-12-29, the same way, over synthetic catalogs: at 5,000
+entries one search takes 4 to 5 ms, at 20,000 entries, the most a
+published catalog holds, 15 ms with no hit and 23 ms for `s` (9,560
+hits). The score of the entries alone is 5 to 8 ms of that.
 
 ## Proposal
 
