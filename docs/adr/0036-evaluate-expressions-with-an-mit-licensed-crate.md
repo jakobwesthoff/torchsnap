@@ -16,7 +16,7 @@ dependency it did not use.
 
 ## Decision
 
-- `gadgets/calculator/Cargo.toml` pins `evalexpr = { version =
+- `gadgets/app-torchsnap-calculator/Cargo.toml` pins `evalexpr = { version =
   "=11.3.1", default-features = false }`. 11.3.1 is MIT. The pin
   carries a comment that it must not be bumped.
 - The unused `evalexpr` dependency is removed from `torchsnap-core`.

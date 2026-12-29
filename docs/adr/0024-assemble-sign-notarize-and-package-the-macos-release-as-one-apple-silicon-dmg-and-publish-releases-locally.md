@@ -57,7 +57,7 @@ with `release.json`. `just release-publish <version>` refuses unless the staged
 `v<version>`, pushes it and creates the GitHub release. A release is built from
 a commit that is already on `origin/main`. The Linux files of a release are
 ADR 70. GitHub Actions runs `ci.yml`
-(`just fullcycle`) without secrets. The README, "Releasing", lists the steps.
+(`just fullcycle`) without secrets. `docs/releasing.md` lists the steps.
 
 ### Signing and notarization
 

@@ -78,11 +78,11 @@ out the highlight offsets outside their text and send the first 512 rows.
    `the_byte_cap_is_above_what_the_data_caps_allow` adds these up from the
    caps and fails when a data cap grows past it.
 2. A pre-scan reads the text without keeping anything and counts objects and
-   array elements. It refuses past `67 * nodes + 3 * tree_list_elements`
+   array elements. It refuses past `49 * nodes + 3 * tree_list_elements`
    objects (`TooManyNodes`) and past `3 * nodes + 3 * tree_list_elements`
-   elements (`TooManyListElements`). The 67 objects are what the fullest `div`
+   elements (`TooManyListElements`). The 49 objects are what the fullest `div`
    writes: a grid, padding, every size and a look whose base and five states
-   each set a step colour on every border side. A list element writes at most
+   each set a step colour and the sides of the border. A list element writes at most
    one object per section, highlight offset or keyword, and the bound leaves
    room for three. A node and a list element each write one array element, its
    place in its list, and the bound leaves room for three of each. Tests
@@ -188,7 +188,7 @@ linked the whole crate through the SDK. The crate is split in two.
 
 **`torchsnap-gadget-ui`** keeps what an author uses and what both sides
 share: commands and effects (`cmd`), the rows of a search (`item`), views
-and their subscriptions (`view`, `sub`), `excerpt`, `filter`, `highlight`,
+and their subscriptions (`view`, `sub`), `excerpt`, `matcher`, `highlight`,
 `limits`, `link`, `extension_arg`, the JSON text of a tree (`wire`) and the encoders
 (`encode`). The primitives, the components and the text helpers are in the
 kit, `torchsnap-ui-kit`, which both crates use.
@@ -197,7 +197,7 @@ kit, `torchsnap-ui-kit`, which both crates use.
 a tree (`decode`, `primitive_check`), which refuses the placements the kit's
 stop walk (`torchsnap_ui_kit::stops`) refuses, the index of a checked tree
 (`index`), the check of rows and the rows it passes (`rows`, `valid_rows`),
-and the report types `Caps`, `Checked`, `Diagnostic` and `Refusal`. It
+and the report types `Caps`, `RefusalKind` and `Refusal`. It
 depends on `torchsnap-gadget-ui` and `torchsnap-ui-kit` and on no other
 crate of the workspace (`UI_HOST_MAY_USE`). The gadget runtime, the host
 API and the app depend on it, the gadget host and the built-in gadgets in

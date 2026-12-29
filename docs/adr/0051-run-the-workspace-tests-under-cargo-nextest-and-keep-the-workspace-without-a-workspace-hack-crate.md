@@ -61,7 +61,6 @@ cargo, since one test executable gains nothing from nextest.
 - Every test runs in a process of its own. A test cannot rely on state
   another test of the same executable left behind, and a lock that keeps
   two tests apart works only within one process.
-- The suite has not run under nextest on macOS yet.
 - The doctests take a cargo run of their own after nextest.
 
 ## No workspace-hack crate

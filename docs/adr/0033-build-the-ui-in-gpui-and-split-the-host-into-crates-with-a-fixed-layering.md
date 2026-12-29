@@ -153,7 +153,7 @@ licence and adapted to Torchsnap's components.
   The ui crate's own components read the installed colours through
   `theme::palette`.
 - Generic parts live in ui with gallery stories and references: `Card`,
-  `highlight_ranges`, a filled `Tag`, `RowNote`, `ErrorDetails`,
+  `highlight_ranges`, a filled `Badge`, `RowNote`, `ErrorDetails`,
   `selectable`, and image decoding with a bounded `ImageCache`
   (`torchsnap_ui::image`, on `gpui::ImageFormat`). The launcher keeps its
   domain wiring, and the ports keep their own icon types.
@@ -203,10 +203,9 @@ go down.
   rendered text, are built when needed or not at all.
 - The repository-root `target/` is the root workspace's build directory
   and also holds the bundled-gadget staging directory.
-- The dependency check resolves the graph for `aarch64-apple-darwin`,
-  the one shipped target. A crate that only another platform pulls in
-  is not checked until that target is added to `SHIPPED_TARGETS` in the
-  architecture test.
+- The dependency check resolves the graph for each target Torchsnap ships
+  for (`SHIPPED_TARGETS` in the architecture test). A crate that only
+  another platform pulls in is not checked until its target is added.
 - An edit in the gadget runtime rebuilds `torchsnap-gadget-runtime`,
   `torchsnap-gadget-host` and the app. The tests of
   each crate run alone with `cargo test -p <crate>`.

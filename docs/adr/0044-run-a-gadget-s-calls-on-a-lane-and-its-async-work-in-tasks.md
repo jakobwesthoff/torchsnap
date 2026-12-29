@@ -61,16 +61,15 @@ about 200 lines, polls tasks only inside a guest call made for their
 owner. Tasks never cross the WIT. A new task under a running key of the
 same owner drops the old one, which cancels what it waited on.
 
-**Requests.** A request is one awaited capability call. The guest starts
-it through the interface of the capability: `http.start`, `command.start`,
-`website-metadata.start-fetch` or `requests.start-sleep`, each returning
-a request id at once. The host runs the work off the store and queues a
-`completed(request)` event. The SDK then reads the outcome with
-`http.take`, `command.take` or `website-metadata.take-fetch`, and the
-executor resumes the awaiting future. Dropping a waiting future calls
+**Requests.** A request is one awaited capability call. The guest starts it
+through the interface of the capability, such as `http.start` or
+`website-metadata.start-fetch`, or through `requests.start-sleep` for a
+wait. Each returns a request id at once. The host runs the work off the
+store and queues a `completed(request)` event. The SDK then reads the
+outcome with the `take` call of the same interface, such as `http.take`, and
+the executor resumes the awaiting future. Dropping a waiting future calls
 `requests.cancel`. A gadget that imports `http` or `command` without its
-grant is refused at load, since the interface that starts the work is
-gated.
+grant is refused at load, since the interface that starts the work is gated.
 
 - A start runs the grant check of its capability (the HTTP origin check,
   the command matcher). A refused start returns a `start-error` at once:

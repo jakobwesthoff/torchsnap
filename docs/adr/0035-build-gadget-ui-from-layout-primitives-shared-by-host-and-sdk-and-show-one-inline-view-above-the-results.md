@@ -108,8 +108,8 @@ check those paths either. The WIT package and the Rust SDK keep one
 version. A gadget is Rust code and a manifest; building one needs no bun.
 
 **A search answer is a record of two trees.** `query-response` holds an
-optional rows tree (`results`), an optional inline tree (`inline`), the
-flag `wake-gadget` and properties. A gadget that sends no rows tree takes
+optional rows tree (`results`), an optional inline tree (`inline`) and the
+flag `wake-gadget`. A gadget that sends no rows tree takes
 no part in the list: a fresh search shows none of its rows, and a refresh
 leaves the rows it sent before. An empty rows tree removes its rows.
 `inline: none` takes the gadget's inline view back for the query, on a

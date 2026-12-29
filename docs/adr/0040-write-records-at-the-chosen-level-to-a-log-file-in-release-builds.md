@@ -240,9 +240,9 @@ file and keep logging to stderr.
 
 The panic hook writes `crash.log` unless the panic is recovered. A panic
 is recovered when the thread is inside
-`torchsnap_base::panics::recovering` (used at the two places that catch
-panics and go on: the delivery of a settings change to a gadget and the
-settings dispatcher) or when it is on a thread of core's tokio runtime,
+`torchsnap_base::panics::recovering` (used where code catches a panic and
+goes on, such as the delivery of a settings change to a gadget, the settings
+dispatcher and the image pool) or when it is on a thread of core's tokio runtime,
 known by its name. Every other thread is a crash, the main thread and
 GPUI's executor threads included. A recovered panic reported as "Torchsnap
 crashed" would replace the report of a crash that ended an earlier run.

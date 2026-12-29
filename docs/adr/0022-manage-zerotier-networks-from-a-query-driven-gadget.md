@@ -37,15 +37,16 @@ answer and the gadget's own history table:
 
 The state sets the label of the primary action (Disconnect for the first two,
 Connect for the last) and the subtitle badge. Forget is always available as a
-secondary action. A bare 16-character id that is not in the history offers
-"Connect to network" with a synthetic row.
+secondary action. A bare 16-character id that is not in the history gets a
+synthetic row, "<id> · Join ZeroTier Network", with the action "Join".
 
-**Fast, rate-limited reads.** The list of networks is read with a timeout of
-200 ms (`SEARCH_TIMEOUT_MS`), so a hung daemon cannot freeze a query for
-longer. Reads share a cache with a time to live of one second
-(`DEFAULT_TTL`), so successive keystrokes use one fetch. Actions that change a
-network (Connect, Disconnect, Forget) invalidate the cache, and they and the
-token check (`/status`) run with a timeout of 2 seconds in tasks of their own.
+**Reads that never hold a query.** A query answers from the last list of
+networks the gadget read. When that list is older than one second
+(`DEFAULT_TTL`), the query also starts a task that reads a new one, with a
+timeout of 200 ms (`SEARCH_TIMEOUT_MS`), and searches again if the list
+changed. Actions that change a network (Connect, Disconnect, Forget) make
+the next query read the list again, and they and the token check (`/status`)
+run with a timeout of 2 seconds in tasks of their own.
 
 **The auth token is found, then pasted.** ZeroTier writes the token when it
 is installed and never rotates it, so the lookup runs when the gadget is
@@ -77,7 +78,7 @@ the synthetic connect row. They sit between the bundled anchors (bangs at
 - The gadget needs the permissions `http` for `http://localhost:9993`,
   `filesystem` read for the token and saved-networks paths, `path-resolver`,
   `clipboard` and `[storage.sql]` for its history.
-- A daemon that is slow and not hung can show up as a missing network for one
-  query, since the read is cut at 200 ms.
+- A daemon that needs longer than 200 ms for its answer shows its joined
+  networks as stored ones, or not at all, until a later read succeeds.
 - There is no add-by-id without joining, no force-reconnect and no prefix:
   the bare id triggers the connect row.

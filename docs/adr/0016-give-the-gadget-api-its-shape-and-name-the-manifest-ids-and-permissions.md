@@ -55,7 +55,7 @@ The SDK's test harness drops an extension the same way and writes a warn
 record per effect. The SDK keeps its private extension kinds for a view's
 messages to its gadget (`torchsnap.sdk.to-gadget` and its reply) and takes
 them out of the flat list before the effects cross WIT. `catalog.publish`
-returns `publish-outcome` with `accepted`, `cut` and `reason`.
+returns `publish-outcome` with `accepted` and `reason`.
 
 **Requests by capability.** `requests` keeps `request-id`, `start-error`,
 `start-sleep(duration-ms)` and `cancel`. `http` and `command` are interfaces

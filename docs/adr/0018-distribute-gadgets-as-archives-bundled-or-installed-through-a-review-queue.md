@@ -70,9 +70,10 @@ gadget's name, version, id, description and file path, and on macOS where the
 file was downloaded from, read from the `com.apple.metadata:kMDItemWhereFroms`
 and `com.apple.quarantine` extended attributes when present. Every permission
 is its own item, one per HTTP origin, filesystem pattern, opener scheme,
-command rule and flag, with a severity: command rules, the HTTP origin `*` and
-opening paths are warnings. The items are grouped by what they touch:
-programs, network, files, links, clipboard and the gadget's own data. A group
+command rule and flag, with a severity: command rules, the HTTP origin `*`, HTTP
+destinations on this computer or the local network, and opening paths are
+warnings. The items are grouped by what they touch, such as programs, network,
+files or the gadget's own data. A group
 with a warning item is labelled "Broad access". A replace shows which
 permissions are new and which the new version no longer asks for. The gadget
 cards of the Gadgets section show the same groups for every loaded WASM

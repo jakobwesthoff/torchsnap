@@ -95,14 +95,12 @@ Other exceptions are on the allowlist in
 `crates/torchsnap-architecture/tests/architecture/geometry.rs`, each with its
 reason:
 
-- Overlay placement from the measured window and trigger bounds, and the
-  height a select asks the popover for before its list is laid out.
+- The area an overlay's scrim covers, the size of the launcher's window and
+  the rows a page of it holds, and the height a select asks the popover for
+  before its list is laid out.
 - Animation progress, which layout cannot animate: the switch thumb's
   travel and the emblem's rise.
-- Design tokens that are sizes of their own components: the sidebar's
-  space under its last item, the install review's scroll cap with the
-  room of the focus ring on both sides, and the column resize handle that
-  straddles the gap between two columns.
+- The column resize handle, which straddles the gap between two columns.
 - A name that only looks like geometry: the room a log stack has for
   another file.
 

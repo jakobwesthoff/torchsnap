@@ -34,14 +34,14 @@ rows and the pad.
 
 **The card stands a quarter down the work area.** `launcher/placement.rs`
 centres the window horizontally on the work area of the screen under the
-cursor, which `shell::present::panel_screen` picks. The card's top lies a
-quarter of the work area's height below the work area's top, and never less
-than the headroom below it, so the window's top is never above the work
-area. The card's bottom stays `BOTTOM_MARGIN` (16 points) clear of the work
-area's bottom: the list then shows fewer rows and scrolls the rest. When
-even the smallest card does not fit under the quarter rule, the window moves
-up and its headroom reaches above the work area, but the card's top never
-does.
+cursor, which `place_panel` in `shell/registry.rs` gets from the overlay.
+The card's top lies a quarter of the work area's height below the work
+area's top, and never less than the headroom below it, so the window's top
+is never above the work area. The card's bottom stays `BOTTOM_MARGIN` (16
+points) clear of the work area's bottom: the list then shows fewer rows and
+scrolls the rest. When even the smallest card does not fit under the quarter
+rule, the window moves up and its headroom reaches above the work area, but
+the card's top never does.
 
 The work area is the screen without its menu bar, top bar and dock.
 

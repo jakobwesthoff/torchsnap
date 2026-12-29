@@ -70,10 +70,8 @@ wasmtime rewords a message.
 ## Decision
 
 **Two packages.** The API is two packages, both at `0.16.0`.
-`torchsnap:host` holds the 14 services a gadget imports (`logging`,
-`clipboard`, `sql-storage`, `frecency`, `settings`, `opener`, `requests`,
-`http`, `filesystem`, `assets`, `command`, `platform`, `path-resolver`,
-`website-metadata`). It lives in
+`torchsnap:host` holds the services a gadget imports, such as `logging`,
+`clipboard`, `sql-storage`, `requests` or `http`. It lives in
 `gadgets/gadget-sdk/wit/deps/host/` and uses no gadget type.
 `torchsnap:gadget` holds `tree`, `ui-types`, `catalog`, `ui-host`,
 `lifecycle`, `gadget-events`, `query` and `ui`, and the `gadget` world.
@@ -103,9 +101,8 @@ drops an `extension` it does not know is ADR 16.
 interface, for every `torchsnap:*` package, and skips only `wasi:`
 imports. It lets through `logging`, `platform`, `assets`, `requests`,
 `settings` and `frecency`. It requires the
-capability of the same name for the other eight host services
-(`clipboard`, `sql-storage`, `opener`, `filesystem`, `path-resolver`,
-`http`, `command`, `website-metadata`) and refuses every other name. It
+capability of the same name for every other host service, such as
+`clipboard`, `filesystem` or `http`, and refuses every other name. It
 judges an import by its package and interface only and reads no version
 out of it.
 

@@ -366,13 +366,13 @@ A replace that raises a limit does not name the old value.
 ## Consequences
 
 - A call that passes a working directory under a rule without `cwd` is
-  denied with `permission-denied`.
+  refused with the error `denied`.
 - A program run without a working directory starts in an empty
   directory; nothing from earlier calls is there.
 - A bare `binary` name resolves only through the fixed `PATH`; a program
   installed elsewhere needs an absolute `binary`.
 - A call that sets an environment variable its rule does not declare is
-  denied with `permission-denied`. A dynamic value that is a path needs
+  refused with the error `denied`. A dynamic value that is a path needs
   a `path-under` declaration, and a dynamic URL a `literal` or `enum`.
 - Programs that find their configuration through `HOME`, such as git,
   do not find the user's files there. Programs that look up the home

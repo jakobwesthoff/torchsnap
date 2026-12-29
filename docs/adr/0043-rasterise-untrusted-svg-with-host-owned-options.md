@@ -42,8 +42,8 @@ that a small document can trigger:
 ## Decision
 
 - Every SVG that goes through `decode_square` (gadget icons and SVG
-  favicons of websites) is parsed by `torchsnap-ui` with resvg 0.46 and
-  options the app owns, after it has been rebuilt from an allowlist. GPUI is
+  favicons of websites) is parsed by `torchsnap-ui` with its own `resvg`
+  and options the app owns, after it has been rebuilt from an allowlist. GPUI is
   not patched. The Heroicons stay on GPUI's `svg()`: they are embedded in the
   binary and never come from a gadget.
 - The rebuild (`svg_policy::sanitize`) reads the XML into a model of the

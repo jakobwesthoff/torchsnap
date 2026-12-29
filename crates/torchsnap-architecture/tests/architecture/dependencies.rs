@@ -16,7 +16,11 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 /// The targets Torchsnap ships for. The graph is resolved per target:
 /// GPUI pulls `tauri-winrt-notification` on Windows only, which Torchsnap
 /// does not build for.
-const SHIPPED_TARGETS: &[&str] = &["aarch64-apple-darwin"];
+const SHIPPED_TARGETS: &[&str] = &[
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+];
 
 fn resolve_graph(target: &str) -> Graph {
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))

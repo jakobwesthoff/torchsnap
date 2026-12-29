@@ -88,7 +88,8 @@ no identifier resolves.
   `TORCHSNAP_RESOURCE_DIR/gadgets` through the system root when that
   variable is set. The dev root exists only in debug builds and only when
   the directory exists.
-- A new icon is a new SVG in `assets/heroicons/` and needs no table edit.
+- A new icon is a new SVG in
+  `crates/torchsnap-ui/assets/heroicons/` and needs no table edit.
   Adding a font weight means adding a face to `FONT_FACES` or
   `MONO_FONT_FACES`.
 - A runtime file the app asks for gets a `ResourceName`, a line in

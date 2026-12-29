@@ -47,7 +47,7 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
 - `packaging/licences/about.toml` holds the allow-list: permissive
   licences that allow shipping the app under MPL-2.0 (MIT, Apache-2.0
   with and without the LLVM exception, MPL-2.0, BSD-2-Clause,
-  BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016). A crate that
+  BSD-3-Clause, ISC, Zlib, CC0-1.0, Unicode-3.0, Unicode-DFS-2016). A crate that
   offers no licence from the list fails the generation and with it the
   bundle, as does a crate without any licence information (`--fail`).
   Adding a licence to the list is the maintainer's decision, as for a new

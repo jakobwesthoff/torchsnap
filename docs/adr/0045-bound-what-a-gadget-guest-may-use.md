@@ -385,7 +385,7 @@ guest to a hostcall fuel that starts afresh for each lift, that is for the
 arguments of one host call and for the result of one export. The host sets it
 to 48 MiB.
 
-**Files.** `filesystem.read_file` reads regular files only. It checks the type
+**Files.** `filesystem.read` reads regular files only. It checks the type
 before opening, opens without blocking and, on Unix, without following a
 symlink in any component (`O_NOFOLLOW_ANY` on macOS, `openat2` with
 `RESOLVE_NO_SYMLINKS` on Linux, falling back to `O_NOFOLLOW` where `openat2`
@@ -394,7 +394,7 @@ is unavailable), checks the type of the handle again, and refuses a file over
 refused. A refusal reaches the guest as an `io` error that names no path.
 
 **HTTP.** A response to a gadget request is capped at 16 MiB. The guest's
-`max_body_size` can lower the cap and never raises it.
+`max-body-bytes` can lower the cap and never raises it.
 
 **Asset paths.** An icon path with a `..` segment is dropped with a warning.
 

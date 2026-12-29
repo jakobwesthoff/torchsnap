@@ -231,7 +231,7 @@ single-instance endpoint.
   (`background_spawn`, `background_executor().spawn`) except the ones
   `BACKGROUND_ALLOWLIST` in
   `crates/torchsnap-architecture/tests/architecture/modules.rs` lists with
-  their reason: the awaits of model futures and the emblem rasteriser. The
+  their reason: the awaits of model futures. The
   list has no opener entries.
 - The launcher view owns the task of an icon load, which starts its job
   when first polled, so a launcher that closes before that starts no
