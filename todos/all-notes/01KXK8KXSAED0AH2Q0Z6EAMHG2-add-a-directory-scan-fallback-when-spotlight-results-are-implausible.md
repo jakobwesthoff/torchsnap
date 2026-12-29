@@ -25,9 +25,8 @@ Ghostty.app (installed 2026-03-15). `mdls /Applications/Ghostty.app`
 returned no metadata at all, while `mdutil -s /` reported
 "Indexing enabled." The Data-volume Spotlight store was missing
 user-installed apps without any error surfacing. Every 5-minute background
-refresh (`maybe_trigger_background_refresh` in
-`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`) re-ran the same
-query, got the same incomplete answer, and replaced the cache, so the
+refresh re-ran the same
+query, got the same incomplete answer, and replaced the list, so the
 launcher stayed broken indefinitely.
 
 ## Intent

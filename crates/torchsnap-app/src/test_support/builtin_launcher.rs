@@ -9,11 +9,11 @@
 //! The docs gallery asks it for the rows and views the gadgets answer a
 //! query with, so the pictures of those come from the gadgets and the
 //! host rather than from text written into a scene. It registers the
-//! gadgets as `core::start` does, over the discovery of applications and
-//! the icons of the platform it is given. What a [`Setup`] adds to that is only what a
-//! picture needs from outside the process: the pages the website metadata
-//! service fetches, settings written before the gadgets start and a history
-//! for the clipboard gadget to start with.
+//! gadgets as `core::start` does, over the platform it is given. What a
+//! [`Setup`] adds to that is only what a picture needs from outside the
+//! process: the pages the website metadata service fetches, settings written
+//! before the gadgets start and a history for the clipboard gadget to start
+//! with.
 
 #![expect(
     clippy::disallowed_types,
@@ -38,7 +38,6 @@ use torchsnap_platform::Platform;
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::clipboard::PlatformClipboard;
-use crate::adapters::discovery::PlatformApps;
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launchables::PlatformLaunchables;
 use crate::adapters::launcher::CoreLauncher;
@@ -182,11 +181,6 @@ impl BuiltinLauncher {
         }
         let metadata = Arc::new(metadata);
         let (main_thread, recorder) = MainThread::recording();
-        let app_discovery = PlatformApps::new(
-            Arc::clone(&platform.app_discovery),
-            Arc::clone(&platform.app_launcher),
-            Arc::clone(&platform.icons),
-        );
         let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),
@@ -228,10 +222,7 @@ impl BuiltinLauncher {
         let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
         match native {
             Native::All => torchsnap_gadget_host::gadget_loader::register_builtin_gadgets(
-                &mut host,
-                &context,
-                app_discovery,
-                clipboard,
+                &mut host, &context, clipboard,
             ),
             Native::SeededClipboard(entries) => host
                 .register_with_caps::<ClipboardGadget, _>(

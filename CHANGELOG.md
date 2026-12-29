@@ -49,9 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can turn System Commands off. It is now a bundled gadget, which Settings
   lists with a switch, and its subtitles say "this computer" where they said
   "this Mac".
-- System Settings is now a bundled gadget. **Rescan now** on its page shows a
-  spinner and then how many pages it found, and does nothing while it still
-  searches. A search that fails shows on the gadget's card.
+- App Launcher and System Settings are now bundled gadgets. **Rescan now** on
+  their pages shows a spinner and then how many applications or pages it found,
+  and does nothing while a scan still runs. A scan that fails shows on the
+  gadget's card.
 - Quit, Settings, Check for Updates and Developer Tools now come from a bundled
   gadget named Torchsnap Commands. Settings lists it as **Always on**, since you
   can't turn it off. If it crashes, **Restart** on its card starts it again.

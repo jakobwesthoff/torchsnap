@@ -41,4 +41,7 @@ pub const MIGRATIONS: &[&str] = &[
     // the database, and so runs this, before it moves them.
     "UPDATE OR IGNORE frecency_events SET item_id = blake3(item_id)
         WHERE gadget_id IN ('app-torchsnap-system-preferences', 'system-preferences');",
+    // Migration 3: the same for the applications of App Launcher.
+    "UPDATE OR IGNORE frecency_events SET item_id = blake3(item_id)
+        WHERE gadget_id IN ('app-torchsnap-launcher', 'app-launcher');",
 ];

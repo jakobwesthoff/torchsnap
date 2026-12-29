@@ -54,10 +54,9 @@ so is every gadget in this repository.
 
 `gadgets/` is a Cargo workspace of its own. It holds the gadgets that
 ship with the app, listed in `gadgets/bundled.toml`, a template for new
-ones and the crates that host and gadgets share. A few gadgets, such as
-the app launcher, are still compiled into the app, in
-`crates/torchsnap-builtin-gadgets`. The goal is to turn them into WASM
-gadgets wherever that is possible.
+ones and the crates that host and gadgets share. The clipboard manager is
+still compiled into the app, in `crates/torchsnap-builtin-gadgets`. The
+goal is to turn it into a WASM gadget once that is possible.
 
 [docs/gadget-host.md](docs/gadget-host.md) explains how the host turns
 gadgets on and off, routes a search to them and hands them setting

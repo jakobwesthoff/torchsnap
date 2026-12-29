@@ -90,7 +90,6 @@ fn the_pages_are_the_declared_ones() {
         Some(torchsnap_builtin_gadgets::clipboard::declared_settings_page()),
         "the native gadget hands the host its page"
     );
-    assert_eq!(named(&listed, "App Launcher").settings_page, None);
 }
 
 /// The ids of the array `name` in `gadgets/bundled.toml`, sorted.

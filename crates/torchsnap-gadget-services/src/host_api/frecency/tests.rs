@@ -721,15 +721,10 @@ fn the_age_sweep_does_not_keep_the_store_alive_and_ends_with_it() {
     assert_eq!(time.armed_live(), 0, "the dropped store cancelled its fire");
 }
 
-/// A settings page used under its system id, as the native System Settings
-/// gadget recorded it, counts for the row the WASM gadget shows, whose id is
-/// the host's hash of that system id. That holds for events under the
-/// gadget's id from before the rename, too.
-#[test]
-fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
-    const GADGET: &str = "app-torchsnap-system-preferences";
-    const OLD_GADGET: &str = "system-preferences";
-    const PAGE: &str = "com.apple.Displays-Settings.extension";
+/// The usage a native gadget recorded under the system's ids counts for the
+/// rows of the WASM gadget, whose ids are the host's hashes of those. That
+/// holds for events under the gadget's id from before the rename, too.
+fn assert_the_usage_moves_to_the_hashed_ids(gadget: &str, old_gadget: &str, items: &[&str]) {
     let dir = tempfile::tempdir().expect("tempdir");
     let day = 24 * 60 * 60 * 1000;
     let recent = now_unix_ms() - day;
@@ -738,12 +733,12 @@ fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
             dir.path().join("frecency.sqlite3"),
             &schema::MIGRATIONS[..1],
         )
-        .expect("opens the database of the native gadget");
-        for (gadget, item, timestamp) in [
-            (GADGET, PAGE, recent),
-            (OLD_GADGET, PAGE, recent - day),
-            ("app-torchsnap-calculator", "1+1", recent),
-        ] {
+        .expect("opens the database of the native gadgets");
+        let events = items
+            .iter()
+            .flat_map(|item| [(gadget, *item, recent), (old_gadget, *item, recent - day)])
+            .chain([("app-torchsnap-calculator", "1+1", recent)]);
+        for (gadget, item, timestamp) in events {
             db.execute(
                 "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
                 &[
@@ -757,7 +752,7 @@ fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
     }
 
     // The app renames the gadgets before it opens the store.
-    FrecencyStore::rename_gadgets(dir.path(), &[(gid(OLD_GADGET), gid(GADGET))]).expect("renames");
+    FrecencyStore::rename_gadgets(dir.path(), &[(gid(old_gadget), gid(gadget))]).expect("renames");
     let store = FrecencyStore::open(
         dir.path(),
         &SettingsNotifier::new(),
@@ -765,13 +760,36 @@ fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
     )
     .expect("opens");
 
-    let row = address(GADGET, &torchsnap_storage::StorageKey::new(PAGE));
-    assert_eq!(
-        store.score(&row),
-        compute_score(&[recent, recent - day], now_unix_ms())
-    );
+    for item in items {
+        let row = address(gadget, &torchsnap_storage::StorageKey::new(item));
+        assert_eq!(
+            store.score(&row),
+            compute_score(&[recent, recent - day], now_unix_ms()),
+            "{item}"
+        );
+    }
     assert_eq!(
         events_of(dir.path(), "app-torchsnap-calculator"),
         [("1+1".to_owned(), recent)]
+    );
+}
+
+#[test]
+fn the_usage_of_a_settings_page_counts_for_its_row_in_the_wasm_gadget() {
+    assert_the_usage_moves_to_the_hashed_ids(
+        "app-torchsnap-system-preferences",
+        "system-preferences",
+        &["com.apple.Displays-Settings.extension"],
+    );
+}
+
+/// An application's id is its bundle path on macOS and its desktop file ID on
+/// Linux.
+#[test]
+fn the_usage_of_an_application_counts_for_its_row_in_the_wasm_gadget() {
+    assert_the_usage_moves_to_the_hashed_ids(
+        "app-torchsnap-launcher",
+        "app-launcher",
+        &["/Applications/Safari.app", "org.gnome.Nautilus.desktop"],
     );
 }

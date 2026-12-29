@@ -42,7 +42,6 @@ use torchsnap_updates::welcome::{WELCOME_REVISION, WelcomeState};
 use super::clipboard::PlatformClipboard;
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
-use super::discovery::PlatformApps;
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::{CoreInstall, PlatformProvenance};
@@ -307,11 +306,6 @@ pub fn start(
     let command_profile = crate::platform::command_profile(&dirs.home_dir);
     let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
-    let app_discovery = PlatformApps::new(
-        Arc::clone(&platform.app_discovery),
-        Arc::clone(&platform.app_launcher),
-        Arc::clone(&platform.icons),
-    );
     let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
     let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
     let app_lookup = Arc::new(PlatformAppLookup::new(
@@ -371,7 +365,7 @@ pub fn start(
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
         command_profile,
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, clipboard);
+    gadget_loader::register_builtin_gadgets(&mut host, &context, clipboard);
     let mut sources = GadgetSources::new();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,

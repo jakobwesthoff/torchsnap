@@ -367,20 +367,6 @@ fn only_macos_offers_the_systems_icons() {
 // The rows the gadgets answer with
 // =========================================================
 
-/// The backend of `scene` over a system that draws `gradient_png` for every
-/// icon, which any system can do.
-fn stand_in_backend(scene: &rows::RowsScene) -> rows::RowsBackend {
-    let rows::Rows::Native { fixture, .. } = &scene.rows else {
-        panic!("the scene lists no apps or panes");
-    };
-    let source = SystemSource::stand_in(fixture, gradient_png());
-    match rows::prepare(scene, Ok(source)) {
-        rows::Prepared::Ready(backend) => backend,
-        rows::Prepared::Skipped(reason) => panic!("skipped: {reason}"),
-        rows::Prepared::Failed(why) => panic!("failed: {why}"),
-    }
-}
-
 /// The rows a backend's search sends, in the order it sends them.
 fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
     search_messages(backend)
@@ -413,7 +399,12 @@ fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
 
 #[test]
 fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
-    let backend = stand_in_backend(&rows::SEARCH);
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
+        return;
+    }
+    let backend = rows::stand_in_backend(&rows::SEARCH);
 
     let found = rows_of(&backend);
 
@@ -431,7 +422,12 @@ fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
 
 #[test]
 fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
-    let backend = stand_in_backend(&rows::SEARCH);
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
+        return;
+    }
+    let backend = rows::stand_in_backend(&rows::SEARCH);
     let found = rows_of(&backend);
     let icon = found[0].icon.clone().expect("the row has an icon");
 
@@ -503,6 +499,11 @@ fn a_scene_that_needs_the_systems_icons_is_skipped_where_there_are_none() {
 
 #[test]
 fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
+        return;
+    }
     let source = SystemSource {
         installed: |_| false,
         ..SystemSource::stand_in(&ONE_APP_ONE_PANE, Vec::new())
@@ -519,6 +520,11 @@ fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
 
 #[test]
 fn a_scene_whose_icon_cannot_be_drawn_fails_naming_the_app() {
+    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+
+    if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
+        return;
+    }
     struct DrawsNothing;
     impl Icons for DrawsNothing {
         fn file_icon(

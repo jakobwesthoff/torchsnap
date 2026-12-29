@@ -7,11 +7,16 @@ origin: incident
 
 # Check removed apps on disk before dropping them from the app cache
 
-A successful refresh replaces the app launcher's in-memory app list wholesale with whatever discovery returns. When Spotlight silently drops entries, apps that are still installed vanish from the launcher and their icons are deleted. Checking the bundle path of each vanished entry tells a real uninstall apart from an index dropout.
+A successful list replaces the App Launcher's applications wholesale with
+whatever discovery returns. When Spotlight silently drops entries,
+applications that are still installed vanish from the launcher and their
+icons are deleted. Checking the path of each vanished entry tells a real
+uninstall apart from an index dropout.
 
 ## Proposal
 
-Discussed 2026-07-15. A cheap filesystem check can tell a genuine uninstall from an index dropout, because `DiscoveredApp` carries the bundle path in its `path` field (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`).
+Discussed 2026-07-15. A cheap filesystem check can tell a genuine uninstall
+from an index dropout, because a discovered application carries its path.
 
 1. Diff the current list against the fresh discovery result.
 2. For every entry that disappeared, check that its `path` still exists.
@@ -22,11 +27,18 @@ An app that was moved or renamed loses its old path and is correctly dropped. It
 
 ## Where
 
-Two functions of `crates/torchsnap-builtin-gadgets/src/app_launcher.rs` replace the list: `replace_apps`, which the refresh thread and the settings page's "Rescan now" button use, and `enable`. Each runs `extract_icons` and then `icon_cache.cleanup(&ID, &valid_keys)`, so a kept entry has to be in the list `extract_icons` sees, or cleanup deletes its icon. The check belongs in `replace_apps`, between the discovery and `extract_icons`. `enable` replaces an empty list, so it needs the check only if a persisted list is served at start (see the persistence todo).
+The host's `launchables` adapter,
+`crates/torchsnap-app/src/adapters/launchables.rs`: `list` removes the icons
+of everything it did not find before it answers, so a kept entry has to be in
+what the scan returns. The gadget then gets it like any other. Its own files
+are out of reach for the gadget, which has no filesystem grant.
 
 ## Tests
 
-With the module's `ScriptedDiscovery` and a temp directory holding a fake bundle: a first discovery lists apps A and B, the next only A; B stays while its path exists and is dropped once the path is removed; B's icon survives the refresh in which it was kept.
+With the platform fake and a temporary directory that stands for a bundle: a
+first list holds applications A and B, the next scan only A. B stays while its
+path exists and goes once the path is removed, and B's icon survives the list
+in which it was kept.
 
 ## Relations
 

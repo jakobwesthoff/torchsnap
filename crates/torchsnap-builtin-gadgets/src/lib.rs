@@ -9,15 +9,14 @@
 // lives in `gadget_contract` of `torchsnap-gadget-services`.
 // =========================================================
 
-pub mod app_launcher;
 pub mod clipboard;
 pub mod ports;
 
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata;
 
 /// The built-in gadgets Settings lists.
-pub fn listed_metadata() -> [GadgetMetadata; 2] {
-    [app_launcher::metadata(), clipboard::metadata()]
+pub fn listed_metadata() -> [GadgetMetadata; 1] {
+    [clipboard::metadata()]
 }
 
 #[cfg(test)]

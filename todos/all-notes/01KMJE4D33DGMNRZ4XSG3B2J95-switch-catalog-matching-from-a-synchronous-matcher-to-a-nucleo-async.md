@@ -17,10 +17,9 @@ hundreds or thousands of entries (app launcher, contacts, emoji).
 `GadgetHost::search_catalogs_static` in
 `crates/torchsnap-gadget-host/src/lib.rs` builds one `Matcher` per
 search, calls `entries()` on every catalog gadget and scores every entry
-against the query. The native app launcher's `entries()`
-(`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`) returns every
-cached app, so the largest catalog is already the kind this todo worried
-about.
+against the query. The App Launcher gadget publishes every installed
+application as its catalog, so the largest catalog is already the kind this
+todo worried about.
 
 Step R4 of the gadget API rebuild (WASM gadgets publish their catalog
 instead of answering `entries()` per keystroke, step R4 plan) keeps this synchronous match, now over the

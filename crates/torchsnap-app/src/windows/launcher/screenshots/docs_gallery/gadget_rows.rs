@@ -74,6 +74,22 @@ pub(super) fn system_commands() -> Result<Setup, String> {
     })
 }
 
+/// App Launcher, which lists the apps of the scene's made-up system.
+pub(super) fn app_launcher() -> Result<Setup, String> {
+    Ok(Setup {
+        wasm: vec![WasmGadget::bundled("app-torchsnap-launcher", Edge::Host)?],
+        ..Setup::native()
+    })
+}
+
+/// App Launcher and System Settings, so the apps and the panes of the scene's
+/// made-up system stand in one list.
+pub(super) fn apps_and_panes() -> Result<Setup, String> {
+    let mut setup = app_launcher()?;
+    setup.wasm.extend(system_preferences()?.wasm);
+    Ok(setup)
+}
+
 /// System Settings, which lists the panes of the scene's made-up system.
 pub(super) fn system_preferences() -> Result<Setup, String> {
     Ok(Setup {
@@ -175,12 +191,20 @@ pub(super) fn system_preferences_is_done(rows: &[SourcedEntry]) -> bool {
     panes.peek().is_some() && panes.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
 }
 
+/// The App Launcher gadget's rows are there once it listed the apps, and
+/// each shows a glyph until its picture is drawn.
+pub(super) fn apps_are_done(rows: &[SourcedEntry]) -> bool {
+    let mut apps = rows
+        .iter()
+        .filter(|row| row.source.as_str() == "app-torchsnap-launcher")
+        .peekable();
+    apps.peek().is_some() && apps.all(|row| !matches!(row.icon, Some(EntryIcon::Hero(_))))
+}
+
 /// The app search for "app" finds apps and settings panes, which two gadgets
 /// list at their own pace.
 pub(super) fn apps_and_panes_are_done(rows: &[SourcedEntry]) -> bool {
-    rows.iter()
-        .any(|row| row.source.as_str() == "app-torchsnap-launcher")
-        && system_preferences_is_done(rows)
+    apps_are_done(rows) && system_preferences_is_done(rows)
 }
 
 pub(super) fn bangs_is_done(rows: &[SourcedEntry]) -> bool {

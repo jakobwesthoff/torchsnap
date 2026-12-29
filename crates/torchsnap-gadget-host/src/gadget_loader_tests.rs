@@ -26,39 +26,7 @@ const MINIMAL_FIXTURE: &str = concat!(
     "/../torchsnap-gadget-runtime/tests/fixtures/minimal-gadget"
 );
 
-/// Registration needs discoveries; these tests never search.
-struct NoApps;
-
-impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps for NoApps {
-    fn discover(
-        &self,
-    ) -> Result<
-        Vec<torchsnap_builtin_gadgets::ports::installed_apps::DiscoveredApp>,
-        torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError,
-    > {
-        Ok(Vec::new())
-    }
-
-    fn icon(
-        &self,
-        _app: &torchsnap_builtin_gadgets::ports::installed_apps::DiscoveredApp,
-    ) -> Result<
-        Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>,
-        torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError,
-    > {
-        Ok(None)
-    }
-
-    fn launch(
-        &self,
-        _app_id: &str,
-        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
-    ) -> Result<(), torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError> {
-        Ok(())
-    }
-}
-
-/// Registration needs a clipboard too.
+/// Registration needs a clipboard; these tests never copy.
 struct NoClipboard;
 
 impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoClipboard {
@@ -299,23 +267,15 @@ fn a_bundled_list_with_an_invalid_id_is_refused() {
 }
 
 #[test]
-fn the_native_gadgets_register_as_builtin() {
+fn the_native_gadget_registers_as_builtin() {
     let mut fixture = fixture();
 
-    register_builtin_gadgets(
-        &mut fixture.host,
-        &fixture.context,
-        NoApps,
-        Arc::new(NoClipboard),
-    );
+    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
 
     let sources = fixture.host.gadget_sources();
     let mut ids: Vec<&str> = sources.keys().map(GadgetId::as_str).collect();
     ids.sort();
-    assert_eq!(
-        ids,
-        ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher",]
-    );
+    assert_eq!(ids, ["app-torchsnap-clipboard-manager"]);
     assert!(
         sources
             .values()
@@ -330,12 +290,7 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     use torchsnap_base::renamed_gadgets::RENAMED_GADGETS;
 
     let mut fixture = fixture();
-    register_builtin_gadgets(
-        &mut fixture.host,
-        &fixture.context,
-        NoApps,
-        Arc::new(NoClipboard),
-    );
+    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
     let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
     ids.extend(bundled_gadget_ids());
 
@@ -353,12 +308,7 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
 fn every_built_in_gadget_is_listed() {
     let mut fixture = fixture();
 
-    register_builtin_gadgets(
-        &mut fixture.host,
-        &fixture.context,
-        NoApps,
-        Arc::new(NoClipboard),
-    );
+    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
 
     let sources = fixture.host.gadget_sources();
     assert_eq!(
@@ -378,8 +328,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
 
     let error = fixture
         .host
-        .register_with_caps::<app_launcher::AppLauncherGadget, _>(
-            app_launcher::gadget_id(),
+        .register_with_caps::<clipboard::ClipboardGadget, _>(
+            clipboard::gadget_id(),
             vec![torchsnap_gadget_services::caps::CapRequest::Filesystem {
                 permissions: torchsnap_gadget_manifest::permissions::FsPermissionsDef {
                     read: vec!["${nope}/x".to_owned()],
@@ -388,7 +338,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
             }],
             &fixture.context,
             None,
-            |caps| Ok(app_launcher::AppLauncherGadget::new(caps, NoApps)),
+            |caps| Ok(clipboard::ClipboardGadget::new(caps, Arc::new(NoClipboard))),
             GadgetSourceKind::Builtin,
         )
         .expect_err("the pattern names no variable");
@@ -397,7 +347,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
     assert!(
         chain.starts_with(&format!(
             "provision the capabilities of `{}`: ",
-            app_launcher::gadget_id()
+            clipboard::gadget_id()
         )),
         "{chain}"
     );
@@ -1629,10 +1579,7 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
 
 #[test]
 fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
-    let reported = [
-        torchsnap_builtin_gadgets::app_launcher::metadata().label,
-        torchsnap_builtin_gadgets::clipboard::metadata().label,
-    ];
+    let reported = [torchsnap_builtin_gadgets::clipboard::metadata().label];
     assert_eq!(
         torchsnap_gadget_services::host_api::gadget_name::NATIVE_GADGET_LABELS,
         reported

@@ -67,7 +67,7 @@ impl AppIconResolver {
 /// touching real application bundles.
 ///
 /// The cache key combines the identifier with its resolved path
-/// (mirroring the app-launcher's `path:bundle_id` key) so that an
+/// (the `launchables` adapter keys an application's icon the same way) so that an
 /// application relocated to a new path re-extracts its icon, and with
 /// the icon theme so that a theme change does; mtime-based staleness in
 /// `IconCache` handles in-place updates.

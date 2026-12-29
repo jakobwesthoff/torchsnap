@@ -18,18 +18,9 @@ use crate::test_support::wasm_gadgets::{Edge, build_for_test};
 /// How long a test waits for gadgets that start on threads of their own.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// A platform with one installed app, which the app launcher answers to
-/// "lock".
+/// A platform with nothing installed and an empty clipboard.
 fn fake_platform() -> Platform {
-    let fake = torchsnap_platform::fake::Fake::new();
-    fake.state().apps = vec![torchsnap_platform::DiscoveredApp {
-        id: "/Applications/Lockbook.app".to_owned(),
-        name: "Lockbook".to_owned(),
-        path: "/Applications/Lockbook.app".into(),
-        bundle_id: None,
-        keywords: Vec::new(),
-    }];
-    fake.platform()
+    torchsnap_platform::fake::Fake::new().platform()
 }
 
 /// Asks the search of `launcher` for `query` again, until `found` takes the
@@ -86,39 +77,16 @@ fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
 // The built-in gadgets
 // =========================================================
 
+/// The control of the test below it: the word it searches for does answer a
+/// row where the clipboard gadget runs.
 #[test]
-fn a_seeded_clipboard_launcher_runs_the_clipboard_gadget_and_no_other_built_in_gadget() {
-    let gadgets = BuiltinLauncher::start_with(
-        fake_platform(),
-        Setup {
-            native: Native::SeededClipboard(vec![text_entry("first", 1)]),
-            ..Setup::native()
-        },
-    )
-    .expect("the launcher starts");
-
-    let rows = rows_until(gadgets.launcher().as_ref(), "clipboard", |rows| {
-        !rows.is_empty()
-    });
-    let apps = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
-
-    assert!(
-        rows.iter()
-            .all(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
-    );
-    assert!(apps.is_empty(), "the app launcher does not run: {apps:?}");
-}
-
-/// The control of the two tests around it: the word they search for does
-/// answer a row where the app launcher runs.
-#[test]
-fn a_launcher_with_every_native_gadget_answers_the_installed_app() {
+fn a_launcher_with_every_native_gadget_answers_its_row() {
     let gadgets =
         BuiltinLauncher::start_with(fake_platform(), Setup::native()).expect("the launcher starts");
 
-    rows_until(gadgets.launcher().as_ref(), "lock", |rows| {
+    rows_until(gadgets.launcher().as_ref(), "clipboard", |rows| {
         rows.iter()
-            .any(|row| row.source.as_str() == "app-torchsnap-launcher")
+            .any(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
     });
 }
 
@@ -133,7 +101,7 @@ fn a_launcher_without_native_gadgets_answers_no_built_in_row() {
     )
     .expect("the launcher starts");
 
-    let rows = rows_until(gadgets.launcher().as_ref(), "lock", |_| true);
+    let rows = rows_until(gadgets.launcher().as_ref(), "clipboard", |_| true);
 
     assert!(rows.is_empty(), "{rows:?}");
 }

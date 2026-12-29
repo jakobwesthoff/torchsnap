@@ -707,8 +707,8 @@ use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 /// [`the_calendar_opens_its_view_behind_cal_and_answers_no_search`]). The
 /// commands gadget has a catalog and no search
 /// ([`each_row_of_the_commands_gadget_runs_its_command`]), and so have the
-/// system commands and System Settings gadgets, whose own tests pin their
-/// rows.
+/// system commands, System Settings and App Launcher gadgets, whose own
+/// tests pin their rows.
 const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-calculator",
     "app-torchsnap-emoji-picker",
@@ -720,6 +720,7 @@ const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-builtin-commands",
     "app-torchsnap-system-commands",
     "app-torchsnap-system-preferences",
+    "app-torchsnap-launcher",
 ];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search

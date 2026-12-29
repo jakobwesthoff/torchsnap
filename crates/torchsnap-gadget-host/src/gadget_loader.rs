@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
-use torchsnap_builtin_gadgets::{app_launcher, clipboard};
+use torchsnap_builtin_gadgets::clipboard;
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
@@ -22,8 +22,7 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 
 /// Register the gadgets compiled into the binary. They are tagged
 /// `Builtin`, which the Gadgets settings panel uses to suppress the
-/// uninstall action. The app launcher lists what the embedding
-/// application's discovery finds.
+/// uninstall action.
 ///
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
@@ -31,25 +30,10 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
     system_clipboard: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard,
     >,
 ) {
-    let outcome = host.register_with_caps::<app_launcher::AppLauncherGadget, _>(
-        app_launcher::gadget_id(),
-        app_launcher::AppLauncherGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| Ok(app_launcher::AppLauncherGadget::new(caps, app_discovery)),
-        GadgetSourceKind::Builtin,
-    );
-    report_builtin(
-        host,
-        app_launcher::gadget_id(),
-        app_launcher::metadata().label,
-        outcome,
-    );
     let outcome = host.register_with_caps::<clipboard::ClipboardGadget, _>(
         clipboard::gadget_id(),
         clipboard::ClipboardGadget::cap_requests(),

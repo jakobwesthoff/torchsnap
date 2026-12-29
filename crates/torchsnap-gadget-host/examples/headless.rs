@@ -25,9 +25,9 @@
 //! with `nc -U`. Without `--data-dir` a temporary directory is used, so
 //! the profile of an installed Torchsnap is never touched by accident.
 //!
-//! Installed apps and system settings panes are found by the embedding
-//! application's discoveries. This one has none, so the app launcher
-//! and the system settings gadget list nothing.
+//! The embedding application finds the installed applications and the
+//! pages of the system settings. This one finds none, so the App Launcher
+//! and System Settings gadgets list nothing.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -44,9 +44,6 @@ use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
-use torchsnap_builtin_gadgets::ports::installed_apps::{
-    DiscoveredApp, InstalledApps, InstalledAppsError,
-};
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -70,30 +67,8 @@ use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-/// The discoveries of a process without a desktop: they find nothing.
+/// The clipboard of a process without a desktop.
 struct NoDesktop;
-
-impl InstalledApps for NoDesktop {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
-        Ok(Vec::new())
-    }
-
-    fn icon(
-        &self,
-        _app: &DiscoveredApp,
-    ) -> Result<Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>, InstalledAppsError>
-    {
-        Ok(None)
-    }
-
-    fn launch(
-        &self,
-        _app_id: &str,
-        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
-    ) -> Result<(), InstalledAppsError> {
-        Ok(())
-    }
-}
 
 impl SystemClipboard for NoDesktop {
     fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
@@ -427,7 +402,7 @@ fn main() -> anyhow::Result<()> {
             std::env::temp_dir(),
         ),
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, Arc::new(NoDesktop));
+    gadget_loader::register_builtin_gadgets(&mut host, &context, Arc::new(NoDesktop));
     let mut sources = GadgetSources::new();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,

@@ -27,7 +27,7 @@ use crate::models::maintenance::{self, MaintenanceModel};
 /// Migration lists that make `SqlStorage::open` accept a database a real
 /// store created: each holds as many steps as that store's list, so none
 /// runs again, and the text is never executed.
-const FRECENCY_ALREADY_MIGRATED: &[&str] = &["SELECT 1", "SELECT 1"];
+const FRECENCY_ALREADY_MIGRATED: &[&str] = &["SELECT 1", "SELECT 1", "SELECT 1"];
 const METADATA_ALREADY_MIGRATED: &[&str] = &["SELECT 1"];
 
 pub struct MaintenanceStores {

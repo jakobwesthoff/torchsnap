@@ -16,15 +16,14 @@ trustworthy discovery from a partial one, is still to be decided.
 
 ## Problem
 
-The app-launcher gadget holds the discovered application list only in
-memory (`cache: Arc<RwLock<Listing>>` on `AppLauncherGadget`, the
-applications and the catalog built from them,
-`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`). Every app start re-runs
+The App Launcher gadget holds its applications only in memory
+(`applications` in
+`gadgets/app-torchsnap-launcher/src/lib.rs`). Every app start re-runs
 Spotlight discovery from scratch via
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
 (`MacAppDiscovery`'s `AppDiscovery::applications` and `discover_from` in
-`crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching core's
-`InstalledApps::discover` through `crates/torchsnap-app/src/adapters/discovery.rs`).
+`crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching the gadget
+through the `launchables` interface).
 
 When torchsnap auto-starts right after login, Spotlight's Data-volume
 index may not be serving complete results yet. Observed on 2026-07-15
@@ -40,13 +39,12 @@ Consequences of the partial result:
 - The 82-app list was published as authoritative, so searches right after
   login (the moment of prime launcher usage) could not find third-party
   apps.
-- `icon_cache.cleanup` deleted the 94 icons of the "vanished" apps as
-  orphans. They were re-extracted on the healing refresh (cache churn,
+- The icon cache deleted the 94 icons of the "vanished" apps as orphans.
+  They were re-extracted on the healing refresh (cache churn,
   self-repairing).
 - Recovery requires the 5-minute staleness window to elapse AND a search
-  to trigger the refresh (`maybe_trigger_background_refresh` in
-  `app_launcher.rs`). The refresh is
-  asynchronous, so the triggering search still shows the bad list.
+  to start the next list (`query` in the gadget). The list is asynchronous,
+  so the triggering search still shows the bad one.
 - The discovery error path (`Err`) keeps the old cache, and since 0.16.0
   an empty Spotlight result is an `Err` too (`discover_from`). A partial
   `Ok` result is still indistinguishable from a complete one and replaces
@@ -55,8 +53,7 @@ Consequences of the partial result:
 ## Proposal to evaluate
 
 Persist the last-known-good application list across restarts (the
-project already has `FileStorage` and SQLite storage primitives, see
-ADR 0010), serve it immediately at startup, and reconcile with live
+gadget API has file and SQL storage, see ADR 0010), serve it immediately at startup, and reconcile with live
 discovery once results arrive. Possibly attach a lifetime or TTL to the
 persisted list.
 
@@ -64,7 +61,7 @@ persisted list.
 
 - Do we want persistence at all, or is fixing startup readiness alone
   (see the related options below) sufficient?
-- Storage form: SQLite or a flat file via `FileStorage`.
+- Storage form: the gadget's SQL storage or a file in its home.
 - Lifetime semantics: a hard TTL after which the persisted list is
   discarded, or stale-while-revalidate (always serve, replace when a
   trusted discovery completes)?

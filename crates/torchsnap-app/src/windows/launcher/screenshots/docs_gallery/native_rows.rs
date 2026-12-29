@@ -6,8 +6,8 @@
 //!
 //! The picture of a gadget's result row runs the app's launcher over a
 //! real gadget host: the built-in gadgets, registered as the app registers
-//! them, over the made-up system of a [`SystemFixture`], and the gadgets
-//! built as WASM when a [`Setup`] adds them. Ranking, match highlights,
+//! them, and the gadgets built as WASM that a [`Setup`] names, over the
+//! made-up system of a [`SystemFixture`]. Ranking, match highlights,
 //! titles, subtitles and icons are what the gadgets and the host produce, so
 //! a change to a gadget shows in the next gallery run.
 
@@ -30,8 +30,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// every row once they have started.
 const ICON_SOURCES: [&str; 2] = ["app-torchsnap-launcher", "app-torchsnap-system-preferences"];
 
-/// The app's launcher over the built-in gadgets that run over a
-/// [`SystemFixture`], and what says when they are done starting.
+/// The app's launcher over gadgets that run over a [`SystemFixture`], and
+/// what says when they are done starting.
 pub(super) struct NativeLauncher {
     pub launcher: Arc<dyn LauncherPort>,
     _gadgets: BuiltinLauncher,
@@ -39,7 +39,7 @@ pub(super) struct NativeLauncher {
     expected_icons: usize,
 }
 
-/// The launcher over the built-in gadgets that run over `fixture`. The
+/// The launcher over the gadgets of `setup`, which run over `fixture`. The
 /// gadgets are still starting when it returns.
 pub(super) fn start(
     fixture: &SystemFixture,
@@ -98,21 +98,13 @@ impl NativeLauncher {
         Ok(())
     }
 
-    /// What the launcher's search answers `query` with once the gadgets
-    /// have started and drawn the icons of their rows.
+    /// What the launcher's search answers `query` with once `accept` takes
+    /// the answer as final and every icon of the made-up system was drawn.
     ///
     /// The gadgets start on threads of their own, so the first searches
-    /// can come back without the apps or with placeholder icons. The
-    /// search is asked again until the answer holds a row and no row of
-    /// an icon-drawing gadget still shows a placeholder.
-    pub(super) fn search(&self, query: &str) -> Result<Vec<SearchMessage>, String> {
-        self.search_until(query, is_settled)
-    }
-
-    /// Like [`NativeLauncher::search`], for an answer `accept` takes as
-    /// final in place of the one that holds a row and no placeholder icon:
-    /// a gadget that looks something up answers with less until the lookup
-    /// is in.
+    /// can come back without the apps or with placeholder icons, and the
+    /// search is asked again. A gadget that looks something up answers with
+    /// less until the lookup is in.
     #[expect(
         clippy::disallowed_methods,
         reason = "the gallery waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"

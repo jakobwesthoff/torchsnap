@@ -23,10 +23,10 @@ first gathering results.
 macOS app discovery is a one-shot `mdfind` subprocess call
 (`MacAppDiscovery::applications` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
 `kMDItemContentType == 'com.apple.application-bundle'`), pulled by the
-app-launcher gadget at startup and then at most every 5 minutes,
+App Launcher gadget at its start and then at most every 5 minutes,
 triggered only by searches
-(`REFRESH_INTERVAL_SECS` and `maybe_trigger_background_refresh` in
-`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`).
+(`REFRESH_INTERVAL` and `query` in
+`gadgets/app-torchsnap-launcher/src/lib.rs`).
 
 Observed on 2026-07-15 (macOS 26.3.1): the machine booted at 09:46:57,
 torchsnap auto-started at 09:47, and its startup discovery returned
@@ -204,27 +204,18 @@ New file replacing the mdfind backend in
   apps needs the same treatment, or a finished gathering on a cold index
   wipes the launcher.
 
-### 3. Gadget integration (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`)
+### 3. Host and gadget integration
 
-- Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`,
-  `last_refresh_unix_seconds`, `retry_not_before_unix_seconds`, the
-  `discovering` gate and `maybe_trigger_background_refresh`. Polling is gone.
-  Decide what the settings page's "Rescan now" button does then.
-- `enable()` calls `discovery.start(listener)`. The listener updates
-  `cache: Arc<RwLock<Listing>>` (the applications and the catalog built
-  from them):
-  - `SnapshotComplete`: replace the cache, then run icon extraction and
-    `icon_cache.cleanup` (the existing `extract_icons` helper) on the
-    complete set.
-  - `Changed`: patch the cache (insert or replace by id, remove by id),
-    and extract icons only for added or changed entries. **No cleanup on
-    deltas.** Cleanup only ever runs against a complete snapshot, so a
-    partial index state can never delete valid icons again (the failure
-    amplifier observed on 2026-07-15).
-- Icon extraction stays off the notification thread. Spawn a worker,
-  because `extract_icons` is the slow phase. The two-phase publish in
-  today's `enable()` already establishes this pattern.
-- `entries()` just reads the cache, as today.
+- The host's `launchables` adapter,
+  `crates/torchsnap-app/src/adapters/launchables.rs`, subscribes to the
+  discovery and keeps what it last heard. It draws the icons of added entries
+  and runs the icon `cleanup` **only after a complete snapshot, never after a
+  delta**, so a partial index can never delete valid icons.
+- The gadget holds no listener. It needs to hear that the list changed, which
+  the `launchables` interface cannot say today: either a gadget event or a
+  `list` that waits for a change. This is a gadget API change and open.
+- The gadget then drops `REFRESH_INTERVAL`, `RETRY_INTERVAL` and `next_list`.
+  Decide what "Rescan now" does then.
 
 ### 4. The other implementations (`linux/entries/apps.rs`, `unsupported/app_discovery.rs` and `fake/app_discovery.rs` in `crates/torchsnap-platform/src/`)
 
@@ -249,11 +240,10 @@ trait and keep their current mechanism.
   not in the cache; add of an id already present (replace, not duplicate);
   paths outside `/Applications/` filtered from snapshots and deltas; an app
   removed and then re-added.
-- **Gadget tests with a scripted mock discovery** implementing the new
-  trait. Assert that `entries()` reflects `SnapshotComplete` and `Changed`
-  sequences. Assert that icon-cache `cleanup` is invoked after a snapshot
-  but not after deltas. Assert that a delta arriving before any snapshot
-  does not panic.
+- **Adapter tests with a scripted mock discovery** implementing the new
+  trait. Assert that the list reflects `SnapshotComplete` and `Changed`
+  sequences, that icon `cleanup` runs after a snapshot and not after deltas,
+  and that a delta arriving before any snapshot does not panic.
 - **macOS integration test** (`#[cfg(all(test, target_os = "macos"))]`,
   the same gating as the existing tests in
   `crates/torchsnap-platform/src/macos/app_discovery_tests.rs`): construct the real
@@ -270,12 +260,9 @@ trait and keep their current mechanism.
 ## Documentation updates (to be part of the implementation)
 
 - Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
-  (it currently describes mdfind) and the trait docs in
-  `crates/torchsnap-platform/src/lib.rs` and
-  `crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs` (they document the pull
-  contract).
-- Update the app-launcher module header (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`,
-  which currently documents the 5-minute refresh).
+  (it describes mdfind) and the trait docs in
+  `crates/torchsnap-platform/src/lib.rs`, which document the pull contract.
+- The gadget's module comment and `README.md`.
 - CHANGELOG entry.
 - Decide whether this warrants an ADR. The project records decisions as
   ADRs, e.g. 0018 and 0035.

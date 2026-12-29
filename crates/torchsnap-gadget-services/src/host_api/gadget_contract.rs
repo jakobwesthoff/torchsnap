@@ -26,12 +26,8 @@
 // encoding commands to JSON. The WASM bridge implements
 // `ErasedSearch` directly and passes the component's command
 // strings through; its `entries()` is the catalog the component
-// published. The app launcher, a native gadget with a large catalog
-// that changes seldom, implements `ErasedSearch` directly too: it
-// keeps its catalog encoded (`encode_catalog`) and hands out that
-// slice instead of encoding the catalog again on every keystroke.
-// `Gadget` has `ErasedSearch` as a supertrait, so the host keeps
-// holding object-safe `Arc<dyn Gadget>`.
+// published. `Gadget` has `ErasedSearch` as a supertrait, so the host
+// keeps holding object-safe `Arc<dyn Gadget>`.
 //
 // Gadgets receive `Arc<ProvisionedCaps>` at construction
 // via the factory-based registration API.
@@ -416,7 +412,7 @@ fn encode_command<C: Serialize>(command: &C) -> Result<String, serde_json::Error
 
 /// The catalog `entries` as the host matches it, every command encoded
 /// to JSON. An entry whose command does not encode is dropped and logged.
-pub fn encode_catalog<C: Serialize>(entries: Vec<CatalogEntry<C>>) -> Arc<[CatalogEntry]> {
+fn encode_catalog<C: Serialize>(entries: Vec<CatalogEntry<C>>) -> Arc<[CatalogEntry]> {
     encode_all(entries, |entry| entry.try_map_commands(encode_command)).into()
 }
 

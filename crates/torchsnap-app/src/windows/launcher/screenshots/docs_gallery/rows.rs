@@ -40,22 +40,15 @@ pub(super) enum Rows {
         /// The pictures the rows' asset icons name, by the path of the icon.
         icons: fn() -> Vec<(&'static str, IconBytes)>,
     },
-    /// What the app's own gadgets answer the query with, over the made-up
-    /// system of `fixture`.
-    Native {
-        fixture: &'static SystemFixture,
-        /// Why only macOS can show the scene's rows, for a scene whose
-        /// gadgets or icons exist nowhere else. Such a scene is skipped on
-        /// other systems.
-        needs_macos: Option<&'static str>,
-    },
     /// What the app's own gadgets and gadgets built as WASM answer the
     /// query with, over the services `setup` makes and the made-up system
     /// of `fixture`.
     Gadgets {
         setup: fn() -> Result<Setup, String>,
         fixture: &'static SystemFixture,
-        /// Why only macOS can show the scene's rows, as for `Native`.
+        /// Why only macOS can show the scene's rows, for a scene whose
+        /// gadgets or icons exist nowhere else. Such a scene is skipped on
+        /// other systems.
         needs_macos: Option<&'static str>,
         /// Whether an answer is the one the scene shows. A gadget that
         /// looks something up answers with less before the lookup is in.
@@ -92,23 +85,6 @@ impl RowsScene {
     /// The scene with `figure` on the card.
     pub(super) const fn with_figure(self, figure: FigureSpec) -> Self {
         Self { figure, ..self }
-    }
-
-    /// The launcher with `query` typed, showing what the app's gadgets
-    /// find on the system of `fixture`.
-    const fn native(
-        name: &'static str,
-        query: &'static str,
-        fixture: &'static SystemFixture,
-        needs_macos: Option<&'static str>,
-    ) -> Self {
-        Self {
-            rows: Rows::Native {
-                fixture,
-                needs_macos,
-            },
-            ..Self::empty(name, query)
-        }
     }
 }
 
@@ -173,13 +149,19 @@ static SOUND_SYSTEM: SystemFixture = SystemFixture {
 
 pub(super) const SYSTEM_ICONS: &str = "the icons of apps and settings panes come from macOS";
 
-pub(super) const SEARCH: RowsScene =
-    RowsScene::native("search", "ghost", &GHOSTTY_SYSTEM, Some(SYSTEM_ICONS));
+pub(super) const SEARCH: RowsScene = RowsScene::gadgets(
+    "search",
+    "ghost",
+    gadget_rows::app_launcher,
+    |answer| gadget_rows::apps_are_done(&native_rows::rows_of(answer)),
+    Some(SYSTEM_ICONS),
+)
+.over(&GHOSTTY_SYSTEM);
 
 pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::gadgets(
     "gadget-app-launcher",
     "app",
-    gadget_rows::system_preferences,
+    gadget_rows::apps_and_panes,
     |answer| gadget_rows::apps_and_panes_are_done(&native_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
@@ -427,16 +409,12 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         Rows::Fixed { entries, icons } => {
             return Prepared::Ready(RowsBackend::new(entries(), icons()));
         }
-        Rows::Native {
-            fixture,
-            needs_macos,
-        } => (*fixture, *needs_macos, None, None),
         Rows::Gadgets {
             setup,
             fixture,
             needs_macos,
             done,
-        } => (*fixture, *needs_macos, Some(*setup), Some(*done)),
+        } => (*fixture, *needs_macos, *setup, *done),
     };
     let source = match (system, needs_macos) {
         (Ok(source), _) => source,
@@ -444,20 +422,14 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         // Nothing of this scene comes from the system, so any source does.
         (Err(_), None) => SystemSource::stand_in(fixture, Vec::new()),
     };
-    let found = match setup {
-        Some(setup) => setup(),
-        None => Ok(Setup::native()),
-    }
-    .and_then(|setup| native_rows::start(fixture, &source, setup))
-    .and_then(|gadgets| {
-        let messages = match done {
-            Some(done) => gadgets.search_until(scene.query, |messages| {
+    let found = setup()
+        .and_then(|setup| native_rows::start(fixture, &source, setup))
+        .and_then(|gadgets| {
+            let messages = gadgets.search_until(scene.query, |messages| {
                 native_rows::is_settled(messages) && done(messages)
-            })?,
-            None => gadgets.search(scene.query)?,
-        };
-        Ok(RowsBackend::found_by(messages, gadgets))
-    });
+            })?;
+            Ok(RowsBackend::found_by(messages, gadgets))
+        });
     match found {
         Ok(backend) => Prepared::Ready(backend),
         Err(why) => Prepared::Failed(why),
@@ -508,7 +480,7 @@ pub(super) fn write_stand_in(scene: &RowsScene) {
 /// The backend of a scene that lists apps and panes, over a system that
 /// draws a stand-in icon for each.
 pub(super) fn stand_in_backend(scene: &RowsScene) -> RowsBackend {
-    let (Rows::Native { fixture, .. } | Rows::Gadgets { fixture, .. }) = &scene.rows else {
+    let Rows::Gadgets { fixture, .. } = &scene.rows else {
         panic!("{} lists no apps or panes", scene.name);
     };
     let source = SystemSource::stand_in(fixture, gradient_png());
