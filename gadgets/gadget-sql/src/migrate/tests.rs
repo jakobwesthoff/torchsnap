@@ -5,11 +5,11 @@
 use rusqlite::Connection;
 use rusqlite::limits::Limit;
 
-use super::run as run_stoppable;
+use super::{Migrated, run as run_stoppable};
 use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
 
 /// [`run_stoppable`] with nothing that stops it, as the SDK's fake runs.
-fn run(conn: &mut Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
+fn run(conn: &mut Connection, migrations: &[(&str, &str)]) -> anyhow::Result<Option<Migrated>> {
     run_stoppable(conn, migrations, &|| false)
 }
 
@@ -68,6 +68,24 @@ fn pending_migrations_run_in_one_transaction_and_count_in_user_version() {
     assert_eq!(user_version(&conn), 2);
     assert!(conn.is_autocommit(), "the transaction is committed");
     assert_gadget_rules_are_back(&conn);
+}
+
+#[test]
+fn a_run_says_from_which_count_to_which_it_migrated() {
+    let mut conn = gadget_connection();
+    let first = ("a.sql", "CREATE TABLE a (x);");
+    let second = ("b.sql", "CREATE TABLE b (y);");
+
+    assert_eq!(run(&mut conn, &[]).expect("nothing to run"), None);
+    assert_eq!(
+        run(&mut conn, &[first]).expect("the first runs"),
+        Some(Migrated { from: 0, to: 1 })
+    );
+    assert_eq!(
+        run(&mut conn, &[first, second]).expect("the second runs"),
+        Some(Migrated { from: 1, to: 2 })
+    );
+    assert_eq!(run(&mut conn, &[first, second]).expect("none left"), None);
 }
 
 #[test]
@@ -506,7 +524,8 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
         }
     }
 
-    migrated.expect("the second connection's open succeeds");
+    let migrated = migrated.expect("the second connection's open succeeds");
+    assert_eq!(migrated, None, "the second connection ran nothing");
     assert_eq!(seeded, 1, "the seed ran twice");
 }
 

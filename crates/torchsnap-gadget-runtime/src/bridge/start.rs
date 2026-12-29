@@ -179,9 +179,9 @@ impl WasmGadgetBridge {
     }
 
     /// Opens the gadget's database and runs its migrations, which can take
-    /// minutes on a large database. While the open still runs, the console
-    /// says so every so often; once it is over, and only if it said so, it
-    /// says how it ended.
+    /// minutes on a large database. The console says which versions the
+    /// open migrated between. While the open still runs, it says so every
+    /// so often, and then also how the open ended.
     fn open_database(
         &self,
         cap: &torchsnap_gadget_services::caps::SqlStorageCap,
@@ -195,7 +195,11 @@ impl WasmGadgetBridge {
             started: std::time::Instant::now(),
             every: self.migration_notices.every,
             timers: Arc::clone(&self.migration_notices.timers),
-            console: self.slot.console.with_op(op.id()),
+            console: self
+                .slot
+                .console
+                .with_op(op.id())
+                .with_thread(ThreadKey::new(ThreadKind::Migration, &self.slot.gadget_id)),
             gadget_name: self.slot.gadget_name.clone(),
             state: Mutex::default(),
         });

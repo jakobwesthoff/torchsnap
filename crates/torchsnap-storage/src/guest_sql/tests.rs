@@ -881,6 +881,21 @@ fn has_table(dir: &tempfile::TempDir, table: &str) -> bool {
     ) > 0
 }
 
+#[test]
+fn an_open_says_which_migrations_it_ran() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let ran = |migrations: &[&str]| {
+        open_migrated(&dir, migrations)
+            .expect("the migrations run")
+            .migrated()
+            .map(|migrated| (migrated.from, migrated.to))
+    };
+
+    assert_eq!(ran(&[]), None);
+    assert_eq!(ran(&[ITEMS]), Some((0, 1)));
+    assert_eq!(ran(&[ITEMS]), None);
+}
+
 /// Commits what the open's transaction holds, writes 4 MiB on its own and
 /// then fails.
 const COMMITS_AND_FAILS: &str = "COMMIT; \

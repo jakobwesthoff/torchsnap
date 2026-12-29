@@ -153,5 +153,6 @@ fn apply_migrations(manifest: &Manifest, dir: &Path) -> Result<(), String> {
     .map_err(|error| format!("bound the database: {error:#}"))?;
     // The fake has no deadline, so nothing stops its migrations.
     torchsnap_gadget_sql::migrate::run(&mut connection, &named, &|| false)
+        .map(drop)
         .map_err(|error| format!("apply migrations: {error:#}"))
 }

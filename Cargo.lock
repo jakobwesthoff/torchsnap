@@ -8237,6 +8237,7 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
+ "torchsnap-test-support",
 ]
 
 [[package]]

@@ -29,19 +29,28 @@ use rusqlite::{Batch, Connection};
 
 use crate::limits::{MIGRATION_SIZE_LIMITS, MigrationTooLarge};
 
+/// The counts of migrations a database had run before and after a [`run`]
+/// that ran some.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migrated {
+    pub from: usize,
+    pub to: usize,
+}
+
 /// Runs the migrations of `migrations` (a name for errors, and the SQL)
 /// that `conn` has not run yet, and stops before the next statement once
 /// `stop` says so. `conn` carries the gadget's authorizer before and after.
+/// Returns `None` when this call ran no migration.
 pub fn run(
     conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<Migrated>> {
     // A look without the write lock, so an open of a database that is up
     // to date takes none.
     let applied = applied(conn, migrations.len())?;
     if applied == migrations.len() {
-        return Ok(());
+        return Ok(None);
     }
     // SQLite ends a text at a NUL byte: the rest of the file would never
     // run, and the file would count as run.
@@ -64,7 +73,9 @@ pub fn run(
     let restored = conn
         .authorizer(Some(crate::policy::authorize_guest))
         .context("install the gadget's SQL allowlists again");
-    migrated.and(limits_restored).and(restored)
+    let migrated = migrated?;
+    limits_restored.and(restored)?;
+    Ok(migrated)
 }
 
 /// Sets each of `limits` on `conn` and returns the values they had.
@@ -101,7 +112,7 @@ fn migrate(
     conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<Migrated>> {
     as_host(conn)?;
     // Every batch writes `user_version`, so the transaction takes the
     // write lock up front: a deferred one that read first fails without a
@@ -115,7 +126,7 @@ fn run_pending(
     conn: &mut Connection,
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<Migrated>> {
     // Another connection to the file, the worker of an open that was given
     // up, may have committed migrations between the first look and the
     // lock, so the count is read again under it.
@@ -149,7 +160,11 @@ fn run_pending(
     conn.pragma_update(None, "user_version", version)
         .context("count the migrations in user_version")?;
     conn.execute_batch("COMMIT")
-        .context("commit the migrations")
+        .context("commit the migrations")?;
+    Ok((applied < migrations.len()).then_some(Migrated {
+        from: applied,
+        to: migrations.len(),
+    }))
 }
 
 /// Runs the statements of `sql` one by one, each stepped once as

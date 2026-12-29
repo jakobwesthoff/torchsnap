@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The console records of migrations that run long.
+//! The console records of a gadget's migrations: that they ran, and how
+//! they get on when they run long.
 
 use super::*;
 
@@ -36,6 +37,7 @@ pub(super) struct MigrationWatch {
     pub(super) started: std::time::Instant,
     pub(super) every: std::time::Duration,
     pub(super) timers: Arc<dyn crate::runtime::lane::Timers>,
+    /// Puts each record into the gadget's migration thread.
     pub(super) console: Log,
     pub(super) gadget_name: String,
     pub(super) state: Mutex<MigrationNoticeState>,
@@ -114,11 +116,25 @@ impl MigrationWatch {
         if let Some(armed) = state.armed.take() {
             armed.cancel();
         }
+        let name = &self.gadget_name;
+        if let Some(migrated) = opened
+            .as_ref()
+            .ok()
+            .and_then(|database| database.migrated())
+        {
+            torchsnap_base::record!(
+                self.console,
+                Info,
+                "gadget.cap.sql";
+                "Migrated the database of {name} from version {} to {}",
+                migrated.from,
+                migrated.to
+            );
+        }
         if !state.written {
             return;
         }
         let took = self.started.elapsed().as_secs_f64();
-        let name = &self.gadget_name;
         match opened {
             Ok(_) => torchsnap_base::record!(
                 self.console,

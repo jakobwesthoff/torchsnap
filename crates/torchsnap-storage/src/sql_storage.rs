@@ -29,6 +29,7 @@ use rusqlite_migration::{M, Migrations};
 
 use super::file_storage::StorageKey;
 use super::guest_sql::bounds::{SchemaLook, StatementBounds};
+use torchsnap_base::console::{ThreadKey, ThreadKind};
 
 // =========================================================
 // SqlValue — query parameters
@@ -358,7 +359,7 @@ impl SqlStorage {
     pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self> {
         let mut conn = open_confined(&db_path)?;
         register_blake3(&conn).context("register the SQL function blake3")?;
-        run_migrations(&mut conn, migrations)?;
+        run_migrations(&mut conn, &db_path, migrations)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -514,12 +515,35 @@ fn register_blake3(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// Run the `migrations` of a host store that have not run yet.
-fn run_migrations(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
+/// Run the `migrations` of a host store that have not run yet, and log the
+/// versions when some ran.
+fn run_migrations(
+    conn: &mut Connection,
+    db_path: &std::path::Path,
+    migrations: &[&str],
+) -> Result<()> {
+    let version = |conn: &Connection| {
+        conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .context("read the database's user_version")
+    };
+    let from = version(conn)?;
     let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
     Migrations::new(migration_set)
         .to_latest(conn)
-        .context("run database migrations")
+        .context("run database migrations")?;
+    let to = version(conn)?;
+    if from != to {
+        // The id is the file's stem, since a whole path may hold spaces,
+        // which a thread id cannot.
+        let stem = db_path.file_stem().unwrap_or_default().to_string_lossy();
+        let thread = ThreadKey::new(ThreadKind::Migration, stem).to_string();
+        log::info!(
+            thread = thread.as_str();
+            "migrated the database {} from version {from} to {to}",
+            db_path.display()
+        );
+    }
+    Ok(())
 }
 
 // =========================================================

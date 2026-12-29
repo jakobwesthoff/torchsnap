@@ -31,7 +31,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcu
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
-use torchsnap_base::console::{Level, Log};
+use torchsnap_base::console::{Level, Log, ThreadKey, ThreadKind};
 use torchsnap_gadget_manifest::{Manifest, api};
 
 use super::guest_lane::{

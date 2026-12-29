@@ -669,6 +669,23 @@ fn the_next_save_writes_the_migrated_file() {
 }
 
 #[test]
+fn the_record_of_a_migrated_file_is_in_the_settings_migration_thread() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_file_of_0_16(&dir);
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        store_in(&dir);
+    });
+
+    let migrated: Vec<_> = records
+        .iter()
+        .filter(|record| record.message.starts_with("migrated the settings"))
+        .collect();
+    assert_eq!(migrated.len(), 1, "{records:?}");
+    assert_eq!(migrated[0].threads, ["migration:settings"]);
+}
+
+#[test]
 fn a_migrated_file_reads_the_same_on_every_open() {
     let dir = tempfile::tempdir().expect("tempdir");
     write_file_of_0_16(&dir);

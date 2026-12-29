@@ -125,14 +125,66 @@ fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
     Gadget::enable(&bridge).expect("enables");
 
     let records = migration_records(&collector);
-    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records.len(), 3, "{records:?}");
     assert_eq!(records[0].0, Level::Info);
     assert!(
         records[0].1.contains("migrations have run for"),
         "{records:?}"
     );
     assert_eq!(records[1].0, Level::Info);
-    assert!(records[1].1.contains("opened after"), "{records:?}");
+    assert!(records[1].1.starts_with("Migrated "), "{records:?}");
+    assert!(records[2].1.contains("opened after"), "{records:?}");
+    assert_eq!(
+        migration_threads(&collector),
+        vec![["migration:lifecycle-only-gadget"]; 3]
+    );
+    bridge.disable();
+}
+
+/// The threads of each record of the database's open.
+fn migration_threads(collector: &torchsnap_base::console::Collector) -> Vec<Vec<String>> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.target == "gadget.cap.sql"
+                && (record.message.contains("migrations") || record.message.contains("database"))
+        })
+        .map(|record| record.threads.iter().map(ToString::to_string).collect())
+        .collect()
+}
+
+#[test]
+fn an_open_that_migrated_writes_one_record_in_the_gadgets_migration_thread() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector, _timers) = migrating_bridge(
+        tmp.path(),
+        one_table(),
+        std::time::Duration::from_secs(10),
+        |_timers, _cut| {},
+    );
+
+    Gadget::enable(&bridge).expect("enables");
+
+    assert_eq!(
+        migration_records(&collector),
+        [(
+            Level::Info,
+            "Migrated the database of Lifecycle-only Test Gadget from version 0 to 1".to_owned()
+        )]
+    );
+    assert_eq!(
+        migration_threads(&collector),
+        [["migration:lifecycle-only-gadget"]]
+    );
+
+    bridge.disable();
+    Gadget::enable(&bridge).expect("enables again");
+    assert_eq!(
+        migration_records(&collector).len(),
+        1,
+        "nothing was left to migrate"
+    );
     bridge.disable();
 }
 
@@ -158,11 +210,12 @@ fn the_migration_notes_and_the_end_of_the_open_share_one_operation() {
                 && (record.message.contains("migrations") || record.message.contains("database"))
         })
         .collect();
-    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(notes.len(), 3, "{notes:?}");
     let open = record_saying(&collector, "gadget.database", "database");
     assert!(open.op.is_some(), "an enabled console numbers the open");
     assert_eq!(notes[0].op, open.op);
     assert_eq!(notes[1].op, open.op);
+    assert_eq!(notes[2].op, open.op);
     bridge.disable();
 }
 
@@ -208,13 +261,13 @@ fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
         .into_iter()
         .map(|(_, message)| message)
         .collect();
-    assert_eq!(messages.len(), 3, "{messages:?}");
-    assert!(messages[2].contains("opened after"), "{messages:?}");
+    assert_eq!(messages.len(), 4, "{messages:?}");
+    assert!(messages[3].contains("opened after"), "{messages:?}");
     bridge.disable();
 }
 
 #[test]
-fn migrations_that_end_in_time_write_no_record_even_when_a_timer_fires_late() {
+fn migrations_that_end_in_time_write_only_their_record_even_when_a_timer_fires_late() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector, timers) = migrating_bridge(
         tmp.path(),
@@ -226,7 +279,12 @@ fn migrations_that_end_in_time_write_no_record_even_when_a_timer_fires_late() {
     Gadget::enable(&bridge).expect("enables");
     assert!(timers.fire(), "the first record stayed armed");
 
-    assert_eq!(migration_records(&collector), []);
+    let messages: Vec<String> = migration_records(&collector)
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].starts_with("Migrated "), "{messages:?}");
     bridge.disable();
 }
 
@@ -303,6 +361,10 @@ fn migrations_past_their_limit_close_with_a_warning() {
     let closing = records.last().expect("a closing record");
     assert_eq!(closing.0, Level::Warn, "{records:?}");
     assert!(closing.1.contains("failed after"), "{records:?}");
+    assert_eq!(
+        migration_threads(&collector),
+        vec![["migration:lifecycle-only-gadget"]; records.len()]
+    );
 }
 
 /// The bounds fixture under `limits`, enabled, whose host notes go to

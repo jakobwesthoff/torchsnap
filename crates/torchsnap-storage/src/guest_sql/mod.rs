@@ -27,6 +27,7 @@ use anyhow::Context as _;
 use rusqlite::Connection;
 use torchsnap_gadget_sql::batch::{AfterRollback, RolledBack, RolledBackBySqlite};
 use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
+pub use torchsnap_gadget_sql::migrate::Migrated;
 
 use super::SqlValue;
 use super::sql_storage::SchemaNotChecked;
@@ -413,6 +414,8 @@ pub struct GuestDatabase {
     owner: Arc<alloc::Owner>,
     /// The size the database may grow to.
     max_bytes: u64,
+    /// What the open migrated.
+    migrated: Option<Migrated>,
     /// Disconnects when the worker has closed the connection and ended.
     exited: Mutex<mpsc::Receiver<()>>,
 }
@@ -496,9 +499,9 @@ impl GuestDatabase {
                     )
                 });
                 let mut conn = match opened {
-                    Ok(conn) => {
+                    Ok((conn, migrated)) => {
                         torchsnap_base::best_effort::discard(
-                            reply.send(Ok(())),
+                            reply.send(Ok(migrated)),
                             "the opener gave up",
                         );
                         conn
@@ -522,15 +525,21 @@ impl GuestDatabase {
                 )
             })?;
 
-        let database = Self {
+        let mut database = Self {
             jobs: Some(jobs),
             shared,
             owner,
             max_bytes: limits.max_bytes,
+            migrated: None,
             exited: Mutex::new(exited),
         };
-        database.await_answer(&answer, &bounds, &cut)?;
+        database.migrated = database.await_answer(&answer, &bounds, &cut)?;
         Ok(database)
+    }
+
+    /// The migrations the open ran, or `None` when it had none to run.
+    pub fn migrated(&self) -> Option<Migrated> {
+        self.migrated
     }
 
     /// Runs a statement that changes data and returns the rows it changed.
@@ -1147,7 +1156,7 @@ fn open_and_migrate(
     shared: &Shared,
     clock: &Arc<ClockSlot>,
     limits: &DatabaseLimits,
-) -> anyhow::Result<Connection> {
+) -> anyhow::Result<(Connection, Option<Migrated>)> {
     let mut conn = open_confined(path)?;
     // Before the gadget runs anything on it (`statement.rs` in
     // `torchsnap-gadget-sql` says why).
@@ -1185,7 +1194,7 @@ fn open_and_migrate(
         .map(String::as_str)
         .zip(migrations.iter().map(String::as_str))
         .collect();
-    migrate_bounded(&mut conn, bounds, GuestStatement { cut, clock }, |conn| {
+    let migrated = migrate_bounded(&mut conn, bounds, GuestStatement { cut, clock }, |conn| {
         // The bounds of the migrations sit in `clock` while they run; one
         // that ran out marks itself, so the error names the deadline or
         // the turn-off as the progress handler's does.
@@ -1204,7 +1213,7 @@ fn open_and_migrate(
     // the migrations added stays and nothing more can be added.
     size::bound_as_host(&mut conn, limits.max_bytes)
         .context("bound the database's size for the gadget")?;
-    Ok(conn)
+    Ok((conn, migrated))
 }
 
 /// Runs jobs until the queue closes or a job is given up. The connection

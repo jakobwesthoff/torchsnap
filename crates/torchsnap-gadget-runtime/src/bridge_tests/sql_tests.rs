@@ -209,7 +209,7 @@ fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
         !collector
             .records()
             .iter()
-            .any(|record| record.target == "gadget.cap.sql"),
+            .any(|record| record.target == "gadget.cap.sql" && record.level == Level::Warn),
         "{:#?}",
         collector.records()
     );
@@ -365,7 +365,7 @@ fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() 
         !collector
             .records()
             .iter()
-            .any(|record| record.target == "gadget.cap.sql"),
+            .any(|record| record.target == "gadget.cap.sql" && record.level == Level::Warn),
         "{:#?}",
         collector.records()
     );

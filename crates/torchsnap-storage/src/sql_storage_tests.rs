@@ -40,6 +40,35 @@ fn open_migrate_insert_query() {
 }
 
 #[test]
+fn an_open_that_migrates_says_from_which_version_to_which_in_the_files_thread() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let db_path = dir.path().join("with space").join("items.sqlite3");
+    let first = "CREATE TABLE a (x);";
+    let second = "CREATE TABLE b (y);";
+    let open = |migrations: &[&str]| {
+        torchsnap_test_support::log_capture::capture(|| {
+            SqlStorage::open(db_path.clone(), migrations).expect("open database");
+        })
+    };
+
+    open(&[first]);
+    let records = open(&[first, second]);
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].level, log::Level::Info);
+    assert_eq!(
+        records[0].message,
+        format!(
+            "migrated the database {} from version 1 to 2",
+            db_path.display()
+        )
+    );
+    assert_eq!(records[0].threads, ["migration:items"]);
+    let again = open(&[first, second]);
+    assert!(again.is_empty(), "nothing to migrate: {again:?}");
+}
+
+#[test]
 fn optional_columns() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let db_path = dir.path().join("test.sqlite3");

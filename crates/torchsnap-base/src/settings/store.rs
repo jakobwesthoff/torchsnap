@@ -26,6 +26,7 @@ use tokio::sync::broadcast;
 
 use crate::error::Cause;
 
+use crate::console::{ThreadKey, ThreadKind};
 use crate::settings::migrations;
 
 /// How many unread changes a subscriber may fall behind before it
@@ -293,7 +294,9 @@ fn read_entries(path: &std::path::Path) -> Result<BTreeMap<String, Value>, Entri
     // next save.
     let migrated = migrations::run_all(&mut entries);
     if !migrated.is_empty() {
+        let thread = ThreadKey::new(ThreadKind::Migration, "settings").to_string();
         log::info!(
+            thread = thread.as_str();
             "migrated the settings in {}: {}",
             path.display(),
             migrated.join(", ")

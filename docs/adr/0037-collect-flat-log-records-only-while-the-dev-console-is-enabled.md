@@ -132,8 +132,9 @@ apart.
   queueing, staging, review and result, and an update run sets
   `update:<version>` on its check, download, install, restart and their
   failures. A timer tick sets `timer:<key>` on the `gadget.update` call that
-  takes it. The `migration` kind has no producer yet, and the
-  console shows and filters its threads only from records of tests.
+  takes it. A record about a migration is in `migration:<id>`, where the id
+  is the gadget's for its database, the file's stem for a database of the
+  app and `settings` for the settings file.
 - The records after a trap are in no thread but carry the operation of the call
   that trapped (`Record::op`). The records about what a guest call caused (the
   lane's settle records, the effect drops and the record of a

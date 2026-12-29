@@ -116,11 +116,14 @@ the migrations run, when the gadget starts: on the thread that runs its
 start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its
 deadline fails the gadget's start. A turn-off or a quit stops the migrations,
-so the deadline holds nothing the user cannot end. While the open still runs
+so the deadline holds nothing the user cannot end. An open that ran migrations
+writes one record with the count of migrations the database had run before
+and has run now. While the open still runs
 after 2 seconds, and every 30 seconds after, the gadget's console gets a
 record that the migrations run; when an open that got one ends, one record
 says after how long the database opened, the migrations were stopped by a
-turn-off, or the open failed. The host runs the pending migrations of
+turn-off, or the open failed. These records are in the thread
+`migration:<gadget id>`. The host runs the pending migrations of
 an open in one transaction of its own, which takes the write lock first
 (`BEGIN IMMEDIATE`), reads `user_version` again under it, runs the
 migrations past that count and sets `user_version` to the number of

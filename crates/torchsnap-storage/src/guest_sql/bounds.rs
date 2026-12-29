@@ -144,12 +144,12 @@ impl StatementClock {
 }
 
 /// Runs the migrations of a gadget's database (`migrate`) under `bounds`.
-pub(super) fn migrate_bounded(
+pub(super) fn migrate_bounded<T>(
     conn: &mut Connection,
     bounds: &StatementBounds,
     guest: GuestStatement<'_>,
-    migrate: impl FnOnce(&mut Connection) -> Result<()>,
-) -> Result<()> {
+    migrate: impl FnOnce(&mut Connection) -> Result<T>,
+) -> Result<T> {
     let installed =
         InstalledBounds::install(conn, bounds, guest).context("bound the database migrations")?;
     let migrated = installed.report(migrate(conn));

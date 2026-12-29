@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Plasma, XFCE, MATE and Cinnamon.
 - Gadget SDK (Rust): `Edges::symmetric(x, y)` in the UI kit, and
   `Fakes::take_messages(level)` for tests.
+- Torchsnap logs when it migrates a database, with the version before and after.
+  In the developer console, the records about one database share a thread, such
+  as `migration:frecency` or `migration:` followed by a gadget's id.
 
 ### Changed
 
