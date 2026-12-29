@@ -11,6 +11,8 @@
 import json
 import os
 import pathlib
+import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -53,6 +55,18 @@ echo "{{\\"processes\\":[${{json%,}}]}}" > "$out"
 """
 
 
+# A program that on its `{nth}` call sends SIGINT to its whole process
+# group, as a Ctrl-C in a terminal does while that program runs. Its other
+# calls run `{real}`.
+INTERRUPTING_STUB = """#!/bin/sh
+echo x >> "{dir}/{name}.calls"
+if [ "$(wc -l < "{dir}/{name}.calls")" -eq {nth} ]; then
+    kill -INT 0
+fi
+exec {real} "$@"
+"""
+
+
 class MemsnapSampleTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -86,6 +100,37 @@ class MemsnapSampleTest(unittest.TestCase):
         self.assertNotIn("--sample", argv)
         samples = json.loads((self.dir / "out.json").read_text())["samples"]
         self.assertGreaterEqual(len(samples), 2)
+
+    def test_ctrl_c_keeps_the_samples_whichever_command_it_ends(self):
+        # Each call number is late enough for one complete sample before
+        # it. `lsappinfo` also runs once before the loop starts.
+        cases = (
+            ("sleep", 1, shutil.which("sleep")),
+            ("jq", 2, shutil.which("jq")),
+            ("lsappinfo", 3, "true"),
+        )
+        for name, nth, real in cases:
+            with self.subTest(interrupted=name):
+                stub = self.dir / name
+                stub.write_text(INTERRUPTING_STUB.format(dir=self.dir, name=name, nth=nth, real=real))
+                stub.chmod(0o755)
+                out = self.dir / f"{name}.json"
+                # A process group of its own, so that the signal does not
+                # reach the test runner. SIGINT is reset because a shell
+                # cannot trap a signal that was ignored when it started.
+                result = subprocess.run(
+                    ["/bin/bash", str(MEMSNAP), "sample", "-p", str(os.getpid()),
+                     "-i", "0.1", "-o", str(out)],
+                    env={"PATH": f"{self.dir}:/usr/bin:/bin"},
+                    capture_output=True,
+                    text=True,
+                    start_new_session=True,
+                    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertGreaterEqual(len(json.loads(out.read_text())["samples"]), 1)
+                stub.unlink()
 
     def read_samples(self):
         return json.loads((self.dir / "out.json").read_text())["samples"]

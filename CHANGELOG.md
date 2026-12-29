@@ -134,6 +134,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could not be seen in the highlighted week.
 - Gadget SDK (Rust): a test fails when a gadget dismisses the launcher or shows
   a message right after the user chose a file, as Torchsnap drops both there.
+- Ending `tools/memsnap sample` with Ctrl-C lost every sample. It now writes
+  them to the output file.
 
 ## [0.18.0] - 2026-12-27
 

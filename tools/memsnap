@@ -226,7 +226,10 @@ EOF
     sample_file=$(mktemp /tmp/memsnap-sample-XXXXXX.json)
 
     # Ctrl-C ends the loop instead of the script, so the samples
-    # collected so far still reach the output file.
+    # collected so far still reach the output file. The terminal sends
+    # SIGINT to the whole process group, so it also ends the command the
+    # loop is waiting for. `|| ((stop))` accepts that failure once the
+    # loop is asked to stop, and lets `set -e` see any other one.
     local stop=0
     trap 'stop=1' INT TERM
 
@@ -248,15 +251,18 @@ EOF
         fi
 
         # The coalition warning was shown once at the start.
-        discover_coalition "$PID" 2>/dev/null
+        discover_coalition "$PID" 2>/dev/null || ((stop))
+        # An interrupted lookup names the main process alone, which
+        # would end the samples with a wrong one.
+        ((stop == 0)) || break
         # A process can still end between the lookup and the
         # measurement. `footprint` then reports it and fails, and the
         # sample is dropped rather than echoed to the terminal.
         if footprint "${FP_ARGS[@]}" --noCategories -j "$sample_file" \
             > /dev/null 2>&1; then
-            jq -c . "$sample_file" >> "$samples"
+            jq -c . "$sample_file" >> "$samples" || ((stop))
         fi
-        sleep "$interval"
+        sleep "$interval" || ((stop))
     done
     trap - INT TERM
     if [[ -n "$timer" ]]; then
