@@ -256,7 +256,7 @@ class VmScriptCase(unittest.TestCase):
         self.assertIn("unknown desktop", result.stderr)
 
     def test_every_desktop_with_a_kickstart_part_is_known(self):
-        for desktop in ("gnome", "xfce", "kde"):
+        for desktop in ("gnome", "xfce", "kde", "mate", "cinnamon"):
             with self.subTest(desktop=desktop):
                 result = self.run_vm("start", desktop)
                 self.assertNotIn("unknown desktop", result.stderr)

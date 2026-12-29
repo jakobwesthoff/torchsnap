@@ -51,7 +51,7 @@ ovmf_vars=/usr/share/edk2/ovmf/OVMF_VARS.fd
 
 # Desktops with a kickstart part in kickstart/desktop-<name>.ks. A new one
 # needs its part and an entry in session_process.
-implemented_desktops="gnome xfce kde"
+implemented_desktops="gnome xfce kde mate cinnamon"
 
 # =========================================================
 # Small helpers
@@ -84,7 +84,7 @@ Usage:
   vm type <text>                type US-layout text
   vm click <x> <y> [button]     click at pixel x, y (left, middle or right)
   vm copy-in <path> [dest]      copy a file or directory into the guest (default ~/)
-Desktops: gnome, xfce, kde.
+Desktops: gnome, xfce, kde, mate, cinnamon.
 EOF
 }
 
@@ -274,6 +274,8 @@ session_process() {
         gnome) echo gnome-shell ;;
         xfce) echo xfce4-session ;;
         kde) echo plasmashell ;;
+        mate) echo mate-session ;;
+        cinnamon) echo cinnamon ;;
     esac
 }
 

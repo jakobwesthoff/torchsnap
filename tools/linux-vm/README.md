@@ -6,9 +6,17 @@ Torchsnap render and behave correctly in a real Linux desktop session. It
 says nothing about speed, since the guest renders with software Vulkan
 (lavapipe).
 
-GNOME on Wayland (`gnome`), XFCE on X11 (`xfce`, lightdm autologin) and
-KDE Plasma on Wayland (`kde`, sddm autologin) are implemented. A further
-desktop needs a `kickstart/desktop-<name>.ks`, an entry in
+The machine can run one of these desktops:
+
+| Name | Desktop | Session | Logged in by |
+|---|---|---|---|
+| `gnome` | GNOME | Wayland | gdm |
+| `kde` | KDE Plasma | Wayland | sddm |
+| `xfce` | XFCE | X11 | lightdm |
+| `mate` | MATE | X11 | lightdm |
+| `cinnamon` | Cinnamon | X11 | lightdm |
+
+A further desktop needs a `kickstart/desktop-<name>.ks`, an entry in
 `implemented_desktops` and one in `session_process` in
 `tools/linux-vm/vm`. Fedora 45 has no GNOME X11 session (its repositories
 lack `gnome-session-xsession`).
@@ -23,6 +31,8 @@ lack `gnome-session-xsession`).
 | `tools/linux-vm/kickstart/desktop-gnome.ks` | Kickstart part for GNOME: packages, gdm autologin, dconf defaults |
 | `tools/linux-vm/kickstart/desktop-xfce.ks` | Kickstart part for XFCE: packages, lightdm autologin, power defaults |
 | `tools/linux-vm/kickstart/desktop-kde.ks` | Kickstart part for KDE Plasma: packages, sddm autologin, lock and power defaults |
+| `tools/linux-vm/kickstart/desktop-mate.ks` | Kickstart part for MATE: packages, lightdm autologin, lock and power defaults |
+| `tools/linux-vm/kickstart/desktop-cinnamon.ks` | Kickstart part for Cinnamon: packages, lightdm autologin, lock and power defaults |
 | `tools/tests/test_linux_vm.py` | Tests of the QMP message building and the argument checks |
 
 Everything the VM creates lives in `/data/jakob/torchsnap-vms` (override
@@ -182,8 +192,8 @@ EOF
 ```
 
 Start it inside the session. The display name differs by desktop:
-GNOME uses the Wayland socket `wayland-0`, KDE `wayland-1`, and XFCE has no
-Wayland socket but the X11 display `:0`. `ls /run/user/1000` in the guest
+GNOME uses the Wayland socket `wayland-0`, KDE `wayland-1`, and the
+desktops on X11 have the display `:0`. `ls /run/user/1000` in the guest
 lists the sockets (`wayland-*`).
 
 ```
@@ -192,7 +202,7 @@ vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
   setsid nohup ./torchsnap-run >log 2>&1 </dev/null &'
 ```
 
-On KDE write `WAYLAND_DISPLAY=wayland-1`. On XFCE replace
+On KDE write `WAYLAND_DISPLAY=wayland-1`. On a desktop on X11 replace
 `WAYLAND_DISPLAY=wayland-0` with `DISPLAY=:0`.
 
 `vm ssh` does not return while the app runs; run it with `timeout` or
