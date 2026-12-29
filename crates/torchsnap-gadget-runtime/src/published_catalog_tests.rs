@@ -5,11 +5,13 @@
 //! Tests of a gadget's published catalog store.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_ui_host::model;
 use torchsnap_ui_kit::Actions;
 
+use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::{Action as UiAction, Icon};
@@ -20,9 +22,22 @@ use crate::test_trees::cached_icon;
 use torchsnap_base::console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
+use torchsnap_gadget_services::host_api::gadget_contract::{GadgetEffectSink, UserStamp};
 use torchsnap_gadget_services::images::icons::{CachedIcon, ResolveAppIcon};
 
 // ---- helpers ------------------------------------------------
+
+/// Counts how often it hears that a catalog changed.
+#[derive(Default)]
+struct Heard(AtomicUsize);
+
+impl GadgetEffectSink for Heard {
+    fn apply(&self, _: &GadgetId, _: Option<UserStamp>, _: Vec<Effect>) {}
+
+    fn catalog_changed(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
 
 fn tree(entries: &[ui::Item<&'static str>]) -> TreeJson {
     model::encode_catalog(entries, |message| Ok((*message).to_owned())).tree
@@ -535,5 +550,28 @@ fn a_refused_publish_says_why_and_keeps_the_previous_entries() {
 
     assert!(!outcome.accepted);
     assert!(outcome.reason.is_some_and(|reason| !reason.is_empty()));
+    assert_eq!(rig.ids(), ["a"]);
+}
+
+#[test]
+fn a_taken_list_is_announced_and_a_refused_one_is_not() {
+    let rig = Rig::new();
+    let heard = Arc::new(Heard::default());
+    rig.catalog
+        .set_sink(Arc::clone(&heard) as Arc<dyn GadgetEffectSink>);
+
+    rig.publish(&tree(&[titled("a")]));
+    rig.publish(&catalog_json(513));
+
+    assert_eq!(heard.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_change_of_a_list_without_a_host_goes_unheard() {
+    let rig = Rig::new();
+
+    rig.publish(&tree(&[titled("a")]));
+    rig.catalog.changed();
+
     assert_eq!(rig.ids(), ["a"]);
 }

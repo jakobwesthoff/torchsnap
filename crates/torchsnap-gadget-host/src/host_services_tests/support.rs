@@ -10,7 +10,9 @@ use std::sync::{LazyLock, Mutex};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::host_api::commands::types::{NativeOutcome, ViewRequest};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, NativeOutcome, ViewRequest,
+};
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
@@ -400,15 +402,42 @@ pub(super) fn started_sink(
 /// What a [`RefreshGadget`] does at its next `search`.
 #[derive(Default)]
 pub(super) struct SearchGate {
-    /// Told when the search started.
+    /// Told when the call started.
     pub(super) entered: Option<std::sync::mpsc::Sender<()>>,
-    /// The search waits for this before it answers.
+    /// The call waits for this before it answers.
     pub(super) release: Option<std::sync::mpsc::Receiver<()>>,
 }
 
+impl SearchGate {
+    /// Arms `gate` for the next call: what says that it started, and what
+    /// releases it.
+    fn hold(gate: &Mutex<Self>) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        *gate.lock().expect("not poisoned") = Self {
+            entered: Some(entered_tx),
+            release: Some(release_rx),
+        };
+        (entered_rx, release_tx)
+    }
+
+    /// Announces the call and holds it, when a test armed the gate.
+    fn pass(gate: &Mutex<Self>) {
+        let gate = std::mem::take(&mut *gate.lock().expect("not poisoned"));
+        if let Some(entered) = gate.entered {
+            torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
+        }
+        if let Some(release) = gate.release {
+            release
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the test releases the call");
+        }
+    }
+}
+
 /// A gadget that answers every search with one entry named after how
-/// often it was asked, claims the prefix `r:`, and keeps the sink the
-/// host gave it.
+/// often it was asked, claims the prefix `r:`, holds the catalog a test
+/// gives it, and keeps the sink the host gave it.
 pub(super) struct RefreshGadget {
     pub(super) calls: std::sync::atomic::AtomicUsize,
     pub(super) asked: Mutex<Vec<(String, Option<String>)>>,
@@ -417,6 +446,10 @@ pub(super) struct RefreshGadget {
     /// How many of the next searches answer nothing, as a gadget that
     /// skipped them answers.
     pub(super) silent_searches: std::sync::atomic::AtomicUsize,
+    /// The titles of its catalog entries, all of which hold "weather".
+    pub(super) catalog: Mutex<Vec<String>>,
+    /// What holds the next read of the catalog.
+    pub(super) catalog_gate: Mutex<SearchGate>,
 }
 
 impl RefreshGadget {
@@ -428,6 +461,8 @@ impl RefreshGadget {
             gate: Mutex::default(),
             sink: Arc::clone(&sink),
             silent_searches: std::sync::atomic::AtomicUsize::new(0),
+            catalog: Mutex::default(),
+            catalog_gate: Mutex::default(),
         });
         (gadget, sink)
     }
@@ -445,13 +480,21 @@ impl RefreshGadget {
     pub(super) fn hold_next_search(
         &self,
     ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        *self.gate.lock().expect("not poisoned") = SearchGate {
-            entered: Some(entered_tx),
-            release: Some(release_rx),
-        };
-        (entered_rx, release_tx)
+        SearchGate::hold(&self.gate)
+    }
+
+    /// The next read of the catalog announces itself and waits to be
+    /// released.
+    pub(super) fn hold_next_catalog_read(
+        &self,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        SearchGate::hold(&self.catalog_gate)
+    }
+
+    /// Replaces the catalog, without telling the host.
+    pub(super) fn set_catalog(&self, titles: &[&str]) {
+        *self.catalog.lock().expect("not poisoned") =
+            titles.iter().map(|title| (*title).to_owned()).collect();
     }
 }
 
@@ -467,15 +510,7 @@ impl ErasedSearch for RefreshGadget {
             .lock()
             .expect("not poisoned")
             .push((query.to_owned(), matched_prefix.map(str::to_owned)));
-        let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
-        if let Some(entered) = gate.entered {
-            torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
-        }
-        if let Some(release) = gate.release {
-            release
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .expect("the test releases the search");
-        }
+        SearchGate::pass(&self.gate);
         let silent = self
             .silent_searches
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
@@ -489,6 +524,24 @@ impl ErasedSearch for RefreshGadget {
             &format!("answer {call}"),
             100,
         )]))
+    }
+
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        // Read before the gate, so a held read answers the list as it was
+        // when it began.
+        let titles = self.catalog.lock().expect("not poisoned").clone();
+        SearchGate::pass(&self.catalog_gate);
+        titles
+            .into_iter()
+            .map(|title| CatalogEntry {
+                id: ItemId::new(title.as_str()),
+                title,
+                subtitle: None,
+                icon: None,
+                keywords: Vec::new(),
+                actions: Actions::new().primary("Open", "open".to_owned()),
+            })
+            .collect()
     }
 
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {

@@ -11,6 +11,9 @@
 // so the list dies with the instance, and a late publish from an
 // instance that is going away reaches only its own, orphaned store.
 //
+// A list that was taken is announced to the host, which matches the
+// catalogs again when a search is on screen.
+//
 // A publish runs inside a guest call, under that call's time limit, so
 // it only validates and converts the tree. Icons are resolved when the
 // host first reads the list after a publish, on the thread that matches
@@ -18,7 +21,7 @@
 // write.
 // =========================================================
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use torchsnap_ui_kit::Icon;
 
 use torchsnap_gadget_manifest::ItemId;
@@ -28,6 +31,7 @@ use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
 use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_gadget_services::host_api::commands::types::CatalogEntry;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
 
 /// A catalog entry as the gadget sent it, its icon not checked yet.
 pub type SentEntry = CatalogEntry<String, Icon>;
@@ -56,6 +60,8 @@ struct Published {
 pub struct PublishedCatalog {
     state: RwLock<Published>,
     console: Log,
+    /// Who hears that the list reads differently.
+    sink: OnceLock<Arc<dyn GadgetEffectSink>>,
 }
 
 /// What the host did with one publish, as the gadget is told.
@@ -97,6 +103,21 @@ impl PublishedCatalog {
         Self {
             state: RwLock::default(),
             console,
+            sink: OnceLock::new(),
+        }
+    }
+
+    /// The host that hears of [`Self::changed`]. Set once, when the
+    /// instance's slot builds the instance.
+    pub fn set_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
+        torchsnap_base::best_effort::discard(self.sink.set(sink), "a slot hands the sink once");
+    }
+
+    /// Tell the host that the list reads differently now, so it matches the
+    /// query on screen again. Without a host there is nobody to tell.
+    pub fn changed(&self) {
+        if let Some(sink) = self.sink.get() {
+            sink.catalog_changed();
         }
     }
 
@@ -116,6 +137,7 @@ impl PublishedCatalog {
                     state.raw = Arc::from(entries);
                     state.resolved = None;
                 }
+                self.changed();
                 log.write(
                     Level::Debug,
                     TARGET,

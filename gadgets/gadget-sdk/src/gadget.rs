@@ -137,9 +137,9 @@ pub trait Gadget: Sized + 'static {
     /// and highlights set on an entry are ignored. The SDK sends the first
     /// 512 entries, since the host refuses a list of more. It also refuses
     /// a list over 2 000 nodes or 512 KiB of text, or with a blank title or
-    /// a key used twice, in which case the entries it had stay. A new list shows from the next
-    /// keystroke: `Cmd::rerun_query` asks `query` again and does not
-    /// match the catalog again.
+    /// a key used twice, in which case the entries it had stay. A new list also shows in the
+    /// search on screen, without a `Cmd::rerun_query`, which asks `query`
+    /// alone.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
     }

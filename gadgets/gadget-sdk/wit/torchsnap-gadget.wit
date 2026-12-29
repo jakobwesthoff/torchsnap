@@ -359,8 +359,9 @@ interface catalog {
   /// than 512 items, a row with a key it cannot use or a key twice, a row
   /// with a blank title, an action over the payload cap, a highlight outside
   /// its text, and a tree over the node or text caps. A tree too large to lift within the hostcall fuel fails the
-  /// call like the arguments of any other import. The entries count from
-  /// the next keystroke, and the host drops them when the gadget stops.
+  /// call like the arguments of any other import. The entries count for
+  /// the search on screen and every later one, and the host drops them
+  /// when the gadget stops.
   publish: func(entries: tree) -> publish-outcome;
 }
 

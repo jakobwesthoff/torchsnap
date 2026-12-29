@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use std::sync::Mutex;
+use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
@@ -387,5 +388,175 @@ fn a_shortcut_that_asks_for_a_refresh_refreshes() {
     assert_eq!(
         titles(&received).last().map(String::as_str),
         Some("refreshed refresher answer 2")
+    );
+}
+
+// =========================================================
+// A catalog that changed
+// =========================================================
+
+/// [`refreshing_host`] whose gadget publishes a catalog of one entry.
+fn host_with_a_catalog(query: &str) -> RefreshRig {
+    refreshing_host_whose_gadget(query, |gadget| gadget.set_catalog(&["weather now"]))
+}
+
+/// Tells the host, as the gadget does, that its catalog reads differently.
+fn announce(sink_slot: &SinkSlot) {
+    sink_slot
+        .lock()
+        .expect("not poisoned")
+        .as_ref()
+        .expect("the host gave the gadget a sink")
+        .catalog_changed();
+}
+
+/// The batches of the catalogs a refresh sent.
+fn refreshed_catalogs(received: &Received) -> Vec<String> {
+    titles(received)
+        .into_iter()
+        .filter(|line| line.starts_with("refreshed catalogs"))
+        .collect()
+}
+
+/// Waits for the next refresh of the catalogs.
+fn wait_for_catalogs(received: &Received, arrived: &std::sync::mpsc::Receiver<()>, count: usize) {
+    while refreshed_catalogs(received).len() < count {
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the catalogs are matched again");
+    }
+}
+
+#[test]
+fn a_changed_catalog_is_matched_again_for_the_query_on_screen() {
+    let (host, gadget, sink_slot, _sink, received, arrived, _services) =
+        host_with_a_catalog("weather");
+
+    gadget.set_catalog(&["weather now", "weather later"]);
+    announce(&sink_slot);
+    wait_for_catalogs(&received, &arrived, 1);
+
+    assert_eq!(
+        refreshed_catalogs(&received),
+        ["refreshed catalogs weather later,weather now"]
+    );
+    assert!(
+        host.entry_store
+            .get(&EntryRef::new(
+                gid("refresher"),
+                ItemId::new("weather later")
+            ))
+            .is_some(),
+        "a row of the new batch can be run"
+    );
+}
+
+#[test]
+fn a_changed_catalog_is_not_matched_behind_a_prefix_or_for_an_empty_query() {
+    for query in ["r:weather", ""] {
+        let (host, _gadget, _, _sink, received, _arrived, _services) = host_with_a_catalog(query);
+
+        torchsnap_base::runtime::block_on(host.refresh_run(&ResultSource::Catalog));
+
+        assert!(
+            refreshed_catalogs(&received).is_empty(),
+            "{query:?}: {:?}",
+            titles(&received)
+        );
+    }
+}
+
+#[test]
+fn a_changed_catalog_is_not_matched_without_a_search() {
+    let mut fixture = fixture();
+    let (gadget, sink_slot) = RefreshGadget::new();
+    gadget.set_catalog(&["weather now"]);
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.host.initialize_and_start();
+    let host = Arc::new(fixture.host);
+    let (console_sink, received, _arrived) = collecting_sink();
+    host.refresh.bind(Arc::downgrade(&host));
+    host.slots[0].running.store(true, Ordering::SeqCst);
+
+    announce(&sink_slot);
+    torchsnap_base::runtime::block_on(host.refresh_run(&ResultSource::Catalog));
+    host.end_search(&console_sink);
+
+    assert!(titles(&received).is_empty());
+}
+
+/// A publish while the keystroke's catalog match runs has no record to go
+/// by yet. It is held until the batch is sent.
+#[test]
+fn a_catalog_that_changes_during_its_match_is_matched_again_after_the_batch() {
+    let (host, gadget, sink_slot, sink, received, arrived, _services) =
+        host_with_a_catalog("other");
+    received.lock().expect("not poisoned").clear();
+    let (entered, release) = gadget.hold_next_catalog_read();
+    let searching = {
+        let host = Arc::clone(&host.host);
+        std::thread::spawn(move || {
+            torchsnap_base::runtime::block_on(host.search("weather", sink));
+        })
+    };
+    entered
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the search reads the catalog");
+
+    gadget.set_catalog(&["weather later"]);
+    announce(&sink_slot);
+    release.send(()).expect("the read waits");
+    searching.join().expect("the search ends");
+    wait_for_catalogs(&received, &arrived, 1);
+
+    let lines = titles(&received);
+    let catalog_lines: Vec<&str> = lines
+        .iter()
+        .filter(|line| *line == "results weather now" || line.starts_with("refreshed catalogs"))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        catalog_lines,
+        ["results weather now", "refreshed catalogs weather later"]
+    );
+}
+
+#[test]
+fn a_catalog_match_the_search_moved_on_from_sends_nothing() {
+    let (host, gadget, _, _sink, received, _arrived, _services) = host_with_a_catalog("weather");
+    let (entered, release) = gadget.hold_next_catalog_read();
+    let refreshing = {
+        let host = Arc::clone(&host.host);
+        std::thread::spawn(move || {
+            torchsnap_base::runtime::block_on(host.refresh_run(&ResultSource::Catalog));
+        })
+    };
+    entered
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the refresh reads the catalog");
+
+    host.entry_store.begin_search();
+    release.send(()).expect("the read waits");
+    refreshing.join().expect("the refresh ends");
+
+    assert!(refreshed_catalogs(&received).is_empty());
+}
+
+#[test]
+fn catalogs_that_change_in_quick_succession_are_matched_twice() {
+    let (_host, _gadget, sink_slot, _sink, received, arrived, _services) =
+        host_with_a_catalog("weather");
+
+    for _ in 0..5 {
+        announce(&sink_slot);
+    }
+    wait_for_catalogs(&received, &arrived, 2);
+
+    assert!(
+        arrived
+            .recv_timeout(search_refresh::REFRESH_WINDOW * 2)
+            .is_err(),
+        "no third run: {:?}",
+        titles(&received)
     );
 }

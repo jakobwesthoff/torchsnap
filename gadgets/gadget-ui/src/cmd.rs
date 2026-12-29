@@ -399,8 +399,8 @@ impl<M> Cmd<M> {
     }
 
     /// Gadget scope: ask the gadget's `query` again for the query on
-    /// screen. The host does not match the gadget's catalog again: a new
-    /// catalog shows from the next keystroke.
+    /// screen. A new catalog needs no such ask, as the host matches it by
+    /// itself.
     pub fn rerun_query() -> Self {
         Self::of(vec![Effect::RerunQuery])
     }

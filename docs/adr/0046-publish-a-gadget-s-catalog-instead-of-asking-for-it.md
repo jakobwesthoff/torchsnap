@@ -8,6 +8,8 @@ Accepted
 
 Builds on [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
+
 ## Context
 
 A gadget's catalog is the list of always-on entries the host matches

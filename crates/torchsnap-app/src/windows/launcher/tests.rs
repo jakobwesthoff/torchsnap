@@ -3925,3 +3925,71 @@ fn the_launcher_asks_no_window_manager_for_a_frame_on_linux(cx: &mut TestAppCont
         assert!(options.window_decorations.is_none());
     }
 }
+
+#[gpui::test]
+fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut TestAppContext) {
+    let port = Arc::new(HeldSearches::default());
+    let (launcher, vcx) = launcher_with_rows(&port, cx);
+    let catalog = |titles: &[&str]| -> Vec<SourcedEntry> {
+        titles
+            .iter()
+            .map(|title| SourcedEntry {
+                source: gid("apps"),
+                score: 1000,
+                ..entry(0, title, &[Slot::Primary])
+            })
+            .collect()
+    };
+    send(
+        &port,
+        SearchMessage::Results {
+            source: ResultSource::Catalog,
+            entries: catalog(&["mail", "maps"]),
+        },
+        vcx,
+    );
+    vcx.simulate_keystrokes("down");
+
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: ResultSource::Catalog,
+            entries: catalog(&["calendar", "mail", "maps"]),
+        },
+        vcx,
+    );
+
+    assert_eq!(
+        row_titles(&launcher, vcx),
+        ["calendar", "mail", "maps", "alpha", "beta"]
+    );
+    launcher.read_with(vcx, |launcher, _| {
+        assert_eq!(
+            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            Some("maps")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_refresh_that_only_brings_a_picture_does_not_hold_the_action_back(cx: &mut TestAppContext) {
+    let port = Arc::new(HeldSearches::default());
+    let (_launcher, vcx) = launcher_with_rows(&port, cx);
+    let mut rows = entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]);
+    rows[0].icon = Some(crate::test_support::mock_launcher::app_icon(
+        std::path::Path::new("alpha.png"),
+    ));
+
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: ResultSource::Gadget { id: gid("test") },
+            entries: rows,
+        },
+        vcx,
+    );
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

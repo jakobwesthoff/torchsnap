@@ -3,17 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// When a gadget may refresh its search results
+// When a source of rows may be asked again
 //
-// A gadget asks for a refresh (the `rerun-query` effect) when what its
-// last search answered is out of date: a lookup finished, a status
-// changed. The host then runs that one gadget's search again for the
-// query on screen. Two rules keep a chatty gadget from flooding the
-// launcher:
+// The rows of a search come from sources: each gadget that answers, and
+// the catalogs of all gadgets as one. A source is out of date when a
+// gadget asks for a refresh (the `rerun-query` effect), because a lookup
+// finished or a status changed, or when a gadget publishes a new catalog.
+// The host then asks that one source again for the query on screen. Two
+// rules keep a chatty gadget from flooding the launcher:
 //
-// - one run per gadget per window of 250 ms. An ask inside the window is
+// - one run per source per window of 250 ms. An ask inside the window is
 //   held and runs at the window's end, once; later asks fold into it.
-// - no run while the gadget answers a keystroke. The keystroke's own
+// - no run while the source answers a keystroke. The keystroke's own
 //   batch is newer than the ask, so the held ask runs after the batch
 //   (and the host drops it when the search it belongs to has moved on).
 // =========================================================
@@ -31,7 +32,7 @@ use torchsnap_gadget_services::host_api::commands::types::ResultSource;
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
-/// How long a gadget waits between two refresh runs.
+/// How long a source waits between two refresh runs.
 pub(crate) const REFRESH_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Default)]

@@ -43,6 +43,8 @@ impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for 
             .send((gadget_id.to_string(), stamp, effects))
             .expect("the test listens");
     }
+
+    fn catalog_changed(&self) {}
 }
 
 pub(super) fn async_bridge(

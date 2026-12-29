@@ -1425,6 +1425,8 @@ end if";
                 "a test that failed has stopped listening",
             );
         }
+
+        fn catalog_changed(&self) {}
     }
 
     /// The caps [`provision`] builds, with awake's filesystem cap below

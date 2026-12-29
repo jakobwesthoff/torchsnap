@@ -457,6 +457,8 @@ impl GadgetEffectSink for RecordingSink {
             .push((gadget_id.to_string(), stamp, effects));
         self.arrived.lock().unwrap().send(()).unwrap();
     }
+
+    fn catalog_changed(&self) {}
 }
 
 fn recording_sink() -> (

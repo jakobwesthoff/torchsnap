@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's new catalog entries show in the open search at once, without
+  another key press.
 - On macOS, **Sleep** puts the computer to sleep with the system's `pmset`
   tool, so it needs no permission to control other apps.
 - You can turn System Commands off. It is now a bundled gadget, which Settings

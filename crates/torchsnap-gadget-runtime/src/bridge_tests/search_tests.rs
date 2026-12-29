@@ -138,6 +138,40 @@ fn every_catalog_search_reads_the_one_list_the_gadget_published() {
     bridge.disable();
 }
 
+/// Counts how often it hears that a catalog changed.
+#[derive(Default)]
+struct CatalogListener(std::sync::atomic::AtomicUsize);
+
+impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for CatalogListener {
+    fn apply(
+        &self,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
+        _: Vec<torchsnap_gadget_ui::Effect>,
+    ) {
+    }
+
+    fn catalog_changed(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The instance a start builds hands its catalog the host's sink before
+/// the guest publishes.
+#[test]
+fn the_catalog_published_at_enable_is_announced_to_the_host() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = catalog_bridge(tmp.path());
+    bridge.disable();
+    let listener = Arc::new(CatalogListener::default());
+    Gadget::set_effect_sink(&bridge, Arc::clone(&listener) as _);
+
+    Gadget::enable(&bridge).expect("the fixture enables");
+
+    assert_eq!(listener.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    bridge.disable();
+}
+
 #[test]
 fn a_gadget_that_does_not_run_has_no_catalog() {
     let tmp = tempfile::tempdir().expect("tempdir");

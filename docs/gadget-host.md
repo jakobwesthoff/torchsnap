@@ -260,8 +260,9 @@ A search sends these messages:
   result.
 - `Note` carries a line for the launcher's footer, when the host refused
   something a gadget sent.
-- `Refreshed` carries a gadget's new rows after it asked to answer again.
-  It can arrive after `Done`.
+- `Refreshed` carries the new rows of one source that was asked again,
+  see [When rows are out of date](#when-rows-are-out-of-date). It can
+  arrive after `Done`.
 - `Done` ends the search.
 
 The host never cancels a search. The next keystroke starts the next
@@ -325,7 +326,7 @@ highlighted.
 
 No gadget code runs for this. A WASM gadget publishes its catalog again
 whenever the list changes, and the bridge keeps the last list it
-accepted. A new list counts from the next keystroke.
+accepted.
 
 The catalog rows of all gadgets go out as one batch. The host sends it
 even when it's empty, because the launcher takes the first message of a
@@ -387,24 +388,32 @@ answered, `finish_inline` sends `Inline(None)`. And when a gadget stops
 while its card is on screen, `withdraw_inline` takes its offer out and
 sends the next winner.
 
-### When a gadget refreshes its answer
+### When rows are out of date
 
-When a gadget handles an event, such as an action or a finished task, it
-can return effects. An effect is a request to the host, such as opening
-Settings or closing the launcher. With the `rerun-query` effect, a gadget
-asks to answer the current query again, for example when a lookup it
-started has finished.
+The rows on screen come from sources. Each gadget that answered the query
+is one source, and the catalogs of all gadgets together are one more. A
+source's rows can become out of date while the user looks at them. The
+host then asks that one source again for the same query and sends the
+answer as `Refreshed`, and the launcher replaces the source's rows with
+it.
 
-The host then runs that one gadget's search again for the query on screen.
-It sends the result as `Refreshed`, and the launcher replaces the gadget's
-rows with it. An answer without any rows leaves the gadget's rows as they
-are. An empty list of rows removes them.
+A gadget makes its own rows out of date with the `rerun-query` effect. An
+effect is a request to the host, such as opening Settings or closing the
+launcher, that a gadget returns when it handles an event. It asks for a
+rerun when, for example, a lookup it started has finished. The host then
+runs that gadget's search again. An answer without any rows leaves the
+gadget's rows as they are, and an empty list of rows removes them.
+
+A published catalog makes the catalog rows out of date, so the gadget asks
+for nothing. The host matches every catalog against the query again. A
+search behind a prefix and an empty query match no catalog, so a publish
+changes nothing on screen then.
 
 `search_refresh.rs` keeps the refreshes from flooding the launcher:
 
-- A gadget refreshes at most once every 250 ms (`REFRESH_WINDOW`). An ask
+- A source is asked at most once every 250 ms (`REFRESH_WINDOW`). An ask
   inside that window runs once, when the window ends.
-- While the gadget answers a keystroke, its refresh waits, because the
+- While a source answers a keystroke, its refresh waits, because the
   keystroke's batch is newer.
 - A refresh of a search the user has typed past is dropped.
 
@@ -446,7 +455,7 @@ Its rows still reach the entry store, which drops them for their old
 generation. They don't reach the launcher either. When the next search
 starts, the launcher drops the old search's handle, and the old sink
 refuses every message from then on. The host also forgets the old search,
-so a gadget's later refresh can't reach it.
+so a later refresh can't reach it.
 
 A closed sink doesn't stop the host's search. It still collects every
 gadget's answer before it ends.

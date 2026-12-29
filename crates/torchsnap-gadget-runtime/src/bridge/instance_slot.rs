@@ -156,6 +156,10 @@ impl InstanceSlot {
                 }
             }
         });
+        // Before the start, which publishes the first catalog.
+        if let Some(sink) = self.effect_sink.get() {
+            instance.published().set_sink(Arc::clone(sink));
+        }
         self.probe.instance_built(&table);
         instance.set_probe(Arc::clone(&self.probe));
         let arc = Arc::new(instance);

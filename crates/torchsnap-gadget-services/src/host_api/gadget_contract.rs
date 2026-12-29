@@ -67,6 +67,10 @@ pub trait GadgetEffectSink: Send + Sync {
         stamp: Option<UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     );
+
+    /// The gadget's catalog reads differently now. Like [`Self::apply`], it
+    /// may run on any thread and must not block.
+    fn catalog_changed(&self);
 }
 
 // =========================================================

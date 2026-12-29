@@ -16,6 +16,8 @@ Amended by [77. Let gadgets open and copy only within 30 seconds of a user actio
 
 Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
 
+Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

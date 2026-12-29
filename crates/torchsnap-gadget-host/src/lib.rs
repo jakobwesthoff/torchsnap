@@ -293,6 +293,10 @@ impl GadgetEffectSink for ServicesSink {
                 .apply_gadget_effects(gadget_id, stamp, for_launcher);
         }
     }
+
+    fn catalog_changed(&self) {
+        self.refresh.ask(&ResultSource::Catalog);
+    }
 }
 
 /// Where a gadget's effects came from. The launcher is open at one of
@@ -1594,11 +1598,68 @@ impl GadgetHost {
     /// as `Refreshed`. Dropped when the source was not asked in that
     /// search, its gadget is off, or the search has moved on.
     pub(crate) async fn refresh_run(&self, source: &ResultSource) {
-        // No search records the catalogs, so none of them is asked again.
-        let ResultSource::Gadget { id: gadget_id } = source else {
+        match source {
+            ResultSource::Gadget { id } => self.refresh_gadget(id).await,
+            ResultSource::Catalog => self.refresh_catalogs().await,
+        }
+    }
+
+    /// The catalogs of all gadgets again, as one batch.
+    async fn refresh_catalogs(&self) {
+        // No record when the search on screen matched no catalog: a
+        // gadget publishes whenever its list changes, mostly with the
+        // launcher closed.
+        let Some((search, searched)) = self.refresh.ticket(&ResultSource::Catalog) else {
             return;
         };
-        let Some((search, searched)) = self.refresh.ticket(source) else {
+        let generation = search.generation;
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let entries = self.match_catalogs(&searched.query).await;
+
+        // The match took its time: the user may have typed on.
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        self.store_sourced_entries(generation, &entries);
+        if search
+            .sink
+            .send(SearchMessage::Refreshed {
+                source: ResultSource::Catalog,
+                entries,
+            })
+            .is_err()
+        {
+            self.refresh.end(&search.sink);
+        }
+    }
+
+    /// The catalog rows of the running gadgets for `query`, matched on the
+    /// blocking pool.
+    async fn match_catalogs(&self, query: &str) -> Vec<SourcedEntry> {
+        let gadgets: Vec<Arc<dyn Gadget>> = self
+            .slots
+            .iter()
+            .filter(|s| s.is_active())
+            .map(|s| Arc::clone(&s.gadget))
+            .collect();
+        let frecency = self.frecency.clone();
+        let query = query.to_owned();
+        let console = self.console.clone();
+        torchsnap_base::runtime::spawn_blocking(move || {
+            Self::search_catalogs_static(&console, &gadgets, &frecency, &query)
+        })
+        .await
+        .expect("the catalog search task catches each gadget's panic")
+    }
+
+    /// Runs the search of `gadget_id` again.
+    async fn refresh_gadget(&self, gadget_id: &GadgetId) {
+        let source = ResultSource::Gadget {
+            id: gadget_id.clone(),
+        };
+        let Some((search, searched)) = self.refresh.ticket(&source) else {
             torchsnap_base::record!(
                 self.console.for_gadget(gadget_id.as_str()),
                 Debug,
@@ -1650,10 +1711,7 @@ impl GadgetHost {
             let entries = self.ranked_rows(generation, gadget_id, response, row_order);
             closed |= search
                 .sink
-                .send(SearchMessage::Refreshed {
-                    source: source.clone(),
-                    entries,
-                })
+                .send(SearchMessage::Refreshed { source, entries })
                 .is_err();
         }
         closed |= self.update_inline(generation, gadget_id, inline, true, search.sink.as_ref());
@@ -2088,23 +2146,11 @@ impl GadgetHost {
 
         // Phase 1: catalog search (sync, CPU-bound). Send results
         // to the launcher immediately.
-        let gadgets: Vec<Arc<dyn Gadget>> = self
-            .slots
-            .iter()
-            .filter(|s| s.is_active())
-            .map(|s| Arc::clone(&s.gadget))
-            .collect();
-        let frecency = self.frecency.clone();
-        let query_owned = query.to_string();
-
-        let catalog_results = torchsnap_base::runtime::spawn_blocking({
-            let query = query_owned.clone();
-            let frecency = frecency.clone();
-            let console = self.console.clone();
-            move || Self::search_catalogs_static(&console, &gadgets, &frecency, &query)
-        })
-        .await
-        .expect("the catalog search task catches each gadget's panic");
+        //
+        // Held until the batch is sent: a catalog that changes meanwhile is
+        // matched again after it, and not dropped for want of a record.
+        let keystroke = self.refresh.keystroke(&ResultSource::Catalog);
+        let catalog_results = self.match_catalogs(query).await;
 
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
@@ -2117,6 +2163,9 @@ impl GadgetHost {
             }),
             "the receiver may be gone",
         );
+        self.refresh
+            .record(generation, &ResultSource::Catalog, query, None);
+        drop(keystroke);
 
         // Phase 2: query gadgets — spawn concurrently, deliver
         // results to the frontend as each gadget completes.
@@ -2140,7 +2189,7 @@ impl GadgetHost {
             let result_source = ResultSource::Gadget { id: source.clone() };
             keystrokes.insert(source.clone(), self.refresh.keystroke(&result_source));
             let gadget = Arc::clone(&slot.gadget);
-            let query = query_owned.clone();
+            let query = query.to_string();
             let may_offer = gadget.may_offer_inline();
             inline_pending += usize::from(may_offer);
 
