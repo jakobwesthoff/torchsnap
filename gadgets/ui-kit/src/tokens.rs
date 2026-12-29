@@ -533,6 +533,7 @@ pub enum Animation {
     Pulse,
     /// The child moves across its parent.
     Slide,
-    /// The child turns. GPUI rotates only SVG, so only an icon may spin.
+    /// The child turns. GPUI rotates only SVG, so only an icon with a
+    /// Heroicon (`Icon::Hero`) may spin.
     Spin,
 }

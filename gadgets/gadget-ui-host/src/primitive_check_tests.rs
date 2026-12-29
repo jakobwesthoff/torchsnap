@@ -213,6 +213,28 @@ fn a_spin_turns_only_an_icon() {
 }
 
 #[test]
+fn a_spin_around_an_icon_that_cannot_turn_is_refused() {
+    for source in [
+        json!({ "emoji": "x" }),
+        json!({ "asset": "icons/busy.svg" }),
+        json!({ "favicon": "reference" }),
+        json!({ "app": "org.gnome.Nautilus.desktop" }),
+        json!({ "data": "data:image/png;base64,AA==" }),
+    ] {
+        let icon = json!({ "icon": { "icon": source } });
+        let (kind, detail) =
+            refused(json!({ "animate": { "animation": "spin", "child": icon.clone() } }));
+        assert_eq!(kind, RefusalKind::MisplacedKind, "{icon}");
+        assert!(
+            detail.ends_with("a spin turns only an icon with a `hero` source"),
+            "{detail}"
+        );
+        check(json!({ "animate": { "animation": "pulse", "child": icon } }))
+            .expect("the other animations take every icon");
+    }
+}
+
+#[test]
 fn a_view_has_one_overlay_and_one_div_scrolled_by_the_search_field_per_layer() {
     let overlay = |label: &str| json!({ "overlay": { "label": label, "child": { "text": { "text": label } } } });
     let scrolled = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" }, "scrolled_by_search_field": true } });

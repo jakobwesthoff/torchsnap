@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A spin in a gadget's view is accepted only around a Heroicon, the only icon
+  that turns. Torchsnap refuses a view that spins any other icon.
 - A gadget's new catalog entries show in the open search at once, without
   another key press.
 - A gadget's catalog can hold 20,000 entries, and its answer to a query 1,024

@@ -17,7 +17,8 @@
 //! sibling; a value outside its bounds (each primitive's `check`); an
 //! action whose command is over the payload cap or whose label is blank
 //! or no fit line; an image key that could not name an image; a spin
-//! around anything but an icon.
+//! around anything but an icon with a `hero` source, the only one the
+//! renderer turns.
 //!
 //! Where a tab stop may stand is the kit's stop walk's to say
 //! (`torchsnap_ui_kit::stops`), which the renderer builds its stops from:
@@ -374,12 +375,15 @@ impl<'a> Walk<'a> {
             }
             Primitive::Animate(animate) => {
                 if animate.animation == Animation::Spin
-                    && !matches!(animate.child, Primitive::Icon(_))
+                    && !matches!(
+                        &animate.child,
+                        Primitive::Icon(props) if matches!(props.icon, Icon::Hero(_))
+                    )
                 {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
                         &path,
-                        "a spin turns only an icon",
+                        "a spin turns only an icon with a `hero` source",
                     ));
                 }
                 self.only_child(&animate.child, &below, within)

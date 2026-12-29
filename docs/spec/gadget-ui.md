@@ -344,7 +344,7 @@ pub struct Style {
 | `actionable` | Makes its subtree one entry that can be selected and clicked, with a key, actions and an accessibility label |
 | `tabgroup` | Groups the actionables inside it into one tab stop, which starts on its `initial` member |
 | `overlay` | A modal dialog over the view |
-| `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`; the renderer turns a Heroicon, and every other icon stands still) |
+| `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon` whose source is `hero`, since the renderer turns only a Heroicon) |
 
 ### Virtual collections
 
