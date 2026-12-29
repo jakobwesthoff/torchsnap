@@ -104,6 +104,7 @@ ADR 0019 wants signing reconsidered once an import widens a gadget's reach beyon
 - **Test fakes must judge like the host.** The fake for `launchables` treated a finished list as a user action, which the host does not. A fake for the clipboard event needs the same check.
 - **Limits come from a measurement with a real WASM gadget.** An answer of 512 rows took 3.1 ms, one of 10,000 rows 69 ms.
 - **Behaviour tests move to the gadget, and one test runs the real component in the host** (`crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs`).
+- **Tick off the native gadget's tests one by one.** A review of the test changes since 0.17.0 found checks that got lost when a gadget moved, without anyone deciding it. Before the native clipboard is deleted, list each of its tests with the new test that covers the same behaviour, or with the reason why none is needed.
 - **Run the tests of every crate that depends on the change.** The App Launcher's swap broke a test in `torchsnap-install`, which the run had left out. The name "Clipboard" is reserved there through `NATIVE_GADGET_LABELS` today and through `gadgets/bundled.toml` after the move.
 - **Say what the user loses.** A crash turns a WASM gadget off until it is restarted, and the first start after an update compiles it. The history records no copies in that time.
 - **A removal round afterwards pays off.** Several reviewers looked only for code that nobody used any more (ADR 0108).
