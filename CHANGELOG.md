@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `website-metadata` permission.
 - In the dark theme, the Calendar gadget's days of the previous or next month
   could not be seen in the highlighted week.
+- Gadget SDK (Rust): a test fails when a gadget dismisses the launcher or shows
+  a message right after the user chose a file, as Torchsnap drops both there.
 
 ## [0.18.0] - 2026-12-27
 

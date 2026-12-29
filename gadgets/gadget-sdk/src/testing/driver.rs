@@ -541,8 +541,8 @@ pub(super) trait Driven {
     /// stamp the request inherited, if it did.
     fn answered(&mut self, id: u64) -> Cmd<Self::Msg>;
 
-    /// The sleep `id` ran out: run the task it woke. A sleep carries no
-    /// stamp, as the host judges it.
+    /// The sleep `id` ran out, or the user answered the file panel `id`: run
+    /// the task it woke. Neither carries a stamp, as the host judges it.
     fn woken(&mut self, id: u64) -> Cmd<Self::Msg>;
 
     /// The host answers the HTTP request `pick` names with `outcome`.
@@ -579,7 +579,7 @@ pub(super) trait Driven {
     }
 
     /// The user answers the file panel `pick` names: a chosen file, `None`
-    /// for a cancel, or the host's failure.
+    /// for a cancel, or the host's failure. What follows has no stamp.
     fn answer_pick(
         &mut self,
         pick: impl RequestPick,
@@ -587,7 +587,7 @@ pub(super) trait Driven {
     ) -> Cmd<Self::Msg> {
         let id = pick_pending_of(self.session(), RequestKind::Pick, &pick);
         Fakes::current().finish_pick(id, outcome);
-        self.answered(id)
+        self.woken(id)
     }
 
     /// The system took on the action `pick` names, or reported a failure.
@@ -675,7 +675,9 @@ pub fn answer_metadata<G: Gadget>(
 }
 
 /// The user answers the file panel `pick` names: they chose a file,
-/// cancelled (`Ok(None)`), or the host failed the pick.
+/// cancelled (`Ok(None)`), or the host failed the pick. As in the host, the
+/// answer no longer counts as following a user action, so a `dismiss` or a
+/// `show-message` after it fails the test.
 pub fn answer_pick<G: Gadget>(
     gadget: &mut TestGadget<G>,
     pick: impl RequestPick,

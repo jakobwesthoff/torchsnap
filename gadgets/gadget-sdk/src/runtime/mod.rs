@@ -49,8 +49,8 @@ pub enum Entry {
     /// more than a tick does.
     Task,
     /// A task message the host cannot have tied to a user event: a sleep
-    /// ended, or a timer started the task. Its effects count as those of
-    /// a tick.
+    /// ended, the user answered a file panel, or a timer started the task.
+    /// Its effects count as those of a tick.
     Unstamped,
 }
 
