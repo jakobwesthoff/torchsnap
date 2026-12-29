@@ -115,7 +115,7 @@ Examples to test: `kiss` 21, `kss` none, `red heart` 3 (❤️ and 🫀, then
 `smi` with 😃 used puts 😃 before 😄, `st` and `ro` no flag first.
 
 Existing tests in `gadgets/app-torchsnap-emoji-picker/src/tests.rs` that expect fuzzy
-hits, call `match_entries` or read its score are rewritten, not deleted;
+hits, or call `entry_score` are rewritten, not deleted;
 the empty-query test keeps only whitespace.
 
 ## Measured (2026-12-08)

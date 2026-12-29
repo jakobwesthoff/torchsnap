@@ -79,7 +79,7 @@ the limiter's numbers.
 ### Failure mode
 
 If all pool slots are exhausted, `instantiate()` returns an error. The pool
-size (32) should be well above the current gadget count (7 built-in + WASM).
+size (32) should be well above the number of WASM gadgets, the bundled ones and the user's own.
 
 ## Key files
 

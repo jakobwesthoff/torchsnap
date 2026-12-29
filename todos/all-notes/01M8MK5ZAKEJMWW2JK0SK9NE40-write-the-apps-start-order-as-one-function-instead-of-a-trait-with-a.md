@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 ---
 # Write the app's start order as one function instead of a trait with a recording fake
 
-The start of the GPUI app is a trait, `StartSteps`, with 21 methods, a function `run` that calls them in order, the real implementation `AppStart`, and a test fake that records the method names. The test asserts that `run` calls the methods in the order `run` lists them. Because the steps are separate methods, what one step produces for a later one travels through eight `Option` fields of `AppStart`, each unwrapped with an `if let Some` that cannot fail. One plain function with local variables states the order once, lets the compiler check the hand-overs, and needs no fake.
+The start of the GPUI app is a trait, `StartSteps`, with 22 methods, a function `run` that calls them in order, the real implementation `AppStart`, and a test fake that records the method names. The test asserts that `run` calls the methods in the order `run` lists them. Because the steps are separate methods, what one step produces for a later one travels through eight `Option` fields of `AppStart`, each unwrapped with an `if let Some` that cannot fail. One plain function with local variables states the order once, lets the compiler check the hand-overs, and needs no fake.
 
 ## Finding
 
@@ -16,11 +16,11 @@ The start of the GPUI app is a trait, `StartSteps`, with 21 methods, a function 
 
 - `trait StartSteps` (lines 42 to 69) and `run` (72 to 96).
 - `AppStart` (100 to 117): `failure`, `launcher`, `settings`, `gadgets`, `console`, `shortcuts`, `welcome`, `install`, `maintenance`, all `Option`, filled in `core` (164 to 188) and taken in `models`, `windows` and `feature_models` (212 to 255) behind `if let Some(..)`, with the comment "The core step stored both ports, or the start ended there".
-- Thirteen of the 21 methods are one-line forwards (`fn keymap(&mut self, cx) { keymap::init(cx); }`).
+- Thirteen of the methods are one-line forwards (`fn keymap(&mut self, cx) { keymap::init(cx); }`).
 
 `crates/torchsnap-app/src/start_tests.rs`:
 
-- `Recording` implements all 21 methods by pushing a string (lines 10 to 79).
+- `Recording` implements all 22 methods by pushing a string (lines 10 to 79).
 - `the_steps_run_in_the_order_of_the_architecture` (83 to 113) compares the recorded names with a list that repeats the body of `run`. `nothing_after_core_runs_when_core_fails` (117 to 138) checks the early return.
 - `rg StartSteps crates` finds no other implementer and no other caller of `run` than `main.rs`.
 
@@ -28,7 +28,7 @@ The start of the GPUI app is a trait, `StartSteps`, with 21 methods, a function 
 
 The test cannot fail unless someone edits `run` and forgets to edit the list in the test beside it; it proves nothing about the real steps, which it replaces with the fake. What would be worth knowing, that the models exist before a window is registered or that the keymap comes after the windows, is exactly what local variables give for free: `windows::launcher::init(core.launcher, models.., cx)` does not compile before `models` exists.
 
-The trait costs the 21 signatures three times (trait, real, fake), the `Option` fields with their impossible `None` branches, and a `start_failed` step whose input (`failure`) is state on the struct instead of the error it reports.
+The trait costs the 22 signatures three times (trait, real, fake), the `Option` fields with their impossible `None` branches, and a `start_failed` step whose input (`failure`) is state on the struct instead of the error it reports.
 
 ## Proposal
 

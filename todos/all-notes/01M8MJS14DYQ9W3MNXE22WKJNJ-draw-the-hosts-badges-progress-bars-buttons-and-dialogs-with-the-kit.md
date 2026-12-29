@@ -26,8 +26,7 @@ is the kit's 4 point sliding bar.
 | `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs`: takes the kit's `ButtonKind` and `ButtonSize`, own hover and pressed fills (`style::tint` of the danger fill at 0.9 and 0.8) | same kinds, other colour sources |
 | `dialog` (`controls.rs` lines 253 to 398) drawn by `primitive/overlay.rs` | `overlay/modal.rs` (317 lines) with `FocusTrap` | two dialog frames and two button rows; the overlay already borrows `modal::frame` and `modal::scrim` |
 
-Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`
-line 610 and `layout/permission_list.rs` line 188; `ProgressBar` in
+Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`, `windows/settings/pages/gadget.rs` (the "Always on" badge) and `layout/permission_list.rs`; `ProgressBar` in
 `windows/update/body.rs` lines 100 to 115 and
 `windows/launcher/view_panel.rs` line 151 (the view's busy bar);
 `Button` in the welcome, update, settings and console windows and the launcher's notice; `Modal` in
@@ -52,8 +51,8 @@ badge to scale steps does not reach the settings page's badge.
 
 ## Proposal
 
-1. Display-only first: the settings page's source badge, the permission
-   tags and both progress bars draw the kit component through
+1. Display-only first: the settings pages' source and "Always on" badges, the permission
+tags and both progress bars draw the kit component through
    `TreeElement::new(..).no_stops()`. Delete `controls/badge.rs` and
    `controls/progress_bar.rs`. The compact badge of the permission list
    becomes the kit's badge or a `text` with a fill, a visual call.

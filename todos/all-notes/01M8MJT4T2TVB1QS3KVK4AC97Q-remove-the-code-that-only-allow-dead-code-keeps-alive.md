@@ -34,7 +34,7 @@ Intended: `gadgets/gadget-ui/src/cmd.rs:294` (`TaskBounds`, a holder for compile
 
 ## Why it is worth less than it costs
 
-Each item is small. Together they are an API that looks larger than it is: a reader of `HttpClient` sees methods and has to find out that nothing calls them. Two of the items already have bug or decision todos of their own (`SqlConfig`'s migrations list, `canonical_patterns`), which is the price of keeping code that nothing runs: it still has to be correct.
+Each item is small. Together they are an API that looks larger than it is: a reader of `Http` sees methods and has to find out that nothing calls them. Two of the items already have bug or decision todos of their own (`SqlConfig`'s migrations list, `canonical_patterns`), which is the price of keeping code that nothing runs: it still has to be correct.
 
 ## Proposal
 

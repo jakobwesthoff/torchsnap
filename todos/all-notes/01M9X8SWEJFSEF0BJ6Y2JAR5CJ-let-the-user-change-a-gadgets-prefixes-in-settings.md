@@ -41,8 +41,8 @@ Settings, so a clash between two gadgets is something the user resolves.
   `crates/torchsnap-app/src/windows/settings/pages/gadget.rs`, `PrefixClaim`
   in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`).
 - A gadget learns which prefix matched (`QueryRequest::matched_prefix`).
-  The in-tree gadgets only test whether one matched (calculator, template,
-  hello-world).
+  Of the in-tree gadgets only the template reads it, and it only tests whether
+  one matched.
 
 ## Goal
 

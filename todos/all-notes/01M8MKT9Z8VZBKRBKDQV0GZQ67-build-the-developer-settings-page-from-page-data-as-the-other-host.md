@@ -44,3 +44,7 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 - Verdict: do. Effort: small.
 - Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. The log level row stays on this page (Jakob, asqr round 96, 2026-11-30: the log file level setting is kept).
+
+## Relations
+
+- Relates to: [Move the windows state and repeated patterns into shared models and components](01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and.md), whose remaining list names the General and Developer pages together

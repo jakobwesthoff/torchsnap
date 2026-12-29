@@ -43,7 +43,7 @@ Each hand-written port exists because a test needs one behaviour: searches that 
 
 One `FakeLauncher` in `test_support/`, built like the other fakes: defaults that do nothing, a builder or setters for what a test scripts (the search answer per query or a held search, icon bytes or a hang, the view a prefix opens, the answer of `execute`), and a recorded call list, with `ViewRecorder` for the views. The fifteen types become constructor calls plus the two or three that need real custom logic, as closures handed to the fake.
 
-Delete `MockLauncher` and its tests; `content_images_tests.rs` takes the fake.
+Delete `MockLauncher` and its tests; `content_images_tests.rs` takes the fake. The helper `app_icon` of `mock_launcher.rs` moves to another file of `test_support/`, as the launcher's tests, the screenshot scenes and `models/launcher_jobs_tests.rs` call it.
 
 A cheaper first step if the fake is too much at once: give the no-op methods default bodies in a test-only helper trait or a macro, so each fake states only what it changes.
 

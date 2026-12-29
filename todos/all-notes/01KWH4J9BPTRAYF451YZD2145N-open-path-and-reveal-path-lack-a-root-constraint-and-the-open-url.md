@@ -25,10 +25,7 @@ walks the launchers of the `open` crate). The host binding
 `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` adds one check of
 its own: since ADR 0077 it refuses a WASM gadget's call with `denied` unless
 the user acted in the last 30 seconds. That limits when a gadget can use the
-hole, but it checks neither the path nor the scheme. On macOS
-`MacOpener` runs `/usr/bin/open -- <path>` (`open_path_via`),
-`/usr/bin/open -- <url>` (`open_url_via`) and `/usr/bin/open -R -- <path>`
-(`reveal_path_via`). The URL or path is one argv token after the
+hole, but it checks neither the path nor the scheme. On macOS `MacOpener` runs `open -- <path or url>` for `open_path` and `open_url` (`open_commands`) and `/usr/bin/open -R -- <path>` for `reveal_path` (`reveal_command`). The URL or path is one argv token after the
 end-of-options marker, so it cannot be read as an option such as `-a`.
 Neither the cap nor the backend checks that the path exists or
 canonicalizes it; `open(1)` itself fails for a missing file.
@@ -86,7 +83,7 @@ check, and adds the `file://` and deep-link surface. A gadget with
 `schemes=["*"]` does not need `open-path=true` at all.
 
 ### `reveal_path` (low)
-The `reveal_path` backend (`reveal_path_via` in
+The `reveal_path` backend (`reveal_command` in
 `crates/torchsnap-platform/src/macos/opener.rs`, `open -R`) selects the
 item in a Finder window. It does not canonicalize its input; a path that
 does not exist makes `open` fail. It only reveals. It does not launch or

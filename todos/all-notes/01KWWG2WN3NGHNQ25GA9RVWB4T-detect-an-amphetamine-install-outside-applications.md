@@ -24,13 +24,14 @@ only the availability probe is path-bound.
 
 ## Why deferred
 
-Host-side, a bundle-identifier-to-path resolution already exists
-(`MacApplicationLookup::path_for_identifier` in `crates/torchsnap-platform/src/macos/application_lookup.rs`, via LaunchServices),
-but it is not exposed to gadgets as a queryable capability. The
-`Icon::App` entry-icon variant added for real Amphetamine icons
-(ADR 0014) deliberately returns no resolution outcome to the guest.
-A gadget cannot observe whether an application is installed through
-that variant, by design.
+Host-side, a bundle-identifier-to-path resolution exists
+(`MacApplicationLookup::path_for_identifier` in
+`crates/torchsnap-platform/src/macos/application_lookup.rs`, via
+LaunchServices), and it is not exposed to gadgets. The `Icon::App` entry-icon
+variant (ADR 0014) returns no resolution outcome to the guest. With
+`launchables = ["application"]` under `[permissions]` a gadget can list the
+installed applications with their names and paths (ADR 0106). It gets no bundle
+identifier from that.
 
 Decided 2026-07-06: fixing the probe is out of scope for the app-icon
 work. Any fix needs its own design for a host-side app-presence

@@ -7,7 +7,7 @@ tags: [gpui-rewrite, review-2026-11-29, testing]
 ---
 # Compile the platform fake only where tests use it
 
-`crates/torchsnap-platform/src/fake/`, the stand-in for the operating system in the app's and the updater's tests, is a plain `pub mod fake;` in the crate's `lib.rs`: it is compiled into every build of the crate, release builds included, and is not behind `cfg(test)` or a feature (the crate has no feature for it, read 2026-11-30). Its users are tests in other crates (`torchsnap-app`, `torchsnap-updates`), so `cfg(test)` alone does not reach them; a feature such as `fake`, enabled from those crates' `[dev-dependencies]`, would.
+`crates/torchsnap-platform/src/fake/`, the stand-in for the operating system in the app's tests, is a plain `pub mod fake;` in the crate's `lib.rs`: it is compiled into every build of the crate, release builds included, and is not behind `cfg(test)` or a feature (the crate has no feature for it, read 2026-11-30). Its users are tests in another crate (`torchsnap-app`), so `cfg(test)` alone does not reach them; a feature such as `fake`, enabled from those crates' `[dev-dependencies]`, would.
 
 ## Proposal
 

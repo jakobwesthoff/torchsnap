@@ -32,7 +32,7 @@ Today this opens nothing, because the variable is never substituted in those two
 
 ## Impact
 
-Rules with variables in glob patterns are silently dead. The gadget's command requests (`command::run_async` in the SDK) fail with `NoMatchingRule` at runtime, with no hint that the pattern text was never substituted. Debugging requires reading host source.
+Rules with variables in glob patterns are silently dead. The gadget's command requests (`command::run(..).output()` in the SDK) fail with `NoMatchingRule` at runtime, with no hint that the pattern text was never substituted. Debugging requires reading host source.
 
 ## Suggested fix
 

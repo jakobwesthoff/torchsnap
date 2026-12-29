@@ -20,7 +20,7 @@ The pairs as of 2026-12-22 (first the consumer's port, then the platform side in
 - `BundleSwap` with `SignaturePolicy` (`crates/torchsnap-updates/src/backend.rs`) and `BundleInstaller` with `SignaturePolicy` (`crates/torchsnap-platform/src/lib.rs`): the same nine methods with the same arguments (`locate`, `staging_root`, `volume_is_read_only`, `volume_is_disk_image`, `verify_staged`, `bundle_is_writable`, `volume_can_swap`, `install`, `relaunch`). Only the error type differs. The adapter `PlatformBundleSwap` (`crates/torchsnap-app/src/adapters/bundle_swap.rs`, 134 lines) says so itself ("The two traits have the same operations") and does one real thing: it maps a platform failure onto the update engine's `SwapError` and `LocationProblem`. That mapping has to stay somewhere when the traits merge. `torchsnap-updates` is a crate of the core family too, so the pair exists for the same rule as the others. Unlike the gadget pairs, this one stays when the native gadgets become WASM gadgets.
 - `OpenLimit`: `torchsnap_gadget_services::host_api::host::OpenLimit` and `torchsnap_platform::OpenLimit` are the same two fields (`deadline`, `cancel`), converted by `platform_limit` in `crates/torchsnap-app/src/adapters/host_services.rs`. `torchsnap-platform` depends on no `torchsnap-*` crate except `torchsnap-clipboard`, so the struct cannot simply move to `torchsnap-base` today; it belongs in the trait crate.
 
-The adapters: `crates/torchsnap-app/src/adapters/clipboard.rs` (`PlatformClipboard` and the type conversions), `adapters/system.rs` (`PlatformAppLookup`, `PlatformSystemActions`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `crates/torchsnap-gadget-host/examples/headless.rs` implements the gadget traits a third time as `NoDesktop`.
+The adapters: `crates/torchsnap-app/src/adapters/clipboard.rs` (`PlatformClipboard` and the type conversions), `adapters/system.rs` (`PlatformAppLookup`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `crates/torchsnap-gadget-host/examples/headless.rs` implements `SystemClipboard` a third time as `NoDesktop`.
 
 Jakob decided on 2026-12-12 to keep adding pairs this way (port, platform trait, adapter) until this todo is unblocked, so the trait crate merges all of them in one step.
 
@@ -36,7 +36,7 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 
 ## Done when
 
-- Each service exists once as a trait; no adapter converts between twin traits or structs; `headless.rs` passes the platform's `Unsupported` services instead of `NoDesktop`.
+- Each service exists once as a trait; no adapter converts between twin traits or structs; `headless.rs` passes the platform's `Unsupported` clipboard instead of `NoDesktop`.
 - The architecture tests state the allowed edges of the new crate, and `just fullcycle` passes on both machines (the macOS adapters are code under `cfg(target_os = "macos")`, to be built on the Mac).
 
 ## Open questions

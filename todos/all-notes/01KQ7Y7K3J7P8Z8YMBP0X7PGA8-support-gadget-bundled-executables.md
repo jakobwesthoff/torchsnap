@@ -27,8 +27,8 @@ Bundled executables let gadgets ship narrow, purpose-built tools (a Rust binary 
 
 ## Out of scope
 
-- General read and write filesystem access for gadgets. Bundled binaries read their own argv inputs through the normal command request (`command::run_async` in the SDK since step R3 of the GPUI rewrite removed the blocking `command::run`). Gadgets gain no new filesystem capabilities through this work.
-- Dynamically downloaded binaries. The bundled binary must come from the gadget archive (signed and consented to as part of the gadget install flow). A gadget that pulls an executable down at runtime via `http::fetch_async` and tries to run it must remain *not* possible.
+- General read and write filesystem access for gadgets. Bundled binaries read their own argv inputs through the normal command request (`command::run(..).output().await` in the SDK; there is no blocking form). Gadgets gain no new filesystem capabilities through this work.
+- Dynamically downloaded binaries. The bundled binary must come from the gadget archive (signed and consented to as part of the gadget install flow). A gadget that pulls an executable down at runtime via `http::fetch` and tries to run it must remain *not* possible.
 
 ## Follow-on work
 

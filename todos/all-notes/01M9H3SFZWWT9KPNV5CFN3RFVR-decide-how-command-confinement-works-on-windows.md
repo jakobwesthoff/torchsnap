@@ -16,7 +16,7 @@ The confinement of gadget command grants (ADR 0021, implemented on macOS and Lin
 - The hard-rejected env keys: `DYLD_*` and `LD_*` mean nothing on Windows, which has its own hijack paths (`PATHEXT`, DLL search order, `COMSPEC`).
 - The per-spawn `HOME`, `TMPDIR` and cwd directory: the 0700 permissions and the chmod-then-remove cleanup are POSIX. Windows uses ACLs, and `USERPROFILE`, `TEMP` and `TMP` instead of `HOME` and `TMPDIR`.
 - The path checks: `/` separators and a case-insensitive APFS comparison. Windows adds drive letters, UNC paths, `\\?\` prefixes, short 8.3 names and junctions.
-- Binary resolution: since ADR 0021 the host resolves the program before each call (`resolve_program` in `crates/torchsnap-gadget-services/src/caps/command/mod.rs`). On Windows that lookup splits `COMMAND_PATH` at `:` and ignores `PATHEXT`, so no bare name resolves, and the child's argv[0] is the canonical `\\?\` path, since the rule's name is passed as argv[0] on Unix only.
+- Binary resolution: since ADR 0021 the host resolves the program before each call (`resolve_program` in `crates/torchsnap-gadget-services/src/caps/command/mod.rs`). On Windows that lookup splits the `search_path` of the `CommandProfile` at `:` and ignores `PATHEXT`, so no bare name resolves, and the child's argv[0] is the canonical `\\?\` path, since the rule's name is passed as argv[0] on Unix only.
 - `path_tokens` splits list values at `:`, which cuts a drive letter off its path (`C:\...`).
 - The opener refusal of ADR 0021 judges the resolved file by its name. Nothing in the host stops a copy of an opener under another name.
 - `cfg(unix)` code: the uid check in the sweep of stale per-spawn directories, and `make_tree_removable`, which does nothing on other platforms.
