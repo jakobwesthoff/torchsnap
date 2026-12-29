@@ -163,7 +163,7 @@ fn watch_loop(start_count: isize, stop: &StopSignal, delivery: &Delivery) {
             }
             let origin = marks::current_origin();
             let contents = if reads_content(&origin) {
-                read_contents()
+                read_pasteboard()
             } else {
                 Vec::new()
             };
@@ -187,17 +187,20 @@ fn change_count() -> isize {
     NSPasteboard::generalPasteboard().changeCount()
 }
 
+fn read_pasteboard() -> Vec<ClipContent> {
+    match context() {
+        Ok(clipboard) => read_contents(&clipboard),
+        Err(error) => {
+            log::warn!("open the pasteboard: {error}");
+            Vec::new()
+        }
+    }
+}
+
 /// The formats the history keeps, read as the gadget read them before
 /// this crate: clipboard-rs's PNG conversion keeps the bytes, and so the
 /// hashes, of existing entries. An empty value counts as missing.
-fn read_contents() -> Vec<ClipContent> {
-    let clipboard = match context() {
-        Ok(clipboard) => clipboard,
-        Err(error) => {
-            log::warn!("open the pasteboard: {error}");
-            return Vec::new();
-        }
-    };
+fn read_contents(clipboard: &impl clipboard_rs::Clipboard) -> Vec<ClipContent> {
     let mut contents = Vec::new();
     if clipboard.has(ContentFormat::Text)
         && let Some(text) = clipboard.get_text().ok().filter(|text| !text.is_empty())

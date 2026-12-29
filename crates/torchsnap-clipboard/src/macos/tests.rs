@@ -6,6 +6,134 @@
 // the user copied alone.
 
 use super::*;
+use clipboard_rs::RustImageData;
+use image::DynamicImage;
+
+/// What the fake pasteboard holds in place of an image.
+#[derive(Clone, Copy)]
+enum FakeImage {
+    Pixels(u32, u32),
+    Empty,
+}
+
+/// A pasteboard that offers the text and the image it is given.
+#[derive(Default)]
+struct FakePasteboard {
+    text: Option<&'static str>,
+    image: Option<FakeImage>,
+}
+
+fn unsupported<T>() -> clipboard_rs::Result<T> {
+    Err("not supported by the fake pasteboard".into())
+}
+
+impl clipboard_rs::Clipboard for FakePasteboard {
+    fn available_formats(&self) -> clipboard_rs::Result<Vec<String>> {
+        unsupported()
+    }
+
+    fn has(&self, format: ContentFormat) -> bool {
+        match format {
+            ContentFormat::Text => self.text.is_some(),
+            ContentFormat::Image => self.image.is_some(),
+            _ => false,
+        }
+    }
+
+    fn clear(&self) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn get_buffer(&self, _format: &str) -> clipboard_rs::Result<Vec<u8>> {
+        unsupported()
+    }
+
+    fn get_text(&self) -> clipboard_rs::Result<String> {
+        self.text.map(str::to_owned).ok_or_else(|| "no text".into())
+    }
+
+    fn get_rich_text(&self) -> clipboard_rs::Result<String> {
+        unsupported()
+    }
+
+    fn get_html(&self) -> clipboard_rs::Result<String> {
+        unsupported()
+    }
+
+    fn get_image(&self) -> clipboard_rs::Result<RustImageData> {
+        match self.image {
+            Some(FakeImage::Pixels(width, height)) => Ok(RustImageData::from_dynamic_image(
+                DynamicImage::new_rgba8(width, height),
+            )),
+            Some(FakeImage::Empty) => Ok(RustImageData::empty()),
+            None => Err("no image".into()),
+        }
+    }
+
+    fn get_files(&self) -> clipboard_rs::Result<Vec<String>> {
+        unsupported()
+    }
+
+    fn get(&self, _formats: &[ContentFormat]) -> clipboard_rs::Result<Vec<ClipboardContent>> {
+        unsupported()
+    }
+
+    fn set_buffer(&self, _format: &str, _buffer: Vec<u8>) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set_text(&self, _text: String) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set_rich_text(&self, _text: String) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set_html(&self, _html: String) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set_image(&self, _image: RustImageData) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set_files(&self, _files: Vec<String>) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+
+    fn set(&self, _contents: Vec<ClipboardContent>) -> clipboard_rs::Result<()> {
+        unsupported()
+    }
+}
+
+#[test]
+fn empty_text_is_skipped_and_the_image_is_read() {
+    let contents = read_contents(&FakePasteboard {
+        text: Some(""),
+        image: Some(FakeImage::Pixels(3, 2)),
+    });
+
+    assert!(
+        matches!(&contents[..], [ClipContent::Image(_)]),
+        "{contents:?}"
+    );
+}
+
+#[test]
+fn an_empty_image_is_not_read() {
+    let contents = read_contents(&FakePasteboard {
+        image: Some(FakeImage::Empty),
+        ..FakePasteboard::default()
+    });
+
+    assert!(contents.is_empty(), "{contents:?}");
+}
+
+#[test]
+fn an_empty_pasteboard_has_no_contents() {
+    assert!(read_contents(&FakePasteboard::default()).is_empty());
+}
 
 fn own_write() -> WriteMarks {
     WriteMarks {

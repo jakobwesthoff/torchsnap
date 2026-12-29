@@ -28,6 +28,10 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
 objc2-foundation = "0.3"
 
+# The tests make the images of their fake pasteboard with it.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
 [lints.clippy]
 unwrap_used = "deny"
 let_underscore_must_use = "deny"
