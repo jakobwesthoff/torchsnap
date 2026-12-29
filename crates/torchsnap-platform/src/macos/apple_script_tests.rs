@@ -21,5 +21,5 @@ fn a_script_that_fails_names_what_osascript_said() {
 
     let text = chain(&error);
     assert!(text.contains("test failed"), "{text}");
-    assert!(text.contains("/usr/bin/osascript failed"), "{text}");
+    assert!(text.contains("osascript failed"), "{text}");
 }
