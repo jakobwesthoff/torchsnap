@@ -16,6 +16,8 @@ Amended by [63. Run helper work in helper processes of one generic kind and comp
 
 Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
 
+Amended by [113. Load the compile cache without checking who wrote it](0113-load-the-compile-cache-without-checking-who-wrote-it.md)
+
 ## Context
 
 Compiled code that lives in anonymous heap memory cannot be paged out.

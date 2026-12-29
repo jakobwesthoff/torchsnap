@@ -139,8 +139,10 @@ impl WasmRuntime {
     /// ensure the file was written by us from
     /// [`Self::precompile`] for an equivalent engine.
     pub fn deserialize_component(&self, path: &std::path::Path) -> anyhow::Result<Component> {
-        // SAFETY: caller guarantees the file was written by
-        // `precompile` for this engine config.
+        // SAFETY: the callers pass a file of the compile cache, which the
+        // app writes from `precompile`'s output for this engine config.
+        // The bytes are not checked: whoever else can write there already
+        // runs code as the user (ADR 113).
         unsafe { Component::deserialize_file(&self.engine, path) }
             .map_err(into_anyhow)
             .context("deserialize compiled component")
