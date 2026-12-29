@@ -601,3 +601,71 @@ fn a_change_of_a_list_without_a_host_goes_unheard() {
 
     assert_eq!(rig.ids(), ["a"]);
 }
+
+#[test]
+fn a_list_with_a_launchable_icon_still_a_glyph_is_read_again() {
+    let rig = Rig::new();
+    let icon = Icon::Launchable(torchsnap_ui_kit::LaunchableIcon::new("ab"));
+    rig.publish(&tree(&[titled("a").icon(icon)]));
+    let reads = Cell::new(0);
+    let read = |drawn: EntryIcon| {
+        let reads = &reads;
+        rig.catalog.snapshot(move |sent| {
+            reads.set(reads.get() + 1);
+            let entries = sent.iter().cloned();
+            let entries = entries.map(|entry| entry.and_then_icon(|_| Some(drawn.clone())));
+            (entries.collect(), Vec::new())
+        })
+    };
+
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let picture = EntryIcon::Cached(cached_icon(dir.path(), "ab"));
+    read(EntryIcon::Hero("cog-6-tooth".into()));
+    read(picture.clone());
+    let kept = read(EntryIcon::Hero("cog-6-tooth".into()));
+
+    assert_eq!(reads.get(), 2, "the drawn picture ends the reads");
+    assert_eq!(kept[0].icon, Some(picture));
+}
+
+#[test]
+fn a_read_after_a_glyph_asks_only_for_the_launchables_without_their_picture() {
+    let rig = Rig::new();
+    let launchable =
+        |key: &str| titled(key).icon(Icon::Launchable(torchsnap_ui_kit::LaunchableIcon::new(key)));
+    rig.publish(&tree(&[
+        launchable("drawn"),
+        launchable("gone"),
+        launchable("waits"),
+    ]));
+    let glyph = EntryIcon::Hero("rocket-launch".into());
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let picture = EntryIcon::Cached(cached_icon(dir.path(), "ab"));
+    // Answers `icon_of` the entry's id and checks which entries are asked for.
+    let read = |asked: &[&str], icon_of: &dyn Fn(&str) -> Option<EntryIcon>| {
+        rig.catalog.snapshot(|sent| {
+            let ids: Vec<&str> = sent.iter().map(|entry| entry.id.as_str()).collect();
+            assert_eq!(ids, asked);
+            let entries = sent.iter().cloned().map(|entry| {
+                let icon = icon_of(entry.id.as_str());
+                entry.and_then_icon(|_| icon)
+            });
+            (entries.collect(), Vec::new())
+        })
+    };
+
+    read(&["drawn", "gone", "waits"], &|_| Some(glyph.clone()));
+    let second = read(&["drawn", "gone", "waits"], &|id| match id {
+        "drawn" => Some(picture.clone()),
+        "gone" => None,
+        _ => Some(glyph.clone()),
+    });
+    let third = read(&["waits"], &|_| Some(glyph.clone()));
+
+    let icons: Vec<_> = second.iter().map(|entry| entry.icon.clone()).collect();
+    assert_eq!(icons, [Some(picture), None, Some(glyph)]);
+    assert!(
+        Arc::ptr_eq(&second, &third),
+        "nothing appeared, so nothing is copied"
+    );
+}

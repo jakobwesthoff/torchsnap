@@ -82,6 +82,8 @@ pub struct RecordingHost {
     pub hold_launchables: std::sync::atomic::AtomicBool,
     /// The lists left unanswered, oldest first.
     pub held_launchables: Mutex<Vec<LaunchablesAnswer>>,
+    /// The `icon_drawn` of each list, oldest first.
+    pub icon_drawn: Mutex<Vec<Box<dyn Fn() + Send>>>,
 }
 
 /// Where the answer of a list of launchables goes.
@@ -113,6 +115,7 @@ impl Default for RecordingHost {
             launchables_error: Mutex::default(),
             hold_launchables: std::sync::atomic::AtomicBool::new(false),
             held_launchables: Mutex::default(),
+            icon_drawn: Mutex::default(),
         }
     }
 }
@@ -277,8 +280,12 @@ impl HostServices for RecordingHost {
     fn start_list_launchables(
         &self,
         kind: LaunchableKind,
-        _icon_drawn: Box<dyn Fn() + Send>,
+        icon_drawn: Box<dyn Fn() + Send>,
     ) -> tokio::sync::oneshot::Receiver<Result<Vec<HostLaunchable>, HostError>> {
+        self.icon_drawn
+            .lock()
+            .expect("not poisoned")
+            .push(icon_drawn);
         self.record(format!("start_list_launchables {}", kind.name()));
         let (answer, receiver) = tokio::sync::oneshot::channel();
         if self

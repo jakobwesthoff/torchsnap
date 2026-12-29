@@ -31,6 +31,7 @@ use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
 use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_gadget_services::host_api::commands::types::CatalogEntry;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
 
 /// A catalog entry as the gadget sent it, its icon not checked yet.
@@ -61,8 +62,8 @@ struct Resolved {
     /// The publish this list was resolved for.
     generation: u64,
     entries: Arc<[CatalogEntry]>,
-    /// Where the entries stand whose icon did not resolve yet and may at
-    /// a later read.
+    /// Where the entries stand whose icon is missing and may be there at a
+    /// later read.
     missing: Arc<[usize]>,
 }
 
@@ -180,8 +181,8 @@ impl PublishedCatalog {
     /// entry for each it is given, with the warnings about the icons it
     /// dropped, which are written once per published list. The first read
     /// after a publish gives it the whole list. A later one gives it only
-    /// the entries whose app icon did not resolve, so the icon cache is
-    /// asked again for those and the other entries are not copied.
+    /// the entries whose icon is still missing, see [`is_missing`], so the
+    /// host looks again for those alone.
     /// `resolve` runs with no lock held, so a publish inside a guest call
     /// never waits for icon I/O, and a list taken here stays as it is when
     /// a publish follows.
@@ -216,7 +217,7 @@ impl PublishedCatalog {
             .iter()
             .zip(&entries)
             .enumerate()
-            .filter(|(_, (sent, read))| may_appear(sent) && read.icon.is_none())
+            .filter(|(_, (sent, read))| is_missing(sent, read))
             .map(|(at, _)| at)
             .collect();
         let resolved = Resolved {
@@ -239,7 +240,7 @@ impl PublishedCatalog {
     }
 
     /// Resolve the missing icons of `kept` once more. The list is copied
-    /// only when one of them appeared.
+    /// only when one of them is no longer missing.
     fn look_again(
         &self,
         kept: Resolved,
@@ -250,17 +251,21 @@ impl PublishedCatalog {
         // The warnings of these entries were written when the list was
         // first read.
         let (read, _) = resolve(&sent);
-        if read.iter().all(|entry| entry.icon.is_none()) {
+        if sent
+            .iter()
+            .zip(&read)
+            .all(|(sent, read)| is_missing(sent, read))
+        {
             return kept.entries;
         }
 
         let mut entries = kept.entries.to_vec();
         let mut missing = Vec::new();
-        for (&at, entry) in kept.missing.iter().zip(read) {
-            match entry.icon {
-                Some(icon) => entries[at].icon = Some(icon),
-                None => missing.push(at),
+        for ((&at, sent), read) in kept.missing.iter().zip(&sent).zip(read) {
+            if is_missing(sent, &read) {
+                missing.push(at);
             }
+            entries[at].icon = read.icon;
         }
         let resolved = Resolved {
             generation: kept.generation,
@@ -289,11 +294,16 @@ impl PublishedCatalog {
     }
 }
 
-/// Whether an icon the gadget sent and the host could not resolve may
-/// resolve at a later read: an application's icon may not be in the icon
-/// cache yet.
-fn may_appear(sent: &SentEntry) -> bool {
-    matches!(sent.icon, Some(Icon::App(_)))
+/// Whether the icon the gadget sent is not there yet and may be at a later
+/// read. The icon of an application may not be in the icon cache yet. A
+/// glyph stands in for the picture of a launchable until it is drawn, and
+/// one the gate dropped stays dropped.
+fn is_missing(sent: &SentEntry, read: &CatalogEntry) -> bool {
+    match sent.icon {
+        Some(Icon::App(_)) => read.icon.is_none(),
+        Some(Icon::Launchable(_)) => matches!(read.icon, Some(EntryIcon::Hero(_))),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

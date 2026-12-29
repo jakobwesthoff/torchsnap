@@ -552,7 +552,7 @@ A list is a request, as a system action is. The host keeps no list between
 calls, so each request reads the system again, and one gadget can have one
 list of each kind under way. The answer comes before the icons are drawn. A
 row shows a glyph until its picture is there, and each picture that arrives
-has the host match the gadget's rows again.
+has the host match the catalog the gadget published again (ADR 104).
 
 The gadget gets no system name to act on. Each entry has an `id`, a hash of
 the system's name for it, and a reference for its icon. `PlatformLaunchables`

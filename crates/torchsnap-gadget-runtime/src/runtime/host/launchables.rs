@@ -79,8 +79,14 @@ impl Host for GadgetState {
     fn start_list(&mut self, kind: GuestKind) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
         let kind = LaunchableKind::from(kind);
-        // TODO: match the published catalogs again for each drawn icon.
-        let icon_drawn = Box::new(|| {});
+        // A row shows a glyph until its picture is drawn, so each drawn one
+        // has the catalogs matched again.
+        let published = self.published.clone();
+        let icon_drawn = Box::new(move || {
+            if let Some(catalog) = &published {
+                catalog.changed();
+            }
+        });
         let started = self.caps().launchables().start_list(kind, icon_drawn);
         let delivered = self
             .logged(TARGET, "start-list", started)

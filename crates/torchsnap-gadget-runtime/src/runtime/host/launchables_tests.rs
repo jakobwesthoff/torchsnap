@@ -10,10 +10,12 @@ use super::super::test_support::{
     assert_needs_a_recent_user_action, edit_caps, failures, stamp_aged, state_with_console,
 };
 use super::*;
+use crate::published_catalog::PublishedCatalog;
 use crate::runtime::clock::FakeClock;
 use crate::runtime::requests::{Completion, RequestAccess, RequestOwner, RequestTable};
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_services::caps::LaunchablesCap;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 struct Harness {
@@ -249,5 +251,46 @@ fn a_failed_open_of_a_call_that_is_cut_or_out_of_time_stops_the_call() {
             error.downcast_ref::<wasmtime::Trap>(),
             Some(&wasmtime::Trap::Interrupt)
         );
+    }
+}
+
+#[test]
+fn a_drawn_icon_announces_the_published_catalog() {
+    let mut harness = harness(&[LaunchableKind::Application]);
+    let catalog = Arc::new(PublishedCatalog::new(
+        harness.collector.log().for_gadget("launchables"),
+    ));
+    let heard = Arc::new(Heard::default());
+    catalog.set_sink(Arc::clone(&heard) as Arc<dyn GadgetEffectSink>);
+    harness.state.published = Some(catalog);
+    harness
+        .state
+        .start_list(GuestKind::Application)
+        .expect("granted");
+    harness.completion();
+    assert_eq!(heard.0.load(Ordering::SeqCst), 0);
+
+    let drawn = harness.host.icon_drawn.lock().expect("not poisoned");
+    drawn[0]();
+    drawn[0]();
+
+    assert_eq!(heard.0.load(Ordering::SeqCst), 2);
+}
+
+/// Counts how often it hears that a catalog changed.
+#[derive(Default)]
+struct Heard(AtomicU64);
+
+impl GadgetEffectSink for Heard {
+    fn apply(
+        &self,
+        _: &torchsnap_gadget_manifest::GadgetId,
+        _: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
+        _: Vec<torchsnap_gadget_ui::Effect>,
+    ) {
+    }
+
+    fn catalog_changed(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
     }
 }
