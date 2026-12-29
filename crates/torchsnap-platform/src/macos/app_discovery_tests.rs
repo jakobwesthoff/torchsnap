@@ -40,7 +40,6 @@ fn a_top_level_app_is_listed_with_its_plist_metadata() {
     let root = tempfile::tempdir().expect("temporary directory can be created");
     let mut info = plist_with_name("Safari");
     info.insert("CFBundleDisplayName".into(), "Safari Display".into());
-    info.insert("CFBundleIdentifier".into(), "com.apple.Safari".into());
     let bundle = write_bundle(root.path(), "Applications/Safari.app", info);
 
     let apps = apps_from_bundle_paths(std::slice::from_ref(&bundle));
@@ -49,7 +48,6 @@ fn a_top_level_app_is_listed_with_its_plist_metadata() {
     let app = &apps[0];
     assert_eq!(app.name, "Safari Display");
     assert_eq!(app.path, bundle);
-    assert_eq!(app.bundle_id.as_deref(), Some("com.apple.Safari"));
     assert_eq!(app.id, bundle.to_string_lossy());
     assert!(app.keywords.is_empty());
 }
@@ -66,7 +64,6 @@ fn the_name_falls_back_to_cfbundlename() {
     let apps = apps_from_bundle_paths(&[bundle]);
 
     assert_eq!(names(&apps), ["Notes Name"]);
-    assert_eq!(apps[0].bundle_id, None);
 }
 
 #[test]

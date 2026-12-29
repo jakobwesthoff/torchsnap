@@ -13,12 +13,12 @@
 // Callers provide:
 //   - A gadget ID (directory scope)
 //   - A typesafe `StorageKey` (blake3 hash of arbitrary input)
-//   - An optional source mtime for staleness checks
+//   - An optional source change time for staleness checks
 //   - A lazy closure that produces a `DynamicImage` on cache miss
 //
 // File I/O is delegated to `FileStorage` from the storage
 // module. The icon-specific logic (WebP encoding, per-gadget
-// subdirectories, mtime-based invalidation) stays here.
+// subdirectories, time-based invalidation) stays here.
 // =========================================================
 
 use std::collections::HashSet;
@@ -39,23 +39,45 @@ use super::icon_processing;
 const ICON_EXT: &str = "webp";
 
 // =========================================================
-// Source mtime
+// Source change time
 // =========================================================
 
-/// The modification time of the file an icon comes from, for
+/// When the file an icon comes from was last changed, for
 /// `IconCache::ensure_icon`. A source whose time cannot be read gives
 /// `None`, which counts any cached icon as current, so the cause is
 /// logged: it is the only trace of an icon that never refreshes.
-pub fn source_mtime(path: &Path) -> Option<SystemTime> {
+///
+/// This is the change time, not the modification time. Copying, `ditto`
+/// and unpacking keep the modification time of the build, so an update
+/// built before its predecessor's icon was cached would keep that icon.
+/// The system sets the change time itself at each install.
+pub fn source_changed_at(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
+        .and_then(|metadata| changed_at(&metadata))
         .inspect_err(|error| {
             log::debug!(
-                "read the modification time of {}: {error}; a cached icon counts as current",
+                "read the change time of {}: {error}; a cached icon counts as current",
                 path.display()
             );
         })
         .ok()
+}
+
+#[cfg(unix)]
+fn changed_at(metadata: &std::fs::Metadata) -> std::io::Result<SystemTime> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    // A time before 1970 reads as 1970, which any cached icon is newer than.
+    let seconds = u64::try_from(metadata.ctime()).unwrap_or(0);
+    let nanoseconds = u32::try_from(metadata.ctime_nsec()).unwrap_or(0);
+    Ok(SystemTime::UNIX_EPOCH + std::time::Duration::new(seconds, nanoseconds))
+}
+
+/// Other systems have no application icons, and their metadata has no
+/// change time.
+#[cfg(not(unix))]
+fn changed_at(metadata: &std::fs::Metadata) -> std::io::Result<SystemTime> {
+    metadata.modified()
 }
 
 // =========================================================
@@ -124,8 +146,8 @@ impl IconCache {
     ///
     /// - `gadget_id` scopes the cache subdirectory.
     /// - `key` is a blake3-hashed `StorageKey`.
-    /// - `source_mtime` controls staleness: `Some(t)` means the
-    ///   cached icon must be at least as new as `t`; `None` means
+    /// - `source_changed_at` controls staleness: `Some(t)` means the
+    ///   cached icon must be written at `t` or later; `None` means
     ///   any existing cached file is valid (for immutable sources
     ///   like SF Symbols).
     /// - `image_fn` is called lazily only on cache miss. It should
@@ -135,12 +157,12 @@ impl IconCache {
         &self,
         gadget_id: &GadgetId,
         key: &StorageKey,
-        source_mtime: Option<SystemTime>,
+        source_changed_at: Option<SystemTime>,
         image_fn: impl FnOnce() -> anyhow::Result<Option<DynamicImage>>,
     ) -> Option<CachedIcon> {
         let gadget_storage = self.storage.scoped(gadget_id.as_str());
 
-        if self.is_cache_valid(&gadget_storage, key, source_mtime) {
+        if self.is_cache_valid(&gadget_storage, key, source_changed_at) {
             return Some(CachedIcon(gadget_storage.resolve(key, ICON_EXT)));
         }
 
@@ -195,21 +217,22 @@ impl IconCache {
 
     /// Check whether a cached icon file is still valid.
     ///
-    /// When `source_mtime` is `None`, any existing file is valid
+    /// When `source_changed_at` is `None`, any existing file is valid
     /// (for immutable sources like system-provided symbols).
-    /// When `Some(t)`, the cached icon must have an mtime >= t.
+    /// When `Some(t)`, the cached icon's modification time must be `t` or
+    /// later.
     fn is_cache_valid(
         &self,
         storage: &FileStorage,
         key: &StorageKey,
-        source_mtime: Option<SystemTime>,
+        source_changed_at: Option<SystemTime>,
     ) -> bool {
         let entry_meta = match storage.metadata(key, ICON_EXT) {
             Some(m) => m,
             None => return false,
         };
 
-        match source_mtime {
+        match source_changed_at {
             None => true,
             Some(source_time) => entry_meta.modified >= source_time,
         }

@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An app's icon could stay the old one after an update.
 - A gadget that panics while you type no longer stops the search. The other
   gadgets' results arrive, and the log names the gadget that failed.
 - A crash of a gadget was named nowhere in the launcher while another notice

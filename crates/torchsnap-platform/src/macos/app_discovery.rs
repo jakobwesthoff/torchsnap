@@ -5,7 +5,7 @@
 //! Installed applications, found through the Spotlight index.
 //!
 //! `mdfind` lists every application bundle and each bundle's `Info.plist`
-//! gives its display name and bundle identifier. Menu-bar and background
+//! gives its display name. Menu-bar and background
 //! apps (`LSUIElement`, `LSBackgroundOnly`) stay in the list because users
 //! start them from the launcher on purpose, such as Alfred or Screenshot.
 //!
@@ -151,17 +151,11 @@ fn try_discover_app(path: &Path) -> anyhow::Result<DiscoveredApp> {
                 .unwrap_or_else(|| path.display().to_string())
         });
 
-    let bundle_id = info
-        .get("CFBundleIdentifier")
-        .and_then(|v| v.as_string())
-        .map(String::from);
-
     Ok(DiscoveredApp {
         // Two copies of one app are two entries.
         id: path.to_string_lossy().into_owned(),
         name,
         path: path.to_owned(),
-        bundle_id,
         keywords: Vec::new(),
     })
 }

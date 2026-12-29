@@ -23,7 +23,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::permissions::LaunchableKind;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::{HostError, HostLaunchable};
-use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon, source_mtime};
+use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon, source_changed_at};
 use torchsnap_platform::{
     AppDiscovery, AppLauncher, IconImage, Icons, OpenLimit, Platform, PlatformResult, SettingsPane,
     SystemSettings,
@@ -89,7 +89,7 @@ struct Found {
     /// The file the icon is drawn from.
     icon_source: PathBuf,
     icon_key: StorageKey,
-    icon_source_mtime: Option<SystemTime>,
+    icon_source_changed_at: Option<SystemTime>,
 }
 
 /// What the host keeps of one kind.
@@ -228,12 +228,7 @@ impl PlatformLaunchables {
                 .applications()?
                 .into_iter()
                 .map(|app| {
-                    let source = format!(
-                        "{}:{}",
-                        app.path.display(),
-                        app.bundle_id.as_deref().unwrap_or("")
-                    );
-                    let key = icon_key(&source, theme);
+                    let key = icon_key(&app.path.display().to_string(), theme);
                     Found {
                         launchable: HostLaunchable {
                             id: launchable_id(&app.id),
@@ -243,7 +238,7 @@ impl PlatformLaunchables {
                             icon: key.to_string(),
                         },
                         target: Target::Application(app.path.clone()),
-                        icon_source_mtime: source_mtime(&app.path),
+                        icon_source_changed_at: source_changed_at(&app.path),
                         icon_source: app.path,
                         icon_key: key,
                     }
@@ -267,7 +262,7 @@ impl PlatformLaunchables {
                         target: Target::SettingsPane(pane),
                         icon_key: key,
                         // System icons don't change between OS updates.
-                        icon_source_mtime: None,
+                        icon_source_changed_at: None,
                     }
                 })
                 .collect(),
@@ -310,7 +305,7 @@ impl PlatformLaunchables {
         let cached = self.icon_cache.ensure_icon(
             icon_folder(kind),
             &entry.icon_key,
-            entry.icon_source_mtime,
+            entry.icon_source_changed_at,
             || match self
                 .icons
                 .file_icon(source, ICON_SIZE)

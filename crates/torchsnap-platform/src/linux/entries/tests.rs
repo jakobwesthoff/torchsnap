@@ -176,7 +176,6 @@ fn an_app_is_listed_with_its_id_path_and_name() {
         apps[0].path.canonicalize().expect("the file exists"),
         path.canonicalize().expect("the file exists")
     );
-    assert_eq!(apps[0].bundle_id, None);
 }
 
 #[test]

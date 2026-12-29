@@ -36,7 +36,6 @@ impl AppDiscovery for DesktopApps {
                     id: entry.id,
                     name,
                     path: entry.file.path,
-                    bundle_id: None,
                 })
             })
             .collect();

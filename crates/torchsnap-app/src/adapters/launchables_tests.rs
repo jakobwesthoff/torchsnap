@@ -29,7 +29,6 @@ fn app(name: &str) -> DiscoveredApp {
         id: format!("/apps/{name}"),
         name: name.to_owned(),
         path: PathBuf::from(format!("/apps/{name}")),
-        bundle_id: None,
         keywords: vec!["key".to_owned()],
     }
 }
@@ -129,7 +128,7 @@ fn an_application_is_listed_with_hashes_for_its_id_and_icon() {
     assert_eq!(notes.name, "Notes");
     assert_eq!(notes.keywords, ["key"]);
     assert_eq!(notes.path.as_deref(), Some("/apps/Notes"));
-    assert_eq!(notes.icon, StorageKey::new("/apps/Notes:").to_string());
+    assert_eq!(notes.icon, StorageKey::new("/apps/Notes").to_string());
 }
 
 #[test]

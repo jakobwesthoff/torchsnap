@@ -3,23 +3,25 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use std::time::Duration;
 use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
-fn the_mtime_of_an_existing_source_is_returned() {
+fn the_change_time_of_an_existing_source_is_returned() {
     let tmp = tempfile::tempdir().expect("temp dir");
-    assert!(source_mtime(tmp.path()).is_some());
+    assert!(source_changed_at(tmp.path()).is_some());
 }
 
 #[test]
-fn an_unreadable_source_mtime_is_none_and_logs_the_cause_at_debug() {
+fn an_unreadable_source_change_time_is_none_and_logs_the_cause_at_debug() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let missing = tmp.path().join("Gone.app");
 
-    let mut mtime = Some(SystemTime::UNIX_EPOCH);
-    let records = torchsnap_test_support::log_capture::capture(|| mtime = source_mtime(&missing));
+    let mut changed_at = Some(SystemTime::UNIX_EPOCH);
+    let records =
+        torchsnap_test_support::log_capture::capture(|| changed_at = source_changed_at(&missing));
 
-    assert_eq!(mtime, None);
+    assert_eq!(changed_at, None);
     let debug: Vec<_> = records
         .iter()
         .filter(|record| record.level == log::Level::Debug)
@@ -77,4 +79,40 @@ fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
         "{}",
         debug[0]
     );
+}
+
+/// Sets the modification time of the file at `path` to `age` ago.
+fn date_back(path: &Path, age: Duration) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("open the file")
+        .set_modified(SystemTime::now() - age)
+        .expect("set the modification time");
+}
+
+#[test]
+fn a_source_put_in_place_with_an_older_modification_time_is_drawn_again() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let cache = IconCache::new(tmp.path().join("cache"));
+    let key = StorageKey::new("notes");
+    let drawings = std::cell::Cell::new(0);
+    let draw = |source_time| {
+        cache
+            .ensure_icon(&gid("weather"), &key, source_time, || {
+                drawings.set(drawings.get() + 1);
+                Ok(Some(DynamicImage::new_rgba8(8, 8)))
+            })
+            .expect("an icon")
+    };
+    // The times are set on both sides, as the file system's clock may not
+    // move between two writes of a test.
+    date_back(draw(None).path(), Duration::from_secs(60 * 60));
+    let source = tmp.path().join("Notes");
+    std::fs::write(&source, "an update").expect("put the source in place");
+    date_back(&source, Duration::from_secs(2 * 60 * 60));
+
+    draw(source_changed_at(&source));
+
+    assert_eq!(drawings.get(), 2);
 }

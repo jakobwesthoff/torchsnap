@@ -66,11 +66,10 @@ impl AppIconResolver {
 /// and extraction steps so tests can inject fakes without
 /// touching real application bundles.
 ///
-/// The cache key combines the identifier with its resolved path
-/// (the `launchables` adapter keys an application's icon the same way) so that an
-/// application relocated to a new path re-extracts its icon, and with
-/// the icon theme so that a theme change does; mtime-based staleness in
-/// `IconCache` handles in-place updates.
+/// The cache key combines the identifier with its resolved path, so that
+/// an application relocated to a new path re-extracts its icon, and with
+/// the icon theme so that a theme change does; the source's change time,
+/// which `IconCache` compares, handles updates in place.
 fn resolve_with(
     cache: &IconCache,
     gadget_id: &GadgetId,
@@ -80,13 +79,13 @@ fn resolve_with(
     extract: impl FnOnce(&str) -> anyhow::Result<Option<DynamicImage>>,
 ) -> Option<CachedIcon> {
     let path = lookup(identifier)?;
-    let mtime = super::source_mtime(Path::new(&path));
+    let changed_at = super::source_changed_at(Path::new(&path));
     let mut source = format!("app-icon:{identifier}:{path}");
     if let Some(theme) = theme {
         source = format!("{source}:{theme}");
     }
     let key = StorageKey::new(&source);
-    cache.ensure_icon(gadget_id, &key, mtime, || extract(&path))
+    cache.ensure_icon(gadget_id, &key, changed_at, || extract(&path))
 }
 
 impl ResolveAppIcon for AppIconResolver {
