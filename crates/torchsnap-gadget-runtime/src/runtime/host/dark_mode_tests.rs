@@ -79,8 +79,11 @@ fn a_set_needs_no_user_action() {
     assert_eq!(completion.id, id);
     assert!(completion.stamp.is_none(), "nothing to lend");
     assert_eq!(harness.host.calls(), ["start_set_dark_mode true"]);
-    assert!(matches!(Host::take(&mut harness.state, id), Some(Ok(()))));
-    assert!(Host::take(&mut harness.state, id).is_none());
+    assert!(matches!(
+        Host::take_set(&mut harness.state, id),
+        Some(Ok(()))
+    ));
+    assert!(Host::take_set(&mut harness.state, id).is_none());
 }
 
 /// After a key press the gadget may close the launcher or show a message
@@ -124,7 +127,7 @@ fn a_failed_change_reaches_the_gadget_in_the_systems_words_and_is_recorded() {
     let id = Host::start_set(&mut harness.state, true).expect("starts");
     harness.completion();
 
-    let outcome = Host::take(&mut harness.state, id).expect("an outcome");
+    let outcome = Host::take_set(&mut harness.state, id).expect("an outcome");
     assert!(
         matches!(&outcome, Err(DarkModeError::Failed(why)) if why == "not allowed"),
         "{outcome:?}"

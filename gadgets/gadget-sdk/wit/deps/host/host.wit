@@ -677,7 +677,7 @@ interface dark-mode {
   /// The outcome of a change whose `completed` event arrived. `none` when
   /// the host holds none: already taken, or the call that delivered the event
   /// has returned.
-  take: func(request: request-id) -> option<result<_, dark-mode-error>>;
+  take-set: func(request: request-id) -> option<result<_, dark-mode-error>>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's

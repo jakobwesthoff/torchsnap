@@ -23,7 +23,7 @@ Dark mode gets the import interface `dark-mode`:
 - `get` answers whether dark mode is on, or nothing where the computer has no
   dark mode we know or where it cannot be read.
 - `start-set` turns it on or off and returns a request.
-- `take` reads the outcome after the request's `completed` event.
+- `take-set` reads the outcome after the request's `completed` event.
 
 One key in the manifest, `[permissions] dark-mode = true`, grants all of it,
 and the install review shows one line for it. The SDK adds `toggle`, which

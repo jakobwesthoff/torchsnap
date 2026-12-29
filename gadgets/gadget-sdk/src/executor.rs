@@ -520,7 +520,7 @@ impl Outcome for Result<(), SystemActionError> {
 
 impl Outcome for Result<(), DarkModeError> {
     fn take(request: RequestId) -> Option<Self> {
-        dark_mode::take(request).map(|outcome| outcome.map_err(Into::into))
+        dark_mode::take_set(request).map(|outcome| outcome.map_err(Into::into))
     }
 }
 

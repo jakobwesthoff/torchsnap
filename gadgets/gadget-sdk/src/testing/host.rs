@@ -561,7 +561,7 @@ pub mod dark_mode {
         Ok(requests::mint(StartedRequest::SetDarkMode(enabled)))
     }
 
-    pub fn take(request: RequestId) -> Option<Result<(), DarkModeError>> {
+    pub fn take_set(request: RequestId) -> Option<Result<(), DarkModeError>> {
         state::with(|s| match s.requests.held.get(&request) {
             Some(Held::SetDarkMode(_)) => match s.requests.held.remove(&request) {
                 Some(Held::SetDarkMode(outcome)) => Some(outcome.map_err(SdkError::into)),

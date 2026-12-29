@@ -60,7 +60,7 @@ impl Host for GadgetState {
         self.start_request(&table, work, owner)
     }
 
-    fn take(&mut self, request: RequestId) -> Option<Result<(), DarkModeError>> {
+    fn take_set(&mut self, request: RequestId) -> Option<Result<(), DarkModeError>> {
         match self.table_for_take()?.take(request, Kind::DarkMode)? {
             Outcome::DarkMode(result) => Some(result),
             _ => None,
