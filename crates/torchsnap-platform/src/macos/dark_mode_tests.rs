@@ -22,8 +22,9 @@ fn setting_dark_mode_goes_to_the_appearance_preferences_of_system_events() {
     }
 }
 
-/// Reads this Mac's own setting, so only that it answers is certain.
 #[test]
-fn reading_dark_mode_needs_no_permission() {
-    assert!(MacDarkMode.is_enabled().is_ok());
+fn only_the_value_dark_stands_for_the_dark_appearance() {
+    assert!(is_dark(Some("Dark")));
+    assert!(!is_dark(Some("Light")));
+    assert!(!is_dark(None));
 }

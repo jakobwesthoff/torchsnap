@@ -23,14 +23,19 @@ fn set_command(enabled: bool) -> Command {
     ))
 }
 
+/// Whether `style`, the value of `AppleInterfaceStyle`, stands for the dark
+/// appearance. macOS writes `Dark` under this key while that appearance is
+/// on, also when it changes by the time of day, and removes the key for the
+/// light one.
+fn is_dark(style: Option<&str>) -> bool {
+    style == Some("Dark")
+}
+
 impl DarkMode for MacDarkMode {
-    /// macOS writes `Dark` under this key while the dark appearance is on,
-    /// also when it changes by the time of day, and removes the key for the
-    /// light one.
     fn is_enabled(&self) -> PlatformResult<bool> {
         let style =
             NSUserDefaults::standardUserDefaults().stringForKey(ns_string!("AppleInterfaceStyle"));
-        Ok(style.is_some_and(|style| style.to_string() == "Dark"))
+        Ok(is_dark(style.map(|style| style.to_string()).as_deref()))
     }
 
     fn set_enabled(&self, enabled: bool) -> PlatformResult<()> {
