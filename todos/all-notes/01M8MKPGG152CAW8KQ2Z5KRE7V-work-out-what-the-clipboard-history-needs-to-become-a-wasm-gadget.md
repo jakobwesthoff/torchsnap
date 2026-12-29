@@ -128,7 +128,10 @@ The swap also touches the docs gallery and the screenshot tests, which use a pre
 3. The preview call, if the measurement asks for it.
 4. The gadget in one commit, with the native one out and the step for the old data in.
 5. The native view host, `send-tasks` and the trait's leftovers out, with an ADR that amends ADR 0005, 0008, 0015, 0044 and 0046. Its text could be: "A gadget is a WASM gadget." Lost is the freedom to write a quick gadget in the app itself.
-6. A removal round. `README.md`, the crate READMEs, ADR 0056, the docs site and the website name the native history and need a look.
+6. A removal round. `README.md`, the crate READMEs, ADR 0056 and the docs site name the native history and need a look.
+7. The website, on its `next` branch: torchsnap-web: `web/src/landing/gadgets/EcosystemPillars.astro`.
+   - "Most of Torchsnap's own bundled Gadgets are written the same way you'd write one" becomes "All of".
+   - "All those bundled Gadgets are written the way you'd write your own, and there's nothing a third-party Gadget can't reach for that a built-in one can" is not true while the history is native. After the move its first half is. The second half and "No side door" become true only if any gadget may ask to read the clipboard. If only bundled gadgets may, reword both.
 
 ## Open questions
 
@@ -160,6 +163,7 @@ To try:
 - 2026-12-14, Jakob: `write` takes every format and the marks `own-write` and `concealed`, in part so that this move can use it. Built (ADR 0075). Reading stays closed until this todo.
 - 2026-12-14, Jakob: transient and automatically generated copies are recorded, and the source application is stored.
 - 2026-12-27, Jakob: any gadget may ask for app commands, with one review line each, against the recommendation to keep them for bundled gadgets. This was about app commands, not about reading the clipboard.
+- 2026-12-29, Jakob: the website's sentences on the bundled gadgets stay as they are until this move and change with it.
 - 2026-12-29, Jakob: code that only native gadgets use is kept as simple as the one left allows, since they are on the way out.
 
 ## Relations
