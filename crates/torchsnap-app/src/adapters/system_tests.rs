@@ -259,9 +259,6 @@ fn a_started_action_the_system_refuses_answers_with_its_words() {
     let error = answer(actions_on(&fake, Features::ALL).start(SystemAction::EmptyTrash))
         .expect_err("the fake refuses");
 
-    assert!(
-        error.reported().contains("set to fail by the test"),
-        "{}",
-        error.reported()
-    );
+    // The launcher shows this text, so it holds no name from the code.
+    assert_eq!(error.reported(), "set to fail by the test");
 }

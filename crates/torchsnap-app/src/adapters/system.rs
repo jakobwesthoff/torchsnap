@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use image::DynamicImage;
 use tokio::sync::oneshot;
+use torchsnap_base::error::Chain;
 use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_gadget_services::images::icons::AppLookup;
@@ -106,7 +107,12 @@ impl PlatformSystemActions {
         let spawned = std::thread::Builder::new()
             .name("torchsnap-system-action".to_owned())
             .spawn(move || {
-                let outcome = work().map_err(|error| HostError::SystemAction(error.into()));
+                // The launcher shows the cause. The operation is a name of our
+                // code, which only the log needs.
+                let outcome = work().map_err(|error| {
+                    log::warn!("{}", Chain(&error));
+                    HostError::SystemAction(error.into_cause())
+                });
                 torchsnap_base::best_effort::discard(
                     answer.send(outcome),
                     "the gadget may have stopped waiting",

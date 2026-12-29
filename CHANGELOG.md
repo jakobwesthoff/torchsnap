@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can't turn it off. If it crashes, **Restart** on its card starts it again.
 - The button in an error box of Settings, such as **Retry** or **Restart**, has
   a border, so you can tell it from the text.
+- When a system command fails, the launcher shows only the reason the system
+  gave.
 - The gadget API is 0.18. Gadgets built for 0.17 no longer load until they are
   rebuilt with this SDK.
 - Gadget SDK (Rust): `Icon::HeroIcon`, `AssetIcon`, `AppIcon` and `DataUrl` are

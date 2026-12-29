@@ -31,6 +31,16 @@ fn a_tool_that_fails_names_the_operation_the_tool_its_exit_and_its_stderr() {
 }
 
 #[test]
+fn a_failure_shows_the_tool_without_its_folder_and_no_empty_reason() {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "exit 1"]);
+
+    let error = run("UserSession::lock_screen", command).expect_err("exit 1 is a failure");
+
+    assert_eq!(error.into_cause().to_string(), "sh failed (exit status: 1)");
+}
+
+#[test]
 fn a_tool_that_cannot_start_names_the_operation_and_the_tool() {
     let command = Command::new("torchsnap-test-no-such-tool");
 
