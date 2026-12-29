@@ -1942,16 +1942,6 @@ fn a_stored_last_check_postpones_the_first_scheduled_check() {
     assert_eq!(rig.checks_made(), 0);
 }
 
-#[test]
-fn the_update_keys_are_the_update_machines() {
-    use torchsnap_base::settings::keys::{
-        SettingKey, UpdatesAutomaticChecks, UpdatesLastCheck, UpdatesSkippedVersion,
-    };
-    assert_eq!(UpdatesAutomaticChecks::KEY, UpdatesAutomaticChecks::KEY);
-    assert_eq!(UpdatesLastCheck::KEY, UpdatesLastCheck::KEY);
-    assert_eq!(UpdatesSkippedVersion::KEY, UpdatesSkippedVersion::KEY);
-}
-
 // ---- console threads ----
 
 /// The records `body` wrote, of the level `level`.
