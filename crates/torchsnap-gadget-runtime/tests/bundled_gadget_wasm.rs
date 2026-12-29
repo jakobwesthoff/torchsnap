@@ -686,6 +686,23 @@ fn the_bangs_page_declares_the_refresh_action_without_running_it() {
     assert!(declared);
 }
 
+/// Each gadget's own tests send `rescan`, so these two checks tie the
+/// button of the manifest to the action the code answers.
+#[test]
+fn the_launchable_pages_declare_the_rescan_action() {
+    use torchsnap_base::settings::page::Item;
+
+    for id in ["app-torchsnap-launcher", "app-torchsnap-system-preferences"] {
+        let page = declared_page(id);
+        let declared = page
+            .sections
+            .iter()
+            .flat_map(|section| section.items.iter())
+            .any(|item| matches!(item, Item::Action { action, .. } if action == "rescan"));
+        assert!(declared, "{id}");
+    }
+}
+
 // =========================================================
 // Search answers
 //
