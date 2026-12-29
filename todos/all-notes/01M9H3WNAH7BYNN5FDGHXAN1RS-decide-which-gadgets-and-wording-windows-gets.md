@@ -9,7 +9,7 @@ tags: [windows, ux]
 ---
 # Decide which gadgets and wording Windows gets
 
-Some of the app is written for macOS. The system commands gadget lists the actions whose `Features` flag the platform sets (`PlatformSystemActions::offered` in `crates/torchsnap-app/src/adapters/system.rs`), and only macOS sets any. The bundled Awake gadget (`gadgets/bundled.toml`) wraps a macOS tool; its manifest says `platforms = ["macos"]`, so every other system hides it (ADR 0069). The settings and the welcome window say Dock, menu bar and Finder; the Linux todos about that wording ("Show the macOS-only wording per platform", "Decide how labels that name Finder read on Linux") do not cover Windows. `Features` in `crates/torchsnap-platform/src/lib.rs` hides the settings rows of features a platform lacks.
+Some of the app is written for macOS. The system commands gadget lists the actions whose `Features` flag the platform sets (`PlatformSystemActions::offered` in `crates/torchsnap-app/src/adapters/system.rs`). macOS and Linux set them, Windows sets none. The bundled Awake gadget (`gadgets/bundled.toml`) wraps a macOS tool; its manifest says `platforms = ["macos"]`, so every other system hides it (ADR 0069). The settings and the welcome window say Dock, menu bar and Finder; the Linux todos about that wording ("Show the macOS-only wording per platform", "Decide how labels that name Finder read on Linux") do not cover Windows. `Features` in `crates/torchsnap-platform/src/lib.rs` hides the settings rows of features a platform lacks.
 
 ## Open questions
 
