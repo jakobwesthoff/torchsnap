@@ -382,6 +382,11 @@ fn icons_pass_the_asset_gate_when_the_list_is_read() {
             Some(EntryIcon::Cached(cached)),
         ]
     );
+    assert_eq!(
+        rig.records(Level::Warn).len(),
+        3,
+        "one warning per dropped icon"
+    );
 }
 
 #[test]
