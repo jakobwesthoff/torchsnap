@@ -105,6 +105,32 @@ fn flakes_come_softly_below_a_card_that_grew() {
 }
 
 #[test]
+fn flakes_fade_by_the_time_that_passed_and_not_by_the_frames() {
+    let edge = 260.0 + BELOW_CARD;
+    // Two snowfalls below a card that then shrinks, one followed in six
+    // frames and the other in one.
+    let (mut often, mut once) = (Shown::default(), Shown::default());
+    let start = follow(&mut often, 600.0, 0, 1).remove(0);
+    follow(&mut once, 600.0, 0, 1);
+
+    let often = follow(&mut often, 260.0, 1, 6).remove(5);
+    let once = follow(&mut once, 260.0, 6, 1).remove(0);
+
+    let mut compared = 0;
+    for ((was, often), once) in start.iter().zip(&often).zip(&once) {
+        // Below the edge all the time, so on the way out in every frame.
+        if was.y > edge && often.y > edge && was.can_be_seen() {
+            assert!(
+                (often.opacity - once.opacity).abs() < 0.01,
+                "{often:?} and {once:?}"
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared > 10);
+}
+
+#[test]
 fn flakes_in_front_never_reach_the_card() {
     for seconds in moments() {
         assert!(all(FRONT, seconds).iter().all(|flake| flake.y < 166.0));
