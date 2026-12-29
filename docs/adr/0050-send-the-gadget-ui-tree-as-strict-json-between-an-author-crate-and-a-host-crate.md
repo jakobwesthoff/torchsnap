@@ -12,6 +12,8 @@ Amended by [35. Build gadget UI from layout primitives shared by host and SDK an
 
 Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
 
+Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md)
+
 ## Context
 
 ADR 26 sends the gadget UI tree across WIT as a table of node kind names with

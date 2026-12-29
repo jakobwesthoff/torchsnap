@@ -24,6 +24,8 @@ Amended by [49. Let the layout engine size everything drawn inside the window](0
 
 Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
 
+Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md)
+
 ## Context
 
 Gadget views used to be React components in a gadget's `frontend/`

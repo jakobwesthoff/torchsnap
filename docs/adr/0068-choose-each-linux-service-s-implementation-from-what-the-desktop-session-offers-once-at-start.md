@@ -14,6 +14,8 @@ Amends [65. Find the resources of a Linux install in share/torchsnap next to bin
 
 Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md)
 
+Amended by [109. Put a desktop's own way first where the general way does the wrong thing](0109-put-a-desktop-s-own-way-first-where-the-general-way-does-the-wrong-thing.md)
+
 ## Context
 
 Under ADR 65, `linux/mod.rs` builds the Linux `Platform` from the

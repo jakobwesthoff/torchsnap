@@ -6,6 +6,8 @@ Date: 2026-11-27
 
 Accepted
 
+Amended by [110. Paint the selected row in dark mode in a warm grey](0110-paint-the-selected-row-in-dark-mode-in-a-warm-grey.md)
+
 ## Context
 
 The theme's colours were the tokens of the React UI's `theme.css`
