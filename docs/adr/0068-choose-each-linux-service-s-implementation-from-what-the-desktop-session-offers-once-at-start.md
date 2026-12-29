@@ -131,8 +131,8 @@ It quits only when asked to.
 
 **Portals.** No portal is checked at start. A value a portal delivers is
 an observable state with a default, filled by a background thread when
-the portal answers. The crate is `ashpd` 0.13. The code has neither
-yet.
+the portal answers. The icon theme is read this way
+(`linux/icon_theme.rs`). The crate is `ashpd` 0.13.
 
 ## Consequences
 

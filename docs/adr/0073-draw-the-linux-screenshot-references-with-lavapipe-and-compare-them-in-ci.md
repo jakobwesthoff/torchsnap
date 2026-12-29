@@ -17,7 +17,7 @@ ADR 55 left the screenshot tests out of CI until it was known whether the refere
 
 ## Decision
 
-On Linux the screenshot tests always draw with lavapipe. `tools/nextest`, which runs the tests of every recipe, sets `VK_LOADER_DRIVERS_SELECT` to lavapipe and `LIBGL_ALWAYS_SOFTWARE` to 1 unless they are set. The references under `tests/references/linux/` are drawn that way, and the comparison stays exact.
+On Linux the screenshot tests always draw with lavapipe. `tools/nextest`, through which `just test` and `just test-visual` run the tests, sets `VK_LOADER_DRIVERS_SELECT` to lavapipe and `LIBGL_ALWAYS_SOFTWARE` to 1 unless they are set. The references under `tests/references/linux/` are drawn that way, and the comparison stays exact.
 
 The CI job `visual` runs `just test-visual` on `ubuntu-latest` and uploads the rendered pictures when it fails.
 
@@ -27,4 +27,4 @@ The Linux job is the general layout check. The detailed comparison with the macO
 
 - A change that alters a picture turns CI red until its Linux references are updated.
 - The tests need lavapipe installed on a Linux machine, also one with a GPU.
-- A test started without `tools/nextest` draws with the machine's GPU and can differ from its reference by a few steps.
+- A test started without `tools/nextest`, such as by `just test-unit`, draws with the machine's GPU and can differ from its reference by a few steps.

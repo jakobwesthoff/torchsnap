@@ -35,8 +35,9 @@ not depend on `torchsnap-platform` (ADR 33).
 
 **One service.** The platform's trait `Clipboard` watches, writes several
 formats with their marks, and hands off. `ClipboardOrigin` and the write
-through GPUI are gone. GPUI's own clipboard serves only the text fields and
-the copy button of the developer console.
+through GPUI are gone. GPUI's own clipboard serves only what copies and pastes
+text in the app's own windows: the text fields, the copy buttons and the
+developer console.
 
 **The choice on Linux.** `linux::build` takes the data-control protocol when
 the Wayland compositor has it. Otherwise it takes X11, on a Wayland desktop

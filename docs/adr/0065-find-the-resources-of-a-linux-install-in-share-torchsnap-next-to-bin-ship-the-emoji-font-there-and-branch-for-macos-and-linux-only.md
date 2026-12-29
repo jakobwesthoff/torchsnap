@@ -66,7 +66,9 @@ names the expected path and has no other fallback.
 of `googlefonts/noto-emoji` (release `v2026-09-24-unicode18_0`, version
 2.057, SIL Open Font License 1.1, which names no Reserved Font Name)
 with its family renamed to "Torchsnap Emoji". Because of the new family
-name no COLRv1 "Noto Color Emoji" on the system wins over it. The file
+name no COLRv1 "Noto Color Emoji" on the system wins over it. The letter
+"m" is mapped to the font's empty space glyph, as GPUI takes a font as a
+fallback only when it has an "m". The file
 is `assets/fonts/TorchsnapEmoji.ttf`. Nothing is installed on the
 user's system. The licence text is `assets/fonts/NotoColorEmoji-OFL.txt`,
 the file has an entry in `THIRD-PARTY-NOTICES`, and the commands that

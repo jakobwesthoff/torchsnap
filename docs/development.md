@@ -863,8 +863,10 @@ ways, and its module doc names which one:
    implementation takes it.
 2. **Split.** The behaviour differs. There is one implementation per
    mechanism, each with `from_session`, and `linux::build` takes the
-   first that returns `Some`: the freedesktop or portal standard first,
-   then the ways of single desktops, then the unsupported one.
+   first that returns `Some`, or the unsupported one when none does. The
+   general way, such as a freedesktop standard, comes first. Where it does
+   the wrong thing on a desktop, that desktop's own way goes before it, with
+   the reason in a comment: on Plasma, `gio trash` is installed but fails.
 3. **Chain.** A fallback that is only known when the call runs. The
    method tries its steps in order, each step a function of its own, at
    most two steps in one method. A step runs only if the one before
