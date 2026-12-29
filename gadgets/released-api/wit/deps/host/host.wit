@@ -3,12 +3,12 @@
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
 /// Torchsnap host services: what the host provides to gadgets. `clipboard`,
-/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`
-/// and `website-metadata` are gated by the gadget's manifest: a gadget that
-/// imports one without its grant is refused at load. `logging`, `platform`,
-/// `assets`, `requests`, `settings` and `frecency` are open to every
-/// gadget.
-package torchsnap:host@0.17.0;
+/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`,
+/// `website-metadata`, `app-commands`, `system-actions`, `dark-mode` and
+/// `launchables` are gated by the gadget's manifest: a gadget that imports one
+/// without its grant is refused at load. `logging`, `platform`, `assets`,
+/// `requests`, `settings` and `frecency` are open to every gadget.
+package torchsnap:host@0.18.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -63,9 +63,8 @@ interface logging {
 /// Reading the clipboard from a sandboxed gadget would let
 /// any gadget slurp arbitrary content the user has copied
 /// from other applications, which is a privacy footgun.
-/// Gadgets that need clipboard read should stay native or
-/// wait for an explicit, audited extension of this
-/// interface.
+/// A gadget that needs clipboard read has to wait for an
+/// explicit, audited extension of this interface.
 ///
 /// A gadget that imports it declares `clipboard = true` under
 /// `[permissions]`; without it the gadget is refused at load.
@@ -346,13 +345,18 @@ interface settings {
 /// reveal-path  = true                # for reveal-path
 /// ```
 ///
+/// `schemes` names each scheme by itself. The manifest does not load with
+/// `"*"` in the list, or with `file`: a file is opened by its path.
+///
+/// `open-path = true` means that the gadget can open every file and start
+/// every application, without arguments.
+///
 /// The boolean gates intentionally do not constrain *which* paths the
 /// gadget may target. A path-root allowlist would not narrow the
 /// malicious-author threat (the malicious payload can ship inside the
 /// gadget archive itself), and the legitimate use cases require broad
-/// access. The trust signal is at the manifest-declaration level: a
-/// gadget that can `open-path` is trusted to launch arbitrary registered
-/// handlers; a gadget that cannot, cannot.
+/// access. The trust signal is the declaration in the manifest, which the
+/// install review shows.
 interface opener {
   /// Error variants shared by every `opener` operation: one variant per
   /// semantic category, and `other` for what no category names.
@@ -385,10 +389,10 @@ interface opener {
 
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
-  /// Windows). Requires `open-path = true` in the gadget's
-  /// `[permissions.opener]` block and a user action in the last 30
-  /// seconds. `path` must be absolute; any other string, including a URL,
-  /// fails with `invalid-path`.
+  /// Windows). For an application that means starting it. Requires
+  /// `open-path = true` in the gadget's `[permissions.opener]` block and a
+  /// user action in the last 30 seconds. `path` must be absolute; any
+  /// other string, including a URL, fails with `invalid-path`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in
@@ -397,6 +401,35 @@ interface opener {
   /// 30 seconds. `path` must be absolute; any other string, including a
   /// URL, fails with `invalid-path`.
   reveal-path: func(path: string) -> result<_, opener-error>;
+}
+
+/// Torchsnap's own commands.
+///
+/// Gated by `[permissions] app-commands`, which names the functions the
+/// gadget may call. Each name is a grant of its own.
+interface app-commands {
+  /// Error variants shared by every command.
+  variant app-command-error {
+    /// The call did not follow a user action within 30 seconds, or the
+    /// manifest does not name the command. The string says which.
+    denied(string),
+    /// The host failed to run the command. The string says why.
+    other(string),
+  }
+
+  /// Quit Torchsnap.
+  quit: func() -> result<_, app-command-error>;
+
+  /// Open Torchsnap's settings window.
+  open-settings: func() -> result<_, app-command-error>;
+
+  /// Check for a new version of Torchsnap and show the answer in the
+  /// update window.
+  check-for-updates: func() -> result<_, app-command-error>;
+
+  /// Open the developer tools, which the app does only while they are
+  /// turned on in its settings.
+  open-developer-tools: func() -> result<_, app-command-error>;
 }
 
 /// Per-gadget asset access.
@@ -527,12 +560,12 @@ interface path-resolver {
 
 /// Start work without waiting for it. A started request has an id; its
 /// `completed` event names the id, and the interface that started it has
-/// the `take` that reads the outcome (`http.take`, `command.take`,
-/// `website-metadata.take-fetch`). A sleep has no outcome to take.
+/// the `take` that reads the outcome, such as `http.take` or
+/// `launchables.take-list`. A sleep has no outcome to take.
 ///
 /// Ungated: `start-sleep` needs no grant. The interfaces that start work on
-/// a capability (`http`, `command`, `website-metadata`) are gated, and a
-/// gadget that imports one without its grant is refused at load.
+/// a capability, such as `http` or `launchables`, are gated, and a gadget
+/// that imports one without its grant is refused at load.
 interface requests {
   /// Minted by the host per gadget when a request starts, never reused
   /// while the process runs. Every function that takes an id looks it up by
@@ -566,6 +599,142 @@ interface requests {
 
   /// Stop the work. No `completed` event follows. Unknown ids are ignored.
   cancel: func(request: request-id);
+}
+
+/// Actions of the computer itself, such as locking the screen or restarting.
+///
+/// Gated by `[permissions] system-actions`, which names the actions the
+/// gadget may start. Each name is a grant of its own.
+interface system-actions {
+  use requests.{request-id, start-error};
+
+  /// One action of the computer.
+  enum system-action {
+    lock-screen,
+    sleep,
+    restart,
+    shut-down,
+    log-out,
+    empty-trash,
+    start-screen-saver,
+    eject-disc,
+  }
+
+  /// Why a started action failed.
+  variant system-action-error {
+    /// The system refused or reported a failure. The string is what it
+    /// said.
+    failed(string),
+    /// A failure no case above names.
+    other(string),
+  }
+
+  /// The actions this computer offers, whether the manifest names them or
+  /// not. Empty where the system offers none.
+  available: func() -> list<system-action>;
+
+  /// Start `action`. It may take as long as the system waits for the user's
+  /// consent, so the outcome comes later, with a `completed` event.
+  ///
+  /// Fails with `denied` when the manifest does not name the action or the
+  /// call does not follow a user action within 30 seconds, with `busy` while
+  /// the same action is still running, and with `other` when the computer
+  /// does not offer it. `requests.cancel` stops the wait for the outcome,
+  /// not the action.
+  start: func(action: system-action) -> result<request-id, start-error>;
+
+  /// The outcome of an action whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the event
+  /// has returned.
+  take: func(request: request-id) -> option<result<_, system-action-error>>;
+}
+
+/// The computer's dark mode, which apps follow: read it and set it.
+///
+/// Gated by `[permissions] dark-mode = true`. A gadget with the grant may set
+/// it at any time, also without a user action before.
+interface dark-mode {
+  use requests.{request-id, start-error};
+
+  /// Why a started change failed.
+  variant dark-mode-error {
+    /// The system refused or reported a failure. The string is what it
+    /// said.
+    failed(string),
+    /// A failure no case above names.
+    other(string),
+  }
+
+  /// Whether dark mode is on. `none` where the computer has no dark mode the
+  /// host knows, or where it cannot be read. The host asks the system on
+  /// each call, so read it once and keep the answer rather than reading it
+  /// for each search.
+  get: func() -> option<bool>;
+
+  /// Turn dark mode on or off. The system may wait for the user's consent,
+  /// so the outcome comes later, with a `completed` event.
+  ///
+  /// Fails with `busy` while an earlier change of this gadget still runs.
+  /// `requests.cancel` stops the wait for the outcome, not the change.
+  start-set: func(enabled: bool) -> result<request-id, start-error>;
+
+  /// The outcome of a change whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the event
+  /// has returned.
+  take-set: func(request: request-id) -> option<result<_, dark-mode-error>>;
+}
+
+/// Things of the system a user can open by name, such as applications and
+/// the pages of the system settings. Each kind has its own permission.
+interface launchables {
+  use requests.{request-id, start-error};
+
+  /// What to list. Later versions may add kinds.
+  enum launchable-kind {
+    application,
+    settings-pane,
+  }
+
+  /// The icon of a launchable, to use as the `launchable` of an icon. Until
+  /// the host has drawn it, a row shows a glyph in its place. It belongs to
+  /// the list it came with, so don't store it.
+  record launchable-icon {
+    reference: string,
+  }
+
+  record launchable {
+    /// Names it within its kind, the same after a restart, and is fit to be
+    /// the key of a row. Hand it back unchanged and read nothing from it.
+    id: string,
+    name: string,
+    /// Further texts a search finds it by.
+    keywords: list<string>,
+    /// Its file, for a kind that has one, to show or to reveal.
+    path: option<string>,
+    icon: launchable-icon,
+  }
+
+  variant launchables-error {
+    denied(string),
+    other(string),
+  }
+
+  /// Starts to list everything of `kind`. Each call reads the system again,
+  /// which can take seconds and much disk access. So keep the list, and ask
+  /// again only when it may be out of date. Never ask for every query.
+  /// Fails with `denied` for a kind the manifest does not name, and with
+  /// `busy` while a list of the kind still runs. `requests.cancel` stops the
+  /// wait for the answer, not the scan.
+  start-list: func(kind: launchable-kind) -> result<request-id, start-error>;
+
+  /// The list of a finished `start-list`, once.
+  take-list: func(request: request-id) -> option<result<list<launchable>, launchables-error>>;
+
+  /// Opens the launchable `id` of `kind` from the last list. Returns
+  /// `denied` without a user action in the last 30 seconds or if the
+  /// manifest does not grant the kind, and `other` if the last list holds
+  /// no such id or the system could not open it.
+  open: func(kind: launchable-kind, id: string) -> result<_, launchables-error>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's
@@ -751,14 +920,17 @@ interface filesystem {
 interface website-metadata {
   use requests.{request-id, start-error};
 
+  /// A favicon in the host's store, to use as the `favicon` of an icon.
+  record favicon {
+    reference: string,
+  }
+
   /// Cached metadata payload.
   record cache-entry {
     title: option<string>,
     description: option<string>,
-    /// The favicon as an asset reference: a path the host serves or a
-    /// `torchsnap-favicon://` URL, to use as an `asset-icon`. `none` when
-    /// the site has no favicon.
-    favicon: option<string>,
+    /// `none` when the site has no favicon.
+    favicon: option<favicon>,
   }
 
   /// Result of a lookup. `pending` is only ever returned by `lookup`

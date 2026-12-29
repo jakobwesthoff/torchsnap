@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.17.0;
+package torchsnap:gadget@0.18.0;
 
 /// The tree and the images it names.
 interface tree {
@@ -236,8 +236,8 @@ interface ui-types {
     /// Queued by `ui-host.notify`.
     message(string),
     /// A request a task of this session started is done; read it with
-    /// `http.take`, `command.take` or `website-metadata.take-fetch`. A
-    /// `torchsnap:host` request id.
+    /// the `take` of the interface that started it, such as `http.take`.
+    /// A `torchsnap:host` request id.
     completed(u64),
     extension(extension),
   }
@@ -289,8 +289,8 @@ interface gadget-events {
     setting-changed(setting-change),
     /// A shortcut id from `[shortcuts.<id>]`.
     shortcut(string),
-    /// A request a gadget-scope task started is done; read it with
-    /// `http.take`, `command.take` or `website-metadata.take-fetch`.
+    /// A request a gadget-scope task started is done; read it with the
+    /// `take` of the interface that started it, such as `http.take`.
     completed(u64),
     /// Key of a gadget-scope timer that fired.
     tick(string),
@@ -356,11 +356,13 @@ interface catalog {
   /// the previous entries in place and writes a `gadget.catalog` record
   /// naming the row; it never traps the call. It refuses JSON it cannot
   /// read as the types declare (a text that is no line among them), more
-  /// than 512 items, a row with a key it cannot use or a key twice, a row
+  /// than 20,000 items, a row with a key it cannot use or a key twice, a row
   /// with a blank title, an action over the payload cap, a highlight outside
-  /// its text, and a tree over the node or text caps. A tree too large to lift within the hostcall fuel fails the
-  /// call like the arguments of any other import. The entries count from
-  /// the next keystroke, and the host drops them when the gadget stops.
+  /// its text, and a tree over the node cap, 8 MiB of text or 200,000
+  /// keywords. A tree too large to lift within the hostcall fuel fails the
+  /// call like the arguments of any other import. The entries count for
+  /// the search on screen and every later one, and the host drops them
+  /// when the gadget stops.
   publish: func(entries: tree) -> publish-outcome;
 }
 
@@ -388,9 +390,10 @@ interface query {
     /// the gadget takes no part in the list: the host sends no batch for
     /// it, and on a rerun the rows it sent before stay. `some` with no
     /// items is an answer of no rows, which removes the rows it sent
-    /// before. A tree the host refuses, for the rules `catalog.publish`
-    /// lists, counts as `none` and writes a `gadget.ui` record naming
-    /// the row.
+    /// before. A tree the host refuses counts as `none` and writes a
+    /// `gadget.ui` record naming the row. The rules are those of
+    /// `catalog.publish`, with limits of their own: at most 1,024 rows
+    /// and 1 MiB of text.
     results: option<tree>,
     /// An inline view for the space above the results: the JSON object
     /// of the kit's `InlineTree`, with its `key`, `title`, `score`,
@@ -446,20 +449,24 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.17.0;
-  import torchsnap:host/clipboard@0.17.0;
-  import torchsnap:host/sql-storage@0.17.0;
-  import torchsnap:host/frecency@0.17.0;
-  import torchsnap:host/settings@0.17.0;
-  import torchsnap:host/opener@0.17.0;
-  import torchsnap:host/requests@0.17.0;
-  import torchsnap:host/http@0.17.0;
-  import torchsnap:host/filesystem@0.17.0;
-  import torchsnap:host/assets@0.17.0;
-  import torchsnap:host/command@0.17.0;
-  import torchsnap:host/platform@0.17.0;
-  import torchsnap:host/path-resolver@0.17.0;
-  import torchsnap:host/website-metadata@0.17.0;
+  import torchsnap:host/logging@0.18.0;
+  import torchsnap:host/clipboard@0.18.0;
+  import torchsnap:host/sql-storage@0.18.0;
+  import torchsnap:host/frecency@0.18.0;
+  import torchsnap:host/settings@0.18.0;
+  import torchsnap:host/opener@0.18.0;
+  import torchsnap:host/requests@0.18.0;
+  import torchsnap:host/http@0.18.0;
+  import torchsnap:host/filesystem@0.18.0;
+  import torchsnap:host/assets@0.18.0;
+  import torchsnap:host/command@0.18.0;
+  import torchsnap:host/platform@0.18.0;
+  import torchsnap:host/path-resolver@0.18.0;
+  import torchsnap:host/website-metadata@0.18.0;
+  import torchsnap:host/app-commands@0.18.0;
+  import torchsnap:host/system-actions@0.18.0;
+  import torchsnap:host/dark-mode@0.18.0;
+  import torchsnap:host/launchables@0.18.0;
   import tree;
   import ui-types;
   import catalog;

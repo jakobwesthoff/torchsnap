@@ -1,0 +1,32 @@
+[gadget]
+# The host files the usage history, the on/off switch and the settings under
+# this id.
+id = "app-torchsnap-launcher"
+name = "App Launcher"
+description = "Search and launch installed applications"
+version = "0.1.0"
+wasm = "app_launcher_gadget.wasm"
+icon = "heroicons:magnifying-glass"
+api = "0.18"
+
+[permissions]
+launchables = ["application"]
+
+[permissions.opener]
+reveal-path = true
+
+# The root search reaches the gadget: a search is when it asks for the
+# applications again.
+[query]
+root = true
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+id = "rescan"
+label = "Rescan applications"
+description = "Look for new and removed applications now. A search does the same once the list is 5 minutes old"
+button = "Rescan now"
+[[settings-page.section.item]]
+type = "view"
+view = "found"

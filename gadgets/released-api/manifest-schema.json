@@ -68,7 +68,11 @@
         "clipboard": { "type": "boolean", "required": false },
         "app-icons": { "type": "boolean", "required": false },
         "path-resolver": { "type": "boolean", "required": false },
-        "inline-view": { "type": "boolean", "required": false }
+        "inline-view": { "type": "boolean", "required": false },
+        "app-commands": { "type": "array of string", "required": false },
+        "system-actions": { "type": "array of string", "required": false },
+        "dark-mode": { "type": "boolean", "required": false },
+        "launchables": { "type": "array of string", "required": false }
       }
     },
     "permissions.opener": {
@@ -226,6 +230,9 @@
   },
   "values": {
     "gadget.platforms": ["macos", "linux"],
+    "permissions.app-commands": ["quit", "open-settings", "check-for-updates", "open-developer-tools"],
+    "permissions.system-actions": ["lock-screen", "sleep", "restart", "shut-down", "log-out", "empty-trash", "start-screen-saver", "eject-disc"],
+    "permissions.launchables": ["application", "settings-pane"],
     "settings-items.action.style": ["normal", "destructive"]
   }
 }

@@ -9,7 +9,7 @@ description = "Uses every key of the manifest"
 version = "1.0.0"
 wasm = "all_keys.wasm"
 icon = "heroicons:beaker"
-api = "0.17"
+api = "0.18"
 platforms = ["macos", "linux"]
 
 [settings]
@@ -33,6 +33,10 @@ clipboard = true
 app-icons = true
 path-resolver = true
 inline-view = true
+app-commands = ["quit", "open-settings", "check-for-updates", "open-developer-tools"]
+system-actions = ["lock-screen", "sleep", "restart", "shut-down", "log-out", "empty-trash", "start-screen-saver", "eject-disc"]
+dark-mode = true
+launchables = ["application", "settings-pane"]
 
 [permissions.opener]
 schemes = ["https"]

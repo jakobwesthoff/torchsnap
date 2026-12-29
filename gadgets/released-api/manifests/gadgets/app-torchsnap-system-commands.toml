@@ -1,0 +1,23 @@
+[gadget]
+# The id the gadget had while it was compiled into the app. The host files
+# frecency under it, so the use history of the rows stays with them.
+id = "app-torchsnap-system-commands"
+name = "System Commands"
+description = "Control your computer from the launcher"
+version = "0.1.0"
+wasm = "system_commands_gadget.wasm"
+icon = "heroicons:power"
+api = "0.18"
+
+[permissions]
+system-actions = [
+    "lock-screen",
+    "sleep",
+    "restart",
+    "shut-down",
+    "log-out",
+    "empty-trash",
+    "start-screen-saver",
+    "eject-disc",
+]
+dark-mode = true

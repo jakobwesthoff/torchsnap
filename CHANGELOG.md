@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0-beta.1] - 2026-12-30
+
 ### Added
 
 - Gadgets can run Torchsnap's own commands: quit, open the settings, check for a
@@ -3250,6 +3252,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.19.0-beta.1]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.19.0-beta.1
 [0.18.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0
 [0.18.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.3
 [0.18.0-beta.2]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.18.0-beta.2
