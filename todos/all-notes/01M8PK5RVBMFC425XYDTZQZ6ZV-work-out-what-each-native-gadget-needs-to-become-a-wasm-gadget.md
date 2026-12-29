@@ -16,10 +16,29 @@ Jakob's goal (asqr round 95, 2026-11-30) is to replace every native gadget with 
 The gadgets compiled into the app are in `crates/torchsnap-builtin-gadgets/src/`. What each uses that a WASM gadget cannot have yet, read from the code on 2026-11-30 and corrected on 2026-12-26 (to be verified in the session):
 
 - Clipboard history (`clipboard/`, the only one with its own view): a pasteboard read and change event (writing every format with the own-write and concealed marks exists since gadget API 0.17, `clipboard.write`), image files and previews on the host's image pool, the native view host. Its own work package is in the todo linked below.
-- Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the `InstalledApps` port, which the app implements over the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. A WASM gadget has the `opener` capability and `command`, and timers (`tick`), but no application listing and no icon of a path.
-- System preferences (`system_preferences.rs`, id `app-torchsnap-system-preferences`): lists the settings panes through `SettingsDiscovery`, with their icons, and opens a pane through the same trait. Same gap: pane discovery, icons and opening a pane.
+- Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the `InstalledApps` port, which the app implements over the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. Settled: it moves over the `launchables` interface below, after the system settings.
+- System preferences (`system_preferences.rs`, id `app-torchsnap-system-preferences`): lists the settings panes through `SettingsDiscovery`, with their icons, and opens a pane through the same trait. Settled: it moves first, over the same interface.
 
 All of them also take host services through traits (`crates/torchsnap-builtin-gadgets/src/ports/`); a WASM gadget gets the same through capabilities, so each trait is a candidate for a capability or a reason to stay.
+
+## The interface for applications and settings panes
+
+An application and a settings pane are the same to a gadget: an id, a name, further search words and an icon, and the user opens it. On Linux both are `.desktop` entries. One WIT interface therefore serves both gadgets, under the working title `launchables`:
+
+- `start-list` and `take-list` list everything of one kind, `application` or `settings-pane`, as a request like `start-fetch` and `take-fetch` of `website-metadata`.
+- `open` opens one of them by kind and id. It follows a user action within 30 seconds, as the `opener` does, and takes only an id that the host's last successful scan of that kind found.
+- The manifest grants each kind by name, and the install review shows one line per kind.
+- One new icon variant draws the icon of either kind. The gadget never holds the picture.
+
+The host makes the ids, and they stay as they are today, so the launcher keeps its use history: the bundle path of an application and the bundle identifier of a pane on macOS, the desktop file ID of both on Linux. To a gadget an id is a text it hands back unchanged. A path to reveal is a field of its own.
+
+Each gadget holds its own list and decides when to ask for a new one. The host scans only when asked. It keeps the table from id to path of the last successful scan and the icon files, and both serve every gadget.
+
+Alternatives that were left out:
+
+- An interface for settings panes alone would leave the application launcher in need of a second one of the same shape.
+- A directory listing in `filesystem` would move the platform code into the gadgets: `Info.plist` files and name tables on macOS, the rules for `.desktop` files on Linux. The icons and the start of an entry would still need the host, and the permission to read system folders is wider.
+- `opener.open-path` does not start a `.desktop` file. It would let every gadget with that permission run any such file, and a pane on macOS has no path that opens it.
 
 ## Context for the session
 
@@ -42,9 +61,8 @@ If most of them have to stay, the ADR says that instead. Lost would be the freed
 
 ## Open questions
 
-- Which gadget needs which new capability, and which capabilities serve more than one (an icon of a path serves both discovery gadgets)?
+- Which new capabilities does the clipboard history need?
 - What does each move cost in start time and memory, as a WASM instance per gadget replaces a Rust struct?
-- Which order moves the most for the least capability work?
 - Should some capabilities be open only to gadgets we have signed? See the idea below.
 
 ## Idea for discussion: capabilities only for signed gadgets
@@ -54,6 +72,8 @@ Raised by Jakob on 2026-12-14 as one possible way, not decided. Some things a ga
 ## Decisions
 
 - Jakob, asqr round 95, 2026-11-30: the goal is to replace every native gadget with a WASM gadget where that is sensibly possible, fairly soon, starting with a session that assesses each one.
+- Jakob, 2026-12-29: the system settings move first, then the application launcher, both over one shared interface instead of one per gadget. The clipboard history comes last.
+- Jakob, 2026-12-29: the application list is refreshed as today, by a search that finds it older than 5 minutes, not by a timer that runs while nobody uses Torchsnap.
 
 ## Relations
 
