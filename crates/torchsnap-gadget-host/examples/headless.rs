@@ -303,9 +303,9 @@ impl ControlHost for HeadlessControl {
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         Ok(self.last.lock().expect("not poisoned").clone())
     }
-    fn windows(&self) -> Vec<WindowInfo> {
+    fn windows(&self) -> Result<Vec<WindowInfo>, ControlError> {
         // This host has no windows, so it has no kinds of them to list.
-        Vec::new()
+        Ok(Vec::new())
     }
     fn info(&self) -> Result<HostInfo, ControlError> {
         Ok(HostInfo {

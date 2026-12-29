@@ -323,13 +323,8 @@ impl ControlHost for GpuiControl {
         crate::view_trace::read(since)
     }
 
-    fn windows(&self) -> Vec<WindowInfo> {
-        self.main_thread
-            .ask(registry::list)
-            .unwrap_or_else(|error| {
-                log::warn!("the window list is not available: {}", Chain(&error));
-                Vec::new()
-            })
+    fn windows(&self) -> Result<Vec<WindowInfo>, ControlError> {
+        self.ask(registry::list)
     }
 
     fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {

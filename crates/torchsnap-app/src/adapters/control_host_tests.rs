@@ -367,30 +367,37 @@ fn window_open_of_a_window_closed_while_it_opens_is_a_state_error(cx: &mut TestA
 }
 
 #[gpui::test]
-fn a_window_list_that_cannot_be_asked_for_is_empty_and_logged(cx: &mut TestAppContext) {
+fn a_window_list_the_main_thread_does_not_answer_is_an_unanswered_error(cx: &mut TestAppContext) {
+    let rig = rig_with_timeout(cx, std::time::Duration::from_millis(50));
+    let control = rig.control.clone();
+
+    // Nothing serves the queue, so the ask runs out of time.
+    let error = std::thread::spawn(move || control.windows())
+        .join()
+        .expect("the caller did not panic")
+        .expect_err("nothing answered");
+
+    assert_eq!(error.code(), -4);
+}
+
+#[gpui::test]
+fn a_window_list_asked_of_a_closing_app_is_an_error(cx: &mut TestAppContext) {
     let rig = rig(cx);
     rig.control.main_thread.begin_closing();
 
     // The test's own thread is the queue's foreground, which refuses to
-    // ask itself; the control server asks from another thread, and the
-    // capture follows it there because it is thread-local.
-    let records = std::thread::scope(|scope| {
+    // ask itself; the control server asks from another thread.
+    let error = std::thread::scope(|scope| {
         scope
-            .spawn(|| {
-                crate::test_support::log_capture::logged_during(|| {
-                    assert!(rig.control.windows().is_empty());
-                })
-            })
+            .spawn(|| rig.control.windows())
             .join()
             .expect("the caller did not panic")
-    });
+    })
+    .expect_err("the app is shutting down");
 
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(records[0].level, log::Level::Warn);
     assert!(
-        records[0].message.ends_with("the app is shutting down"),
-        "{}",
-        records[0].message
+        matches!(error, ControlError::Internal { ref message } if message.ends_with("the app is shutting down")),
+        "{error:?}"
     );
 }
 
@@ -409,7 +416,7 @@ fn windows_lists_every_kind_and_marks_the_open_one(cx: &mut TestAppContext) {
 
     let mut windows = serve(&mut rig, cx, |control| {
         control.window_open("settings", None).expect("opens");
-        control.windows()
+        control.windows().expect("answers")
     });
 
     // The order is the `windows` handler's business; the host lists
@@ -442,7 +449,7 @@ fn every_open_window_is_marked_open(cx: &mut TestAppContext) {
         control.window_open("settings", None).expect("opens");
         control.window_open("main", None).expect("opens");
         control.window_open("devtools", None).expect("opens");
-        control.windows()
+        control.windows().expect("answers")
     });
 
     for label in ["settings", "main", "devtools"] {
@@ -461,7 +468,7 @@ fn a_closed_window_keeps_its_title_and_is_not_focused(cx: &mut TestAppContext) {
     let windows = serve(&mut rig, cx, |control| {
         control.window_open("settings", None).expect("opens");
         control.window_close("settings").expect("answers");
-        control.windows()
+        control.windows().expect("answers")
     });
 
     let settings = entry(&windows, "settings");

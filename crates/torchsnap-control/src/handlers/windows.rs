@@ -20,7 +20,7 @@ impl Handler for WindowsHandler {
     fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
         // The order is part of the API, so it is fixed here for every host
         // instead of left to the order a host happens to enumerate in.
-        let mut windows = host.windows();
+        let mut windows = host.windows()?;
         windows.sort_by(|a, b| a.label.cmp(&b.label));
         Ok(serde_json::json!({ "windows": windows }))
     }

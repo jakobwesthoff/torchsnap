@@ -68,7 +68,7 @@ pub trait ControlHost: Send + Sync + 'static {
     /// Every kind of window the host has, open or not, in any order: the
     /// `windows` handler sorts them by label. A hidden launcher is a
     /// window that is not open.
-    fn windows(&self) -> Vec<WindowInfo>;
+    fn windows(&self) -> Result<Vec<WindowInfo>, ControlError>;
 
     fn info(&self) -> Result<HostInfo, ControlError>;
 

@@ -304,7 +304,7 @@ fn the_core_shutdown_removes_the_control_socket() {
         fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
             unreachable!("no client connects")
         }
-        fn windows(&self) -> Vec<WindowInfo> {
+        fn windows(&self) -> Result<Vec<WindowInfo>, ControlError> {
             unreachable!("no client connects")
         }
         fn info(&self) -> Result<HostInfo, ControlError> {
