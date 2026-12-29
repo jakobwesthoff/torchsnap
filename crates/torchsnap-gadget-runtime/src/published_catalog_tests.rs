@@ -463,6 +463,26 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
 }
 
 #[test]
+fn a_read_after_a_miss_asks_only_for_the_missing_icons_and_keeps_the_list() {
+    let rig = Rig::new();
+    rig.publish(&tree(&[
+        titled("plain"),
+        titled("app").icon(Icon::App("com.example.App".into())),
+        titled("emoji").icon(Icon::Emoji("👋".into())),
+    ]));
+    let first = rig.catalog.snapshot(without_icons);
+
+    let asked = |entries: &[SentEntry]| {
+        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(ids, ["app"]);
+        without_icons(entries)
+    };
+    let second = rig.catalog.snapshot(asked);
+
+    assert!(Arc::ptr_eq(&first, &second), "nothing appeared");
+}
+
+#[test]
 fn the_warnings_of_a_list_are_written_once() {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("abs").icon(Icon::Asset("/abs".into()))]));

@@ -48,12 +48,22 @@ struct Published {
     generation: u64,
     /// The entries as the gadget sent them, icons unresolved.
     raw: Arc<[SentEntry]>,
-    /// The entries with their icons resolved, and the generation they
-    /// were resolved for.
-    resolved: Option<(u64, Arc<[CatalogEntry]>)>,
+    /// The list as it was last read.
+    resolved: Option<Resolved>,
     /// The generation whose icon warnings were written, so a list that is
     /// resolved again does not repeat them.
     warned: Option<u64>,
+}
+
+/// A published list with its icons resolved.
+#[derive(Clone)]
+struct Resolved {
+    /// The publish this list was resolved for.
+    generation: u64,
+    entries: Arc<[CatalogEntry]>,
+    /// Where the entries stand whose icon did not resolve yet and may at
+    /// a later read.
+    missing: Arc<[usize]>,
 }
 
 /// The catalog of one gadget instance.
@@ -166,58 +176,124 @@ impl PublishedCatalog {
         }
     }
 
-    /// The current list with its icons resolved. `resolve` runs on the
-    /// first read after a publish and returns the warnings about the icons
-    /// it dropped, which are written once per published list. A list in
-    /// which an app icon did not resolve is not kept, so the next read
-    /// asks the icon cache again. `resolve` runs with no lock held, so a
-    /// publish inside a guest call never waits for icon I/O, and a list
-    /// taken here stays as it is when a publish follows.
+    /// The current list with its icons resolved. `resolve` answers one
+    /// entry for each it is given, with the warnings about the icons it
+    /// dropped, which are written once per published list. The first read
+    /// after a publish gives it the whole list. A later one gives it only
+    /// the entries whose app icon did not resolve, so the icon cache is
+    /// asked again for those and the other entries are not copied.
+    /// `resolve` runs with no lock held, so a publish inside a guest call
+    /// never waits for icon I/O, and a list taken here stays as it is when
+    /// a publish follows.
     pub fn snapshot(
         &self,
         resolve: impl FnOnce(&[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>),
     ) -> Arc<[CatalogEntry]> {
-        let (generation, raw) = {
+        let (generation, raw, kept) = {
             let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-            if let Some((generation, resolved)) = &state.resolved
-                && *generation == state.generation
-            {
-                return Arc::clone(resolved);
-            }
-            (state.generation, Arc::clone(&state.raw))
+            let kept = state
+                .resolved
+                .as_ref()
+                .filter(|kept| kept.generation == state.generation)
+                .cloned();
+            (state.generation, Arc::clone(&state.raw), kept)
         };
+        match kept {
+            Some(kept) if kept.missing.is_empty() => kept.entries,
+            Some(kept) => self.look_again(kept, &raw, resolve),
+            None => self.resolve_all(generation, &raw, resolve),
+        }
+    }
 
-        let (entries, warnings) = resolve(&raw);
-        let missed_an_app_icon = raw
+    fn resolve_all(
+        &self,
+        generation: u64,
+        raw: &[SentEntry],
+        resolve: impl FnOnce(&[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>),
+    ) -> Arc<[CatalogEntry]> {
+        let (entries, warnings) = resolve(raw);
+        let missing: Vec<usize> = raw
             .iter()
             .zip(&entries)
-            .any(|(sent, read)| matches!(sent.icon, Some(Icon::App(_))) && read.icon.is_none());
-        let resolved: Arc<[CatalogEntry]> = Arc::from(entries);
-
-        // Two readers that resolved the same list at once both store it;
-        // the icon cache gives both the same answer. A publish that came
-        // in meanwhile keeps its newer list unresolved, and the warnings
-        // about the older one are dropped with it.
-        let write_warnings = {
-            let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-            let current = state.generation == generation;
-            if current && !missed_an_app_icon {
-                state.resolved = Some((generation, Arc::clone(&resolved)));
-            }
-            let first_warnings = current && state.warned != Some(generation);
-            if first_warnings {
-                state.warned = Some(generation);
-            }
-            first_warnings
+            .enumerate()
+            .filter(|(_, (sent, read))| may_appear(sent) && read.icon.is_none())
+            .map(|(at, _)| at)
+            .collect();
+        let resolved = Resolved {
+            generation,
+            entries: Arc::from(entries),
+            missing: Arc::from(missing),
         };
-        if write_warnings {
+        let entries = Arc::clone(&resolved.entries);
+
+        // A publish that came in meanwhile keeps its newer list
+        // unresolved, and the warnings about the older one are dropped
+        // with it.
+        if self.keep(resolved) {
             for warning in warnings {
                 self.console
                     .write(Level::Warn, TARGET, warning, Vec::new(), None);
             }
         }
-        resolved
+        entries
     }
+
+    /// Resolve the missing icons of `kept` once more. The list is copied
+    /// only when one of them appeared.
+    fn look_again(
+        &self,
+        kept: Resolved,
+        raw: &[SentEntry],
+        resolve: impl FnOnce(&[SentEntry]) -> (Vec<CatalogEntry>, Vec<String>),
+    ) -> Arc<[CatalogEntry]> {
+        let sent: Vec<SentEntry> = kept.missing.iter().map(|&at| raw[at].clone()).collect();
+        // The warnings of these entries were written when the list was
+        // first read.
+        let (read, _) = resolve(&sent);
+        if read.iter().all(|entry| entry.icon.is_none()) {
+            return kept.entries;
+        }
+
+        let mut entries = kept.entries.to_vec();
+        let mut missing = Vec::new();
+        for (&at, entry) in kept.missing.iter().zip(read) {
+            match entry.icon {
+                Some(icon) => entries[at].icon = Some(icon),
+                None => missing.push(at),
+            }
+        }
+        let resolved = Resolved {
+            generation: kept.generation,
+            entries: Arc::from(entries),
+            missing: Arc::from(missing),
+        };
+        let entries = Arc::clone(&resolved.entries);
+        self.keep(resolved);
+        entries
+    }
+
+    /// Keep `resolved` for the next read, unless a publish replaced the
+    /// list it was made of. Two readers that resolved one list at once
+    /// both store theirs; the next read looks for what either of them
+    /// missed. The answer is whether this is the first read of the list
+    /// that was kept.
+    fn keep(&self, resolved: Resolved) -> bool {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if state.generation != resolved.generation {
+            return false;
+        }
+        let first = state.warned != Some(resolved.generation);
+        state.warned = Some(resolved.generation);
+        state.resolved = Some(resolved);
+        first
+    }
+}
+
+/// Whether an icon the gadget sent and the host could not resolve may
+/// resolve at a later read: an application's icon may not be in the icon
+/// cache yet.
+fn may_appear(sent: &SentEntry) -> bool {
+    matches!(sent.icon, Some(Icon::App(_)))
 }
 
 #[cfg(test)]
