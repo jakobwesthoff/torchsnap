@@ -31,9 +31,11 @@ use super::driver::{
 use super::state;
 use crate::Gadget;
 use crate::command::{CommandError, CommandResult};
+use crate::dark_mode::DarkModeError;
 use crate::executor;
 use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Entry};
+use crate::system_actions::SystemActionError;
 use crate::torchsnap::gadget::ui_types as wit;
 use crate::views::{self, Answer};
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
@@ -320,6 +322,26 @@ where
         outcome: Result<Option<super::ChosenFile>, crate::filesystem::PickError>,
     ) -> Cmd<V::Msg> {
         Driven::answer_pick(self, pick, outcome)
+    }
+
+    /// The system took on the action `pick` names among the session's, or
+    /// reported a failure.
+    pub fn answer_system_action(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<(), SystemActionError>,
+    ) -> Cmd<V::Msg> {
+        Driven::answer_system_action(self, pick, outcome)
+    }
+
+    /// The system made the dark mode change `pick` names among the
+    /// session's, or reported a failure.
+    pub fn answer_dark_mode(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<(), DarkModeError>,
+    ) -> Cmd<V::Msg> {
+        Driven::answer_dark_mode(self, pick, outcome)
     }
 
     /// Let `duration` pass on the test's clock: every sleep of the view or

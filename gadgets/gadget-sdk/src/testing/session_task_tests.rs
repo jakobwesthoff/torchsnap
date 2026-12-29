@@ -16,7 +16,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, View, ui};
 
-use crate::executor::{self, Owner};
+use crate::dark_mode::{self, DarkModeError};
+use crate::executor::{self, Owner, RequestError};
+use crate::system_actions::{self, SystemAction, SystemActionError};
 use crate::testing::{self, Fakes, RequestKind};
 use crate::torchsnap::gadget::ui_types::{Event as WitEvent, HostState};
 use crate::{Gadget, GadgetEvent, StartContext, http, time, views};
@@ -222,6 +224,8 @@ enum PageMsg {
     Tick,
     Command(String),
     Lookup(String),
+    LockScreen,
+    DarkMode(bool),
     Answered(String),
 }
 
@@ -344,6 +348,14 @@ impl View for Page {
             PageMsg::Lookup(domain) => Cmd::task("lookup", async move {
                 let outcome = crate::website_metadata::lookup(&domain).await;
                 PageMsg::Answered(format!("{}", outcome.is_ok()))
+            }),
+            PageMsg::LockScreen => Cmd::task("lock", async {
+                let outcome = system_actions::run(SystemAction::LockScreen).await;
+                PageMsg::Answered(format!("lock: {outcome:?}"))
+            }),
+            PageMsg::DarkMode(enabled) => Cmd::task("dark-mode", async move {
+                let outcome = dark_mode::set(enabled).await;
+                PageMsg::Answered(format!("dark mode: {outcome:?}"))
             }),
             PageMsg::Answered(text) => {
                 self.status = text;
@@ -525,6 +537,38 @@ fn a_failed_request_reaches_the_task_as_an_error_value() {
     let _ = page.answer_http("https://a.test/", Err(crate::http::HttpError::TimedOut));
 
     assert!(status(&page).starts_with("error:"), "{}", status(&page));
+}
+
+#[test]
+fn a_session_answers_its_system_actions() {
+    let failure = SystemActionError::Failed("refused".into());
+    for outcome in [Ok(()), Err(failure)] {
+        let gadget = fresh();
+        let mut page = open_page(&gadget, None);
+        let _ = page.send(PageMsg::LockScreen);
+
+        let _ = page.answer_system_action("lock-screen", outcome.clone());
+
+        let seen = outcome.map_err(RequestError::Failed);
+        assert_eq!(status(&page), format!("lock: {seen:?}"));
+        assert!(page.pending().is_empty());
+    }
+}
+
+#[test]
+fn a_session_answers_its_dark_mode_changes() {
+    let failure = DarkModeError::Failed("refused".into());
+    for outcome in [Ok(()), Err(failure)] {
+        let gadget = fresh();
+        let mut page = open_page(&gadget, None);
+        let _ = page.send(PageMsg::DarkMode(true));
+
+        let _ = page.answer_dark_mode("on", outcome.clone());
+
+        let seen = outcome.map_err(RequestError::Failed);
+        assert_eq!(status(&page), format!("dark mode: {seen:?}"));
+        assert!(page.pending().is_empty());
+    }
 }
 
 #[test]
