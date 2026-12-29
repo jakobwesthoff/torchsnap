@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use super::super::*;
 use super::built_gadget::*;
 use super::support::*;
+use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::host::HostError;
 
@@ -47,7 +48,46 @@ fn the_launcher_closes_once_the_system_accepted_the_action() {
         "{:?}",
         running.services.calls()
     );
-    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    assert_eq!(problems(&running.collector), Vec::<String>::new());
+    running.host.disable_all();
+}
+
+/// A row starts the action it names, which takes the gadget's grant of
+/// that action and the host's mapping of it.
+#[test]
+fn each_action_row_starts_its_action() {
+    use SystemAction::*;
+
+    let Some(running) = running(SYSTEM_COMMANDS) else {
+        return;
+    };
+    // Each action with a query that finds its row, and the row's id.
+    let rows = [
+        (LockScreen, "lock", "lock-screen"),
+        (Sleep, "sleep", "sleep"),
+        (Restart, "restart", "restart"),
+        (ShutDown, "shutdown", "shutdown"),
+        (LogOut, "log out", "log-out"),
+        (EmptyTrash, "trash", "empty-trash"),
+        (StartScreenSaver, "screen saver", "start-screen-saver"),
+        (EjectDisc, "eject", "eject-disc"),
+    ];
+    assert_eq!(rows.map(|(action, ..)| action), SystemAction::ALL);
+
+    for (action, query, item) in rows {
+        let entry = row(&running.host, SYSTEM_COMMANDS, query, item);
+
+        assert_eq!(run_row(&running.host, &entry), []);
+
+        assert!(
+            running
+                .services
+                .wait_for_call(&format!("start_system_action {}", action.name()), WAIT),
+            "{item}: {:?}",
+            running.services.calls()
+        );
+    }
+    assert_eq!(problems(&running.collector), Vec::<String>::new());
     running.host.disable_all();
 }
 
@@ -130,7 +170,7 @@ fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
         .get(&gid(SYSTEM_COMMANDS.id))
         .cloned();
     assert_eq!(status.and_then(|status| status.crash), None);
-    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    assert_eq!(problems(&running.collector), Vec::<String>::new());
     running.host.disable_all();
 }
 
@@ -163,7 +203,7 @@ fn a_computer_that_offers_nothing_gets_the_gadget_without_rows() {
         })
         .sum();
     assert_eq!(rows, 0);
-    assert_eq!(errors(&collector), Vec::<String>::new());
+    assert_eq!(problems(&collector), Vec::<String>::new());
     let status = fixture
         .host
         .status()
