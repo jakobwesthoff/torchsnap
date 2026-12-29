@@ -139,6 +139,57 @@ fn cancel_and_confirm_by_keyboard_give_focus_back_to_the_arming_button(cx: &mut 
     assert!(is_armed(cx), "confirming also returns focus");
 }
 
+#[gpui::test]
+fn the_first_button_takes_the_given_kind_and_is_outline_without_one(cx: &mut TestAppContext) {
+    use crate::test_support::ring::fill_colour;
+
+    let kind = Rc::new(Cell::new(None));
+    let (_, cx) = probe(cx, {
+        let kind = kind.clone();
+        move || {
+            let button = button("clear", &Count::default());
+            let button = match kind.get() {
+                Some(kind) => button.kind(kind),
+                None => button,
+            };
+            // Away from the test window's pointer, which starts at the
+            // top left and would darken the fill.
+            target(gpui::div().pt(gpui::px(40.)).child(button))
+        }
+    });
+    assert_eq!(
+        fill_colour(cx, "confirm-arm"),
+        None,
+        "an outline has no fill"
+    );
+
+    kind.set(Some(ButtonKind::Filled(Scale::Danger)));
+    redraw(cx);
+    let danger = cx.update(|_, cx| {
+        crate::primitive::style::colour(
+            torchsnap_ui_kit::tokens::Color::Accent(torchsnap_ui_kit::tokens::Step::of(9)),
+            &crate::theme::Theme::of(cx),
+        )
+    });
+    let fill = fill_colour(cx, "confirm-arm").expect("a filled kind has a fill");
+    assert_ne!(
+        fill, danger,
+        "the fill is the danger scale's, not the accent's"
+    );
+
+    // The button that confirms is the danger one whatever the first was.
+    kind.set(None);
+    redraw(cx);
+    click_selector(cx, "confirm-arm");
+    cx.simulate_mouse_move(
+        gpui::point(gpui::px(300.), gpui::px(300.)),
+        None,
+        gpui::Modifiers::default(),
+    );
+    redraw(cx);
+    assert_eq!(fill_colour(cx, "confirm-yes"), Some(fill));
+}
+
 /// A window root that keeps focus, as the app's windows do.
 struct Kept {
     root: FocusHandle,

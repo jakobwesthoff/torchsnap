@@ -137,19 +137,21 @@ impl PageView {
                 weak.update(cx, |this, cx| this.run_action(pos, cx)),
             );
         };
+        let kind = match style {
+            ActionStyle::Normal => ButtonKind::Outline,
+            ActionStyle::Destructive => ButtonKind::Filled(Scale::Danger),
+        };
         match confirm {
             // The question the item asks is the label of the button that
             // confirms, since the control has no line of text of its own.
             Some(question) => ConfirmButton::new(id, caption, question.to_owned(), "Cancel")
+                .kind(kind)
                 .small()
                 .disabled(off)
                 .on_confirm(run)
                 .into_any_element(),
             None => Button::new(id, caption)
-                .kind(match style {
-                    ActionStyle::Normal => ButtonKind::Outline,
-                    ActionStyle::Destructive => ButtonKind::Filled(Scale::Danger),
-                })
+                .kind(kind)
                 .small()
                 .disabled(off)
                 .on_click(run)

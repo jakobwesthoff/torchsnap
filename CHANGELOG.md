@@ -107,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `windows` method of the control API answered an empty list when
   Torchsnap did not answer in time. It now returns the error.
+- A settings button that asks before it runs, such as one that deletes data,
+  was drawn like any other button even when the gadget marked it destructive.
 - An app's icon could stay the old one after an update.
 - A gadget that panics while you type no longer stops the search. The other
   gadgets' results arrive, and the log names the gadget that failed.

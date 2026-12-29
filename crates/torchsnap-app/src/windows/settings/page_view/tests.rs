@@ -1067,6 +1067,24 @@ fn a_confirm_action_runs_only_after_the_second_press(cx: &mut TestAppContext) {
     assert_eq!(rig.calls.calls(), ["run settings_clear"]);
 }
 
+#[gpui::test]
+fn the_first_button_of_a_confirm_action_is_drawn_in_the_items_style(cx: &mut TestAppContext) {
+    for (style, filled) in [
+        (ActionStyle::Normal, false),
+        (ActionStyle::Destructive, true),
+    ] {
+        let mut item = action("settings_clear", Some("Delete all?"));
+        if let Item::Action { style: of_item, .. } = &mut item {
+            *of_item = style;
+        }
+        let mut rig = rig(vec![section(vec![item])], &[], cx);
+
+        let fill = torchsnap_ui::test_support::ring::fill_colour(&mut rig.cx, "confirm-arm");
+
+        assert_eq!(fill.is_some(), filled, "{style:?}");
+    }
+}
+
 // =========================================================
 // Shortcuts
 // =========================================================

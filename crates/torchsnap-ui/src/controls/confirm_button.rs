@@ -46,6 +46,7 @@ pub struct ConfirmButton {
     label: SharedString,
     confirm_label: SharedString,
     cancel_label: SharedString,
+    kind: ButtonKind,
     size: ButtonSize,
     disabled: bool,
     on_confirm: Option<Handler>,
@@ -66,10 +67,19 @@ impl ConfirmButton {
             label: label.into(),
             confirm_label: confirm_label.into(),
             cancel_label: cancel_label.into(),
+            kind: ButtonKind::Outline,
             size: ButtonSize::default(),
             disabled: false,
             on_confirm: None,
         }
+    }
+
+    /// The kind of the first button, `Outline` unless set. The button that
+    /// confirms is always the danger one.
+    #[must_use]
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// Runs when the person confirms, never on the first press.
@@ -127,7 +137,7 @@ impl RenderOnce for ConfirmButton {
         let row = h_flex().items_center().gap(px(4.));
         if !armed {
             let arm = Button::new((self.id.clone(), "arm"), self.label)
-                .kind(ButtonKind::Outline)
+                .kind(self.kind)
                 .with_size(self.size)
                 .disabled(self.disabled)
                 .track_focus(&arm_handle)
