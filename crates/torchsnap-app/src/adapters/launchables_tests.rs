@@ -106,6 +106,16 @@ impl Harness {
             .collect()
     }
 
+    /// How often the platform was asked to draw the icon of `source`.
+    fn drawings_of(&self, source: &str) -> usize {
+        let drawing = format!("Icons::file_icon {source} {ICON_SIZE}");
+        self.fake
+            .calls()
+            .into_iter()
+            .filter(|call| *call == drawing)
+            .count()
+    }
+
     fn set_icon(&self, source: &str) {
         self.fake
             .state()
@@ -132,8 +142,9 @@ fn an_application_is_listed_with_hashes_for_its_id_and_icon() {
 }
 
 #[test]
-fn a_pane_has_no_path_and_the_theme_is_part_of_its_icon_reference() {
+fn a_pane_has_no_path_and_the_theme_is_part_of_every_icon_reference() {
     let harness = harness();
+    harness.fake.state().apps = vec![app("Notes")];
     harness.fake.state().settings_panes = vec![pane("wifi")];
     harness.fake.state().icon_theme = Some("Adwaita".to_owned());
 
@@ -142,6 +153,11 @@ fn a_pane_has_no_path_and_the_theme_is_part_of_its_icon_reference() {
     assert_eq!(listed[0].id, StorageKey::new("wifi").to_string());
     assert_eq!(listed[0].path, None);
     assert_eq!(listed[0].icon, StorageKey::new("wifi:Adwaita").to_string());
+    let (apps, _) = harness.list(Application);
+    assert_eq!(
+        apps[0].icon,
+        StorageKey::new("/apps/Notes:Adwaita").to_string()
+    );
 }
 
 #[test]
@@ -175,6 +191,31 @@ fn an_open_hands_the_platform_what_the_id_stands_for() {
             "SystemSettings::open wifi"
         ]
     );
+}
+
+#[test]
+fn a_failed_open_carries_the_platforms_cause() {
+    let harness = harness();
+    harness.fake.state().apps = vec![app("Notes")];
+    harness.fake.state().settings_panes = vec![pane("wifi")];
+    let (apps, _) = harness.list(Application);
+    let (panes, _) = harness.list(Pane);
+    harness.fake.fail("AppLauncher::launch");
+    harness.fake.fail("SystemSettings::open");
+
+    for (kind, id, operation) in [
+        (Application, &apps[0].id, "AppLauncher::launch"),
+        (Pane, &panes[0].id, "SystemSettings::open"),
+    ] {
+        let reported = harness
+            .opens(kind, id)
+            .expect_err("the platform fails")
+            .reported();
+        assert!(
+            reported.contains(operation) && reported.contains("set to fail by the test"),
+            "{reported}"
+        );
+    }
 }
 
 /// The system's own names are no ids of this interface, and an id of one
@@ -249,7 +290,10 @@ fn a_glyph_stands_in_until_the_picture_is_drawn() {
     };
     assert!(picture.path().starts_with(harness.dir.path()));
     // An icon that cannot be drawn keeps the glyph.
-    assert_eq!(icon_of("Blank"), Some(glyph(Application)));
+    assert_eq!(
+        icon_of("Blank"),
+        Some(EntryIcon::Hero("rocket-launch".to_owned()))
+    );
     assert_eq!(harness.launchables.icon("never handed out"), None);
 }
 
@@ -257,20 +301,23 @@ fn a_glyph_stands_in_until_the_picture_is_drawn() {
 fn a_template_icon_takes_the_place_of_the_glyph() {
     let harness = harness();
     let svg = harness.dir.path().join("wifi-symbolic.svg");
-    harness.fake.state().settings_panes = vec![pane("wifi")];
-    harness
-        .fake
-        .state()
-        .file_icons
-        .insert(PathBuf::from("/panes/wifi"), IconImage::TemplateIcon(svg));
+    harness.fake.state().settings_panes = vec![pane("wifi"), pane("sound")];
+    harness.fake.state().file_icons.insert(
+        PathBuf::from("/panes/wifi"),
+        IconImage::TemplateIcon(svg.clone()),
+    );
 
     let (listed, drawings) = harness.list(Pane);
 
     assert_eq!(drawings, 1);
-    assert!(matches!(
+    assert_eq!(
         harness.launchables.icon(&listed[0].icon),
-        Some(EntryIcon::Template(_))
-    ));
+        TemplateIcon::new(svg).map(EntryIcon::Template)
+    );
+    assert_eq!(
+        harness.launchables.icon(&listed[1].icon),
+        Some(EntryIcon::Hero("cog-6-tooth".to_owned()))
+    );
 }
 
 #[test]
@@ -287,13 +334,7 @@ fn a_template_icon_is_not_cached_and_is_asked_for_on_every_list() {
     harness.list(Pane);
     harness.list(Pane);
 
-    let asked = harness
-        .fake
-        .calls()
-        .iter()
-        .filter(|call| call.starts_with("Icons::file_icon /panes/wifi"))
-        .count();
-    assert_eq!(asked, 2);
+    assert_eq!(harness.drawings_of("/panes/wifi"), 2);
     let cached = harness.dir.path().join(SETTINGS_PANE_ICONS.as_str());
     assert!(
         std::fs::read_dir(cached).map_or(true, |mut files| files.next().is_none()),
@@ -337,7 +378,12 @@ fn a_reference_of_an_application_that_is_gone_draws_nothing_and_its_file_is_dele
 fn a_failed_scan_answers_the_error_and_keeps_the_last_list() {
     let harness = harness();
     harness.fake.state().apps = vec![app("Notes")];
+    harness.set_icon("/apps/Notes");
     let (listed, _) = harness.list(Application);
+    let shown = harness.launchables.icon(&listed[0].icon);
+    let Some(EntryIcon::Cached(picture)) = &shown else {
+        panic!("a picture, got {shown:?}");
+    };
     harness.fake.fail("AppDiscovery::applications");
 
     let receiver = harness.launchables.start_list(Application, Box::new(|| {}));
@@ -346,6 +392,38 @@ fn a_failed_scan_answers_the_error_and_keeps_the_last_list() {
     harness
         .opens(Application, &listed[0].id)
         .expect("still known");
+    assert_eq!(harness.launchables.icon(&listed[0].icon), shown);
+    assert!(picture.path().exists());
+}
+
+#[test]
+fn an_application_that_changed_since_its_picture_was_drawn_is_drawn_again() {
+    let harness = harness();
+    // A real file, so that the application has a change time.
+    let source = harness.dir.path().join("Notes");
+    std::fs::write(&source, "").expect("write the application");
+    let mut notes = app("Notes");
+    notes.path = source.clone();
+    harness.fake.state().apps = vec![notes];
+    let source = source.display().to_string();
+    harness.set_icon(&source);
+    let (listed, _) = harness.list(Application);
+    let Some(EntryIcon::Cached(picture)) = harness.launchables.icon(&listed[0].icon) else {
+        panic!("a picture");
+    };
+    harness.list(Application);
+    assert_eq!(harness.drawings_of(&source), 1, "the picture is current");
+
+    // An older picture stands for a later change of the application.
+    std::fs::File::options()
+        .write(true)
+        .open(picture.path())
+        .expect("open the picture")
+        .set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .expect("age the picture");
+    harness.list(Application);
+
+    assert_eq!(harness.drawings_of(&source), 2);
 }
 
 /// Icons that block until the test lets them go.
@@ -381,7 +459,7 @@ fn the_answer_comes_while_an_icon_is_still_drawn() {
 
     assert_eq!(
         harness.launchables.icon(&listed[0].icon),
-        Some(glyph(Application))
+        Some(EntryIcon::Hero("rocket-launch".to_owned()))
     );
     release.send(()).expect("the drawing waits");
     #[expect(
