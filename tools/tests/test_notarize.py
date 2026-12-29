@@ -330,5 +330,11 @@ class DeveloperIdTest(StubbedCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class SignedDmgDependenciesTest(unittest.TestCase):
+    def test_the_developer_id_is_checked_before_anything_is_built(self):
+        recipes = (REPO / "just/macos.just").read_text()
+        self.assertEqual(fx.recipe_dependencies(recipes, "signed-dmg")[0], "require-developer-id")
+
+
 if __name__ == "__main__":
     unittest.main()

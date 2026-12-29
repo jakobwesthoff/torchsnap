@@ -564,6 +564,8 @@ class BuildHappyPathTest(ReleaseCase):
         self.assertIn("--timestamp", sign)
         [notarize] = [c for c in self.calls_starting("notarize ") if f" {dmg} " in c]
         self.assertTrue(notarize.startswith(f"notarize {dmg} --staple {dmg}"), notarize)
+        # Signing after the notarization would replace the stapled image.
+        self.assertLess(self.calls().index(sign), self.calls().index(notarize))
         self.assertEqual((self.dist / "Torchsnap.dmg").read_bytes(), (self.repo / dmg).read_bytes())
 
     def test_the_feed_gets_the_pubkey_file_and_the_minimum_macos(self):
