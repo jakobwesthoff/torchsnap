@@ -10,6 +10,8 @@ Amends [26. Version the gadget API in lockstep, declare it in the manifest and e
 
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+
 ## Context
 
 ADR 26 sends the gadget UI tree across WIT as a table of node kind names with

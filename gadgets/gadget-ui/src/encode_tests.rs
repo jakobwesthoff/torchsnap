@@ -114,7 +114,7 @@ fn rows_are_written_with_their_score() {
 
 #[test]
 fn rows_past_the_row_cap_are_left_out_and_counted() {
-    let cap = crate::limits::MAX_LIST_ITEMS;
+    let cap = crate::limits::MAX_QUERY_ROWS;
     let rows: Vec<_> = (0..cap + 2)
         .map(|index| ui::item::<Msg>(format!("k{index}"), "T").scored(1))
         .collect();
@@ -127,7 +127,7 @@ fn rows_past_the_row_cap_are_left_out_and_counted() {
     );
     assert_eq!(encoded.cut, 2);
 
-    let entries: Vec<_> = (0..cap + 1)
+    let entries: Vec<_> = (0..crate::limits::MAX_CATALOG_ENTRIES + 1)
         .map(|index| ui::item::<Msg>(format!("k{index}"), "T"))
         .collect();
     let catalog = model::encode_catalog(&entries, |message| Ok((*message).to_owned()));

@@ -356,7 +356,7 @@ interface catalog {
   /// the previous entries in place and writes a `gadget.catalog` record
   /// naming the row; it never traps the call. It refuses JSON it cannot
   /// read as the types declare (a text that is no line among them), more
-  /// than 512 items, a row with a key it cannot use or a key twice, a row
+  /// than 20,000 items, a row with a key it cannot use or a key twice, a row
   /// with a blank title, an action over the payload cap, a highlight outside
   /// its text, and a tree over the node or text caps. A tree too large to lift within the hostcall fuel fails the
   /// call like the arguments of any other import. The entries count for

@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A gadget's new catalog entries show in the open search at once, without
   another key press.
+- A gadget's catalog can hold 20,000 entries, and its answer to a query 1,024
+  rows. Both ended at 512 before. A list in a gadget's view still holds 512.
 - On macOS, **Sleep** puts the computer to sleep with the system's `pmset`
   tool, so it needs no permission to control other apps.
 - You can turn System Commands off. It is now a bundled gadget, which Settings

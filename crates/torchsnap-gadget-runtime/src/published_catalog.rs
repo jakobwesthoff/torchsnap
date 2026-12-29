@@ -89,7 +89,7 @@ pub struct PublishOutcome {
 /// highlights a catalog entry against each query itself. Icons stay as
 /// the gadget sent them.
 pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<SentEntry>, Refusal> {
-    let entries = validate_catalog(tree, &Caps::HOST)?
+    let entries = validate_catalog(tree, &Caps::CATALOG)?
         .into_items()
         .into_iter()
         .map(|item| {

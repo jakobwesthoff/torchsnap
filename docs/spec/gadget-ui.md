@@ -826,14 +826,18 @@ names the root. The host repairs nothing: any problem `check` reports,
 and any other broken rule, refuses the tree with the node's path and the
 reason, so the author fixes the tree where it is made.
 
-Every frame lays out all the text a tree shows, so the strings of one
-tree hold at most 512 KiB together (`Caps::tree_text_bytes`): every
+Every frame lays out all the text a view's tree shows, so the strings
+of one tree hold at most 512 KiB together (`Caps::tree_text_bytes`): every
 string of every node (keys, labels, texts, markdown sources, alt texts,
 image keys, icon values, section titles, action labels and commands)
 and, for an inline view, its key and title. A tree with more is
 refused (`RefusalKind::TooMuchText`). The cap is the most text a frame
 lays out in about 8 ms; markdown of many short paragraphs costs more per
 byte than other text.
+
+The rows that answer a query and the entries of a catalog are checked
+with caps of their own (`Caps::ANSWER`, `Caps::CATALOG`), which are
+larger, as the result list draws only the rows on screen.
 
 Stats, an inline view's content and the placeholder of a list or grid
 are display only: they hold no actionable, tab group, overlay, virtual

@@ -76,7 +76,7 @@ pub(crate) fn sync<G: Gadget>() {
             cut = u64::try_from(encoded.cut).unwrap_or(u64::MAX);
             "The catalog holds {} entries past the host's limit of {}; they are left out",
             encoded.cut,
-            torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
+            torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES
         );
     }
     let unchanged = PUBLISHED.with(|published| published.borrow().as_ref() == Some(&encoded.tree));

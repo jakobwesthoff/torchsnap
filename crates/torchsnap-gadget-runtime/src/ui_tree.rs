@@ -111,7 +111,7 @@ pub(crate) fn convert_answer(
             grants,
             warnings: &mut warnings,
         };
-        match validate_results_with(&tree, &Caps::HOST, &mut gate) {
+        match validate_results_with(&tree, &Caps::ANSWER, &mut gate) {
             Ok(checked) => {
                 let entries: Vec<ScoredEntry> = checked
                     .into_items()

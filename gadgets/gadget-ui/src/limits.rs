@@ -23,6 +23,13 @@ pub const MAX_SQL_COLUMNS: usize = 2_000;
 /// The most nodes one tree may hold.
 pub const MAX_TREE_NODES: usize = 2_000;
 
+/// The most entries of a published catalog. The host refuses a longer
+/// list.
+pub const MAX_CATALOG_ENTRIES: usize = 20_000;
+
+/// The most rows of one query answer. The host refuses a longer answer.
+pub const MAX_QUERY_ROWS: usize = 1_024;
+
 /// The most items one list of a view holds. The host refuses a tree with
 /// a longer list. A gadget's longer list reaches it as the excerpt the host
 /// asks for, and a `RowSource` builds only the rows of that excerpt. It is

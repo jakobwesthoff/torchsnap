@@ -179,7 +179,7 @@ impl<I> ValidItem<I> {
 /// use torchsnap_gadget_ui_host::model::Caps;
 /// let rows = [ui::item("a", "A").scored(1)];
 /// let encoded = model::encode_results(&rows, |_: &u8| unreachable!("no actions"));
-/// let valid = || model::validate_results(&encoded.tree, &Caps::HOST).expect("valid");
+/// let valid = || model::validate_results(&encoded.tree, &Caps::ANSWER).expect("valid");
 /// let _forged = model::ValidResults {
 ///     items: valid().into_items().into_iter().chain(valid().into_items()).collect(),
 /// };

@@ -22,6 +22,8 @@ Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as
 
 Amended by [49. Let the layout engine size everything drawn inside the window](0049-let-the-layout-engine-size-everything-drawn-inside-the-window.md)
 
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+
 ## Context
 
 Gadget views used to be React components in a gadget's `frontend/`

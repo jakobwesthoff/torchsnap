@@ -31,7 +31,7 @@ enum Msg {
 struct Answers;
 
 /// The rows the answer to "many" holds: over the host's row limit.
-const MANY: usize = torchsnap_gadget_ui::limits::MAX_LIST_ITEMS + 88;
+const MANY: usize = torchsnap_gadget_ui::limits::MAX_QUERY_ROWS + 88;
 
 /// A row whose title highlight lies past the end of its title.
 fn far_row(key: String) -> torchsnap_gadget_ui::Scored<Msg> {
@@ -260,7 +260,7 @@ fn more_rows_than_the_host_takes_pass_the_harness_cut_to_its_limit() {
     let rows = validate(&response).expect("the host takes the answer").rows;
     assert_eq!(
         rows.expect("the rows").items().len(),
-        torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
+        torchsnap_gadget_ui::limits::MAX_QUERY_ROWS
     );
 }
 

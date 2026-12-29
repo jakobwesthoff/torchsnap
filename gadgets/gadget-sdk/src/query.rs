@@ -85,7 +85,7 @@ pub(crate) fn encode_response<C: Serialize>(
                 cut = u64::try_from(encoded.cut).unwrap_or(u64::MAX);
                 "The answer holds {} rows past the host's limit of {}; they are left out",
                 encoded.cut,
-                torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
+                torchsnap_gadget_ui::limits::MAX_QUERY_ROWS
             );
         }
         crate::tree::to_wit(encoded.tree)

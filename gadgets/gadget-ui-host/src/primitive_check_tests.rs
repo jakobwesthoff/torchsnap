@@ -865,27 +865,27 @@ fn fullest_div() -> Value {
 /// element.
 #[test]
 fn the_byte_cap_is_above_what_the_data_caps_allow() {
-    let caps = &Caps::HOST;
-    // A node: the fullest `div`, or a result row with an icon, every slot
-    // and a destructive flag, each with a comma after it.
-    let div = fullest_div().to_string().len() + 1;
-    let slot = r#""primary":{"label":"","command":"","destructive":true},"#;
-    let row =
-        r#"{"item":{"key":"","title":"","icon":{"emoji":""},"actions":{}},"score":4294967295},"#
-            .len()
-            + 6 * slot.len();
-    let nodes = caps.nodes * div.max(row);
-    // A list element: a section with the largest index; a highlight
-    // offset or a keyword writes less.
-    let section = r#"{"title":"","first":4294967295},"#;
-    let elements = caps.tree_list_elements * section.len();
-    let structure = nodes + elements;
-    assert!(
-        caps.json_bytes >= 6 * caps.tree_text_bytes + structure,
-        "{} bytes of JSON, {} bytes of text, {structure} bytes of structure",
-        caps.json_bytes,
-        caps.tree_text_bytes
-    );
+    for caps in [&Caps::HOST, &Caps::ANSWER] {
+        // A node: the fullest `div`, or a result row with an icon, every slot
+        // and a destructive flag, each with a comma after it.
+        let div = fullest_div().to_string().len() + 1;
+        let slot = r#""primary":{"label":"","command":"","destructive":true},"#;
+        let row =
+            r#"{"item":{"key":"","title":"","icon":{"emoji":""},"actions":{}},"score":4294967295},"#
+                .len() + 6 * slot.len();
+        let nodes = caps.nodes * div.max(row);
+        // A list element: a section with the largest index; a highlight
+        // offset or a keyword writes less.
+        let section = r#"{"title":"","first":4294967295},"#;
+        let elements = caps.tree_list_elements * section.len();
+        let structure = nodes + elements;
+        assert!(
+            caps.json_bytes >= 6 * caps.tree_text_bytes + structure,
+            "{} bytes of JSON, {} bytes of text, {structure} bytes of structure",
+            caps.json_bytes,
+            caps.tree_text_bytes
+        );
+    }
 }
 
 #[test]

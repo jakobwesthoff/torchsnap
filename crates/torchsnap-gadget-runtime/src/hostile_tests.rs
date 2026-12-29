@@ -28,7 +28,8 @@ use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
 use crate::runtime::requests::{MAX_RUNNING_NETWORK_REQUESTS, MAX_WAITING_NETWORK_REQUESTS};
 use torchsnap_gadget_ui::limits::{
-    MAX_IMAGE_BYTES, MAX_LIST_ITEMS, MAX_LIVE_IMAGE_BYTES, MAX_TREE_NODES,
+    MAX_CATALOG_ENTRIES, MAX_IMAGE_BYTES, MAX_LIST_ITEMS, MAX_LIVE_IMAGE_BYTES, MAX_QUERY_ROWS,
+    MAX_TREE_NODES,
 };
 
 type Opened = (
@@ -361,9 +362,12 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
 
     // Past the cap of the list and within the cap of the tree: refused,
     // the gadget is told why and the list stays as it was.
-    let over_the_list = publish(1_500);
+    let over_the_list = publish(MAX_CATALOG_ENTRIES + 1);
     assert!(over_the_list.contains("accepted=false"), "{over_the_list}");
-    let expected = format!("1500 rows, the limit is {MAX_LIST_ITEMS}");
+    let expected = format!(
+        "{} rows, the limit is {MAX_CATALOG_ENTRIES}",
+        MAX_CATALOG_ENTRIES + 1
+    );
     assert!(over_the_list.contains(&expected), "{over_the_list}");
     assert_eq!(kept(), 10, "the refused list leaves the list as it was");
     assert!(
@@ -378,10 +382,47 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
     );
 
     // Past the cap of the tree: refused as well.
-    let over_the_tree = publish(MAX_TREE_NODES + 48);
+    let over_the_tree = publish(2 * MAX_CATALOG_ENTRIES + 48);
     assert!(over_the_tree.contains("accepted=false"), "{over_the_tree}");
     assert!(over_the_tree.contains("the limit is"), "{over_the_tree}");
     assert_eq!(kept(), 10, "the refused tree leaves the list as it was");
+}
+
+#[test]
+fn a_full_catalog_of_ordinary_rows_is_published() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _) = default_hostile_bridge(tmp.path());
+    let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
+    let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
+
+    sessions.send(
+        id,
+        torchsnap_gadget_services::host_api::views::UiEvent::Message(format!(
+            "publish-ordinary:{MAX_CATALOG_ENTRIES}"
+        )),
+        None,
+    );
+    let said = format!("{:?}", next_view_message(&mut received));
+
+    assert!(said.contains("accepted=true"), "{said}");
+    assert_eq!(ErasedSearch::entries(&*bridge).len(), MAX_CATALOG_ENTRIES);
+}
+
+#[test]
+fn a_full_answer_of_ordinary_rows_is_taken() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = default_hostile_bridge(tmp.path());
+
+    let answer = bridge.search(
+        &format!("hx:rows:{MAX_QUERY_ROWS}"),
+        None,
+        SearchOrder::of_a_first_search(),
+    );
+
+    let Some(GadgetResponse::Results(rows)) = answer else {
+        panic!("rows, got {:?}", gadget_records(&collector));
+    };
+    assert_eq!(rows.len(), MAX_QUERY_ROWS);
 }
 
 // ---- the time and the requests of a call -----------------

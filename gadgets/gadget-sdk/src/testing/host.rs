@@ -148,7 +148,7 @@ pub mod catalog {
     pub fn publish(entries: &str) -> PublishOutcome {
         use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
         let tree = crate::tree::from_wit(entries);
-        let outcome = match validate_catalog(&tree, &Caps::HOST) {
+        let outcome = match validate_catalog(&tree, &Caps::CATALOG) {
             Ok(_) => PublishOutcome {
                 accepted: true,
                 reason: None,

@@ -12,6 +12,7 @@ use torchsnap_gadget_ui_host::model;
 use torchsnap_ui_kit::Actions;
 
 use torchsnap_gadget_ui::Effect;
+use torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::{Action as UiAction, Icon};
@@ -260,12 +261,12 @@ fn text_that_is_no_json_is_refused_and_the_list_stays() {
 
 #[test]
 fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
-    let rows: Vec<String> = (0..2_000)
+    let rows: Vec<String> = (0..2 * MAX_CATALOG_ENTRIES)
         .map(|i| format!(r#"{{"item":{{"key":"k{i}","title":"x"}}}}"#))
         .collect();
     assert_refused_keeps_the_list(
         TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(","))),
-        "2001 nodes, the limit is 2000",
+        "40001 nodes, the limit is 40000",
     );
 }
 
@@ -280,11 +281,15 @@ fn catalog_json(count: usize) -> TreeJson {
 #[test]
 fn a_catalog_of_the_most_entries_is_kept_and_one_more_is_refused() {
     let rig = Rig::new();
-    rig.publish(&catalog_json(512));
-    assert_eq!(rig.ids().len(), 512);
+    rig.publish(&catalog_json(MAX_CATALOG_ENTRIES));
+    assert_eq!(rig.ids().len(), MAX_CATALOG_ENTRIES);
 
-    assert_refused_keeps_the_list_of(&rig, &catalog_json(513), "513 rows, the limit is 512");
-    assert_eq!(rig.ids().len(), 512);
+    assert_refused_keeps_the_list_of(
+        &rig,
+        &catalog_json(MAX_CATALOG_ENTRIES + 1),
+        "20001 rows, the limit is 20000",
+    );
+    assert_eq!(rig.ids().len(), MAX_CATALOG_ENTRIES);
 }
 
 #[test]
@@ -550,12 +555,12 @@ fn an_accepted_publish_says_so() {
 #[test]
 fn a_catalog_over_the_cap_is_refused_and_says_so() {
     let rig = Rig::new();
-    let outcome = rig.outcome_of(&catalog_json(515));
+    let outcome = rig.outcome_of(&catalog_json(MAX_CATALOG_ENTRIES + 3));
     assert!(!outcome.accepted);
     assert!(
         outcome
             .reason
-            .is_some_and(|reason| reason.contains("515 rows, the limit is 512"))
+            .is_some_and(|reason| reason.contains("20003 rows, the limit is 20000"))
     );
     assert!(rig.ids().is_empty());
 }
@@ -581,7 +586,7 @@ fn a_taken_list_is_announced_and_a_refused_one_is_not() {
         .set_sink(Arc::clone(&heard) as Arc<dyn GadgetEffectSink>);
 
     rig.publish(&tree(&[titled("a")]));
-    rig.publish(&catalog_json(513));
+    rig.publish(&catalog_json(MAX_CATALOG_ENTRIES + 1));
 
     assert_eq!(heard.0.load(Ordering::SeqCst), 1);
 }

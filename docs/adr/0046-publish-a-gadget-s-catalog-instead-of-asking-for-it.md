@@ -10,6 +10,8 @@ Builds on [35. Build gadget UI from layout primitives shared by host and SDK and
 
 Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
 
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+
 ## Context
 
 A gadget's catalog is the list of always-on entries the host matches

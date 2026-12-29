@@ -6,15 +6,18 @@
 
 use std::fmt;
 
-/// The limits of a tree. The fields are private and the only value is
-/// [`Caps::HOST`], so a validated tree proves it fits the host's limits.
+/// The limits of a tree. The fields are private and the only values are
+/// [`Caps::HOST`], [`Caps::ANSWER`] and [`Caps::CATALOG`], so a validated
+/// tree proves it fits the host's limits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caps {
-    /// The most bytes of JSON one tree may take. A transport guard above
-    /// anything the data caps below allow: their text alone is at most
-    /// `tree_text_bytes`, which JSON escaping makes at most 6 times longer,
-    /// and the structure around it takes about 1 MiB more
-    /// (`the_byte_cap_is_above_what_the_data_caps_allow`).
+    /// The most bytes of JSON one tree may take, a transport guard. For
+    /// [`Self::HOST`] and [`Self::ANSWER`] it lies above anything the data
+    /// caps below allow: their text is at most `tree_text_bytes`, which
+    /// JSON escaping makes at most 6 times longer, and the structure around
+    /// it takes a few MiB
+    /// (`the_byte_cap_is_above_what_the_data_caps_allow`). A catalog whose
+    /// text is mostly escapes meets it before its text cap.
     pub(crate) json_bytes: usize,
     pub(crate) nodes: usize,
     pub(crate) depth: usize,
@@ -29,8 +32,9 @@ pub struct Caps {
     /// thousand nodes could carry millions of empty facts.
     pub(crate) tree_list_elements: usize,
     /// The bytes of all the strings of one tree together: of a tree of
-    /// primitives every string, of rows their texts. A frame lays out all
-    /// the text a view's tree shows; on a 3.6 GHz Intel i3-9100 a frame
+    /// primitives every string, of rows their texts, of which a list draws
+    /// only the rows on screen. A frame lays out all the text a view's tree
+    /// shows; on a 3.6 GHz Intel i3-9100 a frame
     /// of 512 KiB took 7.4 ms as wrapped code and 9.1 ms as text nodes of
     /// 1 KiB, and every frame of 1 MiB took over 15 ms.
     pub(crate) tree_text_bytes: usize,
@@ -51,7 +55,7 @@ pub struct Caps {
 }
 
 impl Caps {
-    /// The limits the host enforces.
+    /// The limits of a view, an inline view and a stats page.
     pub const HOST: Caps = Caps {
         json_bytes: 16 * 1024 * 1024,
         nodes: torchsnap_gadget_ui::limits::MAX_TREE_NODES,
@@ -67,6 +71,30 @@ impl Caps {
         sections: torchsnap_gadget_ui::limits::MAX_SECTIONS,
         collection_points: torchsnap_gadget_ui::limits::MAX_COLLECTION_POINTS,
         markdown_links: 200,
+    };
+
+    /// The limits of the rows that answer a query.
+    pub const ANSWER: Caps = Caps {
+        // Above the rows and their root, so that an answer with too many
+        // rows is told the limit on rows.
+        nodes: 2 * torchsnap_gadget_ui::limits::MAX_QUERY_ROWS,
+        items: torchsnap_gadget_ui::limits::MAX_QUERY_ROWS,
+        // 1 KiB a row at the most rows.
+        tree_text_bytes: 1024 * 1024,
+        ..Caps::HOST
+    };
+
+    /// The limits of a published catalog.
+    pub const CATALOG: Caps = Caps {
+        // As for `ANSWER`.
+        nodes: 2 * torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES,
+        items: torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES,
+        // An application entry with its path, keywords and commands takes
+        // about 300 bytes.
+        tree_text_bytes: 8 * 1024 * 1024,
+        // Ten keywords an entry.
+        tree_list_elements: 10 * torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES,
+        ..Caps::HOST
     };
 
     /// How many sections one collection may have; the host refuses more.

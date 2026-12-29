@@ -44,7 +44,7 @@ fn written(tree: &str) -> serde_json::Value {
 
 fn valid_items(response: &wit::QueryResponse) -> Vec<ValidItem<Icon>> {
     let tree = response.results.as_ref().expect("the answer has rows");
-    validate_results(&wire_of(tree), &Caps::HOST)
+    validate_results(&wire_of(tree), &Caps::ANSWER)
         .expect("the rows pass the host's validator")
         .into_items()
 }
@@ -116,7 +116,7 @@ fn entry_with_an_unencodable_command_is_dropped_and_reported() {
 
 #[test]
 fn rows_past_the_hosts_limit_are_left_out_and_the_sdk_says_so() {
-    let limit = torchsnap_gadget_ui::limits::MAX_LIST_ITEMS;
+    let limit = torchsnap_gadget_ui::limits::MAX_QUERY_ROWS;
     let rows = (0..limit + 3)
         .map(|index| row::<Command>(&format!("k{index}")).scored(1))
         .collect();
@@ -167,7 +167,7 @@ fn a_response_with_an_empty_list_encodes_to_empty_results() {
 // ---- The two trees --------------------------------------
 
 fn valid_items_of(tree: &str) -> Vec<ValidItem<Icon>> {
-    validate_results(&wire_of(tree), &Caps::HOST)
+    validate_results(&wire_of(tree), &Caps::ANSWER)
         .expect("valid")
         .into_items()
 }

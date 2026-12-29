@@ -100,6 +100,22 @@ fn row(key: &str, title: &str) -> String {
     )
 }
 
+/// `count` rows as an application list has them: an id that is a path, a
+/// title, a subtitle, an icon, keywords and two actions whose commands name
+/// the path. A query answer's rows carry `score`, a catalog's none.
+fn ordinary_rows(count: usize, score: Option<u32>) -> Tree {
+    let score = score.map_or_else(String::new, |score| format!(r#","score":{score}"#));
+    let rows: Vec<String> = (0..count)
+        .map(|index| {
+            let path = format!("/usr/share/applications/org.example.Application{index}.desktop");
+            format!(
+                r#"{{"item":{{"key":"{path}","title":"Example Application {index}","subtitle":"{path}","icon":{{"hero":"rocket-launch"}},"keywords":["example","application","org.example.application{index}"],"actions":{{"primary":{{"label":"Open","command":"{{\"Open\":\"{path}\"}}"}},"secondary":{{"label":"Reveal in Files","command":"{{\"Reveal\":\"{path}\"}}"}}}}}}{score}}}"#
+            )
+        })
+        .collect();
+    format!(r#"{{"items":[{}]}}"#, rows.join(","))
+}
+
 /// A list of `count` rows, each under a key of its own.
 fn collection_of(count: usize) -> Tree {
     let rows: Vec<String> = (0..count)
@@ -183,8 +199,12 @@ impl QueryGuest for Hostile {
             .strip_prefix("hx:")
             .filter(|mode| matches!(*mode, "deep" | "bidi"))
             .map(|mode| inline_around(tree_for(mode).0));
+        let results = request
+            .query
+            .strip_prefix("hx:rows:")
+            .map(|count| ordinary_rows(count.parse().expect("a count"), Some(500)));
         QueryResponse {
-            results: None,
+            results,
             inline,
             wake_gadget: false,
         }
@@ -272,6 +292,14 @@ fn react(message: &str) -> Option<Tree> {
     if let Some(rest) = message.strip_prefix("http:") {
         let said = start_requests(rest);
         return Some(div(&[text_node(&said)]));
+    }
+    if let Some(count) = message.strip_prefix("publish-ordinary:") {
+        let outcome = catalog::publish(&ordinary_rows(count.parse().expect("a count"), None));
+        return Some(div(&[text_node(&format!(
+            "accepted={} reason={}",
+            outcome.accepted,
+            outcome.reason.unwrap_or_default()
+        ))]));
     }
     if let Some(count) = message.strip_prefix("publish:") {
         let entries = {

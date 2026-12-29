@@ -57,7 +57,7 @@ pub(super) fn checked_trees<M: Serialize>(
                     detail: format!("the row `{}`: {}", dropped.key, dropped.error),
                 });
             }
-            Some(model::validate_results(&encoded.tree, &Caps::HOST)?)
+            Some(model::validate_results(&encoded.tree, &Caps::ANSWER)?)
         }
     };
     let inline = match &response.inline {

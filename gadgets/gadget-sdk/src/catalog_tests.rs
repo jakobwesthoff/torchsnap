@@ -9,6 +9,7 @@ use crate::test_support::without_views;
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
+use torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{Cmd, ui};
 use torchsnap_ui_kit::Icon;
@@ -516,16 +517,24 @@ fn the_harness_fails_a_catalog_the_host_refuses() {
 
 #[test]
 fn the_harness_passes_a_catalog_over_the_hosts_limit_that_the_sdk_cuts() {
-    declare(600);
+    declare(MAX_CATALOG_ENTRIES + 88);
     let gadget = testing::start::<Huge>().expect("starts");
 
-    assert_eq!(testing::catalog(&gadget).len(), 600, "the declared list");
+    assert_eq!(
+        testing::catalog(&gadget).len(),
+        MAX_CATALOG_ENTRIES + 88,
+        "the declared list"
+    );
 
     let last = Fakes::current()
         .published_catalogs()
         .pop()
         .expect("published");
-    assert_eq!(entries(&last).len(), 512, "the list the host holds");
+    assert_eq!(
+        entries(&last).len(),
+        MAX_CATALOG_ENTRIES,
+        "the list the host holds"
+    );
 }
 
 #[test]
@@ -640,16 +649,16 @@ fn a_refused_catalog_leaves_the_list_the_host_holds_as_published() {
 
 #[test]
 fn a_catalog_over_the_hosts_limit_is_cut_by_the_sdk_and_reported_with_the_count() {
-    declare(600);
+    declare(MAX_CATALOG_ENTRIES + 88);
     enabled::<Huge>();
     let lines = warnings();
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("88 entries past the host's limit of 512")),
+            .any(|line| line.contains("88 entries past the host's limit of 20000")),
         "{lines:?}"
     );
-    assert_eq!(entries(&published()[0]).len(), 512);
+    assert_eq!(entries(&published()[0]).len(), MAX_CATALOG_ENTRIES);
 }
 
 #[test]

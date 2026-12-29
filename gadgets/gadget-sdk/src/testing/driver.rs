@@ -812,7 +812,7 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
     }
 
     if let Some(tree) = &held
-        && let Err(refusal) = model::validate_catalog(tree, &Caps::HOST)
+        && let Err(refusal) = model::validate_catalog(tree, &Caps::CATALOG)
     {
         panic!(
             "the host refuses the catalog ({:?}), its previous entries stay: {refusal}",

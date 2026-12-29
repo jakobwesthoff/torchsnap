@@ -105,13 +105,13 @@ pub struct DroppedRow {
 pub struct EncodedResults {
     pub tree: TreeJson,
     pub dropped: Vec<DroppedRow>,
-    /// The rows past [`MAX_LIST_ITEMS`](crate::limits::MAX_LIST_ITEMS),
-    /// which the host would refuse the answer for, so they are not written.
+    /// The rows past the limit of the tree, which the host would refuse it
+    /// for, so they are not written.
     pub cut: usize,
 }
 
 /// Write rows into a results tree, the first
-/// [`MAX_LIST_ITEMS`](crate::limits::MAX_LIST_ITEMS) of them: the rest are
+/// [`MAX_QUERY_ROWS`](crate::limits::MAX_QUERY_ROWS) of them: the rest are
 /// counted in `cut`. A row whose messages do not encode is left out and
 /// named in `dropped`; the others stay.
 pub fn encode_results<M>(
@@ -120,29 +120,36 @@ pub fn encode_results<M>(
 ) -> EncodedResults {
     encode_items(
         rows.iter().map(|row| (&row.item, Some(row.score))),
+        crate::limits::MAX_QUERY_ROWS,
         messages,
     )
 }
 
 /// Write a gadget's catalog into a results tree: one row per entry,
-/// without a score, since the host scores catalog entries itself. The cap
-/// and the entries that do not encode are as for [`encode_results`].
+/// without a score, since the host scores catalog entries itself. The first
+/// [`MAX_CATALOG_ENTRIES`](crate::limits::MAX_CATALOG_ENTRIES) are written;
+/// the entries that do not encode are as for [`encode_results`].
 pub fn encode_catalog<M>(
     entries: &[Item<M>],
     messages: impl FnMut(&M) -> Result<String, String>,
 ) -> EncodedResults {
-    encode_items(entries.iter().map(|item| (item, None)), messages)
+    encode_items(
+        entries.iter().map(|item| (item, None)),
+        crate::limits::MAX_CATALOG_ENTRIES,
+        messages,
+    )
 }
 
 fn encode_items<'a, M: 'a>(
     items: impl Iterator<Item = (&'a Item<M>, Option<u32>)>,
+    cap: usize,
     mut messages: impl FnMut(&M) -> Result<String, String>,
 ) -> EncodedResults {
     let mut rows = Vec::new();
     let mut dropped = Vec::new();
     let mut cut = 0;
     for (item, score) in items {
-        if rows.len() >= crate::limits::MAX_LIST_ITEMS {
+        if rows.len() >= cap {
             cut += 1;
             continue;
         }

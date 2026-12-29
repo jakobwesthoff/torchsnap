@@ -24,7 +24,8 @@ about.
 
 Step R4 of the gadget API rebuild (WASM gadgets publish their catalog
 instead of answering `entries()` per keystroke, step R4 plan) keeps this synchronous match, now over the
-published lists, and caps a WASM gadget's catalog at 512 entries. Its
+published lists. A WASM gadget's catalog holds up to 20,000 entries
+(ADR 105). Its
 plan names the match cost per keystroke as unmeasured (risk 1). A
 long-lived `Nucleo<T>` fed on publish would fit that model: entries are
 injected when a gadget publishes, not re-read per query.
