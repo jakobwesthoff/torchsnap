@@ -18,4 +18,4 @@ The System Settings gadget lists and opens GNOME's settings panes on Linux, but 
 
 ## Open questions
 
-- Whether a KCM without a `.desktop` file needs an id and an open path of its own in `SystemSettings::open`.
+- How a KCM without a `.desktop` file gets an id and opens: `DesktopPanes` opens a pane by starting its `SettingsPane::icon_source`, the `.desktop` file.

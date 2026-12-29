@@ -199,10 +199,10 @@ impl SystemSettings for KnownPanes {
     }
 
     /// The gallery only lists panes; a scene that opens one is a mistake.
-    fn open(&self, pane_id: &str, _limit: &OpenLimit) -> PlatformResult<()> {
+    fn open(&self, pane: &SettingsPane, _limit: &OpenLimit) -> PlatformResult<()> {
         Err(PlatformError::failed(
             "SystemSettings::open",
-            format!("the gallery opens no pane, asked for {pane_id}"),
+            format!("the gallery opens no pane, asked for {}", pane.id),
         ))
     }
 }

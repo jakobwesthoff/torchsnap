@@ -397,7 +397,8 @@ pub struct SettingsPane {
     /// As [`DiscoveredApp::keywords`].
     pub keywords: Vec<String>,
     /// The file [`Icons::file_icon`] draws the pane's icon from: the
-    /// `.appex` bundle on macOS, the `.desktop` file on Linux.
+    /// `.appex` bundle on macOS, the `.desktop` file on Linux. Linux also
+    /// opens the pane by starting this file.
     pub icon_source: PathBuf,
 }
 
@@ -405,12 +406,11 @@ pub struct SettingsPane {
 pub trait SystemSettings: Send + Sync {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>>;
 
-    /// Shows the pane `pane_id` in the system settings. Returns once the
-    /// system took it on, or fails at `limit`. macOS opens
-    /// `x-apple.systempreferences:<id>`; Linux starts the pane's
-    /// `.desktop` file through [`AppLauncher`], and an id its last
-    /// `panes()` did not list fails.
-    fn open(&self, pane_id: &str, limit: &OpenLimit) -> PlatformResult<()>;
+    /// Shows `pane`, one that `panes()` listed, in the system settings.
+    /// Returns once the system took it on, or fails at `limit`. macOS
+    /// opens `x-apple.systempreferences:<id>`; Linux starts the pane's
+    /// `.desktop` file through [`AppLauncher`].
+    fn open(&self, pane: &SettingsPane, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
 /// An icon as [`Icons`] hands it out.

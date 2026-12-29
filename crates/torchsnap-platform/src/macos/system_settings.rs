@@ -57,10 +57,10 @@ impl SystemSettings for MacSystemSettings {
     /// Opens the pane's URL through open(1). Every listed pane allows
     /// the URL scheme, and System Settings itself answers an id it does
     /// not know.
-    fn open(&self, pane_id: &str, limit: &OpenLimit) -> PlatformResult<()> {
+    fn open(&self, pane: &SettingsPane, limit: &OpenLimit) -> PlatformResult<()> {
         run_open(
             "SystemSettings::open",
-            open_commands(pane_url(pane_id)),
+            open_commands(pane_url(&pane.id)),
             limit,
         )
     }

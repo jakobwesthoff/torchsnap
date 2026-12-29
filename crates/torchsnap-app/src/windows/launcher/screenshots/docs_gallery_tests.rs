@@ -223,7 +223,11 @@ impl SystemSettings for SystemPanes {
         Ok(self.0.clone())
     }
 
-    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> torchsnap_platform::PlatformResult<()> {
+    fn open(
+        &self,
+        _pane: &SettingsPane,
+        _limit: &OpenLimit,
+    ) -> torchsnap_platform::PlatformResult<()> {
         Ok(())
     }
 }
@@ -311,7 +315,7 @@ fn a_fixture_without_panes_asks_the_system_for_none() {
 
         fn open(
             &self,
-            _pane_id: &str,
+            _pane: &SettingsPane,
             _limit: &OpenLimit,
         ) -> torchsnap_platform::PlatformResult<()> {
             Err(PlatformError::failed("SystemSettings::open", "asked"))

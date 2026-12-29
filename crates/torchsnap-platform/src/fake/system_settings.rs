@@ -13,7 +13,7 @@ impl SystemSettings for Fake {
     }
 
     // The fake answers at once, so no limit is ever reached.
-    fn open(&self, pane_id: &str, _limit: &OpenLimit) -> PlatformResult<()> {
-        self.record("SystemSettings::open", pane_id)
+    fn open(&self, pane: &SettingsPane, _limit: &OpenLimit) -> PlatformResult<()> {
+        self.record("SystemSettings::open", &pane.id)
     }
 }

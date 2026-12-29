@@ -382,7 +382,7 @@ fn a_listed_pane_opens_by_launching_its_file() {
     let listed = panes.panes().expect("listed");
 
     panes
-        .open("gnome-display-panel.desktop", &OpenLimit::none())
+        .open(&listed[0], &OpenLimit::none())
         .expect("launched");
 
     assert_eq!(
@@ -392,22 +392,4 @@ fn a_listed_pane_opens_by_launching_its_file() {
             listed[0].icon_source.display()
         )]
     );
-}
-
-#[test]
-fn a_pane_the_last_listing_did_not_have_does_not_open() {
-    let folders = Folders::new();
-    let fake = Fake::new();
-    let panes = panes_of(&folders, &["GNOME"], &[], &fake);
-    panes.panes().expect("an empty list");
-
-    let error = panes
-        .open("gnome-display-panel.desktop", &OpenLimit::none())
-        .expect_err("not listed");
-
-    assert_eq!(
-        error.into_cause().to_string(),
-        "no settings pane `gnome-display-panel.desktop` was listed"
-    );
-    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }

@@ -25,7 +25,7 @@ use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::{HostError, HostLaunchable};
 use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon, source_mtime};
 use torchsnap_platform::{
-    AppDiscovery, AppLauncher, IconImage, Icons, OpenLimit, Platform, PlatformResult,
+    AppDiscovery, AppLauncher, IconImage, Icons, OpenLimit, Platform, PlatformResult, SettingsPane,
     SystemSettings,
 };
 use torchsnap_storage::StorageKey;
@@ -78,8 +78,8 @@ fn launchable_id(system_id: &str) -> String {
 enum Target {
     /// The application at this path.
     Application(PathBuf),
-    /// The pane with this id of the system.
-    SettingsPane(String),
+    /// This pane of the system settings.
+    SettingsPane(SettingsPane),
 }
 
 /// One launchable a scan found, with what the host keeps of it.
@@ -258,13 +258,13 @@ impl PlatformLaunchables {
                     Found {
                         launchable: HostLaunchable {
                             id: launchable_id(&pane.id),
-                            name: pane.name,
-                            keywords: pane.keywords,
+                            name: pane.name.clone(),
+                            keywords: pane.keywords.clone(),
                             path: None,
                             icon: key.to_string(),
                         },
-                        target: Target::SettingsPane(pane.id),
-                        icon_source: pane.icon_source,
+                        icon_source: pane.icon_source.clone(),
+                        target: Target::SettingsPane(pane),
                         icon_key: key,
                         // System icons don't change between OS updates.
                         icon_source_mtime: None,

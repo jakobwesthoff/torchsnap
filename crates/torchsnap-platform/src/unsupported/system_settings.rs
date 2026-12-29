@@ -13,7 +13,7 @@ impl SystemSettings for Unsupported {
         })
     }
 
-    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> PlatformResult<()> {
+    fn open(&self, _pane: &SettingsPane, _limit: &OpenLimit) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "SystemSettings::open",
         })

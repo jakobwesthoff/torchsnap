@@ -9,11 +9,9 @@
 //! `gnome-display-panel.desktop` runs `gnome-control-center display`, and
 //! an open Settings window switches to that pane.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use crate::{AppLauncher, OpenLimit, PlatformError, PlatformResult, SettingsPane, SystemSettings};
+use crate::{AppLauncher, OpenLimit, PlatformResult, SettingsPane, SystemSettings};
 
 use super::DesktopEntries;
 use super::keywords::keywords_of;
@@ -25,17 +23,11 @@ const PANE_CATEGORIES: &[&str] = &["X-GNOME-Settings-Panel"];
 pub struct DesktopPanes {
     entries: DesktopEntries,
     launcher: Arc<dyn AppLauncher>,
-    /// The `.desktop` file of each pane the last `panes()` listed, by id.
-    files: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl DesktopPanes {
     pub fn new(entries: DesktopEntries, launcher: Arc<dyn AppLauncher>) -> Self {
-        Self {
-            entries,
-            launcher,
-            files: Mutex::new(HashMap::new()),
-        }
+        Self { entries, launcher }
     }
 }
 
@@ -44,7 +36,7 @@ impl SystemSettings for DesktopPanes {
     /// GNOME, has an empty list.
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>> {
         let languages = self.entries.languages();
-        let panes: Vec<SettingsPane> = self
+        Ok(self
             .entries
             .scan()
             .into_iter()
@@ -64,27 +56,10 @@ impl SystemSettings for DesktopPanes {
                     icon_source: entry.file.path,
                 })
             })
-            .collect();
-        *self.files.lock().unwrap_or_else(PoisonError::into_inner) = panes
-            .iter()
-            .map(|pane| (pane.id.clone(), pane.icon_source.clone()))
-            .collect();
-        Ok(panes)
+            .collect())
     }
 
-    fn open(&self, pane_id: &str, limit: &OpenLimit) -> PlatformResult<()> {
-        let file = self
-            .files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(pane_id)
-            .cloned()
-            .ok_or_else(|| {
-                PlatformError::failed(
-                    "SystemSettings::open",
-                    format!("no settings pane `{pane_id}` was listed"),
-                )
-            })?;
-        self.launcher.launch(&file, limit)
+    fn open(&self, pane: &SettingsPane, limit: &OpenLimit) -> PlatformResult<()> {
+        self.launcher.launch(&pane.icon_source, limit)
     }
 }
