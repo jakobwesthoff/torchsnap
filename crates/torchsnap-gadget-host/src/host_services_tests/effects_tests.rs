@@ -4,7 +4,7 @@
 
 //! The effects of an executed action.
 
-use super::super::tests::{MockGadget, scored_entry};
+use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -76,10 +76,7 @@ fn execute_with(
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    fixture
-        .host
-        .entry_store
-        .insert(generation, &gid("gadget-a"), &[entry]);
+    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
 
     let effects = fixture
         .host
@@ -120,10 +117,7 @@ fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::co
     entry.actions = Actions::new()
         .primary("Do", "do-it".to_string())
         .open_settings("settings".to_string());
-    fixture
-        .host
-        .entry_store
-        .insert(generation, &gid("gadget-a"), &[entry]);
+    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
     fixture
         .host
         .execute(&address("gadget-a", item_id), slot, None)
@@ -159,7 +153,7 @@ fn opening_the_settings_of_a_row_in_the_prefix_of_the_views_warns_of_nothing() {
 }
 
 #[test]
-fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget() {
+fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the_gadget() {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
     let collector = Collector::new(true);
@@ -173,7 +167,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget
     assert_eq!(effects, []);
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Debug);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(

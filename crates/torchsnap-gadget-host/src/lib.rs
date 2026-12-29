@@ -43,15 +43,14 @@ use torchsnap_base::settings::{
     GadgetKey, SettingsInit, SettingsStore, enabled_key, gadget_key_prefix, gadget_setting_key,
     parse_gadget_key,
 };
-use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Effect, GadgetResponse, InlineAnswer, InlineOffer, InlineView, ResultSource, ScoredEntry,
+    CatalogHit, Effect, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView, ResultSource,
     SearchMessage, SourcedEntry,
 };
-use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarget};
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
 };
@@ -1616,13 +1615,14 @@ impl GadgetHost {
         if !self.entry_store.is_current(generation) {
             return;
         }
-        let entries = self.match_catalogs(&searched.query).await;
+        let entries = Arc::new(self.match_catalogs(&searched.query).await);
 
         // The match took its time: the user may have typed on.
         if !self.entry_store.is_current(generation) {
             return;
         }
-        self.store_sourced_entries(generation, &entries);
+        self.entry_store
+            .insert(generation, ResultSource::Catalog, Arc::clone(&entries));
         if search
             .sink
             .send(SearchMessage::Refreshed {
@@ -1637,7 +1637,7 @@ impl GadgetHost {
 
     /// The catalog rows of the running gadgets for `query`, matched on the
     /// blocking pool.
-    async fn match_catalogs(&self, query: &str) -> Vec<SourcedEntry> {
+    async fn match_catalogs(&self, query: &str) -> Hits {
         let gadgets: Vec<Arc<dyn Gadget>> = self
             .slots
             .iter()
@@ -2112,7 +2112,7 @@ impl GadgetHost {
                     inline = take_inline(&mut response);
                     self.ranked_rows(generation, &source, response, RowOrder::OfTheGadget)
                 }
-                None => Vec::new(),
+                None => Arc::new(Hits::answered(Vec::new())),
             };
 
             torchsnap_base::best_effort::discard(
@@ -2150,12 +2150,16 @@ impl GadgetHost {
         // Held until the batch is sent: a catalog that changes meanwhile is
         // matched again after it, and not dropped for want of a record.
         let keystroke = self.refresh.keystroke(&ResultSource::Catalog);
-        let catalog_results = self.match_catalogs(query).await;
+        let catalog_results = Arc::new(self.match_catalogs(query).await);
 
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
         // an empty catalog must still cross the wire.
-        self.store_sourced_entries(generation, &catalog_results);
+        self.entry_store.insert(
+            generation,
+            ResultSource::Catalog,
+            Arc::clone(&catalog_results),
+        );
         torchsnap_base::best_effort::discard(
             on_results.send(SearchMessage::SearchResults {
                 source: ResultSource::Catalog,
@@ -2281,7 +2285,7 @@ impl GadgetHost {
         source: &GadgetId,
         response: GadgetResponse,
         order: RowOrder,
-    ) -> Vec<SourcedEntry> {
+    ) -> Arc<Hits> {
         let mut entries = process_gadget_response(response, source);
         self.frecency.apply_scores(source, &mut entries);
         match order {
@@ -2290,8 +2294,13 @@ impl GadgetHost {
             }
             RowOrder::Merged => entries.sort_by(|a, b| a.cmp_sort_key(b)),
         }
-        self.store_sourced_entries(generation, &entries);
-        entries
+        let hits = Arc::new(Hits::answered(entries));
+        self.entry_store.insert(
+            generation,
+            ResultSource::Gadget { id: source.clone() },
+            Arc::clone(&hits),
+        );
+        hits
     }
 
     /// The slot of the gadget `id`, while the gadget runs.
@@ -2299,19 +2308,6 @@ impl GadgetHost {
         self.slots
             .iter()
             .find(|slot| slot.gadget.id() == id && slot.is_active())
-    }
-
-    /// Insert all entries from a `SourcedEntry` slice into the
-    /// entry store, grouped by their `source` field. `generation`
-    /// is the search that produced them.
-    fn store_sourced_entries(&self, generation: SearchGeneration, entries: &[SourcedEntry]) {
-        for entry in entries {
-            self.entry_store.insert(
-                generation,
-                &entry.source,
-                std::slice::from_ref(&entry.inner),
-            );
-        }
     }
 
     /// Where `query` goes: plain, behind a gadget's search prefix, or
@@ -2499,69 +2495,75 @@ impl GadgetHost {
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
         query: &str,
-    ) -> Vec<SourcedEntry> {
+    ) -> Hits {
         let matcher = torchsnap_gadget_ui::ui::Matcher::new(query);
-        let mut results = Vec::new();
+        let mut lists = Vec::new();
+        let mut ranked: Vec<CatalogHit> = Vec::new();
 
         for gadget in gadgets {
             // Disabled gadgets are already filtered out by the caller.
             let source = gadget.id().clone();
 
-            // Track where this gadget's results start so we can
+            // Track where this gadget's hits start so we can
             // apply frecency scores to just this slice afterwards.
-            let gadget_start = results.len();
+            let gadget_start = ranked.len();
 
             let Some(entries) = call_in_search(console, &source, "entries", || gadget.entries())
             else {
                 continue;
             };
-            // The row draws the title cleaned. Highlight offsets must
-            // count the characters it keeps, so the match runs on the
-            // cleaned title. A plain title, as nearly all are, is
-            // borrowed as it is; titles of WASM catalogs are cleaned
-            // already.
-            let titles: Vec<Cow<'_, str>> = entries
-                .iter()
-                .map(|entry| torchsnap_ui_kit::text::clean_line_cow(&entry.title))
-                .collect();
-            let mut texts: Vec<&str> = Vec::new();
+            let list = index_u32(lists.len());
+            let mut texts: Vec<Cow<'_, str>> = Vec::new();
 
-            for (entry, title) in entries.iter().zip(&titles) {
+            for (at, entry) in entries.iter().enumerate() {
+                // The row draws the title cleaned, and its marks are
+                // counted in that text, so the match runs on it too. A
+                // plain title, as nearly all are, is borrowed as it is;
+                // titles of WASM catalogs are cleaned already.
                 texts.clear();
-                texts.push(title);
-                texts.extend(entry.keywords.iter().map(String::as_str));
+                texts.push(torchsnap_ui_kit::text::clean_line_cow(&entry.title));
+                texts.extend(entry.keywords.iter().map(|keyword| keyword.as_str().into()));
                 let Some(score) = matcher.score(&texts) else {
                     continue;
                 };
-
-                // Empty for an entry only its keywords hold, as a
-                // keyword is not drawn.
-                let title_positions = Utf16Positions(matcher.highlights(title));
-
-                results.push(SourcedEntry::new(
-                    source.clone(),
-                    ScoredEntry {
-                        id: entry.id.clone(),
-                        title: title.as_ref().to_owned(),
-                        subtitle: entry.subtitle.clone(),
-                        icon: entry.icon.clone(),
-                        score,
-                        title_positions,
-                        subtitle_positions: Utf16Positions::empty(),
-                        actions: entry.actions.clone(),
-                    },
-                ));
+                ranked.push(CatalogHit {
+                    list,
+                    entry: index_u32(at),
+                    score,
+                });
             }
+            drop(texts);
 
-            // Apply frecency bonuses to this gadget's results.
-            frecency.apply_scores(&source, &mut results[gadget_start..]);
+            // Apply frecency bonuses to this gadget's hits.
+            let mut used: Vec<UsedHit<'_>> = ranked[gadget_start..]
+                .iter_mut()
+                .map(|hit| UsedHit {
+                    id: &entries[hit.entry as usize].id,
+                    score: &mut hit.score,
+                })
+                .collect();
+            frecency.apply_scores(&source, &mut used);
+            drop(used);
+
+            lists.push((source, entries));
         }
 
-        // Sort catalog results by the deterministic composite key
-        // before sending to the launcher.
-        results.sort_by(|a, b| a.cmp_sort_key(b));
+        // Sort catalog hits by the composite key of `cmp_sort_key` before
+        // they go to the launcher.
+        ranked.sort_by(|a, b| {
+            let (a_source, a_entries) = &lists[a.list as usize];
+            let (b_source, b_entries) = &lists[b.list as usize];
+            b.score
+                .cmp(&a.score)
+                .then_with(|| a_source.cmp(b_source))
+                .then_with(|| {
+                    a_entries[a.entry as usize]
+                        .id
+                        .cmp(&b_entries[b.entry as usize].id)
+                })
+        });
 
-        results
+        Hits::matched(matcher, lists, ranked)
     }
 
     // =========================================================
@@ -2607,10 +2609,10 @@ impl GadgetHost {
             Err(Unresolved::UnknownEntry) => {
                 torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
-                    Error,
+                    Debug,
                     "gadget.execute",
                     entry = item_id.as_str();
-                    "Entry '{item_id}' of {source} is not in the entry store (bug: the UI should only execute entries from the current search)"
+                    "Entry '{item_id}' of {source} is not among the rows of the search, nothing ran: a refresh may have taken it off"
                 );
                 return Ok(Vec::new());
             }
@@ -2913,7 +2915,7 @@ fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Va
 
 /// Why an execute request found no command to run.
 #[derive(Debug, PartialEq, Eq)]
-enum Unresolved {
+pub(crate) enum Unresolved {
     /// The entry is not in the current search's entry store.
     UnknownEntry,
     /// The entry has no action in the requested slot.
@@ -2956,27 +2958,36 @@ fn resolve_and_record_use(
     entry: &EntryRef,
     slot: Slot,
 ) -> Result<String, Unresolved> {
-    let command = resolve_command(store, entry, slot)?;
+    let command = store.command(entry, slot)?;
     if slot != Slot::OpenSettings && records_use(&entry.item) {
         frecency.record(entry);
     }
     Ok(command)
 }
 
-/// The command of the action in `slot` of the stored entry.
-fn resolve_command(store: &EntryStore, entry: &EntryRef, slot: Slot) -> Result<String, Unresolved> {
-    let entry = store.get(entry).ok_or(Unresolved::UnknownEntry)?;
-    entry
-        .actions
-        .iter()
-        .find(|(filled, _)| *filled == slot)
-        .map(|(_, action)| action.command.clone())
-        .ok_or(Unresolved::EmptySlot)
-}
-
 // =========================================================
 // Search Helpers (standalone for testability)
 // =========================================================
+
+/// A position in a list of a search, as a [`CatalogHit`] holds it.
+fn index_u32(at: usize) -> u32 {
+    u32::try_from(at).expect("a catalog holds far fewer entries than a u32 counts")
+}
+
+/// A catalog hit as the frecency bonus sees it.
+struct UsedHit<'a> {
+    id: &'a ItemId,
+    score: &'a mut u32,
+}
+
+impl FrecencyTarget for UsedHit<'_> {
+    fn item_id(&self) -> &ItemId {
+        self.id
+    }
+    fn boost_score(&mut self, bonus: u32) {
+        *self.score = self.score.saturating_add(bonus);
+    }
+}
 
 /// The rows of a `GadgetResponse`, each tagged with the gadget that
 /// answered.

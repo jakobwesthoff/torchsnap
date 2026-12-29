@@ -265,12 +265,17 @@ A search sends these messages:
   arrive after `Done`.
 - `Done` ends the search.
 
+A batch of rows travels as `Hits`: the rows of one source for one query,
+best first. For a gadget's answer it holds the rows themselves. For the
+catalogs it points into the published lists, so a match copies no entry,
+and it marks the matched letters of a title only when the row is read.
+
 The host never cancels a search. The next keystroke starts the next
 search, and the older one runs to its end. To keep old rows out, each
 search gets a generation number from the entry store
-(`EntryStore::begin_search`). The entry store holds the rows of the
-current search, so a row's action can be found when the user runs it. It
-drops whatever arrives for an older generation.
+(`EntryStore::begin_search`). The entry store holds the batches of the
+current search as they were sent, so a row's action can be found when the
+user runs it. It drops whatever arrives for an older generation.
 
 Before the host asks anyone, it decides where the query goes.
 

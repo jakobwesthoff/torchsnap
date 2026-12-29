@@ -23,7 +23,7 @@ fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
         .secondary("Show", "show".to_owned());
     actions.primary = actions.primary.map(torchsnap_ui_kit::Action::destructive);
     assert_eq!(
-        convert_actions(&actions),
+        Action::filled(&actions),
         [
             crate::ports::launcher::Action::labeled(Slot::Primary, "Empty").destructive(),
             crate::ports::launcher::Action::labeled(Slot::Secondary, "Show"),
@@ -93,6 +93,13 @@ fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
     );
 }
 
+/// The one row `entry` of an answer of `gadget`.
+fn answered(gadget: &str, entry: core_types::ScoredEntry) -> Arc<core_types::Hits> {
+    Arc::new(core_types::Hits::answered(vec![
+        core_types::SourcedEntry::new(gid(gadget), entry),
+    ]))
+}
+
 #[test]
 fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
     let entry = torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
@@ -107,7 +114,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
     };
     let message = core_types::SearchMessage::Refreshed {
         source: ResultSource::Gadget { id: gid("weather") },
-        entries: vec![core_types::SourcedEntry::new(gid("weather"), entry)],
+        entries: answered("weather", entry),
     };
 
     let SearchMessage::Refreshed { source, entries } = convert_message(message) else {
@@ -124,7 +131,7 @@ fn a_gadget_named_catalog_keeps_its_batch_apart_from_the_catalogs() {
     let source_of = |source| {
         let message = core_types::SearchMessage::SearchResults {
             source,
-            entries: Vec::new(),
+            entries: Arc::new(core_types::Hits::answered(Vec::new())),
         };
         let SearchMessage::Results { source, .. } = convert_message(message) else {
             panic!("results stay results");
@@ -152,7 +159,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
     };
     let message = core_types::SearchMessage::Refreshed {
         source: ResultSource::Gadget { id: gid("smileys") },
-        entries: vec![core_types::SourcedEntry::new(gid("smileys"), entry)],
+        entries: answered("smileys", entry),
     };
 
     let SearchMessage::Refreshed { entries, .. } = convert_message(message) else {

@@ -5,8 +5,11 @@
 use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::memory::MemorySettings;
+use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, NativeOutcome, ScoredEntry,
+};
 use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -312,7 +315,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     frecency.record(&address("catalog-gadget", "greet"));
 
     let search = |gadget: &Arc<dyn Gadget>, query: &str| {
-        let hits = GadgetHost::search_catalogs_static(
+        let hits = catalog_rows(
             &torchsnap_base::console::testing::quiet_console(),
             std::slice::from_ref(gadget),
             &frecency,
@@ -320,7 +323,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
         );
         // Everything a row shows. The commands are left out: the two
         // gadgets encode them differently.
-        hits.iter()
+        hits.into_iter()
             .map(|hit| {
                 let labels: Vec<_> = hit
                     .inner
@@ -349,7 +352,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     // The values the native path gives, pinned: a title match is
     // highlighted, a keyword match is not, and the use above lifts the
     // score.
-    let hits = GadgetHost::search_catalogs_static(
+    let hits = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
         &[Arc::clone(&wasm)],
         &frecency,
@@ -360,7 +363,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     assert_eq!(hits[0].inner.title_positions.0, vec![4, 5, 6, 7, 8]);
     let unlifted = {
         let (fresh, _fresh_dir) = FrecencyStore::for_tests();
-        GadgetHost::search_catalogs_static(
+        catalog_rows(
             &torchsnap_base::console::testing::quiet_console(),
             &[Arc::clone(&wasm)],
             &fresh,
@@ -370,7 +373,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
         .score
     };
     assert!(hits[0].inner.score > unlifted, "the use lifts the score");
-    let keyword = GadgetHost::search_catalogs_static(
+    let keyword = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
         &[Arc::clone(&wasm)],
         &frecency,
@@ -393,7 +396,7 @@ fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(
+    let hits = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
         &[native],
         &frecency,
@@ -418,7 +421,7 @@ fn a_decomposed_title_lights_the_letters_the_query_matched() {
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
-    let hits = GadgetHost::search_catalogs_static(
+    let hits = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
         &[native],
         &frecency,
@@ -445,12 +448,12 @@ fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Ve
     native.catalog_entries = entries;
     let native: Arc<dyn Gadget> = Arc::new(native);
     let (frecency, _dir) = FrecencyStore::for_tests();
-    GadgetHost::search_catalogs_static(
+    rows_of(&GadgetHost::search_catalogs_static(
         &torchsnap_base::console::testing::quiet_console(),
         &[native],
         &frecency,
         query,
-    )
+    ))
     .into_iter()
     .map(|hit| {
         (
@@ -548,30 +551,44 @@ fn the_words_of_a_query_may_fall_into_the_title_and_a_keyword() {
     assert!(catalog_hits(entries(), "code browser").is_empty());
 }
 
-// ---- resolve_command -------------------------------------
+// ---- the command of a row ---------------------------------
 
 fn store_with_entry(actions: Actions<String>) -> EntryStore {
     let store = EntryStore::new();
     let generation = store.begin_search();
     let mut entry = scored_entry("e1", 1);
     entry.actions = actions;
-    store.insert(generation, &gid("gadget-a"), &[entry]);
+    keep_answer(&store, generation, "gadget-a", entry);
     store
 }
 
+/// Keeps `entry` as the answer of `gadget`.
+pub(super) fn keep_answer(
+    store: &EntryStore,
+    generation: SearchGeneration,
+    gadget: &str,
+    entry: ScoredEntry,
+) {
+    store.insert(
+        generation,
+        ResultSource::Gadget { id: gid(gadget) },
+        Arc::new(Hits::answered(vec![SourcedEntry::new(gid(gadget), entry)])),
+    );
+}
+
 #[test]
-fn resolve_command_returns_the_command_in_the_slot() {
+fn the_command_in_the_slot_of_a_row_is_found() {
     let store = store_with_entry(
         Actions::new()
             .primary("Join", "join".to_string())
             .copy("copy".to_string()),
     );
     assert_eq!(
-        resolve_command(&store, &address("gadget-a", "e1"), Slot::Copy),
+        store.command(&address("gadget-a", "e1"), Slot::Copy),
         Ok("copy".to_string())
     );
     assert_eq!(
-        resolve_command(&store, &address("gadget-a", "e1"), Slot::Primary),
+        store.command(&address("gadget-a", "e1"), Slot::Primary),
         Ok("join".to_string())
     );
 }
@@ -608,7 +625,7 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     let generation = store.begin_search();
     let mut entry = scored_entry("view:picker:a", 1);
     entry.actions = Actions::new().primary("Join", "join".to_string());
-    store.insert(generation, &gid("gadget-a"), &[entry]);
+    keep_answer(&store, generation, "gadget-a", entry);
 
     let command = resolve_and_record_use(
         &store,
@@ -666,23 +683,23 @@ fn opening_settings_records_nothing() {
 }
 
 #[test]
-fn resolve_command_reports_an_empty_slot() {
+fn an_empty_slot_is_reported() {
     let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
-        resolve_command(&store, &address("gadget-a", "e1"), Slot::Delete),
+        store.command(&address("gadget-a", "e1"), Slot::Delete),
         Err(Unresolved::EmptySlot)
     );
 }
 
 #[test]
-fn resolve_command_reports_an_unknown_entry() {
+fn an_unknown_row_is_reported() {
     let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
-        resolve_command(&store, &address("gadget-a", "missing"), Slot::Primary),
+        store.command(&address("gadget-a", "missing"), Slot::Primary),
         Err(Unresolved::UnknownEntry)
     );
     assert_eq!(
-        resolve_command(&store, &address("gadget-b", "e1"), Slot::Primary),
+        store.command(&address("gadget-b", "e1"), Slot::Primary),
         Err(Unresolved::UnknownEntry)
     );
 }
@@ -3309,4 +3326,38 @@ pub(crate) mod setting_dispatch {
             "the next save writes the switch the failed one held in memory"
         );
     }
+}
+
+/// The rows of `hits`, as values a test can compare.
+pub(super) fn rows_of(hits: &Hits) -> Vec<SourcedEntry> {
+    (0..hits.len())
+        .map(|at| {
+            let row = hits.row(at);
+            SourcedEntry::new(
+                row.source.clone(),
+                ScoredEntry {
+                    id: row.id.clone(),
+                    subtitle: row.subtitle.map(str::to_owned),
+                    icon: row.icon.cloned(),
+                    score: row.score,
+                    title_positions: Utf16Positions(hits.title_marks(at).into_owned()),
+                    subtitle_positions: Utf16Positions(hits.subtitle_marks(at).to_vec()),
+                    actions: row.actions.clone(),
+                    title: row.title.into_owned(),
+                },
+            )
+        })
+        .collect()
+}
+
+/// The catalog rows `gadgets` have for `query`.
+fn catalog_rows(
+    console: &Log,
+    gadgets: &[Arc<dyn Gadget>],
+    frecency: &FrecencyStore,
+    query: &str,
+) -> Vec<SourcedEntry> {
+    rows_of(&GadgetHost::search_catalogs_static(
+        console, gadgets, frecency, query,
+    ))
 }

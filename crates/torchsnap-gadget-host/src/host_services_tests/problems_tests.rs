@@ -4,7 +4,7 @@
 
 //! The problems a gadget reports.
 
-use super::super::tests::{MockGadget, scored_entry};
+use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -226,10 +226,7 @@ fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    fixture
-        .host
-        .entry_store
-        .insert(generation, &gid("gadget-a"), &[entry]);
+    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
     prepare(&fixture);
     fixture
         .host

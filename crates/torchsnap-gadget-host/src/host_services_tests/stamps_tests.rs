@@ -4,7 +4,7 @@
 
 //! User stamps.
 
-use super::super::tests::scored_entry;
+use super::super::tests::{keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -32,10 +32,7 @@ fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
     let generation = fixture.host.entry_store.begin_search();
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    fixture
-        .host
-        .entry_store
-        .insert(generation, &gid("stamper"), &[entry]);
+    keep_answer(&fixture.host.entry_store, generation, "stamper", entry);
 
     fixture
         .host

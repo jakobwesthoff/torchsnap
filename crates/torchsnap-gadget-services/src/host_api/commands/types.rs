@@ -10,9 +10,13 @@
 // own launcher types.
 // =========================================================
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use crate::host_api::frecency::FrecencyTarget;
 use torchsnap_base::unicode::Utf16Positions;
-use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_ui::ui::Matcher;
 use torchsnap_ui_kit::{Actions, Icon};
 
 use crate::host_api::entry_icon::EntryIcon;
@@ -139,8 +143,8 @@ impl FrecencyTarget for ScoredEntry {
 }
 
 /// A raw catalog entry before scoring. Internal to the Rust side —
-/// gadgets produce these, the catalog registry scores them, and
-/// `SourcedEntry` is what reaches the launcher.
+/// gadgets produce these, the host scores them, and [`Hits`] is what
+/// reaches the launcher.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogEntry<C = String, I = EntryIcon> {
     pub id: ItemId,
@@ -188,9 +192,8 @@ impl<C, I> CatalogEntry<C, I> {
     }
 }
 
-/// A `ScoredEntry` attributed to its originating gadget, ready
-/// for the launcher.
-///
+/// A `ScoredEntry` attributed to its originating gadget: one row of a
+/// gadget's answer.
 #[derive(Debug, Clone)]
 pub struct SourcedEntry {
     /// Which gadget produced this entry (gadget ID).
@@ -224,6 +227,174 @@ impl FrecencyTarget for SourcedEntry {
     }
     fn boost_score(&mut self, bonus: u32) {
         self.inner.score = self.inner.score.saturating_add(bonus);
+    }
+}
+
+// =========================================================
+// The rows of a search
+// =========================================================
+
+/// The rows one source has for one query, best first.
+///
+/// Shared by the entry store, which runs a row, and the launcher, which
+/// draws it. A row reads as it did when the query was answered, whatever
+/// a gadget published since.
+#[derive(Debug)]
+pub struct Hits {
+    kind: Kind,
+}
+
+#[derive(Debug)]
+enum Kind {
+    /// The host matched the published lists. A hit points into them, so a
+    /// match copies no entry.
+    Matched {
+        /// Marks the letters of a row when it is read.
+        matcher: Matcher,
+        lists: Vec<(GadgetId, Arc<[CatalogEntry]>)>,
+        ranked: Vec<CatalogHit>,
+    },
+    /// A gadget answered the query with these rows.
+    Answered(Vec<SourcedEntry>),
+}
+
+/// One matched entry: where it stands and what it scored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CatalogHit {
+    /// The list, among those given to [`Hits::matched`].
+    pub list: u32,
+    /// The entry within that list.
+    pub entry: u32,
+    pub score: u32,
+}
+
+/// One row of [`Hits`], lent.
+#[derive(Debug)]
+pub struct Row<'a> {
+    pub source: &'a GadgetId,
+    pub id: &'a ItemId,
+    /// As the row draws it. Borrowed unless the entry's title is not a
+    /// clean line.
+    pub title: Cow<'a, str>,
+    pub subtitle: Option<&'a str>,
+    pub icon: Option<&'a EntryIcon>,
+    pub actions: &'a Actions<String>,
+    pub score: u32,
+}
+
+impl Hits {
+    /// The hits of a match against the published lists, in the order they
+    /// are shown. `matcher` is the one that scored them.
+    pub fn matched(
+        matcher: Matcher,
+        lists: Vec<(GadgetId, Arc<[CatalogEntry]>)>,
+        ranked: Vec<CatalogHit>,
+    ) -> Self {
+        Self {
+            kind: Kind::Matched {
+                matcher,
+                lists,
+                ranked,
+            },
+        }
+    }
+
+    /// The rows of a gadget's answer, in the order they are shown.
+    pub fn answered(rows: Vec<SourcedEntry>) -> Self {
+        Self {
+            kind: Kind::Answered(rows),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.kind {
+            Kind::Matched { ranked, .. } => ranked.len(),
+            Kind::Answered(rows) => rows.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The score and gadget of the row at `at`, what a list of several
+    /// sources sorts by. Unlike [`Self::row`] it never cleans a title.
+    ///
+    /// Panics when `at` is not below [`Self::len`], as every reader of a
+    /// row does.
+    pub fn rank(&self, at: usize) -> (u32, &GadgetId) {
+        match &self.kind {
+            Kind::Matched { lists, ranked, .. } => {
+                let hit = ranked[at];
+                (hit.score, &lists[hit.list as usize].0)
+            }
+            Kind::Answered(rows) => (rows[at].inner.score, &rows[at].source),
+        }
+    }
+
+    pub fn row(&self, at: usize) -> Row<'_> {
+        match &self.kind {
+            Kind::Matched { lists, ranked, .. } => {
+                let hit = ranked[at];
+                let (source, entries) = &lists[hit.list as usize];
+                let entry = &entries[hit.entry as usize];
+                Row {
+                    source,
+                    id: &entry.id,
+                    title: torchsnap_ui_kit::text::clean_line_cow(&entry.title),
+                    subtitle: entry.subtitle.as_deref(),
+                    icon: entry.icon.as_ref(),
+                    actions: &entry.actions,
+                    score: hit.score,
+                }
+            }
+            Kind::Answered(rows) => {
+                let SourcedEntry { source, inner } = &rows[at];
+                Row {
+                    source,
+                    id: &inner.id,
+                    title: Cow::Borrowed(&inner.title),
+                    subtitle: inner.subtitle.as_deref(),
+                    icon: inner.icon.as_ref(),
+                    actions: &inner.actions,
+                    score: inner.score,
+                }
+            }
+        }
+    }
+
+    /// The letters of the title the query matched, as UTF-16 offsets: the
+    /// matcher's for a matched entry, the gadget's own for an answer. None
+    /// are marked for an entry only its keywords hold, as a keyword is not
+    /// drawn.
+    pub fn title_marks(&self, at: usize) -> Cow<'_, [u32]> {
+        match &self.kind {
+            Kind::Matched { matcher, .. } => Cow::Owned(matcher.highlights(&self.row(at).title)),
+            Kind::Answered(rows) => Cow::Borrowed(&rows[at].inner.title_positions.0),
+        }
+    }
+
+    /// The marks of the subtitle. A matched entry has none, as the host
+    /// matches titles and keywords only.
+    pub fn subtitle_marks(&self, at: usize) -> &[u32] {
+        match &self.kind {
+            Kind::Matched { .. } => &[],
+            Kind::Answered(rows) => &rows[at].inner.subtitle_positions.0,
+        }
+    }
+
+    /// Where the row `address` stands. A walk over the rows, meant for an
+    /// action and not for a key press.
+    pub fn find(&self, address: &EntryRef) -> Option<usize> {
+        match &self.kind {
+            Kind::Matched { lists, ranked, .. } => ranked.iter().position(|hit| {
+                let (source, entries) = &lists[hit.list as usize];
+                *source == address.gadget && entries[hit.entry as usize].id == address.item
+            }),
+            Kind::Answered(rows) => rows
+                .iter()
+                .position(|row| row.source == address.gadget && row.inner.id == address.item),
+        }
     }
 }
 
@@ -322,12 +493,10 @@ pub enum InlineAnswer {
 /// sources (catalogs and query gadgets alike). The launcher
 /// merges each message into its accumulated sorted array using
 /// the same algorithm — no special-casing needed.
-// The size gap between `SearchResults` and `Done` is large, but
-// these values are transient — created, sent through a sink,
-// and dropped immediately. They are never stored in
-// collections or passed around by value in hot paths, so the
-// extra stack space of `Done` matching `SearchResults` is not
-// a practical concern.
+// The size gap between `Inline` and `Done` is large, but these values
+// are transient: created, sent through a sink, and dropped at once.
+// They are never stored in collections or passed around by value in hot
+// paths, so the extra stack space of `Done` is not a practical concern.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum SearchMessage {
@@ -337,7 +506,7 @@ pub enum SearchMessage {
         /// this so a source going from results to empty on a
         /// later keystroke can evict its prior entries.
         source: ResultSource,
-        entries: Vec<SourcedEntry>,
+        entries: Arc<Hits>,
     },
     /// The inline view that wins for the search on screen, or `None` when
     /// no gadget offers one. The first one of a search is definitive: the
@@ -355,7 +524,7 @@ pub enum SearchMessage {
     /// `source`.
     Refreshed {
         source: ResultSource,
-        entries: Vec<SourcedEntry>,
+        entries: Arc<Hits>,
     },
     Done,
 }
@@ -372,6 +541,10 @@ pub enum ResultSource {
 #[cfg(test)]
 #[path = "types_scored_entry_tests.rs"]
 mod scored_entry_tests;
+
+#[cfg(test)]
+#[path = "types_hits_tests.rs"]
+mod hits_tests;
 
 #[cfg(test)]
 #[path = "types_native_outcome_tests.rs"]

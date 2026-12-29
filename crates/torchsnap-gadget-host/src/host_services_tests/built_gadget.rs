@@ -161,7 +161,7 @@ pub(super) fn row(host: &GadgetHost, gadget: Built, query: &str, item: &str) -> 
             .iter()
             .any(|message| {
                 matches!(message, SearchMessage::SearchResults { entries, .. }
-                    if entries.iter().any(|entry| entry.inner.id.as_str() == item))
+                    if (0..entries.len()).any(|at| entries.row(at).id.as_str() == item))
             });
         if found {
             return EntryRef::new(gid(gadget.id), ItemId::new(item));

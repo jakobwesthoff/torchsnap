@@ -5,12 +5,14 @@
 // =========================================================
 // Entry Store
 //
-// Holds the `ScoredEntry` values from the most recent search
-// cycle so `GadgetHost::execute()` can look up the full entry
-// by its `EntryRef` and pass it to the gadget.
+// Holds the rows of the most recent search, so
+// `GadgetHost::execute()` can look up the command behind the row
+// an `EntryRef` names. It keeps the batches as they were sent,
+// shared with the launcher: one per source, a later one in place
+// of the earlier.
 //
 // Write path: `GadgetHost::search()` starts a generation with
-// `begin_search()` and inserts each gadget's results as they
+// `begin_search()` and inserts each source's rows as they
 // arrive. Every keystroke starts a new `search()` without
 // cancelling the previous one, so results of an older search
 // can still arrive after a newer one has begun. Each insert
@@ -18,21 +20,22 @@
 // drops inserts from any generation but the current one.
 //
 // Read path: `GadgetHost::execute()` on a `spawn_blocking`
-// thread looks up the entry to pass to the gadget.
+// thread looks up the command to pass to the gadget. It walks the
+// batches once per action.
 //
 // `RwLock` matches this single-writer / rare-reader pattern
 // without pulling in a concurrent map dependency. The
-// generation lives under the same lock as the map, so the
+// generation lives under the same lock as the batches, so the
 // check and the insert cannot interleave with a new search.
 // =========================================================
 
-use std::collections::HashMap;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use torchsnap_gadget_services::host_api::commands::types::ScoredEntry;
+use crate::Unresolved;
+use torchsnap_gadget_services::host_api::commands::types::{Hits, ResultSource};
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 
 /// The one inline view on screen, kept apart from the rows: a row whose
@@ -57,7 +60,8 @@ pub enum InlineUnresolved {
 
 struct Inner {
     generation: SearchGeneration,
-    entries: HashMap<EntryRef, ScoredEntry>,
+    /// The rows of the search as they were sent, one batch per source.
+    batches: Vec<(ResultSource, Arc<Hits>)>,
     inline: Option<InlineSlot>,
 }
 
@@ -76,7 +80,7 @@ impl EntryStore {
         Self {
             inner: RwLock::new(Inner {
                 generation: SearchGeneration::default(),
-                entries: HashMap::new(),
+                batches: Vec::new(),
                 inline: None,
             }),
         }
@@ -87,7 +91,7 @@ impl EntryStore {
     pub fn begin_search(&self) -> SearchGeneration {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         inner.generation = inner.generation.next();
-        inner.entries.clear();
+        inner.batches.clear();
         inner.inline = None;
         inner.generation
     }
@@ -101,19 +105,15 @@ impl EntryStore {
             == generation
     }
 
-    /// Insert the entries of `gadget`, produced by the search
-    /// of `generation`. Dropped when a newer search has started.
-    pub fn insert(&self, generation: SearchGeneration, gadget: &GadgetId, entries: &[ScoredEntry]) {
+    /// Keep `hits` as the rows of `source`, in place of its earlier ones.
+    /// Dropped when a newer search has started.
+    pub fn insert(&self, generation: SearchGeneration, source: ResultSource, hits: Arc<Hits>) {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         if inner.generation != generation {
             return;
         }
-        for entry in entries {
-            inner.entries.insert(
-                EntryRef::new(gadget.clone(), entry.id.clone()),
-                entry.clone(),
-            );
-        }
+        inner.batches.retain(|(held, _)| *held != source);
+        inner.batches.push((source, hits));
     }
 
     /// Keep the actions of the inline view that wins now, produced by the
@@ -171,11 +171,22 @@ impl EntryStore {
             .ok_or(InlineUnresolved::EmptySlot)
     }
 
-    /// Look up an entry. Returns a clone — the caller owns the returned
-    /// value and the store lock is released immediately.
-    pub fn get(&self, entry: &EntryRef) -> Option<ScoredEntry> {
+    /// The command of the action in `slot` of the row `address`. A row
+    /// that two sources hold reads as in the batch that came last.
+    pub fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, Unresolved> {
         let inner = self.inner.read().expect("entry store not poisoned");
-        inner.entries.get(entry).cloned()
+        let (hits, at) = inner
+            .batches
+            .iter()
+            .rev()
+            .find_map(|(_, hits)| hits.find(address).map(|at| (hits, at)))
+            .ok_or(Unresolved::UnknownEntry)?;
+        hits.row(at)
+            .actions
+            .iter()
+            .find(|(filled, _)| *filled == slot)
+            .map(|(_, action)| action.command.clone())
+            .ok_or(Unresolved::EmptySlot)
     }
 }
 

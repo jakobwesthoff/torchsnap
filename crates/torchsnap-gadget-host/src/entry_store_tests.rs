@@ -6,7 +6,38 @@ use super::*;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_services::host_api::commands::types::{ScoredEntry, SourcedEntry};
 use torchsnap_ui_kit::{Actions, Slot};
+
+/// The rows of an answer of `gadget`, as the store takes them.
+fn rows(gadget: &str, entries: &[ScoredEntry]) -> (ResultSource, Arc<Hits>) {
+    let rows = entries
+        .iter()
+        .map(|entry| SourcedEntry::new(gid(gadget), entry.clone()))
+        .collect();
+    (
+        ResultSource::Gadget { id: gid(gadget) },
+        Arc::new(Hits::answered(rows)),
+    )
+}
+
+fn insert(store: &EntryStore, generation: SearchGeneration, gadget: &str, entries: &[ScoredEntry]) {
+    let (source, hits) = rows(gadget, entries);
+    store.insert(generation, source, hits);
+}
+
+/// A row whose primary action runs `command`.
+fn worded(id: &str, command: &str) -> ScoredEntry {
+    ScoredEntry {
+        actions: Actions::new().primary("Open", command.to_owned()),
+        ..entry(id, 1)
+    }
+}
+
+/// The command of the primary action of the row, if the store holds it.
+fn run(store: &EntryStore, gadget: &str, id: &str) -> Option<String> {
+    store.command(&address(gadget, id), Slot::Primary).ok()
+}
 
 fn entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {
@@ -17,50 +48,47 @@ fn entry(id: &str, score: u32) -> ScoredEntry {
         score,
         title_positions: Utf16Positions::empty(),
         subtitle_positions: Utf16Positions::empty(),
-        actions: Actions::new(),
+        actions: Actions::new().primary("Open", id.to_owned()),
     }
 }
 
 #[test]
-fn insert_and_get_round_trip() {
+fn the_command_of_a_stored_row_is_found_by_its_address() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(
+    insert(
+        &store,
         generation,
-        &gid("gadget-a"),
+        "gadget-a",
         &[entry("e1", 100), entry("e2", 50)],
     );
-    let e1 = store.get(&address("gadget-a", "e1")).expect("e1 present");
-    assert_eq!(e1.id, ItemId::new("e1"));
-    assert_eq!(e1.score, 100);
-    let e2 = store.get(&address("gadget-a", "e2")).expect("e2 present");
-    assert_eq!(e2.id, ItemId::new("e2"));
-    assert_eq!(e2.score, 50);
+    assert_eq!(run(&store, "gadget-a", "e1").as_deref(), Some("e1"));
+    assert_eq!(run(&store, "gadget-a", "e2").as_deref(), Some("e2"));
 }
 
 #[test]
-fn get_returns_none_for_missing_entry() {
+fn a_row_that_was_not_sent_is_unknown() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(generation, &gid("gadget-a"), &[entry("e1", 100)]);
-    assert!(store.get(&address("gadget-a", "missing")).is_none());
+    insert(&store, generation, "gadget-a", &[entry("e1", 100)]);
+    assert!(run(&store, "gadget-a", "missing").is_none());
 }
 
 #[test]
-fn get_returns_none_for_missing_source() {
+fn a_row_of_another_gadget_is_unknown() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(generation, &gid("gadget-a"), &[entry("e1", 100)]);
-    assert!(store.get(&address("other-gadget", "e1")).is_none());
+    insert(&store, generation, "gadget-a", &[entry("e1", 100)]);
+    assert!(run(&store, "other-gadget", "e1").is_none());
 }
 
 #[test]
 fn begin_search_empties_the_store() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(generation, &gid("gadget-a"), &[entry("e1", 100)]);
+    insert(&store, generation, "gadget-a", &[entry("e1", 100)]);
     store.begin_search();
-    assert!(store.get(&address("gadget-a", "e1")).is_none());
+    assert!(run(&store, "gadget-a", "e1").is_none());
 }
 
 #[test]
@@ -88,8 +116,8 @@ fn insert_for_an_older_generation_is_dropped() {
     let store = EntryStore::new();
     let old = store.begin_search();
     store.begin_search();
-    store.insert(old, &gid("gadget-a"), &[entry("e1", 100)]);
-    assert!(store.get(&address("gadget-a", "e1")).is_none());
+    insert(&store, old, "gadget-a", &[entry("e1", 100)]);
+    assert!(run(&store, "gadget-a", "e1").is_none());
 }
 
 // The interleaving of two overlapping searches: S1 starts, S2
@@ -99,61 +127,87 @@ fn insert_for_an_older_generation_is_dropped() {
 fn overlapping_searches_keep_only_the_newer_results() {
     let store = EntryStore::new();
     let s1 = store.begin_search();
-    store.insert(s1, &gid("catalog"), &[entry("old-catalog", 10)]);
+    insert(&store, s1, "catalog", &[entry("old-catalog", 10)]);
     let s2 = store.begin_search();
-    store.insert(s2, &gid("gadget-a"), &[entry("shared", 200)]);
-    store.insert(
+    insert(&store, s2, "gadget-a", &[worded("shared", "new")]);
+    insert(
+        &store,
         s1,
-        &gid("gadget-a"),
-        &[entry("shared", 100), entry("old-only", 5)],
+        "gadget-a",
+        &[worded("shared", "old"), entry("old-only", 5)],
     );
 
-    let shared = store
-        .get(&address("gadget-a", "shared"))
-        .expect("s2 entry present");
-    assert_eq!(shared.score, 200, "s1 must not overwrite s2's entry");
-    assert!(store.get(&address("gadget-a", "old-only")).is_none());
-    assert!(store.get(&address("catalog", "old-catalog")).is_none());
+    assert_eq!(
+        run(&store, "gadget-a", "shared").as_deref(),
+        Some("new"),
+        "s1 must not overwrite s2's row"
+    );
+    assert!(run(&store, "gadget-a", "old-only").is_none());
+    assert!(run(&store, "catalog", "old-catalog").is_none());
 }
 
 #[test]
 fn same_id_different_sources_stored_independently() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(generation, &gid("gadget-a"), &[entry("shared-id", 100)]);
-    store.insert(generation, &gid("gadget-b"), &[entry("shared-id", 200)]);
-    let a = store
-        .get(&address("gadget-a", "shared-id"))
-        .expect("a present");
-    let b = store
-        .get(&address("gadget-b", "shared-id"))
-        .expect("b present");
-    assert_eq!(a.score, 100);
-    assert_eq!(b.score, 200);
+    insert(&store, generation, "gadget-a", &[worded("shared-id", "a")]);
+    insert(&store, generation, "gadget-b", &[worded("shared-id", "b")]);
+    assert_eq!(run(&store, "gadget-a", "shared-id").as_deref(), Some("a"));
+    assert_eq!(run(&store, "gadget-b", "shared-id").as_deref(), Some("b"));
 }
 
 #[test]
-fn insert_overwrites_previous_entries_for_same_key() {
+fn a_later_batch_of_a_source_replaces_the_earlier_one() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    store.insert(generation, &gid("gadget-a"), &[entry("e1", 100)]);
-    store.insert(generation, &gid("gadget-a"), &[entry("e1", 999)]);
-    let e = store.get(&address("gadget-a", "e1")).expect("e1 present");
-    assert_eq!(e.score, 999);
+    insert(
+        &store,
+        generation,
+        "gadget-a",
+        &[worded("e1", "before"), entry("gone", 1)],
+    );
+    insert(&store, generation, "gadget-a", &[worded("e1", "after")]);
+    assert_eq!(run(&store, "gadget-a", "e1").as_deref(), Some("after"));
+    assert!(run(&store, "gadget-a", "gone").is_none());
+}
+
+/// A gadget's answer and the catalogs can both hold one of its rows.
+#[test]
+fn a_row_of_two_sources_runs_as_in_the_batch_that_came_last() {
+    let store = EntryStore::new();
+    let generation = store.begin_search();
+    let (_, listed) = rows("gadget-a", &[worded("e1", "listed")]);
+    insert(&store, generation, "gadget-a", &[worded("e1", "answered")]);
+    store.insert(generation, ResultSource::Catalog, Arc::clone(&listed));
+    assert_eq!(run(&store, "gadget-a", "e1").as_deref(), Some("listed"));
+
+    insert(&store, generation, "gadget-a", &[worded("e1", "answered")]);
+    assert_eq!(run(&store, "gadget-a", "e1").as_deref(), Some("answered"));
+}
+
+#[test]
+fn an_empty_slot_of_a_row_is_named_apart_from_an_unknown_row() {
+    let store = EntryStore::new();
+    let generation = store.begin_search();
+    insert(&store, generation, "gadget-a", &[entry("e1", 1)]);
+
+    assert_eq!(
+        store.command(&address("gadget-a", "e1"), Slot::Secondary),
+        Err(Unresolved::EmptySlot)
+    );
+    assert_eq!(
+        store.command(&address("gadget-a", "e2"), Slot::Primary),
+        Err(Unresolved::UnknownEntry)
+    );
 }
 
 #[test]
 fn action_commands_round_trip() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    let mut e = entry("e1", 50);
-    e.actions = Actions::new().primary("Open", r#"{"OpenUrl":"https://example.com"}"#.to_string());
-    store.insert(generation, &gid("gadget-a"), &[e]);
-    let retrieved = store.get(&address("gadget-a", "e1")).expect("e1 present");
-    assert_eq!(
-        retrieved.actions.primary.map(|a| a.command).as_deref(),
-        Some(r#"{"OpenUrl":"https://example.com"}"#)
-    );
+    let command = r#"{"OpenUrl":"https://example.com"}"#;
+    insert(&store, generation, "gadget-a", &[worded("e1", command)]);
+    assert_eq!(run(&store, "gadget-a", "e1").as_deref(), Some(command));
 }
 
 // ---- the inline view's slot ----------------------------
@@ -268,9 +322,12 @@ fn clearing_the_inline_forgets_it_only_for_its_own_search() {
 fn a_row_with_the_inlines_key_is_a_different_entry() {
     let store = EntryStore::new();
     let generation = store.begin_search();
-    let mut row = entry("answer", 1);
-    row.actions = commands("row-command");
-    store.insert(generation, &gid("calc"), &[row]);
+    insert(
+        &store,
+        generation,
+        "calc",
+        &[worded("answer", "row-command")],
+    );
     store.insert_inline(
         generation,
         &gid("calc"),
@@ -280,15 +337,8 @@ fn a_row_with_the_inlines_key_is_a_different_entry() {
     );
 
     assert_eq!(
-        store
-            .get(&address("calc", "answer"))
-            .expect("the row stays")
-            .actions
-            .primary,
-        Some(torchsnap_ui_kit::Action::labeled(
-            "Do",
-            "row-command".to_owned()
-        ))
+        run(&store, "calc", "answer").as_deref(),
+        Some("row-command")
     );
     assert_eq!(
         store.inline_command(&gid("calc"), "answer", 7, Slot::Primary),

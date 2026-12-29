@@ -268,13 +268,16 @@ impl HeadlessControl {
         let sink = move |message: SearchMessage| -> Result<(), SinkClosed> {
             if let SearchMessage::SearchResults { entries: batch, .. } = message {
                 let mut entries = kept.lock().expect("not poisoned");
-                entries.extend(batch.into_iter().map(|entry| SnapshotEntry {
-                    source: entry.source,
-                    id: entry.inner.id,
-                    title: entry.inner.title,
-                    subtitle: entry.inner.subtitle,
-                    icon: None,
-                    actions: Vec::new(),
+                entries.extend((0..batch.len()).map(|at| {
+                    let row = batch.row(at);
+                    SnapshotEntry {
+                        source: row.source.clone(),
+                        id: row.id.clone(),
+                        title: row.title.into_owned(),
+                        subtitle: row.subtitle.map(str::to_owned),
+                        icon: None,
+                        actions: Vec::new(),
+                    }
                 }));
             }
             Ok(())

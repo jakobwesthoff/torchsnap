@@ -4,14 +4,14 @@
 
 //! The helpers and doubles that several modules of these tests share.
 
-use super::super::tests::scored_entry;
+use super::super::tests::{rows_of, scored_entry};
 use super::super::*;
 use std::sync::{LazyLock, Mutex};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, NativeOutcome, ViewRequest,
+    CatalogEntry, NativeOutcome, ScoredEntry, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
@@ -592,6 +592,15 @@ pub(super) fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mp
     (sink, received, arrived_rx)
 }
 
+/// The titles of a batch, joined by commas.
+fn row_titles(hits: &Hits) -> String {
+    rows_of(hits)
+        .into_iter()
+        .map(|row| row.inner.title)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// The messages of a search as lines, rows and inline views alike, in
 /// the order they came.
 pub(super) fn messages_of(received: &Received) -> Vec<String> {
@@ -600,25 +609,16 @@ pub(super) fn messages_of(received: &Received) -> Vec<String> {
         .expect("not poisoned")
         .iter()
         .map(|message| match message {
-            SearchMessage::SearchResults { entries, .. } => format!(
-                "results {}",
-                entries
-                    .iter()
-                    .map(|e| e.inner.title.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+            SearchMessage::SearchResults { entries, .. } => {
+                format!("results {}", row_titles(entries))
+            }
             SearchMessage::Refreshed { source, entries } => format!(
                 "refreshed {} {}",
                 match source {
                     ResultSource::Gadget { id } => id.to_string(),
                     ResultSource::Catalog => "catalogs".to_owned(),
                 },
-                entries
-                    .iter()
-                    .map(|e| e.inner.title.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
+                row_titles(entries)
             ),
             SearchMessage::Inline(None) => "inline none".to_owned(),
             SearchMessage::Inline(Some(view)) => format!(

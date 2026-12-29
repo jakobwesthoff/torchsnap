@@ -47,6 +47,19 @@ impl Action {
         }
     }
 
+    /// The filled slots of an entry, a view or an actionable in the
+    /// launcher's terms; the commands stay with the host.
+    pub fn filled(actions: &Actions<String>) -> Vec<Self> {
+        actions
+            .iter()
+            .map(|(slot, action)| Self {
+                slot,
+                label: action.label.clone(),
+                destructive: action.destructive,
+            })
+            .collect()
+    }
+
     /// The same action, marked as one that cannot be undone.
     #[must_use]
     pub fn destructive(self) -> Self {
@@ -57,8 +70,9 @@ impl Action {
     }
 }
 
+pub use torchsnap_gadget_services::host_api::commands::types::Hits;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{Actions, Slot};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcedEntry {
@@ -81,6 +95,23 @@ pub struct SourcedEntry {
 }
 
 impl SourcedEntry {
+    /// The row at `at` of `hits`, as the launcher draws and remembers it:
+    /// the filled slots without their commands.
+    pub fn of(hits: &Hits, at: usize) -> Self {
+        let row = hits.row(at);
+        Self {
+            source: row.source.clone(),
+            id: row.id.clone(),
+            title_positions: hits.title_marks(at).into_owned(),
+            subtitle_positions: hits.subtitle_marks(at).to_vec(),
+            title: row.title.into_owned(),
+            subtitle: row.subtitle.map(str::to_owned),
+            icon: row.icon.cloned(),
+            score: row.score,
+            actions: Action::filled(row.actions),
+        }
+    }
+
     /// The address `LauncherPort::execute` takes for this entry.
     pub fn entry_ref(&self) -> EntryRef {
         EntryRef::new(self.source.clone(), self.id.clone())

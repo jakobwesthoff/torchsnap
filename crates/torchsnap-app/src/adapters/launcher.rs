@@ -29,7 +29,7 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};
 
 use crate::ports::launcher::{
-    Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
+    Action, CollectionExcerpt, Hits, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
     PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewHandle,
     ViewInput, ViewSink,
 };
@@ -290,11 +290,11 @@ fn convert_message(message: core_types::SearchMessage) -> SearchMessage {
             source, entries, ..
         } => SearchMessage::Results {
             source,
-            entries: entries.into_iter().map(convert_entry).collect(),
+            entries: convert_rows(&entries),
         },
         core_types::SearchMessage::Refreshed { source, entries } => SearchMessage::Refreshed {
             source,
-            entries: entries.into_iter().map(convert_entry).collect(),
+            entries: convert_rows(&entries),
         },
         core_types::SearchMessage::Done => SearchMessage::Done,
         core_types::SearchMessage::Inline(view) => {
@@ -314,7 +314,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
         serial: view.serial,
         title: offer.title,
         score: offer.score,
-        actions: convert_actions(&offer.actions),
+        actions: Action::filled(&offer.actions),
         content: offer.content,
         icons: offer.icons,
         refreshed: view.refreshed,
@@ -334,32 +334,11 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     }
 }
 
-/// The filled slots of an entry or an inline view in the launcher's
-/// terms; the commands stay with the host.
-fn convert_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
-    actions
-        .iter()
-        .map(|(slot, action)| Action {
-            slot,
-            label: action.label.clone(),
-            destructive: action.destructive,
-        })
+/// Every row of one batch in the launcher's terms.
+fn convert_rows(hits: &Hits) -> Vec<SourcedEntry> {
+    (0..hits.len())
+        .map(|at| SourcedEntry::of(hits, at))
         .collect()
-}
-
-fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
-    let inner = entry.inner;
-    SourcedEntry {
-        source: entry.source,
-        actions: convert_actions(&inner.actions),
-        id: inner.id,
-        title: inner.title,
-        subtitle: inner.subtitle,
-        icon: inner.icon,
-        score: inner.score,
-        title_positions: inner.title_positions.0,
-        subtitle_positions: inner.subtitle_positions.0,
-    }
 }
 
 fn ui_event(input: ViewInput) -> UiEvent {

@@ -440,13 +440,12 @@ fn a_changed_catalog_is_matched_again_for_the_query_on_screen() {
         refreshed_catalogs(&received),
         ["refreshed catalogs weather later,weather now"]
     );
-    assert!(
-        host.entry_store
-            .get(&EntryRef::new(
-                gid("refresher"),
-                ItemId::new("weather later")
-            ))
-            .is_some(),
+    assert_eq!(
+        host.entry_store.command(
+            &EntryRef::new(gid("refresher"), ItemId::new("weather later")),
+            Slot::Primary
+        ),
+        Ok("open".to_owned()),
         "a row of the new batch can be run"
     );
 }

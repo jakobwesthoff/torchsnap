@@ -396,7 +396,7 @@ impl OpenedView {
             .filter(|(_, entry)| !entry.disabled)
             .map(|(_, entry)| {
                 (
-                    port_actions(&entry.actions),
+                    Action::filled(&entry.actions),
                     entry.label.as_str().to_owned(),
                 )
             })
@@ -570,19 +570,6 @@ impl OpenedView {
             None => None,
         }
     }
-}
-
-/// The filled slots of an actionable in the launcher's terms; the commands
-/// stay with the host.
-fn port_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
-    actions
-        .iter()
-        .map(|(slot, action)| Action {
-            slot,
-            label: action.label.clone(),
-            destructive: action.destructive,
-        })
-        .collect()
 }
 
 /// The node of `tree` at the UI tree path `at`, which names the root by its
