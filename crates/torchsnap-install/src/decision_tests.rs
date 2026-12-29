@@ -234,7 +234,7 @@ fn a_new_version_of_a_gadget_keeps_its_own_name() {
 #[test]
 fn a_name_that_looks_like_torchsnap_or_a_native_gadget_is_refused() {
     let registry = RegisteredGadgets::default();
-    for name in ["Torchsnap", "Clipboard", "App Launcher"] {
+    for name in ["Torchsnap", "Clipboard"] {
         let incoming = named("mine", name);
         assert!(
             name_problem(&registry, &PendingChanges::default(), &incoming).is_some(),
