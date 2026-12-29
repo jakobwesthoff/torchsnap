@@ -363,6 +363,15 @@ pub struct DiscoveredApp {
 }
 
 pub trait AppDiscovery: Send + Sync {
+    /// The installed applications a user can launch. An app the user starts
+    /// on purpose is included even when it shows no window of its own, such
+    /// as a menu-bar app. A part of another application that the user does
+    /// not start, such as a login item or a helper process, is left out.
+    ///
+    /// The launcher replaces its list and deletes the icons of apps no
+    /// longer listed on `Ok`, and keeps both on `Err`. An implementation
+    /// whose backend can answer with nothing when it fails returns `Err` for
+    /// a list without any app.
     fn applications(&self) -> PlatformResult<Vec<DiscoveredApp>>;
 }
 
