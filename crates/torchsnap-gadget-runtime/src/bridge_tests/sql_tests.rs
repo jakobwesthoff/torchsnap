@@ -193,6 +193,22 @@ fn a_rolled_back_transaction_leaves_a_warning_about_the_gadget() {
     );
 }
 
+/// Fails on any record about the database but the one the open writes when
+/// it ran the fixture's migration.
+fn assert_only_the_migration_is_recorded(collector: &torchsnap_base::console::Collector) {
+    let messages: Vec<String> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.cap.sql")
+        .map(|record| record.message.to_string())
+        .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].starts_with("Migrated the database of "),
+        "{messages:?}"
+    );
+}
+
 #[test]
 fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -205,14 +221,7 @@ fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
     );
     bridge.disable();
 
-    assert!(
-        !collector
-            .records()
-            .iter()
-            .any(|record| record.target == "gadget.cap.sql" && record.level == Level::Warn),
-        "{:#?}",
-        collector.records()
-    );
+    assert_only_the_migration_is_recorded(&collector);
 }
 
 // =========================================================
@@ -361,14 +370,7 @@ fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() 
     assert_eq!(writer_is_free(tmp.path()), (true, 0));
     // The disable ends the task first, which drops the transaction and
     // rolls it back; nothing is left for the end of the instance to warn of.
-    assert!(
-        !collector
-            .records()
-            .iter()
-            .any(|record| record.target == "gadget.cap.sql" && record.level == Level::Warn),
-        "{:#?}",
-        collector.records()
-    );
+    assert_only_the_migration_is_recorded(&collector);
 }
 
 // =========================================================

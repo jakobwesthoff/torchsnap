@@ -165,7 +165,7 @@ fn the_first_button_takes_the_given_kind_and_is_outline_without_one(cx: &mut Tes
 
     kind.set(Some(ButtonKind::Filled(Scale::Danger)));
     redraw(cx);
-    let danger = cx.update(|_, cx| {
+    let accent = cx.update(|_, cx| {
         crate::primitive::style::colour(
             torchsnap_ui_kit::tokens::Color::Accent(torchsnap_ui_kit::tokens::Step::of(9)),
             &crate::theme::Theme::of(cx),
@@ -173,7 +173,7 @@ fn the_first_button_takes_the_given_kind_and_is_outline_without_one(cx: &mut Tes
     });
     let fill = fill_colour(cx, "confirm-arm").expect("a filled kind has a fill");
     assert_ne!(
-        fill, danger,
+        fill, accent,
         "the fill is the danger scale's, not the accent's"
     );
 
@@ -181,12 +181,13 @@ fn the_first_button_takes_the_given_kind_and_is_outline_without_one(cx: &mut Tes
     kind.set(None);
     redraw(cx);
     click_selector(cx, "confirm-arm");
-    cx.simulate_mouse_move(
-        gpui::point(gpui::px(300.), gpui::px(300.)),
-        None,
-        gpui::Modifiers::default(),
-    );
-    redraw(cx);
+    let on_the_button = cx.debug_bounds("confirm-yes").expect("laid out").center();
+    // The pointer moves on the button before it leaves, as a hand moves it.
+    // GPUI learns of the hover from a move, and without one it would not
+    // repaint the button when the pointer leaves.
+    for position in [on_the_button, gpui::point(gpui::px(300.), gpui::px(300.))] {
+        cx.simulate_mouse_move(position, None, gpui::Modifiers::default());
+    }
     assert_eq!(fill_colour(cx, "confirm-yes"), Some(fill));
 }
 

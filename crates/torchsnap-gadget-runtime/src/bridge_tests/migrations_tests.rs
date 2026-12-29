@@ -133,6 +133,7 @@ fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
     );
     assert_eq!(records[1].0, Level::Info);
     assert!(records[1].1.starts_with("Migrated "), "{records:?}");
+    assert_eq!(records[2].0, Level::Info);
     assert!(records[2].1.contains("opened after"), "{records:?}");
     assert_eq!(
         migration_threads(&collector),
@@ -262,6 +263,10 @@ fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
         .map(|(_, message)| message)
         .collect();
     assert_eq!(messages.len(), 4, "{messages:?}");
+    for note in &messages[..2] {
+        assert!(note.contains("migrations have run for"), "{messages:?}");
+    }
+    assert!(messages[2].starts_with("Migrated "), "{messages:?}");
     assert!(messages[3].contains("opened after"), "{messages:?}");
     bridge.disable();
 }
