@@ -58,3 +58,20 @@ fn no_windows_is_an_empty_list() {
         serde_json::json!({"windows": []})
     );
 }
+
+#[test]
+fn a_host_that_cannot_list_answers_its_error() {
+    let host = MockControlHost::default();
+    *host.fail_with.lock().expect("not poisoned") = Some(|| ControlError::Unanswered {
+        message: "no answer".into(),
+    });
+
+    let error = WindowsHandler
+        .handle(Value::Null, &host)
+        .expect_err("the host fails");
+
+    assert!(
+        matches!(&error, ControlError::Unanswered { message } if message == "no answer"),
+        "{error:?}"
+    );
+}

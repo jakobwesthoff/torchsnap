@@ -128,6 +128,7 @@ impl ControlHost for MockControlHost {
     }
 
     fn windows(&self) -> Result<Vec<WindowInfo>, ControlError> {
+        self.record("windows")?;
         Ok(std::mem::take(
             &mut *self.windows.lock().expect("not poisoned"),
         ))
