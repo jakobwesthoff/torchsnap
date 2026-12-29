@@ -696,6 +696,7 @@ fn icon_text_bytes(icon: &Icon) -> usize {
         | Icon::App(value)
         | Icon::Data(value) => value.len(),
         Icon::Favicon(favicon) => favicon.as_str().len(),
+        Icon::Launchable(icon) => icon.as_str().len(),
     }
 }
 

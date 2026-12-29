@@ -72,6 +72,7 @@ const GATED: &[(&str, Provisioned)] = &[
     ("website-metadata", |caps| caps.website_metadata.is_some()),
     ("system-actions", |caps| caps.system_actions.is_some()),
     ("dark-mode", |caps| caps.dark_mode.is_some()),
+    ("launchables", |caps| caps.launchables.is_some()),
 ];
 
 // =========================================================

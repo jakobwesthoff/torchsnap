@@ -36,6 +36,7 @@ inline-view = true
 app-commands = ["quit", "open-settings", "check-for-updates", "open-developer-tools"]
 system-actions = ["lock-screen", "sleep", "restart", "shut-down", "log-out", "empty-trash", "start-screen-saver", "eject-disc"]
 dark-mode = true
+launchables = ["application", "settings-pane"]
 
 [permissions.opener]
 schemes = ["https"]

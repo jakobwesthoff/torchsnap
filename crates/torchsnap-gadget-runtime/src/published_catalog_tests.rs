@@ -344,6 +344,7 @@ fn through_the_gate(
         let cat = gid("cat");
         let grants = IconGrants {
             gadget: &cat,
+            launchables: None,
             app_icons: Some(resolver),
             favicons: false,
         };

@@ -163,6 +163,7 @@ fn icon_value(icon: &Icon) -> &str {
         | Icon::App(value)
         | Icon::Data(value) => value,
         Icon::Favicon(favicon) => favicon.as_str(),
+        Icon::Launchable(icon) => icon.as_str(),
     }
 }
 

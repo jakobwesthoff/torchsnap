@@ -21,6 +21,7 @@ fn services(fake: &Fake, main_thread: MainThread) -> Arc<GpuiHostServices> {
         fake.platform(),
         Arc::new(HotkeyHandlers::default()),
         InteractionCounter::default(),
+        crate::adapters::launchables::unused(&fake.platform()),
     ))
 }
 
@@ -59,11 +60,13 @@ fn every_open_hands_its_deadline_and_cancel_flag_to_the_platform() {
     let mut platform = fake.platform();
     platform.opener = Arc::clone(&recorder) as Arc<dyn torchsnap_platform::Opener>;
     let (main_thread, _main) = MainThread::recording();
+    let launchables = crate::adapters::launchables::unused(&platform);
     let services = GpuiHostServices::new(
         main_thread,
         platform,
         Arc::new(HotkeyHandlers::default()),
         InteractionCounter::default(),
+        launchables,
     );
     let deadline = std::time::Instant::now();
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -746,4 +749,58 @@ fn a_caller_that_stopped_waiting_leaves_the_answer_to_nobody(cx: &mut TestAppCon
 
     cx.simulate_path_prompt_response(|_| Some(vec!["/home/jane/late.txt".into()]));
     cx.run_until_parked();
+}
+
+#[test]
+fn launchables_are_listed_and_opened_by_the_id_of_the_list() {
+    let fake = Fake::new();
+    fake.state().settings_panes = vec![torchsnap_platform::SettingsPane {
+        id: "network".to_owned(),
+        name: "Network".to_owned(),
+        keywords: Vec::new(),
+        icon_source: "/panes/network".into(),
+    }];
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let platform = fake.platform();
+    let launchables = Arc::new(PlatformLaunchables::new(
+        &platform,
+        Arc::new(torchsnap_gadget_services::images::icons::IconCache::new(
+            dir.path().to_path_buf(),
+        )),
+    ));
+    let (main_thread, _main) = MainThread::recording();
+    let services = GpuiHostServices::new(
+        main_thread,
+        platform,
+        Arc::new(HotkeyHandlers::default()),
+        InteractionCounter::default(),
+        launchables,
+    );
+
+    let receiver = services.start_list_launchables(LaunchableKind::SettingsPane, Box::new(|| {}));
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test thread may block until the list's thread answers"
+    )]
+    let listed = torchsnap_base::runtime::block_on(receiver)
+        .expect("an answer")
+        .expect("the platform lists");
+    let [network] = listed.as_slice() else {
+        panic!("one pane: {listed:?}");
+    };
+
+    assert!(services.launchable_icon(&network.icon).is_some());
+    services
+        .open_launchable(
+            LaunchableKind::SettingsPane,
+            &network.id,
+            &HostOpenLimit::none(),
+        )
+        .expect("the pane opens");
+    assert!(
+        fake.calls()
+            .contains(&"SystemSettings::open network".to_owned()),
+        "{:?}",
+        fake.calls()
+    );
 }

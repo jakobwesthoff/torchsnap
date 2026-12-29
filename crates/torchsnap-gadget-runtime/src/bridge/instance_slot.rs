@@ -25,6 +25,9 @@ pub(super) struct InstanceSlot {
     /// dropped with a warning when the catalog is read and when a
     /// search answer is converted.
     pub(super) app_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
+    /// Draws the launchable icons of rows. Present with the `launchables`
+    /// permission.
+    pub(super) launchables: Option<Arc<torchsnap_gadget_services::caps::LaunchablesCap>>,
     /// The gadget's package. An instance reads its assets from it, and
     /// the views' trees name image files of it. The
     /// `GadgetSourceRegistry` holds the same source, from which the app
@@ -105,6 +108,7 @@ impl InstanceSlot {
     pub(super) fn icon_grants(&self) -> crate::bindings::IconGrants<'_> {
         crate::bindings::IconGrants {
             gadget: &self.gadget_id,
+            launchables: self.launchables.as_deref(),
             app_icons: self.app_icons.as_ref().map(|resolver| {
                 resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
             }),

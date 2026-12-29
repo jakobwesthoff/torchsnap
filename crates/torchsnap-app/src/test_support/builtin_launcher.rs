@@ -40,6 +40,7 @@ use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::clipboard::PlatformClipboard;
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
+use crate::adapters::launchables::PlatformLaunchables;
 use crate::adapters::launcher::CoreLauncher;
 use crate::adapters::system::PlatformAppLookup;
 use crate::bridge::main_thread::{MainThread, Recorder};
@@ -195,13 +196,15 @@ impl BuiltinLauncher {
             Arc::clone(&platform.applications),
             Arc::clone(&platform.icons),
         ));
+        let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));
+        let launchables = Arc::new(PlatformLaunchables::new(&platform, Arc::clone(&icon_cache)));
         let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
             main_thread,
             platform,
             Arc::new(HotkeyHandlers::default()),
             crate::interaction::InteractionCounter::default(),
+            launchables,
         ));
-        let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));
         let dirs = AppDirs {
             home_dir: dir.into(),
             config_dir: dir.into(),

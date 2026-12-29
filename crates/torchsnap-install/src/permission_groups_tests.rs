@@ -6,7 +6,7 @@ use super::*;
 use crate::decision::InstallDecision;
 use crate::review::{EnvRule, build_review};
 use torchsnap_gadget_manifest::Manifest;
-use torchsnap_gadget_manifest::permissions::SystemAction;
+use torchsnap_gadget_manifest::permissions::{LaunchableKind, SystemAction};
 
 fn item(permission: Permission, severity: Severity, change: Change) -> PermissionItem {
     PermissionItem {
@@ -310,11 +310,12 @@ fn each_app_command_is_an_entry_of_its_own() {
 }
 
 #[test]
-fn each_system_action_and_dark_mode_have_a_line_of_their_own() {
+fn each_system_action_dark_mode_and_each_kind_of_launchable_have_a_line() {
     let mut actions = SystemAction::ALL
         .map(|action| notice(Permission::SystemAction(action)))
         .to_vec();
     actions.push(notice(Permission::DarkMode));
+    actions.extend(LaunchableKind::ALL.map(|kind| notice(Permission::Launchables(kind))));
 
     let groups = group_permissions(&actions, &[], Platform::MacOs);
 
@@ -340,6 +341,8 @@ fn each_system_action_and_dark_mode_have_a_line_of_their_own() {
             "start the screen saver",
             "eject a disc",
             "read and change dark mode",
+            "see which applications are installed and open them",
+            "see the pages of the system settings and open them",
         ]
     );
 }

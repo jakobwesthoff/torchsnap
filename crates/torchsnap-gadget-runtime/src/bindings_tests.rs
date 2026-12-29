@@ -403,6 +403,7 @@ use torchsnap_gadget_services::images::icons::CachedIcon;
 fn grants(gadget: &GadgetId) -> IconGrants<'_> {
     IconGrants {
         gadget,
+        launchables: None,
         app_icons: None,
         favicons: false,
     }
@@ -411,6 +412,7 @@ fn grants(gadget: &GadgetId) -> IconGrants<'_> {
 /// A gadget with the `app-icons` permission.
 fn with_apps<'a>(gadget: &'a GadgetId, apps: &'a dyn ResolveAppIcon) -> IconGrants<'a> {
     IconGrants {
+        launchables: None,
         app_icons: Some(apps),
         ..grants(gadget)
     }
@@ -422,6 +424,51 @@ fn with_favicons(gadget: &GadgetId) -> IconGrants<'_> {
         favicons: true,
         ..grants(gadget)
     }
+}
+
+/// A gadget with a `launchables` grant, over a host that knows the
+/// reference `known`.
+fn launchables() -> torchsnap_gadget_services::caps::LaunchablesCap {
+    let host = std::sync::Arc::new(
+        torchsnap_gadget_services::host_api::host::testing::RecordingHost::default(),
+    );
+    host.launchable_icons
+        .lock()
+        .expect("not poisoned")
+        .insert("known".into(), EntryIcon::Hero("cog-6-tooth".into()));
+    torchsnap_gadget_services::caps::LaunchablesCap::new(
+        host,
+        [torchsnap_gadget_manifest::permissions::LaunchableKind::SettingsPane].into(),
+    )
+}
+
+#[test]
+fn a_launchable_icon_draws_only_with_the_grant_and_a_reference_the_host_knows() {
+    let gadget = gid("any-gadget");
+    let cap = launchables();
+    let granted = IconGrants {
+        launchables: Some(&cap),
+        ..grants(&gadget)
+    };
+    let icon = |reference: &str| Icon::Launchable(torchsnap_ui_kit::LaunchableIcon::new(reference));
+
+    let (drawn, warnings) = gated(icon("known"), &granted);
+    assert_eq!(drawn, Some(EntryIcon::Hero("cog-6-tooth".into())));
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (drawn, warnings) = gated(icon("/etc/passwd"), &granted);
+    assert_eq!(drawn, None);
+    assert!(
+        warnings[0].contains("none a list handed out"),
+        "{warnings:?}"
+    );
+
+    let (drawn, warnings) = gated(icon("known"), &grants(&gadget));
+    assert_eq!(drawn, None);
+    assert!(
+        warnings[0].contains("`launchables` permission"),
+        "{warnings:?}"
+    );
 }
 
 /// What the gate makes of `icon`, and the warnings it leaves.

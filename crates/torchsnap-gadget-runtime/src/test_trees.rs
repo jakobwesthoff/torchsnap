@@ -47,6 +47,7 @@ pub(crate) fn view_tree(tree: &Value) -> Arc<ViewTree> {
         Root::View,
         &crate::bindings::IconGrants {
             gadget: &gid("test"),
+            launchables: None,
             app_icons: None,
             favicons: false,
         },

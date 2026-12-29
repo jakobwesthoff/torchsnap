@@ -362,3 +362,25 @@ fn dark_mode_is_asked_for_only_when_the_key_is_true() {
         );
     }
 }
+
+#[test]
+fn the_launchables_key_asks_for_the_kinds_it_names() {
+    let with = requests_for_manifest("\n[permissions]\nlaunchables = [\"settings-pane\"]\n");
+    let granted = with.iter().find_map(|request| match request {
+        torchsnap_gadget_services::caps::CapRequest::Launchables { permissions } => {
+            Some(permissions.iter().map(|kind| kind.name()).collect())
+        }
+        _ => None,
+    });
+    assert_eq!(granted, Some(vec!["settings-pane"]));
+    for tail in ["", "\n[permissions]\nlaunchables = []\n"] {
+        let without = requests_for_manifest(tail);
+        assert!(
+            !without.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::Launchables { .. }
+            )),
+            "{tail:?}"
+        );
+    }
+}

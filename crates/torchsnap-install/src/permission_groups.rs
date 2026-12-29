@@ -21,7 +21,7 @@
 //! command rule's working directory and variables as written, so what a
 //! person reads bounds what the rule allows.
 
-use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
+use torchsnap_gadget_manifest::permissions::{AppCommand, LaunchableKind, SystemAction};
 
 use super::review::{
     ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
@@ -400,6 +400,15 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
             plain(item, "read and change dark mode"),
             None,
         ),
+        Permission::Launchables(kind) => {
+            let text = match kind {
+                LaunchableKind::Application => "see which applications are installed and open them",
+                LaunchableKind::SettingsPane => {
+                    "see the pages of the system settings and open them"
+                }
+            };
+            (GroupId::Computer, plain(item, text), None)
+        }
     };
     Described { group, entry, path }
 }

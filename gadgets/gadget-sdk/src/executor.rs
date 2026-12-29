@@ -32,8 +32,9 @@ use crate::dark_mode::DarkModeError;
 use crate::filesystem::{PickError, PickedFile};
 use crate::http::{HttpError, HttpResponse};
 use crate::imports::{
-    command, dark_mode, filesystem, http, requests, system_actions, website_metadata,
+    command, dark_mode, filesystem, http, launchables, requests, system_actions, website_metadata,
 };
+use crate::launchables::{Launchable, LaunchablesError};
 use crate::system_actions::SystemActionError;
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
@@ -521,6 +522,16 @@ impl Outcome for Result<(), SystemActionError> {
 impl Outcome for Result<(), DarkModeError> {
     fn take(request: RequestId) -> Option<Self> {
         dark_mode::take_set(request).map(|outcome| outcome.map_err(Into::into))
+    }
+}
+
+impl Outcome for Result<Vec<Launchable>, LaunchablesError> {
+    fn take(request: RequestId) -> Option<Self> {
+        launchables::take_list(request).map(|outcome| {
+            outcome
+                .map(|found| found.into_iter().map(Into::into).collect())
+                .map_err(Into::into)
+        })
     }
 }
 

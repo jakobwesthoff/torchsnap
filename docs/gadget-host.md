@@ -490,8 +490,8 @@ share, such as opening Settings, and hands the rest to the launcher.
 ### Opening, copying, app commands and system actions
 
 Some calls of a WASM gadget act on the user's desktop: it opens a URL or a
-path, reveals a path, writes to the clipboard, runs an app command or starts
-a system action. An app
+path, reveals a path, writes to the clipboard, runs an app command, starts
+a system action or opens an application or a settings pane. An app
 command is something Torchsnap does when a gadget asks, such as `quit` or
 `open-settings`, and the bundled Torchsnap Commands gadget builds its entries
 from them. The `app-commands` interface in
@@ -540,6 +540,26 @@ same gadget with `busy`.
 > Setting dark mode is the exception to the 30 seconds above. It needs the
 > permission but no user action, so a gadget can switch by the time of day
 > (ADR 103).
+
+### Applications and settings panes
+
+A gadget can list the applications and the pages of the system settings, the
+two kinds of launchable, and open one of them. Its manifest names the kinds
+under `[permissions] launchables`, and the interface is called `launchables`.
+`LaunchablesCap` checks the kind on every call.
+
+A list is a request, as a system action is. The host keeps no list between
+calls, so each request reads the system again, and one gadget can have one
+list of each kind under way. The answer comes before the icons are drawn. A
+row shows a glyph until its picture is there, and each picture that arrives
+has the host match the gadget's rows again.
+
+The gadget gets no system name to act on. Each entry has an `id`, a hash of
+the system's name for it, and a reference for its icon. `PlatformLaunchables`
+in `torchsnap-app` remembers what stands behind both, so it refuses an id or a
+reference that no list handed out.
+
+Opening follows a user action, like the calls above.
 
 ## Setting changes
 

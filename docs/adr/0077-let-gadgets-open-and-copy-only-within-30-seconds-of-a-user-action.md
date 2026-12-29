@@ -12,6 +12,8 @@ Amended by [97. Ship the app's commands as a gadget that asks for each one](0097
 
 Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
 
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+
 ## Context
 
 A gadget with `schemes = ["https"]` under `[permissions.opener]` and a 50 ms

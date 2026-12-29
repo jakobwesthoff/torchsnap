@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use super::*;
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_manifest::permissions::SystemAction;
+use torchsnap_gadget_manifest::permissions::{LaunchableKind, SystemAction};
 
 /// A registered shortcut: its settings key and what its press does.
 pub type Registered = (String, Arc<dyn Fn() + Send + Sync>);
@@ -71,7 +71,21 @@ pub struct RecordingHost {
     pub hold_system_actions: std::sync::atomic::AtomicBool,
     /// The actions left unanswered, oldest first.
     pub held_system_actions: Mutex<Vec<tokio::sync::oneshot::Sender<Result<(), HostError>>>>,
+    /// What a list of launchables answers, of either kind.
+    pub launchables: Mutex<Vec<HostLaunchable>>,
+    /// The icons `launchable_icon` knows, by reference.
+    pub launchable_icons: Mutex<BTreeMap<String, EntryIcon>>,
+    /// Makes every list and open of launchables fail with this message.
+    pub launchables_error: Mutex<Option<String>>,
+    /// Leaves lists of launchables unanswered; their senders collect in
+    /// `held_launchables`.
+    pub hold_launchables: std::sync::atomic::AtomicBool,
+    /// The lists left unanswered, oldest first.
+    pub held_launchables: Mutex<Vec<LaunchablesAnswer>>,
 }
+
+/// Where the answer of a list of launchables goes.
+pub type LaunchablesAnswer = tokio::sync::oneshot::Sender<Result<Vec<HostLaunchable>, HostError>>;
 
 impl Default for RecordingHost {
     fn default() -> Self {
@@ -94,6 +108,11 @@ impl Default for RecordingHost {
             system_action_error: Mutex::default(),
             hold_system_actions: std::sync::atomic::AtomicBool::new(false),
             held_system_actions: Mutex::default(),
+            launchables: Mutex::default(),
+            launchable_icons: Mutex::default(),
+            launchables_error: Mutex::default(),
+            hold_launchables: std::sync::atomic::AtomicBool::new(false),
+            held_launchables: Mutex::default(),
         }
     }
 }
@@ -254,6 +273,50 @@ impl HostServices for RecordingHost {
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
         self.record(format!("start_set_dark_mode {enabled}"));
         self.answer_change(HostError::DarkMode)
+    }
+    fn start_list_launchables(
+        &self,
+        kind: LaunchableKind,
+        _icon_drawn: Box<dyn Fn() + Send>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<HostLaunchable>, HostError>> {
+        self.record(format!("start_list_launchables {}", kind.name()));
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        if self
+            .hold_launchables
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            self.held_launchables
+                .lock()
+                .expect("not poisoned")
+                .push(answer);
+            return receiver;
+        }
+        let failure = self.launchables_error.lock().expect("not poisoned").clone();
+        let sent = answer.send(match failure {
+            Some(why) => Err(HostError::Launchables(why.into())),
+            None => Ok(self.launchables.lock().expect("not poisoned").clone()),
+        });
+        debug_assert!(sent.is_ok(), "the receiver is still here");
+        receiver
+    }
+    fn open_launchable(
+        &self,
+        kind: LaunchableKind,
+        id: &str,
+        _limit: &OpenLimit,
+    ) -> Result<(), HostError> {
+        self.record(format!("open_launchable {} {id}", kind.name()));
+        match self.launchables_error.lock().expect("not poisoned").clone() {
+            Some(why) => Err(HostError::Launchables(why.into())),
+            None => Ok(()),
+        }
+    }
+    fn launchable_icon(&self, reference: &str) -> Option<EntryIcon> {
+        self.launchable_icons
+            .lock()
+            .expect("not poisoned")
+            .get(reference)
+            .cloned()
     }
     fn quit(&self) {
         self.record("quit");

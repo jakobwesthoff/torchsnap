@@ -34,9 +34,11 @@ use serde::Deserialize;
 use super::error::PermissionError;
 
 mod app_commands;
+mod launchables;
 pub use app_commands::AppCommand;
 
 mod system_actions;
+pub use launchables::LaunchableKind;
 pub use system_actions::SystemAction;
 
 pub(super) mod opener;
@@ -107,6 +109,10 @@ pub struct PermissionsDef {
     /// computer's dark mode through the `dark-mode` import.
     #[serde(default, rename = "dark-mode")]
     pub dark_mode: bool,
+    /// `permissions.launchables` — the kinds of launchables the gadget may
+    /// list and open through the `launchables` import.
+    #[serde(default)]
+    pub launchables: BTreeSet<LaunchableKind>,
 }
 
 // =========================================================
@@ -151,6 +157,7 @@ pub(super) fn validate_permissions(
         app_commands: permissions.app_commands,
         system_actions: permissions.system_actions,
         dark_mode: permissions.dark_mode,
+        launchables: permissions.launchables,
     })
 }
 

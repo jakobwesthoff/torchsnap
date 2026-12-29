@@ -476,3 +476,42 @@ fn a_manifest_without_the_dark_mode_key_refuses_the_gadget() {
 
     crate::dark_mode::get();
 }
+
+#[test]
+fn the_launchables_key_grants_the_kinds_it_names_and_no_other() {
+    use crate::imports::launchables::{self, LaunchableKind};
+
+    let dir = gadget_dir(
+        "launchables",
+        &manifest("", "[permissions]\nlaunchables = [\"settings-pane\"]"),
+    );
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    launchables::start_list(LaunchableKind::SettingsPane).expect("granted");
+    launchables::open(LaunchableKind::SettingsPane, "id").expect("granted");
+    assert!(matches!(
+        launchables::start_list(LaunchableKind::Application),
+        Err(crate::torchsnap::host::requests::StartError::Denied(why))
+            if why == "application not granted"
+    ));
+    assert!(matches!(
+        launchables::open(LaunchableKind::Application, "id"),
+        Err(launchables::LaunchablesError::Denied(why)) if why == "application not granted"
+    ));
+}
+
+#[test]
+#[should_panic(expected = "refuses this gadget at load: it imports `launchables`")]
+fn a_manifest_without_the_launchables_key_refuses_the_gadget() {
+    let dir = gadget_dir(
+        "no-launchables",
+        &manifest("", "[permissions]\nclipboard = true"),
+    );
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    crate::launchables::open(crate::launchables::LaunchableKind::Application, "id").ok();
+}

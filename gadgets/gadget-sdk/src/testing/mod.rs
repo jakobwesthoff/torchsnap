@@ -28,7 +28,7 @@
 //! faked, never a panic.
 //!
 //! A task that awaits `http::fetch`, `command::run(..).output()`,
-//! `website_metadata::lookup`, `system_actions::run`, `dark_mode::set` or `time::sleep`
+//! `website_metadata::lookup`, `system_actions::run`, `dark_mode::set`, `launchables::list` or `time::sleep`
 //! leaves a request pending. [`pending`] lists them, and the `answer_*`
 //! functions, such as [`answer_command`], and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the
@@ -370,6 +370,15 @@ impl Fakes {
         outcome: Result<(), crate::system_actions::SystemActionError>,
     ) {
         self.hold(id, Held::SystemAction(outcome));
+    }
+
+    /// The host listed what request `id` asked for, or reported a failure.
+    pub fn finish_launchables(
+        &self,
+        id: u64,
+        outcome: Result<Vec<crate::launchables::Launchable>, crate::launchables::LaunchablesError>,
+    ) {
+        self.hold(id, Held::Launchables(outcome));
     }
 
     /// The system made the dark mode change of request `id`, or reported a

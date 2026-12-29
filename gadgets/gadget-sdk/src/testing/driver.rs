@@ -34,6 +34,7 @@ use crate::command::{CommandError, CommandResult};
 use crate::dark_mode::DarkModeError;
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse};
+use crate::launchables::{Launchable, LaunchablesError};
 use crate::runtime::{self, Dropped, Entry};
 use crate::system_actions::SystemActionError;
 use crate::views::GadgetViews;
@@ -375,6 +376,8 @@ pub enum RequestKind {
     SystemAction,
     /// A change of the dark mode.
     DarkMode,
+    /// A list of launchables.
+    Launchables,
 }
 
 impl fmt::Display for RequestKind {
@@ -387,6 +390,7 @@ impl fmt::Display for RequestKind {
             RequestKind::Pick => "pick-file",
             RequestKind::SystemAction => "system-action",
             RequestKind::DarkMode => "dark-mode",
+            RequestKind::Launchables => "launchables",
         })
     }
 }
@@ -452,6 +456,9 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
                         RequestKind::DarkMode,
                         if *enabled { "on" } else { "off" }.to_owned(),
                     ),
+                    StartedRequest::ListLaunchables(kind) => {
+                        (RequestKind::Launchables, kind.name().to_owned())
+                    }
                 };
                 PendingRequest {
                     id: *id,
@@ -613,6 +620,17 @@ pub(super) trait Driven {
         self.answered(id)
     }
 
+    /// The host listed what `pick` asked for, or reported a failure.
+    fn answer_launchables(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<Vec<Launchable>, LaunchablesError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Launchables, &pick);
+        Fakes::current().finish_launchables(id, outcome);
+        self.answered(id)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep that runs out
     /// within it finishes, earliest first, and its task runs.
     fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
@@ -703,6 +721,16 @@ pub fn answer_dark_mode<G: Gadget>(
     outcome: Result<(), DarkModeError>,
 ) -> Cmd<G::Msg> {
     Driven::answer_dark_mode(gadget, pick, outcome)
+}
+
+/// The host listed what `pick` (`"application"`, `"settings-pane"` or its
+/// position) asked for, or reported a failure.
+pub fn answer_launchables<G: Gadget>(
+    gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<Vec<Launchable>, LaunchablesError>,
+) -> Cmd<G::Msg> {
+    Driven::answer_launchables(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out

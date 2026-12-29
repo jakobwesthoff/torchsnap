@@ -46,6 +46,7 @@ fn answer(results: Option<TreeJson>, inline: Option<TreeJson>) -> SearchAnswer {
 fn grants<'a>(gadget: &'a GadgetId, apps: Option<&'a dyn ResolveAppIcon>) -> IconGrants<'a> {
     IconGrants {
         gadget,
+        launchables: None,
         app_icons: apps,
         favicons: false,
     }

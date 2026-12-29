@@ -58,15 +58,16 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_manifest::permissions::SystemAction;
+use torchsnap_gadget_manifest::permissions::{LaunchableKind, SystemAction};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, OnChange, WatchHandle, WriteMarks,
 };
 use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
+    HostError, HostLaunchable, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
 };
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -211,6 +212,31 @@ impl HostServices for HeadlessServices {
             )))
             .expect("the receiver is still here");
         receiver
+    }
+    fn start_list_launchables(
+        &self,
+        _kind: LaunchableKind,
+        _icon_drawn: Box<dyn Fn() + Send>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<HostLaunchable>, HostError>> {
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        // The receiver is held here, so the send cannot fail.
+        answer
+            .send(Ok(Vec::new()))
+            .expect("the receiver is still here");
+        receiver
+    }
+    fn open_launchable(
+        &self,
+        _kind: LaunchableKind,
+        _id: &str,
+        _limit: &OpenLimit,
+    ) -> Result<(), HostError> {
+        Err(HostError::Launchables(
+            "a headless launcher opens nothing".into(),
+        ))
+    }
+    fn launchable_icon(&self, _reference: &str) -> Option<EntryIcon> {
+        None
     }
     fn quit(&self) {
         std::process::exit(0);

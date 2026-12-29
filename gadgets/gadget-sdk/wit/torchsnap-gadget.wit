@@ -464,6 +464,7 @@ world gadget {
   import torchsnap:host/app-commands@0.18.0;
   import torchsnap:host/system-actions@0.18.0;
   import torchsnap:host/dark-mode@0.18.0;
+  import torchsnap:host/launchables@0.18.0;
   import tree;
   import ui-types;
   import catalog;

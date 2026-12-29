@@ -29,6 +29,7 @@ use tokio::sync::{Semaphore, oneshot, watch};
 use crate::bindings::torchsnap::host::command::{CommandError, CommandResult};
 use crate::bindings::torchsnap::host::dark_mode::DarkModeError;
 use crate::bindings::torchsnap::host::http::{HttpError, HttpResponse};
+use crate::bindings::torchsnap::host::launchables::{Launchable, LaunchablesError};
 use crate::bindings::torchsnap::host::system_actions::SystemActionError;
 use crate::bindings::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
@@ -76,6 +77,8 @@ pub(crate) enum Kind {
     /// A change of the dark mode, which the system may hold back the same
     /// way.
     DarkMode,
+    /// A list of the applications or the settings panes.
+    Launchables,
 }
 
 impl Kind {
@@ -83,11 +86,12 @@ impl Kind {
     /// requests. The others wait for a clock, a person or the system and
     /// use no network, so they neither take a permit nor count against the
     /// limit; each is bounded in its own way (`MAX_SLEEPS`, one panel per
-    /// gadget, one running action of each kind, one dark mode change).
+    /// gadget, one running action of each kind, one dark mode change, one
+    /// list of each kind of launchable).
     fn is_network(self) -> bool {
         !matches!(
             self,
-            Self::Sleep | Self::Pick | Self::SystemAction | Self::DarkMode
+            Self::Sleep | Self::Pick | Self::SystemAction | Self::DarkMode | Self::Launchables
         )
     }
 
@@ -115,6 +119,7 @@ pub(crate) enum Outcome {
     ),
     SystemAction(Result<(), SystemActionError>),
     DarkMode(Result<(), DarkModeError>),
+    Launchables(Result<Vec<Launchable>, LaunchablesError>),
 }
 
 /// How the table ends a request the gadget cancels.
@@ -682,6 +687,7 @@ impl Outcome {
         match self {
             Self::Http(Ok(response)) => response.body.len(),
             Self::Command(Ok(result)) => result.stdout.len() + result.stderr.len(),
+            Self::Launchables(Ok(found)) => found.iter().map(text_bytes).sum(),
             Self::Command(Err(CommandError::OutputTooLarge((stdout, stderr)))) => {
                 stdout.len() + stderr.len()
             }
@@ -691,7 +697,8 @@ impl Outcome {
             | Self::Slept
             | Self::Pick(_)
             | Self::SystemAction(_)
-            | Self::DarkMode(_) => 0,
+            | Self::DarkMode(_)
+            | Self::Launchables(Err(_)) => 0,
         }
     }
 
@@ -704,6 +711,7 @@ impl Outcome {
         match self {
             Self::Http(_) => Self::Http(Err(HttpError::Other(message))),
             Self::Command(_) => Self::Command(Err(CommandError::SpawnFailed(message))),
+            Self::Launchables(_) => Self::Launchables(Err(LaunchablesError::Other(message))),
             other @ (Self::Metadata(_)
             | Self::Slept
             | Self::Pick(_)
@@ -711,6 +719,15 @@ impl Outcome {
             | Self::DarkMode(_)) => other,
         }
     }
+}
+
+/// The bytes of the texts of one launchable.
+fn text_bytes(launchable: &Launchable) -> usize {
+    launchable.id.len()
+        + launchable.name.len()
+        + launchable.keywords.iter().map(String::len).sum::<usize>()
+        + launchable.path.as_ref().map_or(0, String::len)
+        + launchable.icon.reference.len()
 }
 
 #[cfg(test)]

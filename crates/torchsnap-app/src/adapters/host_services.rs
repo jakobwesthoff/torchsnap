@@ -22,7 +22,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_manifest::permissions::SystemAction;
+use torchsnap_gadget_manifest::permissions::{LaunchableKind, SystemAction};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use gpui::PathPromptOptions;
@@ -30,13 +31,14 @@ use tokio::task::JoinHandle;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostServices, PickedPath, ShortcutRegistration,
+    HostError, HostLaunchable, HostServices, PickedPath, ShortcutRegistration,
 };
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
 };
 
 use super::clipboard;
+use super::launchables::PlatformLaunchables;
 use super::system::PlatformSystemActions;
 use crate::bridge::main_thread::MainThread;
 use crate::interaction::InteractionCounter;
@@ -71,6 +73,7 @@ pub struct GpuiHostServices {
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
     interactions: InteractionCounter,
+    launchables: Arc<PlatformLaunchables>,
 }
 
 impl GpuiHostServices {
@@ -79,12 +82,14 @@ impl GpuiHostServices {
         platform: Platform,
         hotkeys: Arc<HotkeyHandlers>,
         interactions: InteractionCounter,
+        launchables: Arc<PlatformLaunchables>,
     ) -> Self {
         Self {
             main_thread,
             platform,
             hotkeys,
             interactions,
+            launchables,
         }
     }
 }
@@ -227,6 +232,27 @@ impl HostServices for GpuiHostServices {
         enabled: bool,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
         PlatformSystemActions::new(&self.platform).start_set_dark_mode(enabled)
+    }
+
+    fn start_list_launchables(
+        &self,
+        kind: LaunchableKind,
+        icon_drawn: Box<dyn Fn() + Send>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<HostLaunchable>, HostError>> {
+        self.launchables.start_list(kind, icon_drawn)
+    }
+
+    fn open_launchable(
+        &self,
+        kind: LaunchableKind,
+        id: &str,
+        limit: &HostOpenLimit,
+    ) -> Result<(), HostError> {
+        self.launchables.open(kind, id, &platform_limit(limit))
+    }
+
+    fn launchable_icon(&self, reference: &str) -> Option<EntryIcon> {
+        self.launchables.icon(reference)
     }
 
     fn quit(&self) {

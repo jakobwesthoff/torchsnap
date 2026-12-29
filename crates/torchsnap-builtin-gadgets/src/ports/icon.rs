@@ -33,7 +33,7 @@ pub enum SystemIcon {
 /// an SVG. `draw` runs when the cache holds no valid picture under `key`,
 /// and a template icon is never cached, so it is asked for on every pass.
 /// `None` when there is no icon or it failed, which the icon cache logs.
-pub(crate) fn entry_icon(
+pub fn entry_icon(
     icon_cache: &IconCache,
     gadget_id: &GadgetId,
     key: &StorageKey,
@@ -60,7 +60,7 @@ pub(crate) fn entry_icon(
 /// The cache key of an icon whose `source` is drawn from `theme`: a
 /// theme change leaves the icons of the old theme behind as stale keys,
 /// which the gadget's cleanup deletes.
-pub(crate) fn icon_key(source: &str, theme: Option<&str>) -> StorageKey {
+pub fn icon_key(source: &str, theme: Option<&str>) -> StorageKey {
     match theme {
         None => StorageKey::new(source),
         Some(theme) => StorageKey::new(&format!("{source}:{theme}")),

@@ -284,6 +284,7 @@ impl ClipboardGate {
             app_commands: defaults.app_commands.clone(),
             system_actions: defaults.system_actions.clone(),
             dark_mode: defaults.dark_mode.clone(),
+            launchables: defaults.launchables.clone(),
         });
         (caps, Self { arrived, pass })
     }

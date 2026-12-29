@@ -13,13 +13,16 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction as ManifestAction};
+use torchsnap_gadget_manifest::permissions::{
+    AppCommand, LaunchableKind as ManifestKind, SystemAction as ManifestAction,
+};
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::clipboard::{ClipContent, WriteMarks};
 use crate::command::CommandOptions;
 use crate::dark_mode::DarkModeError;
 use crate::http::Request as HttpRequest;
+use crate::launchables::{Launchable, LaunchableKind, LaunchablesError};
 use crate::logging::{Field, Level};
 use crate::system_actions::{SystemAction, SystemActionError};
 use crate::torchsnap::host::command::{CommandError, CommandResult};
@@ -65,6 +68,11 @@ pub enum Opened {
     Url(String),
     Path(String),
     Reveal(String),
+    /// An open of the `launchables` interface.
+    Launchable {
+        kind: LaunchableKind,
+        id: String,
+    },
 }
 
 /// What the gadget's manifest grants. The host refuses a gadget that
@@ -78,6 +86,8 @@ pub(crate) struct Permissions {
     /// The actions of `[permissions] system-actions`.
     pub system_actions: BTreeSet<ManifestAction>,
     pub dark_mode: bool,
+    /// The kinds of `[permissions] launchables`.
+    pub launchables: BTreeSet<ManifestKind>,
     /// The origins of `[permissions.http]`.
     pub http: Option<Vec<String>>,
     /// The patterns of `[permissions.filesystem] read`.
@@ -120,6 +130,8 @@ pub enum StartedRequest {
     SystemAction(SystemAction),
     /// Turning dark mode on (`true`) or off.
     SetDarkMode(bool),
+    /// A list of one kind of launchable.
+    ListLaunchables(LaunchableKind),
 }
 
 /// The outcome the host holds for a finished request.
@@ -132,6 +144,7 @@ pub(crate) enum Held {
     Pick(Result<Option<ChosenFile>, PickError>),
     SystemAction(Result<(), SystemActionError>),
     SetDarkMode(Result<(), DarkModeError>),
+    Launchables(Result<Vec<Launchable>, LaunchablesError>),
 }
 
 /// A file the test lets the user choose in the file panel.

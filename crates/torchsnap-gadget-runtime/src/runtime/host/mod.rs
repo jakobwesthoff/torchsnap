@@ -26,6 +26,7 @@ pub mod dark_mode;
 pub mod frecency;
 pub mod fs;
 pub mod http;
+pub mod launchables;
 pub mod logging;
 pub mod opener;
 pub mod paths;

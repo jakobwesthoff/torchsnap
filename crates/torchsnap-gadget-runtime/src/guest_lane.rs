@@ -346,6 +346,7 @@ pub(crate) fn take_view(
         views.root_of(id),
         &crate::bindings::IconGrants {
             gadget: &views.gadget_id,
+            launchables: None,
             app_icons: views.app_icons.as_ref().map(|resolver| {
                 resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
             }),

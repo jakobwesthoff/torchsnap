@@ -825,7 +825,8 @@ fn an_unknown_key_in_the_permissions() {
         "invalid manifest: TOML parse error at line 11, column 1\n   |\n11 | sql_storage = true\n   \
          | ^^^^^^^^^^^\nunknown field `sql_storage`, expected one of `opener`, `http`, \
          `filesystem`, `command`, `website-metadata`, `clipboard`, `app-icons`, `path-resolver`, \
-         `inline-view`, `app-commands`, `system-actions`, `dark-mode`\n"
+         `inline-view`, `app-commands`, `system-actions`, `dark-mode`, \
+         `launchables`\n"
     );
     assert_eq!(
         reason(extra),

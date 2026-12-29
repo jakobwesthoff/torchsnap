@@ -16,7 +16,7 @@ use std::path::Path;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
+use torchsnap_gadget_manifest::permissions::{AppCommand, LaunchableKind, SystemAction};
 use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
 
 // =========================================================
@@ -67,6 +67,8 @@ pub enum Permission {
     AppCommand(AppCommand),
     SystemAction(SystemAction),
     DarkMode,
+    /// Listing and opening one kind of launchable.
+    Launchables(LaunchableKind),
 }
 
 /// What a call of a command rule can get at most: the rule's bounds cut
@@ -240,6 +242,12 @@ fn declared_permissions(
     if flag(|d| d.dark_mode) {
         permissions.push(Permission::DarkMode);
     }
+    permissions.extend(
+        declared
+            .into_iter()
+            .flat_map(|declared| &declared.launchables)
+            .map(|kind| Permission::Launchables(*kind)),
+    );
 
     permissions
 }
@@ -356,7 +364,8 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::InlineView
         | Permission::AppCommand(_)
         | Permission::SystemAction(_)
-        | Permission::DarkMode => Severity::Notice,
+        | Permission::DarkMode
+        | Permission::Launchables(_) => Severity::Notice,
         Permission::SqlStorage { .. }
         | Permission::AppIcons
         | Permission::PathResolver => Severity::Info,

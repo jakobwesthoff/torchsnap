@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The manifest asks for it with `[permissions] dark-mode = true`, and the
   install review shows a line for it. A gadget may do this at any time, also
   without a key press or a click. In the Rust SDK it is the `dark_mode` module.
+- Gadgets can list the installed applications and the pages of the system
+  settings, show their icons and open them. The manifest names each kind under
+  `[permissions] launchables`, the install review shows one line for each, and
+  opening needs a key press or a click. In the Rust SDK it is the
+  `launchables` module.
 - Settings has a button that quits Torchsnap, on the General page under About.
 - On Linux, a gadget can show the icon of an installed application, which it
   names by its desktop file ID, such as `org.gnome.Nautilus.desktop`.

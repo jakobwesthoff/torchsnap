@@ -432,7 +432,7 @@ fn a_public_item_that_names_none_is_left_alone() {
 /// The sources of the modules that show items to a gadget, by the file
 /// under `src`: not the generated bindings and not the modules the macros
 /// alone reach.
-const SOURCES: [(&str, &str); 33] = [
+const SOURCES: [(&str, &str); 34] = [
     ("app_commands.rs", include_str!("app_commands.rs")),
     ("assets.rs", include_str!("assets.rs")),
     ("cache.rs", include_str!("cache.rs")),
@@ -451,6 +451,7 @@ const SOURCES: [(&str, &str); 33] = [
     ("jobs/driver.rs", include_str!("jobs/driver.rs")),
     ("jobs/mod.rs", include_str!("jobs/mod.rs")),
     ("jobs/store.rs", include_str!("jobs/store.rs")),
+    ("launchables.rs", include_str!("launchables.rs")),
     ("logging.rs", include_str!("logging.rs")),
     ("opener.rs", include_str!("opener.rs")),
     ("path_resolver.rs", include_str!("path_resolver.rs")),

@@ -88,6 +88,7 @@ fn seed_permissions(manifest: &Manifest) {
             app_commands: declared.app_commands.clone(),
             system_actions: declared.system_actions.clone(),
             dark_mode: declared.dark_mode,
+            launchables: declared.launchables.clone(),
             clipboard: declared.clipboard,
             sql_storage,
             website_metadata: declared.website_metadata,

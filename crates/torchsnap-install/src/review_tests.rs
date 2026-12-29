@@ -7,7 +7,7 @@ use std::path::Path;
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_gadget_manifest::Manifest;
-use torchsnap_gadget_manifest::permissions::{AppCommand, SystemAction};
+use torchsnap_gadget_manifest::permissions::{AppCommand, LaunchableKind, SystemAction};
 use torchsnap_gadget_manifest::test_support::gid;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
@@ -131,6 +131,7 @@ const EVERYTHING: &str = r#"
         app-commands = ["quit", "check-for-updates"]
         system-actions = ["restart", "lock-screen"]
         dark-mode = true
+        launchables = ["settings-pane", "application"]
 
         [permissions.opener]
         schemes = ["https", "mailto"]
@@ -242,6 +243,8 @@ fn every_permission_becomes_its_own_item() {
             &Permission::SystemAction(SystemAction::LockScreen),
             &Permission::SystemAction(SystemAction::Restart),
             &Permission::DarkMode,
+            &Permission::Launchables(LaunchableKind::Application),
+            &Permission::Launchables(LaunchableKind::SettingsPane),
         ]
     );
 }
@@ -486,7 +489,7 @@ fn the_review_shows_no_settings_or_frecency_line() {
     assert!(
         !lines
             .iter()
-            .any(|line| line.contains("Settings") || line.contains("Frecency")),
+            .any(|line| line.starts_with("Settings") || line.starts_with("Frecency")),
         "{lines:?}"
     );
 }

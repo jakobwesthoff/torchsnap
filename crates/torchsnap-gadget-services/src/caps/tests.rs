@@ -24,6 +24,7 @@ fn a_default_grants_no_capability() {
         app_commands,
         system_actions,
         dark_mode,
+        launchables,
     } = ProvisionedCaps::default();
 
     assert!(opener.is_none());
@@ -40,6 +41,7 @@ fn a_default_grants_no_capability() {
     assert!(app_commands.is_none());
     assert!(system_actions.is_none());
     assert!(dark_mode.is_none());
+    assert!(launchables.is_none());
 }
 
 /// The message of the panic `call` raises.

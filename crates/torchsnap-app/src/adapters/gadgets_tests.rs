@@ -359,6 +359,7 @@ fn host_fixture() -> HostFixture {
             fake.platform(),
             Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
             crate::interaction::InteractionCounter::default(),
+            crate::adapters::launchables::unused(&fake.platform()),
         ));
     let dirs = AppDirs {
         home_dir: dir.path().into(),

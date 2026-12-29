@@ -572,6 +572,67 @@ pub mod dark_mode {
     }
 }
 
+pub mod launchables {
+    pub use crate::torchsnap::host::launchables::*;
+
+    use crate::launchables::{LaunchableKind as SdkKind, LaunchablesError as SdkError};
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::{Held, Opened, StartedRequest};
+    use super::{RequestKind, requests, state};
+
+    /// The host's check of a call: a manifest without the permission is
+    /// refused at load, and one kind's grant does not cover the other.
+    fn granted(kind: SdkKind) -> Result<(), String> {
+        if super::limited(|p| p.launchables.is_empty()) == Some(true) {
+            super::refused_at_load("launchables", "`launchables` permission");
+        }
+        let named = super::limited(|p| p.launchables.iter().any(|k| k.name() == kind.name()));
+        if named == Some(false) {
+            return Err(format!("{} not granted", kind.name()));
+        }
+        Ok(())
+    }
+
+    pub fn start_list(kind: LaunchableKind) -> Result<RequestId, StartError> {
+        let kind = SdkKind::from(kind);
+        granted(kind).map_err(StartError::Denied)?;
+        super::injected_refusal(RequestKind::Launchables)?;
+        Ok(requests::mint(StartedRequest::ListLaunchables(kind)))
+    }
+
+    pub fn take_list(request: RequestId) -> Option<Result<Vec<Launchable>, LaunchablesError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Launchables(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Launchables(outcome)) => Some(
+                    outcome
+                        .map(|found| found.into_iter().map(Into::into).collect())
+                        .map_err(SdkError::into),
+                ),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    pub fn open(kind: LaunchableKind, id: &str) -> Result<(), LaunchablesError> {
+        let kind = SdkKind::from(kind);
+        granted(kind).map_err(LaunchablesError::Denied)?;
+        state::with(|s| {
+            if s.opener_fails {
+                return Err(LaunchablesError::Other(
+                    "the test switched the opener to fail".to_owned(),
+                ));
+            }
+            s.opened.push(Opened::Launchable {
+                kind,
+                id: id.to_owned(),
+            });
+            Ok(())
+        })
+    }
+}
+
 pub mod command {
     pub use crate::torchsnap::host::command::*;
 

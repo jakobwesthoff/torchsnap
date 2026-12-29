@@ -34,6 +34,7 @@ use crate::command::{CommandError, CommandResult};
 use crate::dark_mode::DarkModeError;
 use crate::executor;
 use crate::http::{HttpError, HttpResponse};
+use crate::launchables::{Launchable, LaunchablesError};
 use crate::runtime::{self, Entry};
 use crate::system_actions::SystemActionError;
 use crate::torchsnap::gadget::ui_types as wit;
@@ -342,6 +343,16 @@ where
         outcome: Result<(), DarkModeError>,
     ) -> Cmd<V::Msg> {
         Driven::answer_dark_mode(self, pick, outcome)
+    }
+
+    /// The host listed what `pick` asked for among the session's pending
+    /// lists, or reported a failure.
+    pub fn answer_launchables(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<Vec<Launchable>, LaunchablesError>,
+    ) -> Cmd<V::Msg> {
+        Driven::answer_launchables(self, pick, outcome)
     }
 
     /// Let `duration` pass on the test's clock: every sleep of the view or

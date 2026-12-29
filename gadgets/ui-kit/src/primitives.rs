@@ -486,7 +486,11 @@ impl PrimitiveProps for IconProps {
                     );
                 }
             }
-            Icon::Asset(_) | Icon::Favicon(_) | Icon::App(_) | Icon::Data(_) => {}
+            Icon::Asset(_)
+            | Icon::Favicon(_)
+            | Icon::App(_)
+            | Icon::Data(_)
+            | Icon::Launchable(_) => {}
         }
     }
 }

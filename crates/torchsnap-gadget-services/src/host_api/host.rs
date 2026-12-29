@@ -17,11 +17,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use super::entry_icon::EntryIcon;
 use crate::host_api::clipboard::{ClipContent, WriteMarks};
 use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::error::{Cause, Chain, SharedError};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::permissions::LaunchableKind;
 use torchsnap_gadget_manifest::permissions::SystemAction;
 
 /// What a host service could not do. The variant says which service
@@ -43,6 +45,8 @@ pub enum HostError {
     SystemAction(#[source] Cause),
     #[error("change dark mode")]
     DarkMode(#[source] Cause),
+    #[error("list or open the launchables")]
+    Launchables(#[source] Cause),
     /// The host could not carry out a shortcut registration. The
     /// outcome is unknown: the host may or may not have applied the
     /// registrations.
@@ -62,6 +66,7 @@ impl HostError {
             | Self::PickFile(source)
             | Self::SystemAction(source)
             | Self::DarkMode(source)
+            | Self::Launchables(source)
             | Self::Shortcuts(source) => source,
         }
     }
@@ -123,6 +128,19 @@ impl OpenLimit {
     }
 }
 
+/// One application or settings pane as the host hands it to a gadget: the
+/// `launchable` record of the host interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostLaunchable {
+    /// A hash that names it within its kind.
+    pub id: String,
+    pub name: String,
+    pub keywords: Vec<String>,
+    pub path: Option<String>,
+    /// The reference of its icon, see [`HostServices::launchable_icon`].
+    pub icon: String,
+}
+
 pub trait HostServices: Send + Sync + 'static {
     // -------------------------------------------------------
     // Opening things and the clipboard
@@ -177,6 +195,33 @@ pub trait HostServices: Send + Sync + 'static {
         &self,
         enabled: bool,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>>;
+
+    // -------------------------------------------------------
+    // Applications and settings panes
+    // -------------------------------------------------------
+
+    /// Lists everything of `kind` and answers on the returned channel
+    /// before the icons are drawn. `icon_drawn` is called for each picture
+    /// that takes the place of a glyph afterwards, from whatever thread
+    /// draws it.
+    fn start_list_launchables(
+        &self,
+        kind: LaunchableKind,
+        icon_drawn: Box<dyn Fn() + Send>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<HostLaunchable>, HostError>>;
+
+    /// Opens the launchable `id` of `kind`, waiting as an open does. An id
+    /// the last list of the kind did not hand out fails.
+    fn open_launchable(
+        &self,
+        kind: LaunchableKind,
+        id: &str,
+        limit: &OpenLimit,
+    ) -> Result<(), HostError>;
+
+    /// What draws the icon behind `reference`: a glyph until the picture is
+    /// drawn, and `None` for a reference no list handed out.
+    fn launchable_icon(&self, reference: &str) -> Option<EntryIcon>;
 
     // -------------------------------------------------------
     // Windows and the launcher

@@ -965,6 +965,10 @@ fn slots_and_icon_kinds_are_snake_case_on_the_wire() {
         (Icon::Data("data:,".into()), "data"),
         (Icon::Asset("icon.png".into()), "asset"),
         (Icon::Favicon(crate::Favicon::new("a.png")), "favicon"),
+        (
+            Icon::Launchable(crate::LaunchableIcon::new("ab")),
+            "launchable",
+        ),
         (Icon::Emoji("🙂".into()), "emoji"),
         (Icon::App("com.example".into()), "app"),
     ] {

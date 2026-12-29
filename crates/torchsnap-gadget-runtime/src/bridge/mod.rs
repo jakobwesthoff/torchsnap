@@ -177,6 +177,11 @@ impl WasmGadgetBridge {
             if perms.dark_mode {
                 requests.push(CapRequest::DarkMode);
             }
+            if !perms.launchables.is_empty() {
+                requests.push(CapRequest::Launchables {
+                    permissions: perms.launchables.clone(),
+                });
+            }
             if perms.clipboard {
                 requests.push(CapRequest::Clipboard);
             }
@@ -318,6 +323,7 @@ impl WasmGadgetBridge {
             app_icons: caps.icon_cache.as_ref().map(|cache| {
                 torchsnap_gadget_services::images::icons::AppIconResolver::new(Arc::clone(cache))
             }),
+            launchables: caps.launchables.clone(),
             source,
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),

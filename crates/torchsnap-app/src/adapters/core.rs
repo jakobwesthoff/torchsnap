@@ -46,6 +46,7 @@ use super::discovery::{PlatformApps, PlatformPanes};
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::{CoreInstall, PlatformProvenance};
+use super::launchables::PlatformLaunchables;
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
@@ -325,11 +326,15 @@ pub fn start(
     // services judge a gadget's late effects against the same count.
     let interactions = crate::interaction::InteractionCounter::default();
     cx.set_global(interactions.clone());
+    let icon_cache =
+        Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
+    let launchables = Arc::new(PlatformLaunchables::new(&platform, Arc::clone(&icon_cache)));
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
         main_thread.clone(),
         platform,
         hotkeys,
         interactions,
+        launchables,
     ));
 
     let frecency = Arc::new(
@@ -358,8 +363,6 @@ pub fn start(
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
-    let icon_cache =
-        Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
     let maintenance_frecency = Arc::clone(&frecency);
     let maintenance_metadata = Arc::clone(&metadata_service);
     let context = ProvisioningContext {

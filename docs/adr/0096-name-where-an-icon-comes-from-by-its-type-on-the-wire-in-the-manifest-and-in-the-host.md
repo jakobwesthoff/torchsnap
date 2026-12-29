@@ -12,6 +12,8 @@ Amends [26. Version the gadget API in lockstep, declare it in the manifest and e
 
 Amends [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
 
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+
 ## Context
 
 One string variant, `Icon::AssetIcon`, held a path inside a gadget's

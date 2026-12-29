@@ -24,6 +24,10 @@ pub enum Icon {
     App(String),
     /// An image as a `data:` URL.
     Data(String),
+    /// The icon of an application or a settings pane, as the `launchables`
+    /// interface handed it out. Drawing it needs a grant of
+    /// `[permissions] launchables`, and it is drawn in rows only.
+    Launchable(LaunchableIcon),
 }
 
 /// The reference of a favicon in the host's store. Only the host's answer
@@ -42,12 +46,32 @@ impl Favicon {
     }
 }
 
+/// The reference of a launchable's icon. Only a list of the `launchables`
+/// interface gives a gadget one that draws.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LaunchableIcon(String);
+
+impl LaunchableIcon {
+    pub fn new(reference: impl Into<String>) -> Self {
+        Self(reference.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Icon {
     /// Whether the icon is a picture the host has to load, rather than a
     /// glyph or an emoji it draws from the name alone.
     pub fn is_picture(&self) -> bool {
         match self {
-            Self::Asset(_) | Self::Favicon(_) | Self::App(_) | Self::Data(_) => true,
+            Self::Asset(_)
+            | Self::Favicon(_)
+            | Self::App(_)
+            | Self::Data(_)
+            | Self::Launchable(_) => true,
             Self::Hero(_) | Self::Emoji(_) => false,
         }
     }

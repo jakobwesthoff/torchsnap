@@ -154,7 +154,7 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
 
 /// The platform's icon for `path`: a picture decoded for core's icon
 /// cache, or a template icon as its SVG file.
-fn system_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<SystemIcon> {
+pub(super) fn system_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<SystemIcon> {
     match icons
         .file_icon(path, ICON_SIZE)
         .with_context(|| format!("draw the icon of {}", path.display()))?

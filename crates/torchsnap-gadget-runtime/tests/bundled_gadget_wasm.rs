@@ -55,8 +55,8 @@ use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_services::caps::{
     AppCommandsCap, CapRequest, ClipboardCap, CommandCap, CommandProfile, DarkModeCap,
-    FilesystemCap, HttpCap, OpenerCap, PathResolverCap, ProvisionedCaps, SqlStorageCap,
-    SystemActionsCap, WebsiteMetadataCap,
+    FilesystemCap, HttpCap, LaunchablesCap, OpenerCap, PathResolverCap, ProvisionedCaps,
+    SqlStorageCap, SystemActionsCap, WebsiteMetadataCap,
 };
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
@@ -343,6 +343,12 @@ fn provision(
                 caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::new(
                     RecordingHost::default(),
                 ))));
+            }
+            CapRequest::Launchables { permissions } => {
+                caps.launchables = Some(Arc::new(LaunchablesCap::new(
+                    Arc::new(RecordingHost::default()),
+                    permissions,
+                )));
             }
             CapRequest::SystemActions { permissions } => {
                 caps.system_actions = Some(Arc::new(SystemActionsCap::new(

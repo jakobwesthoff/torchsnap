@@ -19,6 +19,7 @@ pub mod discovery;
 pub mod gadgets;
 pub mod host_services;
 pub mod install;
+pub mod launchables;
 pub mod launcher;
 #[cfg(test)]
 mod launcher_window_tests;

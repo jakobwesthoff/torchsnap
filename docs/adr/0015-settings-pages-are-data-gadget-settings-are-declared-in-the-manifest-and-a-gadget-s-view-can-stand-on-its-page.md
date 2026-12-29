@@ -10,6 +10,8 @@ Amends [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gad
 
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

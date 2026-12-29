@@ -4,10 +4,10 @@
 ///
 /// Torchsnap host services: what the host provides to gadgets. `clipboard`,
 /// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`,
-/// `website-metadata`, `app-commands`, `system-actions` and `dark-mode` are
-/// gated by the gadget's manifest: a gadget that imports one without its
-/// grant is refused at load. `logging`, `platform`, `assets`, `requests`, `settings` and
-/// `frecency` are open to every gadget.
+/// `website-metadata`, `app-commands`, `system-actions`, `dark-mode` and
+/// `launchables` are gated by the gadget's manifest: a gadget that imports one
+/// without its grant is refused at load. `logging`, `platform`, `assets`,
+/// `requests`, `settings` and `frecency` are open to every gadget.
 package torchsnap:host@0.18.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
@@ -678,6 +678,54 @@ interface dark-mode {
   /// the host holds none: already taken, or the call that delivered the event
   /// has returned.
   take-set: func(request: request-id) -> option<result<_, dark-mode-error>>;
+}
+
+/// Things of the system a user can open by name, such as applications and
+/// the pages of the system settings. Each kind has its own permission.
+interface launchables {
+  use requests.{request-id, start-error};
+
+  /// What to list. Later versions may add kinds.
+  enum launchable-kind {
+    application,
+    settings-pane,
+  }
+
+  /// The icon of a launchable, to use as the `launchable` of an icon. Until
+  /// the host has drawn it, a row shows a glyph in its place. It belongs to
+  /// the list it came with, so don't store it.
+  record launchable-icon {
+    reference: string,
+  }
+
+  record launchable {
+    /// Names it within its kind, the same after a restart, and is fit to be
+    /// the key of a row. Hand it back unchanged and read nothing from it.
+    id: string,
+    name: string,
+    /// Further texts a search finds it by.
+    keywords: list<string>,
+    /// Its file, for a kind that has one, to show or to reveal.
+    path: option<string>,
+    icon: launchable-icon,
+  }
+
+  variant launchables-error {
+    denied(string),
+    other(string),
+  }
+
+  /// Starts to list everything of `kind`. The host keeps no list: each call
+  /// reads the system again, which can take seconds and much disk access.
+  /// So keep the list, and ask again only when it may be out of date. Never
+  /// ask for every query.
+  start-list: func(kind: launchable-kind) -> result<request-id, start-error>;
+
+  /// The list of a finished `start-list`, once.
+  take-list: func(request: request-id) -> option<result<list<launchable>, launchables-error>>;
+
+  /// Opens the launchable `id` of `kind` from the last list.
+  open: func(kind: launchable-kind, id: string) -> result<_, launchables-error>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's

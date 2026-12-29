@@ -56,6 +56,9 @@ wasmtime::component::bindgen!({
         "torchsnap:host/filesystem.open-read": trappable,
         // Taking a pick puts its reader in the same table.
         "torchsnap:host/filesystem.take-pick-file": trappable,
+        // An open that reaches the call's deadline or is cut traps the call,
+        // as one of the opener does.
+        "torchsnap:host/launchables.open": trappable,
     },
 });
 
@@ -238,13 +241,18 @@ pub(crate) fn lift_search_response(
 //   `website-metadata` permission.
 // - `App` names an application, which the injected [`ResolveAppIcon`]
 //   turns into an icon of the host's cache.
+// - `Launchable` holds a reference the host handed the gadget with a list of
+//   launchables. It draws only for a reference the host knows and with the
+//   `launchables` permission, and only in rows.
 //
-// No arm makes a template icon: those are the host's own gadgets'.
+// Only a `Launchable` makes a template icon, and only of a file the host
+// itself found.
 //
 // A dropped icon costs the entry or node its picture only, and leaves a
 // warning for the gadget's log.
 // =========================================================
 
+use torchsnap_gadget_services::caps::LaunchablesCap;
 use torchsnap_gadget_services::host_api::entry_icon::{
     AssetPathError, DataUrl, EntryIcon, GadgetAssetPath,
 };
@@ -262,6 +270,10 @@ pub(crate) struct IconGrants<'a> {
     /// Whether the gadget has the `website-metadata` permission, without
     /// which it may draw no favicon.
     pub favicons: bool,
+    /// The launchable icons of rows. Present with the `launchables`
+    /// permission, and never for a view, as nothing would redraw it when a
+    /// picture comes.
+    pub launchables: Option<&'a LaunchablesCap>,
 }
 
 /// The catalog a gadget published with its icons through the gate, and the
@@ -319,6 +331,27 @@ pub(crate) fn accept_icon(
         }
         Icon::Asset(path) => accept_asset(&path, grants.gadget, warnings),
         Icon::Favicon(favicon) => accept_favicon(favicon.as_str(), grants, warnings),
+        Icon::Launchable(icon) => {
+            let Some(launchables) = grants.launchables else {
+                warnings.push(
+                    "a launchable icon is drawn in rows only and needs the `launchables` \
+                     permission; dropping icon."
+                        .to_owned(),
+                );
+                return None;
+            };
+            let drawn = launchables.icon(icon.as_str());
+            if drawn.is_none() {
+                warnings.push(format!(
+                    "Launchable icon `{}` is none a list handed out. Dropping icon.",
+                    torchsnap_base::console::cut_middle(
+                        icon.as_str().to_owned(),
+                        MAX_KIND_TEXT_BYTES
+                    )
+                ));
+            }
+            drawn
+        }
     }
 }
 

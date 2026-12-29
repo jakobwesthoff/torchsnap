@@ -284,6 +284,10 @@ fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
     caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::new(
         RecordingHost::default(),
     ))));
+    caps.launchables = Some(Arc::new(LaunchablesCap::new(
+        Arc::new(RecordingHost::default()),
+        BTreeSet::new(),
+    )));
     (caps, dir)
 }
 
@@ -339,7 +343,7 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
 #[test]
 fn each_gated_interface_is_refused_without_its_own_capability() {
     type Withdraw = fn(&mut ProvisionedCaps);
-    let withdrawals: [(&str, Withdraw); 11] = [
+    let withdrawals: [(&str, Withdraw); 12] = [
         ("app-commands", |caps| caps.app_commands = None),
         ("clipboard", |caps| caps.clipboard = None),
         ("command", |caps| caps.command = None),
@@ -351,6 +355,7 @@ fn each_gated_interface_is_refused_without_its_own_capability() {
         ("website-metadata", |caps| caps.website_metadata = None),
         ("system-actions", |caps| caps.system_actions = None),
         ("dark-mode", |caps| caps.dark_mode = None),
+        ("launchables", |caps| caps.launchables = None),
     ];
     assert_eq!(
         withdrawals.map(|(interface, _)| interface).as_slice(),

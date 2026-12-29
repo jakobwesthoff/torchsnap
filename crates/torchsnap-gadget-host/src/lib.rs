@@ -1430,6 +1430,12 @@ impl GadgetHost {
                 CapRequest::DarkMode => {
                     caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(services))));
                 }
+                CapRequest::Launchables { permissions } => {
+                    caps.launchables = Some(Arc::new(LaunchablesCap::new(
+                        Arc::clone(services),
+                        permissions.clone(),
+                    )));
+                }
                 CapRequest::SystemActions { permissions } => {
                     caps.system_actions = Some(Arc::new(SystemActionsCap::new(
                         Arc::clone(services),
