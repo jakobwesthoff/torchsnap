@@ -108,9 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which was always `null`.
 - The entry `"*"` in `[permissions.opener] schemes`. A gadget names each
   scheme it opens, and its manifest does not load with `"*"`.
-- The scheme `file` in `[permissions.opener] schemes`, which a manifest can't
-  hold anymore. A gadget opens a file with `open-path`, which lets it open
-  every file and start every application, without arguments.
+- The scheme `file` in `[permissions.opener] schemes`. A gadget that opens files
+  asks for `open-path` instead, which lets it open every file and start every
+  application, without arguments.
 
 ### Fixed
 

@@ -16,9 +16,10 @@ manifest grants each use under `[permissions.opener]` (ADR 20). The list
 and `reveal-path` grant the two calls that take a path.
 
 The list also took the entry `"*"` for any scheme. With it, the host did not
-parse the string it was given. A `file://` URL, a bare path and the deep link
-of another application all reached the system's opener, so a gadget with the
-entry opened files and started applications without `open-path`.
+parse the string it was given. A `file://` URL, a bare path and a link that
+another application handles, such as `slack:`, all reached the system's opener.
+So a gadget with the entry could open files and start applications without
+`open-path`.
 
 ## Decision
 
