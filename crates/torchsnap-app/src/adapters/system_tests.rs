@@ -77,6 +77,32 @@ fn the_icon_of_an_application_is_the_decoded_icon_the_platform_draws() {
         .expect("there is an icon");
 
     assert_eq!((icon.width(), icon.height()), (512, 512));
+    assert!(
+        fake.calls().contains(&format!(
+            "Icons::file_icon /Applications/Notes.app {ICON_SIZE}"
+        )),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn a_template_icon_is_no_picture_where_a_picture_is_needed() {
+    let fake = Fake::new();
+    fake.state().file_icons.insert(
+        PathBuf::from("/usr/share/applications/org.gnome.Terminal.desktop"),
+        torchsnap_platform::IconImage::TemplateIcon(PathBuf::from("/icons/terminal-symbolic.svg")),
+    );
+
+    let error = lookup_of(&fake)
+        .icon_for_path("/usr/share/applications/org.gnome.Terminal.desktop")
+        .expect_err("no picture");
+
+    assert_eq!(
+        error.to_string(),
+        "the icon of /usr/share/applications/org.gnome.Terminal.desktop is the template icon \
+         /icons/terminal-symbolic.svg, which is no picture"
+    );
 }
 
 #[test]

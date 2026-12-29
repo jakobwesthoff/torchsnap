@@ -11,6 +11,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use image::DynamicImage;
 use tokio::sync::oneshot;
 use torchsnap_base::error::{Cause, Chain};
@@ -18,11 +19,35 @@ use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{
-    ApplicationLookup, DarkMode, DiscDrive, Features, Icons, Platform, PlatformResult, ScreenSaver,
-    Trash, UserSession,
+    ApplicationLookup, DarkMode, DiscDrive, Features, IconImage, Icons, Platform, PlatformResult,
+    ScreenSaver, Trash, UserSession,
 };
 
-use super::discovery::file_icon;
+/// The side in pixels the platform is asked to draw an icon at: the size
+/// core's icon cache stores icons at (`TARGET_SIZE` in
+/// `icons/icon_processing.rs`).
+pub(super) const ICON_SIZE: u32 = 256;
+
+/// The picture in the PNG the platform drew as the icon of `path`.
+pub(super) fn decode_icon(png: &[u8], path: &Path) -> anyhow::Result<DynamicImage> {
+    image::load_from_memory(png).with_context(|| format!("decode the icon of {}", path.display()))
+}
+
+/// The platform's icon for `path` as a picture, for an icon that must be
+/// one: a template icon has no colours of its own to show.
+fn file_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<DynamicImage> {
+    match icons
+        .file_icon(path, ICON_SIZE)
+        .with_context(|| format!("draw the icon of {}", path.display()))?
+    {
+        IconImage::Png(png) => decode_icon(&png, path),
+        IconImage::TemplateIcon(svg) => anyhow::bail!(
+            "the icon of {} is the template icon {}, which is no picture",
+            path.display(),
+            svg.display()
+        ),
+    }
+}
 
 /// The application lookup of core's icon cache: LaunchServices for the
 /// location, the icon Finder draws for the picture.

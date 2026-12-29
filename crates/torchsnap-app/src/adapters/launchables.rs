@@ -15,22 +15,23 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::SystemTime;
 
+use anyhow::Context as _;
 use tokio::sync::oneshot;
 use torchsnap_base::best_effort::discard;
 use torchsnap_base::error::Chain;
-use torchsnap_builtin_gadgets::ports::icon::{entry_icon, icon_key};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::permissions::LaunchableKind;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::{HostError, HostLaunchable};
-use torchsnap_gadget_services::images::icons::{IconCache, source_mtime};
+use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon, source_mtime};
 use torchsnap_platform::{
-    AppDiscovery, AppLauncher, Icons, OpenLimit, Platform, PlatformResult, SystemSettings,
+    AppDiscovery, AppLauncher, IconImage, Icons, OpenLimit, Platform, PlatformResult,
+    SystemSettings,
 };
 use torchsnap_storage::StorageKey;
 use torchsnap_ui_kit::text::is_blank;
 
-use super::discovery::system_icon;
+use super::system::{ICON_SIZE, decode_icon};
 
 /// The folders of the icon cache, one per kind: those of the gadgets that
 /// list the applications and the settings pages.
@@ -45,6 +46,16 @@ fn icon_folder(kind: LaunchableKind) -> &'static GadgetId {
     match kind {
         LaunchableKind::Application => &APPLICATION_ICONS,
         LaunchableKind::SettingsPane => &SETTINGS_PANE_ICONS,
+    }
+}
+
+/// The cache key of an icon whose `source` is drawn from `theme`: a theme
+/// change leaves the icons of the old theme behind as stale keys, which the
+/// next list deletes.
+fn icon_key(source: &str, theme: Option<&str>) -> StorageKey {
+    match theme {
+        None => StorageKey::new(source),
+        Some(theme) => StorageKey::new(&format!("{source}:{theme}")),
     }
 }
 
@@ -290,15 +301,32 @@ impl PlatformLaunchables {
     }
 
     /// The picture or the template icon of `entry`, from the icon cache or
-    /// drawn into it.
+    /// drawn into it. A template icon is never cached, so the platform is
+    /// asked for it on every list. `None` when the icon failed, which the
+    /// icon cache logs.
     fn draw(&self, kind: LaunchableKind, entry: &Found) -> Option<EntryIcon> {
-        entry_icon(
-            &self.icon_cache,
+        let source = &entry.icon_source;
+        let mut template = None;
+        let cached = self.icon_cache.ensure_icon(
             icon_folder(kind),
             &entry.icon_key,
             entry.icon_source_mtime,
-            || system_icon(self.icons.as_ref(), &entry.icon_source).map(Some),
-        )
+            || match self
+                .icons
+                .file_icon(source, ICON_SIZE)
+                .with_context(|| format!("draw the icon of {}", source.display()))?
+            {
+                IconImage::Png(png) => decode_icon(&png, source).map(Some),
+                IconImage::TemplateIcon(svg) => {
+                    template = Some(svg);
+                    Ok(None)
+                }
+            },
+        );
+        template
+            .and_then(TemplateIcon::new)
+            .map(EntryIcon::Template)
+            .or(cached.map(EntryIcon::Cached))
     }
 
     fn listed(&self, kind: LaunchableKind) -> MutexGuard<'_, Listed> {

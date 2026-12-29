@@ -92,21 +92,13 @@ Verified present in the 0.3.2 bindings
 
 ## Architectural change: pull to push
 
-Two app discovery traits are pull-based. The platform crate's
-(`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
-PlatformResult<Vec<DiscoveredApp>>`. Core's
-`InstalledApps` (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`) has `fn
-discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError>` plus `fn
-icon(...) -> Result<Option<SystemIcon>, InstalledAppsError>`, `launch` and
-`icon_theme`, which this change leaves alone, and the app
-adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps the first
-onto the second and draws icons through the platform's
-`Icons::file_icon`. A live query is push-based, so the platform API
-has to change shape rather than being worked around, and core's trait and
-the adapter follow.
+The platform's app discovery is pull-based
+(`crates/torchsnap-platform/src/lib.rs`, `fn applications(&self) ->
+PlatformResult<Vec<DiscoveredApp>>`), and the app's `launchables` adapter
+scans it for each list. A live query is push-based, so the platform API has
+to change shape rather than being worked around, and the adapter follows.
 
-Proposed trait shape (to be discussed), here for core's trait; the platform
-trait takes the same events:
+Proposed trait shape (to be discussed):
 
 ```rust
 /// Event stream from a discovery backend.
@@ -127,14 +119,12 @@ pub trait AppDiscovery: Send + Sync {
     /// lifetime of the discovery object.
     fn start(&self, listener: Box<dyn Fn(AppDiscoveryEvent) + Send + Sync>)
         -> Result<(), AppDiscoveryError>;
-
-    fn icon(&self, app: &DiscoveredApp) -> Result<Option<DynamicImage>, AppDiscoveryError>;
 }
 ```
 
 Alternative considered: keep `discover()` and add an optional watch API,
 so the fallback platform stays trivial. This draft rejects it, because two
-parallel code paths in the gadget (poll and push) are exactly the
+parallel code paths in the adapter (poll and push) are exactly the
 complexity the change should remove. Instead, the fallback implementation
 emits one `SnapshotComplete(vec![])` and never calls the listener again.
 Open for discussion.
@@ -193,10 +183,11 @@ New file replacing the mdfind backend in
   struct for the app's lifetime, with `stopQuery` and observer removal on
   `Drop`.
 - If `startQuery` returns `false`, return an error from `start()` so the
-  gadget can log it. Open question: fall back to a one-shot mdfind in that
+  adapter can log it. Open question: fall back to a one-shot mdfind in that
   case?
 - Icons are unchanged: `Icons::file_icon`
-  (`crates/torchsnap-platform/src/macos/icons.rs`) through the app adapter.
+  (`crates/torchsnap-platform/src/macos/icons.rs`) through the `launchables`
+  adapter.
 - An empty snapshot is refused as today: since 0.16.0 `discover_from` in
   `crates/torchsnap-platform/src/macos/app_discovery.rs` returns an error
   for a list without a single app, because the gadget replaces its list

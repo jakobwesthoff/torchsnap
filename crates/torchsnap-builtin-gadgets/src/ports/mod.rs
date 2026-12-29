@@ -9,9 +9,7 @@
 // trait in the gadgets' own terms. The embedding application
 // implements them over its platform services (`torchsnap-platform`)
 // and hands them in, so this crate never depends on the platform
-// crate (ADR 33): the clipboard of the clipboard gadget and the icons
-// drawn for a gadget's entries.
+// crate (ADR 33): the clipboard of the clipboard gadget.
 // =========================================================
 
 pub mod clipboard;
-pub mod icon;

@@ -275,6 +275,34 @@ fn a_template_icon_takes_the_place_of_the_glyph() {
 }
 
 #[test]
+fn a_template_icon_is_not_cached_and_is_asked_for_on_every_list() {
+    let harness = harness();
+    let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/wifi-symbolic.svg");
+    harness.fake.state().settings_panes = vec![pane("wifi")];
+    harness
+        .fake
+        .state()
+        .file_icons
+        .insert(PathBuf::from("/panes/wifi"), IconImage::TemplateIcon(svg));
+
+    harness.list(Pane);
+    harness.list(Pane);
+
+    let asked = harness
+        .fake
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("Icons::file_icon /panes/wifi"))
+        .count();
+    assert_eq!(asked, 2);
+    let cached = harness.dir.path().join(SETTINGS_PANE_ICONS.as_str());
+    assert!(
+        std::fs::read_dir(cached).map_or(true, |mut files| files.next().is_none()),
+        "nothing is cached"
+    );
+}
+
+#[test]
 fn a_second_list_keeps_the_pictures_and_reports_none_drawn() {
     let harness = harness();
     harness.fake.state().apps = vec![app("Notes")];
