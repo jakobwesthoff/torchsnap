@@ -130,6 +130,25 @@ fn a_second_list_of_a_kind_is_refused_until_the_host_answered_the_first() {
 }
 
 #[test]
+fn a_list_the_host_drops_reports_it_and_frees_its_kind() {
+    let host = Arc::new(RecordingHost::default());
+    host.hold_launchables.store(true, Ordering::SeqCst);
+    let cap = cap(&host, &[LaunchableKind::Application]);
+    let delivered = start(&cap, LaunchableKind::Application).expect("starts");
+
+    // As a list whose thread panics leaves it.
+    drop(
+        host.held_launchables
+            .lock()
+            .expect("not poisoned")
+            .remove(0),
+    );
+
+    torchsnap_base::runtime::block_on(delivered).expect_err("no answer");
+    start(&cap, LaunchableKind::Application).expect("free again");
+}
+
+#[test]
 fn an_icon_is_drawn_with_the_grant_of_any_kind_and_of_none_without_one() {
     let host = Arc::new(RecordingHost::default());
     host.launchable_icons
