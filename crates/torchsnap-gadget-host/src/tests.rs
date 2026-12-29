@@ -1568,7 +1568,6 @@ pub(crate) mod setting_dispatch {
         in_flight: AtomicUsize,
         /// The most `enable()` and `disable()` calls that ran at once.
         max_in_flight: AtomicUsize,
-        has_disable: bool,
         /// What `begin_shutdown`, `disable_by` and `abort_start` saw, in
         /// order, each with its place in the order of all such calls.
         teardown: Mutex<Vec<(&'static str, usize)>>,
@@ -1607,7 +1606,6 @@ pub(crate) mod setting_dispatch {
                 events: Mutex::new(Vec::new()),
                 in_flight: AtomicUsize::new(0),
                 max_in_flight: AtomicUsize::new(0),
-                has_disable: true,
                 teardown: Mutex::new(Vec::new()),
                 deadline: Mutex::new(None),
                 stuck: false,
@@ -1666,11 +1664,6 @@ pub(crate) mod setting_dispatch {
             self
         }
 
-        fn without_disable(mut self) -> Self {
-            self.has_disable = false;
-            self
-        }
-
         fn with_enable_gate(mut self) -> (Self, GateControl) {
             let (gate, control) = gate();
             self.enable_gate = gate;
@@ -1725,10 +1718,6 @@ pub(crate) mod setting_dispatch {
             if self.panic_on_disable {
                 panic!("gadget bug in disable");
             }
-        }
-
-        fn has_disable(&self) -> bool {
-            self.has_disable
         }
 
         fn ui(&self) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>> {
@@ -2683,19 +2672,6 @@ pub(crate) mod setting_dispatch {
     }
 
     #[test]
-    fn quit_closes_the_views_of_a_native_gadget_without_a_disable() {
-        let (gadget, notes) = with_notes_view(RecordingGadget::default().without_disable());
-        let f = fixture(gadget, true);
-        f.slot.start();
-        let _messages = open_notes(&f.slot);
-        notes.take_log();
-
-        disable_slots(std::slice::from_ref(&*f.slot));
-
-        assert_eq!(notes.take_log(), ["close"]);
-    }
-
-    #[test]
     fn quit_waits_for_an_enable_in_flight_and_then_disables() {
         let (gadget, control) = RecordingGadget::default().with_enable_gate();
         let f = fixture(gadget, false);
@@ -2914,16 +2890,8 @@ pub(crate) mod setting_dispatch {
     }
 
     #[test]
-    fn quit_cuts_neither_a_gadget_that_is_off_nor_one_with_nothing_to_disable() {
+    fn quit_cuts_no_gadget_that_is_off() {
         let off = fixture(RecordingGadget::default().stuck_until_cut(), false);
-        let plain = fixture(
-            RecordingGadget {
-                id: gid("plain"),
-                ..RecordingGadget::default().without_disable()
-            },
-            true,
-        )
-        .already_running();
         let busy = fixture(
             RecordingGadget {
                 id: gid("busy"),
@@ -2932,12 +2900,8 @@ pub(crate) mod setting_dispatch {
             true,
         )
         .already_running();
-        let gadgets = [
-            Arc::clone(&off.gadget),
-            Arc::clone(&plain.gadget),
-            Arc::clone(&busy.gadget),
-        ];
-        let slots: Vec<GadgetSlot> = [off, plain, busy]
+        let gadgets = [Arc::clone(&off.gadget), Arc::clone(&busy.gadget)];
+        let slots: Vec<GadgetSlot> = [off, busy]
             .into_iter()
             .map(|f| Arc::try_unwrap(f.slot).unwrap_or_else(|_| panic!("one handle")))
             .collect();
@@ -2945,8 +2909,7 @@ pub(crate) mod setting_dispatch {
         disable_slots_within(&slots, std::time::Duration::from_millis(20));
 
         assert_eq!(gadgets[0].cut_times().len(), 0, "off");
-        assert_eq!(gadgets[1].cut_times().len(), 0, "nothing to disable");
-        assert_eq!(gadgets[2].cut_times().len(), 1, "stuck");
+        assert_eq!(gadgets[1].cut_times().len(), 1, "stuck");
     }
 
     /// The slots of `fixtures`, owned, for a quit over several gadgets.
@@ -3124,21 +3087,14 @@ pub(crate) mod setting_dispatch {
     }
 
     #[test]
-    fn quit_does_not_wait_for_a_gadget_with_nothing_to_disable() {
-        let (gadget, control) = RecordingGadget::default()
-            .without_disable()
-            .with_enable_gate();
-        let f = fixture(gadget, true);
+    fn nothing_starts_after_the_quit() {
+        let f = fixture(RecordingGadget::default(), true);
+        f.slot.start();
 
-        let starter = f.start_on_thread();
-        control.wait_until_started();
         disable_slots(std::slice::from_ref(&*f.slot));
-        control.release();
-        starter.join().expect("the starter finishes");
         f.slot.submit(SlotChange::Enabled, json!(true));
 
-        assert_eq!(f.disables(), 0);
-        assert_eq!(f.enables(), 1, "nothing starts after the quit");
+        assert_eq!(f.enables(), 1);
     }
 
     #[test]

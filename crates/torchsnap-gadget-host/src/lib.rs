@@ -2761,10 +2761,9 @@ const NATIVE_VIEWS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// Disable every gadget for the exit of the app.
 ///
 /// Every slot stops taking changes first, so nothing starts while the
-/// others are disabled. A gadget with a `disable()` to run is waited for:
-/// the lock is held by the `enable()` still in flight, which then finishes
-/// before `disable()` runs. A gadget that is not running has nothing to
-/// disable, and one without a `disable()` is not waited for.
+/// others are disabled. The quit waits for every gadget: an `enable()`
+/// still in flight holds the slot's lock and finishes before `disable()`
+/// runs. A gadget that is not running has nothing to disable.
 ///
 /// A panic of one gadget is caught and recorded, and the quit goes on with
 /// the rest: left to unwind, it would skip the `disable()` of every gadget
@@ -2786,9 +2785,7 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
         if let Some(native) = &slot.native {
             native.begin_shutdown();
         }
-        if slot.gadget.has_disable() {
-            quit_call(slot, "begin_shutdown", || slot.gadget.begin_shutdown());
-        }
+        quit_call(slot, "begin_shutdown", || slot.gadget.begin_shutdown());
     }
     let deadline = std::time::Instant::now() + quit_wait;
     // `running` is cleared before `disable_by` starts, so the gadget being
@@ -2806,7 +2803,7 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
                 for (slot, disabling) in slots.iter().zip(disabling) {
                     let alive =
                         slot.running.load(Ordering::SeqCst) || disabling.load(Ordering::SeqCst);
-                    if slot.gadget.has_disable() && alive {
+                    if alive {
                         slot.gadget.abort_calls();
                     }
                 }
@@ -2840,7 +2837,7 @@ fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::
     });
     // A view's call that still runs keeps the gadget's `disable`
     // from running beside it.
-    if !slot.gadget.has_disable() || !views_idle {
+    if !views_idle {
         return;
     }
     let _lifecycle = slot

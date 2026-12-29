@@ -14,6 +14,8 @@ Amended by [91. Keep one status record per gadget in the host and offer it as a 
 
 Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md)
 
+Amended by [108. Wait for the disable of every running gadget at exit](0108-wait-for-the-disable-of-every-running-gadget-at-exit.md)
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and
