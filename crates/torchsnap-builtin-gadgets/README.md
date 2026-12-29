@@ -16,7 +16,7 @@ move to WASM.
 Each gadget is a module of its own, and it puts entries into the launcher
 that you can search for and run. `clipboard`, for example, is a clipboard
 manager. It records each clipboard change, except passwords that are marked
-as such, and a view lets you browse the history and paste an entry.
+as such, and a view lets you browse the history and copy an entry again.
 
 A gadget implements the traits `Gadget` and `Search`. `Search` covers the
 launcher entries: what the gadget lists, what it finds for a query, and

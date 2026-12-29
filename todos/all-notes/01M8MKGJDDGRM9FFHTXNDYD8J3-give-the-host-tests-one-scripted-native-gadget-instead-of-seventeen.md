@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Give the host tests one scripted native gadget instead of seventeen gadget types
 
-The tests of the gadget host and of the app's adapters implement the `Gadget` and `ErasedSearch` traits by hand seventeen times. Three of those types are already general (`MockGadget`, `RecordingGadget`, `ScriptedGadget`), each in its own file and unknown to the others. The rest add one behaviour each: a start that waits, a start that fails, a crash on demand, a recorded search order, a recorded stamp. One scripted gadget shared through a `test-support` feature covers them.
+The tests of the gadget host and of the app's adapters implement the `Gadget` and `Search` traits by hand seventeen times. Three of those types are already general (`MockGadget`, `RecordingGadget`, `ScriptedGadget`), each in its own file and unknown to the others. The rest add one behaviour each: a start that waits, a start that fails, a crash on demand, a recorded search order, a recorded stamp. One scripted gadget shared through a `test-support` feature covers them.
 
 ## Finding
 
@@ -24,7 +24,7 @@ Types that implement `Gadget` in test code (`rg 'impl .*Gadget for'` over `crate
 
 ## Why it is worth less than it costs
 
-Each type was the shortest way to the next test at the time. The price is that a test reader meets a new gadget type every few hundred lines and has to read its impls to see which defaults it changes, and that a change to `Gadget` or `ErasedSearch` (the search order arrived during the rewrite) is an edit in up to seventeen places.
+Each type was the shortest way to the next test at the time. The price is that a test reader meets a new gadget type every few hundred lines and has to read its impls to see which defaults it changes, and that a change to `Gadget` or `Search` (the search order arrived during the rewrite) is an edit in up to seventeen places.
 
 ## Proposal
 

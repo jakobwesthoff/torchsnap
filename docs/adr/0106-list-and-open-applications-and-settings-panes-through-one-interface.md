@@ -49,4 +49,4 @@ picture is drawn. It draws in rows only and needs the permission.
 - Each list reads the system again, so a gadget has to keep what it got.
 - A settings pane can carry a template icon, so a gadget's row can show one
   (ADR 96 kept those for the host's own gadgets).
-- A gadget view cannot draw a launchable's icon.
+- A gadget view or an inline view cannot draw a launchable's icon.
