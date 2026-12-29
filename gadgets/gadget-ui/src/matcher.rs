@@ -55,7 +55,7 @@ struct Scratch {
 impl Matcher {
     /// The matcher for `query`. Words are separated by spaces; `^`, `$`,
     /// `'` and `!` work as in the launcher's search (prefix, suffix,
-    /// substring, not). Case is ignored unless the query holds an
+    /// substring, not). Case counts only for a word that holds an
     /// upper-case letter, and a plain letter of the query matches its
     /// accented forms.
     pub fn new(query: &str) -> Matcher {

@@ -24,11 +24,9 @@
 //! one host call when the host takes no record of their level.
 //!
 //! Records, their pairs included, go into a log file that users attach to
-//! bug reports, and the file writes a message as the gadget wrote it. The
-//! value of the keys `query`, `command` and `argv` is written as
-//! `<hidden>`, so a value the user typed belongs under one of those keys
-//! or stays out of the record. Text inside a message or under another key
-//! is not masked.
+//! bug reports, and the file writes messages and values as the gadget wrote
+//! them. Nothing is masked, so a secret or a text the user typed stays out
+//! of the record.
 //!
 //! Something that takes time is an [`Op`]. It writes one record when
 //! it ends, with the time it took:
