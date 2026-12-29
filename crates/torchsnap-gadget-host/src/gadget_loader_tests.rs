@@ -266,6 +266,8 @@ fn a_bundled_list_with_an_invalid_id_is_refused() {
     assert!(refused.to_string().contains("Not An Id"), "{refused}");
 }
 
+/// Settings lists every built-in gadget, so a new one without a
+/// description is noticed here.
 #[test]
 fn the_native_gadget_registers_as_builtin() {
     let mut fixture = fixture();
@@ -276,6 +278,8 @@ fn the_native_gadget_registers_as_builtin() {
     let mut ids: Vec<&str> = sources.keys().map(GadgetId::as_str).collect();
     ids.sort();
     assert_eq!(ids, ["app-torchsnap-clipboard-manager"]);
+    let listed = torchsnap_builtin_gadgets::listed_metadata().map(|metadata| metadata.id);
+    assert_eq!(ids, listed);
     assert!(
         sources
             .values()
@@ -299,24 +303,6 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
             RENAMED_GADGETS.iter().any(|(_, new)| *new == id.as_str()),
             "{id} is no new id of the rename"
         );
-    }
-}
-
-/// Settings lists every built-in gadget, so a new one without a
-/// description is noticed here.
-#[test]
-fn every_built_in_gadget_is_listed() {
-    let mut fixture = fixture();
-
-    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
-
-    let sources = fixture.host.gadget_sources();
-    assert_eq!(
-        sources.len(),
-        torchsnap_builtin_gadgets::listed_metadata().len()
-    );
-    for metadata in torchsnap_builtin_gadgets::listed_metadata() {
-        assert!(sources.contains_key(metadata.id), "{}", metadata.id);
     }
 }
 
