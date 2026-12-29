@@ -328,7 +328,11 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
             plain(item, format!("{origin} on your local network")),
             None,
         ),
-        Permission::OpenerOpenPath => (GroupId::Files, plain(item, "open files and folders"), None),
+        Permission::OpenerOpenPath => (
+            GroupId::Files,
+            plain(item, "open any file and start any app"),
+            None,
+        ),
         Permission::OpenerRevealPath => (
             GroupId::Files,
             plain(item, "show files in the file manager"),

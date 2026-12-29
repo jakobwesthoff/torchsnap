@@ -254,7 +254,7 @@ fn describes_each_entry_in_plain_words() {
     assert_eq!(
         by_group(GroupId::Files),
         vec![
-            ("open files and folders".to_string(), None),
+            ("open any file and start any app".to_string(), None),
             ("show files in the file manager".to_string(), None),
             ("read ~/.config/weather/*".to_string(), None),
         ]

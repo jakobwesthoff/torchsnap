@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings. Crashed gadgets come first.
 - When a name is too long for the sidebar of Settings, the whole name shows at
   once as you move the pointer over it.
+- The install review says of a gadget with `open-path` that it can open any file
+  and start any app. It said "open files and folders" before.
 - The launcher closes at once in winter, also when it is full of snow. If you
   want to see the snow slide off first, turn on "Let full snow slide off" in
   Settings under Appearance. If you have set the switch before, it stays as you
