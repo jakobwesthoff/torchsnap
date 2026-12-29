@@ -641,6 +641,31 @@ fn the_retention_tick_deletes_only_the_rows_older_than_the_setting() {
 }
 
 #[test]
+fn the_retention_setting_decides_which_rows_the_tick_deletes() {
+    let mut gadget = started();
+    sql_storage::connection()
+        .execute(
+            "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+                 VALUES ('ten', 'ten', '1', 'number', \
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 days'), 'h1')",
+            &[],
+        )
+        .expect("inserts a row ten days old");
+
+    // Without a setting and with one that is no number of days, the
+    // default of 30 days holds.
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+    assert_eq!(history_titles(&gadget), ["ten"]);
+    Fakes::current().set_setting("retention_days", "-3");
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+    assert_eq!(history_titles(&gadget), ["ten"]);
+
+    Fakes::current().set_setting("retention_days", "7");
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+    assert!(history_titles(&gadget).is_empty());
+}
+
+#[test]
 fn a_retention_tick_that_cannot_run_reports_an_error() {
     let mut gadget = started();
     sql_storage::connection()
