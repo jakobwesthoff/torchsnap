@@ -134,6 +134,11 @@ mod checks {
             manual: None,
         },
         Check {
+            name: "work_area_is_the_visible_frame_of_the_cursor_screen",
+            run: work_area_is_the_visible_frame_of_the_cursor_screen,
+            manual: None,
+        },
+        Check {
             name: "deactivate_app_returns_on_an_inactive_app",
             run: deactivate_app_returns_on_an_inactive_app,
             manual: None,
@@ -647,6 +652,27 @@ mod checks {
         assert!(
             on_a_screen(direct.x, direct.y),
             "AppKit's own cursor position is on a screen"
+        );
+    }
+
+    /// The display GPUI reports for the window plays no part, so one that
+    /// no screen has is passed in.
+    fn work_area_is_the_visible_frame_of_the_cursor_screen(mtm: MainThreadMarker) {
+        let screens = NSScreen::screens(mtm);
+        let reported = Rect::new(-9000.0, -9000.0, 100.0, 100.0);
+        let cursor = NSEvent::mouseLocation();
+        let under_cursor = screens.iter().find(|screen| {
+            let frame = rect_of(screen.frame());
+            (frame.x..frame.x + frame.width).contains(&cursor.x)
+                && (frame.y..frame.y + frame.height).contains(&cursor.y)
+        });
+        let expected = under_cursor
+            .or_else(|| screens.firstObject())
+            .map(|screen| rect_of(screen.visibleFrame()));
+
+        assert_eq!(
+            MacPanelOverlay::new(mtm).work_area(Some(reported)),
+            expected
         );
     }
 
