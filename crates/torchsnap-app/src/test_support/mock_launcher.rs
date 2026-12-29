@@ -12,6 +12,7 @@
 //! footer's error line can be seen.
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use crate::test_support::views::{ViewCall, ViewRecorder};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -335,7 +336,7 @@ impl LauncherPort for MockLauncher {
                 }
                 sink(SearchMessage::Results {
                     source: ResultSource::Catalog,
-                    entries: search_catalog(&catalog, &query),
+                    entries: hits::answered(search_catalog(&catalog, &query)),
                 });
                 std::thread::sleep(QUERY_GADGET_DELAY);
                 if cancelled_in_thread.load(Ordering::Relaxed) {
@@ -345,7 +346,7 @@ impl LauncherPort for MockLauncher {
                     source: ResultSource::Gadget {
                         id: gid("app-torchsnap-bangs"),
                     },
-                    entries: vec![web_search_entry(&query)],
+                    entries: hits::answered(vec![web_search_entry(&query)]),
                 });
                 sink(SearchMessage::Done);
             })

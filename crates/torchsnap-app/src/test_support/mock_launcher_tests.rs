@@ -4,6 +4,7 @@
 
 use crate::ports::launcher::ResultSource;
 use crate::ports::launcher::ViewInput;
+use crate::test_support::hits;
 use crate::test_support::ids::{address, gid};
 use crate::test_support::views::{ViewCall, ViewSession};
 use torchsnap_platform::fake::Fake;
@@ -46,11 +47,11 @@ fn search_streams_catalog_then_slow_source_then_done() {
         panic!("catalog first");
     };
     assert_eq!(*source, ResultSource::Catalog);
-    assert!(entries.iter().any(|entry| entry.id == "quit"));
+    assert!(hits::rows(entries).iter().any(|entry| entry.id == "quit"));
     assert!(
         matches!(&messages[1], SearchMessage::Results { source, .. } if *source == ResultSource::Gadget { id: gid("app-torchsnap-bangs") })
     );
-    assert_eq!(messages[2], SearchMessage::Done);
+    assert!(matches!(messages[2], SearchMessage::Done));
 }
 
 #[test]

@@ -20,12 +20,13 @@ use crate::ports::launcher::{InlineView, SourcedEntry};
 /// when there is one, is the list's first option and the rows follow it.
 /// `None` without results.
 pub(super) fn active_option(
-    entries: &[SourcedEntry],
+    count: usize,
+    entry: Option<&SourcedEntry>,
     inline: Option<&InlineView>,
     inline_selected: bool,
     selected: usize,
 ) -> Option<ActiveOption> {
-    let size = entries.len() + usize::from(inline.is_some());
+    let size = count + usize::from(inline.is_some());
     if let Some(view) = inline.filter(|_| inline_selected) {
         return Some(ActiveOption {
             key: inline_view::option_key(view).into(),
@@ -34,7 +35,7 @@ pub(super) fn active_option(
             size,
         });
     }
-    let entry = entries.get(selected)?;
+    let entry = entry?;
     let label = match &entry.subtitle {
         Some(subtitle) => format!("{}, {subtitle}", entry.title),
         None => entry.title.clone(),
@@ -52,12 +53,12 @@ pub(super) fn active_option(
 /// listed the active option speaks, and "no results" would be premature
 /// while the search runs or the field is empty.
 pub(super) fn announcement(
-    entries: &[SourcedEntry],
+    has_rows: bool,
     has_inline: bool,
     query: &str,
     searching: bool,
 ) -> Option<&'static str> {
-    (entries.is_empty() && !has_inline && !query.is_empty() && !searching).then_some("No results")
+    (!has_rows && !has_inline && !query.is_empty() && !searching).then_some("No results")
 }
 
 /// The announcement as a node without size. Its id carries a hash of the

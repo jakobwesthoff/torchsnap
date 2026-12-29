@@ -6,6 +6,7 @@
 //! the user has "Confirm destructive actions" on.
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use gpui::{TestAppContext, VisualTestContext};
 use torchsnap_ui_kit::Slot;
@@ -463,7 +464,7 @@ fn held_notes<'a>(
         port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: vec![note(0, "alpha"), note(1, "beta")],
+            entries: hits::answered(vec![note(0, "alpha"), note(1, "beta")]),
         },
         cx,
     );
@@ -485,7 +486,7 @@ fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppCon
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: vec![kept, note(1, "beta")],
+            entries: hits::answered(vec![kept, note(1, "beta")]),
         },
         cx,
     );
@@ -504,7 +505,7 @@ fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppCo
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: vec![note(0, "alpha"), note(1, "beta"), note(2, "gamma")],
+            entries: hits::answered(vec![note(0, "alpha"), note(1, "beta"), note(2, "gamma")]),
         },
         cx,
     );

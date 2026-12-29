@@ -127,25 +127,25 @@ pub(super) fn zerotier() -> Result<Setup, String> {
 // =========================================================
 
 /// Awake answers once its probe of Amphetamine is in.
-pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn awake_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter().any(|row| {
         row.source.as_str() == "app-torchsnap-awake" && row.title == "Keep Mac awake for 4 hours"
     })
 }
 
 /// The Torchsnap Commands gadget's rows are there once it started.
-pub(super) fn commands_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn commands_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-builtin-commands")
 }
 
 /// The System Commands gadget's rows are there once it started.
-pub(super) fn system_commands_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn system_commands_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-system-commands")
 }
 
-pub(super) fn bangs_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn bangs_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-bangs")
 }
@@ -160,13 +160,13 @@ pub(super) fn calculator_is_done(answer: &[SearchMessage]) -> bool {
 }
 
 /// Open URL shows the page's title once the metadata service has it.
-pub(super) fn open_url_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn open_url_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter()
         .any(|row| row.source.as_str() == "app-torchsnap-open-url" && row.title == TORCHSNAP_TITLE)
 }
 
 /// ZeroTier lists the network as connected once the daemon answered.
-pub(super) fn zerotier_is_done(rows: &[&SourcedEntry]) -> bool {
+pub(super) fn zerotier_is_done(rows: &[SourcedEntry]) -> bool {
     rows.iter().any(|row| {
         row.source.as_str() == "app-torchsnap-zerotier"
             && row

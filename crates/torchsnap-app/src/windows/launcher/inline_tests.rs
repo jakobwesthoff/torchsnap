@@ -11,6 +11,7 @@
 //! with the frame's bounds, never with the height of a real glyph run.
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -308,7 +309,7 @@ fn answered<'a>(
         port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries,
+            entries: hits::answered(entries),
         },
         cx,
     );
@@ -582,7 +583,7 @@ fn a_page_key_on_a_list_that_emptied_goes_up_to_the_view_only(cx: &mut TestAppCo
         &port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: Vec::new(),
+            entries: hits::answered(Vec::new()),
         },
         cx,
     );
@@ -1256,7 +1257,7 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
         &port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: rows(12),
+            entries: hits::answered(rows(12)),
         },
         cx,
     );
@@ -1610,7 +1611,7 @@ fn view_after_typing<'a>(
         port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: rows(2),
+            entries: hits::answered(rows(2)),
         },
         cx,
     );

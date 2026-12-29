@@ -14,6 +14,7 @@ use crate::ports::launcher::{
     IconBytes, LauncherPort, OpenRefused, PostAction, ResultSource, SearchHandle, SearchMessage,
     SearchSink, SessionId, SourcedEntry, UpdateEntry, ViewSink,
 };
+use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
 use crate::windows::launcher::notice_bar;
@@ -116,7 +117,7 @@ impl LauncherPort for ViewPort {
         if !self.entries.is_empty() {
             sink(SearchMessage::Results {
                 source: ResultSource::Gadget { id: gid("test") },
-                entries: self.entries.clone(),
+                entries: hits::answered(self.entries.clone()),
             });
         }
         sink(SearchMessage::Done);

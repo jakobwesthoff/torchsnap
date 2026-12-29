@@ -444,9 +444,12 @@ fn assert_back_on_the_list(launcher: &Entity<Launcher>, cx: &mut VisualTestConte
     launcher.read_with(cx, |launcher, _| {
         assert!(launcher.view.is_none());
         assert!(launcher.stack.is_empty());
-        assert_eq!(launcher.results.entries().len(), 3);
+        assert_eq!(launcher.results.len(), 3);
         assert_eq!(
-            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            launcher
+                .selected_entry()
+                .map(|entry| entry.title)
+                .as_deref(),
             Some("beta")
         );
     });

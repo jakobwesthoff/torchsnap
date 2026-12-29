@@ -145,8 +145,8 @@ impl Launcher {
             .map(|shown| self.render_inline(shown, window, cx));
 
         let mut rows: Vec<ResultRow> = visible
-            .map(|index| {
-                let entry = &self.results.entries()[index];
+            .filter_map(|index| self.results.row(index).map(|entry| (index, entry)))
+            .map(|(index, entry)| {
                 let clicked = entry.clone();
                 let icon = self.row_icon(entry.icon.as_ref(), icon_pixels);
                 ResultRow::new(format!("row:{index}"), entry.title.clone())

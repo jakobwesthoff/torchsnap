@@ -9,6 +9,7 @@ mod dictionary;
 mod docs_gallery;
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -71,7 +72,7 @@ impl LauncherPort for FixtureBackend {
     fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
         sink(SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("fixture") },
-            entries: self.0.clone(),
+            entries: hits::answered(self.0.clone()),
         });
         sink(SearchMessage::Done);
         SearchHandle::new(|| {})
@@ -131,7 +132,7 @@ impl LauncherPort for InlineFixtureBackend {
     fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
         sink(SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("fixture") },
-            entries: self.entries.clone(),
+            entries: hits::answered(self.entries.clone()),
         });
         sink(SearchMessage::Inline(Some(Box::new(self.view.clone()))));
         sink(SearchMessage::Done);

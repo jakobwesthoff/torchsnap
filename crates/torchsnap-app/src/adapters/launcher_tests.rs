@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
@@ -122,6 +123,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
     };
 
     assert_eq!(source, ResultSource::Gadget { id: gid("weather") });
+    let entries = hits::rows(&entries);
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].title, "Weather");
 }
@@ -166,6 +168,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         panic!("a refresh stays a refresh");
     };
 
+    let entries = hits::rows(&entries);
     assert_eq!(entries[0].title_positions, [2, 3]);
     assert_eq!(entries[0].subtitle_positions, [3]);
 }
@@ -263,21 +266,19 @@ fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
         gadget: gid("app-torchsnap-calculator"),
         text: "an inline view needs a title".into(),
     };
-    assert_eq!(
-        convert_message(message),
-        SearchMessage::Note {
-            gadget: gid("app-torchsnap-calculator"),
-            text: "an inline view needs a title".into(),
-        }
-    );
+    let SearchMessage::Note { gadget, text } = convert_message(message) else {
+        panic!("a note stays a note");
+    };
+    assert_eq!(gadget, gid("app-torchsnap-calculator"));
+    assert_eq!(text, "an inline view needs a title");
 }
 
 #[test]
 fn no_inline_reaches_the_launcher_as_none() {
-    assert_eq!(
+    assert!(matches!(
         convert_message(core_types::SearchMessage::Inline(None)),
         SearchMessage::Inline(None)
-    );
+    ));
 }
 
 fn history() -> ViewAsk {
@@ -1677,7 +1678,7 @@ fn messages_until_done(received: &SearchMessages) -> Vec<SearchMessage> {
         let message = received
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the search ends");
-        let done = message == SearchMessage::Done;
+        let done = matches!(message, SearchMessage::Done);
         messages.push(message);
         if done {
             return messages;
@@ -1706,17 +1707,20 @@ fn a_search_hands_its_batches_and_its_end_to_the_sink_in_the_launchers_terms() {
     let (_handle, received) = search_into_channel(&launcher, "run");
     let messages = messages_until_done(&received);
 
-    let titles: Vec<&str> = messages
+    let titles: Vec<String> = messages
         .iter()
         .filter_map(|message| match message {
             SearchMessage::Results { entries, .. } => Some(entries),
             _ => None,
         })
-        .flatten()
-        .map(|entry| entry.title.as_str())
+        .flat_map(|entries| hits::rows(entries))
+        .map(|entry| entry.title)
         .collect();
-    assert!(titles.contains(&"Run pass"), "{messages:?}");
-    assert_eq!(messages.last(), Some(&SearchMessage::Done));
+    assert!(titles.contains(&"Run pass".to_owned()), "{messages:?}");
+    assert!(
+        matches!(messages.last(), Some(SearchMessage::Done)),
+        "{messages:?}"
+    );
 }
 
 #[test]
@@ -1733,11 +1737,12 @@ fn a_search_on_screen_hears_of_a_withdrawn_inline_view() {
         .host
         .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
 
-    assert_eq!(
-        received
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the host withdraws the view of the gadget that went off"),
-        SearchMessage::Inline(None)
+    let message = received
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the host withdraws the view of the gadget that went off");
+    assert!(
+        matches!(message, SearchMessage::Inline(None)),
+        "{message:?}"
     );
 }
 
@@ -1752,7 +1757,7 @@ fn a_dropped_search_hears_nothing_more_of_the_host() {
         .host
         .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
 
-    assert_eq!(received.try_recv().ok(), None);
+    assert!(received.try_recv().is_err());
 }
 
 /// A gadget that answers every search with one result, and holds the
@@ -1846,7 +1851,9 @@ fn what_a_dropped_search_still_gets_answered_does_not_reach_its_sink() {
 
     let after_the_drop: Vec<SearchMessage> = dropped.try_iter().collect();
     assert!(
-        !after_the_drop.contains(&SearchMessage::Done),
+        !after_the_drop
+            .iter()
+            .any(|message| matches!(message, SearchMessage::Done)),
         "{after_the_drop:?}"
     );
     assert!(

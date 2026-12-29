@@ -4,6 +4,7 @@
 
 use crate::ports::launcher::ResultSource;
 use crate::shared::launcher_parts::RowIcon;
+use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::ops::Range;
@@ -50,7 +51,7 @@ impl LauncherPort for TestBackend {
             .collect();
         sink(SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries,
+            entries: hits::answered(entries),
         });
         sink(SearchMessage::Done);
         SearchHandle::new(|| {})
@@ -633,9 +634,8 @@ fn the_developer_tools_entry_is_hidden_while_the_dev_console_is_off(cx: &mut Tes
         launcher.read_with(cx, |launcher, _| {
             launcher
                 .results
-                .entries()
-                .iter()
-                .map(|entry| entry.id.clone())
+                .rows()
+                .map(|entry| entry.id)
                 .collect::<Vec<_>>()
         })
     };
@@ -1844,7 +1844,7 @@ impl LauncherPort for TwoGadgetBackend {
                 .collect();
             sink(SearchMessage::Results {
                 source: ResultSource::Gadget { id: gid(source) },
-                entries,
+                entries: hits::answered(entries),
             });
         }
         sink(SearchMessage::Done);
@@ -2187,7 +2187,8 @@ fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
         launcher.query = "app".into();
         launcher.results.apply_batch(
             ResultSource::Gadget { id: gid("test") },
-            entries(&[("app", &[Slot::Copy])]),
+            hits::answered(entries(&[("app", &[Slot::Copy])])),
+            |_, _| true,
         );
         cx.notify();
     });
@@ -2333,9 +2334,11 @@ fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
     // A row that arrives without a notify, then a draw: render shows
     // the icon as loading but does not ask for it.
     launcher.update(cx, |launcher, _| {
-        launcher
-            .results
-            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
+        launcher.results.apply_batch(
+            ResultSource::Gadget { id: gid("test") },
+            hits::answered(vec![with_icon]),
+            |_, _| true,
+        );
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -2360,9 +2363,11 @@ fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
     let key = cx.update(|window, _| IconKey::new(icon, icon_pixel_size(window)));
 
     launcher.update(cx, |launcher, cx| {
-        launcher
-            .results
-            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
+        launcher.results.apply_batch(
+            ResultSource::Gadget { id: gid("test") },
+            hits::answered(vec![with_icon]),
+            |_, _| true,
+        );
         cx.notify();
     });
     cx.run_until_parked();
@@ -2383,9 +2388,11 @@ fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppConte
     let key = cx.update(|window, _| IconKey::new(icon.clone(), icon_pixel_size(window)));
 
     launcher.update(cx, |launcher, cx| {
-        launcher
-            .results
-            .apply_batch(ResultSource::Gadget { id: gid("test") }, vec![with_icon]);
+        launcher.results.apply_batch(
+            ResultSource::Gadget { id: gid("test") },
+            hits::answered(vec![with_icon]),
+            |_, _| true,
+        );
         cx.notify();
     });
     cx.run_until_parked();
@@ -2939,7 +2946,10 @@ pub(super) fn launcher_with_rows<'a>(
         port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]),
+            entries: hits::answered(entries(&[
+                ("alpha", &[Slot::Primary]),
+                ("beta", &[Slot::Primary]),
+            ])),
         },
         cx,
     );
@@ -2960,12 +2970,7 @@ pub(super) fn send(port: &HeldSearches, message: SearchMessage, cx: &mut VisualT
 
 fn row_titles(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Vec<String> {
     launcher.read_with(cx, |launcher, _| {
-        launcher
-            .results
-            .entries()
-            .iter()
-            .map(|entry| entry.title.clone())
-            .collect()
+        launcher.results.rows().map(|entry| entry.title).collect()
     })
 }
 
@@ -2977,10 +2982,10 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
         &port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("other") },
-            entries: vec![SourcedEntry {
+            entries: hits::answered(vec![SourcedEntry {
                 source: gid("other"),
                 ..entry(5, "gamma", &[])
-            }],
+            }]),
         },
         vcx,
     );
@@ -2989,7 +2994,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[("alpha", &[Slot::Primary]), ("delta", &[])]),
+            entries: hits::answered(entries(&[("alpha", &[Slot::Primary]), ("delta", &[])])),
         },
         vcx,
     );
@@ -3016,7 +3021,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
         &port,
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: unscored(&["zeta", "alpha", "mu"]),
+            entries: hits::answered(unscored(&["zeta", "alpha", "mu"])),
         },
         vcx,
     );
@@ -3026,7 +3031,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: unscored(&["new", "zeta", "alpha", "mu"]),
+            entries: hits::answered(unscored(&["new", "zeta", "alpha", "mu"])),
         },
         vcx,
     );
@@ -3034,7 +3039,10 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
     assert_eq!(row_titles(&launcher, vcx), ["new", "zeta", "alpha", "mu"]);
     launcher.read_with(vcx, |launcher, _| {
         assert_eq!(
-            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            launcher
+                .selected_entry()
+                .map(|entry| entry.title)
+                .as_deref(),
             Some("alpha")
         );
     });
@@ -3049,7 +3057,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
+            entries: hits::answered(entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])])),
         },
         vcx,
     );
@@ -3073,7 +3081,7 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
+            entries: hits::answered(entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])])),
         },
         vcx,
     );
@@ -3102,11 +3110,11 @@ fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_bac
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[
+            entries: hits::answered(entries(&[
                 ("alpha", &[Slot::Primary]),
                 ("beta", &[Slot::Primary]),
                 ("alphabet", &[]),
-            ]),
+            ])),
         },
         vcx,
     );
@@ -3125,10 +3133,10 @@ fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAp
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: entries(&[
+            entries: hits::answered(entries(&[
                 ("alpha", &[Slot::Primary, Slot::Copy]),
                 ("beta", &[Slot::Primary]),
-            ]),
+            ])),
         },
         vcx,
     );
@@ -3160,7 +3168,7 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
             .expect("no test thread panics while holding the lock");
         sinks[sink](SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: vec![entry(0, title, &[])],
+            entries: hits::answered(vec![entry(0, title, &[])]),
         });
         sinks[sink](SearchMessage::Done);
     };
@@ -3171,12 +3179,7 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     launcher.read_with(cx, |launcher, _| {
-        let titles: Vec<&str> = launcher
-            .results
-            .entries()
-            .iter()
-            .map(|entry| entry.title.as_str())
-            .collect();
+        let titles: Vec<String> = launcher.results.rows().map(|entry| entry.title).collect();
         assert_eq!(titles, ["answer to ab"]);
         assert!(!launcher.searching);
     });
@@ -3944,7 +3947,7 @@ fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut T
         &port,
         SearchMessage::Results {
             source: ResultSource::Catalog,
-            entries: catalog(&["mail", "maps"]),
+            entries: hits::answered(catalog(&["mail", "maps"])),
         },
         vcx,
     );
@@ -3954,7 +3957,7 @@ fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut T
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Catalog,
-            entries: catalog(&["calendar", "mail", "maps"]),
+            entries: hits::answered(catalog(&["calendar", "mail", "maps"])),
         },
         vcx,
     );
@@ -3965,7 +3968,10 @@ fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut T
     );
     launcher.read_with(vcx, |launcher, _| {
         assert_eq!(
-            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            launcher
+                .selected_entry()
+                .map(|entry| entry.title)
+                .as_deref(),
             Some("maps")
         );
     });
@@ -3984,7 +3990,7 @@ fn a_refresh_that_only_brings_a_picture_does_not_hold_the_action_back(cx: &mut T
         &port,
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("test") },
-            entries: rows,
+            entries: hits::answered(rows),
         },
         vcx,
     );

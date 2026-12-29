@@ -33,7 +33,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 use self::root::LauncherRoot;
 use torchsnap_base::settings::keys;
 use torchsnap_base::time::local_time;
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
@@ -45,7 +45,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
-    Action, InlineView, LauncherPort, PostAction, ResultSource, SearchHandle, SearchMessage,
+    Action, Hits, InlineView, LauncherPort, PostAction, ResultSource, SearchHandle, SearchMessage,
     SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{IconCache, IconKey};
@@ -132,8 +132,8 @@ const DEVELOPER_TOOLS_ID: &str = "devtools";
 
 /// The "Developer Tools" entry, which has no console to open while the dev
 /// console is off.
-fn is_developer_tools(entry: &SourcedEntry) -> bool {
-    entry.source.as_str() == DEVELOPER_TOOLS_SOURCE && entry.id.as_str() == DEVELOPER_TOOLS_ID
+fn is_developer_tools(gadget: &GadgetId, item: &ItemId) -> bool {
+    gadget.as_str() == DEVELOPER_TOOLS_SOURCE && item.as_str() == DEVELOPER_TOOLS_ID
 }
 
 /// The icon cache holds about four screens of rows.
@@ -724,7 +724,7 @@ impl Launcher {
         match &self.view {
             Some(_) => None,
             None => announce::announcement(
-                self.results.entries(),
+                !self.results.is_empty(),
                 self.live_inline().is_some(),
                 &self.query,
                 self.searching,
@@ -779,19 +779,18 @@ impl Launcher {
     ) -> LauncherSnapshot {
         let results: Vec<SnapshotEntry> = self
             .results
-            .entries()
-            .iter()
+            .rows()
             .map(|entry| SnapshotEntry {
-                source: entry.source.clone(),
-                id: entry.id.clone(),
-                title: entry.title.clone(),
-                subtitle: entry.subtitle.clone(),
                 icon: entry.icon.as_ref().map(snapshot_icon),
                 actions: entry
                     .actions
                     .iter()
                     .map(|action| slots::slot_name(action.slot).to_owned())
                     .collect(),
+                source: entry.source,
+                id: entry.id,
+                title: entry.title,
+                subtitle: entry.subtitle,
             })
             .collect();
         let selected = self.list.selected();
@@ -889,12 +888,10 @@ impl Launcher {
                 self.merge_batch(source, entries, cx);
             }
             SearchMessage::Refreshed { source, entries } => {
-                let before = self.selected_entry().cloned();
+                let before = self.selected_entry();
                 self.merge_batch(source, entries, cx);
                 let after = self.selected_entry();
-                if before
-                    .as_ref()
-                    .is_some_and(|before| after.is_none_or(|after| !same_row(before, after)))
+                if before.is_some_and(|before| after.is_none_or(|after| !same_row(&before, &after)))
                 {
                     self.rows_changed_at = Some(cx.background_executor().now());
                 }
@@ -936,9 +933,9 @@ impl Launcher {
             .map(|waiting| &waiting.question.target)
             && !self
                 .results
-                .entries()
-                .iter()
-                .any(|entry| same_row(entry, asked))
+                .position(&asked.source, &asked.id)
+                .and_then(|at| self.results.row(at))
+                .is_some_and(|entry| same_row(&entry, asked))
         {
             self.confirm = None;
         }
@@ -998,26 +995,25 @@ impl Launcher {
 
     /// Puts the rows of `source` into the list and keeps the selection on
     /// the row it was on.
-    fn merge_batch(&mut self, source: ResultSource, mut entries: Vec<SourcedEntry>, cx: &App) {
+    fn merge_batch(&mut self, source: ResultSource, hits: Arc<Hits>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
-        if !session::services(cx)
+        let console = session::services(cx)
             .settings
             .read(cx)
-            .get::<keys::DevConsoleEnabled>()
-        {
-            entries.retain(|entry| !is_developer_tools(entry));
-        }
-        let previous = self.selected_entry().cloned();
-        self.results.apply_batch(source, entries);
+            .get::<keys::DevConsoleEnabled>();
+        let previous = self.selected_entry();
+        self.results.apply_batch(source, hits, |gadget, item| {
+            console || !is_developer_tools(gadget, item)
+        });
         self.hover.rows_changed();
-        self.list
-            .keep_entry_after_merge(previous.as_ref(), self.results.entries());
+        let found = previous.and_then(|entry| self.results.position(&entry.source, &entry.id));
+        self.list.keep_entry_after_merge(found, self.results.len());
     }
 
-    fn selected_entry(&self) -> Option<&SourcedEntry> {
+    fn selected_entry(&self) -> Option<SourcedEntry> {
         match self.stop {
-            Stop::Row => self.results.entries().get(self.list.selected()),
+            Stop::Row => self.results.row(self.list.selected()),
             Stop::Inline => None,
         }
     }
@@ -1041,7 +1037,7 @@ impl Launcher {
     fn selected_runnable(&self) -> Option<Runnable> {
         match self.selected_inline() {
             Some(view) => Some(Runnable::inline(view)),
-            None => self.selected_entry().map(Runnable::row),
+            None => self.selected_entry().map(|entry| Runnable::row(&entry)),
         }
     }
 
@@ -1086,13 +1082,10 @@ impl Launcher {
             Address::Row { entry: address } => {
                 let current = self
                     .results
-                    .entries()
-                    .iter()
-                    .find(|entry| entry.source == address.gadget && entry.id == address.item);
+                    .position(&address.gadget, &address.item)
+                    .and_then(|at| self.results.row(at));
                 match (current, &target.shown) {
-                    (Some(current), Some(shown)) if same_row(shown, current) => {
-                        Some(current.clone())
-                    }
+                    (Some(current), Some(shown)) if same_row(shown, &current) => Some(current),
                     _ => return,
                 }
             }
@@ -1471,7 +1464,8 @@ impl Render for Launcher {
         let active_option = match self.view.as_mut() {
             Some(open) => open.active_option(Some(window)),
             None => announce::active_option(
-                self.results.entries(),
+                self.results.len(),
+                self.results.row(self.list.selected()).as_ref(),
                 self.live_inline(),
                 self.stop == Stop::Inline,
                 self.list.selected(),
@@ -1586,9 +1580,9 @@ impl Launcher {
         let visible = self.list.visible(self.results.len());
         // Each icon comes with the gadget whose row or inline view shows
         // it, whose share of the image pool its decode takes.
-        let rows = self.results.entries()[visible]
-            .iter()
-            .filter_map(|entry| Some((entry.icon.clone()?, pixel_size, entry.source.clone())));
+        let rows = visible
+            .filter_map(|at| self.results.row(at))
+            .filter_map(|entry| Some((entry.icon?, pixel_size, entry.source)));
         // The picture icons of the search's inline view and of the open
         // view's tree, at the sizes they are drawn.
         let scale = window.scale_factor();

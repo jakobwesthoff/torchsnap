@@ -24,7 +24,6 @@ use torchsnap_ui::text::editor_state::single_line;
 use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
 use super::{Launcher, Stop, session};
-use crate::ports::launcher::SourcedEntry;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
@@ -453,7 +452,7 @@ impl Launcher {
                 self.stack.push(StackLevel::Results {
                     query: self.query.clone(),
                     activation: self.search_activation.clone(),
-                    row: self.selected_entry().map(SourcedEntry::entry_ref),
+                    row: self.selected_entry().map(|entry| entry.entry_ref()),
                 });
                 Activation::Action
             }
@@ -524,11 +523,7 @@ impl Launcher {
         let Some(remembered) = &self.remembered_row else {
             return;
         };
-        let found = self
-            .results
-            .entries()
-            .iter()
-            .position(|entry| entry.source == remembered.gadget && entry.id == remembered.item);
+        let found = self.results.position(&remembered.gadget, &remembered.item);
         if let Some(index) = found {
             self.stop = Stop::Row;
             self.user_moved = true;

@@ -10,124 +10,141 @@
 //! batch) and `useWindowedList.ts` (window and wheel), all under
 //! `src/launcher/`.
 
-use std::cmp::Ordering;
 use std::ops::Range;
+use std::sync::Arc;
 
-use crate::ports::launcher::{ResultSource, SourcedEntry};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
+
+use crate::ports::launcher::{Hits, ResultSource, SourcedEntry};
 
 /// Rows shown at once on a roomy screen, and the most a page ever holds:
 /// the card's tallest page is this many rows.
 pub const PAGE_SIZE: usize = 8;
 
-/// A row with the place the launcher gave it when its batch arrived: the
-/// batch's number in the search and the row's index in the batch.
+/// Where one row of the merged list stands: the batch and the row in it.
 #[derive(Debug, Clone, Copy)]
-struct PlacedEntry<'a> {
-    entry: &'a SourcedEntry,
-    batch: u64,
-    index: usize,
-}
-
-/// Score DESC, gadget id ASC in code point order, batch number ASC, index
-/// in the batch ASC. No two rows of one search share a batch number and
-/// an index, so the order is total.
-fn compare_entries(a: &PlacedEntry, b: &PlacedEntry) -> Ordering {
-    b.entry
-        .score
-        .cmp(&a.entry.score)
-        .then_with(|| a.entry.source.cmp(&b.entry.source))
-        .then_with(|| a.batch.cmp(&b.batch))
-        .then_with(|| a.index.cmp(&b.index))
+struct Place {
+    batch: u32,
+    row: u32,
 }
 
 // =========================================================
 // Merged results
 // =========================================================
 
-/// One source's rows, in the order the host sent them.
+/// One source's rows as the host sent them.
 struct Batch {
     source: ResultSource,
-    /// Counts up per search in arrival order. A batch that replaces its
-    /// source keeps the number, so a refresh does not move its rows behind
-    /// those of later batches.
-    number: u64,
-    entries: Vec<SourcedEntry>,
+    hits: Arc<Hits>,
+    /// The rows of `hits` the list shows, in the order of `hits`.
+    rows: Vec<u32>,
 }
 
 /// The entries of one search, one batch per result source.
 ///
-/// Each batch arrives in the host's order: by score, gadget id and entry
-/// id without a search prefix, and by score alone behind one, so rows of
-/// equal score keep the order the gadget gave them. The batch number and
-/// the index in [`compare_entries`] carry that order into the list.
+/// The list holds places, not rows: a row is built when it is read, so a
+/// source with thousands of matches costs one place per match.
+///
+/// The order is score DESC, gadget id ASC in code point order, then batch,
+/// then row. Each batch arrives in the host's order: by score, gadget id
+/// and entry id without a search prefix, and by score alone behind one, so
+/// rows of equal score keep the order the gadget gave them.
 #[derive(Default)]
 pub struct ResultSet {
+    /// In arrival order. A batch that replaces its source keeps its place,
+    /// so a refresh does not move its rows behind those of later batches.
     batches: Vec<Batch>,
-    /// The number the next new source's batch gets.
-    next_number: u64,
-    sorted: Vec<SourcedEntry>,
+    order: Vec<Place>,
 }
 
 impl ResultSet {
-    pub fn entries(&self) -> &[SourcedEntry] {
-        &self.sorted
-    }
-
     pub fn len(&self) -> usize {
-        self.sorted.len()
+        self.order.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sorted.is_empty()
+        self.order.is_empty()
+    }
+
+    /// The row at `at`, built now.
+    pub fn row(&self, at: usize) -> Option<SourcedEntry> {
+        let place = self.order.get(at)?;
+        let hits = &self.batches[place.batch as usize].hits;
+        Some(SourcedEntry::of(hits, place.row as usize))
+    }
+
+    /// Every row in the list's order, each built as it is taken.
+    pub fn rows(&self) -> impl Iterator<Item = SourcedEntry> {
+        (0..self.len()).filter_map(|at| self.row(at))
+    }
+
+    /// Where the entry `item` of `gadget` stands, the first of several.
+    pub fn position(&self, gadget: &GadgetId, item: &ItemId) -> Option<usize> {
+        self.order.iter().position(|place| {
+            let row = self.batches[place.batch as usize]
+                .hits
+                .row(place.row as usize);
+            row.source == gadget && row.id == item
+        })
     }
 
     pub fn clear(&mut self) {
         self.batches.clear();
-        self.next_number = 0;
-        self.sorted.clear();
+        self.order.clear();
     }
 
-    /// Replaces the batch of `source`. An empty batch removes the source,
-    /// so a gadget that stops matching drops its old rows; when the source
-    /// sends rows again, they come as a new batch with a new number.
-    pub fn apply_batch(&mut self, source: ResultSource, entries: Vec<SourcedEntry>) {
+    /// Replaces the batch of `source` with the rows of `hits` that `keep`
+    /// takes. A batch without such a row removes the source, so a gadget
+    /// that stops matching drops its old rows; when the source sends rows
+    /// again, they come as a new batch behind the others.
+    pub fn apply_batch(
+        &mut self,
+        source: ResultSource,
+        hits: Arc<Hits>,
+        keep: impl Fn(&GadgetId, &ItemId) -> bool,
+    ) {
+        let rows: Vec<u32> = (0..hits.len())
+            .filter(|&at| {
+                let row = hits.row(at);
+                keep(row.source, row.id)
+            })
+            .map(place_index)
+            .collect();
         let existing = self.batches.iter().position(|batch| batch.source == source);
-        match (existing, entries.is_empty()) {
+        match (existing, rows.is_empty()) {
             (Some(index), true) => {
                 self.batches.remove(index);
             }
-            (Some(index), false) => self.batches[index].entries = entries,
+            (Some(index), false) => self.batches[index] = Batch { source, hits, rows },
             (None, true) => {}
-            (None, false) => {
-                self.batches.push(Batch {
-                    source,
-                    number: self.next_number,
-                    entries,
-                });
-                self.next_number += 1;
-            }
+            (None, false) => self.batches.push(Batch { source, hits, rows }),
         }
-        let mut placed: Vec<PlacedEntry> = self
-            .batches
+
+        let batches = &self.batches;
+        self.order = batches
             .iter()
-            .flat_map(|batch| {
-                batch
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .map(|(index, entry)| PlacedEntry {
-                        entry,
-                        batch: batch.number,
-                        index,
-                    })
+            .enumerate()
+            .flat_map(|(batch, held)| {
+                let batch = place_index(batch);
+                held.rows.iter().map(move |&row| Place { batch, row })
             })
             .collect();
-        placed.sort_unstable_by(compare_entries);
-        self.sorted = placed
-            .into_iter()
-            .map(|placed| placed.entry.clone())
-            .collect();
+        let rank = |place: &Place| batches[place.batch as usize].hits.rank(place.row as usize);
+        // No two places are the same, so the order is total.
+        self.order.sort_unstable_by(|a, b| {
+            let (a_score, a_gadget) = rank(a);
+            let (b_score, b_gadget) = rank(b);
+            b_score
+                .cmp(&a_score)
+                .then_with(|| a_gadget.cmp(b_gadget))
+                .then_with(|| a.batch.cmp(&b.batch))
+                .then_with(|| a.row.cmp(&b.row))
+        });
     }
+}
+
+fn place_index(index: usize) -> u32 {
+    u32::try_from(index).expect("a search holds fewer than 2^32 rows")
 }
 
 // =========================================================
@@ -254,24 +271,18 @@ impl ListState {
     /// selection stays on whatever ranks first, so a better late match
     /// takes the top.
     ///
-    /// The entry is found by its address, gadget and id: a refresh can put
-    /// rows above it or change its score, and its place in the list says
-    /// nothing about which row it is.
-    pub fn keep_entry_after_merge(
-        &mut self,
-        previous: Option<&SourcedEntry>,
-        entries: &[SourcedEntry],
-    ) {
+    /// `found` is where the entry stands now. It is looked up by its
+    /// address, gadget and id: a refresh can put rows above it or change
+    /// its score, and its place in the list says nothing about which row
+    /// it is.
+    pub fn keep_entry_after_merge(&mut self, found: Option<usize>, count: usize) {
         if self.selected > 0
-            && let Some(previous) = previous
-            && let Some(index) = entries
-                .iter()
-                .position(|entry| entry.source == previous.source && entry.id == previous.id)
+            && let Some(index) = found
         {
             self.selected = index;
         }
-        self.selected = self.selected.min(entries.len().saturating_sub(1));
-        self.follow(entries.len());
+        self.selected = self.selected.min(count.saturating_sub(1));
+        self.follow(count);
     }
 
     /// Moves the window the least needed to show the selection, clamped to

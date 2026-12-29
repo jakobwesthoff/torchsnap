@@ -13,6 +13,7 @@ pub mod console;
 pub mod docs_window;
 pub mod gadgets;
 pub mod gate;
+pub mod hits;
 #[cfg(test)]
 pub mod icons;
 pub mod ids;

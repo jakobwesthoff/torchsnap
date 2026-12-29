@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::ports::launcher::ResultSource;
+use crate::test_support::hits;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 /// A scene whose view is `tree`, opened by the prefix `bad `.
@@ -386,7 +387,7 @@ fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
         .into_iter()
         .flat_map(|message| match message {
             SearchMessage::Results { entries, .. } | SearchMessage::Refreshed { entries, .. } => {
-                entries
+                hits::rows(&entries)
             }
             _ => Vec::new(),
         })
@@ -398,12 +399,16 @@ fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
     let mut set = crate::windows::launcher::results::ResultSet::default();
     for message in search_messages(backend) {
         match message {
-            SearchMessage::Results { source, entries } => set.apply_batch(source, entries),
-            SearchMessage::Refreshed { source, entries } => set.apply_batch(source, entries),
+            SearchMessage::Results { source, entries } => {
+                set.apply_batch(source, entries, |_, _| true)
+            }
+            SearchMessage::Refreshed { source, entries } => {
+                set.apply_batch(source, entries, |_, _| true)
+            }
             _ => {}
         }
     }
-    set.entries().to_vec()
+    set.rows().collect()
 }
 
 #[test]
@@ -552,7 +557,7 @@ fn found(rows: Vec<SourcedEntry>) -> Vec<SearchMessage> {
     vec![
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("any") },
-            entries: rows,
+            entries: hits::answered(rows),
         },
         SearchMessage::Done,
     ]
@@ -655,19 +660,19 @@ fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
     let answer = vec![
         SearchMessage::Results {
             source: ResultSource::Gadget { id: gid("a") },
-            entries: vec![row_of("first")],
+            entries: hits::answered(vec![row_of("first")]),
         },
         SearchMessage::Refreshed {
             source: ResultSource::Gadget { id: gid("b") },
-            entries: vec![row_of("second")],
+            entries: hits::answered(vec![row_of("second")]),
         },
         SearchMessage::Inline(None),
         SearchMessage::Done,
     ];
 
-    let titles: Vec<&str> = super::native_rows::rows_of(&answer)
-        .iter()
-        .map(|row| row.title.as_str())
+    let titles: Vec<String> = super::native_rows::rows_of(&answer)
+        .into_iter()
+        .map(|row| row.title)
         .collect();
 
     assert_eq!(titles, ["first", "second"]);
@@ -687,9 +692,15 @@ fn awake_is_done_with_the_row_that_starts_the_session_it_was_asked_for() {
     );
     let other = row_of_gadget("app-torchsnap-bangs", "Keep Mac awake for 4 hours", None);
 
-    assert!(super::gadget_rows::awake_is_done(&[&done]));
-    assert!(!super::gadget_rows::awake_is_done(&[&hint]));
-    assert!(!super::gadget_rows::awake_is_done(&[&other]));
+    assert!(super::gadget_rows::awake_is_done(std::slice::from_ref(
+        &done
+    )));
+    assert!(!super::gadget_rows::awake_is_done(std::slice::from_ref(
+        &hint
+    )));
+    assert!(!super::gadget_rows::awake_is_done(std::slice::from_ref(
+        &other
+    )));
     assert!(!super::gadget_rows::awake_is_done(&[]));
 }
 
@@ -706,8 +717,12 @@ fn open_url_is_done_once_the_row_carries_the_title_of_the_page() {
         Some("Open https://torchsnap.app"),
     );
 
-    assert!(super::gadget_rows::open_url_is_done(&[&titled]));
-    assert!(!super::gadget_rows::open_url_is_done(&[&fallback]));
+    assert!(super::gadget_rows::open_url_is_done(std::slice::from_ref(
+        &titled
+    )));
+    assert!(!super::gadget_rows::open_url_is_done(std::slice::from_ref(
+        &fallback
+    )));
 }
 
 #[test]
@@ -723,8 +738,12 @@ fn zerotier_is_done_once_the_daemon_listed_the_network_as_connected() {
         Some("Stored \u{b7} 3f9a5c1e7b2d4086"),
     );
 
-    assert!(super::gadget_rows::zerotier_is_done(&[&connected]));
-    assert!(!super::gadget_rows::zerotier_is_done(&[&remembered]));
+    assert!(super::gadget_rows::zerotier_is_done(std::slice::from_ref(
+        &connected
+    )));
+    assert!(!super::gadget_rows::zerotier_is_done(std::slice::from_ref(
+        &remembered
+    )));
 }
 
 #[test]
@@ -732,8 +751,13 @@ fn bangs_is_done_with_a_row_of_the_bangs_gadget() {
     let bang = row_of_gadget("app-torchsnap-bangs", "Open 'torchsnap' in GitHub", None);
     let command = row_of_gadget("app-torchsnap-builtin-commands", "Quit Torchsnap", None);
 
-    assert!(super::gadget_rows::bangs_is_done(&[&command, &bang]));
-    assert!(!super::gadget_rows::bangs_is_done(&[&command]));
+    assert!(super::gadget_rows::bangs_is_done(&[
+        command.clone(),
+        bang.clone()
+    ]));
+    assert!(!super::gadget_rows::bangs_is_done(std::slice::from_ref(
+        &command
+    )));
 }
 
 // =========================================================
@@ -996,12 +1020,12 @@ fn the_calculator_is_done_with_its_inline_view() {
 
     assert!(super::gadget_rows::calculator_is_done(&answer));
     assert!(!super::gadget_rows::calculator_is_done(&[
-        SearchMessage::Inline(Some(Box::new(other))),
-        SearchMessage::Done
+        SearchMessage::Inline(Some(Box::new(other))).clone(),
+        SearchMessage::Done.clone()
     ]));
     assert!(!super::gadget_rows::calculator_is_done(&[
-        SearchMessage::Inline(None),
-        SearchMessage::Done
+        SearchMessage::Inline(None).clone(),
+        SearchMessage::Done.clone()
     ]));
 }
 

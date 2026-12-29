@@ -14,6 +14,7 @@ use super::*;
 use crate::ports::launcher::ResultSource;
 use crate::ports::launcher::{IconBytes, Route};
 use crate::test_support::builtin_launcher::Setup;
+use crate::test_support::hits;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
@@ -325,7 +326,7 @@ impl RowsBackend {
             messages: vec![
                 SearchMessage::Results {
                     source: ResultSource::Gadget { id: gid("fixture") },
-                    entries,
+                    entries: hits::answered(entries),
                 },
                 SearchMessage::Done,
             ],

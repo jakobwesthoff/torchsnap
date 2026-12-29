@@ -11,6 +11,7 @@
 //! titles, subtitles and icons are what the gadgets and the host produce, so
 //! a change to a gadget shows in the next gallery run.
 
+use crate::test_support::hits;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
@@ -161,7 +162,7 @@ impl NativeLauncher {
             let message = receiver
                 .recv_timeout(START_TIMEOUT)
                 .map_err(|error| format!("the search of {query:?} did not end: {error}"))?;
-            let done = message == SearchMessage::Done;
+            let done = matches!(message, SearchMessage::Done);
             messages.push(message);
             if done {
                 break;
@@ -188,14 +189,14 @@ pub(super) fn is_settled(messages: &[SearchMessage]) -> bool {
 }
 
 /// Every row the answer holds, from every source.
-pub(super) fn rows_of(messages: &[SearchMessage]) -> Vec<&SourcedEntry> {
+pub(super) fn rows_of(messages: &[SearchMessage]) -> Vec<SourcedEntry> {
     messages
         .iter()
         .flat_map(|message| match message {
             SearchMessage::Results { entries, .. } | SearchMessage::Refreshed { entries, .. } => {
-                entries.iter()
+                hits::rows(entries)
             }
-            _ => [].iter(),
+            _ => Vec::new(),
         })
         .collect()
 }

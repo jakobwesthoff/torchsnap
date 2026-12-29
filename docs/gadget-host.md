@@ -359,14 +359,15 @@ the gadget's order. The frecency bonus is already part of the score at
 that point.
 
 The launcher merges the batches into one list (`apply_batch` in
-`windows/launcher/results.rs`). It numbers each batch as it arrives and
-gives each row its index in the batch. `compare_entries` then sorts the
-rows by score, gadget id, batch number and index. Rows of one gadget with
+`windows/launcher/results.rs`). The list holds one place per match, the
+batch and the row within it, and builds a row from the batch's `Hits` when
+it draws or runs it. The places are sorted by score, gadget id, batch and
+row, with the batches in the order they arrived. Rows of one gadget with
 equal scores therefore keep the host's order, and behind a prefix the
 gadget's own order reaches the screen. A batch that replaces a gadget's
-rows, such as a refresh, keeps the number of the batch it replaces. A
-gadget whose rows an empty batch removed gets a new number when it sends
-rows again.
+rows, such as a refresh, keeps the place of the batch it replaces. A
+gadget whose rows an empty batch removed arrives behind the others when it
+sends rows again.
 
 Without a prefix, one difference to the host's order remains. A catalog
 row and a query row of the same gadget with equal scores go by batch, not

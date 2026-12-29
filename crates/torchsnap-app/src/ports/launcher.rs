@@ -150,13 +150,13 @@ pub struct InlineView {
 }
 
 /// One message of a running search.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum SearchMessage {
     /// All current entries of one result source. A later batch of the same
     /// source replaces this one; an empty batch removes the source.
     Results {
         source: ResultSource,
-        entries: Vec<SourcedEntry>,
+        entries: Arc<Hits>,
     },
     /// One source answered the search again, because its answer was out of
     /// date. The entries replace the ones of `source`, as a later `Results`
@@ -164,7 +164,7 @@ pub enum SearchMessage {
     /// their eyes.
     Refreshed {
         source: ResultSource,
-        entries: Vec<SourcedEntry>,
+        entries: Arc<Hits>,
     },
     /// The inline view that wins for this search, or `None` when no gadget
     /// offers one. The first one of a search is definitive for it; a later

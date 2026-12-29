@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::hits;
 use std::time::{Duration, Instant};
 
 use torchsnap_builtin_gadgets::clipboard::SeededEntry;
@@ -55,7 +56,7 @@ fn rows_until(
             match message {
                 SearchMessage::Results { entries, .. }
                 | SearchMessage::Refreshed { entries, .. } => {
-                    rows.extend(entries);
+                    rows.extend(hits::rows(&entries));
                 }
                 SearchMessage::Done => break,
                 _ => {}

@@ -29,9 +29,9 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};
 
 use crate::ports::launcher::{
-    Action, CollectionExcerpt, Hits, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewHandle,
-    ViewInput, ViewSink,
+    Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, ViewAsk, ViewHandle, ViewInput,
+    ViewSink,
 };
 use crate::shared::gadget_icon;
 use crate::view_trace::{self, Detail, Step};
@@ -288,14 +288,10 @@ fn convert_message(message: core_types::SearchMessage) -> SearchMessage {
     match message {
         core_types::SearchMessage::SearchResults {
             source, entries, ..
-        } => SearchMessage::Results {
-            source,
-            entries: convert_rows(&entries),
-        },
-        core_types::SearchMessage::Refreshed { source, entries } => SearchMessage::Refreshed {
-            source,
-            entries: convert_rows(&entries),
-        },
+        } => SearchMessage::Results { source, entries },
+        core_types::SearchMessage::Refreshed { source, entries } => {
+            SearchMessage::Refreshed { source, entries }
+        }
         core_types::SearchMessage::Done => SearchMessage::Done,
         core_types::SearchMessage::Inline(view) => {
             SearchMessage::Inline(view.map(|view| Box::new(convert_inline(view))))
@@ -332,13 +328,6 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
                 .collect(),
         ),
     }
-}
-
-/// Every row of one batch in the launcher's terms.
-fn convert_rows(hits: &Hits) -> Vec<SourcedEntry> {
-    (0..hits.len())
-        .map(|at| SourcedEntry::of(hits, at))
-        .collect()
 }
 
 fn ui_event(input: ViewInput) -> UiEvent {
