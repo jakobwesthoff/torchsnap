@@ -30,10 +30,10 @@ Applications and settings panes get one import interface, `launchables`:
   host checks the kind on every call, and the install review shows one line
   for each kind.
 
-The host keeps no list of its own between calls. It hands out no system name
-to act on: an entry has an `id`, the storage key of the system's name, and the
-reference of its icon. The host refuses an id or a reference that no list
-handed out.
+Each `start-list` reads the system again. The host hands out no system name to
+act on: an entry has an `id`, the storage key of the system's name, and the
+reference of its icon. The host remembers what stands behind those of the last
+list of each kind, and refuses any other.
 
 The wire `Icon` gets the variant `Launchable`, which holds such a reference
 (ADR 96). The host turns it into the picture, or into a glyph until the

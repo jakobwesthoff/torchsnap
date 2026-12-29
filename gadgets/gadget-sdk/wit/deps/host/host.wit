@@ -715,16 +715,18 @@ interface launchables {
     other(string),
   }
 
-  /// Starts to list everything of `kind`. The host keeps no list: each call
-  /// reads the system again, which can take seconds and much disk access.
-  /// So keep the list, and ask again only when it may be out of date. Never
-  /// ask for every query.
+  /// Starts to list everything of `kind`. Each call reads the system again,
+  /// which can take seconds and much disk access. So keep the list, and ask
+  /// again only when it may be out of date. Never ask for every query.
   start-list: func(kind: launchable-kind) -> result<request-id, start-error>;
 
   /// The list of a finished `start-list`, once.
   take-list: func(request: request-id) -> option<result<list<launchable>, launchables-error>>;
 
-  /// Opens the launchable `id` of `kind` from the last list.
+  /// Opens the launchable `id` of `kind` from the last list. Returns
+  /// `denied` without a user action in the last 30 seconds or if the
+  /// manifest does not grant the kind, and `other` if the last list holds
+  /// no such id or the system could not open it.
   open: func(kind: launchable-kind, id: string) -> result<_, launchables-error>;
 }
 
