@@ -72,32 +72,6 @@ fn substitute_rejects_unterminated_variable() {
     assert!(matches!(err, ResolveError::Unterminated(_)));
 }
 
-// ─── is_recognized ────────────────────────────────────
-
-#[test]
-fn is_recognized_covers_all_variables() {
-    let cap = test_cap();
-    for name in [
-        "home",
-        "xdg-config",
-        "xdg-data",
-        "gadget-data",
-        "gadget-archive",
-    ] {
-        assert!(cap.is_recognized(name), "{name} should be recognized");
-    }
-}
-
-#[test]
-fn is_recognized_rejects_unknown() {
-    assert!(!test_cap().is_recognized("unknown"));
-}
-
-#[test]
-fn is_recognized_rejects_empty_string() {
-    assert!(!test_cap().is_recognized(""));
-}
-
 // ─── resolve ──────────────────────────────────────────
 
 #[test]
@@ -134,8 +108,6 @@ fn works_with_any_path_resolver_impl() {
     }
 
     let cap = PathResolverCap::new(Arc::new(CustomResolver));
-    assert!(cap.is_recognized("custom"));
-    assert!(!cap.is_recognized("home"));
     assert_eq!(cap.resolve("custom"), Some(Path::new("/custom/path")));
     assert_eq!(cap.resolve("home"), None);
 }

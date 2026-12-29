@@ -150,14 +150,9 @@ impl BuiltinLauncher {
         Arc::clone(&self.launcher) as _
     }
 
-    /// Registers and starts the built-in gadgets over `platform`. The
+    /// Registers and starts the gadgets `setup` names over `platform`. The
     /// gadgets discover and draw their icons on threads of their own, so
     /// their rows are complete only some time after this returns.
-    pub fn start(platform: Platform) -> anyhow::Result<Self> {
-        Self::start_with(platform, Setup::native())
-    }
-
-    /// Like [`BuiltinLauncher::start`] over what `setup` says.
     pub fn start_with(platform: Platform, setup: Setup) -> anyhow::Result<Self> {
         let Setup {
             native,

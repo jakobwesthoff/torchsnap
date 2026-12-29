@@ -107,8 +107,8 @@ pub struct OpenLimit {
     pub cancel: Option<Arc<AtomicBool>>,
 }
 
-/// How long an open that Torchsnap makes for itself, from a window or a
-/// built-in gadget, waits for the system, so that an open that does not
+/// How long an open that Torchsnap makes for itself, from one of its
+/// windows, waits for the system, so that an open that does not
 /// return holds its thread no longer than this. The cut ends only the
 /// wait: what the system already started may still open.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -117,14 +117,6 @@ impl OpenLimit {
     /// No limit: the open waits as long as the system takes.
     pub fn none() -> Self {
         Self::default()
-    }
-
-    /// Waits at most `wait` from now, and nothing cancels it.
-    pub fn within(wait: Duration) -> Self {
-        Self {
-            deadline: Some(Instant::now() + wait),
-            cancel: None,
-        }
     }
 }
 

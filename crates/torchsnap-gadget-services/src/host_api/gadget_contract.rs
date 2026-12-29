@@ -306,7 +306,7 @@ pub struct PrefixClaim {
 }
 
 /// What an action item of a settings page reports.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsActionReply {
     /// Why the action failed. The page shows it in red under the item
     /// until the action runs again.

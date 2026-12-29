@@ -16,7 +16,7 @@
 // - GadgetFrecency: gadget-scoped wrapper that binds the
 //   gadget_id, following the GadgetSettings pattern.
 // - FrecencyTarget: trait for types that can receive a score
-//   bonus (SourcedEntry, ScoredEntry).
+//   bonus, such as SourcedEntry.
 // =========================================================
 
 mod gadget_frecency;
@@ -94,8 +94,8 @@ pub fn is_view_item(item_id: &str) -> bool {
 
 /// Types that can receive a frecency score bonus.
 ///
-/// Implemented by `SourcedEntry` and `ScoredEntry` so that
-/// `FrecencyStore::apply_scores` works generically over both.
+/// [`FrecencyStore::apply_scores`] works over whatever the host ranks, such
+/// as a `SourcedEntry`.
 pub trait FrecencyTarget {
     /// The item ID used to look up the frecency score.
     fn item_id(&self) -> &ItemId;
@@ -209,11 +209,6 @@ impl FrecencyStore {
     ///
     /// No-op when frecency is disabled. After inserting, prunes
     /// events beyond the per-item cap.
-    ///
-    /// **Note for gadget authors:** The host already calls this in
-    /// `GadgetHost::execute()`. Gadgets should only call `record()`
-    /// directly (via `GadgetFrecency`) for custom UI interactions
-    /// that bypass `execute()`.
     pub fn record(&self, entry: &EntryRef) {
         if !self.is_enabled() {
             return;
@@ -257,10 +252,8 @@ impl FrecencyStore {
 
     /// Compute the frecency score for a single item.
     /// Returns 0 when disabled or when no events exist.
-    // Single-item counterpart to `scores` (the batch form used by
-    // `apply_scores` and called from `GadgetHost`); exposed through
-    // `GadgetFrecency::score` for native gadgets scoring one item at
-    // a time, which has no in-repo caller.
+    // Single-item counterpart to `scores`. Only tests read one item's
+    // score.
     #[allow(dead_code)]
     pub fn score(&self, entry: &EntryRef) -> u32 {
         if !self.is_enabled() {

@@ -133,15 +133,6 @@ impl<C> ScoredEntry<C> {
     }
 }
 
-impl FrecencyTarget for ScoredEntry {
-    fn item_id(&self) -> &ItemId {
-        &self.id
-    }
-    fn boost_score(&mut self, bonus: u32) {
-        self.score = self.score.saturating_add(bonus);
-    }
-}
-
 /// A raw catalog entry before scoring. Internal to the Rust side —
 /// gadgets produce these, the host scores them, and [`Hits`] is what
 /// reaches the launcher.
