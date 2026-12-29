@@ -12,6 +12,7 @@ use super::super::*;
 use super::built_gadget::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::HostLaunchable;
 
 const SYSTEM_SETTINGS: Built = Built {
@@ -56,6 +57,16 @@ fn a_listed_page_opens_from_its_row() {
         return;
     };
     *fixture.services.launchables.lock().expect("not poisoned") = vec![displays()];
+    // A host knows an icon for every reference it lists.
+    fixture
+        .services
+        .launchable_icons
+        .lock()
+        .expect("not poisoned")
+        .insert(
+            "displays-icon".to_owned(),
+            EntryIcon::Hero("cog-6-tooth".to_owned()),
+        );
     fixture.host.initialize_and_start();
     let services = Arc::clone(&fixture.services);
     let host = TestHost {
@@ -72,7 +83,7 @@ fn a_listed_page_opens_from_its_row() {
         "{:?}",
         services.calls()
     );
-    assert_eq!(errors(&collector), Vec::<String>::new());
+    assert_eq!(problems(&collector), Vec::<String>::new());
     host.disable_all();
 }
 

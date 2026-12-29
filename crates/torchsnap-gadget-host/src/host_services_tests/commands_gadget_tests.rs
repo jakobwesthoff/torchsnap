@@ -41,7 +41,7 @@ fn each_row_of_the_built_gadget_asks_the_app_for_its_command_and_dismisses() {
             "{item}"
         );
     }
-    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    assert_eq!(problems(&running.collector), Vec::<String>::new());
     running.host.disable_all();
 }
 
@@ -97,7 +97,7 @@ fn a_quit_that_arrives_while_the_quit_row_still_runs_neither_hangs_nor_crashes()
         .expect("not poisoned")
         .recv_timeout(WAIT)
         .expect("the quit ends once the call returned");
-    assert_eq!(errors(&running.collector), Vec::<String>::new());
+    assert_eq!(problems(&running.collector), Vec::<String>::new());
     let status = running
         .host
         .status()

@@ -13,6 +13,7 @@ use super::super::*;
 use super::built_gadget::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::HostLaunchable;
 
 const APP_LAUNCHER: Built = Built {
@@ -36,6 +37,16 @@ fn a_listed_application_opens_from_its_row_and_reveals_its_file() {
         return;
     };
     *fixture.services.launchables.lock().expect("not poisoned") = vec![notes()];
+    // A host knows an icon for every reference it lists.
+    fixture
+        .services
+        .launchable_icons
+        .lock()
+        .expect("not poisoned")
+        .insert(
+            "notes-icon".to_owned(),
+            EntryIcon::Hero("rocket-launch".to_owned()),
+        );
     fixture.host.initialize_and_start();
     let services = Arc::clone(&fixture.services);
     let host = TestHost {
@@ -66,7 +77,7 @@ fn a_listed_application_opens_from_its_row_and_reveals_its_file() {
         "{:?}",
         services.calls()
     );
-    assert_eq!(errors(&collector), Vec::<String>::new());
+    assert_eq!(problems(&collector), Vec::<String>::new());
     host.disable_all();
 }
 

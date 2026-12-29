@@ -15,6 +15,7 @@ use super::super::*;
 use super::support::*;
 use torchsnap_base::console::Level;
 use torchsnap_base::console::testing::collecting_console;
+use torchsnap_base::settings::keys::GlobalShortcut;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
@@ -83,6 +84,11 @@ pub(super) fn registered(
 )> {
     let (source, files) = source_of(gadget)?;
     let mut fixture = fixture();
+    // The app stores a global shortcut at its first start, and a host
+    // without one warns that it is missing.
+    fixture
+        .store
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     let (console, collector) = collecting_console();
     fixture.host.set_console(console.clone());
     let context = fixture.context();
@@ -180,11 +186,12 @@ pub(super) fn run_row(host: &GadgetHost, entry: &EntryRef) -> Vec<Effect> {
         .expect("the row runs")
 }
 
-pub(super) fn errors(collector: &torchsnap_base::console::Collector) -> Vec<String> {
+/// The warnings and errors of the run.
+pub(super) fn problems(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()
-        .filter(|record| record.level == Level::Error)
+        .filter(|record| record.level >= Level::Warn)
         .map(|record| record.message.clone())
         .collect()
 }
