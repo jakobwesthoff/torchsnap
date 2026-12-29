@@ -23,9 +23,11 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
 
+use super::file_storage::StorageKey;
 use super::guest_sql::bounds::{SchemaLook, StatementBounds};
 
 // =========================================================
@@ -349,8 +351,13 @@ impl SqlStorage {
     /// `migrations` is a slice of SQL strings, each representing
     /// one forward migration step. They are applied in order and
     /// tracked by `rusqlite_migration` so each runs at most once.
+    ///
+    /// The connection knows the SQL function `blake3(text)`, so a
+    /// migration can turn a stored text into its [`StorageKey`]. A
+    /// gadget's database does not have it.
     pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self> {
         let mut conn = open_confined(&db_path)?;
+        register_blake3(&conn).context("register the SQL function blake3")?;
         run_migrations(&mut conn, migrations)?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -495,6 +502,16 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
 pub fn raw_connection(db_path: &std::path::Path) -> Connection {
     super::guest_sql::alloc::ensure_installed().expect("the memory bound installs");
     Connection::open(db_path).expect("open the database")
+}
+
+/// The text of the [`StorageKey`] of the argument, as `blake3(text)`.
+fn register_blake3(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "blake3",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |context| Ok(StorageKey::new(&context.get::<String>(0)?).to_string()),
+    )
 }
 
 /// Run the `migrations` of a host store that have not run yet.

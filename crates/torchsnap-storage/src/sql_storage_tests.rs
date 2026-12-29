@@ -943,3 +943,25 @@ fn a_list_bound_through_rusqlite_fails_the_statement() {
         Err(rusqlite::Error::ToSqlConversionFailure(_))
     ));
 }
+
+#[test]
+fn a_migration_computes_the_blake3_of_a_text_as_a_storage_key_does() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let storage = SqlStorage::open(
+        dir.path().join("test.sqlite3"),
+        &[
+            "CREATE TABLE t (id TEXT); INSERT INTO t VALUES ('com.apple.Näme\u{200e}');",
+            "UPDATE t SET id = blake3(id);",
+        ],
+    )
+    .expect("open database");
+
+    let ids = storage
+        .query_map("SELECT id FROM t", &[], |row| row.get::<String>(0))
+        .expect("query");
+
+    assert_eq!(
+        ids,
+        [crate::StorageKey::new("com.apple.Näme\u{200e}").to_string()]
+    );
+}

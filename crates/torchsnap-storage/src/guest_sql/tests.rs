@@ -2794,3 +2794,13 @@ fn a_dropped_guard_puts_the_connection_s_limits_back() {
     assert_ne!(during, before);
     assert_eq!(limits_of(&conn), before);
 }
+
+/// The host's own stores have `blake3`; a gadget's database does not.
+#[test]
+fn a_gadget_database_knows_no_blake3_function() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let error = open_error(&dir, &["SELECT blake3('text');"]);
+
+    assert!(error.contains("no such function: blake3"), "{error}");
+}
