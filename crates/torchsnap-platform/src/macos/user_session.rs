@@ -35,6 +35,18 @@ fn system_events(request: &str) -> Command {
     apple_script(&format!(r#"tell application "System Events" to {request}"#))
 }
 
+fn restart_command() -> Command {
+    system_events("restart")
+}
+
+fn shut_down_command() -> Command {
+    system_events("shut down")
+}
+
+fn log_out_command() -> Command {
+    system_events("log out")
+}
+
 impl UserSession for MacUserSession {
     fn lock_screen(&self) -> PlatformResult<()> {
         run("UserSession::lock_screen", lock_screen_command()).map(drop)
@@ -45,15 +57,15 @@ impl UserSession for MacUserSession {
     }
 
     fn restart(&self) -> PlatformResult<()> {
-        run("UserSession::restart", system_events("restart")).map(drop)
+        run("UserSession::restart", restart_command()).map(drop)
     }
 
     fn shut_down(&self) -> PlatformResult<()> {
-        run("UserSession::shut_down", system_events("shut down")).map(drop)
+        run("UserSession::shut_down", shut_down_command()).map(drop)
     }
 
     fn log_out(&self) -> PlatformResult<()> {
-        run("UserSession::log_out", system_events("log out")).map(drop)
+        run("UserSession::log_out", log_out_command()).map(drop)
     }
 }
 

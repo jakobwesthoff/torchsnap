@@ -25,12 +25,21 @@ fn sleep_goes_through_the_system_tool() {
 }
 
 #[test]
-fn a_session_request_goes_to_system_events() {
-    let (program, arguments) = program_and_arguments(&system_events("shut down"));
-
-    assert_eq!(program, "/usr/bin/osascript");
-    assert_eq!(
-        arguments,
-        ["-e", r#"tell application "System Events" to shut down"#]
-    );
+fn restart_shut_down_and_log_out_each_send_their_own_request_to_system_events() {
+    for (command, request) in [
+        (restart_command(), "restart"),
+        (shut_down_command(), "shut down"),
+        (log_out_command(), "log out"),
+    ] {
+        assert_eq!(
+            program_and_arguments(&command),
+            (
+                "/usr/bin/osascript".to_owned(),
+                vec![
+                    "-e".to_owned(),
+                    format!(r#"tell application "System Events" to {request}"#)
+                ]
+            )
+        );
+    }
 }
