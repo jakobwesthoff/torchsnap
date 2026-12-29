@@ -24,7 +24,7 @@ mod schema;
 
 pub use gadget_frecency::GadgetFrecency;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -292,7 +292,8 @@ impl FrecencyStore {
     /// Returns a map from item_id to score. Items with no events
     /// are omitted from the map, and so are ids in the prefix of the views:
     /// a result row cannot be a view's item, and its bonus would be the
-    /// view item's. Chunks the IN clause at 500 items defensively.
+    /// view item's. Up to 500 ids are asked for by name; for more, one
+    /// read of all the gadget's events costs less than asking in parts.
     pub fn scores(&self, gadget_id: &GadgetId, item_ids: &[&ItemId]) -> HashMap<ItemId, u32> {
         let item_ids: Vec<&ItemId> = item_ids
             .iter()
@@ -304,19 +305,19 @@ impl FrecencyStore {
         }
 
         let now = now_unix_ms();
-        let mut result = HashMap::new();
+        let rows = if item_ids.len() > MAX_IN_CLAUSE_ITEMS {
+            let asked: HashSet<&ItemId> = item_ids.iter().copied().collect();
+            let mut rows = self.fetch_timestamps(gadget_id, None);
+            rows.retain(|item_id, _| asked.contains(item_id));
+            rows
+        } else {
+            self.fetch_timestamps(gadget_id, Some(&item_ids))
+        };
 
-        for chunk in item_ids.chunks(MAX_IN_CLAUSE_ITEMS) {
-            let rows = self.fetch_timestamps(gadget_id, chunk);
-            for (item_id, timestamps) in &rows {
-                let score = compute_score(timestamps, now);
-                if score > 0 {
-                    result.insert(item_id.clone(), score);
-                }
-            }
-        }
-
-        result
+        rows.into_iter()
+            .map(|(item_id, timestamps)| (item_id, compute_score(&timestamps, now)))
+            .filter(|(_, score)| *score > 0)
+            .collect()
     }
 
     /// Batch-fetch frecency scores and apply them as additive
@@ -554,26 +555,38 @@ impl FrecencyStore {
         Ok(())
     }
 
-    /// Fetch all timestamps for a set of item_ids within a single
-    /// gadget, grouped by item_id. Used internally by `scores()`.
+    /// The timestamps of `item_ids` within a single gadget, or of every
+    /// item of the gadget for `None`, grouped by item id. Used by
+    /// `scores()`.
     fn fetch_timestamps(
         &self,
         gadget_id: &GadgetId,
-        item_ids: &[&ItemId],
+        item_ids: Option<&[&ItemId]>,
     ) -> HashMap<ItemId, Vec<i64>> {
-        let id_list: Vec<SqlValue> = item_ids
-            .iter()
-            .map(|id| SqlValue::from(id.as_str()))
-            .collect();
+        let gadget = SqlValue::from(gadget_id.as_str());
+        let (sql, parameters) = match item_ids {
+            Some(item_ids) => {
+                let id_list = item_ids
+                    .iter()
+                    .map(|id| SqlValue::from(id.as_str()))
+                    .collect();
+                (
+                    "SELECT item_id, timestamp FROM frecency_events \
+                     WHERE gadget_id = ? AND item_id IN (?)",
+                    vec![gadget, SqlValue::List(id_list)],
+                )
+            }
+            None => (
+                "SELECT item_id, timestamp FROM frecency_events WHERE gadget_id = ?",
+                vec![gadget],
+            ),
+        };
 
         let rows = self
             .db
-            .query_map(
-                "SELECT item_id, timestamp FROM frecency_events \
-                 WHERE gadget_id = ? AND item_id IN (?)",
-                &[SqlValue::from(gadget_id.as_str()), SqlValue::List(id_list)],
-                |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
-            )
+            .query_map(sql, &parameters, |row| {
+                Ok((row.get::<String>(0)?, row.get::<i64>(1)?))
+            })
             .unwrap_or_else(|error| {
                 log::warn!("frecency: read the events of the items: {error:#}");
                 Vec::new()

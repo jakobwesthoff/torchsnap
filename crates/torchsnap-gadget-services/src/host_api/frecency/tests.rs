@@ -182,6 +182,45 @@ fn batch_scores() {
     assert!(!scores.contains_key("c"));
 }
 
+/// More ids than one `IN` clause takes: all events of the gadget are read
+/// at once, and the answer still holds only what was asked for.
+#[test]
+fn scores_of_more_ids_than_one_query_takes_hold_only_the_asked_ones() {
+    let (store, _dir) = test_store();
+    for item in ["id-0", "id-500", "unasked", "view:grid:id-1"] {
+        store.record(&address("p", item));
+    }
+    store.record(&address("other", "id-2"));
+    let asked: Vec<ItemId> = (0..=MAX_IN_CLAUSE_ITEMS)
+        .map(|i| ItemId::new(format!("id-{i}")))
+        .chain([ItemId::new("view:grid:id-1")])
+        .collect();
+
+    let scores = store.scores(&gid("p"), &asked.iter().collect::<Vec<_>>());
+
+    let mut scored: Vec<(&str, u32)> = scores
+        .iter()
+        .map(|(id, score)| (id.as_str(), *score))
+        .collect();
+    scored.sort_unstable();
+    assert_eq!(scored, [("id-0", 100), ("id-500", 100)]);
+}
+
+/// Asking in parts would read, and fail, once per part.
+#[test]
+fn scores_of_more_ids_than_one_query_takes_are_read_with_one_query() {
+    let (store, _dir) = store_without_events_table();
+    let asked: Vec<ItemId> = (0..=2 * MAX_IN_CLAUSE_ITEMS)
+        .map(|i| ItemId::new(format!("id-{i}")))
+        .collect();
+
+    let warnings = warnings_of(|| {
+        store.scores(&gid("p"), &asked.iter().collect::<Vec<_>>());
+    });
+
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
 #[test]
 fn top_items_sorted() {
     let (store, _dir) = test_store();
