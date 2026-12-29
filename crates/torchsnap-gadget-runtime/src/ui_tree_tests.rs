@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::test_trees::cached_icon;
+use crate::test_trees::{cached_icon, launchables_cap};
 use serde_json::{Value, json};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -407,6 +407,35 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
         None,
         "the node stays and draws no icon"
     );
+}
+
+#[test]
+fn an_inline_view_draws_no_launchable_icon_though_the_rows_of_its_gadget_do() {
+    let gadget = gid("calc");
+    let cap = launchables_cap();
+    let granted = IconGrants {
+        launchables: Some(&cap),
+        ..grants(&gadget, None)
+    };
+    let known = Icon::Launchable(torchsnap_ui_kit::LaunchableIcon::new("known"));
+    let rows = rows_tree(vec![ui::item("row", "Row").icon(known.clone()).scored(1)]);
+    let inline = inline_of(
+        "t",
+        json!({ "icon": { "icon": { "launchable": "known" } } }),
+    );
+
+    let converted = convert_answer(answer(Some(rows), Some(inline)), &granted, true);
+
+    assert_eq!(converted.warnings.len(), 1, "{:?}", converted.warnings);
+    let Some(GadgetResponse::WithInline {
+        inline: InlineAnswer::Offer(offer),
+        results: Some(entries),
+    }) = converted.response
+    else {
+        panic!("expected rows and an offer");
+    };
+    assert_eq!(entries[0].icon, Some(EntryIcon::Hero("cog-6-tooth".into())));
+    assert_eq!(offer.icons.get(&known), None);
 }
 
 #[test]

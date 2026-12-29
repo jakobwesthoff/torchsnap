@@ -32,6 +32,21 @@ pub(crate) fn cached_icon(dir: &Path, name: &str) -> CachedIcon {
         .expect("the icon is cached")
 }
 
+/// A gadget with a `launchables` grant, over a host that knows the
+/// reference `known`.
+pub(crate) fn launchables_cap() -> torchsnap_gadget_services::caps::LaunchablesCap {
+    let host =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
+    host.launchable_icons.lock().expect("not poisoned").insert(
+        "known".into(),
+        torchsnap_gadget_services::host_api::entry_icon::EntryIcon::Hero("cog-6-tooth".into()),
+    );
+    torchsnap_gadget_services::caps::LaunchablesCap::new(
+        host,
+        [torchsnap_gadget_manifest::permissions::LaunchableKind::SettingsPane].into(),
+    )
+}
+
 /// `tree` as the wire table a gadget sends.
 pub(crate) fn tree_json(tree: &Value) -> TreeJson {
     TreeJson::from_json(tree.to_string())

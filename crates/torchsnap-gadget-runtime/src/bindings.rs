@@ -271,8 +271,8 @@ pub(crate) struct IconGrants<'a> {
     /// which it may draw no favicon.
     pub favicons: bool,
     /// The launchable icons of rows. Present with the `launchables`
-    /// permission, and never for a view, as nothing would redraw it when a
-    /// picture comes.
+    /// permission, and never for a view or an inline view, as nothing would
+    /// redraw it when a picture comes.
     pub launchables: Option<&'a LaunchablesCap>,
 }
 

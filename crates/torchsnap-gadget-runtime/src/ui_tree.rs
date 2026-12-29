@@ -149,7 +149,13 @@ pub(crate) fn convert_answer(
         }
         Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
             Ok(inline) => {
-                let icons = gate_icons(&index(&inline.content).icons, grants, &mut warnings);
+                // Launchable icons are drawn in rows only (ADR 106).
+                let inline_grants = IconGrants {
+                    launchables: None,
+                    ..*grants
+                };
+                let icons =
+                    gate_icons(&index(&inline.content).icons, &inline_grants, &mut warnings);
                 InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.clone(),
                     key: inline.key,

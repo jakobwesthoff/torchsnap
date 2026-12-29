@@ -397,6 +397,7 @@ fn every_wit_extension_value_kind_decodes_to_the_model_value_of_the_same_kind() 
 // =====================================================
 
 use crate::test_trees::cached_icon;
+use crate::test_trees::launchables_cap;
 use torchsnap_gadget_services::images::icons::CachedIcon;
 
 /// A gadget with no permission an icon needs.
@@ -426,26 +427,10 @@ fn with_favicons(gadget: &GadgetId) -> IconGrants<'_> {
     }
 }
 
-/// A gadget with a `launchables` grant, over a host that knows the
-/// reference `known`.
-fn launchables() -> torchsnap_gadget_services::caps::LaunchablesCap {
-    let host = std::sync::Arc::new(
-        torchsnap_gadget_services::host_api::host::testing::RecordingHost::default(),
-    );
-    host.launchable_icons
-        .lock()
-        .expect("not poisoned")
-        .insert("known".into(), EntryIcon::Hero("cog-6-tooth".into()));
-    torchsnap_gadget_services::caps::LaunchablesCap::new(
-        host,
-        [torchsnap_gadget_manifest::permissions::LaunchableKind::SettingsPane].into(),
-    )
-}
-
 #[test]
 fn a_launchable_icon_draws_only_with_the_grant_and_a_reference_the_host_knows() {
     let gadget = gid("any-gadget");
-    let cap = launchables();
+    let cap = launchables_cap();
     let granted = IconGrants {
         launchables: Some(&cap),
         ..grants(&gadget)
