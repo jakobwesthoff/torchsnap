@@ -29,7 +29,15 @@ fn lookup_of(fake: &Fake) -> PlatformAppLookup {
 }
 
 #[test]
-fn an_application_is_found_by_its_bundle_identifier() {
+fn the_icon_theme_is_the_one_icons_are_drawn_from() {
+    let fake = Fake::new();
+    fake.state().icon_theme = Some("Adwaita".to_owned());
+
+    assert_eq!(lookup_of(&fake).icon_theme().as_deref(), Some("Adwaita"));
+}
+
+#[test]
+fn an_application_is_found_by_its_identifier() {
     let fake = Fake::new();
     fake.state().applications.insert(
         "com.example.notes".to_owned(),
@@ -47,7 +55,7 @@ fn an_application_is_found_by_its_bundle_identifier() {
 #[test]
 fn a_failed_lookup_finds_no_application() {
     let fake = Fake::new();
-    fake.fail("ApplicationLookup::path_for_bundle_identifier");
+    fake.fail("ApplicationLookup::path_for_identifier");
 
     assert_eq!(
         lookup_of(&fake).path_for_identifier("com.example.notes"),

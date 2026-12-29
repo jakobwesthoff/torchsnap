@@ -41,6 +41,10 @@ pub trait AppLookup: Send + Sync {
 
     /// The system-composited icon of the application at `path`.
     fn icon_for_path(&self, path: &str) -> anyhow::Result<Option<DynamicImage>>;
+
+    /// The icon theme `icon_for_path` draws from now, `None` where icons
+    /// have no theme.
+    fn icon_theme(&self) -> Option<String>;
 }
 
 /// Resolves application identifiers to cached icons on
@@ -64,18 +68,24 @@ impl AppIconResolver {
 ///
 /// The cache key combines the identifier with its resolved path
 /// (mirroring the app-launcher's `path:bundle_id` key) so that an
-/// application relocated to a new path re-extracts its icon;
-/// mtime-based staleness in `IconCache` handles in-place updates.
+/// application relocated to a new path re-extracts its icon, and with
+/// the icon theme so that a theme change does; mtime-based staleness in
+/// `IconCache` handles in-place updates.
 fn resolve_with(
     cache: &IconCache,
     gadget_id: &GadgetId,
     identifier: &str,
+    theme: Option<&str>,
     lookup: impl FnOnce(&str) -> Option<String>,
     extract: impl FnOnce(&str) -> anyhow::Result<Option<DynamicImage>>,
 ) -> Option<CachedIcon> {
     let path = lookup(identifier)?;
     let mtime = super::source_mtime(Path::new(&path));
-    let key = StorageKey::new(&format!("app-icon:{identifier}:{path}"));
+    let mut source = format!("app-icon:{identifier}:{path}");
+    if let Some(theme) = theme {
+        source = format!("{source}:{theme}");
+    }
+    let key = StorageKey::new(&source);
     cache.ensure_icon(gadget_id, &key, mtime, || extract(&path))
 }
 
@@ -86,6 +96,7 @@ impl ResolveAppIcon for AppIconResolver {
             &self.cache,
             gadget_id,
             identifier,
+            lookup.icon_theme().as_deref(),
             |identifier| lookup.path_for_identifier(identifier),
             |path| lookup.icon_for_path(path),
         )

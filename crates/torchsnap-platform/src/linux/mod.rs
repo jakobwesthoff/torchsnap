@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported) one of
 //! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
 
+mod application_lookup;
 mod clipboard;
 mod entries;
 mod icon_theme;
@@ -58,6 +59,9 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
             app_launcher.clone(),
         )),
         app_launcher,
+        applications: Arc::new(application_lookup::DesktopFileLookup::new(
+            session.application_folders.clone(),
+        )),
         icons: Arc::new(icons::XdgIcons::new(icon_theme::spawn(session))),
         opener: Arc::new(opener::XdgOpener::from_session(session)),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),

@@ -17,7 +17,10 @@ pub enum Icon {
     /// A website's favicon, as the host handed it out with the site's
     /// metadata. Drawing it needs the `website-metadata` permission.
     Favicon(Favicon),
-    /// A platform application identifier, such as a macOS bundle id.
+    /// The icon of an installed application, by the identifier the system
+    /// knows it under: a bundle identifier such as `com.apple.Safari` on
+    /// macOS, a desktop file ID such as `org.gnome.Nautilus.desktop` on
+    /// Linux. Drawing it needs the `app-icons` permission.
     App(String),
     /// An image as a `data:` URL.
     Data(String),

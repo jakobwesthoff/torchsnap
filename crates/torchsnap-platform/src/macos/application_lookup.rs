@@ -17,7 +17,7 @@ use crate::{ApplicationLookup, PlatformResult};
 pub struct MacApplicationLookup;
 
 impl ApplicationLookup for MacApplicationLookup {
-    fn path_for_bundle_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>> {
+    fn path_for_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>> {
         // Gadgets call this from worker threads that have no run loop to
         // drain their autorelease pool.
         objc2::rc::autoreleasepool(|_| {

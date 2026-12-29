@@ -185,7 +185,7 @@ impl Icons for OneIcon {
 struct NoApplications;
 
 impl ApplicationLookup for NoApplications {
-    fn path_for_bundle_identifier(&self, _identifier: &str) -> PlatformResult<Option<PathBuf>> {
+    fn path_for_identifier(&self, _identifier: &str) -> PlatformResult<Option<PathBuf>> {
         Ok(None)
     }
 }

@@ -209,10 +209,16 @@ pub trait Downloads: Send + Sync {
 
 /// Where an installed application lives.
 pub trait ApplicationLookup: Send + Sync {
-    /// The path of the application with the bundle identifier
-    /// `identifier`, wherever the user has moved or reinstalled it, or
-    /// `None` when no registered application has it.
-    fn path_for_bundle_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>>;
+    /// The path of the application `identifier` names, or `None` when
+    /// none is installed under it. On macOS it is a bundle identifier such
+    /// as `com.apple.Safari`, found wherever the user has moved or
+    /// reinstalled the application. On Linux it is a desktop file ID such
+    /// as `org.gnome.Nautilus.desktop`, and the path is that of the
+    /// `.desktop` file.
+    ///
+    /// The identifier may come from a gadget, so an implementation must
+    /// not read it as a path.
+    fn path_for_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>>;
 }
 
 /// Launch at login, compatible with the LaunchAgent the Tauri build's

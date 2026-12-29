@@ -9,9 +9,9 @@ use crate::{ApplicationLookup, PlatformError, PlatformResult};
 use super::Unsupported;
 
 impl ApplicationLookup for Unsupported {
-    fn path_for_bundle_identifier(&self, _identifier: &str) -> PlatformResult<Option<PathBuf>> {
+    fn path_for_identifier(&self, _identifier: &str) -> PlatformResult<Option<PathBuf>> {
         Err(PlatformError::Unsupported {
-            operation: "ApplicationLookup::path_for_bundle_identifier",
+            operation: "ApplicationLookup::path_for_identifier",
         })
     }
 }

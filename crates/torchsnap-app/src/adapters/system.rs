@@ -42,7 +42,7 @@ impl PlatformAppLookup {
 
 impl AppLookup for PlatformAppLookup {
     fn path_for_identifier(&self, identifier: &str) -> Option<String> {
-        match self.applications.path_for_bundle_identifier(identifier) {
+        match self.applications.path_for_identifier(identifier) {
             Ok(path) => path.map(|path| path.to_string_lossy().into_owned()),
             Err(error) => {
                 log::debug!("cannot look up the application {identifier}: {error}");
@@ -53,6 +53,10 @@ impl AppLookup for PlatformAppLookup {
 
     fn icon_for_path(&self, path: &str) -> anyhow::Result<Option<DynamicImage>> {
         file_icon(self.icons.as_ref(), Path::new(path)).map(Some)
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.icons.icon_theme()
     }
 }
 

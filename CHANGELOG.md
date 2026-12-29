@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install review shows a line for it. A gadget may do this at any time, also
   without a key press or a click. In the Rust SDK it is the `dark_mode` module.
 - Settings has a button that quits Torchsnap, on the General page under About.
+- On Linux, a gadget can show the icon of an installed application, which it
+  names by its desktop file ID, such as `org.gnome.Nautilus.desktop`.
 - On Linux, System Commands lists the commands your desktop can carry out, such
   as **Lock Screen**, **Sleep** and **Restart**. We tried it on GNOME, KDE
   Plasma, XFCE, MATE and Cinnamon.

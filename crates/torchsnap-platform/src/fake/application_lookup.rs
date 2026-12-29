@@ -9,8 +9,8 @@ use crate::{ApplicationLookup, PlatformResult};
 use super::Fake;
 
 impl ApplicationLookup for Fake {
-    fn path_for_bundle_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>> {
-        self.record("ApplicationLookup::path_for_bundle_identifier", identifier)?;
+    fn path_for_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>> {
+        self.record("ApplicationLookup::path_for_identifier", identifier)?;
         Ok(self.state().applications.get(identifier).cloned())
     }
 }

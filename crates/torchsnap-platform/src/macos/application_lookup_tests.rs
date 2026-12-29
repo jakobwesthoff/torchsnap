@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn finder_resolves_to_its_bundle() {
     let path = MacApplicationLookup
-        .path_for_bundle_identifier("com.apple.finder")
+        .path_for_identifier("com.apple.finder")
         .expect("LaunchServices answers")
         .expect("Finder is registered on every Mac");
 
@@ -18,7 +18,7 @@ fn finder_resolves_to_its_bundle() {
 #[test]
 fn an_unregistered_identifier_resolves_to_nothing() {
     let path = MacApplicationLookup
-        .path_for_bundle_identifier("app.torchsnap.no-such-application")
+        .path_for_identifier("app.torchsnap.no-such-application")
         .expect("LaunchServices answers");
 
     assert_eq!(path, None);

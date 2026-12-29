@@ -4,6 +4,7 @@
 
 use super::*;
 use std::cell::Cell;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tempfile::TempDir;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -24,6 +25,7 @@ fn resolve_with_returns_none_when_lookup_fails() {
         &cache,
         &gid("test-gadget"),
         "com.example.missing",
+        None,
         |_| None,
         |_| {
             extract_calls.set(extract_calls.get() + 1);
@@ -48,6 +50,7 @@ fn resolve_with_returns_none_when_extract_errors() {
         &cache,
         &gid("test-gadget"),
         "com.example.app",
+        None,
         |_| Some("/Applications/Example.app".to_string()),
         |_| Err(anyhow::anyhow!("extraction failed")),
     );
@@ -64,6 +67,7 @@ fn resolve_with_returns_none_when_extract_finds_no_icon() {
         &cache,
         &gid("test-gadget"),
         "com.example.app",
+        None,
         |_| Some("/Applications/Example.app".to_string()),
         |_| Ok(None),
     );
@@ -81,6 +85,7 @@ fn resolve_with_caches_on_cold_miss() {
         &cache,
         &gid("test-gadget"),
         "com.example.app",
+        None,
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
             extract_calls.set(extract_calls.get() + 1);
@@ -108,6 +113,7 @@ fn resolve_with_reuses_cache_on_warm_hit() {
         &cache,
         &gid("test-gadget"),
         "com.example.app",
+        None,
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
             extract_calls.set(extract_calls.get() + 1);
@@ -120,6 +126,7 @@ fn resolve_with_reuses_cache_on_warm_hit() {
         &cache,
         &gid("test-gadget"),
         "com.example.app",
+        None,
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
             extract_calls.set(extract_calls.get() + 1);
@@ -145,6 +152,7 @@ fn resolve_with_different_identifiers_produce_different_files() {
         &cache,
         &gid("test-gadget"),
         "com.example.a",
+        None,
         |_| Some("/Applications/A.app".to_string()),
         |_| Ok(Some(test_image())),
     )
@@ -154,6 +162,7 @@ fn resolve_with_different_identifiers_produce_different_files() {
         &cache,
         &gid("test-gadget"),
         "com.example.b",
+        None,
         |_| Some("/Applications/B.app".to_string()),
         |_| Ok(Some(test_image())),
     )
@@ -168,6 +177,7 @@ fn resolve_with_different_identifiers_produce_different_files() {
 /// Answers one identifier and counts the icon extractions.
 struct FakeLookup {
     extractions: AtomicU32,
+    theme: Mutex<Option<String>>,
 }
 
 impl AppLookup for FakeLookup {
@@ -179,6 +189,10 @@ impl AppLookup for FakeLookup {
         self.extractions.fetch_add(1, Ordering::SeqCst);
         Ok(Some(test_image()))
     }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.theme.lock().expect("not poisoned").clone()
+    }
 }
 
 #[test]
@@ -186,6 +200,7 @@ fn the_resolver_asks_the_lookup_of_the_cache() {
     let tmp = TempDir::new().expect("temp dir");
     let lookup = Arc::new(FakeLookup {
         extractions: AtomicU32::new(0),
+        theme: Mutex::default(),
     });
     let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()).with_app_lookup(lookup.clone()));
     let resolver = AppIconResolver::new(cache);
@@ -201,6 +216,28 @@ fn the_resolver_asks_the_lookup_of_the_cache() {
         resolver.resolve(&gid("test-gadget"), "com.example.unknown"),
         None
     );
+}
+
+#[test]
+fn another_icon_theme_draws_the_icon_again() {
+    let tmp = TempDir::new().expect("temp dir");
+    let lookup = Arc::new(FakeLookup {
+        extractions: AtomicU32::new(0),
+        theme: Mutex::new(Some("Adwaita".to_owned())),
+    });
+    let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()).with_app_lookup(lookup.clone()));
+    let resolver = AppIconResolver::new(cache);
+    let resolve = || {
+        resolver
+            .resolve(&gid("test-gadget"), "com.example.known")
+            .expect("a known identifier resolves")
+    };
+    let first = resolve();
+
+    *lookup.theme.lock().expect("not poisoned") = Some("Papirus".to_owned());
+
+    assert_ne!(resolve(), first);
+    assert_eq!(lookup.extractions.load(Ordering::SeqCst), 2);
 }
 
 #[test]
