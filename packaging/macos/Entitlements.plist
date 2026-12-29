@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Hardened-runtime exceptions for the host, referenced from
-  `tauri.conf.json` (`bundle.macOS.entitlements`). They take effect
-  whenever the bundle is code signed, which enables the hardened runtime.
+  Hardened-runtime exceptions for the host. `just signed-bundle` signs the
+  app with them and enables the hardened runtime.
 
   Gadget code is mapped executable straight from the compile-cache files
   (ADR 0017). Those files are unsigned, so the hardened runtime refuses the
