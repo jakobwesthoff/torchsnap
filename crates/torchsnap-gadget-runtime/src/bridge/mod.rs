@@ -174,6 +174,9 @@ impl WasmGadgetBridge {
             if perms.website_metadata {
                 requests.push(CapRequest::WebsiteMetadata);
             }
+            if perms.dark_mode {
+                requests.push(CapRequest::DarkMode);
+            }
             if perms.clipboard {
                 requests.push(CapRequest::Clipboard);
             }

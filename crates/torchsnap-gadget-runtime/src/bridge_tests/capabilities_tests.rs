@@ -343,3 +343,22 @@ fn the_system_actions_key_asks_for_the_actions_it_names() {
         );
     }
 }
+
+#[test]
+fn dark_mode_is_asked_for_only_when_the_key_is_true() {
+    for (tail, asked) in [
+        ("\n[permissions]\ndark-mode = true\n", true),
+        ("\n[permissions]\ndark-mode = false\n", false),
+        ("", false),
+    ] {
+        let requests = requests_for_manifest(tail);
+        assert_eq!(
+            requests.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::DarkMode
+            )),
+            asked,
+            "{tail:?}"
+        );
+    }
+}

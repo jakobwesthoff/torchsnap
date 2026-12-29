@@ -179,13 +179,6 @@ fn each_feature_offers_only_its_own_actions() {
         ),
         (
             Features {
-                dark_mode: true,
-                ..Features::NONE
-            },
-            vec![SystemAction::ToggleDarkMode],
-        ),
-        (
-            Features {
                 trash: true,
                 ..Features::NONE
             },
@@ -243,8 +236,6 @@ fn a_started_action_reaches_its_platform_service() {
             "UserSession::restart",
             "UserSession::shut_down",
             "UserSession::log_out",
-            "DarkMode::is_enabled",
-            "DarkMode::set_enabled true",
             "Trash::empty",
             "ScreenSaver::start",
             "DiscDrive::eject",
@@ -261,5 +252,47 @@ fn a_started_action_the_system_refuses_answers_with_its_words() {
         .expect_err("the fake refuses");
 
     // The launcher shows this text, so it holds no name from the code.
+    assert_eq!(error.reported(), "set to fail by the test");
+}
+
+// ---- dark mode -------------------------------------------------
+
+#[test]
+fn dark_mode_reads_as_the_platform_says() {
+    let fake = Fake::new();
+    for enabled in [true, false] {
+        fake.state().dark_mode = enabled;
+        assert_eq!(actions_on(&fake, Features::ALL).dark_mode(), Some(enabled));
+    }
+}
+
+#[test]
+fn a_platform_without_dark_mode_is_not_asked() {
+    let fake = Fake::new();
+
+    assert_eq!(actions_on(&fake, Features::NONE).dark_mode(), None);
+
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+}
+
+#[test]
+fn a_dark_mode_that_cannot_be_read_answers_none() {
+    let fake = Fake::new();
+    fake.fail("DarkMode::is_enabled");
+
+    assert_eq!(actions_on(&fake, Features::ALL).dark_mode(), None);
+}
+
+#[test]
+fn a_dark_mode_change_reaches_the_platform_and_reports_its_words() {
+    let fake = Fake::new();
+    let actions = actions_on(&fake, Features::ALL);
+
+    answer(actions.start_set_dark_mode(true)).expect("the fake takes it");
+    assert!(fake.state().dark_mode);
+
+    fake.fail("DarkMode::set_enabled");
+    let error = answer(actions.start_set_dark_mode(false)).expect_err("the fake refuses");
+    assert!(matches!(error, HostError::DarkMode(_)), "{error:?}");
     assert_eq!(error.reported(), "set to fail by the test");
 }

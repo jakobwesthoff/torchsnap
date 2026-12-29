@@ -20,7 +20,6 @@ pub enum SystemAction {
     Restart,
     ShutDown,
     LogOut,
-    ToggleDarkMode,
     EmptyTrash,
     StartScreenSaver,
     EjectDisc,
@@ -28,13 +27,12 @@ pub enum SystemAction {
 
 impl SystemAction {
     /// Every action, in the order of the enum.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::LockScreen,
         Self::Sleep,
         Self::Restart,
         Self::ShutDown,
         Self::LogOut,
-        Self::ToggleDarkMode,
         Self::EmptyTrash,
         Self::StartScreenSaver,
         Self::EjectDisc,
@@ -48,7 +46,6 @@ impl SystemAction {
             Self::Restart => "restart",
             Self::ShutDown => "shut-down",
             Self::LogOut => "log-out",
-            Self::ToggleDarkMode => "toggle-dark-mode",
             Self::EmptyTrash => "empty-trash",
             Self::StartScreenSaver => "start-screen-saver",
             Self::EjectDisc => "eject-disc",

@@ -22,6 +22,7 @@ pub mod assets;
 pub mod catalog;
 pub mod clipboard;
 pub mod command;
+pub mod dark_mode;
 pub mod frecency;
 pub mod fs;
 pub mod http;

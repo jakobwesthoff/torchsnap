@@ -389,13 +389,17 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
                 SystemAction::Restart => "restart the computer",
                 SystemAction::ShutDown => "shut the computer down",
                 SystemAction::LogOut => "log you out",
-                SystemAction::ToggleDarkMode => "switch between dark and light mode",
                 SystemAction::EmptyTrash => "empty the trash",
                 SystemAction::StartScreenSaver => "start the screen saver",
                 SystemAction::EjectDisc => "eject a disc",
             };
             (GroupId::Computer, plain(item, text), None)
         }
+        Permission::DarkMode => (
+            GroupId::Computer,
+            plain(item, "read and change dark mode"),
+            None,
+        ),
     };
     Described { group, entry, path }
 }

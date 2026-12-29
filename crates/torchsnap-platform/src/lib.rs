@@ -450,11 +450,6 @@ pub trait UserSession: Send + Sync {
 pub trait DarkMode: Send + Sync {
     fn is_enabled(&self) -> PlatformResult<bool>;
     fn set_enabled(&self, enabled: bool) -> PlatformResult<()>;
-
-    /// Switches to the other appearance.
-    fn toggle(&self) -> PlatformResult<()> {
-        self.set_enabled(!self.is_enabled()?)
-    }
 }
 
 /// The trash of the user's files. [`Features::trash`] says whether it

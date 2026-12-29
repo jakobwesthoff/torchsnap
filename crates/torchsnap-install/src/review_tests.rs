@@ -130,6 +130,7 @@ const EVERYTHING: &str = r#"
         inline-view = true
         app-commands = ["quit", "check-for-updates"]
         system-actions = ["restart", "lock-screen"]
+        dark-mode = true
 
         [permissions.opener]
         schemes = ["https", "mailto"]
@@ -240,6 +241,7 @@ fn every_permission_becomes_its_own_item() {
             &Permission::AppCommand(AppCommand::CheckForUpdates),
             &Permission::SystemAction(SystemAction::LockScreen),
             &Permission::SystemAction(SystemAction::Restart),
+            &Permission::DarkMode,
         ]
     );
 }

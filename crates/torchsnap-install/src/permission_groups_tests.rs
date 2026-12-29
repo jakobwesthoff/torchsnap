@@ -310,8 +310,11 @@ fn each_app_command_is_an_entry_of_its_own() {
 }
 
 #[test]
-fn each_system_action_has_a_line_of_its_own() {
-    let actions = SystemAction::ALL.map(|action| notice(Permission::SystemAction(action)));
+fn each_system_action_and_dark_mode_have_a_line_of_their_own() {
+    let mut actions = SystemAction::ALL
+        .map(|action| notice(Permission::SystemAction(action)))
+        .to_vec();
+    actions.push(notice(Permission::DarkMode));
 
     let groups = group_permissions(&actions, &[], Platform::MacOs);
 
@@ -333,10 +336,10 @@ fn each_system_action_has_a_line_of_its_own() {
             "restart the computer",
             "shut the computer down",
             "log you out",
-            "switch between dark and light mode",
             "empty the trash",
             "start the screen saver",
             "eject a disc",
+            "read and change dark mode",
         ]
     );
 }

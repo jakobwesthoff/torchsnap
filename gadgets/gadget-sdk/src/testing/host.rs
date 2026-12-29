@@ -535,6 +535,43 @@ pub mod system_actions {
     }
 }
 
+pub mod dark_mode {
+    pub use crate::torchsnap::host::dark_mode::*;
+
+    use crate::dark_mode::DarkModeError as SdkError;
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{RequestKind, requests, state};
+
+    fn check_grant() {
+        if super::limited(|p| !p.dark_mode) == Some(true) {
+            super::refused_at_load("dark-mode", "`dark-mode = true` permission");
+        }
+    }
+
+    pub fn get() -> Option<bool> {
+        check_grant();
+        state::with(|s| s.dark_mode)
+    }
+
+    pub fn start_set(enabled: bool) -> Result<RequestId, StartError> {
+        check_grant();
+        super::injected_refusal(RequestKind::DarkMode)?;
+        Ok(requests::mint(StartedRequest::SetDarkMode(enabled)))
+    }
+
+    pub fn take(request: RequestId) -> Option<Result<(), DarkModeError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::SetDarkMode(_)) => match s.requests.held.remove(&request) {
+                Some(Held::SetDarkMode(outcome)) => Some(outcome.map_err(SdkError::into)),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
 pub mod command {
     pub use crate::torchsnap::host::command::*;
 

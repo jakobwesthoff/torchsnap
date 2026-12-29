@@ -1420,6 +1420,9 @@ impl GadgetHost {
                         permissions.clone(),
                     )));
                 }
+                CapRequest::DarkMode => {
+                    caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(services))));
+                }
                 CapRequest::SystemActions { permissions } => {
                     caps.system_actions = Some(Arc::new(SystemActionsCap::new(
                         Arc::clone(services),

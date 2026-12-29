@@ -12,14 +12,42 @@ use torchsnap_gadget_sdk::system_actions::SystemAction;
 
 struct SystemCommandsGadget {
     /// What the computer offered when the gadget started.
-    available: Vec<SystemAction>,
+    available: Vec<Command>,
 }
 
 define_gadget!(SystemCommandsGadget);
 
-/// What the launcher shows of one action.
+/// What an entry runs. Dark mode has a host interface of its own, which can
+/// also read it, so it is no system action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum Command {
+    System(SystemAction),
+    ToggleDarkMode,
+}
+
+impl Command {
+    /// Names the task that runs it, so running it twice waits once.
+    fn name(self) -> &'static str {
+        match self {
+            Self::System(action) => action.name(),
+            Self::ToggleDarkMode => "toggle-dark-mode",
+        }
+    }
+
+    /// Waits until the system took it on, or says why it failed.
+    async fn run(self) -> Result<(), String> {
+        match self {
+            Self::System(action) => system_actions::run(action)
+                .await
+                .map_err(|error| error.to_string()),
+            Self::ToggleDarkMode => dark_mode::toggle().await.map_err(|error| error.to_string()),
+        }
+    }
+}
+
+/// What the launcher shows of one command.
 struct Entry {
-    action: SystemAction,
+    command: Command,
     /// The launcher's history counts uses by this id, so it never changes.
     id: &'static str,
     title: &'static str,
@@ -37,7 +65,7 @@ struct Entry {
 /// The entries in the order the launcher lists them.
 const ENTRIES: [Entry; 9] = [
     Entry {
-        action: SystemAction::LockScreen,
+        command: Command::System(SystemAction::LockScreen),
         id: "lock-screen",
         title: "Lock Screen",
         subtitle: "Lock this computer",
@@ -47,7 +75,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: false,
     },
     Entry {
-        action: SystemAction::Sleep,
+        command: Command::System(SystemAction::Sleep),
         id: "sleep",
         title: "Sleep",
         subtitle: "Put this computer to sleep",
@@ -57,7 +85,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: false,
     },
     Entry {
-        action: SystemAction::Restart,
+        command: Command::System(SystemAction::Restart),
         id: "restart",
         title: "Restart",
         subtitle: "Restart this computer",
@@ -67,7 +95,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: true,
     },
     Entry {
-        action: SystemAction::ShutDown,
+        command: Command::System(SystemAction::ShutDown),
         id: "shutdown",
         title: "Shut Down",
         subtitle: "Shut down this computer",
@@ -77,7 +105,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: true,
     },
     Entry {
-        action: SystemAction::LogOut,
+        command: Command::System(SystemAction::LogOut),
         id: "log-out",
         title: "Log Out",
         subtitle: "Log out of this user account",
@@ -87,7 +115,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: true,
     },
     Entry {
-        action: SystemAction::ToggleDarkMode,
+        command: Command::ToggleDarkMode,
         id: "toggle-appearance",
         title: "Toggle Dark / Light Mode",
         subtitle: "Switch system appearance between dark and light",
@@ -105,7 +133,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: false,
     },
     Entry {
-        action: SystemAction::EmptyTrash,
+        command: Command::System(SystemAction::EmptyTrash),
         id: "empty-trash",
         title: "Empty Trash",
         subtitle: "Permanently delete all items in the Trash",
@@ -115,7 +143,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: true,
     },
     Entry {
-        action: SystemAction::StartScreenSaver,
+        command: Command::System(SystemAction::StartScreenSaver),
         id: "start-screen-saver",
         title: "Start Screen Saver",
         subtitle: "Activate the screen saver",
@@ -125,7 +153,7 @@ const ENTRIES: [Entry; 9] = [
         destructive: false,
     },
     Entry {
-        action: SystemAction::EjectDisc,
+        command: Command::System(SystemAction::EjectDisc),
         id: "eject-disc",
         title: "Eject Disc",
         subtitle: "Eject the optical disc",
@@ -138,18 +166,18 @@ const ENTRIES: [Entry; 9] = [
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Msg {
-    /// The user ran the entry of the action.
-    Run(SystemAction),
-    /// The system took the action on, or `failure` says why not.
+    /// The user ran the entry of the command.
+    Run(Command),
+    /// The system took the command on, or `failure` says why not.
     Ended {
-        action: SystemAction,
+        command: Command,
         failure: Option<String>,
     },
 }
 
 impl Entry {
     fn item(&self) -> ui::Item<Msg> {
-        let mut actions = Actions::new().primary(self.label, Msg::Run(self.action));
+        let mut actions = Actions::new().primary(self.label, Msg::Run(self.command));
         if self.destructive {
             actions.primary = actions.primary.map(Action::destructive);
         }
@@ -161,18 +189,24 @@ impl Entry {
     }
 }
 
-fn entry_of(action: SystemAction) -> &'static Entry {
+fn entry_of(command: Command) -> &'static Entry {
     ENTRIES
         .iter()
-        .find(|entry| entry.action == action)
-        .expect("every action has an entry")
+        .find(|entry| entry.command == command)
+        .expect("every command has an entry")
 }
 
 impl Gadget for SystemCommandsGadget {
     type Msg = Msg;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-        let available = system_actions::available();
+        let mut available: Vec<Command> = system_actions::available()
+            .into_iter()
+            .map(Command::System)
+            .collect();
+        if dark_mode::get().is_some() {
+            available.push(Command::ToggleDarkMode);
+        }
         Ok((Self { available }, Cmd::none()))
     }
 
@@ -184,25 +218,24 @@ impl Gadget for SystemCommandsGadget {
             // The system may wait for the user's consent for longer than a
             // call of the gadget may run, so a task waits. The launcher
             // stays open until the task ends.
-            Msg::Run(action) => Cmd::task(action.name(), async move {
-                let failure = system_actions::run(action).await.err();
+            Msg::Run(command) => Cmd::task(command.name(), async move {
                 Msg::Ended {
-                    action,
-                    failure: failure.map(|error| error.to_string()),
+                    command,
+                    failure: command.run().await.err(),
                 }
             }),
             Msg::Ended { failure: None, .. } => Cmd::dismiss(),
             Msg::Ended {
-                action,
+                command,
                 failure: Some(why),
-            } => Cmd::show_message(format!("{} failed: {why}", entry_of(action).title)),
+            } => Cmd::show_message(format!("{} failed: {why}", entry_of(command).title)),
         }
     }
 
     fn catalog(&self) -> Vec<ui::Item<Msg>> {
         ENTRIES
             .iter()
-            .filter(|entry| self.available.contains(&entry.action))
+            .filter(|entry| self.available.contains(&entry.command))
             .map(Entry::item)
             .collect()
     }

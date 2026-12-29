@@ -103,6 +103,10 @@ pub struct PermissionsDef {
     /// gadget may start through the `system-actions` import.
     #[serde(default, rename = "system-actions")]
     pub system_actions: BTreeSet<SystemAction>,
+    /// `permissions.dark-mode` — opt-in for reading and setting the
+    /// computer's dark mode through the `dark-mode` import.
+    #[serde(default, rename = "dark-mode")]
+    pub dark_mode: bool,
 }
 
 // =========================================================
@@ -146,6 +150,7 @@ pub(super) fn validate_permissions(
         inline_view: permissions.inline_view,
         app_commands: permissions.app_commands,
         system_actions: permissions.system_actions,
+        dark_mode: permissions.dark_mode,
     })
 }
 

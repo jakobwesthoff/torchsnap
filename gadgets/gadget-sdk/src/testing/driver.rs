@@ -31,6 +31,7 @@ use torchsnap_gadget_ui_host::model::Caps;
 use super::state::{self, ChosenFile, StartedRequest};
 use super::{Fakes, answer, manifest};
 use crate::command::{CommandError, CommandResult};
+use crate::dark_mode::DarkModeError;
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Dropped, Entry};
@@ -372,6 +373,8 @@ pub enum RequestKind {
     Sleep,
     Pick,
     SystemAction,
+    /// A change of the dark mode.
+    DarkMode,
 }
 
 impl fmt::Display for RequestKind {
@@ -383,6 +386,7 @@ impl fmt::Display for RequestKind {
             RequestKind::Sleep => "sleep",
             RequestKind::Pick => "pick-file",
             RequestKind::SystemAction => "system-action",
+            RequestKind::DarkMode => "dark-mode",
         })
     }
 }
@@ -392,7 +396,8 @@ impl fmt::Display for RequestKind {
 pub struct PendingRequest {
     pub id: u64,
     pub kind: RequestKind,
-    /// The URL, the binary, the domain, or the time of a sleep.
+    /// The URL, the binary, the domain, the time of a sleep, or `on` or
+    /// `off` for dark mode.
     pub target: String,
     /// The session whose task started it, `None` for the gadget scope.
     pub session: Option<u64>,
@@ -443,6 +448,10 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
                     StartedRequest::SystemAction(action) => {
                         (RequestKind::SystemAction, action.name().to_owned())
                     }
+                    StartedRequest::SetDarkMode(enabled) => (
+                        RequestKind::DarkMode,
+                        if *enabled { "on" } else { "off" }.to_owned(),
+                    ),
                 };
                 PendingRequest {
                     id: *id,
@@ -592,6 +601,18 @@ pub(super) trait Driven {
         self.answered(id)
     }
 
+    /// The system made the dark mode change `pick` names, or reported a
+    /// failure.
+    fn answer_dark_mode(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<(), DarkModeError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::DarkMode, &pick);
+        Fakes::current().finish_dark_mode(id, outcome);
+        self.answered(id)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep that runs out
     /// within it finishes, earliest first, and its task runs.
     fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
@@ -670,6 +691,16 @@ pub fn answer_system_action<G: Gadget>(
     outcome: Result<(), SystemActionError>,
 ) -> Cmd<G::Msg> {
     Driven::answer_system_action(gadget, pick, outcome)
+}
+
+/// The system made the dark mode change `pick` names (`"on"`, `"off"` or its
+/// position), or reported a failure.
+pub fn answer_dark_mode<G: Gadget>(
+    gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<(), DarkModeError>,
+) -> Cmd<G::Msg> {
+    Driven::answer_dark_mode(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out

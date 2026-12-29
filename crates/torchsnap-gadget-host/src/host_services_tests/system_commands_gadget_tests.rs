@@ -52,6 +52,21 @@ fn the_launcher_closes_once_the_system_accepted_the_action() {
 }
 
 #[test]
+fn the_dark_mode_row_sets_the_other_mode() {
+    let Some(running) = running(SYSTEM_COMMANDS) else {
+        return;
+    };
+    *running.services.dark_mode.lock().expect("not poisoned") = Some(true);
+    let entry = row(&running.host, SYSTEM_COMMANDS, "dark", "toggle-appearance");
+
+    assert_eq!(run_row(&running.host, &entry), []);
+
+    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+    assert_eq!(running.services.calls()[0], "start_set_dark_mode false");
+    running.host.disable_all();
+}
+
+#[test]
 fn a_failed_action_shows_its_message() {
     let Some(running) = running(SYSTEM_COMMANDS) else {
         return;
@@ -119,9 +134,8 @@ fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
     running.host.disable_all();
 }
 
-/// Linux offers no action yet.
 #[test]
-fn a_computer_that_offers_no_action_gets_the_gadget_without_rows() {
+fn a_computer_that_offers_nothing_gets_the_gadget_without_rows() {
     let Some((mut fixture, collector, _files)) = registered(SYSTEM_COMMANDS) else {
         return;
     };
@@ -131,6 +145,7 @@ fn a_computer_that_offers_no_action_gets_the_gadget_without_rows() {
         .lock()
         .expect("not poisoned")
         .clear();
+    *fixture.services.dark_mode.lock().expect("not poisoned") = None;
     fixture.host.initialize_and_start();
     // On this thread, so the gadget runs once the call returns.
     fixture.host.slots[0].start();

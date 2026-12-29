@@ -4,6 +4,7 @@
 
 use super::*;
 
+use torchsnap_gadget_sdk::dark_mode::DarkModeError;
 use torchsnap_gadget_sdk::system_actions::SystemActionError;
 use torchsnap_gadget_sdk::testing;
 
@@ -11,10 +12,14 @@ fn started() -> testing::TestGadget<SystemCommandsGadget> {
     testing::start::<SystemCommandsGadget>().expect("the gadget starts")
 }
 
-/// A gadget started on a computer that offers `actions` only.
+/// A gadget started on a computer that offers `actions` only and has no dark
+/// mode.
 fn started_offering(actions: &[SystemAction]) -> testing::TestGadget<SystemCommandsGadget> {
-    testing::start_with::<SystemCommandsGadget>(|fakes| fakes.set_system_actions(actions))
-        .expect("the gadget starts")
+    testing::start_with::<SystemCommandsGadget>(|fakes| {
+        fakes.set_system_actions(actions);
+        fakes.set_dark_mode(None);
+    })
+    .expect("the gadget starts")
 }
 
 /// What the launcher shows of one entry, and what Enter runs.
@@ -25,7 +30,7 @@ type Row = (
     String,
     Vec<String>,
     String,
-    SystemAction,
+    Command,
     bool,
 );
 
@@ -34,7 +39,7 @@ fn rows(gadget: &testing::TestGadget<SystemCommandsGadget>) -> Vec<Row> {
         .iter()
         .map(|item| {
             let run = item.actions().primary.clone().expect("Enter runs it");
-            let Msg::Run(action) = run.command else {
+            let Msg::Run(command) = run.command else {
                 panic!("Enter runs the action: {:?}", run.command);
             };
             let Some(Icon::Hero(icon)) = item.icon_ref() else {
@@ -50,7 +55,7 @@ fn rows(gadget: &testing::TestGadget<SystemCommandsGadget>) -> Vec<Row> {
                     .map(|word| word.as_str().to_owned())
                     .collect(),
                 run.label.clone().expect("a label"),
-                action,
+                command,
                 run.destructive,
             )
         })
@@ -61,7 +66,7 @@ fn row(
     [id, title, subtitle, icon]: [&str; 4],
     keywords: &[&str],
     label: &str,
-    action: SystemAction,
+    command: Command,
     destructive: bool,
 ) -> Row {
     (
@@ -71,7 +76,7 @@ fn row(
         icon.to_owned(),
         keywords.iter().map(|&word| word.to_owned()).collect(),
         label.to_owned(),
-        action,
+        command,
         destructive,
     )
 }
@@ -80,7 +85,8 @@ fn row(
 /// titles, icons and keywords, so all of them stay as they are.
 #[test]
 fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
-    use SystemAction as A;
+    use Command::System as A;
+    use SystemAction as S;
 
     assert_eq!(
         rows(&started()),
@@ -94,28 +100,28 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                 ],
                 &["lock", "screen", "security"],
                 "Lock",
-                A::LockScreen,
+                A(S::LockScreen),
                 false,
             ),
             row(
                 ["sleep", "Sleep", "Put this computer to sleep", "moon"],
                 &["sleep", "suspend"],
                 "Sleep",
-                A::Sleep,
+                A(S::Sleep),
                 false,
             ),
             row(
                 ["restart", "Restart", "Restart this computer", "arrow-path"],
                 &["restart", "reboot"],
                 "Restart",
-                A::Restart,
+                A(S::Restart),
                 true,
             ),
             row(
                 ["shutdown", "Shut Down", "Shut down this computer", "power"],
                 &["shutdown", "power off", "turn off"],
                 "Shut Down",
-                A::ShutDown,
+                A(S::ShutDown),
                 true,
             ),
             row(
@@ -127,7 +133,7 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                 ],
                 &["log out", "logout", "sign out"],
                 "Log Out",
-                A::LogOut,
+                A(S::LogOut),
                 true,
             ),
             row(
@@ -147,7 +153,7 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                     "appearance",
                 ],
                 "Toggle",
-                A::ToggleDarkMode,
+                Command::ToggleDarkMode,
                 false,
             ),
             row(
@@ -159,7 +165,7 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                 ],
                 &["trash", "empty", "bin", "delete"],
                 "Empty",
-                A::EmptyTrash,
+                A(S::EmptyTrash),
                 true,
             ),
             row(
@@ -171,7 +177,7 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                 ],
                 &["screensaver", "screen saver"],
                 "Start",
-                A::StartScreenSaver,
+                A(S::StartScreenSaver),
                 false,
             ),
             row(
@@ -183,7 +189,7 @@ fn the_catalog_holds_an_entry_for_each_action_in_its_order() {
                 ],
                 &["eject", "disc", "disk", "optical"],
                 "Eject",
-                A::EjectDisc,
+                A(S::EjectDisc),
                 false,
             ),
         ]
@@ -208,7 +214,10 @@ fn a_computer_without_actions_has_no_entries() {
 fn the_launcher_stays_until_the_system_took_the_action_on() {
     let mut gadget = started();
 
-    let started = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Run(SystemAction::Sleep)));
+    let started = testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Msg::Run(Command::System(SystemAction::Sleep))),
+    );
     assert!(started.effects().is_empty(), "{:?}", started.effects());
 
     let ended = testing::answer_system_action(&mut gadget, "sleep", Ok(()));
@@ -220,7 +229,7 @@ fn a_failed_action_says_why_and_keeps_the_launcher() {
     let mut gadget = started();
     drop(testing::update(
         &mut gadget,
-        GadgetEvent::Msg(Msg::Run(SystemAction::EmptyTrash)),
+        GadgetEvent::Msg(Msg::Run(Command::System(SystemAction::EmptyTrash))),
     ));
 
     let ended = testing::answer_system_action(
@@ -233,6 +242,44 @@ fn a_failed_action_says_why_and_keeps_the_launcher() {
         ended.effects(),
         [Effect::ShowMessage(
             "Empty Trash failed: the Finder refused".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn the_dark_mode_entry_switches_to_the_other_mode() {
+    let mut gadget = testing::start_with::<SystemCommandsGadget>(|fakes| {
+        fakes.set_dark_mode(Some(true));
+    })
+    .expect("the gadget starts");
+
+    drop(testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Msg::Run(Command::ToggleDarkMode)),
+    ));
+
+    let ended = testing::answer_dark_mode(&mut gadget, "off", Ok(()));
+    assert_eq!(ended.effects(), [Effect::Dismiss]);
+}
+
+#[test]
+fn a_failed_dark_mode_change_says_why() {
+    let mut gadget = started();
+    drop(testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Msg::Run(Command::ToggleDarkMode)),
+    ));
+
+    let ended = testing::answer_dark_mode(
+        &mut gadget,
+        "on",
+        Err(DarkModeError::Failed("not allowed".to_owned())),
+    );
+
+    assert_eq!(
+        ended.effects(),
+        [Effect::ShowMessage(
+            "Toggle Dark / Light Mode failed: not allowed".to_owned()
         )]
     );
 }

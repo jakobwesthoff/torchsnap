@@ -61,9 +61,12 @@ pub struct RecordingHost {
     /// What `system_actions` answers, every action unless a test says
     /// otherwise.
     pub system_actions: Mutex<Vec<SystemAction>>,
-    /// Makes every started action fail with this message.
+    /// What `dark_mode` answers.
+    pub dark_mode: Mutex<Option<bool>>,
+    /// Makes every started action and dark mode change fail with this
+    /// message.
     pub system_action_error: Mutex<Option<String>>,
-    /// Leaves started actions unanswered, as a system that waits for the
+    /// Leaves started actions and dark mode changes unanswered, as a system that waits for the
     /// user does; their senders collect in `held_system_actions`.
     pub hold_system_actions: std::sync::atomic::AtomicBool,
     /// The actions left unanswered, oldest first.
@@ -87,6 +90,7 @@ impl Default for RecordingHost {
             on_quit: Mutex::default(),
             pick_script: Mutex::default(),
             held_panels: Mutex::default(),
+            dark_mode: Mutex::new(Some(false)),
             system_action_error: Mutex::default(),
             hold_system_actions: std::sync::atomic::AtomicBool::new(false),
             held_system_actions: Mutex::default(),
@@ -145,6 +149,38 @@ impl RecordingHost {
 
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().expect("not poisoned").clone()
+    }
+}
+
+impl RecordingHost {
+    /// Answers a started action or change as the test set it up: held back,
+    /// failed with its message as `error`, or done.
+    fn answer_change(
+        &self,
+        error: fn(torchsnap_base::error::Cause) -> HostError,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        if self
+            .hold_system_actions
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            self.held_system_actions
+                .lock()
+                .expect("not poisoned")
+                .push(answer);
+            return receiver;
+        }
+        let failure = self
+            .system_action_error
+            .lock()
+            .expect("not poisoned")
+            .clone();
+        let sent = answer.send(match failure {
+            Some(why) => Err(error(why.into())),
+            None => Ok(()),
+        });
+        debug_assert!(sent.is_ok(), "the receiver is still here");
+        receiver
     }
 }
 
@@ -207,29 +243,17 @@ impl HostServices for RecordingHost {
         action: SystemAction,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
         self.record(format!("start_system_action {}", action.name()));
-        let (answer, receiver) = tokio::sync::oneshot::channel();
-        if self
-            .hold_system_actions
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            self.held_system_actions
-                .lock()
-                .expect("not poisoned")
-                .push(answer);
-            return receiver;
-        }
-        let error = self
-            .system_action_error
-            .lock()
-            .expect("not poisoned")
-            .clone();
-        let outcome = match error {
-            Some(error) => Err(HostError::SystemAction(error.into())),
-            None => Ok(()),
-        };
-        let sent = answer.send(outcome);
-        debug_assert!(sent.is_ok(), "the receiver is still here");
-        receiver
+        self.answer_change(HostError::SystemAction)
+    }
+    fn dark_mode(&self) -> Option<bool> {
+        *self.dark_mode.lock().expect("not poisoned")
+    }
+    fn start_set_dark_mode(
+        &self,
+        enabled: bool,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        self.record(format!("start_set_dark_mode {enabled}"));
+        self.answer_change(HostError::DarkMode)
     }
     fn quit(&self) {
         self.record("quit");

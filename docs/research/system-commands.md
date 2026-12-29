@@ -16,10 +16,12 @@ that we did not repeat. Numbers in brackets refer to the sources at the end.
 ## 1. The gadget
 
 System Commands is a WASM gadget that ships with the app. It knows the entries
-and their texts. For the work it uses the host's interface `system-actions`,
-which lists what this computer offers and starts one action (ADR 99). The
-app's adapter (`crates/torchsnap-app/src/adapters/system.rs`) maps each action
-to one of five platform services:
+and their texts. For most of the work it uses the host's interface
+`system-actions`, which lists what this computer offers and starts one action
+(ADR 99). Toggle Dark / Light Mode uses the interface `dark-mode`, which reads
+the mode and sets it (ADR 103). The app's adapter
+(`crates/torchsnap-app/src/adapters/system.rs`) calls one of five platform
+services for each command:
 
 | Service | Commands |
 |---|---|
@@ -82,7 +84,9 @@ login window starts [11]. That the same holds for System Events is
 _(unverified)_.
 
 **Toggle Dark / Light Mode** has no public function of its own that we could
-find. Switching by hand probably ends the setting "Auto" _(unverified)_.
+find. Torchsnap reads the mode from the preference `AppleInterfaceStyle`, which
+needs no permission, and asks System Events to set the other one. Switching by
+hand probably ends the setting "Auto" _(unverified)_.
 
 **Empty Trash** asks the Finder, which has a setting to warn first [13].
 Whether the warning also appears for this command, and what happens with locked
@@ -97,8 +101,8 @@ systemd's login manager `logind` offers them on every desktop we looked at.
 Others belong to the desktop, and each desktop has its own way.
 
 We tried them on the Fedora 45 test machines from `tools/linux-vm`, with GNOME
-and KDE Plasma on Wayland, and XFCE, MATE and Cinnamon on X11. The commands ran as services of the
-logged-in user, as an app started by the desktop does.
+and KDE Plasma on Wayland, and XFCE, MATE and Cinnamon on X11. The commands ran
+as services of the logged-in user, as an app started by the desktop does.
 
 ### How each command is carried out
 
@@ -169,8 +173,8 @@ both restarting and shutting down, so Torchsnap doesn't use it.
 
 Cinnamon always asks first, in a dialog that counts down for 60 seconds.
 
-GNOME's dialog counts down for 60 seconds too. When the user cancels it, the call
-fails with "Operation was cancelled", which Torchsnap does not show as an
+GNOME's dialog counts down for 60 seconds too. When the user cancels it, the
+call fails with "Operation was cancelled", which Torchsnap does not show as an
 error. GNOME's `Logout` takes a mode: 0 shows the desktop's dialog, 1 shows
 none, and 2 also ignores apps that want to stop it [17].
 
@@ -209,6 +213,9 @@ switch reads the keys `LookAndFeelPackage`, `DefaultLightLookAndFeel` and
 `plasma-apply-lookandfeel -a` with the theme that is not in use [19].
 Torchsnap does the same. Both directions worked in 1 to 3 seconds, and
 colours, icons and the portal followed.
+
+Torchsnap takes dark mode as on while `LookAndFeelPackage` names that dark
+theme. Another dark theme, applied by hand, reads as light.
 
 What follows the theme follows it here too, as with KDE's own switch:
 
@@ -281,9 +288,9 @@ may run, so the gadget starts it and takes the result later (ADR 44).
 
 ## 5. Structure
 
-ADR 99 records the gadget and the interface, and ADR 101 and 102 how Linux
-picks the way of each command. `docs/development.md` says under "Linux desktops" where a
-new desktop's ways go.
+ADR 99 and 103 record the gadget and its two interfaces, and ADR 101 and 102 how
+Linux picks the way of each command. `docs/development.md` says under "Linux
+desktops" where a new desktop's ways go.
 
 These have to stay the same, or users lose their usage history: the gadget id
 `app-torchsnap-system-commands` and the ids of its entries. Two entry ids read

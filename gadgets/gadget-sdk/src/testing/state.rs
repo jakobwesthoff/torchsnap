@@ -18,6 +18,7 @@ use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::clipboard::{ClipContent, WriteMarks};
 use crate::command::CommandOptions;
+use crate::dark_mode::DarkModeError;
 use crate::http::Request as HttpRequest;
 use crate::logging::{Field, Level};
 use crate::system_actions::{SystemAction, SystemActionError};
@@ -76,6 +77,7 @@ pub(crate) struct Permissions {
     pub app_commands: BTreeSet<AppCommand>,
     /// The actions of `[permissions] system-actions`.
     pub system_actions: BTreeSet<ManifestAction>,
+    pub dark_mode: bool,
     /// The origins of `[permissions.http]`.
     pub http: Option<Vec<String>>,
     /// The patterns of `[permissions.filesystem] read`.
@@ -116,6 +118,8 @@ pub enum StartedRequest {
     /// A file pick, with the extensions the gadget asked for.
     Pick(Vec<String>),
     SystemAction(SystemAction),
+    /// Turning dark mode on (`true`) or off.
+    SetDarkMode(bool),
 }
 
 /// The outcome the host holds for a finished request.
@@ -127,6 +131,7 @@ pub(crate) enum Held {
     Sleep,
     Pick(Result<Option<ChosenFile>, PickError>),
     SystemAction(Result<(), SystemActionError>),
+    SetDarkMode(Result<(), DarkModeError>),
 }
 
 /// A file the test lets the user choose in the file panel.
@@ -193,6 +198,9 @@ pub(crate) struct State {
     pub app_commands_fail: bool,
     /// What the computer offers, every action unless a test says otherwise.
     pub system_actions: Vec<SystemAction>,
+    /// What the computer says of its dark mode, off unless a test says
+    /// otherwise.
+    pub dark_mode: Option<bool>,
     pub settings: HashMap<String, String>,
     pub frecency_enabled: bool,
     pub frecency_items: Vec<FrecencyItem>,
@@ -297,11 +305,11 @@ impl Default for State {
                 SystemAction::Restart,
                 SystemAction::ShutDown,
                 SystemAction::LogOut,
-                SystemAction::ToggleDarkMode,
                 SystemAction::EmptyTrash,
                 SystemAction::StartScreenSaver,
                 SystemAction::EjectDisc,
             ],
+            dark_mode: Some(false),
             views: Vec::new(),
             refusals: Vec::new(),
             sql_failures: Vec::new(),

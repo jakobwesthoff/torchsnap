@@ -28,9 +28,12 @@ use std::task::{Context, Poll, Wake, Waker};
 use torchsnap_gadget_ui::{TaskSpec, TaskWork};
 
 use crate::command::{CommandError, CommandResult};
+use crate::dark_mode::DarkModeError;
 use crate::filesystem::{PickError, PickedFile};
 use crate::http::{HttpError, HttpResponse};
-use crate::imports::{command, filesystem, http, requests, system_actions, website_metadata};
+use crate::imports::{
+    command, dark_mode, filesystem, http, requests, system_actions, website_metadata,
+};
 use crate::system_actions::SystemActionError;
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
@@ -512,6 +515,12 @@ impl Outcome for Result<Metadata, WebsiteMetadataError> {
 impl Outcome for Result<(), SystemActionError> {
     fn take(request: RequestId) -> Option<Self> {
         system_actions::take(request).map(|outcome| outcome.map_err(Into::into))
+    }
+}
+
+impl Outcome for Result<(), DarkModeError> {
+    fn take(request: RequestId) -> Option<Self> {
+        dark_mode::take(request).map(|outcome| outcome.map_err(Into::into))
     }
 }
 

@@ -510,6 +510,22 @@ Without a recent stamp the call fails with `denied`, and the gadget's console
 gets a warning. A timer, a sleep and a setting change have no stamp, so a
 gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
 
+### Dark mode
+
+A gadget can read whether the computer is in dark mode and turn it on or off.
+Its manifest asks for both with `[permissions] dark-mode = true`, and the
+interface is called `dark-mode`.
+
+Reading asks the system on each call and returns the answer at once. A change
+is a request, as a system action is, because the system may ask the user for
+consent first. While a change runs, `DarkModeCap` refuses a second one of the
+same gadget with `busy`.
+
+> [!NOTE]
+> Setting dark mode is the exception to the 30 seconds above. It needs the
+> permission but no user action, so a gadget can switch by the time of day
+> (ADR 103).
+
 ## Setting changes
 
 A setting change reaches a gadget only after the settings store announces

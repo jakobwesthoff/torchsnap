@@ -13,7 +13,7 @@
 //! itself.
 //!
 //! How each `HostServices` method reaches its target: opener and clipboard call the platform on the calling
-//! thread; a system action runs on a thread of its own; windows and quit are posted to the main thread; `emit` goes to a
+//! thread; a system action and a dark mode change run on a thread of their own; windows and quit are posted to the main thread; `emit` goes to a
 //! broadcast channel the models pump; `register_shortcuts` registers directly
 //! on the main thread and asks it from anywhere else.
 
@@ -216,6 +216,17 @@ impl HostServices for GpuiHostServices {
         action: SystemAction,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
         PlatformSystemActions::new(&self.platform).start(action)
+    }
+
+    fn dark_mode(&self) -> Option<bool> {
+        PlatformSystemActions::new(&self.platform).dark_mode()
+    }
+
+    fn start_set_dark_mode(
+        &self,
+        enabled: bool,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        PlatformSystemActions::new(&self.platform).start_set_dark_mode(enabled)
     }
 
     fn quit(&self) {

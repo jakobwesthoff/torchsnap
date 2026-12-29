@@ -15,11 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a command runs only after a key press or a click. In the Rust SDK they are
   the `app_commands` module.
 - Gadgets can ask the computer to lock the screen, sleep, restart, shut down,
-  log out, switch between dark and light mode, empty the trash, start the
-  screen saver or eject a disc, as far as the system offers it. The manifest
-  names each action under `[permissions] system-actions`, the install review
-  shows one line for each, and an action starts only after a key press or a
-  click. In the Rust SDK they are the `system_actions` module.
+  log out, empty the trash, start the screen saver or eject a disc, as far as
+  the system offers it. The manifest names each action under
+  `[permissions] system-actions`, the install review shows one line for each,
+  and an action starts only after a key press or a click. In the Rust SDK they
+  are the `system_actions` module.
+- Gadgets can read whether the computer is in dark mode and turn it on or off.
+  The manifest asks for it with `[permissions] dark-mode = true`, and the
+  install review shows a line for it. A gadget may do this at any time, also
+  without a key press or a click. In the Rust SDK it is the `dark_mode` module.
 - Settings has a button that quits Torchsnap, on the General page under About.
 - On Linux, System Commands lists the commands your desktop can carry out, such
   as **Lock Screen**, **Sleep** and **Restart**. We tried it on GNOME, KDE

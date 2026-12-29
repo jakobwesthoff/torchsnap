@@ -23,6 +23,7 @@ fn a_default_grants_no_capability() {
         path_resolver,
         app_commands,
         system_actions,
+        dark_mode,
     } = ProvisionedCaps::default();
 
     assert!(opener.is_none());
@@ -38,6 +39,7 @@ fn a_default_grants_no_capability() {
     assert!(path_resolver.is_none());
     assert!(app_commands.is_none());
     assert!(system_actions.is_none());
+    assert!(dark_mode.is_none());
 }
 
 /// The message of the panic `call` raises.

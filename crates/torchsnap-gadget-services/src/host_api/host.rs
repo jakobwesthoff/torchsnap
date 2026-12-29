@@ -41,6 +41,8 @@ pub enum HostError {
     PickFile(#[source] Cause),
     #[error("run the system action")]
     SystemAction(#[source] Cause),
+    #[error("change dark mode")]
+    DarkMode(#[source] Cause),
     /// The host could not carry out a shortcut registration. The
     /// outcome is unknown: the host may or may not have applied the
     /// registrations.
@@ -59,6 +61,7 @@ impl HostError {
             | Self::Clipboard(source)
             | Self::PickFile(source)
             | Self::SystemAction(source)
+            | Self::DarkMode(source)
             | Self::Shortcuts(source) => source,
         }
     }
@@ -161,6 +164,18 @@ pub trait HostServices: Send + Sync + 'static {
     fn start_system_action(
         &self,
         action: SystemAction,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>>;
+
+    /// Whether the computer's dark mode is on, `None` where it has none or
+    /// where it cannot be read. Asks the system, so it can take as long as a
+    /// short command.
+    fn dark_mode(&self) -> Option<bool>;
+
+    /// Turns dark mode on or off and answers as
+    /// [`Self::start_system_action`] does.
+    fn start_set_dark_mode(
+        &self,
+        enabled: bool,
     ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>>;
 
     // -------------------------------------------------------

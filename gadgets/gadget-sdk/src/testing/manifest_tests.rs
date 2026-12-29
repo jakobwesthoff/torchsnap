@@ -448,3 +448,31 @@ fn a_manifest_grants_the_system_actions_it_names() {
             if why == "this computer does not offer sleep"
     ));
 }
+
+#[test]
+fn a_manifest_with_the_dark_mode_key_grants_reading_and_setting_it() {
+    let dir = gadget_dir(
+        "dark-mode",
+        &manifest("", "[permissions]\ndark-mode = true"),
+    );
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    assert_eq!(crate::dark_mode::get(), Some(false));
+    crate::imports::dark_mode::start_set(true).expect("granted");
+}
+
+#[test]
+#[should_panic(expected = "refuses this gadget at load: it imports `dark-mode`")]
+fn a_manifest_without_the_dark_mode_key_refuses_the_gadget() {
+    let dir = gadget_dir(
+        "no-dark-mode",
+        &manifest("", "[permissions]\nclipboard = true"),
+    );
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded.expect("the manifest loads");
+
+    crate::dark_mode::get();
+}

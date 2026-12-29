@@ -16,8 +16,8 @@ system-actions = [
     "restart",
     "shut-down",
     "log-out",
-    "toggle-dark-mode",
     "empty-trash",
     "start-screen-saver",
     "eject-disc",
 ]
+dark-mode = true

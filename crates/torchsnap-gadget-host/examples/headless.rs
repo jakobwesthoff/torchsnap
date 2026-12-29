@@ -196,6 +196,22 @@ impl HostServices for HeadlessServices {
             .expect("the receiver is still here");
         receiver
     }
+    fn dark_mode(&self) -> Option<bool> {
+        None
+    }
+    fn start_set_dark_mode(
+        &self,
+        _enabled: bool,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), HostError>> {
+        let (answer, receiver) = tokio::sync::oneshot::channel();
+        // The receiver is held here, so the send cannot fail.
+        answer
+            .send(Err(HostError::DarkMode(
+                "a headless launcher does not change dark mode".into(),
+            )))
+            .expect("the receiver is still here");
+        receiver
+    }
     fn quit(&self) {
         std::process::exit(0);
     }

@@ -69,6 +69,7 @@ pub mod cache;
 mod catalog;
 pub mod clipboard;
 pub mod command;
+pub mod dark_mode;
 mod data;
 mod effects;
 mod executor;
@@ -148,7 +149,7 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 // Host imports
 //
 // Every host service has an SDK module of its own with the types it shows
-// (`app_commands`, `assets`, `clipboard`, `command`, `filesystem`,
+// (`app_commands`, `assets`, `clipboard`, `command`, `dark_mode`, `filesystem`,
 // `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform`,
 // `settings`, `sql_storage`, `system_actions`, `time`, `website_metadata`). The modules call the
 // generated imports through the alias below, and no generated item is
@@ -182,10 +183,10 @@ pub mod prelude {
     //! (`ui`, [`QueryResponse`], [`Scored`], [`Slot`]), the
     //! `define_gadget!` macro that wires a gadget up, the SDK's
     //! modules of the host services (`app_commands`, `assets`, `cache`,
-    //! `clipboard`, `command`, `filesystem`, `frecency`, `http`, `logging`,
-    //! `opener`, `path_resolver`, `platform`, `settings`, `sql_storage`,
-    //! `system_actions`, `time`, `website_metadata`) and the logging macros.
-    pub use super::system_actions;
+    //! `clipboard`, `command`, `dark_mode`, `filesystem`, `frecency`, `http`,
+    //! `logging`, `opener`, `path_resolver`, `platform`, `settings`,
+    //! `sql_storage`, `system_actions`, `time`, `website_metadata`) and the
+    //! logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Favicon, Icon, Never, OpenRequest, QueryResponse,
         RequestError, Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,
@@ -198,6 +199,7 @@ pub mod prelude {
         app_commands, assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
     };
     pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
+    pub use super::{dark_mode, system_actions};
     pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to

@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{Semaphore, oneshot, watch};
 
 use crate::bindings::torchsnap::host::command::{CommandError, CommandResult};
+use crate::bindings::torchsnap::host::dark_mode::DarkModeError;
 use crate::bindings::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::bindings::torchsnap::host::system_actions::SystemActionError;
 use crate::bindings::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
@@ -72,23 +73,29 @@ pub(crate) enum Kind {
     /// An action of the computer, which the system may hold back until the
     /// user consents.
     SystemAction,
+    /// A change of the dark mode, which the system may hold back the same
+    /// way.
+    DarkMode,
 }
 
 impl Kind {
     /// Whether the request runs against the shared limit of network
-    /// requests. A sleep, a pick and a system action wait for a clock, a
-    /// person or the system and use no network, so they neither take a
-    /// permit nor count against the limit; each is bounded in its own way
-    /// (`MAX_SLEEPS`, one panel per gadget, one running action of each kind).
+    /// requests. The others wait for a clock, a person or the system and
+    /// use no network, so they neither take a permit nor count against the
+    /// limit; each is bounded in its own way (`MAX_SLEEPS`, one panel per
+    /// gadget, one running action of each kind, one dark mode change).
     fn is_network(self) -> bool {
-        !matches!(self, Self::Sleep | Self::Pick | Self::SystemAction)
+        !matches!(
+            self,
+            Self::Sleep | Self::Pick | Self::SystemAction | Self::DarkMode
+        )
     }
 
     /// Whether the completion carries the stamp of the call that started
     /// the request, so that what follows may show a message or dismiss the
     /// launcher.
     fn lends_stamp(self) -> bool {
-        self.is_network() || self == Self::SystemAction
+        self.is_network() || matches!(self, Self::SystemAction | Self::DarkMode)
     }
 }
 
@@ -107,6 +114,7 @@ pub(crate) enum Outcome {
         >,
     ),
     SystemAction(Result<(), SystemActionError>),
+    DarkMode(Result<(), DarkModeError>),
 }
 
 /// How the table ends a request the gadget cancels.
@@ -682,7 +690,8 @@ impl Outcome {
             | Self::Metadata(_)
             | Self::Slept
             | Self::Pick(_)
-            | Self::SystemAction(_) => 0,
+            | Self::SystemAction(_)
+            | Self::DarkMode(_) => 0,
         }
     }
 
@@ -695,9 +704,11 @@ impl Outcome {
         match self {
             Self::Http(_) => Self::Http(Err(HttpError::Other(message))),
             Self::Command(_) => Self::Command(Err(CommandError::SpawnFailed(message))),
-            other @ (Self::Metadata(_) | Self::Slept | Self::Pick(_) | Self::SystemAction(_)) => {
-                other
-            }
+            other @ (Self::Metadata(_)
+            | Self::Slept
+            | Self::Pick(_)
+            | Self::SystemAction(_)
+            | Self::DarkMode(_)) => other,
         }
     }
 }

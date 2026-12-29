@@ -283,6 +283,7 @@ impl ClipboardGate {
             path_resolver: defaults.path_resolver.clone(),
             app_commands: defaults.app_commands.clone(),
             system_actions: defaults.system_actions.clone(),
+            dark_mode: defaults.dark_mode.clone(),
         });
         (caps, Self { arrived, pass })
     }

@@ -4,9 +4,9 @@
 ///
 /// Torchsnap host services: what the host provides to gadgets. `clipboard`,
 /// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`,
-/// `website-metadata`, `app-commands` and `system-actions` are gated by the
-/// gadget's manifest: a gadget that imports one without its grant is refused
-/// at load. `logging`, `platform`, `assets`, `requests`, `settings` and
+/// `website-metadata`, `app-commands`, `system-actions` and `dark-mode` are
+/// gated by the gadget's manifest: a gadget that imports one without its
+/// grant is refused at load. `logging`, `platform`, `assets`, `requests`, `settings` and
 /// `frecency` are open to every gadget.
 package torchsnap:host@0.18.0;
 
@@ -611,7 +611,6 @@ interface system-actions {
     restart,
     shut-down,
     log-out,
-    toggle-dark-mode,
     empty-trash,
     start-screen-saver,
     eject-disc,
@@ -644,6 +643,41 @@ interface system-actions {
   /// the host holds none: already taken, or the call that delivered the event
   /// has returned.
   take: func(request: request-id) -> option<result<_, system-action-error>>;
+}
+
+/// The computer's dark mode, which apps follow: read it and set it.
+///
+/// Gated by `[permissions] dark-mode = true`. A gadget with the grant may set
+/// it at any time, also without a user action before.
+interface dark-mode {
+  use requests.{request-id, start-error};
+
+  /// Why a started change failed.
+  variant dark-mode-error {
+    /// The system refused or reported a failure. The string is what it
+    /// said.
+    failed(string),
+    /// A failure no case above names.
+    other(string),
+  }
+
+  /// Whether dark mode is on. `none` where the computer has no dark mode the
+  /// host knows, or where it cannot be read. The host asks the system on
+  /// each call, so read it once and keep the answer rather than reading it
+  /// for each search.
+  get: func() -> option<bool>;
+
+  /// Turn dark mode on or off. The system may wait for the user's consent,
+  /// so the outcome comes later, with a `completed` event.
+  ///
+  /// Fails with `busy` while an earlier change of this gadget still runs.
+  /// `requests.cancel` stops the wait for the outcome, not the change.
+  start-set: func(enabled: bool) -> result<request-id, start-error>;
+
+  /// The outcome of a change whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the event
+  /// has returned.
+  take: func(request: request-id) -> option<result<_, dark-mode-error>>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's

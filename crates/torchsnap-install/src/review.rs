@@ -66,6 +66,7 @@ pub enum Permission {
     /// One of the app's own commands.
     AppCommand(AppCommand),
     SystemAction(SystemAction),
+    DarkMode,
 }
 
 /// What a call of a command rule can get at most: the rule's bounds cut
@@ -236,6 +237,9 @@ fn declared_permissions(
             .flat_map(|declared| &declared.system_actions)
             .map(|action| Permission::SystemAction(*action)),
     );
+    if flag(|d| d.dark_mode) {
+        permissions.push(Permission::DarkMode);
+    }
 
     permissions
 }
@@ -351,7 +355,8 @@ pub fn severity(permission: &Permission) -> Severity {
         // It draws above the results without the user naming the gadget.
         | Permission::InlineView
         | Permission::AppCommand(_)
-        | Permission::SystemAction(_) => Severity::Notice,
+        | Permission::SystemAction(_)
+        | Permission::DarkMode => Severity::Notice,
         Permission::SqlStorage { .. }
         | Permission::AppIcons
         | Permission::PathResolver => Severity::Info,

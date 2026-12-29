@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use image::DynamicImage;
 use tokio::sync::oneshot;
-use torchsnap_base::error::Chain;
+use torchsnap_base::error::{Cause, Chain};
 use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_gadget_services::images::icons::AppLookup;
@@ -90,7 +90,6 @@ impl PlatformSystemActions {
                 SystemAction::Restart => features.restart,
                 SystemAction::ShutDown => features.shut_down,
                 SystemAction::LogOut => features.log_out,
-                SystemAction::ToggleDarkMode => features.dark_mode,
                 SystemAction::EmptyTrash => features.trash,
                 SystemAction::StartScreenSaver => features.screen_saver,
                 SystemAction::EjectDisc => features.disc_drive,
@@ -102,32 +101,33 @@ impl PlatformSystemActions {
     /// wait for the user's consent for any length of time, so the work has a
     /// thread of its own: the runtime's blocking pool would hold up a quit.
     pub fn start(&self, action: SystemAction) -> oneshot::Receiver<Result<(), HostError>> {
-        let work = self.work(action);
-        let (answer, receiver) = oneshot::channel();
-        let spawned = std::thread::Builder::new()
-            .name("torchsnap-system-action".to_owned())
-            .spawn(move || {
-                // The launcher shows the cause. The operation is a name of our
-                // code, which only the log needs.
-                let outcome = work().map_err(|error| {
-                    log::warn!("{}", Chain(&error));
-                    HostError::SystemAction(error.into_cause())
-                });
-                torchsnap_base::best_effort::discard(
-                    answer.send(outcome),
-                    "the gadget may have stopped waiting",
-                );
-            });
-        // The closure that held the sender is gone with a failed spawn, so
-        // the receiver reports that no answer comes.
-        if let Err(error) = spawned {
-            log::error!("cannot start a thread for {}: {error}", action.name());
+        on_a_thread(action.name(), HostError::SystemAction, self.work(action))
+    }
+
+    /// Whether dark mode is on, `None` where the platform has none. A read
+    /// that fails is logged and answers `None` too.
+    pub fn dark_mode(&self) -> Option<bool> {
+        if !self.features.dark_mode {
+            return None;
         }
-        receiver
+        self.dark_mode
+            .is_enabled()
+            .inspect_err(|error| log::warn!("{}", Chain(error)))
+            .ok()
+    }
+
+    /// Turns dark mode on or off, as [`Self::start`] runs an action.
+    pub fn start_set_dark_mode(&self, enabled: bool) -> oneshot::Receiver<Result<(), HostError>> {
+        let dark_mode = Arc::clone(&self.dark_mode);
+        on_a_thread(
+            "dark-mode",
+            HostError::DarkMode,
+            Box::new(move || dark_mode.set_enabled(enabled)),
+        )
     }
 
     /// The call of the platform service that `action` is.
-    fn work(&self, action: SystemAction) -> Box<dyn FnOnce() -> PlatformResult<()> + Send> {
+    fn work(&self, action: SystemAction) -> PlatformWork {
         let session = Arc::clone(&self.session);
         match action {
             SystemAction::LockScreen => Box::new(move || session.lock_screen()),
@@ -135,10 +135,6 @@ impl PlatformSystemActions {
             SystemAction::Restart => Box::new(move || session.restart()),
             SystemAction::ShutDown => Box::new(move || session.shut_down()),
             SystemAction::LogOut => Box::new(move || session.log_out()),
-            SystemAction::ToggleDarkMode => {
-                let dark_mode = Arc::clone(&self.dark_mode);
-                Box::new(move || dark_mode.toggle())
-            }
             SystemAction::EmptyTrash => {
                 let trash = Arc::clone(&self.trash);
                 Box::new(move || trash.empty())
@@ -153,6 +149,38 @@ impl PlatformSystemActions {
             }
         }
     }
+}
+
+type PlatformWork = Box<dyn FnOnce() -> PlatformResult<()> + Send>;
+
+/// Runs `work`, which `name` stands for in the log, on a thread of its own and
+/// answers with its outcome. The cause of a failure arrives in `wrap`.
+fn on_a_thread(
+    name: &'static str,
+    wrap: fn(Cause) -> HostError,
+    work: PlatformWork,
+) -> oneshot::Receiver<Result<(), HostError>> {
+    let (answer, receiver) = oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("torchsnap-system-action".to_owned())
+        .spawn(move || {
+            // The launcher shows the cause. The operation is a name of our
+            // code, which only the log needs.
+            let outcome = work().map_err(|error| {
+                log::warn!("{}", Chain(&error));
+                wrap(error.into_cause())
+            });
+            torchsnap_base::best_effort::discard(
+                answer.send(outcome),
+                "the gadget may have stopped waiting",
+            );
+        });
+    // The closure that held the sender is gone with a failed spawn, so
+    // the receiver reports that no answer comes.
+    if let Err(error) = spawned {
+        log::error!("cannot start a thread for {}: {error}", name);
+    }
+    receiver
 }
 
 #[cfg(test)]

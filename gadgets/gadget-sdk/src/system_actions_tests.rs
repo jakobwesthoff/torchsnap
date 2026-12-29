@@ -6,13 +6,12 @@ use super::*;
 use crate::testing::{self, Fakes};
 use crate::{Cmd, Gadget, GadgetEvent, StartContext};
 
-const EVERY_ACTION: [SystemAction; 9] = [
+const EVERY_ACTION: [SystemAction; 8] = [
     SystemAction::LockScreen,
     SystemAction::Sleep,
     SystemAction::Restart,
     SystemAction::ShutDown,
     SystemAction::LogOut,
-    SystemAction::ToggleDarkMode,
     SystemAction::EmptyTrash,
     SystemAction::StartScreenSaver,
     SystemAction::EjectDisc,

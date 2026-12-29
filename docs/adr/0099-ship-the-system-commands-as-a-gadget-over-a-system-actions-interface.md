@@ -12,6 +12,8 @@ Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0
 
 Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md)
 
+Amended by [103. Let gadgets read and set dark mode through an interface of its own](0103-let-gadgets-read-and-set-dark-mode-through-an-interface-of-its-own.md)
+
 ## Context
 
 System Commands puts the actions of the computer into the launcher, such as

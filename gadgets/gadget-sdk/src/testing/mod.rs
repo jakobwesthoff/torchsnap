@@ -28,7 +28,7 @@
 //! faked, never a panic.
 //!
 //! A task that awaits `http::fetch`, `command::run(..).output()`,
-//! `website_metadata::lookup`, `system_actions::run` or `time::sleep`
+//! `website_metadata::lookup`, `system_actions::run`, `dark_mode::set` or `time::sleep`
 //! leaves a request pending. [`pending`] lists them, and the `answer_*`
 //! functions, such as [`answer_command`], and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the
@@ -160,6 +160,14 @@ impl Fakes {
     /// otherwise.
     pub fn set_system_actions(&self, actions: &[crate::system_actions::SystemAction]) {
         state::with(|s| s.system_actions = actions.to_vec());
+    }
+
+    // ---- dark mode ----------------------------------------
+
+    /// What `dark_mode::get` answers, `Some(false)` until a test says
+    /// otherwise. A finished change does not alter it.
+    pub fn set_dark_mode(&self, enabled: Option<bool>) {
+        state::with(|s| s.dark_mode = enabled);
     }
 
     // ---- opener -------------------------------------------
@@ -362,6 +370,12 @@ impl Fakes {
         outcome: Result<(), crate::system_actions::SystemActionError>,
     ) {
         self.hold(id, Held::SystemAction(outcome));
+    }
+
+    /// The system made the dark mode change of request `id`, or reported a
+    /// failure.
+    pub fn finish_dark_mode(&self, id: u64, outcome: Result<(), crate::dark_mode::DarkModeError>) {
+        self.hold(id, Held::SetDarkMode(outcome));
     }
 
     pub fn finish_metadata(&self, id: u64, outcome: Result<Metadata, WebsiteMetadataError>) {
