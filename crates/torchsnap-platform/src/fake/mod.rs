@@ -104,6 +104,9 @@ pub struct FakeState {
     /// [`Fake::copy`].
     pub clipboard_watcher: Option<ClipboardWatcher>,
     pub login_enabled: bool,
+    /// What `DarkMode::is_enabled` answers; `DarkMode::set_enabled`
+    /// changes it.
+    pub dark_mode: bool,
     pub reduce_motion: bool,
     /// Called by `Fake::set_reduce_motion`.
     pub reduce_motion_watcher: Option<ReduceMotionWatcher>,
@@ -176,6 +179,7 @@ impl Default for FakeState {
             clipboard: None,
             clipboard_watcher: None,
             login_enabled: false,
+            dark_mode: false,
             reduce_motion: false,
             reduce_motion_watcher: None,
             resource_dir: None,

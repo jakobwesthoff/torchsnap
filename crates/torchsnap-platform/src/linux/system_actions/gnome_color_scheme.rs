@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use super::Call;
 use crate::PlatformResult;
 use crate::linux::session::{LinuxSession, find_program};
 use crate::unix::system_tool::run;
@@ -21,14 +20,17 @@ pub struct GnomeColorScheme {
     gsettings: PathBuf,
 }
 
-/// The value GNOME's switch writes to leave `current`, as `gsettings get`
-/// prints it, with its quotes.
-fn other_scheme(current: &str) -> &'static str {
-    if current.trim_matches('\'') == "prefer-dark" {
-        "default"
-    } else {
-        "prefer-dark"
-    }
+const DARK: &str = "prefer-dark";
+
+/// Whether `current` is the dark scheme, as `gsettings get` prints it, with
+/// its quotes.
+fn is_dark(current: &str) -> bool {
+    current.trim_matches('\'') == DARK
+}
+
+/// The value GNOME's switch writes.
+fn scheme(dark: bool) -> &'static str {
+    if dark { DARK } else { "default" }
 }
 
 impl GnomeColorScheme {
@@ -46,10 +48,6 @@ impl GnomeColorScheme {
         &self.gsettings
     }
 
-    pub fn toggle_call(self) -> Call {
-        Call::ToggleColorScheme(self)
-    }
-
     fn read_command(&self) -> Command {
         let mut command = Command::new(&self.gsettings);
         command.args(["get", SCHEMA, KEY]);
@@ -62,9 +60,12 @@ impl GnomeColorScheme {
         command
     }
 
-    pub(super) fn toggle(&self, operation: &'static str) -> PlatformResult<()> {
-        let current = run(operation, self.read_command())?;
-        run(operation, self.write_command(other_scheme(&current))).map(drop)
+    pub(super) fn is_enabled(&self, operation: &'static str) -> PlatformResult<bool> {
+        run(operation, self.read_command()).map(|current| is_dark(&current))
+    }
+
+    pub(super) fn set_enabled(&self, operation: &'static str, dark: bool) -> PlatformResult<()> {
+        run(operation, self.write_command(scheme(dark))).map(drop)
     }
 }
 

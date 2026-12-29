@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
-use super::system_actions::{Arguments, Bus, BusCall, Call, SystemCalls};
+use super::system_actions::{Arguments, Bus, BusCall, Call, DarkModeWay, SystemCalls};
 use super::{LinuxSession, LogindOffers, system_calls};
 use crate::Features;
 
@@ -183,7 +183,7 @@ fn gnome_starts_its_screen_saver_and_switches_its_colour_scheme() {
             Arguments::Flag(true)
         )
     );
-    let Some(Call::ToggleColorScheme(scheme)) = calls.dark_mode else {
+    let Some(DarkModeWay::Gnome(scheme)) = calls.dark_mode else {
         panic!("no colour scheme: {:?}", calls.dark_mode);
     };
     assert_eq!(scheme.gsettings(), folder.path().join("gsettings"));
@@ -253,7 +253,7 @@ fn plasma_switches_its_theme_and_starts_its_screen_saver() {
     let calls = system_calls(&session);
 
     assert!(
-        matches!(calls.dark_mode, Some(Call::TogglePlasmaTheme(_))),
+        matches!(calls.dark_mode, Some(DarkModeWay::Plasma(_))),
         "{:?}",
         calls.dark_mode
     );

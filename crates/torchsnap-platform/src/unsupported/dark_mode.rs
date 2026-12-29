@@ -7,9 +7,15 @@ use crate::{DarkMode, PlatformError, PlatformResult};
 use super::Unsupported;
 
 impl DarkMode for Unsupported {
-    fn toggle(&self) -> PlatformResult<()> {
+    fn is_enabled(&self) -> PlatformResult<bool> {
         Err(PlatformError::Unsupported {
-            operation: "DarkMode::toggle",
+            operation: "DarkMode::is_enabled",
+        })
+    }
+
+    fn set_enabled(&self, _enabled: bool) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported {
+            operation: "DarkMode::set_enabled",
         })
     }
 }

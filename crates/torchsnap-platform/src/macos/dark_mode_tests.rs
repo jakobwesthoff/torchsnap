@@ -6,15 +6,24 @@ use super::*;
 use crate::unix::system_tool::program_and_arguments;
 
 #[test]
-fn a_statement_goes_to_the_appearance_preferences_of_system_events() {
-    let (program, arguments) = program_and_arguments(&appearance("set dark mode to not dark mode"));
+fn setting_dark_mode_goes_to_the_appearance_preferences_of_system_events() {
+    for (enabled, value) in [(true, "true"), (false, "false")] {
+        let (program, arguments) = program_and_arguments(&set_command(enabled));
+        assert_eq!(program, "/usr/bin/osascript");
+        assert_eq!(
+            arguments,
+            [
+                "-e".to_owned(),
+                format!(
+                    r#"tell application "System Events" to tell appearance preferences to set dark mode to {value}"#
+                )
+            ]
+        );
+    }
+}
 
-    assert_eq!(program, "/usr/bin/osascript");
-    assert_eq!(
-        arguments,
-        [
-            "-e",
-            r#"tell application "System Events" to tell appearance preferences to set dark mode to not dark mode"#
-        ]
-    );
+/// Reads this Mac's own setting, so only that it answers is certain.
+#[test]
+fn reading_dark_mode_needs_no_permission() {
+    assert!(MacDarkMode.is_enabled().is_ok());
 }

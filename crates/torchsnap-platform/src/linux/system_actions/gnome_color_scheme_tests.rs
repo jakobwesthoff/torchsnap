@@ -6,17 +6,17 @@ use super::*;
 
 use crate::unix::system_tool::program_and_arguments;
 
-fn scheme() -> GnomeColorScheme {
+fn gnome() -> GnomeColorScheme {
     GnomeColorScheme {
         gsettings: PathBuf::from("/usr/bin/gsettings"),
     }
 }
 
 #[test]
-fn the_current_scheme_is_read_and_the_other_one_written() {
+fn the_scheme_is_read_and_written_with_gsettings() {
     let gsettings = "/usr/bin/gsettings".to_owned();
     assert_eq!(
-        program_and_arguments(&scheme().read_command()),
+        program_and_arguments(&gnome().read_command()),
         (
             gsettings.clone(),
             ["get", "org.gnome.desktop.interface", "color-scheme"]
@@ -25,7 +25,7 @@ fn the_current_scheme_is_read_and_the_other_one_written() {
         )
     );
     assert_eq!(
-        program_and_arguments(&scheme().write_command("prefer-dark")),
+        program_and_arguments(&gnome().write_command("prefer-dark")),
         (
             gsettings,
             [
@@ -41,8 +41,10 @@ fn the_current_scheme_is_read_and_the_other_one_written() {
 }
 
 #[test]
-fn dark_switches_to_the_default_and_everything_else_to_dark() {
-    assert_eq!(other_scheme("'prefer-dark'"), "default");
-    assert_eq!(other_scheme("'default'"), "prefer-dark");
-    assert_eq!(other_scheme("'prefer-light'"), "prefer-dark");
+fn only_prefer_dark_is_dark_and_light_is_the_default() {
+    assert!(is_dark("'prefer-dark'"));
+    assert!(!is_dark("'default'"));
+    assert!(!is_dark("'prefer-light'"));
+    assert_eq!(scheme(true), "prefer-dark");
+    assert_eq!(scheme(false), "default");
 }

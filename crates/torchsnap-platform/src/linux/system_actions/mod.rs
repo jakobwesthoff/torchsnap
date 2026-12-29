@@ -44,10 +44,6 @@ pub(super) enum Call {
     },
     /// A method call on one of the two D-Bus buses.
     Bus(BusCall),
-    /// Reading GNOME's colour scheme and writing the other one.
-    ToggleColorScheme(gnome_color_scheme::GnomeColorScheme),
-    /// Reading KDE Plasma's global theme and applying the other one.
-    TogglePlasmaTheme(plasma_dark_mode::PlasmaDarkMode),
     /// Looking for the optical drive and ejecting its disc.
     Eject(eject::Eject),
 }
@@ -62,11 +58,16 @@ impl Call {
             }
             Self::Bus(call) => async_io::block_on(call.send(session_bus))
                 .map_err(|source| PlatformError::failed(operation, source)),
-            Self::ToggleColorScheme(scheme) => scheme.toggle(operation),
-            Self::TogglePlasmaTheme(theme) => theme.toggle(operation),
             Self::Eject(eject) => eject.run(operation, Path::new("/sys/class/block")),
         }
     }
+}
+
+/// How this desktop reads and sets its dark mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum DarkModeWay {
+    Gnome(gnome_color_scheme::GnomeColorScheme),
+    Plasma(plasma_dark_mode::PlasmaDarkMode),
 }
 
 // =========================================================
@@ -177,7 +178,7 @@ pub(super) struct SystemCalls {
     pub(super) restart: Option<Call>,
     pub(super) shut_down: Option<Call>,
     pub(super) log_out: Option<Call>,
-    pub(super) dark_mode: Option<Call>,
+    pub(super) dark_mode: Option<DarkModeWay>,
     pub(super) empty_trash: Option<Call>,
     pub(super) screen_saver: Option<Call>,
     pub(super) eject_disc: Option<Call>,
@@ -244,8 +245,22 @@ impl UserSession for LinuxSystemActions {
 }
 
 impl DarkMode for LinuxSystemActions {
-    fn toggle(&self) -> PlatformResult<()> {
-        self.run(&self.calls.dark_mode, "DarkMode::toggle")
+    fn is_enabled(&self) -> PlatformResult<bool> {
+        let operation = "DarkMode::is_enabled";
+        match &self.calls.dark_mode {
+            Some(DarkModeWay::Gnome(scheme)) => scheme.is_enabled(operation),
+            Some(DarkModeWay::Plasma(themes)) => themes.is_enabled(operation),
+            None => Err(PlatformError::Unsupported { operation }),
+        }
+    }
+
+    fn set_enabled(&self, enabled: bool) -> PlatformResult<()> {
+        let operation = "DarkMode::set_enabled";
+        match &self.calls.dark_mode {
+            Some(DarkModeWay::Gnome(scheme)) => scheme.set_enabled(operation, enabled),
+            Some(DarkModeWay::Plasma(themes)) => themes.set_enabled(operation, enabled),
+            None => Err(PlatformError::Unsupported { operation }),
+        }
     }
 }
 

@@ -79,9 +79,10 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
 /// exists for it.
 fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
     use system_actions::{
-        SystemCalls, desktop_screen_saver::DesktopScreenSaver, eject::Eject, gio_trash::GioTrash,
-        gnome_color_scheme::GnomeColorScheme, gnome_session::GnomeSessionManager, ktrash::Ktrash,
-        logind::Logind, plasma_dark_mode::PlasmaDarkMode, plasma_screen_saver::PlasmaScreenSaver,
+        DarkModeWay, SystemCalls, desktop_screen_saver::DesktopScreenSaver, eject::Eject,
+        gio_trash::GioTrash, gnome_color_scheme::GnomeColorScheme,
+        gnome_session::GnomeSessionManager, ktrash::Ktrash, logind::Logind,
+        plasma_dark_mode::PlasmaDarkMode, plasma_screen_saver::PlasmaScreenSaver,
         plasma_shutdown::PlasmaShutdown, xfce_session::XfceSessionManager, xflock::Xflock,
     };
 
@@ -103,8 +104,8 @@ fn system_calls(session: &LinuxSession) -> system_actions::SystemCalls {
         shut_down: end.shut_down,
         log_out: end.log_out,
         dark_mode: GnomeColorScheme::from_session(session)
-            .map(GnomeColorScheme::toggle_call)
-            .or_else(|| PlasmaDarkMode::from_session(session).map(PlasmaDarkMode::toggle_call)),
+            .map(DarkModeWay::Gnome)
+            .or_else(|| PlasmaDarkMode::from_session(session).map(DarkModeWay::Plasma)),
         // Plasma's tool comes first: `gio` is installed there too and fails.
         empty_trash: Ktrash::from_session(session)
             .map(|way| way.empty_call())

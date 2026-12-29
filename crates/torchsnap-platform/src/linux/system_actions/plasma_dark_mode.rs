@@ -4,12 +4,12 @@
 
 //! Dark mode as KDE's own switch does it. The user picks a global theme
 //! (colours, icons, window style and more) for light and one for dark, and
-//! the switch applies the one that is not in use.
+//! the switch applies one of the two.
 
 use std::path::PathBuf;
 use std::process::Command;
 
-use super::{Call, plasma};
+use super::plasma;
 use crate::PlatformResult;
 use crate::linux::session::{LinuxSession, find_program};
 use crate::unix::system_tool::run;
@@ -24,11 +24,6 @@ pub struct PlasmaDarkMode {
     apply: PathBuf,
 }
 
-/// The theme to apply when `current` is in use.
-fn other_theme<'theme>(current: &str, light: &'theme str, dark: &'theme str) -> &'theme str {
-    if current == dark { light } else { dark }
-}
-
 impl PlasmaDarkMode {
     pub fn from_session(session: &LinuxSession) -> Option<Self> {
         if !plasma::runs(session) {
@@ -39,10 +34,6 @@ impl PlasmaDarkMode {
             kreadconfig: find("kreadconfig6")?,
             apply: find("plasma-apply-lookandfeel")?,
         })
-    }
-
-    pub fn toggle_call(self) -> Call {
-        Call::TogglePlasmaTheme(self)
     }
 
     /// Reads `key` of the group `KDE` in `kdeglobals`.
@@ -67,16 +58,28 @@ impl PlasmaDarkMode {
         command
     }
 
-    pub(super) fn toggle(&self, operation: &'static str) -> PlatformResult<()> {
-        let read = |key, default| run(operation, self.read_command(key, default));
-        let light = read("DefaultLightLookAndFeel", BREEZE)?;
-        let dark = read("DefaultDarkLookAndFeel", BREEZE_DARK)?;
-        let current = read("LookAndFeelPackage", BREEZE)?;
+    fn dark_theme(&self, operation: &'static str) -> PlatformResult<String> {
         run(
             operation,
-            self.apply_command(other_theme(&current, &light, &dark)),
+            self.read_command("DefaultDarkLookAndFeel", BREEZE_DARK),
         )
-        .map(drop)
+    }
+
+    pub(super) fn is_enabled(&self, operation: &'static str) -> PlatformResult<bool> {
+        let current = run(operation, self.read_command("LookAndFeelPackage", BREEZE))?;
+        Ok(current == self.dark_theme(operation)?)
+    }
+
+    pub(super) fn set_enabled(&self, operation: &'static str, dark: bool) -> PlatformResult<()> {
+        let theme = if dark {
+            self.dark_theme(operation)?
+        } else {
+            run(
+                operation,
+                self.read_command("DefaultLightLookAndFeel", BREEZE),
+            )?
+        };
+        run(operation, self.apply_command(&theme)).map(drop)
     }
 }
 

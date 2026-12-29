@@ -7,7 +7,14 @@ use crate::{DarkMode, PlatformResult};
 use super::Fake;
 
 impl DarkMode for Fake {
-    fn toggle(&self) -> PlatformResult<()> {
-        self.record("DarkMode::toggle", "")
+    fn is_enabled(&self) -> PlatformResult<bool> {
+        self.record("DarkMode::is_enabled", "")?;
+        Ok(self.state().dark_mode)
+    }
+
+    fn set_enabled(&self, enabled: bool) -> PlatformResult<()> {
+        self.record("DarkMode::set_enabled", enabled)?;
+        self.state().dark_mode = enabled;
+        Ok(())
     }
 }
