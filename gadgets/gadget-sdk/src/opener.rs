@@ -34,6 +34,8 @@ pub fn open_url(url: &str) -> Result<(), OpenerError> {
 }
 
 /// Open the absolute `path` with the application registered for its type.
+/// The `open-path` grant reaches every file and starts every application,
+/// without arguments.
 pub fn open_path(path: &str) -> Result<(), OpenerError> {
     crate::imports::opener::open_path(path).map_err(Into::into)
 }

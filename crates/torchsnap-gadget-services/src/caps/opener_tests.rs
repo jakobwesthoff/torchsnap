@@ -32,7 +32,7 @@ fn cap_with_path_permissions(open_path: bool, reveal_path: bool) -> OpenerCap {
     let (url_fn, path_fn, reveal_fn) = noop_closures();
     OpenerCap::from_closures(
         OpenerPermissionsDef {
-            schemes: vec!["*".to_string()],
+            schemes: vec!["https".to_string()],
             open_path,
             reveal_path,
         },
@@ -50,7 +50,7 @@ fn permits_url_follows_the_scheme_allowlist() {
     assert!(cap.permits_url("https://example.com"));
     assert!(!cap.permits_url("http://example.com"));
     assert!(!cap.permits_url("not a url"));
-    assert!(cap_with_schemes(&["*"]).permits_url("http://example.com"));
+    assert!(cap_with_schemes(&["https", "http"]).permits_url("http://example.com"));
 }
 
 #[test]
@@ -118,43 +118,29 @@ fn open_url_multiple_schemes_second_matches() {
     );
 }
 
+/// A grant is a list of names, so a `*` in it matches no URL.
 #[test]
-fn open_url_wildcard_allows_any_scheme() {
+fn a_star_in_the_list_permits_no_url() {
     let cap = cap_with_schemes(&["*"]);
-    assert!(
-        cap.open_url("https://example.com", &OpenLimit::none())
-            .is_ok()
-    );
-    assert!(
-        cap.open_url("ftp://example.com", &OpenLimit::none())
-            .is_ok()
-    );
-    assert!(
-        cap.open_url("mailto:user@x.com", &OpenLimit::none())
-            .is_ok()
-    );
-    assert!(
-        cap.open_url("custom://anything", &OpenLimit::none())
-            .is_ok()
-    );
+    for url in ["https://example.com", "file:///etc/hosts", "zoommtg:join"] {
+        let err = cap.open_url(url, &OpenLimit::none()).expect_err(url);
+        assert!(matches!(err, OpenerCapError::Denied(_)), "{url}: {err:?}");
+    }
 }
 
 #[test]
-fn open_url_wildcard_short_circuits_before_url_parse() {
-    assert!(
-        cap_with_schemes(&["*"])
-            .open_url("not-a-url", &OpenLimit::none())
-            .is_ok()
-    );
-}
+fn what_is_no_url_is_invalid_and_reaches_no_backend() {
+    // The grant of `recording_cap` holds a `*`: no entry skips the parse.
+    let (cap, calls) = recording_cap(true, true);
 
-#[test]
-fn open_url_wildcard_among_other_schemes() {
-    assert!(
-        cap_with_schemes(&["https", "*"])
-            .open_url("ftp://example.com", &OpenLimit::none())
-            .is_ok()
-    );
+    for url in ["not-a-url", "/Applications/Foo.app", "notes.txt", ""] {
+        let err = cap.open_url(url, &OpenLimit::none()).expect_err(url);
+        assert!(
+            matches!(err, OpenerCapError::InvalidUrl { .. }),
+            "{url}: {err:?}"
+        );
+    }
+    assert_eq!(recorded(&calls), Vec::<String>::new());
 }
 
 // ─── open_path permission ────────────────────────────────
@@ -245,7 +231,7 @@ fn a_failing_backend_reads_to_a_gadget_as_its_whole_chain() {
     struct NoHandler(#[source] std::io::Error);
     let cap = OpenerCap::from_closures(
         OpenerPermissionsDef {
-            schemes: vec!["*".into()],
+            schemes: vec!["https".into()],
             open_path: true,
             reveal_path: true,
         },
@@ -339,7 +325,7 @@ fn every_call_hands_its_limit_to_the_backend() {
     };
     let cap = OpenerCap::from_closures(
         OpenerPermissionsDef {
-            schemes: vec!["*".to_string()],
+            schemes: vec!["https".to_string()],
             open_path: true,
             reveal_path: true,
         },
@@ -384,7 +370,7 @@ fn recording_cap(
     };
     let cap = OpenerCap::from_closures(
         OpenerPermissionsDef {
-            schemes: vec!["*".to_string()],
+            schemes: vec!["https".to_string(), "*".to_string()],
             open_path,
             reveal_path,
         },

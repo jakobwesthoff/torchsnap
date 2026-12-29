@@ -8,10 +8,11 @@
 // Unified opener capability for URL, path, and reveal
 // operations. Permission checking is internal:
 //
-//   - `open_url` gates on a scheme allowlist. A wildcard
-//     entry `"*"` permits any scheme.
+//   - `open_url` takes URLs only and gates on a list of
+//     scheme names.
 //   - `open_path` and `reveal_path` are boolean gates and accept
-//     absolute paths only.
+//     absolute paths only. A grant of `open_path` reaches every
+//     file and every application.
 //
 // Constructed with both permission config and platform
 // closures. The closures call `HostServices`;
@@ -157,9 +158,6 @@ fn check_absolute(path: &str) -> Result<(), OpenerCapError> {
 }
 
 fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerCapError> {
-    if allowed.iter().any(|s| s == "*") {
-        return Ok(());
-    }
     let parsed = url::Url::parse(url).map_err(|source| OpenerCapError::InvalidUrl {
         url: url.to_string(),
         source,

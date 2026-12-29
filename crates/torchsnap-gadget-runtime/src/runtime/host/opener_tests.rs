@@ -191,7 +191,7 @@ fn state_with_recording_opener(
     edit_caps(&mut state, |caps| {
         caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
             OpenerPermissionsDef {
-                schemes: vec!["*".to_owned()],
+                schemes: vec!["https".to_owned()],
                 open_path: true,
                 reveal_path: true,
             },

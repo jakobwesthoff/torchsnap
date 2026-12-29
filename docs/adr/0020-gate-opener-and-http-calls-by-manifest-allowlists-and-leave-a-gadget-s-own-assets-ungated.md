@@ -10,6 +10,8 @@ Amended by [16. Give the gadget API its shape and name the manifest ids and perm
 
 Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
 
+Amended by [112. Name each URL scheme a gadget opens and refuse the file scheme](0112-name-each-url-scheme-a-gadget-opens-and-refuse-the-file-scheme.md)
+
 ## Context
 
 A gadget runs in a sandbox whose reach is its host imports (ADR 19). Opening

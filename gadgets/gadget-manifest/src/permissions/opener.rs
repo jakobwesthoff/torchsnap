@@ -9,7 +9,8 @@ use super::super::error::PermissionError;
 /// `[permissions.opener]` — declares the gadget's
 /// `opener` capabilities: which URL schemes it may pass to
 /// `open-url`, and whether it may invoke `open-path` /
-/// `reveal-path`.
+/// `reveal-path`. Each scheme is named. `file` is none of them:
+/// opening a file takes `open-path`.
 ///
 /// ```toml
 /// [permissions.opener]
@@ -30,9 +31,9 @@ pub struct OpenerPermissionsDef {
     #[serde(default)]
     pub schemes: Vec<String>,
 
-    /// Whether the gadget may invoke `opener::open-path`
-    /// (open a filesystem path with the registered
-    /// application).
+    /// Whether the gadget may invoke `opener::open-path`,
+    /// which opens every file and starts every application,
+    /// without arguments.
     #[serde(default, rename = "open-path")]
     pub open_path: bool,
 
@@ -45,9 +46,9 @@ pub struct OpenerPermissionsDef {
 impl OpenerPermissionsDef {
     /// Reject an opener section declared without granting any
     /// capability (no schemes, both booleans `false`), and
-    /// reject schemes outside the RFC 3986 grammar. Schemes are
-    /// case-insensitive, so they are stored lowercase and once
-    /// each.
+    /// refuse `*`, `file` and schemes outside the RFC 3986
+    /// grammar. Schemes are case-insensitive, so they are stored
+    /// lowercase and once each.
     pub(super) fn validate(mut self) -> Result<Self, PermissionError> {
         let any_capability = !self.schemes.is_empty() || self.open_path || self.reveal_path;
         if !any_capability {
@@ -56,8 +57,17 @@ impl OpenerPermissionsDef {
 
         let mut schemes: Vec<String> = Vec::with_capacity(self.schemes.len());
         for (index, scheme) in self.schemes.iter().enumerate() {
-            if scheme != "*" && !is_url_scheme(scheme) {
+            if scheme == "*" {
+                return Err(PermissionError::SchemeWildcard { index });
+            }
+            if !is_url_scheme(scheme) {
                 return Err(PermissionError::InvalidScheme {
+                    index,
+                    scheme: scheme.clone(),
+                });
+            }
+            if scheme.eq_ignore_ascii_case("file") {
+                return Err(PermissionError::FileScheme {
                     index,
                     scheme: scheme.clone(),
                 });

@@ -1336,6 +1336,17 @@ fn a_bad_command_rule_gives_the_rule_and_the_problem_as_the_reason() {
     );
 }
 
+#[test]
+fn a_wildcard_scheme_gives_the_advice_to_list_the_schemes_as_the_reason() {
+    let failure = failure_of_minimal_gadget_with("\n[permissions.opener]\nschemes = [\"*\"]\n");
+
+    assert_eq!(
+        failure.reason(),
+        "`[permissions.opener]` schemes[0]: `*` is not accepted; list each scheme the gadget \
+         opens, such as `https` and `mailto`"
+    );
+}
+
 /// The host's own directories come from its services, so a rule pointing
 /// into the cache folder fails at load as one pointing into the data
 /// folder does.

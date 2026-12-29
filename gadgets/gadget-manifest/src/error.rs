@@ -418,9 +418,19 @@ pub enum PermissionError {
     OpenerGrantsNothing,
     #[error(
         "`[permissions.opener]` schemes[{index}]: `{scheme}` is not a valid URL scheme; write \
-         the bare name, such as `https`, or `*` for any scheme"
+         the bare name, such as `https`"
     )]
     InvalidScheme { index: usize, scheme: String },
+    #[error(
+        "`[permissions.opener]` schemes[{index}]: `*` is not accepted; list each scheme the \
+         gadget opens, such as `https` and `mailto`"
+    )]
+    SchemeWildcard { index: usize },
+    #[error(
+        "`[permissions.opener]` schemes[{index}]: `{scheme}` is not accepted; open a file by \
+         its path with `open-path`"
+    )]
+    FileScheme { index: usize, scheme: String },
 }
 
 /// Where in a command rule a constraint sits: an argv position or the

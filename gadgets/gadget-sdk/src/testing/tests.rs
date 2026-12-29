@@ -1501,6 +1501,10 @@ fn the_opener_takes_only_the_schemes_the_manifest_lists() {
         Err(OpenerError::InvalidUrl(url)) => assert_eq!(url, "not a url"),
         other => panic!("expected an invalid URL, got {other:?}"),
     }
+    match opener::open_url("/Applications/Foo.app") {
+        Err(OpenerError::InvalidUrl(url)) => assert_eq!(url, "/Applications/Foo.app"),
+        other => panic!("expected an invalid URL, got {other:?}"),
+    }
     assert_eq!(fakes.opened(), [Opened::Url("https://example.com".into())]);
 }
 

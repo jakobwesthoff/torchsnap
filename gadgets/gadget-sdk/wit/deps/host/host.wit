@@ -345,13 +345,18 @@ interface settings {
 /// reveal-path  = true                # for reveal-path
 /// ```
 ///
+/// `schemes` names each scheme by itself. The manifest does not load with
+/// `"*"` in the list, or with `file`: a file is opened by its path.
+///
+/// `open-path = true` means that the gadget can open every file and start
+/// every application, without arguments.
+///
 /// The boolean gates intentionally do not constrain *which* paths the
 /// gadget may target. A path-root allowlist would not narrow the
 /// malicious-author threat (the malicious payload can ship inside the
 /// gadget archive itself), and the legitimate use cases require broad
-/// access. The trust signal is at the manifest-declaration level: a
-/// gadget that can `open-path` is trusted to launch arbitrary registered
-/// handlers; a gadget that cannot, cannot.
+/// access. The trust signal is the declaration in the manifest, which the
+/// install review shows.
 interface opener {
   /// Error variants shared by every `opener` operation: one variant per
   /// semantic category, and `other` for what no category names.
@@ -384,10 +389,10 @@ interface opener {
 
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
-  /// Windows). Requires `open-path = true` in the gadget's
-  /// `[permissions.opener]` block and a user action in the last 30
-  /// seconds. `path` must be absolute; any other string, including a URL,
-  /// fails with `invalid-path`.
+  /// Windows). For an application that means starting it. Requires
+  /// `open-path = true` in the gadget's `[permissions.opener]` block and a
+  /// user action in the last 30 seconds. `path` must be absolute; any
+  /// other string, including a URL, fails with `invalid-path`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in

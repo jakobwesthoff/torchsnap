@@ -577,7 +577,25 @@ fn opener_scheme_outside_the_grammar() {
     assert_eq!(
         rejected("[permissions.opener]\nschemes = [\"https\", \"1http\"]"),
         "`[permissions.opener]` schemes[1]: `1http` is not a valid URL scheme; write the bare \
-         name, such as `https`, or `*` for any scheme"
+         name, such as `https`"
+    );
+}
+
+#[test]
+fn opener_scheme_wildcard() {
+    assert_eq!(
+        rejected("[permissions.opener]\nschemes = [\"*\"]"),
+        "`[permissions.opener]` schemes[0]: `*` is not accepted; list each scheme the gadget \
+         opens, such as `https` and `mailto`"
+    );
+}
+
+#[test]
+fn opener_scheme_file() {
+    assert_eq!(
+        rejected("[permissions.opener]\nschemes = [\"https\", \"File\"]"),
+        "`[permissions.opener]` schemes[1]: `File` is not accepted; open a file by its path \
+         with `open-path`"
     );
 }
 

@@ -362,9 +362,6 @@ pub mod opener {
 
     pub fn open_url(url: &str) -> Result<(), OpenerError> {
         permitted(|grant| {
-            if grant.schemes.iter().any(|scheme| scheme == "*") {
-                return Ok(());
-            }
             let parsed =
                 url::Url::parse(url).map_err(|_| OpenerError::InvalidUrl(url.to_owned()))?;
             let scheme = parsed.scheme();
