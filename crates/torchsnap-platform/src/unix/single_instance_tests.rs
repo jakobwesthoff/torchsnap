@@ -428,6 +428,30 @@ fn forwarding_without_a_primary_fails_after_the_retry_window() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test thread waits for the forwarding thread, bounded so that a missing read \
+              timeout fails the test instead of hanging it"
+)]
+fn forwarding_to_a_primary_that_never_answers_gives_up_after_the_retry_window() {
+    let dir = short_tmp();
+    // Accepts nothing, as a hung primary: the connection and the request
+    // wait in the backlog.
+    let _listener = UnixListener::bind(endpoint(dir.path())).expect("binds");
+    let second = instance(dir.path());
+    let (sender, forwarded) = mpsc::channel();
+    let started = Instant::now();
+    thread::spawn(move || sender.send(second.forward(&launch(&["x"]))));
+
+    forwarded
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the forward gives up")
+        .expect_err("nobody answered");
+
+    assert!(started.elapsed() >= quick().retry_window);
+}
+
+#[test]
 fn a_primary_that_replies_nonsense_is_named_in_the_error() {
     let dir = short_tmp();
     let listener = UnixListener::bind(endpoint(dir.path())).expect("binds");
