@@ -21,11 +21,11 @@ torchsnap-gadget-ui = { version = "0.18.0", path = "../../gadgets/gadget-ui", fe
 anyhow = "1"
 blake3 = "1.8.3"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
-image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 log = { version = "0.4.35", features = ["kv"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "macros"] }
 ulid = "3.0"
 torchsnap-ui-kit = { version = "0.18.0", path = "../../gadgets/ui-kit" }
 

@@ -32,7 +32,6 @@ torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 global-hotkey = "0.11"
-image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 tempfile = "3.27.0"
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
