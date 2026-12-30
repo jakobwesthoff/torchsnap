@@ -2,6 +2,7 @@
 title: "Register the global shortcut on Wayland through the GlobalShortcuts portal"
 kind: feature
 component: platform
+status: needs-discussion
 impact: high
 ---
 
@@ -91,6 +92,34 @@ Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
 
 - 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, tried with XFCE.
 - 2026-12-10, Jakob: not part of the first Linux release, which is out since 0.18.0-beta.2 (2026-12-26, Jakob: the beta counts). It uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder. Linux's `Platform` has `Features::global_shortcut` false, which hides the recorders in Settings and the welcome and keeps `GpuiHostServices::register_shortcuts` from registering anything; this todo sets it true where the portal registers.
+
+## Ideas and questions to discuss
+
+Collected on 2026-12-30. None of them is decided or tried. The portal stays
+the first choice; the question is what to do where it is missing. Adopting
+one of these ideas changes the second non-goal below.
+
+- **Bind through the compositor.** Sway and Hyprland accept key bindings at
+  runtime over their IPC sockets. Torchsnap could register a binding that
+  runs its executable, as the user does by hand today. Is that worth code
+  per compositor, or are instructions in the settings enough?
+- **KDE Plasma without the portal.** KDE's own shortcut service,
+  `org.kde.kglobalaccel` on the session bus, registers a key and reports
+  presses as a signal, without starting a process. Is it needed for any
+  Plasma version we want to support?
+- **GNOME before 48.** The app could write a custom shortcut through
+  `gsettings`. That edits the user's settings and leaves the entry behind
+  after a crash. Would it be acceptable as an offer the user confirms, or
+  not at all?
+- **Conflicts.** A binding made this way can collide with one of the
+  desktop or the user. Should Torchsnap look for an existing binding first,
+  leave it alone and say that the shortcut is taken? How reliable is that
+  check on each desktop?
+- **Lifetime.** Runtime bindings can disappear when the compositor reloads
+  its configuration, and can stay after a crash. Who binds again, and who
+  cleans up on quit, at the next start and on uninstall?
+- **Which methods to offer.** Should the settings say which method is
+  active, and show the command to bind by hand where none works?
 
 ## App identity
 
