@@ -8,7 +8,7 @@
 use torchsnap_gadget_sdk::sql_storage::{SqlError, SqlHandle, SqlValue, Transaction};
 use torchsnap_gadget_sdk::warn;
 
-use crate::history::{failed, in_transaction};
+use crate::history::failed;
 use crate::search::{MatchTerms, match_terms};
 
 const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
@@ -85,7 +85,7 @@ pub fn overwriting<T>(
     db: &SqlHandle,
     change: impl FnOnce(&Transaction) -> Result<T, SqlError>,
 ) -> Result<T, SqlError> {
-    let changed = in_transaction(db, |transaction| {
+    let changed = db.transaction(|transaction| {
         set_overwriting(transaction, true)?;
         let value = change(transaction)?;
         set_overwriting(transaction, false)?;

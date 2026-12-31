@@ -316,7 +316,7 @@ pub fn delete_expired_part(db: &SqlHandle, days: u64, now: i64, part: i64) -> Re
     let kept = integer(days.max(1).saturating_mul(SECONDS_PER_DAY));
     let before = now.saturating_sub(kept);
 
-    in_transaction(db, |transaction| delete_oldest(transaction, before, part))
+    db.transaction(|transaction| delete_oldest(transaction, before, part))
         .map_err(failed("delete the expired entries"))
 }
 
@@ -330,7 +330,7 @@ pub fn clear(db: &SqlHandle) -> Result<(), String> {
 }
 
 fn clear_in_parts(db: &SqlHandle, part: i64) -> Result<(), String> {
-    in_transaction(db, |transaction| {
+    db.transaction(|transaction| {
         // The migration is the trigger's only home, so its text is read back.
         let trigger = transaction
             .query_one(
@@ -427,15 +427,11 @@ pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
 
 /// The entries of `seqs` that still exist, by their `seq`.
 pub fn list_entries(db: &SqlHandle, seqs: &[i64]) -> Result<HashMap<i64, ListedEntry>, String> {
-    let placeholders = vec!["?"; seqs.len()].join(", ");
-    let params: Vec<SqlValue> = seqs.iter().copied().map(SqlValue::from).collect();
     Ok(db
         .query(
-            &format!(
-                "SELECT seq, id, copied_at, primary_format, title
-                 FROM clipboard_entries WHERE seq IN ({placeholders})"
-            ),
-            &params,
+            "SELECT seq, id, copied_at, primary_format, title
+             FROM clipboard_entries WHERE seq IN (SELECT value FROM json_each(?1))",
+            &[SqlValue::list(seqs.iter().copied())],
         )
         .map_err(failed("load the entries of the list"))?
         .iter()
@@ -480,20 +476,6 @@ pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
 /// Gives the room of deleted entries back to the disk.
 pub fn vacuum(db: &SqlHandle) -> Result<(), String> {
     db.vacuum().map_err(failed("vacuum the database"))
-}
-
-// =========================================================
-// Transactions
-// =========================================================
-
-pub fn in_transaction<T>(
-    db: &SqlHandle,
-    work: impl FnOnce(&Transaction) -> Result<T, SqlError>,
-) -> Result<T, SqlError> {
-    let transaction = db.begin(BeginMode::Immediate)?;
-    let value = work(&transaction)?;
-    transaction.commit()?;
-    Ok(value)
 }
 
 // =========================================================
