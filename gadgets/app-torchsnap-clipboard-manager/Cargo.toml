@@ -13,9 +13,11 @@ serde = { version = "1", features = ["derive"] }
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 
 [dev-dependencies]
+serde_json = "1.0.149"
 tempfile = "3.27"
 torchsnap-gadget-manifest = { path = "../gadget-manifest" }
 torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+torchsnap-gadget-ui = { path = "../gadget-ui" }
 
 [lib]
 crate-type = ["cdylib"]

@@ -9,6 +9,7 @@ mod history;
 mod markup;
 mod record;
 mod search;
+mod view;
 
 #[cfg(test)]
 mod test_support;
@@ -17,7 +18,7 @@ mod tests;
 
 use torchsnap_gadget_sdk::prelude::*;
 
-struct ClipboardGadget;
+pub struct ClipboardGadget;
 
 impl Gadget for ClipboardGadget {
     type Msg = Never;
@@ -27,4 +28,4 @@ impl Gadget for ClipboardGadget {
     }
 }
 
-define_gadget!(ClipboardGadget);
+define_gadget!(ClipboardGadget, views: [view::HistoryView]);

@@ -4,16 +4,17 @@ The clipboard history as a gadget: it keeps what you copy, so you can
 search it and paste it again.
 
 > [!NOTE]
-> The gadget is being built. It can store a history, but it does not record,
-> show, paste or remove anything yet. The clipboard history you use in the
-> app is the one in `crates/torchsnap-builtin-gadgets`. Both are named "Clipboard", and the
-> app refuses a second gadget of that name, so a debug build lists this
-> one as failed.
+> The gadget is being built. Its list and its search work, but it does not
+> record, paste, remove or expire anything yet. The clipboard history you use
+> in the app is the one in `crates/torchsnap-builtin-gadgets`. Both are named
+> "Clipboard", and the app refuses a second gadget of that name, so a debug
+> build lists this one as failed.
 
 ## What it does
 
-Each copy becomes an entry with a title, and you find it again by typing a
-part of its text.
+Each copy becomes an entry with a title. The launcher lists the entries,
+newest first. Type a part of a copied text, and the list narrows to the
+entries that hold it.
 
 - Copied files have their names as the title. You find them by their
   folders too.
@@ -42,6 +43,8 @@ keeps under a key.
 Each part of the gadget has a file of its own. Start with the one your
 change is about.
 
+- To change the list, its rows or what it says when it is empty, look at
+  `src/view.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.
 - To change how a copy becomes an entry, look at `src/record.rs`.

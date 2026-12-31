@@ -10,7 +10,8 @@ api = "0.19"
 [permissions]
 clipboard = true
 
-# What you type in the launcher does not go to this gadget.
+# What you type in the launcher does not go to this gadget. Its history has a
+# search field of its own once it is open.
 [query]
 root = false
 

@@ -76,6 +76,16 @@ pub struct Entry {
     pub formats: Vec<(ClipFormat, u64)>,
 }
 
+/// What a row of the list shows of an entry. The list finds it again by its
+/// `seq`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedEntry {
+    pub id: String,
+    pub copied_at: i64,
+    pub primary_format: ClipFormat,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statistics {
     pub total_entries: u64,
@@ -345,6 +355,32 @@ pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
         source_app: row.text(3).map(str::to_owned),
         formats,
     }))
+}
+
+/// The entries of `seqs` that still exist, by their `seq`.
+pub fn list_entries(db: &SqlHandle, seqs: &[i64]) -> Result<HashMap<i64, ListedEntry>, String> {
+    let placeholders = vec!["?"; seqs.len()].join(", ");
+    let params: Vec<SqlValue> = seqs.iter().copied().map(SqlValue::from).collect();
+    Ok(db
+        .query(
+            &format!(
+                "SELECT seq, id, copied_at, primary_format, title
+                 FROM clipboard_entries WHERE seq IN ({placeholders})"
+            ),
+            &params,
+        )
+        .map_err(failed("load the entries of the list"))?
+        .iter()
+        .map(|row| {
+            let entry = ListedEntry {
+                id: column_text(row, 1),
+                copied_at: row.integer(2).unwrap_or_default(),
+                primary_format: column_format(row, 3),
+                title: column_text(row, 4),
+            };
+            (row.integer(0).unwrap_or_default(), entry)
+        })
+        .collect())
 }
 
 /// The `seq` of each entry `query` finds, newest first. Both indexes use

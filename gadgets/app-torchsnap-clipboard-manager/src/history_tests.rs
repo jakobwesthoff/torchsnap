@@ -115,6 +115,20 @@ fn one_captioned() -> (SqlHandle, String) {
 // =========================================================
 
 #[test]
+fn an_entry_without_a_copy_time_is_refused() {
+    let db = database();
+
+    let refused = db.execute(
+        "INSERT INTO clipboard_entries (id, copied_at, primary_format, title)
+         VALUES ('a', NULL, 'text', 'a')",
+        &[],
+    );
+
+    let message = format!("{:?}", refused.expect_err("the insert is refused"));
+    assert!(message.contains("copied_at"), "{message}");
+}
+
+#[test]
 fn listing_every_entry_reads_the_index_of_the_numbers_alone() {
     let db = database();
 
