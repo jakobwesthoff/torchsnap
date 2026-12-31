@@ -1,0 +1,11 @@
+[gadget]
+id = "view-link-gadget"
+name = "View Link Test Gadget"
+description = "Test-only fixture with a view that holds a link and reports a problem"
+version = "0.0.0"
+wasm = "view_link_gadget.wasm"
+icon = "heroicons:beaker"
+api = "0.19"
+
+[permissions.opener]
+schemes = ["https"]

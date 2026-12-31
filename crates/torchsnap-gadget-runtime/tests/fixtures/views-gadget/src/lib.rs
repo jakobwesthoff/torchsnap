@@ -55,6 +55,9 @@ impl Gadget for ViewsGadget {
 struct ListView {
     query: String,
     notes: Vec<String>,
+    /// A row `ran <note>` for each `Run`, so a test sees in the next tree
+    /// that the action reached the view.
+    ran: Vec<String>,
     /// Set by `StickOnClose`: the view's `close` then never returns.
     stuck_on_close: bool,
 }
@@ -62,6 +65,8 @@ struct ListView {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ListMsg {
     Copy(String),
+    /// Adds a row for the note to the list.
+    Run(String),
     /// Panics in the view's update, which traps the guest call.
     Panic,
     /// Loops in the view's update until the host cuts the call.
@@ -83,6 +88,7 @@ impl View for ListView {
             ListView {
                 query: request.query,
                 notes: gadget.notes.clone(),
+                ran: Vec::new(),
                 stuck_on_close: false,
             },
             Cmd::none(),
@@ -96,6 +102,10 @@ impl View for ListView {
                 Cmd::none()
             }
             Event::Msg(ListMsg::Copy(_)) => Cmd::dismiss(),
+            Event::Msg(ListMsg::Run(note)) => {
+                self.ran.push(format!("ran {note}"));
+                Cmd::none()
+            }
             Event::Msg(ListMsg::Panic) => panic!("the list view panics on purpose"),
             Event::Msg(ListMsg::Spin) => loop {
                 std::hint::black_box(());
@@ -118,10 +128,13 @@ impl View for ListView {
         let rows: Vec<ui::Primitive<ListMsg>> = self
             .notes
             .iter()
+            .chain(&self.ran)
             .filter(|note| note.contains(&self.query))
             .map(|note| {
                 ui::list_entry(ui::ListEntry {
-                    actions: Actions::new().copy(Action::new(ListMsg::Copy(note.clone()))),
+                    actions: Actions::new()
+                        .primary("Run", ListMsg::Run(note.clone()))
+                        .copy(Action::new(ListMsg::Copy(note.clone()))),
                     ..ui::ListEntry::new(note.as_str(), note.as_str())
                 })
             })
