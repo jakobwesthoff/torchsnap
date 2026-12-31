@@ -12,11 +12,10 @@ use super::*;
 const BUNDLE: &str = "/Applications/Torchsnap.app";
 const THREAD: &str = "update:0.17.0";
 const STRICT: CorePolicy = CorePolicy::MatchRunningApp;
-const EXECUTABLE: &str = "/work/target/debug/torchsnap";
 
 fn swap_over(fake: &Fake) -> PlatformBundleSwap {
     fake.state().bundle_path = Some(PathBuf::from(BUNDLE));
-    PlatformBundleSwap::with_executable(fake.platform().bundle, || PathBuf::from(EXECUTABLE))
+    PlatformBundleSwap::new(fake.platform().bundle)
 }
 
 fn fail(fake: &Fake, operation: &'static str, make: impl Fn() -> PlatformError + Send + 'static) {
@@ -55,17 +54,14 @@ fn a_failed_locate_logs_why_the_copy_is_not_in_a_bundle() {
 }
 
 #[test]
-fn a_failed_locate_names_the_running_executable() {
+fn a_failed_locate_is_not_in_a_bundle() {
     let fake = Fake::new();
     let swap = swap_over(&fake);
     fail(&fake, "BundleInstaller::locate", || {
         PlatformError::failed("BundleInstaller::locate", "not inside an app bundle")
     });
     let error = swap.locate().expect_err("fails");
-    assert!(
-        matches!(&error, SwapError::NotInBundle(path) if path == Path::new(EXECUTABLE)),
-        "{error:?}"
-    );
+    assert!(matches!(error, SwapError::NotInBundle), "{error:?}");
 }
 
 #[test]

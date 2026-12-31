@@ -94,8 +94,8 @@ impl Downloader for FakeNetwork {
 /// Records the swap calls. `install` checks the staged bundle is a real
 /// unpacked tree, then answers with `install_result`.
 struct FakeSwap {
-    /// `Err` holds the executable path of a copy outside a bundle.
-    bundle: Result<PathBuf, PathBuf>,
+    /// `None` for a copy that is not inside a bundle.
+    bundle: Option<PathBuf>,
     staging_root: tempfile::TempDir,
     verify_error: Option<fn() -> SwapError>,
     install_result: Mutex<Option<SwapError>>,
@@ -117,7 +117,7 @@ struct FakeSwap {
 impl FakeSwap {
     fn at(bundle: &str) -> Self {
         Self {
-            bundle: Ok(PathBuf::from(bundle)),
+            bundle: Some(PathBuf::from(bundle)),
             staging_root: tempfile::tempdir().unwrap(),
             verify_error: None,
             install_result: Mutex::new(None),
@@ -173,7 +173,7 @@ impl FakeSwap {
 impl BundleSwap for FakeSwap {
     fn locate(&self) -> Result<PathBuf, SwapError> {
         self.record("locate".into());
-        self.bundle.clone().map_err(SwapError::NotInBundle)
+        self.bundle.clone().ok_or(SwapError::NotInBundle)
     }
 
     fn staging_root(&self, bundle: &Path) -> Result<PathBuf, SwapError> {
@@ -878,7 +878,7 @@ fn probes_that_fail_count_as_a_pass_and_log_why() {
 #[test]
 fn check_names_a_copy_outside_a_bundle() {
     let mut swap = FakeSwap::at("/unused");
-    swap.bundle = Err(PathBuf::from("/target/debug/torchsnap"));
+    swap.bundle = None;
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     assert_eq!(
@@ -921,7 +921,7 @@ fn check_on_linux_offers_the_release_page_and_no_install() {
 #[test]
 fn check_on_linux_does_not_ask_the_swap() {
     let mut swap = FakeSwap::at("/unused");
-    swap.bundle = Err(PathBuf::from("/usr/bin/torchsnap"));
+    swap.bundle = None;
     let harness = Harness::build(swap, SignaturePolicy::MatchRunningApp, LINUX_X86_64);
     serve_linux_release(&harness, "0.17.0");
     assert_eq!(

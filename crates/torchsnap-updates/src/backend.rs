@@ -378,8 +378,8 @@ pub trait BundleSwap: Send + Sync {
 pub enum SwapError {
     /// The running executable is not inside an `.app` bundle (`cargo
     /// run`, a development build).
-    #[error("{} is not inside an app bundle", .0.display())]
-    NotInBundle(PathBuf),
+    #[error("the running executable is not inside an app bundle")]
+    NotInBundle,
     /// No directory on the app's volume can hold the staged bundle.
     #[error("no directory on the app's volume can hold the update")]
     NoStagingRoot(#[source] Cause),

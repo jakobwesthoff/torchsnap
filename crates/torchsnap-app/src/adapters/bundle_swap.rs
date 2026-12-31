@@ -19,36 +19,13 @@ use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
 use torchsnap_updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_updates::location::LocationProblem;
 
-/// The running executable, which `SwapError::NotInBundle` names. An
-/// empty path stands in when the OS cannot say, and the reason is logged.
-fn running_executable() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|error| {
-        log::warn!("the running executable is unknown: {error}");
-        PathBuf::new()
-    })
-}
-
 pub struct PlatformBundleSwap {
     installer: Arc<dyn BundleInstaller>,
-    /// The running executable, named in [`SwapError::NotInBundle`].
-    executable: Box<dyn Fn() -> PathBuf + Send + Sync>,
 }
 
 impl PlatformBundleSwap {
     pub fn new(installer: Arc<dyn BundleInstaller>) -> Self {
-        Self::with_executable(installer, running_executable)
-    }
-
-    /// A swap that names `executable` instead of the running one, for
-    /// tests.
-    pub fn with_executable(
-        installer: Arc<dyn BundleInstaller>,
-        executable: impl Fn() -> PathBuf + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            installer,
-            executable: Box::new(executable),
-        }
+        Self { installer }
     }
 }
 
@@ -68,7 +45,7 @@ impl BundleSwap for PlatformBundleSwap {
         // copy is not an installed app.
         self.installer.locate().map_err(|error| {
             log::debug!("the running copy is not in a bundle: {}", Chain(&error));
-            SwapError::NotInBundle((self.executable)())
+            SwapError::NotInBundle
         })
     }
 
