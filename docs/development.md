@@ -268,6 +268,15 @@ tests with full debug info for that run:
 `CARGO_PROFILE_DEV_DEBUG=true` adds variable info to a debug build
 (`.cargo/config.toml`).
 
+### Optimisation in test builds
+
+Debug and test builds optimise a little (`opt-level = 1`), so that code
+such as GPUI and wasmtime runs fast enough. In test builds,
+`torchsnap-app` is the exception and gets no optimisation at all (root
+`Cargo.toml`). It's by far the largest of our crates, and its tests build
+in less than half the time that way. They also run slower, so you gain
+the most when you run only the few tests you need.
+
 ## Where the tests of a module live
 
 We keep tests out of the production files. When you write the first test

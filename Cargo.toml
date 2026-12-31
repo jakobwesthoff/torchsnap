@@ -61,6 +61,10 @@ gpui_renderer_wgpu = "0.3.0"
 # torchsnap-app keeps `unpacked`: its tests read file and line from their
 # own binary (`tests/console_log_stack.rs`). docs/development.md, "Debug
 # info in test builds".
+# torchsnap-app is also built without optimisation: it is by far our
+# largest crate, and that more than halves the build of its tests. The
+# crates below it keep the dev profile's level, as the tests spend much of
+# their time there.
 [profile.test]
 split-debuginfo = "off"
 
@@ -69,6 +73,7 @@ split-debuginfo = "unpacked"
 
 [profile.test.package.torchsnap-app]
 split-debuginfo = "unpacked"
+opt-level = 0
 
 # Mutation testing with cargo-mutants (`.cargo/mutants.toml` selects this
 # profile). Each mutant changes one line and rebuilds the crate's test
