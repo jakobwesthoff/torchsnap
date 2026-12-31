@@ -11,7 +11,8 @@ use crate::delivery::Delivery;
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
 use crate::{
-    ClipContent, Clipboard, ClipboardChange, ClipboardError, MAX_CHANGE_BYTES, OnChange, WriteMarks,
+    ClipContent, Clipboard, ClipboardChange, ClipboardError, MAX_CHANGE_BYTES, OnChange,
+    PNG_SIGNATURE, WriteMarks,
 };
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat};
@@ -193,9 +194,11 @@ fn read_pasteboard() -> Vec<ClipContent> {
     }
 }
 
-/// The formats the history keeps, read as the gadget read them before
-/// this crate: clipboard-rs's PNG conversion keeps the bytes, and so the
-/// hashes, of existing entries. An empty value counts as missing.
+/// The formats the history keeps. An empty value counts as missing.
+///
+/// An image is the PNG on the pasteboard, byte for byte, so that it pastes
+/// as it was copied. clipboard-rs's image read decodes and encodes again,
+/// so it only serves a pasteboard without a PNG, such as one with a TIFF.
 ///
 /// The formats share `max_bytes` in the order they are read. clipboard-rs
 /// returns a format whole, so one that does not fit into what is left is
@@ -242,18 +245,29 @@ fn read_contents(clipboard: &impl clipboard_rs::Clipboard, max_bytes: usize) -> 
         keep(ClipContent::Rtf(rtf), bytes);
     }
     if clipboard.has(ContentFormat::Image)
-        && let Some(png) = clipboard
-            .get_image()
-            .ok()
-            .filter(|image| !image.is_empty())
-            .and_then(|image| image.to_png().ok())
-            .map(|png| png.get_bytes().to_vec())
-            .filter(|png| !png.is_empty())
+        && let Some(png) = copied_png(clipboard).or_else(|| converted_png(clipboard))
     {
         let bytes = png.len();
         keep(ClipContent::Image(png), bytes);
     }
     contents
+}
+
+fn copied_png(clipboard: &impl clipboard_rs::Clipboard) -> Option<Vec<u8>> {
+    clipboard
+        .get_buffer(PNG_TYPE)
+        .ok()
+        .filter(|bytes| bytes.starts_with(PNG_SIGNATURE))
+}
+
+fn converted_png(clipboard: &impl clipboard_rs::Clipboard) -> Option<Vec<u8>> {
+    clipboard
+        .get_image()
+        .ok()
+        .filter(|image| !image.is_empty())
+        .and_then(|image| image.to_png().ok())
+        .map(|png| png.get_bytes().to_vec())
+        .filter(|png| !png.is_empty())
 }
 
 #[cfg(test)]

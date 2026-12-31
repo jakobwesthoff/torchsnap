@@ -13,7 +13,7 @@ use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
 use crate::linux::marks::{PASSWORD_HINT_TYPE, SECRET_HINT};
 use crate::marks::OWN_WRITE_TYPE;
-use crate::{ClipContent, ClipFormat, WriteMarks};
+use crate::{ClipContent, ClipFormat, PNG_SIGNATURE, WriteMarks};
 
 pub(crate) const TEXT_READ_TYPES: &[&str] =
     &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
@@ -31,8 +31,6 @@ const FORMATS: [ClipFormat; 5] = [
     ClipFormat::Rtf,
     ClipFormat::Image,
 ];
-
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// The types a format is read from, the most wanted first.
 fn read_types(format: ClipFormat) -> &'static [&'static str] {

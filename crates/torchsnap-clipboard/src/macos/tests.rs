@@ -8,7 +8,8 @@
 use super::*;
 use crate::ClipFormat;
 use clipboard_rs::RustImageData;
-use image::DynamicImage;
+use image::{DynamicImage, ImageFormat};
+use std::io::Cursor;
 
 /// What the fake pasteboard holds in place of an image.
 #[derive(Clone, Copy)]
@@ -25,6 +26,9 @@ struct FakePasteboard {
     rtf: Option<&'static str>,
     files: Option<&'static [&'static str]>,
     image: Option<FakeImage>,
+    /// What `public.png` holds. clipboard-rs reads the image from these
+    /// bytes when the type is there, and from `image` only when it is not.
+    png_type: Option<Vec<u8>>,
 }
 
 fn unsupported<T>() -> clipboard_rs::Result<T> {
@@ -39,7 +43,7 @@ impl clipboard_rs::Clipboard for FakePasteboard {
     fn has(&self, format: ContentFormat) -> bool {
         match format {
             ContentFormat::Text => self.text.is_some(),
-            ContentFormat::Image => self.image.is_some(),
+            ContentFormat::Image => self.image.is_some() || self.png_type.is_some(),
             ContentFormat::Html => self.html.is_some(),
             ContentFormat::Rtf => self.rtf.is_some(),
             ContentFormat::Files => self.files.is_some(),
@@ -51,8 +55,11 @@ impl clipboard_rs::Clipboard for FakePasteboard {
         unsupported()
     }
 
-    fn get_buffer(&self, _format: &str) -> clipboard_rs::Result<Vec<u8>> {
-        unsupported()
+    fn get_buffer(&self, format: &str) -> clipboard_rs::Result<Vec<u8>> {
+        self.png_type
+            .clone()
+            .filter(|_| format == "public.png")
+            .ok_or_else(|| "no data".into())
     }
 
     fn get_text(&self) -> clipboard_rs::Result<String> {
@@ -68,6 +75,9 @@ impl clipboard_rs::Clipboard for FakePasteboard {
     }
 
     fn get_image(&self) -> clipboard_rs::Result<RustImageData> {
+        if let Some(bytes) = &self.png_type {
+            return RustImageData::from_bytes(bytes);
+        }
         match self.image {
             Some(FakeImage::Pixels(width, height)) => Ok(RustImageData::from_dynamic_image(
                 DynamicImage::new_rgba8(width, height),
@@ -161,6 +171,7 @@ fn formats_are_read_text_files_html_rtf_image() {
             rtf: Some("{}"),
             files: Some(&["/a"]),
             image: Some(FakeImage::Pixels(3, 2)),
+            png_type: None,
         },
         MAX_CHANGE_BYTES,
     );
@@ -197,6 +208,85 @@ fn a_format_that_does_not_fit_is_left_out_and_a_later_smaller_one_is_kept() {
             ClipContent::Rtf("rtf!".to_owned()),
         ]
     );
+}
+
+fn encoded(image: &DynamicImage, format: ImageFormat) -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, format)
+        .expect("memory takes the image");
+    bytes.into_inner()
+}
+
+fn pasteboard_with_png_type(bytes: Vec<u8>) -> FakePasteboard {
+    FakePasteboard {
+        png_type: Some(bytes),
+        ..FakePasteboard::default()
+    }
+}
+
+/// The dimensions of the one content, which has to be a PNG.
+fn only_png_dimensions(contents: &[ClipContent]) -> (u32, u32) {
+    let [ClipContent::Image(png)] = contents else {
+        panic!("not one image: {contents:?}");
+    };
+    let image = image::load_from_memory_with_format(png, ImageFormat::Png).expect("a PNG");
+    (image.width(), image.height())
+}
+
+/// Encoding the pixels again would make 8-bit RGBA of both.
+#[test]
+fn a_copied_png_is_read_byte_for_byte() {
+    for image in [DynamicImage::new_luma8(3, 2), DynamicImage::new_rgb16(3, 2)] {
+        let png = encoded(&image, ImageFormat::Png);
+
+        let contents = read_contents(&pasteboard_with_png_type(png.clone()), MAX_CHANGE_BYTES);
+
+        assert_eq!(contents, [ClipContent::Image(png)], "{:?}", image.color());
+    }
+}
+
+#[test]
+fn another_picture_under_the_png_type_is_converted_to_png() {
+    let jpeg = encoded(&DynamicImage::new_rgb8(3, 2), ImageFormat::Jpeg);
+
+    let contents = read_contents(&pasteboard_with_png_type(jpeg), MAX_CHANGE_BYTES);
+
+    assert_eq!(only_png_dimensions(&contents), (3, 2));
+}
+
+#[test]
+fn bytes_under_the_png_type_that_are_no_picture_are_not_read() {
+    for bytes in [b"".to_vec(), b"no picture".to_vec()] {
+        let contents = read_contents(&pasteboard_with_png_type(bytes), MAX_CHANGE_BYTES);
+
+        assert!(contents.is_empty(), "{contents:?}");
+    }
+}
+
+#[test]
+fn an_image_without_the_png_type_is_converted_to_png() {
+    let contents = read_contents(
+        &FakePasteboard {
+            image: Some(FakeImage::Pixels(3, 2)),
+            ..FakePasteboard::default()
+        },
+        MAX_CHANGE_BYTES,
+    );
+
+    assert_eq!(only_png_dimensions(&contents), (3, 2));
+}
+
+#[test]
+fn a_copied_png_is_kept_up_to_the_bound_and_left_out_past_it() {
+    let png = encoded(&DynamicImage::new_luma8(3, 2), ImageFormat::Png);
+    let pasteboard = pasteboard_with_png_type(png.clone());
+
+    let fits = read_contents(&pasteboard, png.len());
+    let past = read_contents(&pasteboard, png.len() - 1);
+
+    assert_eq!(fits, [ClipContent::Image(png)]);
+    assert!(past.is_empty(), "{past:?}");
 }
 
 fn own_write() -> WriteMarks {

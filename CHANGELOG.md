@@ -65,8 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, the clipboard history keeps at most 512 MiB of one copy. An app can
   offer the same copy in several formats, such as plain and formatted text, and
   a format that no longer fits is left out.
-- On macOS, an image a gadget copies goes onto the clipboard as the PNG it is,
-  without being encoded again.
+- On macOS, a picture that an app copies as a PNG stays as it is. The clipboard
+  history keeps it and pastes it unchanged, a 16-bit or grayscale one too. Before,
+  Torchsnap turned such a picture into an 8-bit colour one. An image another
+  gadget copies also goes onto the clipboard as the PNG it is.
 - Torchsnap overwrites what a gadget deletes from its database. Before, deleted
   content stayed readable in the database file until SQLite used the space
   again. A copy can still remain for a while, and `db.vacuum()` clears it. A

@@ -37,6 +37,10 @@ use std::time::Duration;
 /// first, even a small one.
 pub const MAX_CHANGE_BYTES: usize = 512 * 1024 * 1024;
 
+/// The first bytes of every PNG.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClipFormat {
