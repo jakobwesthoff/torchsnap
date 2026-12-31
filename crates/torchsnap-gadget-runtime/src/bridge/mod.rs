@@ -509,10 +509,6 @@ impl Gadget for WasmGadgetBridge {
         &self.slot.gadget_id
     }
 
-    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
-        self.manifest.settings_page.clone()
-    }
-
     fn initialize_settings(&self, mut settings: SettingsInit) -> SettingsInit {
         for (key, toml_value) in &self.manifest.settings {
             if let Ok(json_value) = serde_json::to_value(toml_value) {

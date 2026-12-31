@@ -1547,14 +1547,6 @@ impl GadgetHost {
             .collect()
     }
 
-    /// The settings page of every gadget that declares one (ADR 15), by
-    /// gadget id. Stable for the process, like `gadget_sources`.
-    pub fn settings_pages(
-        &self,
-    ) -> std::collections::HashMap<GadgetId, torchsnap_base::settings::page::SettingsPage> {
-        settings_pages_of(&self.slots)
-    }
-
     // =========================================================
     // Initialization
     // =========================================================
@@ -3225,19 +3217,6 @@ fn find_dispatch_target<'a>(
         anyhow::bail!("gadget `{source}` is disabled");
     }
     Ok(slot)
-}
-
-fn settings_pages_of(
-    slots: &[GadgetSlot],
-) -> std::collections::HashMap<GadgetId, torchsnap_base::settings::page::SettingsPage> {
-    slots
-        .iter()
-        .filter_map(|slot| {
-            slot.gadget
-                .settings_page()
-                .map(|page| (slot.gadget.id().clone(), page))
-        })
-        .collect()
 }
 
 // =========================================================

@@ -57,7 +57,6 @@ pub fn manifest_of(id: &str) -> Manifest {
 /// each as the app describes it, sorted as the app sorts them.
 pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
     let mut sources = HashMap::new();
-    let mut pages = HashMap::new();
     let mut manifests = HashMap::new();
     for (ids, source) in [
         (&BUNDLED[..], GadgetSourceKind::System),
@@ -66,13 +65,10 @@ pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
         for id in ids {
             let manifest = manifest_of(id);
             sources.insert(gid(id), source);
-            if let Some(page) = &manifest.settings_page {
-                pages.insert(gid(id), page.clone());
-            }
             manifests.insert(gid(id), manifest);
         }
     }
-    describe(sources, &manifests, pages, |id| *id == ALWAYS_ON)
+    describe(sources, &manifests, |id| *id == ALWAYS_ON)
 }
 
 /// The settings the host stores for the gadgets at their first start: the

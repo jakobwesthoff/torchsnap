@@ -271,12 +271,6 @@ pub trait Gadget: Send + Sync {
     ) -> anyhow::Result<SettingsActionReply> {
         anyhow::bail!("the gadget has no action \"{item}\"")
     }
-
-    /// The page Settings draw for this gadget (ADR 15). Without one
-    /// the gadget gets the generic header with its enable switch.
-    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
-        None
-    }
 }
 
 /// A prefix a gadget claims, as its Settings page lists it.

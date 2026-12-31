@@ -551,15 +551,12 @@ fn section_titles(page: &SettingsPage) -> Vec<Option<&str>> {
 // =========================================================
 
 #[test]
-fn the_calculator_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
-        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("app-torchsnap-calculator"));
-        assert_eq!(
-            section_titles(&page),
-            [None, None, Some("Retention"), Some("Statistics"), None]
-        );
-    });
+fn the_calculators_page_has_its_sections() {
+    let page = declared_page("app-torchsnap-calculator");
+    assert_eq!(
+        section_titles(&page),
+        [None, None, Some("Retention"), Some("Statistics"), None]
+    );
 }
 
 #[test]
@@ -614,12 +611,9 @@ fn the_calculator_answers_an_unknown_statistics_item_with_an_error() {
 // =========================================================
 
 #[test]
-fn the_bangs_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("app-torchsnap-bangs", |bridge| {
-        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("app-torchsnap-bangs"));
-        assert_eq!(section_titles(&page)[0], Some("Database"));
-    });
+fn the_bangs_page_starts_with_its_database() {
+    let page = declared_page("app-torchsnap-bangs");
+    assert_eq!(section_titles(&page)[0], Some("Database"));
 }
 
 // =========================================================
@@ -627,15 +621,12 @@ fn the_bangs_component_carries_the_page_its_manifest_declares() {
 // =========================================================
 
 #[test]
-fn the_dictionary_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
-        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("app-torchsnap-dictionary"));
-        assert_eq!(
-            section_titles(&page),
-            [Some("Dictionary data"), Some("About the data")]
-        );
-    });
+fn the_dictionarys_page_has_its_sections() {
+    let page = declared_page("app-torchsnap-dictionary");
+    assert_eq!(
+        section_titles(&page),
+        [Some("Dictionary data"), Some("About the data")]
+    );
 }
 
 #[test]
@@ -699,11 +690,8 @@ fn the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search() {
 // =========================================================
 
 #[test]
-fn the_calendar_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("app-torchsnap-calendar", |bridge| {
-        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("app-torchsnap-calendar"));
-    });
+fn the_calendar_declares_a_settings_page() {
+    declared_page("app-torchsnap-calendar");
 }
 
 #[test]

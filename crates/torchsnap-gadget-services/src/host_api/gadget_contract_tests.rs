@@ -41,11 +41,6 @@ fn a_gadget_without_page_items_answers_each_item_with_an_error_naming_it() {
 }
 
 #[test]
-fn gadget_has_no_settings_page_unless_it_declares_one() {
-    assert_eq!(PlainGadget.settings_page(), None);
-}
-
-#[test]
 fn a_gadget_without_shortcuts_answers_a_press_with_no_outcome() {
     assert_eq!(
         PlainGadget.handle_shortcut("open", None).expect("answers"),

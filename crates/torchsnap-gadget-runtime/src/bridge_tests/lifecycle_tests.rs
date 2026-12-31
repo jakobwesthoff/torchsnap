@@ -31,39 +31,6 @@ fn new_compiles_but_does_not_instantiate() {
     assert!(matches!(bridge.sql_config_for_tests(), SqlConfig::None));
 }
 
-#[test]
-fn settings_page_comes_from_the_manifest() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let without_page = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
-    assert_eq!(Gadget::settings_page(&without_page), None);
-
-    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
-    let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
-        .expect("fixture manifest is readable");
-    let manifest = torchsnap_gadget_manifest::Manifest::parse(&format!(
-        "{fixture_manifest}\n[settings]\nflag = true\n\
-             [[settings-page.section]]\n[[settings-page.section.item]]\n\
-             type = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"\n"
-    ))
-    .expect("manifest with a page parses");
-    assert!(manifest.settings_page.is_some());
-
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let compile_cache = shared_compile_cache(&source);
-    let bridge = WasmGadgetBridge::new(
-        manifest.clone(),
-        test_runtime(),
-        quiet_console(),
-        source,
-        tmp.path(),
-        compile_cache,
-        test_caps(),
-    )
-    .expect("bridge construction");
-    assert_eq!(Gadget::settings_page(&bridge), manifest.settings_page);
-}
-
 /// A bridge over the minimal fixture's component whose manifest
 /// declares `api`, and the collector that holds its records.
 fn bridge_declaring_api(

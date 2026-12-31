@@ -40,9 +40,8 @@ What the amended records say about native and built-in gadgets no longer
 holds:
 
 - ADR 5: only a WASM gadget has views.
-- ADR 15: a gadget's settings page comes from its manifest, and the bridge
-  returns it from `Gadget::settings_page()`. No gadget answers a settings
-  action from code of the app.
+- ADR 15: Settings read a gadget's settings page from its manifest. No
+  gadget answers a settings action from code of the app.
 - ADR 41: no gadget is registered from code, so there is no failed
   registration to record.
 - ADR 44: a view's tasks run inside its component. None runs on the

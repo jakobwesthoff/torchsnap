@@ -86,7 +86,6 @@ pub(super) struct MockGadget {
     may_offer_inline: bool,
     answers_root_query: bool,
     execute_response: ActionOutcome,
-    settings_page: Option<torchsnap_base::settings::page::SettingsPage>,
 }
 
 impl MockGadget {
@@ -104,13 +103,7 @@ impl MockGadget {
             may_offer_inline: false,
             answers_root_query: true,
             execute_response: ActionOutcome::none(),
-            settings_page: None,
         }
-    }
-
-    fn with_settings_page(mut self, page: torchsnap_base::settings::page::SettingsPage) -> Self {
-        self.settings_page = Some(page);
-        self
     }
 
     pub(super) fn with_prefixes(mut self, prefixes: &[&str]) -> Self {
@@ -197,10 +190,6 @@ impl Gadget for MockGadget {
 
     fn views(&self) -> Arc<[torchsnap_gadget_ui::ViewInfo]> {
         Arc::from(self.views.as_slice())
-    }
-
-    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
-        self.settings_page.clone()
     }
 
     fn entries(&self) -> Arc<[CatalogEntry]> {
@@ -1239,26 +1228,6 @@ fn slot_preserves_every_source_kind_variant() {
         let slot = test_slot(Arc::new(MockGadget::new("probe")), kind);
         assert_eq!(slot.source_kind, kind);
     }
-}
-
-#[test]
-fn settings_pages_list_only_the_gadgets_that_declare_one() {
-    let page = torchsnap_base::settings::page::SettingsPage {
-        sections: Vec::new(),
-    };
-    let slots = [
-        test_slot(
-            Arc::new(MockGadget::new("with-page").with_settings_page(page.clone())),
-            GadgetSourceKind::System,
-        ),
-        test_slot(
-            Arc::new(MockGadget::new("without-page")),
-            GadgetSourceKind::System,
-        ),
-    ];
-    let pages = settings_pages_of(&slots);
-    assert_eq!(pages.len(), 1);
-    assert_eq!(pages.get("with-page"), Some(&page));
 }
 
 // -------------------------------------------------------

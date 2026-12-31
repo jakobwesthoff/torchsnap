@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::gid;
+use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
 use std::sync::LazyLock;
@@ -36,24 +37,20 @@ fn gadgets_with_a_manifest_are_described_and_others_left_out() {
         (gid("commands"), GadgetSourceKind::System),
         (gid("app-torchsnap-calculator"), GadgetSourceKind::System),
     ]);
+    let page = SettingsPage {
+        sections: Vec::new(),
+    };
+    let mut calculator = manifest("app-torchsnap-calculator", "Calculator");
+    calculator.settings_page = Some(page.clone());
     let manifests = HashMap::from([
-        (
-            gid("app-torchsnap-calculator"),
-            manifest("app-torchsnap-calculator", "Calculator"),
-        ),
+        (gid("app-torchsnap-calculator"), calculator),
         (
             gid("app-torchsnap-clipboard-manager"),
             manifest("app-torchsnap-clipboard-manager", "Clipboard"),
         ),
     ]);
-    let page = SettingsPage {
-        sections: Vec::new(),
-    };
-    let pages = HashMap::from([(gid("app-torchsnap-calculator"), page.clone())]);
 
-    let described = describe(sources, &manifests, pages, |id| {
-        *id == "app-torchsnap-calculator"
-    });
+    let described = describe(sources, &manifests, |id| *id == "app-torchsnap-calculator");
 
     let ids: Vec<&str> = described.iter().map(|gadget| gadget.id.as_str()).collect();
     assert_eq!(
@@ -595,7 +592,7 @@ fn a_gadget_without_a_description_is_logged() {
     )]);
 
     let records = torchsnap_test_support::log_capture::capture(|| {
-        let described = describe(sources, &Default::default(), Default::default(), |_| false);
+        let described = describe(sources, &Default::default(), |_| false);
         assert!(described.is_empty(), "it cannot be listed");
     });
 

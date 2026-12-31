@@ -11,7 +11,6 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_base::error::SharedError;
-use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
@@ -44,7 +43,6 @@ impl CoreGadgets {
 pub(crate) fn describe(
     sources: HashMap<GadgetId, GadgetSourceKind>,
     manifests: &HashMap<GadgetId, Manifest>,
-    mut pages: HashMap<GadgetId, SettingsPage>,
     is_always_on: impl Fn(&GadgetId) -> bool,
 ) -> Vec<GadgetDescription> {
     let mut described: Vec<GadgetDescription> = sources
@@ -63,7 +61,7 @@ pub(crate) fn describe(
                 always_on: is_always_on(&id),
                 permissions: manifest.permissions.clone(),
                 database_bytes: torchsnap_install::review::database_bytes(manifest),
-                settings_page: pages.remove(&id),
+                settings_page: manifest.settings_page.clone(),
                 id,
             })
         })
@@ -107,12 +105,9 @@ impl GadgetsPort for CoreGadgets {
             .iter()
             .map(|(id, source)| (id.clone(), source.manifest().clone()))
             .collect();
-        describe(
-            self.host.gadget_sources(),
-            &manifests,
-            self.host.settings_pages(),
-            |id| self.host.is_always_on(id),
-        )
+        describe(self.host.gadget_sources(), &manifests, |id| {
+            self.host.is_always_on(id)
+        })
     }
 
     fn status(&self) -> BTreeMap<GadgetId, GadgetStatus> {
