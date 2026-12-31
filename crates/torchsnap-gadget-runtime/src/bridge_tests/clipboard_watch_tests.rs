@@ -341,7 +341,14 @@ fn a_crash_loses_the_gadgets_waiting_copies_and_the_next_enable_subscribes_again
     });
     rig.enable();
     let other = ClipboardWatchCap::new(Arc::clone(&rig.service), gid("other"));
-    let others = other.subscribe(None, Arc::new(|_| {}));
+    let others = other.subscribe(
+        torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+            &gid("other"),
+            torchsnap_base::console::testing::quiet_console(),
+        )
+        .notes,
+        Arc::new(|_| {}),
+    );
     rig.act("trap");
     // A call that traps reports nothing.
     rig.copy("fatal");

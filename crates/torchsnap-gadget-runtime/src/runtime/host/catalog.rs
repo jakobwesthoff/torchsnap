@@ -24,15 +24,9 @@ use super::super::GadgetState;
 
 impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
     fn publish(&mut self, entries: Tree) -> PublishOutcome {
-        let Some(catalog) = &self.published else {
-            let log = self.console.with_op(self.current_op);
-            torchsnap_base::record!(log, Warn, "gadget.catalog"; "the instance keeps no catalog, the publish is dropped");
-            return PublishOutcome {
-                accepted: false,
-                reason: Some("the instance keeps no catalog".to_owned()),
-            };
-        };
-        let outcome = catalog.replace(&TreeJson::from_json(entries), self.current_op);
+        let outcome = self
+            .published
+            .replace(&TreeJson::from_json(entries), self.current_op);
         PublishOutcome {
             accepted: outcome.accepted,
             reason: outcome.reason,

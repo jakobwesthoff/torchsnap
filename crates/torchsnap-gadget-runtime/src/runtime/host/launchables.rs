@@ -81,12 +81,8 @@ impl Host for GadgetState {
         let kind = LaunchableKind::from(kind);
         // A row shows a glyph until its picture is drawn, so each drawn one
         // has the catalogs matched again.
-        let published = self.published.clone();
-        let icon_drawn = Box::new(move || {
-            if let Some(catalog) = &published {
-                catalog.changed();
-            }
-        });
+        let published = std::sync::Arc::clone(&self.published);
+        let icon_drawn = Box::new(move || published.changed());
         let started = self.caps().launchables().start_list(kind, icon_drawn);
         let delivered = self
             .logged(TARGET, "start-list", started)

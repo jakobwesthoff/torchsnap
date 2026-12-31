@@ -63,7 +63,7 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
     .expect("bridge");
 
     let error = bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&[act("anything")])
         .expect_err("the fixture's execute traps");
@@ -126,7 +126,7 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
     .expect("bridge");
 
     bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&[act("secret-command")])
         .expect("the minimal gadget takes the action")
@@ -176,7 +176,7 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_event
     .expect("bridge");
 
     bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&[act("secret-command")])
         .expect_err("the fixture's execute traps");
@@ -227,7 +227,7 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
     .expect("bridge");
 
     bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&several_events())
         .expect("the events-only gadget takes the events")
@@ -274,7 +274,7 @@ fn an_update_without_events_writes_no_events_field() {
     .expect("bridge");
 
     bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&[])
         .expect("the events-only gadget takes no events")
@@ -322,7 +322,7 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
     .expect("bridge");
 
     bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .update(&several_events())
         .expect("the events-only gadget takes the events")

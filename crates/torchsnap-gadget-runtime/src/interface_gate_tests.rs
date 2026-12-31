@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::runtime::wiring::InstanceWiring;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
@@ -779,7 +780,7 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
                 &gid("workspace-gadget"),
                 &component,
                 &torchsnap_base::console::testing::quiet_console(),
-                caps,
+                InstanceWiring::quiet(caps),
             )
             .unwrap_or_else(|e| panic!("{}: {e:#}", built.display()));
         loaded += 1;

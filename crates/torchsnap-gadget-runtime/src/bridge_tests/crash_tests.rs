@@ -213,7 +213,7 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
     // `enable()` stores the instance before the guest's `enable()` runs.
     // The guest traps there, which poisons the store, and a search that
     // waited for the store then enters the poisoned instance.
-    let instance = bridge.ensure_instance().expect("instantiate");
+    let instance = bridge.start_instance().expect("instantiate");
     instance
         .update(&[act("trap")])
         .expect_err("the guest traps");

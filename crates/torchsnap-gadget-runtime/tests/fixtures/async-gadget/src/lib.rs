@@ -166,14 +166,18 @@ impl Gadget for AsyncGadget {
     const PREFIXES: &'static [&'static str] = &["as:"];
 
     fn start(_context: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-        Ok((
-            Self {
-                log: Vec::new(),
-                timers: 0,
-                fast_ms: 0,
-            },
-            Cmd::task("boot", async { Msg::Done("booted".into()) }),
-        ))
+        let mut gadget = Self {
+            log: Vec::new(),
+            timers: 0,
+            fast_ms: 0,
+        };
+        let mut commands = vec![Cmd::task("boot", async { Msg::Done("booted".into()) })];
+        // A request that starts while the gadget starts and finishes after
+        // it, for the test that turns this setting on.
+        if settings::get("nap-at-start") == Some(true) {
+            commands.push(gadget.begin("sleep-refresh"));
+        }
+        Ok((gadget, Cmd::batch(commands)))
     }
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {

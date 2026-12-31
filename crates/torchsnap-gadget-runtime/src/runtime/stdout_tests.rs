@@ -9,6 +9,7 @@
 // action. These tests read the records the prints become in the console.
 // =========================================================
 
+use crate::runtime::wiring::InstanceWiring;
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_base::console::{Collector, Level, Origin};
 use torchsnap_gadget_manifest::test_support::gid;
@@ -27,7 +28,12 @@ fn instance() -> (WasmGadgetInstance, Collector) {
     let (context, collector) = collecting_console();
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
-        .instantiate(&gid("fixture"), &component, &context, caps)
+        .instantiate(
+            &gid("fixture"),
+            &component,
+            &context,
+            InstanceWiring::quiet(caps),
+        )
         .expect("instantiate the fixture");
     (instance, collector)
 }

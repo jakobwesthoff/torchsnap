@@ -30,7 +30,7 @@ pub(crate) trait StartProbe: Send + Sync {
     /// database, whose migrations run next.
     fn before_database(&self, _bridge: &WasmGadgetBridge) {}
 
-    /// `ensure_instance` holds the instance lock and has not
+    /// `start_instance` holds the instance lock and has not
     /// instantiated the component.
     fn instantiating(&self) {}
 

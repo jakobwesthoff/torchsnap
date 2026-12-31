@@ -32,7 +32,7 @@ impl ClipboardWatchCap {
     /// Subscribes the gadget. `changed` gets the number of the copy its event stands for.
     pub fn subscribe(
         &self,
-        notes: Option<HostNotes>,
+        notes: HostNotes,
         changed: Arc<dyn Fn(u64) + Send + Sync>,
     ) -> ClipboardSubscription {
         self.service.subscribe(self.gadget.clone(), notes, changed)

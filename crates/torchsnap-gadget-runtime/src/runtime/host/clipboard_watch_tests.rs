@@ -29,7 +29,14 @@ fn rig() -> Rig {
     let host = Arc::new(RecordingHost::default());
     let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("listener")));
-    let subscription = cap.subscribe(None, Arc::new(|_| {}));
+    let subscription = cap.subscribe(
+        torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+            &gid("listener"),
+            torchsnap_base::console::testing::quiet_console(),
+        )
+        .notes,
+        Arc::new(|_| {}),
+    );
     assert!(host.wait_until_watching(true, Duration::from_secs(10)));
     let mut state = GadgetState::default_for_test();
     state.caps = Arc::new(ProvisionedCaps {

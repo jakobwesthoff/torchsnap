@@ -121,7 +121,7 @@ struct RunningTimer {
 pub(crate) struct ClipboardSource {
     pub(crate) cap: Arc<ClipboardWatchCap>,
     /// Where a watch that cannot start is noted.
-    pub(crate) notes: Option<HostNotes>,
+    pub(crate) notes: HostNotes,
     /// Gets the number of the copy each event stands for.
     pub(crate) changed: Arc<dyn Fn(u64) + Send + Sync>,
 }

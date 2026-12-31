@@ -36,11 +36,12 @@ fn a_notify_with_a_lane_reaches_it_with_the_session_and_the_message() {
     let mut state = state_with_console(&collector);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
-    state.notify = Some(Arc::new(move |session, message: &str| {
+    state.notify = Arc::new(move |session, message: &str| {
         sink.lock()
             .expect("never poisoned")
             .push((session, message.to_owned()));
-    }));
+        true
+    });
 
     state.notify(Some(3), "changed".to_owned());
     state.notify(None, "all".to_owned());
@@ -62,4 +63,11 @@ fn a_notify_with_a_lane_reaches_it_with_the_session_and_the_message() {
             .all(|record| record.target != "gadget.ui"),
         "a delivered notify is not recorded"
     );
+}
+
+#[test]
+fn a_link_that_has_no_lane_yet_says_so() {
+    let link = crate::guest_lane::LaneLink::default();
+
+    assert!(!link.notify(None, "too early"));
 }

@@ -26,6 +26,7 @@ Modes:
 - `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
   `t<n-1>` of one hour; each tick is logged.
 - At start the gadget runs a task `boot` whose message `booted` answers `rerun_query`. Its prefix is `as:`.
+- With the setting `nap-at-start` turned on, it also begins `sleep-refresh` at start.
 - A search for `spin` starts a task that needs 100 polls, which is more rounds
   than one call runs; the search asks to be called again and the task logs
   `spun` in a later call.

@@ -100,6 +100,32 @@ fn a_finished_request_reaches_the_gadget_and_its_refresh_reaches_the_sink() {
 }
 
 #[test]
+fn a_request_started_in_enable_completes_on_the_lane() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let store = torchsnap_base::settings::memory::MemorySettings::with_keys(&[
+        "gadgets.async-gadget.nap-at-start",
+    ]);
+    let settings = torchsnap_base::settings::GadgetSettings::new(
+        Arc::new(store),
+        &torchsnap_gadget_manifest::test_support::gid("async-gadget"),
+    );
+    let (_bridge, receiver) = async_bridge_with_settings(
+        tmp.path(),
+        quiet_console(),
+        |_| {},
+        Some(Arc::new(settings)),
+    );
+
+    // The first asks for what the boot task wants, with the first update.
+    for arrives in ["the boot task", "the request started in enable"] {
+        let (_, _, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap_or_else(|_| panic!("the refresh of {arrives} arrives"));
+        assert_eq!(effects, vec![Effect::RerunQuery]);
+    }
+}
+
+#[test]
 fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());

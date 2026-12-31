@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::runtime::wiring::InstanceWiring;
 use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_helper_compile::ANSWER_COMPONENT;
@@ -465,7 +466,9 @@ fn instantiate_produces_working_instance() {
         source,
         tmp.path().join("compile-cache"),
     );
-    let instance = cached.instantiate(test_caps()).expect("instantiate");
+    let instance = cached
+        .instantiate(InstanceWiring::quiet(test_caps()))
+        .expect("instantiate");
     instance.enable().expect("guest enable");
 }
 
@@ -659,7 +662,9 @@ fn acquiring_a_component_that_is_already_in_memory_writes_nothing() {
 fn instantiate_writes_one_prepared_record_with_validate_and_instantiate_steps() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let (mut cached, collector) = collecting_component(test_runtime(), tmp.path().to_path_buf());
-    let _instance = cached.instantiate(test_caps()).expect("instantiate");
+    let _instance = cached
+        .instantiate(InstanceWiring::quiet(test_caps()))
+        .expect("instantiate");
 
     let records = written(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
@@ -749,7 +754,7 @@ fn a_corrupt_cache_and_a_failing_recompile_say_the_gadget_could_not_be_compiled(
         gadget_data.join("compile-cache"),
     );
     let error = cached
-        .instantiate(test_caps())
+        .instantiate(InstanceWiring::quiet(test_caps()))
         .err()
         .expect("neither the cache nor the recompile works");
 
@@ -819,7 +824,7 @@ fn instantiate_after_release_reacquires() {
     cached.release();
 
     let instance = cached
-        .instantiate(test_caps())
+        .instantiate(InstanceWiring::quiet(test_caps()))
         .expect("instantiate after release");
     instance.enable().expect("guest enable");
 }

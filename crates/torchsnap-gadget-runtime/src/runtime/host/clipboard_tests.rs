@@ -7,6 +7,7 @@ use super::super::test_support::{
 };
 use super::*;
 use crate::bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -390,7 +391,7 @@ fn a_guest_writes_every_format_with_both_marks_and_reads_the_refusal() {
             &gid("bounds-gadget"),
             &component,
             &quiet_console(),
-            state.caps().clone(),
+            InstanceWiring::quiet(state.caps().clone()),
         )
         .expect("instantiate the bounds fixture");
 

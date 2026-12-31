@@ -143,7 +143,7 @@ pub(crate) struct SubscriptionSources {
     pub(crate) link: Arc<LaneLink>,
     /// With the permission `clipboard-watch`: the gadget's end of the watch,
     /// and the notes of its slot.
-    pub(crate) clipboard: Option<(Arc<ClipboardWatchCap>, Option<HostNotes>)>,
+    pub(crate) clipboard: Option<(Arc<ClipboardWatchCap>, HostNotes)>,
 }
 
 pub(crate) struct GuestTarget {
@@ -762,11 +762,16 @@ impl LaneLink {
         }
     }
 
-    /// The gadget notified its views.
-    pub(crate) fn notify(&self, session: Option<SessionId>, message: &str) {
-        if let Some(lane) = self.lane.get().and_then(Weak::upgrade) {
+    /// The gadget notified its views. Returns `false` while no lane is
+    /// bound.
+    pub(crate) fn notify(&self, session: Option<SessionId>, message: &str) -> bool {
+        let Some(lane) = self.lane.get() else {
+            return false;
+        };
+        if let Some(lane) = lane.upgrade() {
             lane.notify(session, message);
         }
+        true
     }
 
     /// A request finished: tell the gadget, with the stamp it carries.

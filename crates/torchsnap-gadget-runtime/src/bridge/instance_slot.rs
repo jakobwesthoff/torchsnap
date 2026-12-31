@@ -108,26 +108,38 @@ impl InstanceSlot {
         }
     }
 
-    /// Return a clone of the live instance, creating one
-    /// via `runtime.instantiate` if the slot is empty.
-    pub(super) fn ensure_instance(self: &Arc<Self>) -> anyhow::Result<Arc<WasmGadgetInstance>> {
+    /// Builds the instance of a start, with `database` as its connection,
+    /// and puts it and its lane into the slot. An error when the slot holds
+    /// an instance already.
+    pub(super) fn start_instance(
+        self: &Arc<Self>,
+        database: Option<GuestDatabase>,
+    ) -> anyhow::Result<Arc<WasmGadgetInstance>> {
         let mut slot = self.instance.lock().expect("instance slot not poisoned");
-        if let Some(existing) = slot.as_ref() {
-            return Ok(Arc::clone(existing));
-        }
+        anyhow::ensure!(
+            slot.is_none(),
+            "the gadget `{}` has an instance already",
+            self.gadget_id
+        );
 
-        self.probe.instantiating();
+        let (instance, lane) = self.build_live(database)?;
 
-        let instance = self
-            .cached
-            .lock()
-            .expect("cached component not poisoned")
-            .instantiate(Arc::clone(&self.caps))
-            .with_context(|| format!("instantiate WASM gadget `{}`", self.gadget_id))?;
+        *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
+        *self.published.write().expect("catalog slot not poisoned") =
+            Some(Arc::clone(instance.published()));
+        *slot = Some(Arc::clone(&instance));
+        self.crashed.store(false, Ordering::Relaxed);
+        Ok(instance)
+    }
 
+    /// Builds an instance and its lane, which is held. Touches nothing of
+    /// the slot's state.
+    fn build_live(
+        self: &Arc<Self>,
+        database: Option<GuestDatabase>,
+    ) -> anyhow::Result<(Arc<WasmGadgetInstance>, Arc<GuestLane>)> {
         // The table needs the lane to report a finished request and the
-        // lane needs the instance, so the lane is bound to the table's link
-        // last.
+        // lane needs the instance, so the lane is bound to their link last.
         let link = Arc::new(LaneLink::default());
         let clock: Arc<dyn crate::runtime::clock::Clock> = Arc::new(SystemClock);
         let table = Arc::new(RequestTable::new(
@@ -138,30 +150,45 @@ impl InstanceSlot {
                 move |completion| link.completed(completion)
             },
         ));
-        instance.set_requests(Arc::clone(&table));
-        instance.set_host_notes(self.host_links.notes.clone());
         // A search skipped behind a long call is owed until the last call of
         // the instance ends.
-        instance.set_on_idle({
+        let on_idle = {
             let slot = Arc::downgrade(self);
             move || {
                 if let Some(slot) = slot.upgrade() {
                     slot.pay_owed_search();
                 }
             }
-        });
-        // Before the start, which publishes the first catalog.
-        instance
-            .published()
-            .set_sink(Arc::clone(&self.host_links.effects));
+        };
+
+        self.probe.instantiating();
+        let instance = self
+            .cached
+            .lock()
+            .expect("cached component not poisoned")
+            .instantiate(InstanceWiring {
+                caps: Arc::clone(&self.caps),
+                source: Arc::clone(&self.source),
+                database,
+                requests: Arc::clone(&table),
+                notify: {
+                    let link = Arc::clone(&link);
+                    Arc::new(move |session, message| link.notify(session, message))
+                },
+                notes: self.host_links.notes.clone(),
+                catalog_sink: Arc::clone(&self.host_links.effects),
+                on_idle: Box::new(on_idle),
+                probe: Arc::clone(&self.probe),
+            })
+            .with_context(|| format!("instantiate WASM gadget `{}`", self.gadget_id))?;
         self.probe.instance_built(&table);
-        instance.set_probe(Arc::clone(&self.probe));
-        let arc = Arc::new(instance);
+        let instance = Arc::new(instance);
+
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
         // Held until the gadget has started and answered its first update,
         // so nothing reaches it half-started.
         let target = GuestTarget::new(
-            Arc::clone(&arc),
+            Arc::clone(&instance),
             table,
             Arc::downgrade(&links),
             Arc::clone(&clock),
@@ -173,7 +200,7 @@ impl InstanceSlot {
                     .caps
                     .clipboard_watch
                     .as_ref()
-                    .map(|cap| (Arc::clone(cap), Some(self.host_links.notes.clone()))),
+                    .map(|cap| (Arc::clone(cap), self.host_links.notes.clone())),
             },
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),
@@ -186,7 +213,7 @@ impl InstanceSlot {
                         let source = Arc::clone(&self.source);
                         Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
                     }),
-                    Some(crate::view_images::database_blobs(&arc)),
+                    Some(crate::view_images::database_blobs(&instance)),
                 ),
                 markdown: crate::view_markdown::MarkdownIntake::default(),
                 opener: self.caps.opener.clone(),
@@ -204,17 +231,7 @@ impl InstanceSlot {
             Arc::clone(&self.session_ids),
         ));
         link.bind(&lane);
-        arc.set_notify({
-            let link = Arc::clone(&link);
-            Arc::new(move |session, message| link.notify(session, message))
-        });
-        *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
-
-        *self.published.write().expect("catalog slot not poisoned") =
-            Some(Arc::clone(arc.published()));
-        *slot = Some(Arc::clone(&arc));
-        self.crashed.store(false, Ordering::Relaxed);
-        Ok(arc)
+        Ok((instance, lane))
     }
 
     pub(super) fn take_instance(&self) -> Option<Arc<WasmGadgetInstance>> {

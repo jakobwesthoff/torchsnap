@@ -10,6 +10,7 @@
 // checks that the host stops it and says why.
 // =========================================================
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::test_support::gid;
@@ -37,7 +38,12 @@ fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance)
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
-        .instantiate(&gid("bounds-gadget"), &component, &quiet_console(), caps)
+        .instantiate(
+            &gid("bounds-gadget"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(caps),
+        )
         .expect("instantiate the bounds fixture");
     (runtime, instance)
 }
@@ -307,7 +313,8 @@ impl ClipboardGate {
 #[test]
 fn running_for_counts_while_a_call_holds_the_store() {
     let (caps, gate) = ClipboardGate::caps();
-    let (_runtime, instance, _collector) = instance_recorded_with(GuestLimits::default(), caps);
+    let (_runtime, instance, _collector) =
+        instance_recorded_with(GuestLimits::default(), |_| InstanceWiring::quiet(caps));
     let instance = Arc::new(instance);
     assert_eq!(instance.running_for(), None, "no call runs");
 
@@ -411,8 +418,12 @@ fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
 
-    let Err(error) = runtime.instantiate(&gid("bounds-gadget"), &component, &quiet_console(), caps)
-    else {
+    let Err(error) = runtime.instantiate(
+        &gid("bounds-gadget"),
+        &component,
+        &quiet_console(),
+        InstanceWiring::quiet(caps),
+    ) else {
         panic!("one page of memory cannot hold the fixture");
     };
 
@@ -437,7 +448,12 @@ fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
 
     let error = answers_within_ten_seconds(move || {
         runtime
-            .instantiate(&gid("loop-at-start"), &component, &quiet_console(), caps)
+            .instantiate(
+                &gid("loop-at-start"),
+                &component,
+                &quiet_console(),
+                InstanceWiring::quiet(caps),
+            )
             .map(|_| ())
     })
     .expect_err("the start function never returns");
@@ -626,13 +642,22 @@ fn instance_recorded_under(
     WasmGadgetInstance,
     torchsnap_base::console::Collector,
 ) {
-    instance_recorded_with(limits, GadgetState::default_for_test().caps().clone())
+    let caps = GadgetState::default_for_test().caps().clone();
+    instance_recorded_with(limits, |collector| InstanceWiring {
+        notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
+            &gid("bounds-gadget"),
+            Arc::default(),
+            collector.log(),
+        ),
+        ..InstanceWiring::quiet(caps)
+    })
 }
 
-/// [`instance_recorded_under`] with `caps`.
+/// [`instance_recorded_under`] with the wiring that `wire` makes for the
+/// console.
 fn instance_recorded_with(
     limits: GuestLimits,
-    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
+    wire: impl FnOnce(&torchsnap_base::console::Collector) -> InstanceWiring,
 ) -> (
     Arc<WasmRuntime>,
     WasmGadgetInstance,
@@ -643,7 +668,12 @@ fn instance_recorded_with(
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let (context, collector) = collecting_console();
     let instance = runtime
-        .instantiate(&gid("bounds-gadget"), &component, &context, caps)
+        .instantiate(
+            &gid("bounds-gadget"),
+            &component,
+            &context,
+            wire(&collector),
+        )
         .expect("instantiate the bounds fixture");
     (runtime, instance, collector)
 }
@@ -651,12 +681,14 @@ fn instance_recorded_with(
 /// The slow-call records, as level and message.
 fn slow_records(
     collector: &torchsnap_base::console::Collector,
-) -> Vec<(torchsnap_base::console::Level, String)> {
+) -> Vec<(torchsnap_base::console::Level, String, String)> {
     collector
         .records()
         .into_iter()
-        .filter(|record| record.target == "gadget.slow")
-        .map(|record| (record.level, record.message.clone()))
+        // A call of an instance is reported through its card's notes, an
+        // instantiation in the console alone.
+        .filter(|record| matches!(record.target.as_str(), "gadget.slow" | "gadget.host"))
+        .map(|record| (record.level, record.target.clone(), record.message.clone()))
         .collect()
 }
 
@@ -672,7 +704,6 @@ fn slow_search_limits() -> GuestLimits {
 
 #[test]
 fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
-    let (_runtime, instance, collector) = instance_recorded_under(slow_search_limits());
     // The reports reach the card through the host's notes, whose changes
     // the test hears, so it waits for the report instead of for time.
     let notes =
@@ -684,13 +715,16 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
             torchsnap_base::best_effort::discard(changed.send(()), "the test may be over");
         }
     });
-    instance.set_host_notes(
-        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
-            &gid("bounds-gadget"),
-            Arc::clone(&notes),
-            collector.log(),
-        ),
-    );
+    let caps = GadgetState::default_for_test().caps().clone();
+    let (_runtime, instance, collector) =
+        instance_recorded_with(slow_search_limits(), |collector| InstanceWiring {
+            notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
+                &gid("bounds-gadget"),
+                Arc::clone(&notes),
+                collector.log(),
+            ),
+            ..InstanceWiring::quiet(caps)
+        });
     let instance = Arc::new(instance);
 
     let sleeping = Arc::clone(&instance);
@@ -753,10 +787,12 @@ fn a_loop_is_reported_slow_and_then_stopped_at_its_limit() {
         "stopped at its slow time: {:?}",
         started.elapsed()
     );
-    let messages: Vec<String> = slow_records(&collector)
-        .into_iter()
-        .map(|(_, message)| message)
-        .collect();
+    let records = slow_records(&collector);
+    assert!(
+        records.iter().all(|(_, target, _)| target == "gadget.host"),
+        "{records:?}"
+    );
+    let messages: Vec<String> = records.into_iter().map(|(_, _, message)| message).collect();
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert!(messages[0].starts_with("Its search has run for more than 50 ms."));
     assert_stopped_at_or_after(&messages[1], "search", 0.4);
@@ -795,15 +831,22 @@ fn a_start_past_its_slow_time_is_reported() {
 
     answers_within_ten_seconds(move || {
         runtime
-            .instantiate(&gid("loop-at-start"), &component, &context, caps)
+            .instantiate(
+                &gid("loop-at-start"),
+                &component,
+                &context,
+                InstanceWiring::quiet(caps),
+            )
             .map(|_| ())
     })
     .expect_err("the start function never returns");
 
-    let messages: Vec<String> = slow_records(&collector)
-        .into_iter()
-        .map(|(_, message)| message)
-        .collect();
+    let records = slow_records(&collector);
+    assert!(
+        records.iter().all(|(_, target, _)| target == "gadget.slow"),
+        "{records:?}"
+    );
+    let messages: Vec<String> = records.into_iter().map(|(_, _, message)| message).collect();
     assert!(
         messages
             .first()

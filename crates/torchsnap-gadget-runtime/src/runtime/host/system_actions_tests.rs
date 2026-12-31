@@ -40,13 +40,13 @@ fn harness(granted: impl IntoIterator<Item = SystemAction>) -> Harness {
         cancel: true,
     };
     state.current_owner = Some(RequestOwner::Gadget);
-    state.requests = Some(Arc::new(RequestTable::new(
+    state.requests = Arc::new(RequestTable::new(
         Arc::new(AtomicU64::new(0)),
         clock.clone(),
         move |completion| {
             torchsnap_base::best_effort::discard(completed.send(completion), "the test is over");
         },
-    )));
+    ));
     let granted: BTreeSet<SystemAction> = granted.into_iter().collect();
     edit_caps(&mut state, |caps| {
         caps.system_actions = Some(Arc::new(SystemActionsCap::new(host.clone(), granted)));

@@ -40,13 +40,13 @@ fn harness(kinds: &[LaunchableKind]) -> Harness {
         cancel: true,
     };
     state.current_owner = Some(RequestOwner::Gadget);
-    state.requests = Some(Arc::new(RequestTable::new(
+    state.requests = Arc::new(RequestTable::new(
         Arc::new(AtomicU64::new(0)),
         FakeClock::new(),
         move |completion| {
             torchsnap_base::best_effort::discard(completed.send(completion), "the test is over");
         },
-    )));
+    ));
     edit_caps(&mut state, |caps| {
         caps.launchables = Some(Arc::new(LaunchablesCap::new(
             host.clone(),
@@ -303,12 +303,11 @@ fn a_failed_open_of_a_call_that_is_cut_or_out_of_time_stops_the_call() {
 #[test]
 fn a_drawn_icon_announces_the_published_catalog() {
     let mut harness = harness(&[LaunchableKind::Application]);
-    let catalog = Arc::new(PublishedCatalog::new(
-        harness.collector.log().for_gadget("launchables"),
-    ));
     let heard = Arc::new(Heard::default());
-    catalog.set_sink(Arc::clone(&heard) as Arc<dyn GadgetEffectSink>);
-    harness.state.published = Some(catalog);
+    harness.state.published = Arc::new(PublishedCatalog::new(
+        harness.collector.log().for_gadget("launchables"),
+        Arc::clone(&heard) as Arc<dyn GadgetEffectSink>,
+    ));
     harness
         .state
         .start_list(GuestKind::Application)

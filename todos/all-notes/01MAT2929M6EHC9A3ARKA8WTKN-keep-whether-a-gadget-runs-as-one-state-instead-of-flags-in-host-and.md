@@ -46,17 +46,17 @@ What that costs:
 
 ## Windows that are open today
 
-None was seen in use. Each is rare and does little harm:
+None was seen in use. Each is rare, and each but window 4 does little harm:
 
 1. A search that reaches an instance a turn-off just stopped counts as a crash.
 2. A late cut can hit the gadget's own `disable`.
 3. A cut that comes between two steps of a start is lost, and the start runs to its end (`abort_start` in `bridge/mod.rs`). When the cut comes from a quit, the quit waits for the whole start, and its watchdog does not help, as `running` and `disabling` are both false then.
-4. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
+4. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. The restart then fails with "has an instance already". The host records a failed start while the new instance stays in the runtime's slot, and no later start succeeds until Torchsnap starts again. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
 5. The crash hook clears `enabled` and writes the note for Settings some lines later. An off and on in between leaves the note on a gadget that runs.
 
 Windows 3 to 5 were concluded from the code on 2026-12-31 and not reproduced. No test for them was found, except for the runtime's half of 4 (`a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane`).
 
-`ensure_instance` also holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it.
+`start_instance` also holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it.
 
 ## The cases a new shape must keep
 

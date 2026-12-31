@@ -625,6 +625,47 @@ fn a_start_whose_database_cannot_be_opened_fails_and_names_the_database() {
 }
 
 #[test]
+fn a_start_whose_component_cannot_be_instantiated_leaves_the_database_closed() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // No component fits into one byte, so the instantiation fails, after the
+    // database was opened.
+    let runtime = WasmRuntime::with_limits(
+        crate::runtime::Compiler::InProcess,
+        crate::runtime::limits::GuestLimits {
+            memory_bytes: 1,
+            ..Default::default()
+        },
+    )
+    .expect("runtime construction succeeds");
+    let migration = std::fs::read_to_string(
+        std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget/migrations/001_init.sql"),
+    )
+    .expect("read the migration");
+    let (bridge, _collector) = sql_transaction_bridge_on(
+        runtime,
+        tmp.path(),
+        migration,
+        std::time::Duration::from_secs(10),
+    );
+
+    let error = bridge.enable().expect_err("the component does not fit");
+
+    let message = format!("{error:#}");
+    assert!(message.contains("instantiate WASM gadget"), "{message}");
+    assert!(
+        tmp.path().join("storage.sqlite3").exists(),
+        "the start opened it"
+    );
+    // SQLite removes its log when the last connection closes.
+    assert!(
+        !tmp.path().join("storage.sqlite3-wal").exists(),
+        "a connection to the database is left open"
+    );
+    let cap = bridge.slot.caps.sql_storage.as_ref().expect("the cap");
+    cap.open().expect("the database opens again");
+}
+
+#[test]
 fn a_start_whose_migration_never_ends_fails_with_the_time_limit() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = sql_transaction_bridge_migrating(
@@ -977,7 +1018,7 @@ fn no_sql_config_creates_no_directory() {
 #[test]
 fn sql_config_applied_on_each_instance() {
     // Each fresh instance must be able to open its SQL
-    // storage — proof that `ensure_instance` re-applied
+    // storage — proof that `start_instance` re-applied
     // the cached config onto the new `GadgetState`
     // (which would otherwise default to `SqlConfig::None`).
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -1058,7 +1099,7 @@ migrations = ["migrations/001_init.sql"]
     // Two instantiations across an explicit teardown
     // exercise that the bridge retains the SQL config
     // and can build working caps for each.
-    let first = bridge.ensure_instance().expect("first ensure");
+    let first = bridge.start_instance().expect("first start");
     assert!(
         build_test_caps(&bridge).sql_storage.is_some(),
         "first caps should have SQL storage"
@@ -1067,7 +1108,7 @@ migrations = ["migrations/001_init.sql"]
     drop(first);
     let _ = bridge.take_instance();
 
-    let second = bridge.ensure_instance().expect("second ensure");
+    let second = bridge.start_instance().expect("second start");
     let caps = build_test_caps(&bridge);
     assert!(
         caps.sql_storage.is_some(),

@@ -377,7 +377,7 @@ mod pick {
             cancel: true,
         };
         state.current_owner = Some(RequestOwner::Gadget);
-        state.requests = Some(Arc::new(RequestTable::new(
+        state.requests = Arc::new(RequestTable::new(
             Arc::new(AtomicU64::new(0)),
             FakeClock::new(),
             move |_| {
@@ -387,7 +387,7 @@ mod pick {
                     .send(())
                     .expect("the test listens");
             },
-        )));
+        ));
         let cap = FilesystemCap::new(&[], &ParseTimeResolver, &[]).expect("no patterns compile");
         let cap = if pick {
             cap.with_file_picker(host.clone())

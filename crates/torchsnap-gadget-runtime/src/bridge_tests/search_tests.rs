@@ -156,8 +156,8 @@ impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for 
     }
 }
 
-/// The instance a start builds hands its catalog the host's sink before
-/// the guest publishes.
+/// The instance every start builds hands its catalog the host's sink
+/// before the guest publishes.
 #[test]
 fn the_catalog_published_at_enable_is_announced_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -166,7 +166,12 @@ fn the_catalog_published_at_enable_is_announced_to_the_host() {
     let (bridge, _collector, _probe) =
         catalog_bridge_linked(tmp.path(), |links| HostLinks { effects, ..links });
 
-    assert_eq!(listener.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let announced = || listener.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(announced(), 1);
+    bridge.disable();
+    assert_eq!(announced(), 1, "a turn-off announces nothing");
+    bridge.enable().expect("the fixture enables again");
+    assert_eq!(announced(), 2);
     bridge.disable();
 }
 
@@ -335,7 +340,7 @@ fn a_publish_into_a_replaced_instance_does_not_reach_the_new_one() {
     Gadget::enable(&bridge).expect("enables again");
 
     old.with_state_mut(|state| {
-        let catalog = state.published.clone().expect("the old store");
+        let catalog = std::sync::Arc::clone(&state.published);
         catalog.replace(
             &torchsnap_gadget_ui_host::model::encode_catalog::<&str>(
                 &[torchsnap_gadget_ui::ui::item("late", "Late")],

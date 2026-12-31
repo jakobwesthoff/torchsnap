@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -245,6 +246,14 @@ fn the_blobs_left_open_are_drained_with_their_count() {
 /// The fixture under a memory limit of `memory_bytes`, with the grant of an
 /// SQL database, which its imports need.
 fn instance_within(memory_bytes: usize) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
+    instance_with_database(memory_bytes, None)
+}
+
+/// [`instance_within`] with `database` as the instance's connection.
+fn instance_with_database(
+    memory_bytes: usize,
+    database: Option<GuestDatabase>,
+) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let limits = GuestLimits {
         memory_bytes,
         ..GuestLimits::default()
@@ -261,7 +270,15 @@ fn instance_within(memory_bytes: usize) -> (Arc<WasmRuntime>, WasmGadgetInstance
         ..ProvisionedCaps::default()
     });
     let instance = runtime
-        .instantiate(&gid("blobs-gadget"), &component, &quiet_console(), caps)
+        .instantiate(
+            &gid("blobs-gadget"),
+            &component,
+            &quiet_console(),
+            InstanceWiring {
+                database,
+                ..InstanceWiring::quiet(caps)
+            },
+        )
         .expect("instantiate the blobs fixture");
     (runtime, instance)
 }
@@ -323,21 +340,19 @@ fn the_end_of_an_instance_drains_its_blobs() {
 #[test]
 fn a_gadget_stores_more_than_its_memory_holds() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let (_runtime, instance) = instance_within(3 * MIB / 2);
-    instance.set_sql_storage(
-        GuestDatabase::open(
-            &dir.path().join("storage.sqlite3"),
-            Vec::new(),
-            StatementBounds {
-                deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
-                max_result_bytes: 1024,
-                abort: None,
-            },
-            Arc::default(),
-            DatabaseLimits::GADGET,
-        )
-        .expect("open database"),
-    );
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        Vec::new(),
+        StatementBounds {
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+            max_result_bytes: 1024,
+            abort: None,
+        },
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open database");
+    let (_runtime, instance) = instance_with_database(3 * MIB / 2, Some(database));
 
     search(&instance, "store").expect("2 MiB pass through an instance of 1.5 MiB");
 

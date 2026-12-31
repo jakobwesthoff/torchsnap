@@ -491,7 +491,7 @@ fn the_clipboard_watch_cap_hears_of_copies_through_the_services() {
     let (told, numbers) = std::sync::mpsc::channel();
 
     let subscription = cap.subscribe(
-        None,
+        unheard_notes(gid("notes")),
         Arc::new(move |number| {
             told.send(number).expect("the test listens");
         }),

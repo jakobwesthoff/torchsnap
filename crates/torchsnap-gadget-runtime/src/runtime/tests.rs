@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -70,7 +71,12 @@ fn compile_then_instantiate_succeeds() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("instantiate");
     instance.enable().expect("guest enable no-op");
 }
@@ -82,7 +88,12 @@ fn a_gadget_store_holds_no_fiber() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("instantiate");
     let mut store = instance.store.lock().expect("store not poisoned");
     let no_op = wasmtime::Func::wrap(&mut *store, || {});
@@ -129,7 +140,12 @@ fn a_failed_instantiation_keeps_the_linker_error_below_its_own_context() {
         .expect("the component compiles");
 
     let error = runtime
-        .instantiate(&gid("old-api"), &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("old-api"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(test_caps()),
+        )
         .err()
         .expect("the linker lacks the import");
 
@@ -163,10 +179,20 @@ fn instances_are_independent() {
     let component = compile_minimal(&runtime);
 
     let first = runtime
-        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("first");
     let second = runtime
-        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &quiet_console(),
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("second");
 
     first.clear_caps();
@@ -184,7 +210,12 @@ fn collecting_instance() -> (WasmGadgetInstance, torchsnap_base::console::Collec
     let component = compile_minimal(&runtime);
     let (log, collector) = collecting_console();
     let instance = runtime
-        .instantiate(&gid("minimal"), &component, &log, test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &log,
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("instantiate");
     (instance, collector)
 }
@@ -244,7 +275,12 @@ fn an_update_under_a_console_that_is_off_has_no_operation() {
     let component = compile_minimal(&runtime);
     let console = torchsnap_base::console::Collector::new(false).log();
     let instance = runtime
-        .instantiate(&gid("minimal"), &component, &console, test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &console,
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("instantiate");
     instance.enable().expect("enable");
 
@@ -315,7 +351,12 @@ fn nothing_is_written_while_the_collector_is_off() {
     let component = compile_minimal(&runtime);
     let log = quiet_console();
     let instance = runtime
-        .instantiate(&gid("minimal"), &component, &log, test_caps())
+        .instantiate(
+            &gid("minimal"),
+            &component,
+            &log,
+            InstanceWiring::quiet(test_caps()),
+        )
         .expect("instantiate");
     instance.enable().expect("enable");
     assert_eq!(log.collector().len(), 0);
@@ -356,7 +397,7 @@ fn compile_opener_http_fixture(
             &gid("opener-http-gadget"),
             &component,
             &quiet_console(),
-            caps,
+            InstanceWiring::quiet(caps),
         )
         .expect("instantiate opener-http fixture");
     (runtime, instance)
@@ -467,7 +508,7 @@ fn opener_http_fixture_with_slow_opener(
             &gid("opener-http-gadget"),
             &component,
             &quiet_console(),
-            caps,
+            InstanceWiring::quiet(caps),
         )
         .expect("instantiate opener-http fixture");
     (runtime, instance)
@@ -557,7 +598,7 @@ fn compile_website_metadata_fixture(
             &gid("website-metadata-gadget"),
             &component,
             &quiet_console(),
-            caps,
+            InstanceWiring::quiet(caps),
         )
         .expect("instantiate website-metadata fixture");
     (runtime, instance)
@@ -1037,7 +1078,10 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
             &gid("assets-gadget"),
             &component,
             &quiet_console(),
-            test_caps(),
+            InstanceWiring {
+                source: assets_fixture_source(),
+                ..InstanceWiring::quiet(test_caps())
+            },
         )
         .expect("instantiate assets fixture");
     (runtime, instance)
@@ -1046,8 +1090,7 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
 /// Build a `GadgetSource` pointing at the committed
 /// assets-gadget fixture directory. Mirrors what the bridge
 /// does in production: `DirectorySource::open` on the gadget
-/// root, wrapped in an `Arc`, then stashed on the instance
-/// via `set_gadget_source`.
+/// root, wrapped in an `Arc`.
 fn assets_fixture_source()
 -> Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync> {
     use torchsnap_gadget_services::gadget_source::source::DirectorySource;
@@ -1059,7 +1102,6 @@ fn assets_fixture_source()
 #[test]
 fn a_probe_answers_ok_as_one_show_message_and_err_as_the_err_arm() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     assert_eq!(
@@ -1079,7 +1121,6 @@ fn a_probe_answers_ok_as_one_show_message_and_err_as_the_err_arm() {
 #[test]
 fn wasm_assets_read_returns_bundled_file_contents() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1096,7 +1137,6 @@ fn wasm_assets_read_returns_bundled_file_contents() {
 #[test]
 fn wasm_assets_read_binary_preserves_byte_count() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     // `data/payload.bin` was written with a known
@@ -1120,7 +1160,6 @@ fn wasm_assets_read_binary_preserves_byte_count() {
 #[test]
 fn wasm_assets_exists_true_for_bundled_file() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1133,7 +1172,6 @@ fn wasm_assets_exists_true_for_bundled_file() {
 #[test]
 fn wasm_assets_exists_false_for_missing_file() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1146,7 +1184,6 @@ fn wasm_assets_exists_false_for_missing_file() {
 #[test]
 fn wasm_assets_exists_false_for_nested_missing_file() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1159,7 +1196,6 @@ fn wasm_assets_exists_false_for_nested_missing_file() {
 #[test]
 fn wasm_assets_read_rejects_traversal() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1175,7 +1211,6 @@ fn wasm_assets_read_rejects_traversal() {
 #[test]
 fn wasm_assets_read_rejects_absolute_path() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1191,7 +1226,6 @@ fn wasm_assets_read_rejects_absolute_path() {
 #[test]
 fn wasm_assets_read_returns_not_found_for_missing_file() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1207,7 +1241,6 @@ fn wasm_assets_read_returns_not_found_for_missing_file() {
 #[test]
 fn wasm_assets_read_succeeds_on_nested_path() {
     let (_runtime, instance) = compile_assets_fixture();
-    instance.set_gadget_source(assets_fixture_source());
     instance.enable().expect("enable");
 
     let result = instance
@@ -1222,16 +1255,15 @@ fn wasm_assets_read_succeeds_on_nested_path() {
 
 #[test]
 fn wasm_assets_calls_without_gadget_source_return_other() {
-    // No `set_gadget_source` call — same shape the bridge
-    // would produce if it forgot to stash the source on
-    // enable. The host returns `Other` and the guest
-    // bubbles the debug form up to our caller.
+    // An instance whose caps are cleared has no source either. The host
+    // returns `Other` and the guest bubbles the debug form up to our caller.
     let (_runtime, instance) = compile_assets_fixture();
+    instance.clear_caps();
     instance.enable().expect("enable");
 
     let result = instance
         .probe("assets.read", "greeting.txt")
         .expect("dispatch succeeded");
-    let err = result.expect_err("uninit must error");
+    let err = result.expect_err("an instance without a source must error");
     assert!(err.contains("Other"), "expected Other, got: {err}");
 }

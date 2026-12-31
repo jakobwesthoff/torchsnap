@@ -106,7 +106,11 @@ fn watching() -> Watching {
     let rig = rig();
     let set = rig.set.with_clipboard(Some(ClipboardSource {
         cap: Arc::clone(&cap),
-        notes: None,
+        notes: torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+            &gid("listener"),
+            torchsnap_base::console::testing::quiet_console(),
+        )
+        .notes,
         changed: Arc::new(move |number| {
             tell.send(number).expect("the test listens");
         }),

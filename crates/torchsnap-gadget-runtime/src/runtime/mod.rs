@@ -66,6 +66,7 @@ pub(crate) mod requests;
 pub(crate) mod slow;
 pub mod state;
 mod wasi_bounds;
+pub(crate) mod wiring;
 
 #[cfg(test)]
 mod bounds_tests;

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::runtime::wiring::InstanceWiring;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::views::CollectionExcerpt;
 
@@ -23,12 +24,8 @@ use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, Host
 /// A report whose notes reach `notes` for the gadget "slowpoke".
 fn report_on(notes: &Arc<GadgetStatusStore>) -> (SlowReport, torchsnap_base::console::Collector) {
     let collector = torchsnap_base::console::Collector::new(true);
-    let report = SlowReport::new(collector.log());
-    report.set_host_notes(HostNotes::new(
-        &gid("slowpoke"),
-        Arc::clone(notes),
-        collector.log(),
-    ));
+    let notes = HostNotes::new(&gid("slowpoke"), Arc::clone(notes), collector.log());
+    let report = SlowReport::new(collector.log(), Some(notes));
     (report, collector)
 }
 
@@ -145,7 +142,7 @@ fn an_old_instance_end_does_not_touch_the_new_instance_note() {
 #[test]
 fn without_notes_a_slow_call_is_recorded_in_the_console_only() {
     let collector = torchsnap_base::console::Collector::new(true);
-    let report = SlowReport::new(collector.log());
+    let report = SlowReport::new(collector.log(), None);
 
     report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
     report.ended("search", Duration::from_millis(2_500), Ended::Stopped);
@@ -315,13 +312,11 @@ fn a_plain_error_is_no_guest_call_failure() {
 
 #[test]
 fn the_idle_hook_runs_when_the_last_of_two_overlapping_calls_ends() {
-    let calls = Arc::new(RunningCalls::default());
     let idle = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let hook_idle = Arc::clone(&idle);
-    let set = calls.on_idle.set(Box::new(move || {
+    let calls = Arc::new(RunningCalls::new(Box::new(move || {
         hook_idle.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }));
-    assert!(set.is_ok(), "no hook was set before");
+    })));
     let first = CountedCall::new(&calls);
     let second = CountedCall::new(&calls);
 
@@ -435,7 +430,12 @@ fn enabled(
     let state = GadgetState::default_for_test();
     let (context, collector) = collecting_console();
     let instance = runtime
-        .instantiate(&gid("fixture"), &component, &context, state.caps().clone())
+        .instantiate(
+            &gid("fixture"),
+            &component,
+            &context,
+            InstanceWiring::quiet(state.caps().clone()),
+        )
         .expect("instantiate the fixture");
     instance.enable().expect("the fixture enables");
     (runtime, instance, collector)

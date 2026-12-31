@@ -49,7 +49,11 @@ fn an_update_the_gadget_answers_with_an_error_settles_its_copies() {
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("minimal-gadget")));
     let (tell, told) = std::sync::mpsc::channel();
     let _subscription = cap.subscribe(
-        None,
+        torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+            &gid("minimal-gadget"),
+            torchsnap_base::console::testing::quiet_console(),
+        )
+        .notes,
         Arc::new(move |number| tell.send(number).expect("the test listens")),
     );
     assert!(host.wait_until_watching(true, std::time::Duration::from_secs(10)));

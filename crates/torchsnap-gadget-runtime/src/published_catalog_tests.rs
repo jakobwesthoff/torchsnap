@@ -57,7 +57,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let collector = Collector::new(true);
-        let catalog = PublishedCatalog::new(collector.log().for_gadget("cat"));
+        let catalog = PublishedCatalog::unheard(collector.log().for_gadget("cat"));
         Self { collector, catalog }
     }
 
@@ -586,25 +586,17 @@ fn a_refused_publish_says_why_and_keeps_the_previous_entries() {
 
 #[test]
 fn a_taken_list_is_announced_and_a_refused_one_is_not() {
-    let rig = Rig::new();
+    let mut rig = Rig::new();
     let heard = Arc::new(Heard::default());
-    rig.catalog
-        .set_sink(Arc::clone(&heard) as Arc<dyn GadgetEffectSink>);
+    rig.catalog = PublishedCatalog::new(
+        rig.collector.log().for_gadget("cat"),
+        Arc::clone(&heard) as Arc<dyn GadgetEffectSink>,
+    );
 
     rig.publish(&tree(&[titled("a")]));
     rig.publish(&catalog_json(MAX_CATALOG_ENTRIES + 1));
 
     assert_eq!(heard.0.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn a_change_of_a_list_without_a_host_goes_unheard() {
-    let rig = Rig::new();
-
-    rig.publish(&tree(&[titled("a")]));
-    rig.catalog.changed();
-
-    assert_eq!(rig.ids(), ["a"]);
 }
 
 #[test]

@@ -49,14 +49,13 @@ pub struct GadgetState {
     /// construction via `instantiate()`. All host imports
     /// access caps through this field.
     pub(crate) caps: Arc<ProvisionedCaps>,
-    /// Gadget source for asset resolution. Set by the bridge in
-    /// enable(), cleared in clear_caps(). Lives here (not on
-    /// caps) because it's a WASM bridge concern, not a capability.
+    /// Gadget source for asset resolution, cleared in clear_caps(). Lives
+    /// here (not on caps) because it's a WASM bridge concern, not a capability.
     pub(crate) gadget_source: Option<
         Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
     >,
     /// This instance's connection to the gadget's database, opened from
-    /// the SQL cap by the bridge before the guest's `enable()` and closed
+    /// the SQL cap by the bridge before it builds the instance and closed
     /// in `clear_caps()`. Each instance has its own, so a transaction one
     /// instance left open never reaches the next.
     pub(crate) sql_storage: Option<Arc<torchsnap_storage::GuestDatabase>>,
@@ -82,9 +81,8 @@ pub struct GadgetState {
     pub(crate) limiter: GuestLimiter,
     /// How much of its time the running guest call has used.
     pub(crate) budget: CallBudget,
-    /// The requests this instance started. Set by the bridge after the
-    /// instance is built; without it every request is refused.
-    pub(crate) requests: Option<Arc<RequestTable>>,
+    /// The requests this instance started.
+    pub(crate) requests: Arc<RequestTable>,
     /// What the running call may do with requests.
     pub(crate) request_access: RequestAccess,
     /// The export the running call entered by.
@@ -101,30 +99,69 @@ pub struct GadgetState {
     /// The call's operation names them in its record when the call ends.
     pub(crate) started_requests: Vec<super::requests::RequestId>,
     /// The entries this instance published, which `catalog.publish`
-    /// replaces. Set when the instance is built; without it a publish is
-    /// dropped with a warning.
-    pub(crate) published: Option<Arc<PublishedCatalog>>,
-    /// Where `ui-host.notify` goes: the lane of this instance. Set by the
-    /// bridge once the lane is built; without it a notify reaches nobody.
-    pub(crate) notify: Option<Notify>,
+    /// replaces.
+    pub(crate) published: Arc<PublishedCatalog>,
+    /// Where `ui-host.notify` goes: the lane of this instance.
+    pub(crate) notify: Notify,
 }
 
 /// Queues a gadget's `notify` for one of its sessions, or for all of them
-/// with `None`.
-pub(crate) type Notify = Arc<dyn Fn(Option<SessionId>, &str) + Send + Sync>;
+/// with `None`. Returns `false` while the instance has no lane yet, as it
+/// has none while it is instantiated.
+pub(crate) type Notify = Arc<dyn Fn(Option<SessionId>, &str) -> bool + Send + Sync>;
+
+#[cfg(test)]
+impl GuestWiring {
+    /// With `caps` and nobody to report to: no gadget source, no database
+    /// and no lane.
+    pub(crate) fn quiet(caps: Arc<ProvisionedCaps>, console: &Log) -> Self {
+        Self {
+            caps,
+            source: None,
+            database: None,
+            requests: Arc::new(RequestTable::new(
+                Arc::default(),
+                Arc::new(super::clock::SystemClock),
+                |_completion| {},
+            )),
+            notify: Arc::new(|_session, _message| false),
+            published: Arc::new(PublishedCatalog::unheard(console.clone())),
+        }
+    }
+}
+
+/// The part of [`InstanceWiring`](super::wiring::InstanceWiring) that the
+/// guest's imports reach.
+pub(crate) struct GuestWiring {
+    pub(crate) caps: Arc<ProvisionedCaps>,
+    pub(crate) source: Option<
+        Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
+    >,
+    pub(crate) database: Option<Arc<torchsnap_storage::GuestDatabase>>,
+    pub(crate) requests: Arc<RequestTable>,
+    pub(crate) notify: Notify,
+    pub(crate) published: Arc<PublishedCatalog>,
+}
 
 impl GadgetState {
-    /// Build a fresh `GadgetState` with the given caps.
-    /// Called from `WasmRuntime::instantiate` and populated
-    /// by the bridge at `enable()`.
+    /// Build a fresh `GadgetState`. Called from
+    /// `WasmRuntime::instantiate`.
     pub(crate) fn new(
         gadget_id: GadgetId,
         wasi: WasiCtx,
         console: Log,
         output: GuestOutputs,
-        caps: Arc<ProvisionedCaps>,
         limits: &GuestLimits,
+        wiring: GuestWiring,
     ) -> Self {
+        let GuestWiring {
+            caps,
+            source,
+            database,
+            requests,
+            notify,
+            published,
+        } = wiring;
         Self {
             gadget_id,
             wasi,
@@ -133,8 +170,8 @@ impl GadgetState {
             output,
             current_op: None,
             caps,
-            gadget_source: None,
-            sql_storage: None,
+            gadget_source: source,
+            sql_storage: database,
             sql_handle_reps: Vec::new(),
             file_reader_reps: Vec::new(),
             transaction_reps: Vec::new(),
@@ -143,14 +180,14 @@ impl GadgetState {
             held_blob_bytes: 0,
             limiter: GuestLimiter::new(limits),
             budget: CallBudget::new(limits.tick),
-            requests: None,
+            requests,
             request_access: RequestAccess::NONE,
             current_export: None,
             current_owner: None,
             call_stamp: None,
             started_requests: Vec::new(),
-            published: None,
-            notify: None,
+            published,
+            notify,
         }
     }
 
@@ -246,8 +283,8 @@ impl GadgetState {
             wasi,
             console.clone(),
             GuestOutputs::new(&console),
-            caps,
             &GuestLimits::default(),
+            GuestWiring::quiet(caps, &console),
         )
     }
 }

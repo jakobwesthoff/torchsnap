@@ -34,10 +34,7 @@ impl GadgetState {
         let (true, Some(owner)) = (self.request_access.start, self.current_owner) else {
             return Err(StartError::NotInCall);
         };
-        let table = self.requests.clone().ok_or_else(|| {
-            StartError::Other("requests are not available for this gadget".to_owned())
-        })?;
-        Ok((table, owner))
+        Ok((Arc::clone(&self.requests), owner))
     }
 
     /// Starts `work` in `table` for the running call and notes the id it got,
@@ -54,10 +51,7 @@ impl GadgetState {
     }
 
     pub(super) fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
-        self.request_access
-            .take
-            .then_some(self.requests.as_ref())
-            .flatten()
+        self.request_access.take.then_some(&self.requests)
     }
 }
 
@@ -80,9 +74,7 @@ impl Host for GadgetState {
         if !self.request_access.cancel {
             return;
         }
-        if let Some(table) = &self.requests {
-            table.cancel(request);
-        }
+        self.requests.cancel(request);
     }
 }
 

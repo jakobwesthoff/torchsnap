@@ -30,7 +30,7 @@ use super::host::blobs::BlobBound;
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp, timer_thread};
 use super::limits::{CallClass, GuestExport, MAX_HELD_BLOB_BYTES};
-use super::requests::{RequestAccess, RequestOwner, RequestTable, request_thread};
+use super::requests::{RequestAccess, RequestOwner, request_thread};
 use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
 use crate::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
@@ -44,6 +44,14 @@ use torchsnap_gadget_services::host_api::views::{OpenView, SessionId, UiEvent};
 
 /// How many items the first excerpt around a remembered item holds.
 const REMEMBERED_EXCERPT: u32 = 50;
+
+/// The part of [`InstanceWiring`](super::wiring::InstanceWiring) that the
+/// host code around an instance keeps.
+pub(crate) struct HostWiring {
+    pub(crate) slow_report: SlowReport,
+    pub(crate) on_idle: Box<dyn Fn() + Send + Sync>,
+    pub(crate) probe: Arc<dyn crate::start_probe::StartProbe>,
+}
 
 /// A loaded WASM gadget instance.
 ///
@@ -72,9 +80,8 @@ pub struct WasmGadgetInstance {
     /// holds it.
     newest_search: Mutex<Option<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
     /// Told when a search has compared its order with the newest one,
-    /// before it waits for the store. Set by the slot that builds the
-    /// instance.
-    probe: std::sync::OnceLock<Arc<dyn crate::start_probe::StartProbe>>,
+    /// before it waits for the store.
+    probe: Arc<dyn crate::start_probe::StartProbe>,
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
     /// Where the instance's slow calls are reported.
@@ -88,14 +95,13 @@ pub struct WasmGadgetInstance {
     /// the store's clone; the bridge hands this one to its slot, where the
     /// catalog search reads it without the store lock.
     published: Arc<PublishedCatalog>,
-    /// The database `set_sql_storage` installed, for readers that must not
-    /// wait for the store.
-    database: Mutex<std::sync::Weak<torchsnap_storage::GuestDatabase>>,
+    /// The instance's database, for readers that must not wait for the
+    /// store.
+    database: std::sync::Weak<torchsnap_storage::GuestDatabase>,
 }
 
 /// How many guest calls of one instance run or wait for the store, with a
 /// way to wait for none.
-#[derive(Default)]
 struct RunningCalls {
     count: Mutex<usize>,
     none: std::sync::Condvar,
@@ -103,7 +109,18 @@ struct RunningCalls {
     /// hold the store one at a time, so there is at most one.
     holding_since: Mutex<Option<Instant>>,
     /// Runs each time the last running call ends, outside the count's lock.
-    on_idle: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+    on_idle: Box<dyn Fn() + Send + Sync>,
+}
+
+impl RunningCalls {
+    fn new(on_idle: Box<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            count: Mutex::default(),
+            none: std::sync::Condvar::new(),
+            holding_since: Mutex::default(),
+            on_idle,
+        }
+    }
 }
 
 /// Counts one guest call while it lives.
@@ -127,17 +144,15 @@ impl Drop for CountedCall {
             return;
         }
         self.0.none.notify_all();
-        if let Some(on_idle) = self.0.on_idle.get() {
-            // The hook calls into the host. A panic in it must not end a
-            // thread the call was made on, nor panic in a drop that runs
-            // while a trap unwinds.
-            torchsnap_base::best_effort::discard(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    torchsnap_base::panics::recovering(on_idle)
-                })),
-                "a panic of the hook is recorded by the panic hook",
-            );
-        }
+        // The hook calls into the host. A panic in it must not end a thread
+        // the call was made on, nor panic in a drop that runs while a trap
+        // unwinds.
+        torchsnap_base::best_effort::discard(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                torchsnap_base::panics::recovering(&self.0.on_idle)
+            })),
+            "a panic of the hook is recorded by the panic hook",
+        );
     }
 }
 
@@ -150,22 +165,22 @@ impl WasmGadgetInstance {
         exports: GadgetExports,
         console: Log,
         timing: Arc<CallTiming>,
+        wiring: HostWiring,
     ) -> Self {
         let abort = store.data_mut().budget.abort_handle();
-        let published = Arc::new(PublishedCatalog::new(console.clone()));
-        let slow_report = Arc::new(SlowReport::new(console.clone()));
-        store.data_mut().published = Some(Arc::clone(&published));
+        let published = Arc::clone(&store.data().published);
+        let database = store.data().sql_storage.as_ref().map(Arc::downgrade);
         Self {
             store: Mutex::new(store),
             exports,
             console,
             newest_search: Mutex::new(None),
-            database: Mutex::default(),
-            probe: std::sync::OnceLock::new(),
-            slow_report,
+            database: database.unwrap_or_default(),
+            probe: wiring.probe,
+            slow_report: Arc::new(wiring.slow_report),
             timing,
             abort,
-            calls: Arc::default(),
+            calls: Arc::new(RunningCalls::new(wiring.on_idle)),
             published,
         }
     }
@@ -191,32 +206,6 @@ impl WasmGadgetInstance {
     /// store.
     pub(crate) fn has_running_calls(&self) -> bool {
         *self.calls.count.lock().expect("call count not poisoned") > 0
-    }
-
-    /// Runs `on_idle` each time the last running call of the instance ends.
-    /// Set once, by the bridge when it builds the instance.
-    pub(crate) fn set_on_idle(&self, on_idle: impl Fn() + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.calls.on_idle.set(Box::new(on_idle)),
-            "the bridge sets the hook once per instance",
-        );
-    }
-
-    /// Tells `probe` when a search of the instance has registered its order.
-    /// Set once, by the bridge when it builds the instance.
-    pub(crate) fn set_probe(&self, probe: Arc<dyn crate::start_probe::StartProbe>) {
-        torchsnap_base::best_effort::discard(
-            self.probe.set(probe),
-            "the bridge sets the probe once per instance",
-        );
-    }
-
-    /// Reports the instance's slow calls on the gadget's card.
-    pub(crate) fn set_host_notes(
-        &self,
-        notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes,
-    ) {
-        self.slow_report.set_host_notes(notes);
     }
 
     /// The instance left its slot; see [`SlowReport::retire`].
@@ -262,37 +251,11 @@ impl WasmGadgetInstance {
 // =========================================================
 
 impl WasmGadgetInstance {
-    /// Install the gadget source for asset resolution. Called
-    /// by the bridge at `enable()`.
-    pub fn set_gadget_source(
-        &self,
-        source: std::sync::Arc<
-            dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync,
-        >,
-    ) {
-        self.with_state_mut(|state| state.gadget_source = Some(source));
-    }
-
-    /// Install this instance's connection to the gadget's database. Called
-    /// by the bridge at `enable()`, before the guest's own `enable()`.
-    pub(crate) fn set_sql_storage(&self, storage: torchsnap_storage::GuestDatabase) {
-        let storage = std::sync::Arc::new(storage);
-        *self
-            .database
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            std::sync::Arc::downgrade(&storage);
-        self.with_state_mut(|state| state.sql_storage = Some(storage));
-    }
-
     /// The instance's database, `None` without one and once the instance
     /// closed it. It takes no lock of the store, so a picture can be opened
     /// while a call runs.
     pub(crate) fn database(&self) -> Option<std::sync::Arc<torchsnap_storage::GuestDatabase>> {
-        self.database
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .upgrade()
+        self.database.upgrade()
     }
 
     /// Clean up WASM-specific lifecycle state when the instance ends:
@@ -524,11 +487,12 @@ pub(super) fn describe_duration(duration: Duration) -> String {
 // Slow calls
 // =========================================================
 
-/// Reports the slow calls of one gadget instance: on the gadget's card
-/// once the host handed over its notes, otherwise in its console.
+/// Reports the slow calls of one gadget instance: on the gadget's card when
+/// it has the card's notes, otherwise in its console. The instantiation,
+/// which has no instance to put on a card yet, has none.
 pub(crate) struct SlowReport {
     console: Log,
-    notes: std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
+    notes: Option<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
     /// False once the instance left its slot. A call of an old instance
     /// that ends after a new one started must not touch the new one's note,
     /// and one that never ends must not keep a note on a gadget that is
@@ -538,23 +502,15 @@ pub(crate) struct SlowReport {
 }
 
 impl SlowReport {
-    pub(crate) fn new(console: Log) -> Self {
+    pub(crate) fn new(
+        console: Log,
+        notes: Option<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
+    ) -> Self {
         Self {
             console,
-            notes: std::sync::OnceLock::new(),
+            notes,
             live: Mutex::new(true),
         }
-    }
-
-    /// Puts the reports on the gadget's card from now on.
-    pub(crate) fn set_host_notes(
-        &self,
-        notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes,
-    ) {
-        torchsnap_base::best_effort::discard(
-            self.notes.set(notes),
-            "the bridge hands the handle once per instance",
-        );
     }
 
     /// The instance left its slot: no later report changes the card, and a
@@ -562,7 +518,7 @@ impl SlowReport {
     pub(crate) fn retire(&self, resolved: &str) {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
         *live = false;
-        if let Some(notes) = self.notes.get() {
+        if let Some(notes) = self.notes.as_ref() {
             notes.clear(HostNoteKind::SlowCall, resolved);
         }
     }
@@ -594,7 +550,7 @@ impl SlowCallReport for SlowReport {
             return;
         }
         let text = slow_text(call, slow_after, stop_at);
-        match self.notes.get() {
+        match self.notes.as_ref() {
             // The note writes its own warning record.
             Some(notes) => notes.set(HostNoteKind::SlowCall, text),
             None => torchsnap_base::record!(
@@ -613,7 +569,7 @@ impl SlowCallReport for SlowReport {
             return;
         }
         let text = ended_text(call, took, how);
-        match self.notes.get() {
+        match self.notes.as_ref() {
             Some(notes) => notes.clear(HostNoteKind::SlowCall, &text),
             None => torchsnap_base::record!(
                 self.console,
@@ -650,9 +606,7 @@ impl Drop for GuestCall<'_> {
             self.op.add_thread(request_thread(id));
         }
         // The outcomes this call was told of and did not take go.
-        if let Some(requests) = &state.requests {
-            requests.end_call();
-        }
+        state.requests.end_call();
     }
 }
 
@@ -731,18 +685,6 @@ impl WasmGadgetInstance {
 }
 
 impl WasmGadgetInstance {
-    /// The table the gadget's `requests` imports use. Set by the bridge
-    /// once the instance is built.
-    pub(crate) fn set_requests(&self, table: Arc<RequestTable>) {
-        self.with_state_mut(|state| state.requests = Some(table));
-    }
-
-    /// Where the gadget's `ui-host.notify` goes. Set by the bridge once the
-    /// lane is built.
-    pub(crate) fn set_notify(&self, notify: super::state::Notify) {
-        self.with_state_mut(|state| state.notify = Some(notify));
-    }
-
     /// How long a caller waits for a `gadget-events` call to answer once it
     /// started, before its margin: the call's slow time, not its limit, so
     /// the caller is not held for as long as the call may run.
@@ -796,17 +738,15 @@ impl WasmGadgetInstance {
         // request that a cancel removed after the lane looked is not told.
         // The guest is called even when that leaves no event, as the call
         // still reports the subscriptions and the wishes the gadget has.
-        let told: Vec<Queued> = match call.data().requests.clone() {
-            Some(requests) => events
-                .iter()
-                .filter(|queued| match queued.event {
-                    Event::Completed(id) => requests.deliver(id),
-                    _ => true,
-                })
-                .cloned()
-                .collect(),
-            None => events.to_vec(),
-        };
+        let requests = Arc::clone(&call.data().requests);
+        let told: Vec<Queued> = events
+            .iter()
+            .filter(|queued| match queued.event {
+                Event::Completed(id) => requests.deliver(id),
+                _ => true,
+            })
+            .cloned()
+            .collect();
         if !told.is_empty() {
             op.field(
                 "events",
@@ -1044,16 +984,14 @@ impl WasmGadgetInstance {
         call.data_mut().current_owner = Some(RequestOwner::Session(id));
         // The completions are handed over now that the store is held: a
         // request that a cancel removed after the lane looked is not told.
-        let told: Vec<&UiQueued> = match call.data().requests.clone() {
-            Some(requests) => events
-                .iter()
-                .filter(|queued| match queued.event {
-                    QueuedEvent::Completed(request) => requests.deliver(request),
-                    QueuedEvent::Ui(_) => true,
-                })
-                .collect(),
-            None => events.iter().collect(),
-        };
+        let requests = Arc::clone(&call.data().requests);
+        let told: Vec<&UiQueued> = events
+            .iter()
+            .filter(|queued| match queued.event {
+                QueuedEvent::Completed(request) => requests.deliver(request),
+                QueuedEvent::Ui(_) => true,
+            })
+            .collect();
         if !told.is_empty() {
             op.field(
                 "events",
@@ -1259,9 +1197,7 @@ impl WasmGadgetInstance {
             *newest = (*newest).max(Some(order));
         }
 
-        if let Some(probe) = self.probe.get() {
-            probe.search_registered();
-        }
+        self.probe.search_registered();
 
         if skip_now {
             return Ok(None);

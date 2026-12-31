@@ -35,13 +35,13 @@ fn harness() -> Harness {
         cancel: true,
     };
     state.current_owner = Some(RequestOwner::Gadget);
-    state.requests = Some(Arc::new(RequestTable::new(
+    state.requests = Arc::new(RequestTable::new(
         Arc::new(AtomicU64::new(0)),
         FakeClock::new(),
         move |completion| {
             torchsnap_base::best_effort::discard(completed.send(completion), "the test is over");
         },
-    )));
+    ));
     edit_caps(&mut state, |caps| {
         caps.dark_mode = Some(Arc::new(DarkModeCap::new(host.clone())));
     });

@@ -11,6 +11,7 @@
 // `update` directly with the cases the host's lane sends.
 // =========================================================
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
 
@@ -38,7 +39,7 @@ fn enabled(wasm: &[u8]) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
             &gid("fixture"),
             &component,
             &quiet_console(),
-            state.caps().clone(),
+            InstanceWiring::quiet(state.caps().clone()),
         )
         .expect("instantiate the fixture");
     instance.enable().expect("the fixture enables");

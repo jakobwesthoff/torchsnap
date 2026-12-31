@@ -97,8 +97,8 @@ fn make_env() -> ShimEnv {
         WasiCtxBuilder::new().build(),
         console.clone(),
         crate::runtime::guest_output::GuestOutputs::new(&console),
-        caps,
         &crate::runtime::limits::GuestLimits::default(),
+        crate::runtime::state::GuestWiring::quiet(caps, &console),
     );
 
     ShimEnv {
@@ -174,11 +174,11 @@ async fn a_fetch_start_for_a_domain_that_is_no_bare_host_is_an_invalid_argument(
         cancel: true,
     };
     env.state.current_owner = Some(RequestOwner::Gadget);
-    env.state.requests = Some(Arc::new(RequestTable::new(
+    env.state.requests = Arc::new(RequestTable::new(
         Arc::new(AtomicU64::new(0)),
         crate::runtime::clock::FakeClock::new(),
         |_| {},
-    )));
+    ));
 
     let error = wit::Host::start_fetch(&mut env.state, "https://example.com".into())
         .expect_err("a URL is no domain");

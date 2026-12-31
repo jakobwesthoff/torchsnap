@@ -21,7 +21,7 @@
 // write.
 // =========================================================
 
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 use torchsnap_ui_kit::Icon;
 
 use torchsnap_gadget_manifest::ItemId;
@@ -72,7 +72,7 @@ pub struct PublishedCatalog {
     state: RwLock<Published>,
     console: Log,
     /// Who hears that the list reads differently.
-    sink: OnceLock<Arc<dyn GadgetEffectSink>>,
+    sink: Arc<dyn GadgetEffectSink>,
 }
 
 /// What the host did with one publish, as the gadget is told.
@@ -109,27 +109,30 @@ pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<SentEntry>, Refu
 }
 
 impl PublishedCatalog {
-    /// An empty catalog whose records go to `console`.
-    pub fn new(console: Log) -> Self {
+    /// An empty catalog whose records go to `console` and whose changes
+    /// `sink` hears of.
+    pub fn new(console: Log, sink: Arc<dyn GadgetEffectSink>) -> Self {
         Self {
             state: RwLock::default(),
             console,
-            sink: OnceLock::new(),
+            sink,
         }
     }
 
-    /// The host that hears of [`Self::changed`]. Set once, when the
-    /// instance's slot builds the instance.
-    pub fn set_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
-        torchsnap_base::best_effort::discard(self.sink.set(sink), "a slot hands the sink once");
+    /// An empty catalog whose changes nobody hears of.
+    #[cfg(test)]
+    pub(crate) fn unheard(console: Log) -> Self {
+        let links = torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+            &torchsnap_gadget_manifest::test_support::gid("unheard"),
+            console.clone(),
+        );
+        Self::new(console, links.effects)
     }
 
     /// Tell the host that the list reads differently now, so it matches the
-    /// query on screen again. Without a host there is nobody to tell.
+    /// query on screen again.
     pub fn changed(&self) {
-        if let Some(sink) = self.sink.get() {
-            sink.catalog_changed();
-        }
+        self.sink.catalog_changed();
     }
 
     /// Replace the whole list with the entries of `tree`. A tree the

@@ -44,9 +44,11 @@ use crate::runtime::clock::SystemClock;
 use crate::runtime::instance::{GuestCallFailed, Traced, is_guest_call_failure};
 use crate::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use crate::runtime::requests::RequestTable;
+use crate::runtime::wiring::InstanceWiring;
 use crate::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 use torchsnap_gadget_services::host_api::views::{EndReason, ViewSessions};
+use torchsnap_storage::GuestDatabase;
 
 mod instance_slot;
 mod migration_watch;
@@ -288,7 +290,7 @@ impl WasmGadgetBridge {
     /// Construction is cheap — no WASM compilation happens
     /// here. The `CachedComponent` compiles (or deserializes
     /// from the `compile_cache` directory) on first `acquire()`, which is
-    /// triggered by `ensure_instance()` during `enable()`. The app passes
+    /// triggered by `start_instance()` during `enable()`. The app passes
     /// the gadget's [`torchsnap_base::app_dirs::compile_cache_dir`].
     pub fn new(
         manifest: Manifest,
@@ -354,10 +356,10 @@ impl WasmGadgetBridge {
         })
     }
 
-    /// Return a clone of the live instance, creating one
-    /// via `runtime.instantiate` if the slot is empty.
-    fn ensure_instance(&self) -> anyhow::Result<Arc<WasmGadgetInstance>> {
-        self.slot.ensure_instance()
+    /// Puts an instance without a database into the slot, as a start does.
+    #[cfg(test)]
+    fn start_instance(&self) -> anyhow::Result<Arc<WasmGadgetInstance>> {
+        self.slot.start_instance(None)
     }
 
     /// Take the instance out of the slot. The caller must

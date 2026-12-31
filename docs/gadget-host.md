@@ -148,6 +148,22 @@ For that its constructor receives, beside the capabilities, the gadget's
   also hears that the gadget's catalog, the entries it keeps ready for the
   search, changed.
 
+### What a new part needs
+
+The parts inside a gadget get what they need the same way, when they are
+built. A WASM gadget's instance, the one running copy of its component,
+receives in one value what it works with, such as its database connection,
+the gadget's files and the places it reports to. When a new part needs
+something from outside, we recommend you pass it to the constructor too.
+With a field that stays empty until a later call fills it, every reader of
+the field has to handle the time before that call.
+
+The exception is two parts that need each other. An instance reports to its
+lane, the queue that feeds events to the gadget one call at a time, such as
+actions, setting changes and timer ticks. The lane in turn calls the
+instance. So both are built first, and the instance learns of the lane
+afterwards.
+
 ## Turning a gadget on and off
 
 Every gadget has a switch, the setting `enabled.<id>`, and the host owns
@@ -229,11 +245,9 @@ A gadget may still be running a call when the switch goes off, so the bridge
 stops it in steps (`tear_down_by` in `bridge/teardown.rs`).
 
 First the bridge lets go of the gadget's instance, and the instance's
-lane closes. The lane is the queue that feeds events to the gadget one
-call at a time, such as actions, setting changes and timer ticks. Closing
-it drops the queued events, stops the timers, ends the clipboard subscription
-and cancels the requests the gadget started. The gadget's prefixes stop routing
-at the same moment.
+lane closes. Closing it drops the queued events, stops the timers, ends the
+clipboard subscription and cancels the requests the gadget started. The
+gadget's prefixes stop routing at the same moment.
 
 A call that already runs then gets time to end:
 

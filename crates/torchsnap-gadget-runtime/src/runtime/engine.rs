@@ -38,11 +38,14 @@ use super::compiler::{CompileSlots, Compiler, compile_in_helper, compile_slots};
 use super::epoch::{CallTiming, EpochTicker, Verdict};
 use super::exports::GadgetExports;
 use super::guest_output::GuestOutputs;
-use super::instance::{CallBounds, SlowReport, WasmGadgetInstance, bound_hit};
+use super::instance::{CallBounds, HostWiring, SlowReport, WasmGadgetInstance, bound_hit};
 use super::into_anyhow;
 use super::limits::{CallClass, GuestLimits};
 use super::slow::SlowWatch;
 use super::state::GadgetState;
+use super::state::GuestWiring;
+use super::wiring::InstanceWiring;
+use crate::published_catalog::PublishedCatalog;
 
 /// The call reached its epoch deadline: stop it when it used its time,
 /// otherwise look again when the time it has left is up.
@@ -261,12 +264,12 @@ impl WasmRuntime {
     /// (`CachedComponent::instantiate` wraps it in an
     /// operation). Tests that call this directly pass the
     /// handle of a collector that is off.
-    pub fn instantiate(
+    pub(crate) fn instantiate(
         &self,
         gadget_id: &GadgetId,
         component: &Component,
         log: &Log,
-        caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
+        wiring: InstanceWiring,
     ) -> anyhow::Result<WasmGadgetInstance> {
         let mut linker = Linker::<GadgetState>::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
@@ -291,7 +294,27 @@ impl WasmRuntime {
             .stderr(output.stderr.clone())
             .build();
 
-        let state = GadgetState::new(gadget_id.clone(), wasi, console, output, caps, &self.limits);
+        let published = Arc::new(PublishedCatalog::new(console.clone(), wiring.catalog_sink));
+        let host_wiring = HostWiring {
+            slow_report: SlowReport::new(console.clone(), Some(wiring.notes)),
+            on_idle: wiring.on_idle,
+            probe: wiring.probe,
+        };
+        let state = GadgetState::new(
+            gadget_id.clone(),
+            wasi,
+            console,
+            output,
+            &self.limits,
+            GuestWiring {
+                caps: wiring.caps,
+                source: Some(wiring.source),
+                database: wiring.database.map(Arc::new),
+                requests: wiring.requests,
+                notify: wiring.notify,
+                published,
+            },
+        );
 
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -311,7 +334,7 @@ impl WasmRuntime {
         let console = log.for_gadget(gadget_id.as_str());
         let mut running = self
             .timing
-            .begin_instantiation(&mut store, Arc::new(SlowReport::new(console.clone())));
+            .begin_instantiation(&mut store, Arc::new(SlowReport::new(console.clone(), None)));
 
         // `Gadget::instantiate` would demand every export of the world, so
         // the exports are loaded one interface at a time below.
@@ -345,6 +368,7 @@ impl WasmRuntime {
             exports,
             console,
             Arc::clone(&self.timing),
+            host_wiring,
         ))
     }
 }

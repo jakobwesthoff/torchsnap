@@ -11,6 +11,7 @@
 // the grant checks, the caps, the cancel, the stamp a completion carries.
 // =========================================================
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -61,15 +62,6 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
         )));
     });
     edit_caps(&mut state, edit);
-    let instance = runtime
-        .instantiate(
-            &gid("async-gadget"),
-            &component,
-            &quiet_console(),
-            state.caps().clone(),
-        )
-        .expect("instantiate the async fixture");
-
     let clock = FakeClock::new();
     let (sender, completions) = mpsc::channel();
     let sender = Mutex::new(sender);
@@ -84,7 +76,17 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
                 .expect("the test listens");
         },
     ));
-    instance.set_requests(table);
+    let instance = runtime
+        .instantiate(
+            &gid("async-gadget"),
+            &component,
+            &quiet_console(),
+            InstanceWiring {
+                requests: table,
+                ..InstanceWiring::quiet(state.caps().clone())
+            },
+        )
+        .expect("instantiate the async fixture");
     instance.enable().expect("the fixture enables");
     // The first update hands over what `start` and the boot task asked for,
     // and the boot task's own completion has nothing left to tell.
@@ -153,8 +155,7 @@ impl Rig {
     /// The table the instance's requests live in.
     fn table(&self) -> Arc<RequestTable> {
         self.instance
-            .with_state_mut(|state| state.requests.clone())
-            .expect("the rig installs a table")
+            .with_state_mut(|state| Arc::clone(&state.requests))
     }
 
     fn stamp(&self, value: u64) -> Stamp {
@@ -269,16 +270,6 @@ fn cancelling_a_task_frees_its_request_slot() {
         0,
         "the cancelled sleep gave its slot back"
     );
-}
-
-#[test]
-fn a_start_with_no_table_is_refused() {
-    let rig = rig();
-    rig.instance.with_state_mut(|state| state.requests = None);
-
-    rig.act("sleeps:2");
-
-    assert_eq!(rejected(&rig.log()), 2);
 }
 
 #[test]

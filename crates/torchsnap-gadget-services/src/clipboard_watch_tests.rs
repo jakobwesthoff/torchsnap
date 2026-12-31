@@ -59,6 +59,15 @@ impl Listener {
     }
 }
 
+/// Notes about `id` that nobody reads.
+fn quiet_notes(id: &str) -> HostNotes {
+    HostNotes::new(
+        &gid(id),
+        Arc::default(),
+        torchsnap_base::console::testing::quiet_console(),
+    )
+}
+
 impl Rig {
     /// Subscribes `id` and brings the watch up to date on this thread, so a
     /// test does not wait for the pool.
@@ -69,7 +78,7 @@ impl Rig {
         let notes = HostNotes::new(&gid(id), Arc::clone(&self.status), console);
         let subscription = self.service.subscribe(
             gid(id),
-            Some(notes),
+            notes,
             Arc::new(move |number| into.lock().expect("not poisoned").push(number)),
         );
         self.service.update_watch();
@@ -301,7 +310,9 @@ fn subscribing_opens_the_watch_and_dropping_the_subscription_closes_it() {
         }
     };
 
-    let subscription = rig.service.subscribe(gid("first"), None, Arc::new(|_| {}));
+    let subscription = rig
+        .service
+        .subscribe(gid("first"), quiet_notes("first"), Arc::new(|_| {}));
     wait_until(true);
     drop(subscription);
     wait_until(false);
@@ -449,7 +460,7 @@ fn a_subscription_dropped_inside_the_callback_returns() {
     let (dropped, was_dropped) = mpsc::channel();
     let subscription = rig.service.subscribe(
         gid("first"),
-        None,
+        quiet_notes("first"),
         Arc::new(move |_| {
             drop(inside.lock().expect("not poisoned").take());
             dropped.send(()).expect("the test waits");
@@ -474,7 +485,7 @@ fn a_subscription_dropped_while_a_callback_runs_returns() {
     let released = Mutex::new(released);
     let subscription = rig.service.subscribe(
         gid("first"),
-        None,
+        quiet_notes("first"),
         Arc::new(move |_| {
             running.send(()).expect("the test waits");
             // Ends the wait also when the test fails and drops `release`.

@@ -134,6 +134,16 @@ pub(super) fn async_bridge_edited(
     context: Log,
     edit: impl FnOnce(&mut torchsnap_gadget_manifest::Manifest),
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+    async_bridge_with_settings(dir, context, edit, None)
+}
+
+/// [`async_bridge_edited`] whose gadget reads `settings`.
+pub(super) fn async_bridge_with_settings(
+    dir: &std::path::Path,
+    context: Log,
+    edit: impl FnOnce(&mut torchsnap_gadget_manifest::Manifest),
+    settings: Option<Arc<torchsnap_gadget_services::caps::SettingsCap>>,
+) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let service =
         torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService::new(
@@ -149,6 +159,7 @@ pub(super) fn async_bridge_edited(
         http: Some(Arc::new(
             torchsnap_gadget_services::caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
         )),
+        settings,
         ..test_caps_inner()
     });
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
@@ -1006,7 +1017,7 @@ pub(super) fn target_rig_over(
         SubscriptionSources {
             timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
             link: Arc::new(LaneLink::default()),
-            clipboard: clipboard.map(|cap| (cap, None)),
+            clipboard: clipboard.map(|cap| (cap, bridge.slot.host_links.notes.clone())),
         },
         ViewTrees::new(bridge.slot.gadget_id.clone()),
     );

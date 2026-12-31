@@ -37,11 +37,11 @@ fn state_with_file_mirror(collector: &Collector) -> (GadgetState, Arc<Mutex<Vec<
             cancel: true,
         },
         current_owner: Some(RequestOwner::Gadget),
-        requests: Some(Arc::new(RequestTable::new(
+        requests: Arc::new(RequestTable::new(
             Arc::new(AtomicU64::new(0)),
             FakeClock::new(),
             |_| {},
-        ))),
+        )),
         ..GadgetState::default_for_test()
     };
     super::super::test_support::edit_caps(&mut state, |caps| {
@@ -159,7 +159,7 @@ fn a_started_http_request_sends_the_headers_and_body_of_the_wit_request() {
             cancel: true,
         },
         current_owner: Some(RequestOwner::Gadget),
-        requests: Some(Arc::new(RequestTable::new(
+        requests: Arc::new(RequestTable::new(
             Arc::new(AtomicU64::new(0)),
             FakeClock::new(),
             move |completion| {
@@ -169,7 +169,7 @@ fn a_started_http_request_sends_the_headers_and_body_of_the_wit_request() {
                     .send(completion)
                     .expect("the test listens");
             },
-        ))),
+        )),
         ..GadgetState::default_for_test()
     };
     super::super::test_support::edit_caps(&mut state, |caps| {
@@ -258,7 +258,7 @@ fn a_start_refusal_arrives_typed_for_a_private_address_under_the_wildcard() {
 async fn a_start_past_the_network_cap_arrives_as_busy_with_the_caps_text() {
     let collector = Collector::new(true);
     let (mut state, _) = state_with_file_mirror(&collector);
-    let table = state.requests.clone().expect("the state has a table");
+    let table = Arc::clone(&state.requests);
     // 4 run and 32 wait; none of them ever finishes.
     for n in 0..36 {
         let work = Work::new(Kind::Http, std::future::pending(), Stop::Drop);
@@ -427,7 +427,7 @@ async fn a_command_outcome_is_taken_once_by_its_own_interface() {
             cancel: true,
         },
         current_owner: Some(RequestOwner::Gadget),
-        requests: Some(table),
+        requests: table,
         ..GadgetState::default_for_test()
     };
     super::super::test_support::edit_caps(&mut state, |caps| {
@@ -487,7 +487,7 @@ async fn a_fetch_outcome_is_taken_by_take_fetch_and_by_no_other_take() {
             cancel: true,
         },
         current_owner: Some(RequestOwner::Gadget),
-        requests: Some(Arc::clone(&table)),
+        requests: Arc::clone(&table),
         ..GadgetState::default_for_test()
     };
     let id = table
@@ -534,7 +534,7 @@ fn state_for(owner: Option<RequestOwner>) -> (GadgetState, Arc<RequestTable>) {
             cancel: true,
         },
         current_owner: owner,
-        requests: Some(Arc::clone(&table)),
+        requests: Arc::clone(&table),
         ..GadgetState::default_for_test()
     };
     (state, table)

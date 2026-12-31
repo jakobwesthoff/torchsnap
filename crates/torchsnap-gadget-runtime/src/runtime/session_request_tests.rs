@@ -14,6 +14,7 @@
 // it carried, and what happened to the request when the session closed.
 // =========================================================
 
+use crate::runtime::wiring::InstanceWiring;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -137,16 +138,6 @@ fn rig() -> Rig {
             "*".into(),
         ])));
     });
-    let instance = Arc::new(
-        runtime
-            .instantiate(
-                &gid("async-view-gadget"),
-                &component,
-                &quiet_console(),
-                state.caps().clone(),
-            )
-            .expect("instantiate the fixture"),
-    );
     let clock = FakeClock::new();
     let link = Arc::new(LaneLink::default());
     let table = Arc::new(RequestTable::new(
@@ -157,7 +148,19 @@ fn rig() -> Rig {
             move |completion| link.completed(completion)
         },
     ));
-    instance.set_requests(Arc::clone(&table));
+    let instance = Arc::new(
+        runtime
+            .instantiate(
+                &gid("async-view-gadget"),
+                &component,
+                &quiet_console(),
+                InstanceWiring {
+                    requests: Arc::clone(&table),
+                    ..InstanceWiring::quiet(state.caps().clone())
+                },
+            )
+            .expect("instantiate the fixture"),
+    );
     instance.enable().expect("the fixture enables");
 
     let collector = Collector::new(true);
@@ -719,7 +722,7 @@ fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<d
                 &gid(name),
                 &component,
                 &quiet_console(),
-                state.caps().clone(),
+                InstanceWiring::quiet(state.caps().clone()),
             )
             .expect("instantiate the fixture"),
     );

@@ -115,7 +115,7 @@ impl WasmGadgetBridge {
         };
 
         // `gadget.compile` writes the error when preparing fails.
-        let instance = self.ensure_instance()?;
+        let instance = self.slot.start_instance(database)?;
 
         if self.slot.abort_requested.load(Ordering::SeqCst) {
             self.slot.fail_start(instance, false);
@@ -125,11 +125,6 @@ impl WasmGadgetBridge {
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
             self.slot.fail_start(instance, false);
             return Err(error);
-        }
-
-        instance.set_gadget_source(Arc::clone(&self.slot.source));
-        if let Some(database) = database {
-            instance.set_sql_storage(database);
         }
 
         // The instance wrote the `gadget.enable` record, an Error

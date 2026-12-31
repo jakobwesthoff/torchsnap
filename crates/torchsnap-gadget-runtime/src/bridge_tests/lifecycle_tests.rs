@@ -307,7 +307,7 @@ fn guest_enable_failure_reports_err() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge construction");
 
-    let instance = bridge.ensure_instance().expect("instantiate");
+    let instance = bridge.start_instance().expect("instantiate");
     assert!(instance.enable().is_err());
 
     drop(instance);
@@ -321,7 +321,7 @@ fn guest_enable_failure_carries_the_gadgets_message() {
     let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge construction");
 
     let error = bridge
-        .ensure_instance()
+        .start_instance()
         .expect("instantiate")
         .enable()
         .expect_err("the fixture's enable fails");
@@ -398,22 +398,27 @@ api = "0.19"
     // Construction is lazy — the error surfaces on first
     // acquire/instantiate, not at bridge construction time.
     let bridge = result.expect("lazy construction succeeds");
-    assert!(bridge.ensure_instance().is_err());
+    assert!(bridge.start_instance().is_err());
 }
 
 #[test]
-fn ensure_instance_creates_and_is_idempotent() {
+fn a_second_start_of_an_instance_is_an_error() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
 
-    let first = bridge.ensure_instance().expect("first ensure");
+    let first = bridge.start_instance().expect("first start");
     assert!(bridge.instance_is_some());
+    let lane = bridge.lane().expect("a start builds a lane");
 
-    let second = bridge.ensure_instance().expect("second ensure");
+    let error = bridge.start_instance().err().expect("the slot is occupied");
     assert!(
-        Arc::ptr_eq(&first, &second),
-        "repeated ensure_instance should return the same Arc"
+        format!("{error:#}").contains("has an instance already"),
+        "{error:#}"
     );
+    let kept = bridge.slot.current_instance().expect("the first instance");
+    assert!(Arc::ptr_eq(&first, &kept), "the first instance stays");
+    let kept = bridge.lane().expect("the first lane");
+    assert!(Arc::ptr_eq(&lane, &kept), "the first lane stays");
 }
 
 #[test]
@@ -423,7 +428,7 @@ fn take_instance_clears_slot() {
 
     assert!(bridge.take_instance().is_none());
 
-    bridge.ensure_instance().expect("create instance");
+    bridge.start_instance().expect("create instance");
     assert!(bridge.instance_is_some());
 
     assert!(bridge.take_instance().is_some());
@@ -438,13 +443,13 @@ fn re_instantiate_after_take_produces_new_instance() {
     // Keep `first` alive across the comparison. Its `ArcInner`
     // slot stays occupied, so the allocator must hand `second`
     // a different address — making `Arc::ptr_eq` a well-defined
-    // identity check. Dropping `first` before re-ensuring would
+    // identity check. Dropping `first` before starting again would
     // free the slot and let the allocator legally reuse the
     // same address, turning this into an allocator-dependent
     // flake rather than a real invariant.
-    let first = bridge.ensure_instance().expect("first ensure");
+    let first = bridge.start_instance().expect("first start");
     let _ = bridge.take_instance();
-    let second = bridge.ensure_instance().expect("second ensure");
+    let second = bridge.start_instance().expect("second start");
 
     assert!(
         !Arc::ptr_eq(&first, &second),
@@ -491,7 +496,7 @@ fn instance_drop_releases_memory() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
 
-    let instance = bridge.ensure_instance().expect("instantiate");
+    let instance = bridge.start_instance().expect("instantiate");
     let weak = bridge.instance_weak().expect("weak snapshot");
     assert!(weak.upgrade().is_some());
 

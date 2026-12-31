@@ -43,7 +43,7 @@ struct State {
 struct Subscriber {
     /// Which subscription of the gadget this is.
     serial: u64,
-    notes: Option<HostNotes>,
+    notes: HostNotes,
     changed: Changed,
 }
 
@@ -103,7 +103,7 @@ impl ClipboardWatchService {
     pub fn subscribe(
         self: &Arc<Self>,
         gadget: GadgetId,
-        notes: Option<HostNotes>,
+        notes: HostNotes,
         changed: Arc<dyn Fn(u64) + Send + Sync>,
     ) -> ClipboardSubscription {
         let (serial, replaced) = {
@@ -229,7 +229,7 @@ impl ClipboardWatchService {
         let notes = state
             .subscribers
             .values()
-            .filter_map(|subscriber| subscriber.notes.as_ref());
+            .map(|subscriber| &subscriber.notes);
         match opened {
             Ok(handle) => {
                 *watch = Some(handle);
@@ -318,8 +318,8 @@ impl Drop for ClipboardSubscription {
             }
             subscriber = state.subscribers.remove(&self.gadget);
             state.waiting.leave(&self.gadget);
-            if let Some(notes) = subscriber.as_ref().and_then(|one| one.notes.as_ref()) {
-                notes.clear(
+            if let Some(subscriber) = &subscriber {
+                subscriber.notes.clear(
                     HostNoteKind::ClipboardWatch,
                     "The gadget no longer watches the clipboard",
                 );

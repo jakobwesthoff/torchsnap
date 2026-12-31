@@ -36,6 +36,7 @@ use wasmtime::component::Component;
 
 use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
+use super::wiring::InstanceWiring;
 use torchsnap_base::console::{Level, Log, Operation};
 use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
@@ -47,7 +48,6 @@ use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 /// on the first `acquire()` call.
 pub struct CachedComponent {
     runtime: Arc<WasmRuntime>,
-    log: Log,
     source: Arc<dyn GadgetSource + Send + Sync>,
     /// Cached at construction so the manifest is not re-walked
     /// on every call.
@@ -78,7 +78,6 @@ impl CachedComponent {
         let console = log.for_gadget(gadget_id.as_str());
         Self {
             runtime,
-            log,
             source,
             gadget_id,
             console,
@@ -128,12 +127,12 @@ impl CachedComponent {
     /// ready-to-call gadget instance. One `gadget.compile`
     /// record says how: where the component came from and what
     /// each step cost, "from cold to running".
-    pub fn instantiate(
+    pub(crate) fn instantiate(
         &mut self,
-        caps: std::sync::Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
+        wiring: InstanceWiring,
     ) -> anyhow::Result<WasmGadgetInstance> {
         let op = self.console.op("gadget.compile");
-        match self.instantiate_inner(caps, &op) {
+        match self.instantiate_inner(wiring, &op) {
             Ok(instance) => {
                 op.finish(format!("Prepared {}", self.gadget_id));
                 Ok(instance)
@@ -147,7 +146,7 @@ impl CachedComponent {
 
     fn instantiate_inner(
         &mut self,
-        caps: std::sync::Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
+        wiring: InstanceWiring,
         op: &Operation,
     ) -> anyhow::Result<WasmGadgetInstance> {
         self.acquire_or_explain(op)?;
@@ -157,14 +156,14 @@ impl CachedComponent {
             crate::interface_gate::validate(
                 component,
                 self.runtime.engine(),
-                &caps,
+                &wiring.caps,
                 &self.gadget_id,
             )
         })?;
 
         op.try_time("instantiate", || {
             self.runtime
-                .instantiate(&self.gadget_id, component, &self.log, caps)
+                .instantiate(&self.gadget_id, component, &self.console, wiring)
         })
     }
 
