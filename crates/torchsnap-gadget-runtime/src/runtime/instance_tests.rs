@@ -53,9 +53,10 @@ fn a_slow_call_puts_a_note_on_the_card_and_its_end_clears_it() {
     let shown = slow_note(&notes).expect("the card shows the slow call");
     report.ended("search", Duration::from_millis(3_400), Ended::Returned);
 
-    assert!(
-        shown.starts_with("Its search has run for more than 2 s."),
-        "{shown}"
+    assert_eq!(
+        shown,
+        "Its search has run for more than 2 s. Searches skip the gadget until the call \
+         ends, and Torchsnap stops the call if it runs longer than 60 s."
     );
     assert_eq!(slow_note(&notes), None, "the call is over");
 }

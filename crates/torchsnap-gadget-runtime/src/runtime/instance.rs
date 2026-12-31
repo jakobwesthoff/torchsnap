@@ -530,7 +530,7 @@ impl SlowReport {
 fn slow_text(call: &str, slow_after: Duration, stop_at: Duration) -> String {
     format!(
         "Its {call} has run for more than {}. Searches skip the gadget until the call ends, \
-         and Torchsnap turns the gadget off if the call runs longer than {}.",
+         and Torchsnap stops the call if it runs longer than {}.",
         describe_duration(slow_after),
         describe_duration(stop_at)
     )
