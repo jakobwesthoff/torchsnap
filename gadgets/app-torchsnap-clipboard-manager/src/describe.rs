@@ -148,11 +148,12 @@ fn picture_title(picture: &Picture) -> String {
         ImageFormat::Gif => "GIF".to_owned(),
         ImageFormat::Tiff => "TIFF".to_owned(),
         ImageFormat::Bmp => "BMP".to_owned(),
-        // `image/heic`, `public.heic` and `image/svg+xml` give HEIC, HEIC and
-        // SVG.
+        // `image/heic`, `public.heic`, `image/svg+xml` and `public.svg-image`
+        // give HEIC, HEIC, SVG and SVG.
         ImageFormat::Other(name) => {
             let last = name.rsplit(['/', '.']).next().unwrap_or_default();
-            last.split('+').next().unwrap_or_default().to_uppercase()
+            let short = last.split('+').next().unwrap_or_default();
+            short.strip_suffix("-image").unwrap_or(short).to_uppercase()
         }
     };
     if short.is_empty() {

@@ -70,12 +70,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The clipboard history shows a small preview of each copied picture, also of a
   photo with dozens of megapixels. It appears a moment after the copy, and
   pasting still gives the picture as you copied it. A picture in a format
-  Torchsnap can't read, such as AVIF, has no preview, and its title names the
-  format.
-- On Linux, the clipboard history keeps a copied picture in the format its app
-  wrote, such as JPEG or WebP, and pastes it unchanged. Before, it kept only
-  PNG pictures. For gadget authors: such a copy arrives with that format in
-  `ClipFormat::Image`.
+  Torchsnap can't read, such as HEIC or AVIF, has no preview, and its title
+  names the format.
+- The clipboard history keeps a copied picture in the format its app wrote,
+  such as JPEG, WebP or HEIC, and pastes it unchanged, a 16-bit or grayscale
+  PNG too. Before, Torchsnap turned each picture into an 8-bit PNG on macOS and
+  kept only PNG pictures on Linux. For gadget authors: such a copy arrives with
+  that format in `ClipFormat::Image`, and a picture your gadget copies now
+  reaches the clipboard unchanged on macOS too.
 - On macOS, copied files show a file icon in the clipboard history, no longer
   the picture Finder copies with them.
 - While a gadget starts, you can't change its switch in Settings. If the start
@@ -109,10 +111,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, the clipboard history keeps at most 512 MiB of one copy. An app can
   offer the same copy in several formats, such as plain and formatted text, and
   a format that no longer fits is left out.
-- On macOS, a picture that an app copies as a PNG stays as it is. The clipboard
-  history keeps it and pastes it unchanged, a 16-bit or grayscale one too. Before,
-  Torchsnap turned such a picture into an 8-bit colour one. An image another
-  gadget copies also goes onto the clipboard as the PNG it is.
 - Torchsnap overwrites what a gadget deletes from its database. Before, deleted
   content stayed readable in the database file until SQLite used the space
   again. A copy can still remain for a while, and `db.vacuum()` clears it. A

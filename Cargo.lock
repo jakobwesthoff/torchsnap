@@ -1197,7 +1197,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccca87aed733ad598c8a9dc73e18300520963b1dc86eb02019c8681d0158f3d2"
 dependencies = [
  "clipboard-win",
- "image",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -7944,7 +7943,6 @@ name = "torchsnap-clipboard"
 version = "0.0.0"
 dependencies = [
  "clipboard-rs",
- "image",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

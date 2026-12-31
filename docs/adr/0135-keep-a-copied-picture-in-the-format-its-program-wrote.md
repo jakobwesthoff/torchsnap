@@ -24,16 +24,21 @@ converted, at many times the size.
 one format: PNG, JPEG, WebP, GIF, TIFF, BMP or another picture type, by the
 name the system gives it. The bytes are not looked at.
 
-**Which type is read on Linux.** PNG, else WebP, JPEG, GIF, TIFF or BMP, in
-this order, else the first other type whose name starts with `image/` and has
-at most 255 bytes. On X11 the server names at most 64 types the clipboard crate
-does not know, and only when none of the six is offered.
+**Which type is read.** PNG, else WebP, JPEG, GIF, TIFF or BMP, in this order,
+else the first other picture type. Another type whose name is longer than 255
+bytes is not read.
+
+On Linux a picture type is one whose name starts with `image/`. On X11 the server names at most 64 types the clipboard crate does not
+know, and only when none of the six is offered.
+
+On macOS it is a type the system counts as an image. The read looks only at the
+types the writing program put on the pasteboard itself, as macOS adds a TIFF of
+its own. With files in the copy it leaves out `com.apple.icns`, which is
+Finder's icon of the file.
 
 **Writing uses the same test.** A gadget names the format of the picture it
 writes. A name that would not be read as a picture type is refused, so that no
 gadget writes the mark of a password manager or a text type this way.
-
-**macOS** gives a PNG until its read takes the program's own types.
 
 **A part of the newest entry** (ADR 124) has the same picture format.
 

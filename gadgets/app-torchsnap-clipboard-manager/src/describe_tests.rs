@@ -108,6 +108,7 @@ fn a_picture_that_cannot_be_read_is_named_by_its_format() {
         (other("image/heic"), "Image (HEIC)"),
         (other("public.heic"), "Image (HEIC)"),
         (other("image/svg+xml"), "Image (SVG)"),
+        (other("public.svg-image"), "Image (SVG)"),
         (other("odd/"), "Image"),
     ] {
         assert_eq!(

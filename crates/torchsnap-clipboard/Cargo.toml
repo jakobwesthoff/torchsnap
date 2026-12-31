@@ -23,15 +23,11 @@ x11rb = { version = "0.13", features = ["xfixes"] }
 wl-clipboard-rs = { version = "0.9.5", features = ["dlopen"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-clipboard-rs = "0.3.6"
+clipboard-rs = { version = "0.3.6", default-features = false }
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem"] }
 objc2-foundation = "0.3"
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
-
-# The tests make the images of their fake pasteboard with it.
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [lints.clippy]
 unwrap_used = "deny"

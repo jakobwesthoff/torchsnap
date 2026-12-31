@@ -15,6 +15,9 @@ mod error;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+// Compiled for the tests of every system, so that they run without a Mac.
+#[cfg(any(target_os = "macos", test))]
+mod macos_picture_types;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod marks;
 mod watch_handle;
@@ -37,9 +40,10 @@ use std::time::Duration;
 /// first, even a small one.
 pub const MAX_CHANGE_BYTES: usize = 512 * 1024 * 1024;
 
-/// The first bytes of every PNG.
-#[cfg(target_os = "macos")]
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The longest name of a picture type that is read, and on Linux written. It
+/// is the bound the gadget API has for the name.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+const MAX_TYPE_NAME_BYTES: usize = 255;
 
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,8 +78,8 @@ pub enum ClipContent {
     /// Absolute paths, as the system gives them. On Linux a path keeps
     /// its bytes, also when they are not UTF-8.
     Files(Vec<PathBuf>),
-    /// A picture, as the bytes of its format. On Linux a read takes them as
-    /// the type they are offered in says; on macOS it gives a PNG only.
+    /// A picture, as the bytes of its format. A read takes them as the type
+    /// they are offered in says and does not look at them.
     Image {
         format: ImageFormat,
         bytes: Vec<u8>,

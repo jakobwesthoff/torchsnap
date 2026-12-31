@@ -15,10 +15,13 @@ picture its bytes with their `ImageFormat`. A change that is Torchsnap's own
 write or concealed arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
-A program often offers a picture in several types, and a read takes one. On
-Linux it takes the first of PNG, WebP, JPEG, GIF, TIFF and BMP that is
-offered, else the first other `image/` type, and the bytes stay as they came.
-On macOS a read gives a PNG.
+A program often offers a picture in several types, and a read takes one. It
+takes the first of PNG, WebP, JPEG, GIF, TIFF and BMP that is offered, else the
+first other picture type, and the bytes stay as they came. On Linux a picture
+type is one that starts with `image/`. On macOS it is one the system counts as
+an image. A read there looks only at the types the program put on the
+pasteboard itself, not at the ones macOS adds, and leaves out the icon of
+copied files.
 
 One change holds at most 512 MiB over all its formats
 (`MAX_CHANGE_BYTES`). When they don't all fit, the first ones in this order
@@ -49,8 +52,8 @@ picture.
   clipboard manager before the process quits; content another window
   holds, GPUI's included, stays with that window.
 - `MacClipboard` (macOS): the general pasteboard, over clipboard-rs
-  for the formats and `NSPasteboard` for the marks. The watch polls
-  `changeCount` every 500 ms.
+  for the formats and `NSPasteboard` for the marks and the picture types the
+  program put there itself. The watch polls `changeCount` every 500 ms.
 
 No constructor reads an environment variable; the libraries connect
 through the environment themselves. On a target other than macOS and

@@ -11,6 +11,7 @@
 //! first other picture type. `STRING` is Latin-1 under ICCCM, so it is
 //! neither read nor written.
 
+use crate::MAX_TYPE_NAME_BYTES;
 use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
 use crate::linux::marks::{PASSWORD_HINT_TYPE, SECRET_HINT};
@@ -31,10 +32,6 @@ pub(crate) const IMAGE_READ_TYPES: &[&str] = &[
     "image/tiff",
     "image/bmp",
 ];
-
-/// The longest name of a picture type that is read or written. It is the
-/// bound the gadget API has for the name.
-const MAX_TYPE_NAME_BYTES: usize = 255;
 
 /// Whether `name` is taken for a picture type, when reading and when writing.
 fn is_picture_type(name: &str) -> bool {

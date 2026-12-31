@@ -3,18 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The macOS pasteboard: clipboard-rs reads and writes the formats,
-//! `NSPasteboard` gives the marks and the `changeCount` the watch polls.
+//! `NSPasteboard` gives the marks, the picture types the writing app put
+//! there and the `changeCount` the watch polls.
 
 mod marks;
 
 use crate::delivery::Delivery;
+use crate::macos_picture_types::{format_of, picture_type, type_of};
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
 use crate::{
     ClipContent, Clipboard, ClipboardChange, ClipboardError, ImageFormat, MAX_CHANGE_BYTES,
-    OnChange, PNG_SIGNATURE, WriteMarks,
+    OnChange, WriteMarks,
 };
-use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat};
 use objc2_app_kit::NSPasteboard;
 use objc2_foundation::NSString;
@@ -26,9 +27,6 @@ use std::time::Duration;
 /// How often the watch asks for `changeCount`, clipboard-rs's own
 /// interval. macOS sends no notification for a pasteboard change.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
-
-/// The pasteboard type of a PNG, `NSPasteboardTypePNG`.
-const PNG_TYPE: &str = "public.png";
 
 /// The general pasteboard.
 #[derive(Debug, Default)]
@@ -102,18 +100,17 @@ fn context() -> Result<ClipboardContext, ClipboardError> {
     ClipboardContext::new().map_err(ClipboardError::Pasteboard)
 }
 
-/// The type a picture of `format` goes onto the pasteboard as.
-fn picture_type_of(format: &ImageFormat) -> Result<&str, ClipboardError> {
-    Ok(match format {
-        ImageFormat::Png => PNG_TYPE,
-        ImageFormat::Jpeg => "public.jpeg",
-        ImageFormat::Webp => "org.webmproject.webp",
-        ImageFormat::Gif => "com.compuserve.gif",
-        ImageFormat::Tiff => "public.tiff",
-        ImageFormat::Bmp => "com.microsoft.bmp",
-        ImageFormat::Other(name) if is_picture_type(name) => name,
-        ImageFormat::Other(name) => return Err(ClipboardError::NoPictureType(name.clone())),
-    })
+/// The type a write puts a picture of `format` on the pasteboard as. Another
+/// format has to name a picture type the system knows, so that no write sets
+/// the type of a text or a mark this way.
+fn written_type(format: &ImageFormat) -> Result<&str, ClipboardError> {
+    let name = type_of(format);
+    match format {
+        ImageFormat::Other(_) if !is_picture_type(name) => {
+            Err(ClipboardError::NoPictureType(name.to_owned()))
+        }
+        _ => Ok(name),
+    }
 }
 
 /// Whether the system knows `name` as a uniform type of a picture.
@@ -140,7 +137,7 @@ fn pasteboard_content(content: ClipContent) -> Result<ClipboardContent, Clipboar
         // Under its pasteboard type and not as `ClipboardContent::Image`,
         // which clipboard-rs decodes and encodes again.
         ClipContent::Image { format, bytes } => {
-            ClipboardContent::Other(picture_type_of(&format)?.to_owned(), bytes)
+            ClipboardContent::Other(written_type(&format)?.to_owned(), bytes)
         }
     })
 }
@@ -216,7 +213,11 @@ fn change_count() -> isize {
 
 fn read_pasteboard() -> Vec<ClipContent> {
     match context() {
-        Ok(clipboard) => read_contents(&clipboard, MAX_CHANGE_BYTES),
+        Ok(clipboard) => read_contents(
+            &clipboard,
+            &own_picture_types(&NSPasteboard::generalPasteboard()),
+            MAX_CHANGE_BYTES,
+        ),
         Err(error) => {
             log::warn!("open the pasteboard: {error}");
             Vec::new()
@@ -224,16 +225,38 @@ fn read_pasteboard() -> Vec<ClipContent> {
     }
 }
 
+/// The picture types the writing app itself put on the pasteboard, in its
+/// order. macOS adds a TIFF of its own to a picture, which the types of the
+/// pasteboard list and those of its items do not.
+fn own_picture_types(pasteboard: &NSPasteboard) -> Vec<String> {
+    let Some(items) = pasteboard.pasteboardItems() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .flat_map(|item| {
+            item.types()
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        })
+        .filter(|name| is_picture_type(name))
+        .collect()
+}
+
 /// The formats the history keeps. An empty value counts as missing.
 ///
-/// An image is the PNG on the pasteboard, byte for byte, so that it pastes
-/// as it was copied. clipboard-rs's image read decodes and encodes again,
-/// so it only serves a pasteboard without a PNG, such as one with a TIFF.
+/// A picture is read byte for byte in one of `own`, the picture types its
+/// writer offers, so that it pastes as it was copied.
 ///
 /// The formats share `max_bytes` in the order they are read. clipboard-rs
 /// returns a format whole, so one that does not fit into what is left is
 /// read and then left out.
-fn read_contents(clipboard: &impl clipboard_rs::Clipboard, max_bytes: usize) -> Vec<ClipContent> {
+fn read_contents(
+    clipboard: &impl clipboard_rs::Clipboard,
+    own: &[String],
+    max_bytes: usize,
+) -> Vec<ClipContent> {
     let mut contents = Vec::new();
     let mut bytes_left = max_bytes;
     let mut keep = |content: ClipContent, bytes: usize| match bytes_left.checked_sub(bytes) {
@@ -274,36 +297,22 @@ fn read_contents(clipboard: &impl clipboard_rs::Clipboard, max_bytes: usize) -> 
         let bytes = rtf.len();
         keep(ClipContent::Rtf(rtf), bytes);
     }
-    if clipboard.has(ContentFormat::Image)
-        && let Some(png) = copied_png(clipboard).or_else(|| converted_png(clipboard))
+    if let Some(name) = picture_type(own, clipboard.has(ContentFormat::Files))
+        && let Some(picture) = clipboard
+            .get_buffer(name)
+            .ok()
+            .filter(|bytes| !bytes.is_empty())
     {
-        let bytes = png.len();
+        let bytes = picture.len();
         keep(
             ClipContent::Image {
-                format: ImageFormat::Png,
-                bytes: png,
+                format: format_of(name),
+                bytes: picture,
             },
             bytes,
         );
     }
     contents
-}
-
-fn copied_png(clipboard: &impl clipboard_rs::Clipboard) -> Option<Vec<u8>> {
-    clipboard
-        .get_buffer(PNG_TYPE)
-        .ok()
-        .filter(|bytes| bytes.starts_with(PNG_SIGNATURE))
-}
-
-fn converted_png(clipboard: &impl clipboard_rs::Clipboard) -> Option<Vec<u8>> {
-    clipboard
-        .get_image()
-        .ok()
-        .filter(|image| !image.is_empty())
-        .and_then(|image| image.to_png().ok())
-        .map(|png| png.get_bytes().to_vec())
-        .filter(|png| !png.is_empty())
 }
 
 #[cfg(test)]
