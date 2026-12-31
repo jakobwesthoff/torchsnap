@@ -113,25 +113,24 @@ fn set_overwriting(db: &SqlHandle, on: bool) -> Result<(), SqlError> {
     Ok(())
 }
 
-/// Empties both indexes as a whole.
-pub fn empty(transaction: &Transaction) -> Result<(), SqlError> {
-    for index in INDEXES {
-        transaction.execute(
-            &format!("INSERT INTO {index} ({index}) VALUES ('delete-all')"),
-            &[],
-        )?;
-    }
-    Ok(())
-}
-
 /// Merges each index into one part, which drops the text of deleted entries.
 pub fn optimize(db: &SqlHandle) -> Result<(), String> {
+    run_on_each(db, "optimize", "optimize the search index")
+}
+
+/// Empties both indexes and fills them again with the entries there are.
+pub fn rebuild(db: &SqlHandle) -> Result<(), String> {
+    run_on_each(db, "rebuild", "rebuild the search index")
+}
+
+/// Runs the FTS5 command `command` on both indexes.
+fn run_on_each(db: &SqlHandle, command: &str, operation: &str) -> Result<(), String> {
     for index in INDEXES {
         db.execute(
-            &format!("INSERT INTO {index} ({index}) VALUES ('optimize')"),
+            &format!("INSERT INTO {index} ({index}) VALUES ('{command}')"),
             &[],
         )
-        .map_err(failed("optimize the search index"))?;
+        .map_err(failed(operation))?;
     }
     Ok(())
 }

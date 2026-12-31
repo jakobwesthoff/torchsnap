@@ -304,50 +304,53 @@ pub fn remove(db: &SqlHandle, id: &str) -> Result<(), String> {
     .map_err(failed("delete the clipboard entry"))
 }
 
-/// Deletes at most `part` of the entries copied more than `days` before
-/// `now`, the oldest first, and returns how many it deleted. As many as
-/// `part` means that more may be left. Zero days count as one, as they would
-/// delete the whole history.
+/// The time before which entries are past a storage time of `days`. Zero days
+/// count as one, as they would delete the whole history.
+pub fn expired_before(days: u64, now: i64) -> i64 {
+    const SECONDS_PER_DAY: u64 = 86_400;
+    let kept = integer(days.max(1).saturating_mul(SECONDS_PER_DAY));
+    now.saturating_sub(kept)
+}
+
+/// Deletes at most `part` of the entries copied before `before`, the oldest
+/// first, and returns how many it deleted. As many as `part` means that more
+/// may be left.
 ///
 /// The part has its own transaction, so it stays deleted when a later call
 /// runs out of time.
-pub fn delete_expired_part(db: &SqlHandle, days: u64, now: i64, part: i64) -> Result<u64, String> {
-    const SECONDS_PER_DAY: u64 = 86_400;
-    let kept = integer(days.max(1).saturating_mul(SECONDS_PER_DAY));
-    let before = now.saturating_sub(kept);
-
+pub fn delete_part(db: &SqlHandle, before: i64, part: i64) -> Result<u64, String> {
     db.transaction(|transaction| delete_oldest(transaction, before, part))
-        .map_err(failed("delete the expired entries"))
+        .map_err(failed("delete the oldest entries"))
 }
 
-/// Deletes every entry.
-///
-/// The delete trigger would take each entry's text out of the indexes one
-/// by one, which is slow and leaves the text in them. The trigger is dropped
-/// for this transaction, and FTS5 empties the indexes as a whole.
-pub fn clear(db: &SqlHandle) -> Result<(), String> {
-    clear_in_parts(db, ENTRIES_PER_PART)
-}
-
-fn clear_in_parts(db: &SqlHandle, part: i64) -> Result<(), String> {
-    db.transaction(|transaction| {
-        // The migration is the trigger's only home, so its text is read back.
-        let trigger = transaction
-            .query_one(
-                "SELECT sql FROM sqlite_schema
-                 WHERE type = 'trigger' AND name = 'clipboard_entries_delete'",
-                &[],
-            )?
-            .and_then(|row| row.text(0).map(str::to_owned))
-            .ok_or_else(|| SqlError::Other("the delete trigger is missing".to_owned()))?;
-        transaction.execute("DROP TRIGGER clipboard_entries_delete", &[])?;
-        index::empty(transaction)?;
-
-        while delete_oldest(transaction, i64::MAX, part)? > 0 {}
-        transaction.execute(&trigger, &[])
-    })
+/// Notes in the database that every entry it holds has to go, also one whose
+/// copy time lies ahead of the clock.
+pub fn request_clear(db: &SqlHandle) -> Result<(), String> {
+    db.execute(
+        "INSERT OR REPLACE INTO clipboard_clear (id, before)
+         SELECT 1, COALESCE(MAX(copied_at) + 1, 0) FROM clipboard_entries",
+        &[],
+    )
     .map(drop)
-    .map_err(failed("clear the clipboard history"))
+    .map_err(failed("store the request"))
+}
+
+/// The time before which entries go for a "Clear history" that is not done.
+pub fn requested_clear(db: &SqlHandle) -> Result<Option<i64>, String> {
+    let found = db
+        .query_one("SELECT before FROM clipboard_clear", &[])
+        .map_err(failed("read the request"))?;
+    Ok(found.and_then(|row| row.integer(0)))
+}
+
+/// Takes the text of the deleted entries out of the file and ends the request.
+/// The request goes last, so that a stop before it repeats all of this.
+pub fn finish_clear(db: &SqlHandle) -> Result<(), String> {
+    index::rebuild(db)?;
+    vacuum(db)?;
+    db.execute("DELETE FROM clipboard_clear", &[])
+        .map(drop)
+        .map_err(failed("delete the request"))
 }
 
 /// Deletes the blobs of the contents `select` returns as `(entry_id, format)`

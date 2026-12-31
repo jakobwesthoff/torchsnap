@@ -222,20 +222,6 @@ fn a_failed_delete_keeps_the_entry_pastable() {
 }
 
 #[test]
-fn a_failed_clear_keeps_the_entries_pastable() {
-    fail_each_statement(
-        one_captioned,
-        |db, _| clear(db),
-        |db, id| {
-            assert_pastable(db, id, "apple");
-            // The delete trigger is there again.
-            remove(db, id).expect("removes");
-            assert_in_step(db);
-        },
-    );
-}
-
-#[test]
 fn a_failed_retention_cleanup_keeps_the_entries_pastable() {
     fail_each_statement(
         one_captioned,
@@ -272,40 +258,133 @@ fn deleting_an_entry_deletes_its_blobs() {
     assert_whole(&db, &kept, "banana");
 }
 
+/// Deletes the entries of the stored request in parts of `part`.
+fn delete_requested(db: &SqlHandle, part: i64) {
+    let before = requested_clear(db)
+        .expect("the request is read")
+        .expect("a clear was asked for");
+    while delete_part(db, before, part).expect("a part goes") == part.unsigned_abs() {}
+}
+
 #[test]
-fn clearing_deletes_all_blobs_and_the_history_goes_on() {
+fn a_cleared_history_leaves_no_text_and_goes_on() {
     let db = database();
-    let first = copy(&db, NOW, &captioned("apple"));
-    let second = copy(&db, NOW, &captioned("banana"));
+    // The last one has a copy time ahead of the clock.
+    let ids: Vec<String> = [0, 1, 2, 3, 1_000 * DAY]
+        .into_iter()
+        .enumerate()
+        .map(|(n, later)| copy(&db, NOW + later, &captioned(&format!("{MARKER} {n}"))))
+        .collect();
 
-    clear(&db).expect("clear runs");
+    request_clear(&db).expect("the request is stored");
+    delete_requested(&db, 2);
 
-    assert_gone(&db, &first);
-    assert_gone(&db, &second);
     assert_eq!(entries(&db), 0);
+    for id in &ids {
+        assert_gone(&db, id);
+    }
+    // A term of two characters asks the index of words, one of three the other.
+    for term in ["жщ", MARKER] {
+        let listed = matching_seqs(&db, term).expect("the search runs");
+        assert_eq!(listed.len(), ids.len(), "the parts leave the indexes alone");
+    }
+
+    finish_clear(&db).expect("the clear ends");
+
+    assert_eq!(requested_clear(&db), Ok(None));
+    assert_eq!(indexes_holding_the_marker(&db), Vec::<&str>::new());
     assert_in_step(&db);
 
-    let third = copy(&db, NOW, &captioned("cherry"));
-    assert_whole(&db, &third, "cherry");
-    remove(&db, &third).expect("removes through the trigger");
-    assert_gone(&db, &third);
+    let next = copy(&db, NOW, &captioned("cherry"));
+    assert_whole(&db, &next, "cherry");
+    remove(&db, &next).expect("removes through the trigger");
+    assert_gone(&db, &next);
     assert_in_step(&db);
 }
 
 #[test]
-fn clearing_deletes_more_entries_than_one_part_takes() {
+fn entries_moved_or_removed_during_a_clear_leave_the_indexes_in_step() {
     let db = database();
-    let ids: Vec<String> = (0..5)
-        .map(|n| copy(&db, NOW + n, &captioned(&format!("entry {n}"))))
+    let ids: Vec<String> = ["apple", "banana", "cherry", "damson"]
+        .into_iter()
+        .zip(NOW..)
+        .map(|(body, at)| copy(&db, at, &captioned(body)))
         .collect();
+    request_clear(&db).expect("the request is stored");
+    let before = requested_clear(&db).expect("read").expect("asked for");
+    delete_part(&db, before, 1).expect("a part goes");
 
-    clear_in_parts(&db, 2).expect("clear runs");
+    bring_to_front(&db, &ids[1], NOW + 10).expect("moves");
+    remove(&db, &ids[2]).expect("removes");
+    delete_requested(&db, 1);
+    finish_clear(&db).expect("the clear ends");
 
-    assert_eq!(entries(&db), 0);
-    for id in ids {
-        assert_gone(&db, &id);
-    }
-    assert_in_step(&db);
+    assert_eq!(found(&db, ""), ["banana"]);
+    assert_whole(&db, &ids[1], "banana");
+}
+
+#[test]
+fn a_copy_removed_during_a_clear_leaves_no_words() {
+    let db = database();
+    copy_text(&db, NOW, "apple");
+    request_clear(&db).expect("the request is stored");
+    let later = copy_text(&db, NOW + 1, MARKER);
+
+    remove(&db, &later).expect("removes");
+
+    assert_eq!(indexes_holding_the_marker(&db), Vec::<&str>::new());
+}
+
+/// With every entry gone, a new copy gets the number of a deleted one, whose
+/// text is still in the indexes.
+#[test]
+fn a_copy_made_after_the_last_part_can_be_removed_before_the_end() {
+    let db = database();
+    copy_text(&db, NOW, "apple");
+    request_clear(&db).expect("the request is stored");
+    delete_requested(&db, 2);
+
+    let banana = copy(&db, NOW + 1, &captioned("banana"));
+    assert_eq!(found(&db, "banana"), ["banana"]);
+    remove(&db, &banana).expect("removes");
+    let cherry = copy(&db, NOW + 2, &captioned("cherry"));
+    finish_clear(&db).expect("the clear ends");
+
+    assert_whole(&db, &cherry, "cherry");
+    assert_eq!(found(&db, "apple"), Vec::<String>::new());
+    assert_eq!(found(&db, ""), ["cherry"]);
+}
+
+#[test]
+fn a_failed_end_of_a_clear_keeps_the_request() {
+    fail_each_statement(
+        || {
+            let db = database();
+            copy_text(&db, NOW, "apple");
+            request_clear(&db).expect("the request is stored");
+            delete_requested(&db, 2);
+            (db, ())
+        },
+        |db, ()| finish_clear(db),
+        |db, ()| {
+            assert_eq!(requested_clear(db), Ok(Some(NOW + 1)));
+            finish_clear(db).expect("the end runs again");
+            assert_in_step(db);
+        },
+    );
+}
+
+#[test]
+fn a_failed_part_of_a_clear_keeps_its_entries_pastable() {
+    fail_each_statement(
+        || {
+            let (db, id) = one_captioned();
+            request_clear(&db).expect("the request is stored");
+            (db, id)
+        },
+        |db, _| delete_part(db, NOW, 2).map(drop),
+        |db, id| assert_pastable(db, id, "apple"),
+    );
 }
 
 // =========================================================
@@ -679,12 +758,20 @@ fn a_failing_statement_names_what_it_was_part_of() {
         remove(&database_without("clipboard_content"), "e1"),
     );
     assert_failed_at(
-        "delete the expired entries",
+        "delete the oldest entries",
         delete_expired(&database_without("clipboard_content"), 30, NOW),
     );
     assert_failed_at(
-        "clear the clipboard history",
-        clear(&database_without("clipboard_content")),
+        "store the request",
+        request_clear(&database_without("clipboard_clear")),
+    );
+    assert_failed_at(
+        "read the request",
+        requested_clear(&database_without("clipboard_clear")),
+    );
+    assert_failed_at(
+        "rebuild the search index",
+        finish_clear(&database_without("clipboard_fragments")),
     );
     assert_failed_at(
         "count the entries per format",

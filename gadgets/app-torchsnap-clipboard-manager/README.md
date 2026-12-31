@@ -48,9 +48,12 @@ keeps under a key.
   Entries that are past their storage time or that make room for a new copy
   are deleted a faster way, and their words can stay in the database file
   for a while.
+- "Clear history" deletes the entries in parts, the oldest first. The request
+  is stored in the database, so it goes on after a restart. At the end the
+  gadget builds the search indexes anew.
 - After "Clear history" or a new storage time, the gadget cleans up its
-  database: it drops deleted words from the search index and gives free space
-  back to the disk. The statistics say so until it is done.
+  database, so that no deleted words stay in it and free space goes back to
+  the disk. The statistics say so until it is done.
 
 ## Where to change what
 

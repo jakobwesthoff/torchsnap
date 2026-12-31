@@ -50,29 +50,6 @@ fn a_list_of_the_most_entries_is_no_higher_than_the_host_takes() {
 // What a removal leaves in the indexes
 // =========================================================
 
-/// A word in a script no other text of these tests has. FTS5 stores a term
-/// without the beginning it shares with the term before it, so the bytes of
-/// an ordinary word can be missing from an index that holds the word.
-const MARKER: &str = "жщю";
-
-/// Which of [`INDEXES`] hold the bytes of [`MARKER`].
-fn indexes_holding_the_marker(db: &SqlHandle) -> Vec<&'static str> {
-    INDEXES
-        .into_iter()
-        .filter(|index| {
-            db.query(&format!("SELECT block FROM {index}_data"), &[])
-                .expect("read the index")
-                .iter()
-                .filter_map(|row| row.blob(0))
-                .any(|block| {
-                    block
-                        .windows(MARKER.len())
-                        .any(|window| window == MARKER.as_bytes())
-                })
-        })
-        .collect()
-}
-
 fn marked_history() -> (SqlHandle, String) {
     let db = database();
     copy_text(&db, NOW - 40 * DAY, "apple");

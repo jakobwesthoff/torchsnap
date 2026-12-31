@@ -8,14 +8,17 @@ use std::time::Duration;
 use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::logging::Level;
-use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
+use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::{self, ClipboardCopy, Fakes, TestGadget, TestSession};
 use torchsnap_gadget_sdk::time;
 use torchsnap_gadget_ui::ui::Primitive;
 
 use super::*;
+use crate::history;
 use crate::statistics::{self, StatisticsView};
-use crate::test_support::{DAY, blob_of, column, copy_text, found, number, small_gadget};
+use crate::test_support::{
+    DAY, assert_in_step, blob_of, column, copy_text, found, number, small_gadget,
+};
 use crate::view::HistoryView;
 
 #[test]
@@ -67,14 +70,26 @@ fn copied_days_ago(db: &SqlHandle, days: i64, body: &str) -> String {
     copy_text(db, time::now_unix_seconds() - days * DAY, body)
 }
 
-fn more_old_entries_than_one_part(db: &SqlHandle) {
+/// Entries without content, copied one second after another from `since` on,
+/// one more than a part takes.
+fn more_entries_than_one_part(db: &SqlHandle, since: i64) {
     db.execute(
         "WITH RECURSIVE n (at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n LIMIT 1001)
          INSERT INTO clipboard_entries (id, copied_at, primary_format, title, index_text)
-         SELECT 'e' || at, at, 'text', 'old', 'old' FROM n",
-        &[],
+         SELECT 'e' || at, ?1 + at, 'text', 'old', 'old' FROM n",
+        &[SqlValue::from(since)],
     )
     .expect("fill the history");
+}
+
+fn more_old_entries_than_one_part(db: &SqlHandle) {
+    more_entries_than_one_part(db, 0);
+}
+
+/// Like [`more_old_entries_than_one_part`], inside every storage time, so
+/// that only "Clear history" deletes them.
+fn more_recent_entries_than_one_part(db: &SqlHandle) {
+    more_entries_than_one_part(db, time::now_unix_seconds() - 2_000);
 }
 
 fn entries(db: &SqlHandle) -> i64 {
@@ -102,6 +117,20 @@ fn clear_history(gadget: &mut TestGadget<ClipboardGadget>) -> Cmd<Msg> {
 /// Lets the wait before a clean-up pass.
 fn let_the_clean_up_run(gadget: &mut TestGadget<ClipboardGadget>) {
     drop(testing::elapse(gadget, Duration::from_secs(1)));
+}
+
+/// Lets every part of a "Clear history" and the wait before its end pass.
+fn let_the_clear_run(gadget: &mut TestGadget<ClipboardGadget>) {
+    drop(testing::elapse(gadget, Duration::from_secs(2)));
+}
+
+/// Lets the parts of a "Clear history" run, not the wait before its end.
+fn let_the_parts_run(gadget: &mut TestGadget<ClipboardGadget>) {
+    drop(testing::elapse(gadget, Duration::from_millis(50)));
+}
+
+fn requested_clear(db: &SqlHandle) -> Option<i64> {
+    history::requested_clear(db).expect("the request is read")
 }
 
 fn settings_view(gadget: &TestGadget<ClipboardGadget>) -> TestSession<StatisticsView> {
@@ -357,8 +386,8 @@ fn two_changes_within_the_wait_clean_up_once() {
     let (mut gadget, _db) = started();
     drop(change_setting(&mut gadget, "30"));
     drop(change_setting(&mut gadget, "31"));
-    // The third statement of a clean-up is its vacuum.
-    Fakes::current().fail_sql_after(2, injected());
+    // The fourth statement of a clean-up is its vacuum.
+    Fakes::current().fail_sql_after(3, injected());
     Fakes::current().fail_sql_after(2, injected());
 
     let_the_clean_up_run(&mut gadget);
@@ -406,7 +435,8 @@ fn a_clean_up_leaves_the_database_alone_while_entries_still_expire() {
 fn a_failed_optimize_is_a_warning_and_the_vacuum_still_runs() {
     let (mut gadget, _db) = started();
     drop(change_setting(&mut gadget, "30"));
-    Fakes::current().fail_sql_after(0, injected());
+    // The clean-up reads the request before it optimizes.
+    Fakes::current().fail_sql_after(1, injected());
     Fakes::current().fail_sql_after(0, injected());
 
     let_the_clean_up_run(&mut gadget);
@@ -429,7 +459,7 @@ fn a_failed_optimize_is_a_warning_and_the_vacuum_still_runs() {
 // =========================================================
 
 #[test]
-fn clear_history_answers_at_once_and_deletes_after_the_wait() {
+fn clear_history_answers_at_once_and_deletes_afterwards() {
     let (mut gadget, db) = started();
     let id = copied_days_ago(&db, 1, "apple");
 
@@ -443,7 +473,7 @@ fn clear_history_answers_at_once_and_deletes_after_the_wait() {
     assert_eq!(shown(&settings_view(&gadget)), CLEANING);
 
     let before = Fakes::current().notified().len();
-    let_the_clean_up_run(&mut gadget);
+    let_the_clear_run(&mut gadget);
 
     assert_eq!(entries(&db), 0);
     assert_eq!(blob_of(&db, &id, ClipFormat::Text), None);
@@ -470,7 +500,7 @@ fn a_failed_clear_says_why_in_place_of_the_statistics() {
     drop(clear_history(&mut gadget));
     Fakes::current().fail_sql_after(0, injected());
 
-    let_the_clean_up_run(&mut gadget);
+    let_the_clear_run(&mut gadget);
 
     assert_eq!(entries(&db), 1);
     let failed = shown(&settings_view(&gadget));
@@ -478,26 +508,43 @@ fn a_failed_clear_says_why_in_place_of_the_statistics() {
         panic!("one line, got {failed:?}");
     };
     assert!(
-        why.starts_with("Clearing the history failed: clear the clipboard history: "),
+        why.starts_with("Clearing the history failed: read the request: "),
         "{why}"
     );
 
     drop(clear_history(&mut gadget));
-    let_the_clean_up_run(&mut gadget);
+    let_the_clear_run(&mut gadget);
 
     assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
 }
 
 #[test]
-fn turning_the_gadget_off_during_the_wait_does_not_lose_the_clear() {
+fn a_clear_goes_on_after_a_restart() {
     let (mut gadget, db) = started();
     let id = copied_days_ago(&db, 1, "apple");
     drop(clear_history(&mut gadget));
 
     testing::restart(&mut gadget).expect("restarts");
 
+    assert_eq!(entries(&db), 1, "the gadget stops without deleting");
+    assert_eq!(shown(&settings_view(&gadget)), CLEANING);
+
+    let_the_clear_run(&mut gadget);
+
     assert_eq!(entries(&db), 0);
     assert_eq!(blob_of(&db, &id, ClipFormat::Text), None);
+    assert_eq!(requested_clear(&db), None);
+    assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
+}
+
+#[test]
+fn a_request_that_cannot_be_read_fails_the_start() {
+    let (mut gadget, _db) = started();
+    Fakes::current().fail_sql_after(0, injected());
+
+    let error = testing::restart(&mut gadget).expect_err("the start fails");
+
+    assert!(error.contains("read the request: "), "{error}");
 }
 
 #[test]
@@ -511,35 +558,212 @@ fn turning_the_gadget_off_without_a_clear_keeps_the_history() {
 }
 
 #[test]
-fn a_clear_that_fails_while_the_gadget_is_turned_off_is_a_warning() {
-    let (mut gadget, db) = started();
-    copied_days_ago(&db, 1, "apple");
-    drop(clear_history(&mut gadget));
-    Fakes::current().fail_sql_after(0, injected());
-
-    testing::restart(&mut gadget).expect("restarts");
-
-    assert_eq!(entries(&db), 1);
-    let warnings = warnings();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(
-        warnings[0].starts_with("clear the clipboard history: "),
-        "{warnings:?}"
-    );
-}
-
-#[test]
 fn a_change_of_the_storage_time_shows_the_statistics_again_after_a_failed_clear() {
     let (mut gadget, db) = started();
     copied_days_ago(&db, 1, "apple");
     drop(clear_history(&mut gadget));
     Fakes::current().fail_sql_after(0, injected());
-    let_the_clean_up_run(&mut gadget);
+    let_the_clear_run(&mut gadget);
+    assert_eq!(entries(&db), 1);
 
     drop(change_setting(&mut gadget, "60"));
-    let_the_clean_up_run(&mut gadget);
+    let_the_clear_run(&mut gadget);
 
+    assert_eq!(entries(&db), 0);
     assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
+}
+
+#[test]
+fn clearing_goes_part_by_part_and_says_so_until_the_end() {
+    let (mut gadget, db) = started();
+    more_recent_entries_than_one_part(&db);
+    drop(clear_history(&mut gadget));
+
+    // The first part alone: `elapse` would run the whole chain.
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::Expire)));
+
+    assert_eq!(entries(&db), 1);
+    assert_eq!(shown(&settings_view(&gadget)), CLEANING);
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(entries(&db), 0);
+    assert_eq!(requested_clear(&db), None);
+    assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
+}
+
+#[test]
+fn a_copy_made_while_the_history_is_cleared_stays_and_is_found() {
+    let (mut gadget, db) = started();
+    more_recent_entries_than_one_part(&db);
+    drop(clear_history(&mut gadget));
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::Expire)));
+
+    drop(testing::copy(&mut gadget, copied("fresh")));
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(titles(&db), ["fresh"]);
+    assert_eq!(found(&db, "fresh"), ["fresh"]);
+    assert_eq!(requested_clear(&db), None);
+    assert_in_step(&db);
+}
+
+#[test]
+fn a_clean_up_that_falls_due_before_the_first_part_does_not_end_the_clear() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    // Starts a clean-up, which still waits when the history is cleared.
+    drop(change_setting(&mut gadget, "30"));
+    drop(clear_history(&mut gadget));
+
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::CleanUp)));
+
+    assert_eq!(entries(&db), 1);
+    assert!(requested_clear(&db).is_some());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(entries(&db), 0);
+    assert_eq!(requested_clear(&db), None);
+}
+
+#[test]
+fn a_clear_whose_end_failed_is_finished_by_the_timer() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    let_the_parts_run(&mut gadget);
+    // The end reads the request, then rebuilds.
+    Fakes::current().fail_sql_after(1, injected());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(
+        shown(&settings_view(&gadget)),
+        ["Clearing the history failed: rebuild the search index: injected"]
+    );
+    assert!(requested_clear(&db).is_some());
+
+    drop(testing::tick(&mut gadget, "retention"));
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(requested_clear(&db), None);
+    assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
+}
+
+#[test]
+fn a_retry_of_a_failed_clear_tells_the_statistics_at_once() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    let_the_parts_run(&mut gadget);
+    // The end reads the request, then rebuilds.
+    Fakes::current().fail_sql_after(1, injected());
+    let_the_clear_run(&mut gadget);
+    let before = Fakes::current().notified().len();
+
+    // Nothing is left to delete, so only the failure to take back is news.
+    drop(testing::tick(&mut gadget, "retention"));
+
+    assert_eq!(notified_since(before), ["statistics"]);
+    assert_eq!(shown(&settings_view(&gadget)), CLEANING);
+}
+
+#[test]
+fn a_clear_whose_vacuum_failed_is_not_done() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    let_the_parts_run(&mut gadget);
+    // The end reads the request and rebuilds both indexes, then vacuums.
+    Fakes::current().fail_sql_after(3, injected());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(
+        shown(&settings_view(&gadget)),
+        ["Clearing the history failed: vacuum the database: injected"]
+    );
+    assert!(requested_clear(&db).is_some());
+}
+
+#[test]
+fn an_end_of_a_clear_that_cannot_read_the_request_says_so() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    let_the_parts_run(&mut gadget);
+    Fakes::current().fail_sql_after(0, injected());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(
+        shown(&settings_view(&gadget)),
+        ["Clearing the history failed: read the request: injected"]
+    );
+}
+
+#[test]
+fn a_waiting_clean_up_does_not_end_a_clear_whose_part_failed() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    // Starts a clean-up, which still waits when the part fails.
+    drop(change_setting(&mut gadget, "30"));
+    drop(clear_history(&mut gadget));
+    // The part reads the request, then deletes.
+    Fakes::current().fail_sql_after(1, injected());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(entries(&db), 1);
+    assert!(requested_clear(&db).is_some());
+}
+
+#[test]
+fn a_failed_deletion_of_expired_entries_is_a_warning() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 40, "apple");
+    // The part reads the request, then deletes.
+    Fakes::current().fail_sql_after(1, injected());
+
+    drop(testing::tick(&mut gadget, "retention"));
+
+    assert_eq!(warnings(), ["delete the oldest entries: injected"]);
+    assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
+}
+
+#[test]
+fn a_part_of_a_clear_that_fails_is_shown() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    // The part reads the request, then deletes.
+    Fakes::current().fail_sql_after(1, injected());
+
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(entries(&db), 1);
+    assert_eq!(
+        shown(&settings_view(&gadget)),
+        ["Clearing the history failed: delete the oldest entries: injected"]
+    );
+    assert!(warnings().is_empty());
+}
+
+#[test]
+fn a_request_that_cannot_be_stored_is_shown() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    Fakes::current().fail_sql_after(0, injected());
+
+    drop(clear_history(&mut gadget));
+    let_the_clear_run(&mut gadget);
+
+    assert_eq!(entries(&db), 1);
+    assert_eq!(
+        shown(&settings_view(&gadget)),
+        ["Clearing the history failed: store the request: injected"]
+    );
 }
 
 #[test]

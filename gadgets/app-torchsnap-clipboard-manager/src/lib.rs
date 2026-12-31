@@ -47,9 +47,11 @@ const CLEANUP_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Msg {
-    /// Delete one part of the entries past their storage time.
+    /// Delete one part of the entries that have to go: those of a "Clear
+    /// history", else the expired ones.
     Expire,
-    /// Delete what "Clear history" asked for and clean up the database.
+    /// Clean up the database after entries went, and end a "Clear history"
+    /// whose entries are gone.
     CleanUp,
     OpenHistory,
     /// The history view copied the entry with this id to the clipboard again.
@@ -61,12 +63,9 @@ pub struct ClipboardGadget {
     /// From a change that calls for a clean-up of the database until the
     /// clean-up has run.
     cleaning: bool,
-    /// "Clear history" was asked for and has not run yet. A later task can
-    /// replace the one the action started, so the request is kept here.
-    clear_requested: bool,
-    /// Why the last "Clear history" deleted nothing.
+    /// Why the last "Clear history" is not done.
     clear_failed: Option<String>,
-    /// Expired entries are left for a later part.
+    /// Entries that have to go are left for a later part.
     expiring: bool,
 }
 
@@ -74,7 +73,15 @@ impl Gadget for ClipboardGadget {
     type Msg = Msg;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-        Ok((ClipboardGadget::default(), Cmd::none()))
+        // A "Clear history" that the last run did not finish goes on.
+        let clearing = history::requested_clear(&sql_storage::connection())?.is_some();
+        let gadget = ClipboardGadget {
+            cleaning: clearing,
+            expiring: clearing,
+            clear_failed: None,
+        };
+        let next = if clearing { next_part() } else { Cmd::none() };
+        Ok((gadget, next))
     }
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
@@ -94,31 +101,24 @@ impl Gadget for ClipboardGadget {
             GadgetEvent::Msg(Msg::Pasted(id)) => entry_pasted(id),
             GadgetEvent::SettingChanged { key, .. } if key == RETENTION_KEY => {
                 self.cleaning = true;
-                // An earlier "Clear history" that failed would hide the
-                // statistics for as long as the gadget runs.
-                self.clear_failed = None;
                 notify::<StatisticsView>(&Changed);
                 self.expire()
             }
             GadgetEvent::SettingsAction(action) if action == CLEAR_ACTION => {
-                self.cleaning = true;
-                self.clear_requested = true;
-                self.clear_failed = None;
-                notify::<StatisticsView>(&Changed);
-                start_clean_up()
+                match history::request_clear(&sql_storage::connection()) {
+                    Ok(()) => {
+                        self.cleaning = true;
+                        // A clean-up that is due already must not end the
+                        // request before its first part ran.
+                        self.expiring = true;
+                        self.clear_failed = None;
+                        notify::<StatisticsView>(&Changed);
+                        next_part()
+                    }
+                    Err(error) => self.clear_stopped(&error),
+                }
             }
             _ => Cmd::none(),
-        }
-    }
-
-    /// Runs a "Clear history" that still waits, as the task that would run it
-    /// ends with the gadget. The clean-up of the database is left out, since
-    /// the host gives a gadget little time to stop.
-    fn stop(self) {
-        if self.clear_requested
-            && let Err(error) = history::clear(&sql_storage::connection())
-        {
-            warn!("{error}");
         }
     }
 
@@ -141,29 +141,42 @@ impl Gadget for ClipboardGadget {
 }
 
 impl ClipboardGadget {
-    /// Deletes one part of the expired entries. The next part is a message
-    /// of its own, as all of a large history takes longer than the host
-    /// gives one call. A clean-up that is due starts after the last part.
+    /// Deletes one part of the entries that have to go: all of a requested
+    /// "Clear history", else the expired ones. The next part is a message of
+    /// its own, as all of a large history takes longer than the host gives
+    /// one call. A clean-up that is due starts after the last part.
     fn expire(&mut self) -> Cmd<Msg> {
         let part = history::ENTRIES_PER_PART;
-        let days = settings::get(RETENTION_KEY).unwrap_or(DEFAULT_RETENTION_DAYS);
         let db = sql_storage::connection();
-        let deleted = history::delete_expired_part(&db, days, time::now_unix_seconds(), part)
-            .unwrap_or_else(|error| {
+        let clear = match history::requested_clear(&db) {
+            Ok(clear) => clear,
+            Err(error) => return self.clear_stopped(&error),
+        };
+        self.cleaning |= clear.is_some();
+        // A clear that failed runs again here, and one that is no longer
+        // stored has nothing left to say.
+        if self.clear_failed.take().is_some() {
+            notify::<StatisticsView>(&Changed);
+        }
+
+        let before = clear.unwrap_or_else(|| {
+            let days = settings::get(RETENTION_KEY).unwrap_or(DEFAULT_RETENTION_DAYS);
+            history::expired_before(days, time::now_unix_seconds())
+        });
+        let deleted = match history::delete_part(&db, before, part) {
+            Ok(deleted) => deleted,
+            Err(error) if clear.is_some() => return self.clear_stopped(&error),
+            Err(error) => {
                 warn!("{error}");
                 0
-            });
+            }
+        };
         if deleted > 0 {
             history_changed();
         }
         self.expiring = deleted == part.unsigned_abs();
         if self.expiring {
-            Cmd::task("expire", async {
-                // The wait only makes the next part a call of its own, so
-                // one that fails changes nothing.
-                let _ = time::sleep(Duration::ZERO).await;
-                Msg::Expire
-            })
+            next_part()
         } else if self.cleaning {
             start_clean_up()
         } else {
@@ -171,28 +184,53 @@ impl ClipboardGadget {
         }
     }
 
-    /// Deletes what "Clear history" asked for, then makes the database
-    /// small and its search index fast again.
+    /// Makes the database small and its search index fast again, and ends a
+    /// "Clear history" whose entries are gone.
     fn clean_up(&mut self) {
+        // The last part starts another clean-up, which does the slow work
+        // once. After a failed clear none is due.
+        if self.expiring || !self.cleaning {
+            return;
+        }
         let db = sql_storage::connection();
-        if std::mem::take(&mut self.clear_requested)
-            && let Err(error) = history::clear(&db)
-        {
-            self.clear_failed = Some(format!("Clearing the history failed: {error}"));
-        }
-        // Entries that still expire leave more to clean up. The last of their
-        // parts starts another clean-up, which does the slow work once.
-        if !self.expiring {
-            if let Err(error) = index::optimize(&db) {
-                warn!("{error}");
+        let ended = history::requested_clear(&db).and_then(|clear| match clear {
+            Some(_) => history::finish_clear(&db),
+            None => {
+                for step in [index::optimize(&db), history::vacuum(&db)] {
+                    if let Err(error) = step {
+                        warn!("{error}");
+                    }
+                }
+                Ok(())
             }
-            if let Err(error) = history::vacuum(&db) {
-                warn!("{error}");
-            }
+        });
+        if let Err(error) = ended {
+            // The command is empty: the retention timer runs the clear again.
+            drop(self.clear_stopped(&error));
+            return;
         }
-        self.cleaning = self.expiring;
+        self.cleaning = false;
         history_changed();
     }
+
+    /// Says in Settings why "Clear history" is not done. A request that is
+    /// stored stays, and the next run of the retention timer goes on with it.
+    fn clear_stopped(&mut self, error: &str) -> Cmd<Msg> {
+        self.clear_failed = Some(format!("Clearing the history failed: {error}"));
+        self.cleaning = false;
+        self.expiring = false;
+        notify::<StatisticsView>(&Changed);
+        Cmd::none()
+    }
+}
+
+/// Starts the next part. The wait only makes it a call of its own, so one that
+/// fails changes nothing.
+fn next_part() -> Cmd<Msg> {
+    Cmd::task("expire", async {
+        let _ = time::sleep(Duration::ZERO).await;
+        Msg::Expire
+    })
 }
 
 /// Starts the clean-up after its wait, in place of one that still waits.

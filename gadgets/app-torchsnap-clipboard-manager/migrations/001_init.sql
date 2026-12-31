@@ -48,13 +48,25 @@ CREATE VIRTUAL TABLE clipboard_fragments USING fts5 (
   index_text, content = 'clipboard_entries', content_rowid = 'seq',
   tokenize = 'trigram remove_diacritics 1', columnsize = 0);
 
+-- "Clear history" was asked for and is not done yet: every entry copied before
+-- this time goes. The row stays until the text of all of them has left the
+-- file.
+CREATE TABLE clipboard_clear (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  before INTEGER NOT NULL                -- Unix seconds
+);
+
 -- The indexes read their text from the table, but FTS5 does not notice when
 -- the table changes. These triggers tell it.
 CREATE TRIGGER clipboard_entries_insert AFTER INSERT ON clipboard_entries BEGIN
   INSERT INTO clipboard_words (rowid, index_text) VALUES (new.seq, new.index_text);
   INSERT INTO clipboard_fragments (rowid, index_text) VALUES (new.seq, new.index_text);
 END;
-CREATE TRIGGER clipboard_entries_delete AFTER DELETE ON clipboard_entries BEGIN
+-- Taking a text out of the indexes is most of the work of a delete. An entry
+-- that "Clear history" deletes leaves its text there, as both indexes are
+-- rebuilt at the end.
+CREATE TRIGGER clipboard_entries_delete AFTER DELETE ON clipboard_entries
+WHEN NOT EXISTS (SELECT 1 FROM clipboard_clear WHERE old.copied_at < before) BEGIN
   INSERT INTO clipboard_words (clipboard_words, rowid, index_text)
     VALUES ('delete', old.seq, old.index_text);
   INSERT INTO clipboard_fragments (clipboard_fragments, rowid, index_text)

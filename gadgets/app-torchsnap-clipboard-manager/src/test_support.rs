@@ -14,7 +14,7 @@ use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 
-use crate::history::{ENTRIES_PER_PART, delete_expired_part};
+use crate::history::{ENTRIES_PER_PART, delete_part, expired_before};
 use crate::{history, index, record};
 
 /// A time the tests copy at. Each test moves on from it itself.
@@ -142,6 +142,29 @@ pub fn blob_of(db: &SqlHandle, id: &str, format: ClipFormat) -> Option<Vec<u8>> 
 /// The indexes of the migration, listed apart from the gadget's own list.
 pub const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
 
+/// A word in a script no other text of these tests has. FTS5 stores a term
+/// without the beginning it shares with the term before it, so the bytes of
+/// an ordinary word can be missing from an index that holds the word.
+pub const MARKER: &str = "жщю";
+
+/// Which of [`INDEXES`] hold the bytes of [`MARKER`].
+pub fn indexes_holding_the_marker(db: &SqlHandle) -> Vec<&'static str> {
+    INDEXES
+        .into_iter()
+        .filter(|index| {
+            db.query(&format!("SELECT block FROM {index}_data"), &[])
+                .expect("read the index")
+                .iter()
+                .filter_map(|row| row.blob(0))
+                .any(|block| {
+                    block
+                        .windows(MARKER.len())
+                        .any(|window| window == MARKER.as_bytes())
+                })
+        })
+        .collect()
+}
+
 /// FTS5's own check of both indexes against the table they index.
 pub fn assert_in_step(db: &SqlHandle) {
     for index in INDEXES {
@@ -201,7 +224,8 @@ pub fn delete_expired_in_parts(
     now: i64,
     part: i64,
 ) -> Result<(), String> {
-    while delete_expired_part(db, days, now, part)? == part.unsigned_abs() {}
+    let before = expired_before(days, now);
+    while delete_part(db, before, part)? == part.unsigned_abs() {}
     Ok(())
 }
 

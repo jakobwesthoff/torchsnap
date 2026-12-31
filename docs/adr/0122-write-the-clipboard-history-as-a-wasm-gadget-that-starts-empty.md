@@ -20,6 +20,8 @@ Amends [120. Let a gadget with a permission of its own learn of every clipboard 
 
 Amended by [124. Leave out a copy that is a part of the newest entry](0124-leave-out-a-copy-that-is-a-part-of-the-newest-entry.md): a copy that is only a part of the newest entry adds no entry.
 
+Amended by [131. Clear the clipboard history in parts and list 262,144 entries](0131-clear-the-clipboard-history-in-parts-and-list-262-144-entries.md): "Clear history" deletes in parts and not in one transaction, a copy made after it stays unless it falls in the same second as the newest entry, and a list holds 262,144 entries.
+
 ## Context
 
 The clipboard history was compiled into the app, in the crate

@@ -230,7 +230,7 @@ fn a_clean_up_with_no_statistics_before_it_takes_the_height_of_its_line() {
     start_clean_up(&mut gadget);
     drop(session.notify(&Changed));
     Fakes::current().fail_sql_after(0, injected());
-    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::CleanUp)));
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::Expire)));
     drop(session.notify(&Changed));
     assert!(matches!(session.tree(), Primitive::Text(_)));
 
