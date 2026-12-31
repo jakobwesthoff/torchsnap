@@ -31,6 +31,7 @@ use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::blobs::Blob;
 use torchsnap::host::clipboard::{self, ClipFormat, WriteItem, WriteMarks};
+use torchsnap::host::image_types::ImageFormat;
 
 const MIB: usize = 1024 * 1024;
 
@@ -185,12 +186,12 @@ fn probe(method: String, payload: String) -> Result<String, String> {
             (ClipFormat::Html, Blob::new(b"<b>bold</b>")),
             (ClipFormat::Rtf, Blob::new(br"{\rtf1 \b bold}")),
             (ClipFormat::Files, Blob::new(payload.as_bytes())),
-            (ClipFormat::Image, Blob::new(b"\x89PNG\r\n\x1a\n")),
+            (ClipFormat::Image(ImageFormat::Png), Blob::new(b"\x89PNG\r\n\x1a\n")),
         ];
         let contents: Vec<WriteItem<'_>> = blobs
             .iter()
             .map(|(format, content)| WriteItem {
-                format: *format,
+                format: format.clone(),
                 content,
             })
             .collect();

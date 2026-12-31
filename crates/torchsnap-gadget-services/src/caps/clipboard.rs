@@ -69,11 +69,10 @@ impl ClipboardCap {
     }
 }
 
-/// Other apps receive the bytes as `image/png` and the paths as file URLs,
-/// so neither may be something else.
+/// Other apps receive the paths as file URLs, so each has to be absolute.
 fn refusal_of(content: &ClipContent) -> Result<(), ContentError> {
     match content {
-        ClipContent::Image(bytes) => check(ClipFormat::Image, bytes),
+        ClipContent::Image { format, bytes } => check(&ClipFormat::Image(format.clone()), bytes),
         // A path that is not UTF-8 is as absolute as its lossy form.
         ClipContent::Files(paths) => paths
             .iter()

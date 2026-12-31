@@ -11,12 +11,14 @@ use crate::delivery::Delivery;
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
 use crate::{
-    ClipContent, Clipboard, ClipboardChange, ClipboardError, MAX_CHANGE_BYTES, OnChange,
-    PNG_SIGNATURE, WriteMarks,
+    ClipContent, Clipboard, ClipboardChange, ClipboardError, ImageFormat, MAX_CHANGE_BYTES,
+    OnChange, PNG_SIGNATURE, WriteMarks,
 };
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat};
 use objc2_app_kit::NSPasteboard;
+use objc2_foundation::NSString;
+use objc2_uniform_type_identifiers::{UTType, UTTypeImage};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -77,7 +79,10 @@ fn pasteboard_contents(
     contents: Vec<ClipContent>,
     marks: &WriteMarks,
 ) -> Result<Vec<ClipboardContent>, ClipboardError> {
-    let mut written: Vec<ClipboardContent> = contents.into_iter().map(pasteboard_content).collect();
+    let mut written = contents
+        .into_iter()
+        .map(pasteboard_content)
+        .collect::<Result<Vec<_>, _>>()?;
     if written.is_empty() {
         return Err(ClipboardError::NothingToWrite);
     }
@@ -97,8 +102,31 @@ fn context() -> Result<ClipboardContext, ClipboardError> {
     ClipboardContext::new().map_err(ClipboardError::Pasteboard)
 }
 
-fn pasteboard_content(content: ClipContent) -> ClipboardContent {
-    match content {
+/// The type a picture of `format` goes onto the pasteboard as.
+fn picture_type_of(format: &ImageFormat) -> Result<&str, ClipboardError> {
+    Ok(match format {
+        ImageFormat::Png => PNG_TYPE,
+        ImageFormat::Jpeg => "public.jpeg",
+        ImageFormat::Webp => "org.webmproject.webp",
+        ImageFormat::Gif => "com.compuserve.gif",
+        ImageFormat::Tiff => "public.tiff",
+        ImageFormat::Bmp => "com.microsoft.bmp",
+        ImageFormat::Other(name) if is_picture_type(name) => name,
+        ImageFormat::Other(name) => return Err(ClipboardError::NoPictureType(name.clone())),
+    })
+}
+
+/// Whether the system knows `name` as a uniform type of a picture.
+fn is_picture_type(name: &str) -> bool {
+    UTType::typeWithIdentifier(&NSString::from_str(name)).is_some_and(|known| {
+        // SAFETY: the framework sets this constant before any code of the app
+        // runs and never changes it.
+        known.conformsToType(unsafe { UTTypeImage })
+    })
+}
+
+fn pasteboard_content(content: ClipContent) -> Result<ClipboardContent, ClipboardError> {
+    Ok(match content {
         ClipContent::Text(text) => ClipboardContent::Text(text),
         ClipContent::Html(html) => ClipboardContent::Html(html),
         ClipContent::Rtf(rtf) => ClipboardContent::Rtf(rtf),
@@ -111,8 +139,10 @@ fn pasteboard_content(content: ClipContent) -> ClipboardContent {
         ),
         // Under its pasteboard type and not as `ClipboardContent::Image`,
         // which clipboard-rs decodes and encodes again.
-        ClipContent::Image(png) => ClipboardContent::Other(PNG_TYPE.to_owned(), png),
-    }
+        ClipContent::Image { format, bytes } => {
+            ClipboardContent::Other(picture_type_of(&format)?.to_owned(), bytes)
+        }
+    })
 }
 
 // =========================================================================
@@ -248,7 +278,13 @@ fn read_contents(clipboard: &impl clipboard_rs::Clipboard, max_bytes: usize) -> 
         && let Some(png) = copied_png(clipboard).or_else(|| converted_png(clipboard))
     {
         let bytes = png.len();
-        keep(ClipContent::Image(png), bytes);
+        keep(
+            ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: png,
+            },
+            bytes,
+        );
     }
     contents
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::collections::HashMap;
+use torchsnap_gadget_sdk::images::ImageFormat;
 
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
@@ -25,7 +26,7 @@ fn open(gadget: &TestGadget<ClipboardGadget>) -> TestSession<StatisticsView> {
     testing::open::<StatisticsView>(gadget, OpenRequest::new("")).expect("the view opens")
 }
 
-fn of(formats: &[(ClipFormat, u64)], bytes: u64) -> Statistics {
+fn of(formats: &[(Kind, u64)], bytes: u64) -> Statistics {
     Statistics {
         total_entries: formats.iter().map(|(_, count)| count).sum(),
         entries_by_format: formats.iter().copied().collect::<HashMap<_, _>>(),
@@ -65,11 +66,7 @@ fn block(rows: &[(&str, &str)]) -> Primitive<String> {
 #[test]
 fn stats_list_the_total_then_the_formats_by_count_then_the_storage() {
     let reply = rows(&of(
-        &[
-            (ClipFormat::Text, 5),
-            (ClipFormat::Image, 7),
-            (ClipFormat::Files, 1),
-        ],
+        &[(Kind::Text, 5), (Kind::Image, 7), (Kind::Files, 1)],
         3 * 1024 * 1024,
     ));
     assert_eq!(
@@ -86,7 +83,7 @@ fn stats_list_the_total_then_the_formats_by_count_then_the_storage() {
 
 #[test]
 fn formats_of_equal_count_keep_a_fixed_order() {
-    let labels: Vec<String> = rows(&of(&[(ClipFormat::Rtf, 2), (ClipFormat::Html, 2)], 0))
+    let labels: Vec<String> = rows(&of(&[(Kind::Rtf, 2), (Kind::Html, 2)], 0))
         .into_iter()
         .map(|(label, _)| label)
         .collect();
@@ -109,7 +106,11 @@ fn the_view_shows_the_statistics_of_the_history_in_the_statistics_size() {
     let (gadget, db) = started();
     copy_text(&db, COPIED, "apple");
     copy_text(&db, COPIED, "banana");
-    copy(&db, COPIED, &[content(ClipFormat::Image, b"png")]);
+    copy(
+        &db,
+        COPIED,
+        &[content(ClipFormat::Image(ImageFormat::Png), b"png")],
+    );
 
     let session = open(&gadget);
 
@@ -205,7 +206,7 @@ fn the_clean_up_line_keeps_the_height_of_the_statistics_it_replaces() {
     for used in [0, formats.len()] {
         let (mut gadget, db) = started();
         for format in &formats[..used] {
-            copy(&db, COPIED, &[content(*format, b"apple")]);
+            copy(&db, COPIED, &[content(format.clone(), b"apple")]);
         }
         let mut session = open(&gadget);
         let height = block_height(session.tree());

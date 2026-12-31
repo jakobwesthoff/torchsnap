@@ -10,6 +10,8 @@
 pub enum ClipboardError {
     #[error("there is nothing to write")]
     NothingToWrite,
+    #[error("write {0:?}, which is no picture type of the system")]
+    NoPictureType(String),
     #[error("start a clipboard thread")]
     ThreadStart(#[source] std::io::Error),
 

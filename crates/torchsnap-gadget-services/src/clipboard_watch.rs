@@ -293,7 +293,7 @@ impl SharedItem {
                 }
                 list
             }
-            ClipContent::Image(png) => png,
+            ClipContent::Image { bytes, .. } => bytes,
         };
         Some(Self {
             format,

@@ -23,7 +23,7 @@ use crate::test_support::built_gadgets::{BuiltGadget, Edge};
 use crate::test_support::clipboard_history::{CLIPBOARD, SeededCopy};
 use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::screenshots::write_site;
-use torchsnap_platform::ClipContent;
+use torchsnap_platform::{ClipContent, ImageFormat};
 
 /// How the picture's view opens.
 pub(super) enum Opening {
@@ -281,7 +281,10 @@ pub(super) fn clipboard_history() -> Vec<SeededCopy> {
         text_entry(code, 6),
         text_entry("#F26B1D", 9),
         SeededCopy {
-            contents: vec![ClipContent::Image(sunrise_png())],
+            contents: vec![ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: sunrise_png(),
+            }],
             minutes_ago: 14,
         },
         // A line copied from a web page carries its markup beside the text.

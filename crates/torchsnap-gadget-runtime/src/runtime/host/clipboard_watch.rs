@@ -25,7 +25,7 @@ impl From<ClipFormat> for WireFormat {
             ClipFormat::Files => Self::Files,
             ClipFormat::Html => Self::Html,
             ClipFormat::Rtf => Self::Rtf,
-            ClipFormat::Image => Self::Image,
+            ClipFormat::Image(format) => Self::Image(format.into()),
         }
     }
 }
@@ -42,7 +42,7 @@ impl wit::Host for GadgetState {
             .iter()
             .map(|item| {
                 Ok(ClipItem {
-                    format: item.format.into(),
+                    format: item.format.clone().into(),
                     content: self.hold_blob(Arc::clone(&item.content))?,
                 })
             })

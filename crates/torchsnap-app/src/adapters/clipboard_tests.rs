@@ -22,14 +22,36 @@ fn every_format() -> (Vec<ClipContent>, Vec<platform::ClipContent>) {
             ClipContent::Html(html.clone()),
             ClipContent::Rtf(rtf.clone()),
             ClipContent::Files(paths.clone()),
-            ClipContent::Image(png.clone()),
+            ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: png.clone(),
+            },
+            ClipContent::Image {
+                format: ImageFormat::Jpeg,
+                bytes: png.clone(),
+            },
+            ClipContent::Image {
+                format: ImageFormat::Other("image/heic".to_owned()),
+                bytes: png.clone(),
+            },
         ],
         vec![
             platform::ClipContent::Text(text),
             platform::ClipContent::Html(html),
             platform::ClipContent::Rtf(rtf),
             platform::ClipContent::Files(paths),
-            platform::ClipContent::Image(png),
+            platform::ClipContent::Image {
+                format: platform::ImageFormat::Png,
+                bytes: png.clone(),
+            },
+            platform::ClipContent::Image {
+                format: platform::ImageFormat::Jpeg,
+                bytes: png.clone(),
+            },
+            platform::ClipContent::Image {
+                format: platform::ImageFormat::Other("image/heic".to_owned()),
+                bytes: png,
+            },
         ],
     )
 }

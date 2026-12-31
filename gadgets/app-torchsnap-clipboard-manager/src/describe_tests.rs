@@ -124,13 +124,13 @@ fn the_primary_format_is_files_then_image_then_markup_then_text() {
     let png = || Some(b"png".to_vec());
 
     for (excerpt, expected) in [
-        (base(), ClipFormat::Text),
+        (base(), Kind::Text),
         (
             Excerpt {
                 rtf: rtf(),
                 ..base()
             },
-            ClipFormat::Rtf,
+            Kind::Rtf,
         ),
         (
             Excerpt {
@@ -138,7 +138,7 @@ fn the_primary_format_is_files_then_image_then_markup_then_text() {
                 rtf: rtf(),
                 ..base()
             },
-            ClipFormat::Html,
+            Kind::Html,
         ),
         (
             Excerpt {
@@ -146,7 +146,7 @@ fn the_primary_format_is_files_then_image_then_markup_then_text() {
                 image: png(),
                 ..base()
             },
-            ClipFormat::Image,
+            Kind::Image,
         ),
         (
             Excerpt {
@@ -154,7 +154,7 @@ fn the_primary_format_is_files_then_image_then_markup_then_text() {
                 image: png(),
                 ..base()
             },
-            ClipFormat::Files,
+            Kind::Files,
         ),
     ] {
         assert_eq!(excerpt.primary_format(), expected);

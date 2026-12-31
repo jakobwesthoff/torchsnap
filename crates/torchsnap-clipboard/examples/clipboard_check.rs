@@ -9,7 +9,7 @@
 //! ```text
 //! clipboard_check <route> watch [--seconds N]
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
-//!                               [--png FILE] [--own-write] [--concealed]
+//!                               [--image TYPE FILE] [--own-write] [--concealed]
 //!                               [--again TEXT --after S] [--hold S] [--hand-off S]
 //!                               [--files PATH...]
 //!     route: data-control or x11 (Linux), mac (macOS)
@@ -47,7 +47,7 @@ mod check {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     #[cfg(target_os = "macos")]
     use torchsnap_clipboard::MacClipboard;
-    use torchsnap_clipboard::{ClipContent, Clipboard, ClipboardChange, WriteMarks};
+    use torchsnap_clipboard::{ClipContent, Clipboard, ClipboardChange, ImageFormat, WriteMarks};
     #[cfg(target_os = "linux")]
     use torchsnap_clipboard::{DataControlClipboard, X11Clipboard, XServer};
 
@@ -155,6 +155,20 @@ mod check {
     // Options
     // =====================================================================
 
+    /// The format `--image` names: one of the six, or else the system's
+    /// own name for a picture type.
+    fn image_format(name: String) -> ImageFormat {
+        match name.as_str() {
+            "png" => ImageFormat::Png,
+            "jpeg" => ImageFormat::Jpeg,
+            "webp" => ImageFormat::Webp,
+            "gif" => ImageFormat::Gif,
+            "tiff" => ImageFormat::Tiff,
+            "bmp" => ImageFormat::Bmp,
+            _ => ImageFormat::Other(name),
+        }
+    }
+
     #[derive(Default)]
     struct Options {
         seconds: Option<u64>,
@@ -167,7 +181,7 @@ mod check {
         text_file: Option<PathBuf>,
         html: Option<PathBuf>,
         rtf: Option<PathBuf>,
-        png: Option<PathBuf>,
+        image: Option<(ImageFormat, PathBuf)>,
         files: Vec<String>,
     }
 
@@ -194,7 +208,10 @@ mod check {
                     "--text-file" => options.text_file = Some(value()?.into()),
                     "--html" => options.html = Some(value()?.into()),
                     "--rtf" => options.rtf = Some(value()?.into()),
-                    "--png" => options.png = Some(value()?.into()),
+                    "--image" => {
+                        let format = image_format(value()?);
+                        options.image = Some((format, value()?.into()));
+                    }
                     // Every argument up to the next option is a path.
                     "--files" => {
                         for path in arguments.by_ref() {
@@ -234,8 +251,11 @@ mod check {
                     .collect::<Result<_, _>>()?;
                 contents.push(ClipContent::Files(absolute));
             }
-            if let Some(path) = &self.png {
-                contents.push(ClipContent::Image(std::fs::read(path)?));
+            if let Some((format, path)) = &self.image {
+                contents.push(ClipContent::Image {
+                    format: format.clone(),
+                    bytes: std::fs::read(path)?,
+                });
             }
             Ok(contents)
         }
@@ -273,13 +293,13 @@ mod check {
                 format!("{} bytes: {start:?}", text.len())
             }
             ClipContent::Files(paths) => format!("{} files: {paths:?}", paths.len()),
-            ClipContent::Image(png) => {
-                let hex: String = png
+            ClipContent::Image { format, bytes } => {
+                let hex: String = bytes
                     .iter()
                     .take(16)
                     .map(|byte| format!("{byte:02x}"))
                     .collect();
-                format!("{} bytes: hex {hex}", png.len())
+                format!("{format:?}, {} bytes: hex {hex}", bytes.len())
             }
         }
     }

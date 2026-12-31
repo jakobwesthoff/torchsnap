@@ -9,9 +9,10 @@ no other `torchsnap-*` crate and on no GPUI crate (ADR 74).
 
 A clipboard change is a `ClipboardChange`: the formats that could be
 read, each a `ClipContent`, and the marks of the change, a
-`ContentOrigin`. A `ClipContent` holds a string for text, HTML and RTF,
-the paths for files, and PNG bytes for an image; its `format()` is the
-`ClipFormat`. A change that is Torchsnap's own write or concealed
+`ContentOrigin`. The `format()` of a `ClipContent` is its `ClipFormat`.
+It holds a string for text, HTML and RTF, the paths for files, and for a
+picture its bytes with their `ImageFormat`. A read gives a picture as a
+PNG. A change that is Torchsnap's own write or concealed
 arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
@@ -23,11 +24,13 @@ from the change. On Linux a read also has a time limit, which you find in
 
 Each backend implements the `Clipboard` trait: `watch` takes a callback
 and returns a `WatchHandle`, and `write` puts contents on the clipboard
-with the marks of a `WriteMarks`: `own_write` adds the own-write
-marker, so the history skips its own paste, and `concealed` marks the
-content as secret the way a password manager does. Dropping the handle stops the
+with the marks of a `WriteMarks`: `own_write` adds the own-write marker,
+so the history skips its own paste, and `concealed` marks the content as
+secret the way a password manager does. Dropping the handle stops the
 watch; once the drop returns, the callback is never called again. Every
-failure is a `ClipboardError`.
+failure is a `ClipboardError`. A write offers a picture under the type
+of its format, and refuses a type the system does not take for a
+picture.
 
 - `DataControlClipboard` (Linux): Wayland compositors with
   ext-data-control or wlr-data-control version 2 or later, over

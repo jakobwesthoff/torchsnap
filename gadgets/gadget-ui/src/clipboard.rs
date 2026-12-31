@@ -10,20 +10,23 @@ use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::path::Path;
 
+use crate::images::ImageFormat;
 use crate::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 const MIB: u64 = 1024 * 1024;
 
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The longest name of a picture's type. X11 cannot name a type past 65,535
+/// bytes, and no real name comes near this.
+const MAX_TYPE_NAME_BYTES: usize = 255;
 
 /// One format the clipboard holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ClipFormat {
     Text,
     Files,
     Html,
     Rtf,
-    Image,
+    Image(ImageFormat),
 }
 
 /// The content of a copy of files: the paths in UTF-8, separated by a NUL
@@ -42,15 +45,18 @@ pub fn decode_paths(bytes: &[u8]) -> Result<Vec<&str>, ContentError> {
 }
 
 /// Whether `bytes` are what `format` holds: UTF-8 for the texts, absolute
-/// paths for files, a PNG for an image.
-pub fn check(format: ClipFormat, bytes: &[u8]) -> Result<(), ContentError> {
+/// paths for files, any content for a picture, which only must not be empty.
+pub fn check(format: &ClipFormat, bytes: &[u8]) -> Result<(), ContentError> {
     match format {
         ClipFormat::Text | ClipFormat::Html | ClipFormat::Rtf => std::str::from_utf8(bytes)
             .map(drop)
-            .map_err(|_| ContentError::NotUtf8(format)),
+            .map_err(|_| ContentError::NotUtf8(format.clone())),
         ClipFormat::Files => decode_paths(bytes)?.into_iter().try_for_each(check_path),
-        ClipFormat::Image if bytes.starts_with(PNG_SIGNATURE) => Ok(()),
-        ClipFormat::Image => Err(ContentError::NotPng),
+        ClipFormat::Image(ImageFormat::Other(name)) if name.len() > MAX_TYPE_NAME_BYTES => {
+            Err(ContentError::TypeNameTooLong)
+        }
+        ClipFormat::Image(_) if bytes.is_empty() => Err(ContentError::EmptyImage),
+        ClipFormat::Image(_) => Ok(()),
     }
 }
 
@@ -73,8 +79,12 @@ pub fn check_list(items: &[(ClipFormat, u64)]) -> Result<(), ContentError> {
     }
     let mut total = 0_u64;
     for (index, (format, bytes)) in items.iter().enumerate() {
-        if items[..index].iter().any(|(earlier, _)| earlier == format) {
-            return Err(ContentError::ListedTwice(*format));
+        // One content of each kind, so one picture, whatever its format.
+        let same_kind = |(earlier, _): &(ClipFormat, u64)| {
+            std::mem::discriminant(earlier) == std::mem::discriminant(format)
+        };
+        if items[..index].iter().any(same_kind) {
+            return Err(ContentError::ListedTwice(format.clone()));
         }
         if *format == ClipFormat::Files && *bytes > MAX_FILE_LIST_BYTES {
             return Err(ContentError::FileListTooLarge);
@@ -93,7 +103,8 @@ pub enum ContentError {
     /// The content of a text format or of a list of files is not UTF-8.
     NotUtf8(ClipFormat),
     RelativePath(String),
-    NotPng,
+    EmptyImage,
+    TypeNameTooLong,
     ListedTwice(ClipFormat),
     TooLarge,
     FileListTooLarge,
@@ -105,7 +116,11 @@ impl fmt::Display for ContentError {
         match self {
             Self::NotUtf8(format) => write!(f, "the {} is not UTF-8", format.name()),
             Self::RelativePath(path) => write!(f, "the path {path:?} is not absolute"),
-            Self::NotPng => f.write_str("the image is not a PNG"),
+            Self::TypeNameTooLong => write!(
+                f,
+                "the name of the picture's type is longer than {MAX_TYPE_NAME_BYTES} bytes"
+            ),
+            Self::EmptyImage => f.write_str("the picture is empty"),
             Self::ListedTwice(format) => {
                 write!(f, "the format {} is listed twice", format.name())
             }
@@ -128,13 +143,13 @@ impl std::error::Error for ContentError {}
 
 impl ClipFormat {
     /// The name in the WIT interface.
-    fn name(self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             Self::Text => "text",
             Self::Html => "html",
             Self::Rtf => "rtf",
             Self::Files => "files",
-            Self::Image => "image",
+            Self::Image(_) => "image",
         }
     }
 }

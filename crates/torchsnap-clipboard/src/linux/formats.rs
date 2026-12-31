@@ -13,7 +13,7 @@ use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
 use crate::linux::marks::{PASSWORD_HINT_TYPE, SECRET_HINT};
 use crate::marks::OWN_WRITE_TYPE;
-use crate::{ClipContent, ClipFormat, PNG_SIGNATURE, WriteMarks};
+use crate::{ClipContent, ClipFormat, ClipboardError, ImageFormat, PNG_SIGNATURE, WriteMarks};
 
 pub(crate) const TEXT_READ_TYPES: &[&str] =
     &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
@@ -87,7 +87,10 @@ pub(crate) fn content_of(
         }
         ClipFormat::Image => answer
             .starts_with(PNG_SIGNATURE)
-            .then_some(ClipContent::Image(answer)),
+            .then_some(ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: answer,
+            }),
     };
     content.ok_or(ReadFailure::Refused)
 }
@@ -100,13 +103,31 @@ pub(crate) enum Route {
     DataControl,
 }
 
+/// The type a picture of `format` is offered as.
+fn picture_type(format: &ImageFormat) -> Result<&str, ClipboardError> {
+    Ok(match format {
+        ImageFormat::Png => "image/png",
+        ImageFormat::Jpeg => "image/jpeg",
+        ImageFormat::Webp => "image/webp",
+        ImageFormat::Gif => "image/gif",
+        ImageFormat::Tiff => "image/tiff",
+        ImageFormat::Bmp => "image/bmp",
+        ImageFormat::Other(name)
+            if name.starts_with("image/") && name.bytes().all(|byte| byte.is_ascii_graphic()) =>
+        {
+            name
+        }
+        ImageFormat::Other(name) => return Err(ClipboardError::NoPictureType(name.clone())),
+    })
+}
+
 /// The types and bytes a write offers for these contents, never
 /// `STRING`, followed by the types of `marks`.
 pub(crate) fn write_items(
     route: Route,
     contents: Vec<ClipContent>,
     marks: &WriteMarks,
-) -> Vec<(String, Vec<u8>)> {
+) -> Result<Vec<(String, Vec<u8>)>, ClipboardError> {
     let mut offered = Vec::new();
     for content in contents {
         match content {
@@ -130,7 +151,9 @@ pub(crate) fn write_items(
                     file_list::encode_gnome_copied_files(&paths).into_bytes(),
                 ));
             }
-            ClipContent::Image(png) => offered.push(("image/png".to_owned(), png)),
+            ClipContent::Image { format, bytes } => {
+                offered.push((picture_type(&format)?.to_owned(), bytes));
+            }
         }
     }
     if marks.own_write {
@@ -139,7 +162,7 @@ pub(crate) fn write_items(
     if marks.concealed {
         offered.push((PASSWORD_HINT_TYPE.to_owned(), SECRET_HINT.to_vec()));
     }
-    offered
+    Ok(offered)
 }
 
 #[cfg(test)]

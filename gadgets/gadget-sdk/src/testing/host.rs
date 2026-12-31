@@ -231,15 +231,15 @@ pub mod clipboard {
         let refused = |error: shared::ContentError| ClipboardError::Other(error.to_string());
         let sizes: Vec<_> = items
             .iter()
-            .map(|item| (item.format.into(), item.content.size_bytes()))
+            .map(|item| (item.format.clone().into(), item.content.size_bytes()))
             .collect();
         shared::check_list(&sizes).map_err(refused)?;
         items
             .iter()
             .map(|item| {
-                let format = item.format.into();
+                let format = item.format.clone().into();
                 let bytes = whole(item.content)?;
-                shared::check(format, &bytes).map_err(refused)?;
+                shared::check(&format, &bytes).map_err(refused)?;
                 Ok((format, bytes))
             })
             .collect()
@@ -608,7 +608,7 @@ pub mod clipboard_watch {
                 .contents
                 .iter()
                 .map(|(format, bytes)| ClipItem {
-                    format: (*format).into(),
+                    format: format.clone().into(),
                     content: super::blobs::Blob::new(bytes),
                 })
                 .collect(),
@@ -635,13 +635,14 @@ pub mod clipboard_watch {
             files,
             text(ClipFormat::Html, copy.html),
             text(ClipFormat::Rtf, copy.rtf),
-            copy.image.map(|png| (ClipFormat::Image, png)),
+            copy.image
+                .map(|(format, bytes)| (ClipFormat::Image(format), bytes)),
         ]
         .into_iter()
         .flatten()
         .collect();
         for (format, bytes) in &contents {
-            if let Err(error) = check(*format, bytes) {
+            if let Err(error) = check(format, bytes) {
                 panic!("the test copies what the clipboard cannot hold: {error}");
             }
         }

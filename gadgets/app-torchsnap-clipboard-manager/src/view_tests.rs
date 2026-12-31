@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_sdk::images::ImageFormat;
 
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
@@ -221,7 +222,11 @@ fn each_format_has_its_icon() {
         COPIED + 3,
         &[content(ClipFormat::Files, b"/tmp/a.txt")],
     );
-    copy(&db, COPIED + 4, &[content(ClipFormat::Image, b"png")]);
+    copy(
+        &db,
+        COPIED + 4,
+        &[content(ClipFormat::Image(ImageFormat::Png), b"png")],
+    );
     copy_text(&db, COPIED + 5, "t");
 
     let session = open(&gadget, "");
@@ -710,7 +715,7 @@ fn a_paste_of_an_entry_without_a_content_writes_nothing() {
     let (gadget, db) = started();
     let old = old_and_new(&db);
     let mut session = open(&gadget, "");
-    drop_blob(&db, &history::blob_key(&old, ClipFormat::Html));
+    drop_blob(&db, &history::blob_key(&old, Kind::Html));
 
     let cmd = session.run_slot(&old, Slot::Primary);
 

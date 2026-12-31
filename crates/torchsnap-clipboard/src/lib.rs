@@ -51,6 +51,20 @@ pub enum ClipFormat {
     Image,
 }
 
+/// The format of a picture's bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Webp,
+    Gif,
+    Tiff,
+    Bmp,
+    /// Another picture type, by the name the system gives it: a media type
+    /// on Linux, a uniform type identifier on macOS.
+    Other(String),
+}
+
 /// One format of a clipboard change with its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipContent {
@@ -60,8 +74,12 @@ pub enum ClipContent {
     /// Absolute paths, as the system gives them. On Linux a path keeps
     /// its bytes, also when they are not UTF-8.
     Files(Vec<PathBuf>),
-    /// PNG bytes. A read checks the PNG signature.
-    Image(Vec<u8>),
+    /// A picture, as the bytes of its format. A read gives a PNG only and
+    /// checks its signature.
+    Image {
+        format: ImageFormat,
+        bytes: Vec<u8>,
+    },
 }
 
 impl ClipContent {
@@ -71,7 +89,7 @@ impl ClipContent {
             ClipContent::Html(_) => ClipFormat::Html,
             ClipContent::Rtf(_) => ClipFormat::Rtf,
             ClipContent::Files(_) => ClipFormat::Files,
-            ClipContent::Image(_) => ClipFormat::Image,
+            ClipContent::Image { .. } => ClipFormat::Image,
         }
     }
 }

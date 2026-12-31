@@ -13,10 +13,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::clipboard::{self, ClipFormat, WriteMarks};
+use torchsnap_gadget_sdk::clipboard::{self, WriteMarks};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage;
 
+use crate::describe::Kind;
 use crate::detail::{self, Detail};
 use crate::history::{self, ListedEntry};
 use crate::index;
@@ -240,13 +241,13 @@ fn stand_in_row(seq: i64) -> ui::Primitive<HistoryMsg> {
     })
 }
 
-fn format_icon(format: ClipFormat) -> Icon {
-    let name = match format {
-        ClipFormat::Text => "document-text",
-        ClipFormat::Html => "code-bracket",
-        ClipFormat::Rtf => "document",
-        ClipFormat::Files => "folder",
-        ClipFormat::Image => "photo",
+fn format_icon(kind: Kind) -> Icon {
+    let name = match kind {
+        Kind::Text => "document-text",
+        Kind::Html => "code-bracket",
+        Kind::Rtf => "document",
+        Kind::Files => "folder",
+        Kind::Image => "photo",
     };
     Icon::Hero(name.into())
 }

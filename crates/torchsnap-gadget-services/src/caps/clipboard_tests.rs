@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::host_api::clipboard::ImageFormat;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -37,7 +38,10 @@ fn every_format_and_the_marks_reach_the_writer_as_one_write() {
         ClipContent::Html("<b>a</b>".to_owned()),
         ClipContent::Rtf("{\\rtf1 a}".to_owned()),
         ClipContent::Files(vec![std::env::temp_dir().join("a")]),
-        ClipContent::Image(PNG_SIGNATURE.to_vec()),
+        ClipContent::Image {
+            format: ImageFormat::Png,
+            bytes: PNG_SIGNATURE.to_vec(),
+        },
     ];
     let marks = WriteMarks {
         concealed: true,
@@ -53,10 +57,12 @@ fn every_format_and_the_marks_reach_the_writer_as_one_write() {
 fn malformed_content_is_refused_and_writes_nothing() {
     for (malformed, reason) in [
         (
-            ClipContent::Image(b"GIF89a".to_vec()),
-            "the image is not a PNG",
+            ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: Vec::new(),
+            },
+            "the picture is empty",
         ),
-        (ClipContent::Image(Vec::new()), "the image is not a PNG"),
         (
             ClipContent::Files(vec![
                 std::env::temp_dir().join("a"),

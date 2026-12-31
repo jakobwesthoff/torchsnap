@@ -247,7 +247,8 @@ fn origin_read_back(marks: &WriteMarks) -> ContentOrigin {
         Route::X11,
         vec![ClipContent::Text("hello".to_owned())],
         marks,
-    );
+    )
+    .expect("a text has a type");
     let offered: Vec<&str> = items.iter().map(|(mime, _)| mime.as_str()).collect();
     capture_offer(&offered, &CONTENT_READ_LIMITS, |mime, _limits| {
         items

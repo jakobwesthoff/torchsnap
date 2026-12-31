@@ -11,8 +11,9 @@ use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
 use crate::content::{read_image_header, read_text_start};
+use crate::describe::Kind;
 use crate::describe::{Excerpt, describe};
-use crate::history::{self, NewEntry, format_name};
+use crate::history::{self, NewEntry, kind_name};
 
 /// The hex digits of an id.
 const ID_CHARS: usize = 32;
@@ -74,13 +75,13 @@ fn is_part_of_newest(db: &SqlHandle, id: &str, contents: &[ClipItem]) -> Result<
     let same_sizes = contents.iter().all(|item| {
         entry
             .formats
-            .contains(&(item.format(), item.content().size_bytes()))
+            .contains(&(item.format().clone(), item.content().size_bytes()))
     });
     if !same_sizes {
         return Ok(false);
     }
     for item in contents {
-        let Some(stored) = history::stored_content(db, &newest, item.format())? else {
+        let Some(stored) = history::stored_content(db, &newest, Kind::of(item.format()))? else {
             return Ok(false);
         };
         let same = same_bytes(item.content(), &stored, COMPARED_BYTES)
@@ -114,12 +115,12 @@ fn same_bytes(left: &Blob, right: &Blob, part: u32) -> Result<bool, BlobError> {
 /// two different copies never hash the same bytes.
 fn content_id(contents: &[ClipItem]) -> io::Result<String> {
     let mut sorted: Vec<&ClipItem> = contents.iter().collect();
-    sorted.sort_by_key(|item| format_name(item.format()));
+    sorted.sort_by_key(|item| kind_name(Kind::of(item.format())));
 
     let mut hasher = blake3::Hasher::new();
     for item in sorted {
         let content = item.content();
-        let name = format_name(item.format()).as_bytes();
+        let name = kind_name(Kind::of(item.format())).as_bytes();
         hasher.update(&(name.len() as u32).to_le_bytes());
         hasher.update(name);
         hasher.update(&content.size_bytes().to_le_bytes());
@@ -134,7 +135,7 @@ fn excerpt(contents: &[ClipItem]) -> io::Result<Excerpt> {
     for item in contents {
         // A list cut in the middle would end in a wrong path, so it is read
         // as a whole.
-        if item.format() == ClipFormat::Files {
+        if *item.format() == ClipFormat::Files {
             excerpt.files = Some(item.read_paths().map_err(io::Error::other)?);
             continue;
         }
@@ -143,7 +144,7 @@ fn excerpt(contents: &[ClipItem]) -> io::Result<Excerpt> {
             ClipFormat::Text => excerpt.text = Some(text()?),
             ClipFormat::Html => excerpt.html = Some(text()?),
             ClipFormat::Rtf => excerpt.rtf = Some(text()?),
-            ClipFormat::Image => excerpt.image = Some(read_image_header(item.content())?),
+            ClipFormat::Image(_) => excerpt.image = Some(read_image_header(item.content())?),
             ClipFormat::Files => unreachable!("read above"),
         }
     }

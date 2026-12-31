@@ -56,7 +56,7 @@ fn each_format_is_written_and_reads_back() {
         ClipItem::html("h"),
         ClipItem::rtf("r"),
         ClipItem::files(&["/a", "/b"]),
-        ClipItem::image(png),
+        ClipItem::image(ImageFormat::Png, png),
     ];
 
     write(&items, WriteMarks::default()).expect("the fake takes it");
@@ -68,13 +68,13 @@ fn each_format_is_written_and_reads_back() {
             (ClipFormat::Html, b"h".to_vec()),
             (ClipFormat::Rtf, b"r".to_vec()),
             (ClipFormat::Files, b"/a\0/b".to_vec()),
-            (ClipFormat::Image, png.to_vec()),
+            (ClipFormat::Image(ImageFormat::Png), png.to_vec()),
         ]
     );
     for (item, text) in items.iter().zip(["t", "h", "r"]) {
         assert_eq!(item.read_text(1).as_deref(), Ok(text));
     }
-    assert_eq!(items[3].format(), ClipFormat::Files);
+    assert_eq!(*items[3].format(), ClipFormat::Files);
     assert_eq!(
         items[3].read_paths(),
         Ok(vec!["/a".to_owned(), "/b".to_owned()])
@@ -110,7 +110,10 @@ fn a_write_the_host_refuses_is_refused_with_its_text() {
             vec![ClipItem::text("a"), ClipItem::text("b")],
             "the format text is listed twice",
         ),
-        (vec![ClipItem::image(b"GIF89a")], "the image is not a PNG"),
+        (
+            vec![ClipItem::image(ImageFormat::Gif, b"")],
+            "the picture is empty",
+        ),
         (
             vec![ClipItem::files(&["notes/b"])],
             "the path \"notes/b\" is not absolute",
@@ -123,10 +126,10 @@ fn a_write_the_host_refuses_is_refused_with_its_text() {
         // The host names the same one.
         (
             vec![
-                ClipItem::image(b"GIF89a"),
+                ClipItem::image(ImageFormat::Gif, b""),
                 ClipItem::new(ClipFormat::Text, Blob::from_bytes(b"\xff")),
             ],
-            "the image is not a PNG",
+            "the picture is empty",
         ),
     ] {
         assert_eq!(

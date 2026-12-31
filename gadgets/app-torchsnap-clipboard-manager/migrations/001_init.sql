@@ -30,6 +30,8 @@ CREATE INDEX clipboard_entries_seq ON clipboard_entries (seq, primary_format);
 CREATE TABLE clipboard_content (
   entry_id TEXT NOT NULL REFERENCES clipboard_entries (id) ON DELETE CASCADE,
   format TEXT NOT NULL CHECK (format IN ('text', 'html', 'rtf', 'files', 'image')),
+  -- The format of a picture's bytes, as `picture_name` writes it.
+  image_format TEXT CHECK ((format = 'image') = (image_format IS NOT NULL)),
   size_bytes INTEGER NOT NULL,
   PRIMARY KEY (entry_id, format)
 ) WITHOUT ROWID;

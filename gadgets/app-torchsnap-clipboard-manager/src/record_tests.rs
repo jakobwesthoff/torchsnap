@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use torchsnap_gadget_sdk::blobs::Blob;
+use torchsnap_gadget_sdk::images::ImageFormat;
 use torchsnap_gadget_sdk::sql_storage::{BeginMode, SqlHandle};
 
 use super::*;
@@ -59,7 +60,7 @@ fn the_entry_holds_what_the_description_makes_of_the_copy() {
         column(&db, "SELECT title FROM clipboard_entries"),
         ["an apple"]
     );
-    assert_eq!(entry.primary_format, ClipFormat::Text);
+    assert_eq!(entry.primary_format, Kind::Text);
     assert_eq!(entry.copied_at, NOW);
     assert_eq!(
         column(&db, "SELECT source_app FROM clipboard_entries"),
@@ -148,7 +149,11 @@ fn an_image_is_titled_by_the_size_in_its_header() {
     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x02".to_vec();
     png.extend_from_slice(&[0; 100]);
 
-    copy(&db, NOW, &[content(ClipFormat::Image, &png)]);
+    copy(
+        &db,
+        NOW,
+        &[content(ClipFormat::Image(ImageFormat::Png), &png)],
+    );
 
     assert_eq!(title(&db), "Image (3×2)");
 }
@@ -194,7 +199,7 @@ fn html(markup: &str) -> ClipItem {
 /// closes, and offer only a part of the copy.
 #[test]
 fn a_copy_of_a_part_of_the_newest_entry_changes_nothing() {
-    let image = || content(ClipFormat::Image, b"png");
+    let image = || content(ClipFormat::Image(ImageFormat::Png), b"png");
     let parts: [&[ClipItem]; 3] = [&[text("apple")], &[image()], &[image(), html("<img>")]];
     for part in parts {
         let db = database();

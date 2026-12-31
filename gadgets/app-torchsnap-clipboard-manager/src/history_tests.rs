@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use torchsnap_gadget_sdk::images::ImageFormat;
 
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::Fakes;
@@ -20,7 +21,10 @@ fn entries(db: &SqlHandle) -> i64 {
 /// A copy of two formats.
 fn captioned(label: &str) -> Vec<ClipItem> {
     vec![
-        content(ClipFormat::Image, format!("png {label}").as_bytes()),
+        content(
+            ClipFormat::Image(ImageFormat::Png),
+            format!("png {label}").as_bytes(),
+        ),
         text(label),
     ]
 }
@@ -31,7 +35,7 @@ fn assert_whole(db: &SqlHandle, id: &str, label: &str) {
     let entry = entry(db, id).expect("loads").expect("the entry exists");
     assert_eq!(entry.formats.len(), 2);
     assert_eq!(
-        blob_of(db, id, ClipFormat::Image),
+        blob_of(db, id, ClipFormat::Image(ImageFormat::Png)),
         Some(format!("png {label}").into_bytes())
     );
     assert_eq!(
@@ -53,7 +57,7 @@ fn pasted(db: &SqlHandle, id: &str) -> Vec<(ClipFormat, Vec<u8>)> {
                 .reader()
                 .read_to_end(&mut bytes)
                 .expect("read the content");
-            (item.format(), bytes)
+            (item.format().clone(), bytes)
         })
         .collect()
 }
@@ -63,14 +67,17 @@ fn assert_pastable(db: &SqlHandle, id: &str, label: &str) {
     assert_whole(db, id, label);
     let pasted = pasted(db, id);
     assert_eq!(pasted.len(), 2);
-    assert!(pasted.contains(&(ClipFormat::Image, format!("png {label}").into_bytes())));
+    assert!(pasted.contains(&(
+        ClipFormat::Image(ImageFormat::Png),
+        format!("png {label}").into_bytes()
+    )));
     assert!(pasted.contains(&(ClipFormat::Text, label.as_bytes().to_vec())));
 }
 
 fn assert_gone(db: &SqlHandle, id: &str) {
     assert_eq!(entry(db, id).expect("loads"), None);
-    for format in [ClipFormat::Image, ClipFormat::Text] {
-        assert_eq!(blob_of(db, id, format), None, "{format:?}");
+    for format in [ClipFormat::Image(ImageFormat::Png), ClipFormat::Text] {
+        assert_eq!(blob_of(db, id, format.clone()), None, "{format:?}");
     }
 }
 
@@ -89,16 +96,16 @@ fn one_captioned() -> (SqlHandle, String) {
 #[test]
 fn every_format_keeps_the_name_the_database_has_for_it() {
     for (format, name) in [
-        (ClipFormat::Text, "text"),
-        (ClipFormat::Files, "files"),
-        (ClipFormat::Html, "html"),
-        (ClipFormat::Rtf, "rtf"),
-        (ClipFormat::Image, "image"),
+        (Kind::Text, "text"),
+        (Kind::Files, "files"),
+        (Kind::Html, "html"),
+        (Kind::Rtf, "rtf"),
+        (Kind::Image, "image"),
     ] {
-        assert_eq!(format_name(format), name);
-        assert_eq!(format_from_name(name), Some(format));
+        assert_eq!(kind_name(format), name);
+        assert_eq!(kind_from_name(name), Some(format));
     }
-    assert_eq!(format_from_name("pdf"), None);
+    assert_eq!(kind_from_name("pdf"), None);
 }
 
 #[test]
@@ -575,7 +582,10 @@ const SMALL: &str = "1536 KiB";
 
 /// A picture of 100 KiB, which no index holds.
 fn picture(number: u8) -> Vec<ClipItem> {
-    vec![content(ClipFormat::Image, &vec![number; 100 * 1024])]
+    vec![content(
+        ClipFormat::Image(ImageFormat::Png),
+        &vec![number; 100 * 1024],
+    )]
 }
 
 #[test]
@@ -590,10 +600,10 @@ fn a_full_database_drops_its_oldest_entries_and_keeps_the_new_one() {
     assert!((2..6).contains(&kept), "{kept} entries in {SMALL}");
     let (dropped, stayed) = ids.split_at(ids.len() - usize::try_from(kept).expect("a count"));
     for id in dropped {
-        assert_eq!(blob_of(&db, id, ClipFormat::Image), None);
+        assert_eq!(blob_of(&db, id, ClipFormat::Image(ImageFormat::Png)), None);
     }
     for id in stayed {
-        assert!(blob_of(&db, id, ClipFormat::Image).is_some());
+        assert!(blob_of(&db, id, ClipFormat::Image(ImageFormat::Png)).is_some());
     }
     assert_in_step(&db);
 }
@@ -606,7 +616,10 @@ fn a_copy_larger_than_everything_stored_drops_all_of_it() {
             copy(
                 &db,
                 NOW + i64::from(n),
-                &[content(ClipFormat::Image, &vec![n; 120 * 1024])],
+                &[content(
+                    ClipFormat::Image(ImageFormat::Png),
+                    &vec![n; 120 * 1024],
+                )],
             )
         })
         .collect();
@@ -615,13 +628,16 @@ fn a_copy_larger_than_everything_stored_drops_all_of_it() {
     let large = copy(
         &db,
         NOW,
-        &[content(ClipFormat::Image, &vec![7; 400 * 1024])],
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            &vec![7; 400 * 1024],
+        )],
     );
 
     assert_eq!(entries(&db), 1);
     assert_eq!(newest(&db), large);
     for id in stored {
-        assert_eq!(blob_of(&db, &id, ClipFormat::Image), None);
+        assert_eq!(blob_of(&db, &id, ClipFormat::Image(ImageFormat::Png)), None);
     }
     assert_in_step(&db);
 }
@@ -634,7 +650,10 @@ fn a_copy_that_never_fits_brings_the_dropped_entries_back() {
 
     let error = record(
         &db,
-        &[content(ClipFormat::Image, &vec![7; 700 * 1024])],
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            &vec![7; 700 * 1024],
+        )],
         None,
         NOW,
     )
@@ -664,7 +683,10 @@ fn a_delete_that_cannot_make_room_is_reported_after_the_full_database() {
 
     let error = record(
         &db,
-        &[content(ClipFormat::Image, &vec![7; 700 * 1024])],
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            &vec![7; 700 * 1024],
+        )],
         None,
         NOW,
     )
@@ -821,6 +843,36 @@ fn the_database_refuses_an_unknown_format() {
 }
 
 #[test]
+fn every_picture_format_keeps_the_name_the_database_has_for_it() {
+    for (format, name) in [
+        (ImageFormat::Png, "png"),
+        (ImageFormat::Jpeg, "jpeg"),
+        (ImageFormat::Webp, "webp"),
+        (ImageFormat::Gif, "gif"),
+        (ImageFormat::Tiff, "tiff"),
+        (ImageFormat::Bmp, "bmp"),
+        (
+            ImageFormat::Other("image/heic".to_owned()),
+            "other:image/heic",
+        ),
+        (ImageFormat::Other("png".to_owned()), "other:png"),
+    ] {
+        assert_eq!(picture_name(&format), name);
+        assert_eq!(picture_from_name(name), Some(format));
+    }
+    assert_eq!(picture_from_name("image/heic"), None);
+}
+
+#[test]
+fn a_picture_is_pasted_in_the_format_it_was_copied_in() {
+    let db = database();
+    let format = ClipFormat::Image(ImageFormat::Other("image/heic".to_owned()));
+    let id = copy(&db, NOW, &[content(format.clone(), b"picture")]);
+
+    assert_eq!(pasted(&db, &id), [(format, b"picture".to_vec())]);
+}
+
+#[test]
 fn every_format_comes_back_as_it_was_stored() {
     let db = database();
     let contents: [(ClipFormat, &[u8]); 5] = [
@@ -828,36 +880,40 @@ fn every_format_comes_back_as_it_was_stored() {
         (ClipFormat::Html, b"<b>x</b>"),
         (ClipFormat::Rtf, b"{\\rtf1 x}"),
         (ClipFormat::Files, b"/tmp/a.txt\0/tmp/line\nbreak"),
-        (ClipFormat::Image, b"png"),
+        (ClipFormat::Image(ImageFormat::Png), b"png"),
     ];
 
     let id = copy(
         &db,
         NOW,
-        &contents.map(|(format, bytes)| content(format, bytes)),
+        &contents
+            .clone()
+            .map(|(format, bytes)| content(format, bytes)),
     );
 
     let mut stored = entry(&db, &id).expect("loads").expect("exists").formats;
-    stored.sort_by_key(|(format, _)| format_name(*format));
-    let mut expected = contents.map(|(format, bytes)| (format, bytes.len() as u64));
-    expected.sort_by_key(|(format, _)| format_name(*format));
+    stored.sort_by_key(|(format, _)| kind_name(Kind::of(format)));
+    let mut expected = contents
+        .clone()
+        .map(|(format, bytes)| (format, bytes.len() as u64));
+    expected.sort_by_key(|(format, _)| kind_name(Kind::of(format)));
     assert_eq!(stored, expected);
-    for (format, bytes) in contents {
+    for (format, bytes) in contents.clone() {
         assert_eq!(
-            blob_of(&db, &id, format).as_deref(),
+            blob_of(&db, &id, format.clone()).as_deref(),
             Some(bytes),
             "{format:?}"
         );
     }
     let mut pasted_formats = pasted(&db, &id);
-    pasted_formats.sort_by_key(|(format, _)| format_name(*format));
+    pasted_formats.sort_by_key(|(format, _)| kind_name(Kind::of(format)));
     let mut wanted = contents.map(|(format, bytes)| (format, bytes.to_vec()));
-    wanted.sort_by_key(|(format, _)| format_name(*format));
+    wanted.sort_by_key(|(format, _)| kind_name(Kind::of(format)));
     assert_eq!(pasted_formats, wanted);
     let files = stored_contents(&db, &id)
         .expect("the entry can be pasted")
         .into_iter()
-        .find(|item| item.format() == ClipFormat::Files)
+        .find(|item| *item.format() == ClipFormat::Files)
         .expect("the files are pasted");
     assert_eq!(
         files.read_paths().expect("a list of paths"),
@@ -877,7 +933,7 @@ fn the_statistics_count_each_entry_once_by_its_primary_format() {
     assert_eq!(stats.total_entries, 3);
     assert_eq!(
         stats.entries_by_format,
-        HashMap::from([(ClipFormat::Text, 2), (ClipFormat::Image, 1)])
+        HashMap::from([(Kind::Text, 2), (Kind::Image, 1)])
     );
     // "apple", "banana", then "png caption" and "caption".
     assert_eq!(stats.total_size_bytes, 5 + 6 + 11 + 7);

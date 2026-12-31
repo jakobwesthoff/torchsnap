@@ -45,7 +45,7 @@ const GADGET_PACKAGE: &str = "torchsnap:gadget";
 /// outside the gadget, `requests` only sleeps and cancels, `settings` and
 /// `frecency` are scoped to the gadget's own id, `blobs` reads only
 /// content the gadget made or another interface handed it, and
-/// `clipboard-types` has no functions. The interfaces
+/// `clipboard-types` and `image-types` have no functions. The interfaces
 /// that start work on a capability (`http`, `command`, `website-metadata`)
 /// are gated. New host services are gated by default.
 const UNGATED_HOST: &[&str] = &[
@@ -57,6 +57,7 @@ const UNGATED_HOST: &[&str] = &[
     "frecency",
     "blobs",
     "clipboard-types",
+    "image-types",
 ];
 
 /// Interfaces of the gadget package a gadget imports: the type-only ones,

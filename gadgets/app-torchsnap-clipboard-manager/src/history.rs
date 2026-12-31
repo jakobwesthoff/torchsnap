@@ -17,11 +17,12 @@ use std::fmt::Display;
 
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
+use torchsnap_gadget_sdk::images::ImageFormat;
 use torchsnap_gadget_sdk::sql_storage::{
     BeginMode, Row, SqlError, SqlHandle, SqlValue, Transaction,
 };
 
-use crate::describe::{Description, format_label};
+use crate::describe::{Description, Kind, format_label};
 use crate::index::{self, overwriting};
 
 /// The most entries one call of [`delete_oldest`] deletes for the storage
@@ -58,7 +59,7 @@ pub struct NewEntry<'a> {
 pub struct Entry {
     pub id: String,
     pub copied_at: i64,
-    pub primary_format: ClipFormat,
+    pub primary_format: Kind,
     /// Each stored format with the size of its content.
     pub formats: Vec<(ClipFormat, u64)>,
 }
@@ -69,44 +70,72 @@ pub struct Entry {
 pub struct ListedEntry {
     pub id: String,
     pub copied_at: i64,
-    pub primary_format: ClipFormat,
+    pub primary_format: Kind,
     pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statistics {
     pub total_entries: u64,
-    pub entries_by_format: HashMap<ClipFormat, u64>,
+    pub entries_by_format: HashMap<Kind, u64>,
     pub total_size_bytes: u64,
 }
 
-/// The name the database has for a format, in its rows and in the keys of
-/// its blobs.
-pub fn format_name(format: ClipFormat) -> &'static str {
-    match format {
-        ClipFormat::Text => "text",
-        ClipFormat::Files => "files",
-        ClipFormat::Html => "html",
-        ClipFormat::Rtf => "rtf",
-        ClipFormat::Image => "image",
+/// The name the database has for a kind of content, in its rows and in the
+/// keys of its blobs.
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "text",
+        Kind::Files => "files",
+        Kind::Html => "html",
+        Kind::Rtf => "rtf",
+        Kind::Image => "image",
     }
 }
 
-/// The format with this name in the database, the reverse of [`format_name`].
-pub fn format_from_name(name: &str) -> Option<ClipFormat> {
-    [
-        ClipFormat::Text,
-        ClipFormat::Files,
-        ClipFormat::Html,
-        ClipFormat::Rtf,
-        ClipFormat::Image,
-    ]
-    .into_iter()
-    .find(|&format| format_name(format) == name)
+/// The kind with this name in the database, the reverse of [`kind_name`].
+pub fn kind_from_name(name: &str) -> Option<Kind> {
+    [Kind::Text, Kind::Files, Kind::Html, Kind::Rtf, Kind::Image]
+        .into_iter()
+        .find(|&kind| kind_name(kind) == name)
 }
 
-pub fn blob_key(id: &str, format: ClipFormat) -> String {
-    format!("{id}/{}", format_name(format))
+/// What starts the stored name of a picture format without a name of its own.
+/// It keeps `Other("png")` apart from `Png`.
+const OTHER_PICTURE: &str = "other:";
+
+/// The name the database has for the format of a picture.
+pub fn picture_name(format: &ImageFormat) -> String {
+    match format {
+        ImageFormat::Png => "png".to_owned(),
+        ImageFormat::Jpeg => "jpeg".to_owned(),
+        ImageFormat::Webp => "webp".to_owned(),
+        ImageFormat::Gif => "gif".to_owned(),
+        ImageFormat::Tiff => "tiff".to_owned(),
+        ImageFormat::Bmp => "bmp".to_owned(),
+        ImageFormat::Other(name) => format!("{OTHER_PICTURE}{name}"),
+    }
+}
+
+/// The format with this name in the database, the reverse of [`picture_name`].
+pub fn picture_from_name(name: &str) -> Option<ImageFormat> {
+    if let Some(other) = name.strip_prefix(OTHER_PICTURE) {
+        return Some(ImageFormat::Other(other.to_owned()));
+    }
+    [
+        ImageFormat::Png,
+        ImageFormat::Jpeg,
+        ImageFormat::Webp,
+        ImageFormat::Gif,
+        ImageFormat::Tiff,
+        ImageFormat::Bmp,
+    ]
+    .into_iter()
+    .find(|format| picture_name(format) == name)
+}
+
+pub fn blob_key(id: &str, kind: Kind) -> String {
+    format!("{id}/{}", kind_name(kind))
 }
 
 // =========================================================
@@ -188,10 +217,10 @@ fn move_to_front(
 /// make room, and they stay when the new one does not fit after all.
 pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result<(), String> {
     const ENTRY: &str = "insert the entry";
-    let content_of = |format: ClipFormat| {
+    let content_of = |format: &ClipFormat| {
         failed(format!(
             "insert the content of the {} format",
-            format_name(format)
+            kind_name(Kind::of(format))
         ))
     };
 
@@ -202,7 +231,7 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
     // That holds at the 4 GiB of the manifest. A much smaller bound would
     // need more room for the index than is kept free.
     for item in contents {
-        let key = blob_key(entry.id, item.format());
+        let key = blob_key(entry.id, Kind::of(item.format()));
         while let Err(error) = transaction.put_blob(&key, item.content()) {
             if !matches!(error, SqlError::Full(_)) {
                 return Err(content_of(item.format())(error));
@@ -232,7 +261,7 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
             &[
                 SqlValue::from(entry.id),
                 SqlValue::from(entry.copied_at),
-                SqlValue::from(format_name(entry.description.primary_format)),
+                SqlValue::from(kind_name(entry.description.primary_format)),
                 SqlValue::from(entry.description.title.as_str()),
                 SqlValue::from(entry.description.index_text.as_str()),
                 optional(entry.source_app),
@@ -243,11 +272,15 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
     for item in contents {
         transaction
             .execute(
-                "INSERT INTO clipboard_content (entry_id, format, size_bytes)
-                 VALUES (?1, ?2, ?3)",
+                "INSERT INTO clipboard_content (entry_id, format, image_format, size_bytes)
+                 VALUES (?1, ?2, ?3, ?4)",
                 &[
                     SqlValue::from(entry.id),
-                    SqlValue::from(format_name(item.format())),
+                    SqlValue::from(kind_name(Kind::of(item.format()))),
+                    match item.format() {
+                        ClipFormat::Image(format) => SqlValue::from(picture_name(format).as_str()),
+                        _ => SqlValue::Null,
+                    },
                     SqlValue::from(integer(item.content().size_bytes())),
                 ],
             )
@@ -258,14 +291,10 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
 }
 
 /// The content of one format of the entry `id`, `None` without it.
-pub fn stored_content(
-    db: &SqlHandle,
-    id: &str,
-    format: ClipFormat,
-) -> Result<Option<Blob>, String> {
-    db.open_blob(&blob_key(id, format)).map_err(failed(format!(
+pub fn stored_content(db: &SqlHandle, id: &str, kind: Kind) -> Result<Option<Blob>, String> {
+    db.open_blob(&blob_key(id, kind)).map_err(failed(format!(
         "open the content of the {} format",
-        format_name(format)
+        kind_name(kind)
     )))
 }
 
@@ -276,8 +305,9 @@ pub fn stored_contents(db: &SqlHandle, id: &str) -> Result<Vec<ClipItem>, String
         .formats
         .into_iter()
         .map(|(format, _)| {
-            let content = stored_content(db, id, format)?
-                .ok_or_else(|| format!("its {} content is gone", format_label(format)))?;
+            let kind = Kind::of(&format);
+            let content = stored_content(db, id, kind)?
+                .ok_or_else(|| format!("its {} content is gone", format_label(kind)))?;
             Ok(ClipItem::new(format, content))
         })
         .collect()
@@ -361,7 +391,7 @@ fn delete_blobs(
     params: &[SqlValue],
 ) -> Result<(), SqlError> {
     for row in transaction.query(select, params)? {
-        let key = blob_key(&column_text(&row, 0), column_format(&row, 1));
+        let key = blob_key(&column_text(&row, 0), column_kind(&row, 1));
         transaction.delete_blob(&key)?;
     }
     Ok(())
@@ -412,18 +442,18 @@ pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
     };
     let formats = db
         .query(
-            "SELECT format, size_bytes FROM clipboard_content WHERE entry_id = ?1",
+            "SELECT format, image_format, size_bytes FROM clipboard_content WHERE entry_id = ?1",
             &[SqlValue::from(id)],
         )
         .map_err(failed("load the formats of the entry"))?
         .iter()
-        .map(|row| (column_format(row, 0), column_count(row, 1)))
+        .map(|row| (column_format(row, 0, 1), column_count(row, 2)))
         .collect();
 
     Ok(Some(Entry {
         id: id.to_owned(),
         copied_at: row.integer(0).unwrap_or_default(),
-        primary_format: column_format(&row, 1),
+        primary_format: column_kind(&row, 1),
         formats,
     }))
 }
@@ -442,7 +472,7 @@ pub fn list_entries(db: &SqlHandle, seqs: &[i64]) -> Result<HashMap<i64, ListedE
             let entry = ListedEntry {
                 id: column_text(row, 1),
                 copied_at: row.integer(2).unwrap_or_default(),
-                primary_format: column_format(row, 3),
+                primary_format: column_kind(row, 3),
                 title: column_text(row, 4),
             };
             (row.integer(0).unwrap_or_default(), entry)
@@ -451,11 +481,11 @@ pub fn list_entries(db: &SqlHandle, seqs: &[i64]) -> Result<HashMap<i64, ListedE
 }
 
 pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
-    let entries_by_format: HashMap<ClipFormat, u64> = db
+    let entries_by_format: HashMap<Kind, u64> = db
         .query(FORMAT_COUNTS, &[])
         .map_err(failed("count the entries per format"))?
         .iter()
-        .map(|row| (column_format(row, 0), column_count(row, 1)))
+        .map(|row| (column_kind(row, 0), column_count(row, 1)))
         .collect();
     let total_size_bytes = db
         .query_one(
@@ -508,8 +538,22 @@ fn column_count(row: &Row, column: usize) -> u64 {
     row.integer(column).unwrap_or_default().unsigned_abs()
 }
 
-fn column_format(row: &Row, column: usize) -> ClipFormat {
-    format_from_name(&column_text(row, column)).expect("the schema's CHECK allows known names only")
+fn column_kind(row: &Row, column: usize) -> Kind {
+    kind_from_name(&column_text(row, column)).expect("the schema's CHECK allows known names only")
+}
+
+/// The format of a content row, from the columns `format` and `image_format`.
+fn column_format(row: &Row, format: usize, image_format: usize) -> ClipFormat {
+    match column_kind(row, format) {
+        Kind::Text => ClipFormat::Text,
+        Kind::Files => ClipFormat::Files,
+        Kind::Html => ClipFormat::Html,
+        Kind::Rtf => ClipFormat::Rtf,
+        Kind::Image => ClipFormat::Image(
+            picture_from_name(&column_text(row, image_format))
+                .expect("only `picture_name` writes the column"),
+        ),
+    }
 }
 
 #[cfg(test)]

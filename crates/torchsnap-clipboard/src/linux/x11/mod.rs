@@ -89,7 +89,7 @@ impl Clipboard for X11Clipboard {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        self.claim(offer(write_items(Route::X11, contents, marks)))
+        self.claim(offer(write_items(Route::X11, contents, marks)?))
     }
 
     /// Hands what the owner thread holds to the clipboard manager before

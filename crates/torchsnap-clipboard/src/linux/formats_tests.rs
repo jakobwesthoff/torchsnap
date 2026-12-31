@@ -192,7 +192,10 @@ fn png_needs_its_signature() {
     let png = [PNG_SIGNATURE, b"rest"].concat();
     assert_eq!(
         content_of(ClipFormat::Image, "image/png", png.clone()).expect("a PNG"),
-        ClipContent::Image(png)
+        ClipContent::Image {
+            format: ImageFormat::Png,
+            bytes: png,
+        }
     );
     assert!(matches!(
         content_of(ClipFormat::Image, "image/png", b"GIF89a".to_vec()),
@@ -256,7 +259,7 @@ fn a_file_list_without_a_local_file_is_refused() {
 }
 
 fn unmarked(route: Route, contents: Vec<ClipContent>) -> Vec<(String, Vec<u8>)> {
-    write_items(route, contents, &WriteMarks::default())
+    write_items(route, contents, &WriteMarks::default()).expect("every content has a type")
 }
 
 fn offered_types(items: &[(String, Vec<u8>)]) -> Vec<&str> {
@@ -284,7 +287,10 @@ fn html_rtf_and_png_are_written_under_one_type_each() {
         vec![
             ClipContent::Html("<b>x</b>".to_owned()),
             ClipContent::Rtf("{\\rtf1 x}".to_owned()),
-            ClipContent::Image(PNG_SIGNATURE.to_vec()),
+            ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: PNG_SIGNATURE.to_vec(),
+            },
         ],
     );
     assert_eq!(
@@ -295,6 +301,44 @@ fn html_rtf_and_png_are_written_under_one_type_each() {
             ("image/png".to_owned(), PNG_SIGNATURE.to_vec()),
         ]
     );
+}
+
+fn picture(format: ImageFormat) -> ClipContent {
+    ClipContent::Image {
+        format,
+        bytes: b"pic".to_vec(),
+    }
+}
+
+#[test]
+fn a_picture_is_written_under_the_type_of_its_format() {
+    for (format, mime) in [
+        (ImageFormat::Png, "image/png"),
+        (ImageFormat::Jpeg, "image/jpeg"),
+        (ImageFormat::Webp, "image/webp"),
+        (ImageFormat::Gif, "image/gif"),
+        (ImageFormat::Tiff, "image/tiff"),
+        (ImageFormat::Bmp, "image/bmp"),
+        (ImageFormat::Other("image/heic".to_owned()), "image/heic"),
+    ] {
+        assert_eq!(
+            unmarked(Route::X11, vec![picture(format)]),
+            [(mime.to_owned(), b"pic".to_vec())]
+        );
+    }
+}
+
+/// A gadget could otherwise offer any type, the marks included.
+#[test]
+fn another_name_that_is_no_picture_type_is_refused() {
+    for name in ["text/plain", OWN_WRITE_TYPE, "image/a b", "image/\u{e4}"] {
+        let other = picture(ImageFormat::Other(name.to_owned()));
+        let written = write_items(Route::X11, vec![other], &WriteMarks::default());
+        assert!(
+            matches!(&written, Err(ClipboardError::NoPictureType(refused)) if refused == name),
+            "{name}: {written:?}"
+        );
+    }
 }
 
 #[test]
@@ -353,7 +397,8 @@ fn a_concealed_write_offers_the_password_hint_secret() {
         concealed: true,
         ..WriteMarks::default()
     };
-    let items = write_items(Route::DataControl, vec![text("x")], &concealed);
+    let items = write_items(Route::DataControl, vec![text("x")], &concealed)
+        .expect("every content has a type");
     assert!(items.contains(&("x-kde-passwordManagerHint".to_owned(), b"secret".to_vec())));
 }
 

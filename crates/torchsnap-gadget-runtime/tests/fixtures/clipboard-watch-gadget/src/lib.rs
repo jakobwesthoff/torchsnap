@@ -33,7 +33,7 @@ fn describe(change: ClipboardChange) -> String {
     for item in &change.contents {
         let content = match item.format() {
             ClipFormat::Files => item.read_paths().expect("paths").join(","),
-            ClipFormat::Image => format!("{} bytes", item.content().size_bytes()),
+            ClipFormat::Image(_) => format!("{} bytes", item.content().size_bytes()),
             _ => item.read_text(100).expect("text"),
         };
         line.push_str(&format!("{:?}={content};", item.format()));

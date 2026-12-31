@@ -14,6 +14,7 @@ use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 
+use crate::describe::Kind;
 use crate::history::{ENTRIES_PER_PART, delete_part, expired_before};
 use crate::{history, index, record};
 
@@ -130,7 +131,7 @@ pub fn drop_blob(db: &SqlHandle, key: &str) {
 /// The content of one format of an entry, `None` without its blob.
 pub fn blob_of(db: &SqlHandle, id: &str, format: ClipFormat) -> Option<Vec<u8>> {
     let blob = db
-        .open_blob(&history::blob_key(id, format))
+        .open_blob(&history::blob_key(id, Kind::of(&format)))
         .expect("open the blob")?;
     let mut bytes = Vec::new();
     blob.reader()

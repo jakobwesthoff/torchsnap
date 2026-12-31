@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::ClipFormat;
+use crate::marks::OWN_WRITE_TYPE;
 use clipboard_rs::RustImageData;
 use image::{DynamicImage, ImageFormat};
 use std::io::Cursor;
@@ -138,7 +139,7 @@ fn empty_text_is_skipped_and_the_image_is_read() {
     );
 
     assert!(
-        matches!(&contents[..], [ClipContent::Image(_)]),
+        matches!(&contents[..], [ClipContent::Image { .. }]),
         "{contents:?}"
     );
 }
@@ -227,11 +228,24 @@ fn pasteboard_with_png_type(bytes: Vec<u8>) -> FakePasteboard {
 
 /// The dimensions of the one content, which has to be a PNG.
 fn only_png_dimensions(contents: &[ClipContent]) -> (u32, u32) {
-    let [ClipContent::Image(png)] = contents else {
+    let [
+        ClipContent::Image {
+            format: crate::ImageFormat::Png,
+            bytes: png,
+        },
+    ] = contents
+    else {
         panic!("not one image: {contents:?}");
     };
     let image = image::load_from_memory_with_format(png, ImageFormat::Png).expect("a PNG");
     (image.width(), image.height())
+}
+
+fn png_content(bytes: Vec<u8>) -> ClipContent {
+    ClipContent::Image {
+        format: crate::ImageFormat::Png,
+        bytes,
+    }
 }
 
 /// Encoding the pixels again would make 8-bit RGBA of both.
@@ -242,7 +256,7 @@ fn a_copied_png_is_read_byte_for_byte() {
 
         let contents = read_contents(&pasteboard_with_png_type(png.clone()), MAX_CHANGE_BYTES);
 
-        assert_eq!(contents, [ClipContent::Image(png)], "{:?}", image.color());
+        assert_eq!(contents, [png_content(png)], "{:?}", image.color());
     }
 }
 
@@ -285,7 +299,7 @@ fn a_copied_png_is_kept_up_to_the_bound_and_left_out_past_it() {
     let fits = read_contents(&pasteboard, png.len());
     let past = read_contents(&pasteboard, png.len() - 1);
 
-    assert_eq!(fits, [ClipContent::Image(png)]);
+    assert_eq!(fits, [png_content(png)]);
     assert!(past.is_empty(), "{past:?}");
 }
 
@@ -301,7 +315,7 @@ fn files_are_written_as_their_path_strings_in_order() {
     let files = ClipContent::Files(vec![PathBuf::from("/a b"), PathBuf::from("/c")]);
     assert!(matches!(
         pasteboard_content(files),
-        ClipboardContent::Files(paths) if paths == ["/a b", "/c"]
+        Ok(ClipboardContent::Files(paths)) if paths == ["/a b", "/c"]
     ));
 }
 
@@ -311,9 +325,63 @@ fn files_are_written_as_their_path_strings_in_order() {
 fn an_image_is_written_byte_for_byte() {
     let bytes = b"\x89PNG\r\n\x1a\nas copied".to_vec();
     assert!(matches!(
-        pasteboard_content(ClipContent::Image(bytes.clone())),
-        ClipboardContent::Other(format, written) if format == "public.png" && written == bytes
+        pasteboard_content(png_content(bytes.clone())),
+        Ok(ClipboardContent::Other(format, written)) if format == "public.png" && written == bytes
     ));
+}
+
+/// The system knows each of these names as a picture type.
+#[test]
+fn a_picture_is_written_under_the_type_of_its_format() {
+    for (format, name) in [
+        (crate::ImageFormat::Png, "public.png"),
+        (crate::ImageFormat::Jpeg, "public.jpeg"),
+        (crate::ImageFormat::Webp, "org.webmproject.webp"),
+        (crate::ImageFormat::Gif, "com.compuserve.gif"),
+        (crate::ImageFormat::Tiff, "public.tiff"),
+        (crate::ImageFormat::Bmp, "com.microsoft.bmp"),
+    ] {
+        assert!(
+            matches!(picture_type_of(&format), Ok(found) if found == name),
+            "{name}"
+        );
+        assert!(is_picture_type(name), "{name}");
+    }
+}
+
+#[test]
+fn another_picture_type_is_written_under_its_name() {
+    let heic = ClipContent::Image {
+        format: crate::ImageFormat::Other("public.heic".to_owned()),
+        bytes: b"heic".to_vec(),
+    };
+    assert!(matches!(
+        pasteboard_content(heic),
+        Ok(ClipboardContent::Other(format, _)) if format == "public.heic"
+    ));
+}
+
+/// A gadget could otherwise write any type, the marks included.
+#[test]
+fn another_name_that_is_no_picture_type_is_refused() {
+    for name in [
+        "public.plain-text",
+        "public.file-url",
+        OWN_WRITE_TYPE,
+        "not a type",
+    ] {
+        let other = ClipContent::Image {
+            format: crate::ImageFormat::Other(name.to_owned()),
+            bytes: b"x".to_vec(),
+        };
+        assert!(
+            matches!(
+                pasteboard_content(other),
+                Err(ClipboardError::NoPictureType(refused)) if refused == name
+            ),
+            "{name}"
+        );
+    }
 }
 
 /// Marks alone would clear the pasteboard and report a paste.

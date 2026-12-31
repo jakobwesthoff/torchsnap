@@ -33,29 +33,52 @@ pub struct Excerpt {
     pub image: Option<Vec<u8>>,
 }
 
+/// A [`ClipFormat`] without the format of its picture. An entry holds one
+/// content of each kind, and one of its kinds stands for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Text,
+    Files,
+    Html,
+    Rtf,
+    Image,
+}
+
+impl Kind {
+    pub fn of(format: &ClipFormat) -> Self {
+        match format {
+            ClipFormat::Text => Self::Text,
+            ClipFormat::Files => Self::Files,
+            ClipFormat::Html => Self::Html,
+            ClipFormat::Rtf => Self::Rtf,
+            ClipFormat::Image(_) => Self::Image,
+        }
+    }
+}
+
 impl Excerpt {
     /// The format that stands for the entry in the list, the detail and
     /// the statistics. Files come first, as a file manager also offers
     /// their paths as text and their icon as an image. Plain text comes
     /// last, as most copies carry it beside something richer.
-    fn primary_format(&self) -> ClipFormat {
+    fn primary_format(&self) -> Kind {
         if self.files.is_some() {
-            ClipFormat::Files
+            Kind::Files
         } else if self.image.is_some() {
-            ClipFormat::Image
+            Kind::Image
         } else if self.html.is_some() {
-            ClipFormat::Html
+            Kind::Html
         } else if self.rtf.is_some() {
-            ClipFormat::Rtf
+            Kind::Rtf
         } else {
-            ClipFormat::Text
+            Kind::Text
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Description {
-    pub primary_format: ClipFormat,
+    pub primary_format: Kind,
     pub title: String,
     pub index_text: String,
 }
@@ -107,13 +130,13 @@ pub fn describe(excerpt: &Excerpt) -> Description {
     }
 }
 
-pub fn format_label(format: ClipFormat) -> &'static str {
-    match format {
-        ClipFormat::Text => "Text",
-        ClipFormat::Html => "HTML",
-        ClipFormat::Rtf => "Rich Text",
-        ClipFormat::Files => "Files",
-        ClipFormat::Image => "Image",
+pub fn format_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "Text",
+        Kind::Html => "HTML",
+        Kind::Rtf => "Rich Text",
+        Kind::Files => "Files",
+        Kind::Image => "Image",
     }
 }
 

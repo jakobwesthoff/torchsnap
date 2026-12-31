@@ -17,7 +17,7 @@ use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
 use crate::content::{png_dimensions, read_image_header, read_text_start};
-use crate::describe::{counted, format_label};
+use crate::describe::{Kind, counted, format_label};
 use crate::history::{self, Entry, blob_key};
 use crate::view::HistoryMsg;
 
@@ -60,32 +60,32 @@ pub fn load(db: &SqlHandle, id: &str) -> Result<Option<Detail>, String> {
         return Ok(None);
     };
     let body = match entry.primary_format {
-        ClipFormat::Image => image_body(db, &entry)?,
-        ClipFormat::Files => files_body(db, &entry)?,
+        Kind::Image => image_body(db, &entry)?,
+        Kind::Files => files_body(db, &entry)?,
         _ => text_body(db, &entry)?,
     };
     Ok(Some(Detail { entry, body }))
 }
 
 /// The size of the entry's content of `format`.
-fn size_of(entry: &Entry, format: ClipFormat) -> Option<u64> {
+fn size_of(entry: &Entry, kind: Kind) -> Option<u64> {
     entry
         .formats
         .iter()
-        .find(|(stored, _)| *stored == format)
+        .find(|(stored, _)| Kind::of(stored) == kind)
         .map(|&(_, size)| size)
 }
 
 /// The key of the entry's picture, unless it has none or the host would not
 /// draw one of its size.
 fn drawable_picture(entry: &Entry) -> Option<String> {
-    size_of(entry, ClipFormat::Image)
+    size_of(entry, Kind::Image)
         .filter(|&size| size <= MAX_STORED_IMAGE_BYTES)
-        .map(|_| blob_key(&entry.id, ClipFormat::Image))
+        .map(|_| blob_key(&entry.id, Kind::Image))
 }
 
 fn image_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
-    let Some(content) = history::stored_content(db, &entry.id, ClipFormat::Image)? else {
+    let Some(content) = history::stored_content(db, &entry.id, Kind::Image)? else {
         return Ok(Body::Missing);
     };
     let header = read_image_header(&content)
@@ -97,7 +97,7 @@ fn image_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
 }
 
 fn files_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
-    let Some(content) = history::stored_content(db, &entry.id, ClipFormat::Files)? else {
+    let Some(content) = history::stored_content(db, &entry.id, Kind::Files)? else {
         return Ok(Body::Missing);
     };
     let mut paths = ClipItem::new(ClipFormat::Files, content)
@@ -117,8 +117,8 @@ fn files_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
 
 fn text_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
     // The text of a copy reads better than its markup.
-    for format in [ClipFormat::Text, entry.primary_format] {
-        let Some(content) = history::stored_content(db, &entry.id, format)? else {
+    for kind in [Kind::Text, entry.primary_format] {
+        let Some(content) = history::stored_content(db, &entry.id, kind)? else {
             continue;
         };
         let text = read_text_start(&content)

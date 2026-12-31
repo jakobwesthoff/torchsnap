@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::time::Duration;
+use torchsnap_gadget_sdk::images::ImageFormat;
 
 use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
@@ -809,7 +810,7 @@ fn png(byte: u8, bytes: usize) -> Vec<u8> {
 
 fn picture(byte: u8, bytes: usize) -> ClipboardCopy {
     ClipboardCopy {
-        image: Some(png(byte, bytes)),
+        image: Some((ImageFormat::Png, png(byte, bytes))),
         ..ClipboardCopy::default()
     }
 }
@@ -862,7 +863,7 @@ fn a_copy_is_stored_in_every_format_with_the_app_that_made_it() {
             html: Some("<b>bold</b>".to_owned()),
             rtf: Some(r"{\rtf1 rich}".to_owned()),
             files: vec!["/home/user/notes.txt".to_owned()],
-            image: Some(png(0, 16)),
+            image: Some((ImageFormat::Png, png(0, 16))),
             source_app: Some("com.apple.Notes".to_owned()),
             ..ClipboardCopy::default()
         },
@@ -879,10 +880,10 @@ fn a_copy_is_stored_in_every_format_with_the_app_that_made_it() {
         (ClipFormat::Html, b"<b>bold</b>"),
         (ClipFormat::Rtf, br"{\rtf1 rich}"),
         (ClipFormat::Files, b"/home/user/notes.txt"),
-        (ClipFormat::Image, &png(0, 16)),
+        (ClipFormat::Image(ImageFormat::Png), &png(0, 16)),
     ] {
         assert_eq!(
-            blob_of(&db, &id, format).as_deref(),
+            blob_of(&db, &id, format.clone()).as_deref(),
             Some(bytes),
             "{format:?}"
         );

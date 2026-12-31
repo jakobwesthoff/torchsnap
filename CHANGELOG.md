@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: `SqlValue::list` of the Rust SDK passes a list to a query
   as one parameter, for example the ids of an `IN`. The statement reads it with
   `json_each`.
+- For gadget authors: a picture on the clipboard names its format, so you can
+  also write one as a JPEG, a WebP or another picture type your system knows,
+  not only as a PNG. In the Rust SDK, `ClipItem::image` takes an
+  `images::ImageFormat` beside the bytes, and `ClipFormat::Image` carries it.
 - The search of the clipboard history finds parts of words. It also finds
   copied files by their folders, and copies of HTML or RTF by the text inside.
 

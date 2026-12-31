@@ -93,6 +93,7 @@ use torchsnap_gadget_manifest::GadgetId;
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
 impl torchsnap::host::clipboard_types::Host for GadgetState {}
+impl torchsnap::host::image_types::Host for GadgetState {}
 
 // =========================================================
 // Type Conversions: WIT types → native types

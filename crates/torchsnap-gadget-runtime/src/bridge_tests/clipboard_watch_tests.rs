@@ -16,7 +16,9 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::{ClipboardWatchCap, DarkModeCap, ProvisionedCaps};
 use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, ClipboardChange, ContentOrigin, ImageFormat,
+};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, HostNotes};
 use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
@@ -179,7 +181,10 @@ fn a_copy_reaches_the_gadget_with_every_format_and_its_marks() {
             ClipContent::Files(vec!["/a".into(), "/b c".into()]),
             ClipContent::Html("<b>t</b>".to_owned()),
             ClipContent::Rtf("{t}".to_owned()),
-            ClipContent::Image(b"\x89PNG\r\n\x1a\n".to_vec()),
+            ClipContent::Image {
+                format: ImageFormat::Jpeg,
+                bytes: b"\xff\xd8\xff\xe0jpeg".to_vec(),
+            },
         ],
         origin: ContentOrigin {
             transient: true,
@@ -192,7 +197,7 @@ fn a_copy_reaches_the_gadget_with_every_format_and_its_marks() {
     assert_eq!(rig.said(), "call");
     assert_eq!(
         rig.said(),
-        "Text=t;Files=/a,/b c;Html=<b>t</b>;Rtf={t};Image=8 bytes;transient;auto;app"
+        "Text=t;Files=/a,/b c;Html=<b>t</b>;Rtf={t};Image(Jpeg)=8 bytes;transient;auto;app"
     );
 }
 

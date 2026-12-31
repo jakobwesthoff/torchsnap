@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::images::ImageFormat;
 use crate::limits::MAX_FILE_LIST_BYTES;
 
 type Queue = CopyQueue<&'static str, &'static str>;
@@ -148,8 +149,6 @@ fn numbers_grow_also_after_the_queue_was_empty() {
     assert!(first < second && second < unheard);
 }
 
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-
 #[test]
 fn a_list_of_files_decodes_to_the_paths_it_was_written_from() {
     for paths in [&[][..], &["/a"], &["/a", "/b c"]] {
@@ -164,9 +163,9 @@ fn a_list_of_files_decodes_to_the_paths_it_was_written_from() {
 #[test]
 fn a_text_is_utf_8() {
     for format in [ClipFormat::Text, ClipFormat::Html, ClipFormat::Rtf] {
-        assert_eq!(check(format, "ä".as_bytes()), Ok(()));
-        assert_eq!(check(format, b""), Ok(()));
-        assert_eq!(check(format, b"\xff"), Err(ContentError::NotUtf8(format)));
+        assert_eq!(check(&format, "ä".as_bytes()), Ok(()));
+        assert_eq!(check(&format, b""), Ok(()));
+        assert_eq!(check(&format, b"\xff"), Err(ContentError::NotUtf8(format)));
     }
 }
 
@@ -174,29 +173,41 @@ fn a_text_is_utf_8() {
 fn files_are_absolute_paths_in_utf_8() {
     let absolute = std::env::temp_dir().join("a");
     let absolute = absolute.to_str().expect("UTF-8");
-    assert_eq!(check(ClipFormat::Files, absolute.as_bytes()), Ok(()));
-    assert_eq!(check(ClipFormat::Files, b""), Ok(()));
+    assert_eq!(check(&ClipFormat::Files, absolute.as_bytes()), Ok(()));
+    assert_eq!(check(&ClipFormat::Files, b""), Ok(()));
     assert_eq!(
-        check(ClipFormat::Files, &encode_paths(&[absolute, "notes/b"])),
+        check(&ClipFormat::Files, &encode_paths(&[absolute, "notes/b"])),
         Err(ContentError::RelativePath("notes/b".to_owned()))
     );
     assert_eq!(
-        check(ClipFormat::Files, b"/\xff"),
+        check(&ClipFormat::Files, b"/\xff"),
         Err(ContentError::NotUtf8(ClipFormat::Files))
     );
 }
 
 #[test]
-fn an_image_starts_with_the_png_signature() {
-    assert_eq!(check(ClipFormat::Image, PNG_SIGNATURE), Ok(()));
-    for other in [&b"GIF89a"[..], b"", &PNG_SIGNATURE[..7]] {
-        assert_eq!(check(ClipFormat::Image, other), Err(ContentError::NotPng));
-    }
+fn a_picture_needs_content_and_no_signature() {
+    let jpeg = ClipFormat::Image(ImageFormat::Jpeg);
+
+    assert_eq!(check(&jpeg, b"\xff\xd8\xff"), Ok(()));
+    assert_eq!(check(&jpeg, b""), Err(ContentError::EmptyImage));
+    // The host does not look into the bytes, so they need not be of the
+    // format.
+    let png = ClipFormat::Image(ImageFormat::Png);
+    assert_eq!(check(&png, b"GIF89a"), Ok(()));
+}
+
+#[test]
+fn a_type_name_of_up_to_255_bytes_is_taken() {
+    let named = |length| ClipFormat::Image(ImageFormat::Other("a".repeat(length)));
+
+    assert_eq!(check(&named(255), b"x"), Ok(()));
+    assert_eq!(check(&named(256), b"x"), Err(ContentError::TypeNameTooLong));
 }
 
 #[test]
 fn the_refusals_say_what_is_wrong() {
-    assert_eq!(ContentError::NotPng.to_string(), "the image is not a PNG");
+    assert_eq!(ContentError::EmptyImage.to_string(), "the picture is empty");
     assert_eq!(
         ContentError::RelativePath("a.txt".to_owned()).to_string(),
         "the path \"a.txt\" is not absolute"
@@ -225,13 +236,25 @@ fn the_refusals_say_what_is_wrong() {
 
 #[test]
 fn each_format_is_listed_at_most_once() {
-    use ClipFormat::{Files, Html, Image, Rtf, Text};
-    let each = [(Text, 1), (Html, 1), (Rtf, 1), (Files, 1), (Image, 1)];
+    use ClipFormat::{Files, Html, Rtf, Text};
+    let image = |format| ClipFormat::Image(format);
+    let each = [
+        (Text, 1),
+        (Html, 1),
+        (Rtf, 1),
+        (Files, 1),
+        (image(ImageFormat::Png), 1),
+    ];
     assert_eq!(check_list(&each), Ok(()));
     assert_eq!(check_list(&[]), Err(ContentError::NoContent));
     assert_eq!(
         check_list(&[(Text, 1), (Html, 1), (Text, 2)]),
         Err(ContentError::ListedTwice(Text))
+    );
+    // One picture per copy, whatever the two formats are.
+    assert_eq!(
+        check_list(&[(image(ImageFormat::Png), 1), (image(ImageFormat::Jpeg), 1)]),
+        Err(ContentError::ListedTwice(image(ImageFormat::Jpeg)))
     );
 }
 

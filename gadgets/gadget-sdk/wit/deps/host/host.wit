@@ -1010,19 +1010,37 @@ interface blobs {
   }
 }
 
+/// The formats of a picture's bytes. Used by the clipboard. It holds types
+/// only, so using it needs no permission.
+interface image-types {
+  variant image-format {
+    png,
+    jpeg,
+    webp,
+    gif,
+    tiff,
+    bmp,
+    /// A format Torchsnap has no name for, as the clipboard of the system
+    /// names it, such as `image/heic` on Linux or `public.heic` on macOS.
+    other(string),
+  }
+}
+
 /// The formats of a clipboard copy and their content. It holds types only, so
 /// using it needs no permission.
 interface clipboard-types {
   use blobs.{blob};
+  use image-types.{image-format};
 
   /// The text formats hold UTF-8. `files` holds absolute paths in UTF-8,
-  /// separated by a NUL byte. `image` holds a PNG.
-  enum clip-format {
+  /// separated by a NUL byte. `image` holds the picture's bytes in the
+  /// format it names.
+  variant clip-format {
     text,
     files,
     html,
     rtf,
-    image,
+    image(image-format),
   }
 
   /// One format of a copy with its content.
@@ -1050,7 +1068,7 @@ interface clipboard {
     /// string says so.
     denied(string),
     /// The host clipboard backend reported a failure, or the host refused
-    /// the content, such as an image that is no PNG. The string says why.
+    /// the content, such as a picture without content. The string says why.
     other(string),
   }
 
@@ -1075,7 +1093,8 @@ interface clipboard {
   /// Write `contents` to the system clipboard as one copy. The host refuses
   /// an empty list, a format listed twice, content that does not fit its
   /// format, a list of files of more than 8 MiB and more than 512 MiB
-  /// together.
+  /// together. It also refuses a picture of an `other` format whose name is
+  /// longer than 255 bytes or is none the system takes for a picture type.
   write: func(contents: list<write-item>, marks: write-marks) -> result<_, clipboard-error>;
 }
 

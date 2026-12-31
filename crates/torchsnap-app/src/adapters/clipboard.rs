@@ -8,7 +8,7 @@
 //! it is handed on.
 
 use torchsnap_gadget_services::host_api::clipboard::{
-    ClipContent, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
+    ClipContent, ClipboardChange, ContentOrigin, ImageFormat, OnChange, WatchHandle, WriteMarks,
 };
 use torchsnap_platform as platform;
 
@@ -68,7 +68,10 @@ fn core_content(content: platform::ClipContent) -> ClipContent {
         platform::ClipContent::Html(html) => ClipContent::Html(html),
         platform::ClipContent::Rtf(rtf) => ClipContent::Rtf(rtf),
         platform::ClipContent::Files(paths) => ClipContent::Files(paths),
-        platform::ClipContent::Image(png) => ClipContent::Image(png),
+        platform::ClipContent::Image { format, bytes } => ClipContent::Image {
+            format: core_image_format(format),
+            bytes,
+        },
     }
 }
 
@@ -78,7 +81,34 @@ fn platform_content(content: ClipContent) -> platform::ClipContent {
         ClipContent::Html(html) => platform::ClipContent::Html(html),
         ClipContent::Rtf(rtf) => platform::ClipContent::Rtf(rtf),
         ClipContent::Files(paths) => platform::ClipContent::Files(paths),
-        ClipContent::Image(png) => platform::ClipContent::Image(png),
+        ClipContent::Image { format, bytes } => platform::ClipContent::Image {
+            format: platform_image_format(format),
+            bytes,
+        },
+    }
+}
+
+fn core_image_format(format: platform::ImageFormat) -> ImageFormat {
+    match format {
+        platform::ImageFormat::Png => ImageFormat::Png,
+        platform::ImageFormat::Jpeg => ImageFormat::Jpeg,
+        platform::ImageFormat::Webp => ImageFormat::Webp,
+        platform::ImageFormat::Gif => ImageFormat::Gif,
+        platform::ImageFormat::Tiff => ImageFormat::Tiff,
+        platform::ImageFormat::Bmp => ImageFormat::Bmp,
+        platform::ImageFormat::Other(name) => ImageFormat::Other(name),
+    }
+}
+
+fn platform_image_format(format: ImageFormat) -> platform::ImageFormat {
+    match format {
+        ImageFormat::Png => platform::ImageFormat::Png,
+        ImageFormat::Jpeg => platform::ImageFormat::Jpeg,
+        ImageFormat::Webp => platform::ImageFormat::Webp,
+        ImageFormat::Gif => platform::ImageFormat::Gif,
+        ImageFormat::Tiff => platform::ImageFormat::Tiff,
+        ImageFormat::Bmp => platform::ImageFormat::Bmp,
+        ImageFormat::Other(name) => platform::ImageFormat::Other(name),
     }
 }
 

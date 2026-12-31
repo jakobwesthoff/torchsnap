@@ -107,7 +107,7 @@ fn a_write_the_list_rules_refuse_reads_no_blob() {
     );
     let large = vec![item(
         &mut state,
-        wit::ClipFormat::Image,
+        wit::ClipFormat::Image(wit_images::ImageFormat::Png),
         unread(MAX_CHANGE_BYTES + 1),
     )];
     assert_eq!(
@@ -136,14 +136,15 @@ fn a_write_the_list_rules_refuse_reads_no_blob() {
 fn of_two_items_that_do_not_fit_the_first_one_is_named() {
     let (mut state, writes) = state_that_writes();
     let contents = vec![
-        item(&mut state, wit::ClipFormat::Image, bytes(b"GIF89a")),
+        item(
+            &mut state,
+            wit::ClipFormat::Image(wit_images::ImageFormat::Png),
+            bytes(b""),
+        ),
         item(&mut state, wit::ClipFormat::Text, bytes(b"\xff")),
     ];
 
-    assert_eq!(
-        refusal(write(&mut state, contents)),
-        "the image is not a PNG"
-    );
+    assert_eq!(refusal(write(&mut state, contents)), "the picture is empty");
     assert_eq!(writes.load(Ordering::SeqCst), 0);
 }
 
@@ -410,7 +411,10 @@ fn a_guest_writes_every_format_with_both_marks_and_reads_the_refusal() {
         ClipContent::Html("<b>bold</b>".into()),
         ClipContent::Rtf(r"{\rtf1 \b bold}".into()),
         ClipContent::Files(vec!["/a.txt".into()]),
-        ClipContent::Image(b"\x89PNG\r\n\x1a\n".to_vec()),
+        ClipContent::Image {
+            format: ImageFormat::Png,
+            bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+        },
     ];
     let marks = WriteMarks {
         own_write: true,
@@ -434,4 +438,37 @@ fn each_mark_arrives_as_its_own() {
         }
     );
     assert_eq!(WriteMarks::from(NO_MARKS), WriteMarks::default());
+}
+
+#[test]
+fn a_picture_reaches_the_writer_in_its_format() {
+    let heic = "image/heic".to_owned();
+    for (format, expected) in [
+        (wit_images::ImageFormat::Jpeg, ImageFormat::Jpeg),
+        (
+            wit_images::ImageFormat::Other(heic.clone()),
+            ImageFormat::Other(heic),
+        ),
+    ] {
+        let (mut state, _writes) = state_that_writes();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let writer = Arc::clone(&written);
+        edit_caps(&mut state, |caps| {
+            caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(move |contents, _| {
+                *writer.lock().expect("not poisoned") = contents;
+                Ok(())
+            }))));
+        });
+        let picture = item(&mut state, wit::ClipFormat::Image(format), bytes(b"pic"));
+
+        write(&mut state, vec![picture]).expect("the host takes the write");
+
+        assert_eq!(
+            *written.lock().expect("not poisoned"),
+            [ClipContent::Image {
+                format: expected,
+                bytes: b"pic".to_vec(),
+            }]
+        );
+    }
 }

@@ -13,6 +13,7 @@
 //! The crate has no WIT types.
 
 pub mod clipboard;
+pub mod images;
 pub mod limits;
 
 /// The rule a link target passes, from `torchsnap-link`.

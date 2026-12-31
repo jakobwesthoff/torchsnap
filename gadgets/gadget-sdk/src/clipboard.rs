@@ -21,6 +21,8 @@ use crate::torchsnap::host::clipboard as wit;
 
 pub use torchsnap_gadget_ui::clipboard::ClipFormat;
 
+use crate::images::ImageFormat;
+
 wit_error! {
     mirrors wit::ClipboardError;
     /// Why a write to the clipboard failed.
@@ -32,7 +34,7 @@ wit_error! {
         /// has none.
         Denied(why: String) => "the clipboard write is not permitted: {why}",
         /// The clipboard backend failed, or the host refused the content,
-        /// such as an image that is no PNG. The text says why.
+        /// such as a picture without content. The text says why.
         Other(why: String) => "{why}",
     }
 }
@@ -73,13 +75,16 @@ impl ClipItem {
         Self::new(ClipFormat::Files, Blob::from_bytes(&encode_paths(&paths)))
     }
 
-    /// The bytes of a PNG. The host refuses any other image.
-    pub fn image(png: &[u8]) -> Self {
-        Self::new(ClipFormat::Image, Blob::from_bytes(png))
+    /// A picture, as the bytes of `format`. The host does not look into the
+    /// bytes: they are pasted as they are, under the format you name. A name
+    /// in [`ImageFormat::Other`] has to be one the system takes for a picture
+    /// type.
+    pub fn image(format: ImageFormat, bytes: &[u8]) -> Self {
+        Self::new(ClipFormat::Image(format), Blob::from_bytes(bytes))
     }
 
-    pub fn format(&self) -> ClipFormat {
-        self.format
+    pub fn format(&self) -> &ClipFormat {
+        &self.format
     }
 
     pub fn content(&self) -> &Blob {
@@ -140,7 +145,7 @@ impl From<ClipFormat> for wit::ClipFormat {
             ClipFormat::Files => Self::Files,
             ClipFormat::Html => Self::Html,
             ClipFormat::Rtf => Self::Rtf,
-            ClipFormat::Image => Self::Image,
+            ClipFormat::Image(format) => Self::Image(format.into()),
         }
     }
 }
@@ -152,7 +157,7 @@ impl From<wit::ClipFormat> for ClipFormat {
             wit::ClipFormat::Files => Self::Files,
             wit::ClipFormat::Html => Self::Html,
             wit::ClipFormat::Rtf => Self::Rtf,
-            wit::ClipFormat::Image => Self::Image,
+            wit::ClipFormat::Image(format) => Self::Image(format.into()),
         }
     }
 }
@@ -183,7 +188,7 @@ pub fn write(contents: &[ClipItem], marks: WriteMarks) -> Result<(), ClipboardEr
     let items: Vec<_> = contents
         .iter()
         .map(|item| crate::imports::clipboard::WriteItem {
-            format: item.format.into(),
+            format: item.format.clone().into(),
             content: &item.content.inner,
         })
         .collect();

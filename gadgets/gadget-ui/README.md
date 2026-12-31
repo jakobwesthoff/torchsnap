@@ -78,7 +78,8 @@ The module `clipboard` holds the clipboard rules that the host and the SDK
 share. With them, both sides read a copy the same way, and a gadget's test
 refuses the same writes as the app:
 
-- `ClipFormat` names what a copy can hold, such as text or an image.
+- `ClipFormat` names what a copy can hold, such as text or an image. The
+  module `images` names the formats of such an image.
 - `encode_paths` and `decode_paths` turn a list of copied files into bytes and
   back.
 - `check` and `check_list` say whether content may go on the clipboard.

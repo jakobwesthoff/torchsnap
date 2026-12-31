@@ -9,7 +9,6 @@
 use std::cmp::Reverse;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage;
 use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
@@ -17,7 +16,7 @@ use torchsnap_gadget_sdk::ui::tokens::{Align, Axis, Color, TextSize};
 use torchsnap_gadget_sdk::ui::{Block, Dimensions, Size, Space};
 
 use crate::ClipboardGadget;
-use crate::describe::format_label;
+use crate::describe::{Kind, format_label};
 use crate::history::{self, Statistics};
 
 /// What the view shows may have changed.
@@ -128,7 +127,7 @@ fn facts(statistics: &Statistics) -> Vec<ui::Fact> {
     let mut formats: Vec<_> = statistics.entries_by_format.iter().collect();
     // Formats of equal count go by their names in the database, so their
     // order does not change from one read to the next.
-    formats.sort_by_key(|&(&format, &count)| (Reverse(count), history::format_name(format)));
+    formats.sort_by_key(|&(&format, &count)| (Reverse(count), history::kind_name(format)));
 
     let mut facts = vec![fact("Total entries", statistics.total_entries.to_string())];
     facts.extend(
@@ -141,9 +140,9 @@ fn facts(statistics: &Statistics) -> Vec<ui::Fact> {
 }
 
 /// The label of the number of entries of a format.
-fn count_label(format: ClipFormat) -> &'static str {
-    match format {
-        ClipFormat::Image => "Images",
+fn count_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Image => "Images",
         other => format_label(other),
     }
 }

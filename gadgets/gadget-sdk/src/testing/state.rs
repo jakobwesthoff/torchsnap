@@ -25,6 +25,7 @@ use crate::clipboard::{ClipFormat, WriteMarks};
 use crate::command::CommandOptions;
 use crate::dark_mode::DarkModeError;
 use crate::http::Request as HttpRequest;
+use crate::images::ImageFormat;
 use crate::launchables::{Launchable, LaunchableKind, LaunchablesError};
 use crate::logging::{Field, Level};
 use crate::system_actions::{SystemAction, SystemActionError};
@@ -64,8 +65,8 @@ pub struct ClipboardCopy {
     pub rtf: Option<String>,
     /// Absolute paths.
     pub files: Vec<String>,
-    /// A PNG.
-    pub image: Option<Vec<u8>>,
+    /// A picture: its format and its bytes.
+    pub image: Option<(ImageFormat, Vec<u8>)>,
     /// Written by Torchsnap or a gadget with the mark of that name.
     pub own_write: bool,
     /// An app marked it as secret.

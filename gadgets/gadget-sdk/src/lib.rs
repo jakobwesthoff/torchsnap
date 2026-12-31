@@ -79,6 +79,7 @@ pub mod filesystem;
 pub mod frecency;
 mod gadget;
 pub mod http;
+pub mod images;
 pub mod jobs;
 pub mod launchables;
 pub mod logging;
@@ -153,8 +154,8 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 //
 // Every host service has an SDK module of its own with the types it shows
 // (`app_commands`, `assets`, `blobs`, `clipboard`, `clipboard_watch`, `command`, `dark_mode`,
-// `filesystem`, `frecency`, `http`, `launchables`, `logging`, `opener`, `path_resolver`,
-// `platform`, `settings`, `sql_storage`, `system_actions`, `time`,
+// `filesystem`, `frecency`, `http`, `images`, `launchables`, `logging`, `opener`,
+// `path_resolver`, `platform`, `settings`, `sql_storage`, `system_actions`, `time`,
 // `website_metadata`). The modules call the generated imports through the
 // alias below, and no generated item is public API.
 // =========================================================
@@ -187,9 +188,10 @@ pub mod prelude {
     //! `define_gadget!` macro that wires a gadget up, the SDK's
     //! modules of the host services (`app_commands`, `assets`, `blobs`, `cache`,
     //! `clipboard`, `clipboard_watch`, `command`, `dark_mode`, `filesystem`, `frecency`, `http`,
-    //! `launchables`, `logging`, `opener`, `path_resolver`, `platform`,
+    //! `images`, `launchables`, `logging`, `opener`, `path_resolver`, `platform`,
     //! `settings`, `sql_storage`, `system_actions`, `time`, `website_metadata`) and the
     //! logging macros.
+    pub use super::website_metadata;
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Favicon, Icon, LaunchableIcon, Never, OpenRequest,
         QueryResponse, RequestError, Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,
@@ -202,7 +204,7 @@ pub mod prelude {
         app_commands, assets, blobs, clipboard, clipboard_watch, filesystem, frecency, opener,
         path_resolver, platform,
     };
-    pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
+    pub use super::{cache, command, http, images, logging, settings, sql_storage, time};
     pub use super::{dark_mode, launchables, system_actions};
     pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single

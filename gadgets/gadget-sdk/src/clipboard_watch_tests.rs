@@ -11,6 +11,7 @@ use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Sub, View, ui};
 
 use super::*;
 use crate::clipboard::ClipFormat;
+use crate::images::ImageFormat;
 use crate::test_support::without_views;
 use crate::testing::{self, ClipboardCopy, TestGadget};
 use crate::{Gadget, GadgetEvent, StartContext, effects, time};
@@ -48,7 +49,7 @@ fn describe(change: ClipboardChange) -> String {
     for item in &change.contents {
         let content = match item.format() {
             ClipFormat::Files => item.read_paths().expect("paths").join(","),
-            ClipFormat::Image => format!("{} bytes", item.content().size_bytes()),
+            ClipFormat::Image(_) => format!("{} bytes", item.content().size_bytes()),
             _ => item.read_text(100).expect("text"),
         };
         text.push_str(&format!("{:?}={content};", item.format()));
@@ -207,7 +208,7 @@ fn a_copy_reaches_update_with_its_formats_and_marks() {
             html: Some("<b>t</b>".to_owned()),
             rtf: Some("{t}".to_owned()),
             files: vec!["/a".to_owned(), "/b c".to_owned()],
-            image: Some(PNG.to_vec()),
+            image: Some((ImageFormat::Png, PNG.to_vec())),
             transient: true,
             auto_generated: true,
             source_app: Some("app".to_owned()),
@@ -218,7 +219,7 @@ fn a_copy_reaches_update_with_its_formats_and_marks() {
     assert_eq!(
         said(&answer),
         [format!(
-            "Text=t;Files=/a,/b c;Html=<b>t</b>;Rtf={{t}};Image={} bytes;transient;auto;app",
+            "Text=t;Files=/a,/b c;Html=<b>t</b>;Rtf={{t}};Image(Png)={} bytes;transient;auto;app",
             PNG.len()
         )]
     );

@@ -11,7 +11,7 @@ use torchsnap_base::console::Collector;
 use torchsnap_gadget_ui::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 use super::*;
-use crate::host_api::clipboard::ContentOrigin;
+use crate::host_api::clipboard::{ContentOrigin, ImageFormat};
 use crate::host_api::gadget_status::{GadgetStatusStore, notes_of};
 use crate::host_api::host::testing::RecordingHost;
 
@@ -176,7 +176,10 @@ fn a_copy_carries_its_formats_and_marks() {
             ClipContent::Html("<b>x</b>".to_owned()),
             ClipContent::Rtf("{}".to_owned()),
             ClipContent::Files(vec![PathBuf::from("/a"), PathBuf::from("/b c")]),
-            ClipContent::Image(b"png".to_vec()),
+            ClipContent::Image {
+                format: ImageFormat::Png,
+                bytes: b"png".to_vec(),
+            },
         ],
         origin: ContentOrigin {
             transient: true,
@@ -190,7 +193,7 @@ fn a_copy_carries_its_formats_and_marks() {
     let contents: Vec<(ClipFormat, Vec<u8>)> = copy
         .contents
         .iter()
-        .map(|item| (item.format, bytes_of(item)))
+        .map(|item| (item.format.clone(), bytes_of(item)))
         .collect();
     assert_eq!(
         contents,
@@ -199,7 +202,7 @@ fn a_copy_carries_its_formats_and_marks() {
             (ClipFormat::Html, b"<b>x</b>".to_vec()),
             (ClipFormat::Rtf, b"{}".to_vec()),
             (ClipFormat::Files, b"/a\0/b c".to_vec()),
-            (ClipFormat::Image, b"png".to_vec()),
+            (ClipFormat::Image(ImageFormat::Png), b"png".to_vec()),
         ]
     );
     assert!(copy.transient);
@@ -226,7 +229,11 @@ fn a_file_list_with_a_path_that_is_not_utf_8_is_left_out() {
     // The first copy has no format left, so only the second is reported.
     assert_eq!(listener.heard().len(), 1);
     let copy = rig.take("first").expect("a copy waits");
-    let formats: Vec<ClipFormat> = copy.contents.iter().map(|item| item.format).collect();
+    let formats: Vec<ClipFormat> = copy
+        .contents
+        .iter()
+        .map(|item| item.format.clone())
+        .collect();
     assert_eq!(formats, [ClipFormat::Text]);
 }
 
@@ -272,7 +279,10 @@ fn a_list_of_files_past_its_bound_is_left_out() {
     rig.host.copy(list(BOUND));
 
     let formats = |copy: Arc<SharedChange>| -> Vec<ClipFormat> {
-        copy.contents.iter().map(|item| item.format).collect()
+        copy.contents
+            .iter()
+            .map(|item| item.format.clone())
+            .collect()
     };
     let longer = rig.take("first").expect("a copy waits");
     assert_eq!(formats(longer), [ClipFormat::Text]);
@@ -380,7 +390,12 @@ fn the_log_line_of_a_dropped_copy_names_the_gadget_that_misses_it() {
     let rig = rig_with_bounds(8, MAX_FILE_LIST_BYTES);
     let _taker = rig.listen("has-taken");
     let _idle = rig.listen("still-waits");
-    let large = || change(vec![ClipContent::Image(vec![0; 5])]);
+    let large = || {
+        change(vec![ClipContent::Image {
+            format: ImageFormat::Png,
+            bytes: vec![0; 5],
+        }])
+    };
     rig.host.copy(large());
     assert!(rig.take("has-taken").is_some());
 

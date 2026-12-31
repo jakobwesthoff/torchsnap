@@ -27,6 +27,7 @@ clipboard-rs = "0.3.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
 objc2-foundation = "0.3"
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
 
 # The tests make the images of their fake pasteboard with it.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

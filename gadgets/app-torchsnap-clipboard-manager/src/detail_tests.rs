@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
+use torchsnap_gadget_sdk::images::ImageFormat;
 use torchsnap_gadget_sdk::limits::MAX_STORED_IMAGE_BYTES;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::prelude::*;
@@ -46,7 +47,10 @@ fn copy_image(db: &SqlHandle, width: u32, height: u32) -> String {
     copy(
         db,
         COPIED,
-        &[content(ClipFormat::Image, &png(width, height))],
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            &png(width, height),
+        )],
     )
 }
 
@@ -354,7 +358,7 @@ fn the_shown_entry_copied_again_shows_its_new_time_and_keeps_its_picture() {
     copy(
         &db,
         COPIED + 60,
-        &[content(ClipFormat::Image, &png(20, 10))],
+        &[content(ClipFormat::Image(ImageFormat::Png), &png(20, 10))],
     );
     let cmd = session.notify(&HistoryMsg::Changed);
 
@@ -528,7 +532,7 @@ fn a_files_entry_shows_its_finder_icon_as_its_preview() {
         COPIED,
         &[
             files(&["/tmp/x/a.txt"]),
-            content(ClipFormat::Image, &png(32, 32)),
+            content(ClipFormat::Image(ImageFormat::Png), &png(32, 32)),
         ],
     );
 
@@ -556,7 +560,7 @@ fn an_icon_too_large_for_the_host_to_draw_gives_way_to_the_file_icon() {
         COPIED,
         &[
             files(&["/tmp/x/a.txt"]),
-            content(ClipFormat::Image, &png(32, 32)),
+            content(ClipFormat::Image(ImageFormat::Png), &png(32, 32)),
         ],
     );
     claim_size(&db, "image", MAX_STORED_IMAGE_BYTES + 1);
@@ -624,7 +628,14 @@ fn a_tall_image_past_the_narrowest_aspect_a_box_takes_fits_whole_into_it() {
 #[test]
 fn an_image_whose_size_cannot_be_read_gets_a_square_box_and_no_size() {
     let (gadget, db) = started();
-    let id = copy(&db, COPIED, &[content(ClipFormat::Image, b"not a picture")]);
+    let id = copy(
+        &db,
+        COPIED,
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            b"not a picture",
+        )],
+    );
     let session = selected(&gadget, &id);
 
     let shown = lines(&session);

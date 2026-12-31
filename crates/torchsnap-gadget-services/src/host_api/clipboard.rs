@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 pub use torchsnap_gadget_ui::clipboard::ClipFormat;
+pub use torchsnap_gadget_ui::images::ImageFormat;
 
 /// One format with its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,8 +19,11 @@ pub enum ClipContent {
     /// Absolute paths. On Linux a path keeps its bytes, also when they are
     /// not UTF-8.
     Files(Vec<PathBuf>),
-    /// PNG bytes.
-    Image(Vec<u8>),
+    /// A picture, as the bytes of its format.
+    Image {
+        format: ImageFormat,
+        bytes: Vec<u8>,
+    },
 }
 
 impl ClipContent {
@@ -29,7 +33,7 @@ impl ClipContent {
             ClipContent::Html(_) => ClipFormat::Html,
             ClipContent::Rtf(_) => ClipFormat::Rtf,
             ClipContent::Files(_) => ClipFormat::Files,
-            ClipContent::Image(_) => ClipFormat::Image,
+            ClipContent::Image { format, .. } => ClipFormat::Image(format.clone()),
         }
     }
 }

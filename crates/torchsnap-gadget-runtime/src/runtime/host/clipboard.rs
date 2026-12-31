@@ -12,9 +12,12 @@
 // =========================================================
 
 use crate::bindings::torchsnap::host::clipboard as wit;
+use crate::bindings::torchsnap::host::image_types as wit_images;
 use torchsnap_base::blob::{BlobError, read_all};
 use torchsnap_gadget_services::caps::ClipboardCapError;
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipFormat, WriteMarks};
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, ClipFormat, ImageFormat, WriteMarks,
+};
 use torchsnap_gadget_ui::clipboard::{ContentError, check, check_list, decode_paths};
 
 use super::super::GadgetState;
@@ -37,7 +40,35 @@ impl From<wit::ClipFormat> for ClipFormat {
             wit::ClipFormat::Files => Self::Files,
             wit::ClipFormat::Html => Self::Html,
             wit::ClipFormat::Rtf => Self::Rtf,
-            wit::ClipFormat::Image => Self::Image,
+            wit::ClipFormat::Image(format) => Self::Image(format.into()),
+        }
+    }
+}
+
+impl From<wit_images::ImageFormat> for ImageFormat {
+    fn from(format: wit_images::ImageFormat) -> Self {
+        match format {
+            wit_images::ImageFormat::Png => Self::Png,
+            wit_images::ImageFormat::Jpeg => Self::Jpeg,
+            wit_images::ImageFormat::Webp => Self::Webp,
+            wit_images::ImageFormat::Gif => Self::Gif,
+            wit_images::ImageFormat::Tiff => Self::Tiff,
+            wit_images::ImageFormat::Bmp => Self::Bmp,
+            wit_images::ImageFormat::Other(name) => Self::Other(name),
+        }
+    }
+}
+
+impl From<ImageFormat> for wit_images::ImageFormat {
+    fn from(format: ImageFormat) -> Self {
+        match format {
+            ImageFormat::Png => Self::Png,
+            ImageFormat::Jpeg => Self::Jpeg,
+            ImageFormat::Webp => Self::Webp,
+            ImageFormat::Gif => Self::Gif,
+            ImageFormat::Tiff => Self::Tiff,
+            ImageFormat::Bmp => Self::Bmp,
+            ImageFormat::Other(name) => Self::Other(name),
         }
     }
 }
@@ -79,11 +110,16 @@ impl GadgetState {
     ) -> wasmtime::Result<Result<Vec<ClipContent>, ClipboardCapError>> {
         let blobs = items
             .iter()
-            .map(|item| Ok((ClipFormat::from(item.format), self.blob(&item.content)?)))
+            .map(|item| {
+                Ok((
+                    ClipFormat::from(item.format.clone()),
+                    self.blob(&item.content)?,
+                ))
+            })
             .collect::<wasmtime::Result<Vec<_>>>()?;
         let sizes: Vec<_> = blobs
             .iter()
-            .map(|(format, blob)| (*format, blob.size_bytes()))
+            .map(|(format, blob)| (format.clone(), blob.size_bytes()))
             .collect();
         if let Err(error) = check_list(&sizes) {
             return Ok(Err(refused(&error)));
@@ -114,7 +150,7 @@ fn refused(why: &dyn std::fmt::Display) -> ClipboardCapError {
 /// Checks `bytes` against `format` and decodes them. The SDK's test fake runs
 /// the same check item by item, so both name the same fault.
 fn content_of(format: ClipFormat, bytes: Vec<u8>) -> Result<ClipContent, ContentError> {
-    check(format, &bytes)?;
+    check(&format, &bytes)?;
     let text = |bytes| String::from_utf8(bytes).expect("a checked text is UTF-8");
     Ok(match format {
         ClipFormat::Text => ClipContent::Text(text(bytes)),
@@ -123,7 +159,7 @@ fn content_of(format: ClipFormat, bytes: Vec<u8>) -> Result<ClipContent, Content
         ClipFormat::Files => {
             ClipContent::Files(decode_paths(&bytes)?.into_iter().map(Into::into).collect())
         }
-        ClipFormat::Image => ClipContent::Image(bytes),
+        ClipFormat::Image(format) => ClipContent::Image { format, bytes },
     })
 }
 

@@ -74,7 +74,7 @@ impl Clipboard for DataControlClipboard {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        copy(write_items(Route::DataControl, contents, marks))
+        copy(write_items(Route::DataControl, contents, marks)?)
     }
 }
 

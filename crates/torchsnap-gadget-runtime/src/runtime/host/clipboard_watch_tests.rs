@@ -9,11 +9,12 @@ use torchsnap_base::blob::ReadBounds;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::{ClipboardWatchCap, ProvisionedCaps};
 use torchsnap_gadget_services::clipboard_watch::{ClipboardSubscription, ClipboardWatchService};
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, ClipFormat as Format, ClipboardChange, ContentOrigin, ImageFormat,
+};
 use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
-use crate::bindings::torchsnap::host::clipboard_types::ClipFormat;
 use crate::bindings::torchsnap::host::clipboard_watch::Host;
 use crate::runtime::GadgetState;
 use crate::runtime::limits::MAX_HELD_BLOB_BYTES;
@@ -55,7 +56,10 @@ impl Rig {
         self.host.copy(ClipboardChange {
             contents: vec![
                 ClipContent::Text("copied".to_owned()),
-                ClipContent::Image(vec![1, 2, 3]),
+                ClipContent::Image {
+                    format: ImageFormat::Png,
+                    bytes: vec![1, 2, 3],
+                },
             ],
             origin: ContentOrigin {
                 transient: true,
@@ -81,20 +85,20 @@ fn a_waiting_copy_is_taken_once_with_its_formats_and_marks() {
         deadline: std::time::Instant::now() + Duration::from_secs(10),
         abort: None,
     };
-    let contents: Vec<(ClipFormat, Vec<u8>)> = change
+    let contents: Vec<(Format, Vec<u8>)> = change
         .contents
         .iter()
         .map(|item| {
             let blob = rig.state.blob(&item.content).expect("a handle");
             let bytes = blob.read_at(0, 100, &bounds).expect("reads");
-            (item.format, bytes)
+            (Format::from(item.format.clone()), bytes)
         })
         .collect();
     assert_eq!(
         contents,
         [
-            (ClipFormat::Text, b"copied".to_vec()),
-            (ClipFormat::Image, vec![1, 2, 3]),
+            (Format::Text, b"copied".to_vec()),
+            (Format::Image(ImageFormat::Png), vec![1, 2, 3]),
         ]
     );
     assert_eq!(
