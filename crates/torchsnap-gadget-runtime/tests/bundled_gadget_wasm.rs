@@ -1576,7 +1576,6 @@ end if";
     /// `log`, and `sink` for the effects of its background calls.
     fn enabled_awake(
         source: Arc<dyn GadgetSource + Send + Sync>,
-        data: &Path,
         store: &Arc<dyn SettingsStore>,
         caps: Arc<ProvisionedCaps>,
         log: Log,
@@ -1635,7 +1634,6 @@ end if";
         let (sender, applied) = std::sync::mpsc::channel();
         let (bridge, crashes) = enabled_awake(
             source,
-            data.path(),
             &store,
             caps,
             log,
