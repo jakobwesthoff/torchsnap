@@ -222,6 +222,13 @@ fn lease<G: Gadget>() -> Result<Lease<G>, Unavailable> {
 /// Drop the effects of `cmd` the host cannot use from `entry`, with a
 /// warn record each. The host acts on the effects of an action and of a
 /// shortcut itself and tells which it drops, so those pass.
+///
+/// The guest has to drop these, as the host can't: an update answers the
+/// effects of several events in one list, which the host judges as one
+/// call. Without this gate a timer tick's `dismiss` could close the
+/// launcher when the tick shares a call with the answer to a user's
+/// action, and a task's `open-view` could be judged as the action's. The
+/// host judges again, because it can't trust a guest.
 fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
     if matches!(entry, Entry::Result | Entry::Shortcut) {
         return Done {

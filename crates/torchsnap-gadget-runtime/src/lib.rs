@@ -23,7 +23,7 @@ pub mod gadget_notes;
 pub(crate) mod guest_lane;
 pub use torchsnap_base::recurring::RuntimeTimers;
 pub mod interface_gate;
-pub(crate) mod judge;
+pub mod judge;
 pub mod manifest;
 pub mod published_catalog;
 pub mod runtime;

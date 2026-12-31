@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_base::console::testing::collecting_console;
+use torchsnap_base::console::{Level, Value};
 use torchsnap_gadget_ui::ViewRequest;
 
 fn every_effect() -> Vec<Effect> {
@@ -35,7 +37,7 @@ fn without_a_stamp_only_the_gadget_wide_effects_count() {
             Effect::ClearProblem
         ]
     );
-    let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
+    let names: Vec<_> = judged.dropped.names().collect();
     assert_eq!(
         names,
         [
@@ -64,7 +66,7 @@ fn with_a_stamp_dismiss_and_show_message_count_too() {
             Effect::ClearProblem,
         ]
     );
-    let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
+    let names: Vec<_> = judged.dropped.names().collect();
     assert_eq!(
         names,
         [
@@ -91,7 +93,7 @@ fn a_settings_action_takes_the_first_message_and_the_gadget_wide_effects() {
             Effect::ClearProblem
         ]
     );
-    let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
+    let names: Vec<_> = judged.dropped.names().collect();
     assert_eq!(
         names,
         [
@@ -116,7 +118,7 @@ fn a_second_message_of_a_settings_action_is_dropped_and_counted() {
 
     assert_eq!(judged.message.as_deref(), Some("first"));
     assert!(judged.honoured.is_empty());
-    assert_eq!(judged.dropped, vec![("show-message", 2)]);
+    assert_eq!(judged.dropped, Dropped(vec![("show-message", 2)]));
 }
 
 #[test]
@@ -131,7 +133,7 @@ fn dropped_effects_of_one_kind_are_counted_once_each() {
         vec![Effect::Dismiss, Effect::RerunQuery, Effect::Dismiss],
     );
     assert_eq!(judged.honoured, vec![Effect::RerunQuery]);
-    assert_eq!(judged.dropped, vec![("dismiss", 2)]);
+    assert_eq!(judged.dropped, Dropped(vec![("dismiss", 2)]));
 }
 
 #[test]
@@ -321,4 +323,74 @@ fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else
             ]
         );
     }
+}
+
+// ---- the calls the host judges ----------------------------
+
+#[test]
+fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
+    let action = judge(Standing::ResultAction, every_effect());
+    assert_eq!(
+        action.honoured,
+        vec![
+            Effect::Dismiss,
+            Effect::OpenView(ViewRequest::named("calendar")),
+            Effect::OpenSettings,
+            Effect::ShowMessage("done".into()),
+            Effect::RerunQuery,
+            Effect::ReportProblem("lost".into()),
+            Effect::ClearProblem,
+        ]
+    );
+    let shortcut = judge(Standing::Shortcut, every_effect());
+    assert_eq!(
+        shortcut.honoured,
+        vec![
+            Effect::OpenView(ViewRequest::named("calendar")),
+            Effect::OpenSettings,
+            Effect::RerunQuery,
+            Effect::ReportProblem("lost".into()),
+            Effect::ClearProblem,
+        ]
+    );
+}
+
+#[test]
+fn dropped_effects_write_one_warn_per_kind_with_the_count() {
+    let (console, collector) = collecting_console();
+    let mut dropped = Dropped::default();
+    for name in ["dismiss", "close-view", "dismiss"] {
+        dropped.add(name);
+    }
+
+    dropped.record(
+        &console.for_gadget("gadget-a"),
+        "a background call",
+        NO_MEANING,
+    );
+
+    // The collector writes a record of its own as it is turned on.
+    let records: Vec<_> = collector
+        .records()
+        .iter()
+        .filter(|record| record.gadget.as_deref() == Some("gadget-a"))
+        .map(|record| {
+            assert_eq!(record.level, Level::Warn);
+            assert_eq!(record.target, "gadget.effect");
+            (record.message.clone(), record.fields.clone())
+        })
+        .collect();
+    let line = |count: i64, name: &str| {
+        (
+            format!(
+                "Dropped {count} {name} effect(s) of a background call: \
+                 they have no meaning there"
+            ),
+            vec![
+                ("effect".to_owned(), Value::Text(name.to_owned())),
+                ("count".to_owned(), Value::Int(count)),
+            ],
+        )
+    };
+    assert_eq!(records, [line(2, "dismiss"), line(1, "close-view")]);
 }

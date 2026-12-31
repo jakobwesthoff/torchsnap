@@ -5,25 +5,77 @@
 // =========================================================
 // Judging the effects of a call
 //
-// A call that no user is waiting for (a timer tick, a setting
-// change, a finished request) still answers with
-// effects. The host honours the ones that mean something without a
-// caller and drops the rest. The table is `Effect::honoured_in`. The SDK
-// applies it on the guest side too, but a guest cannot be trusted to
-// apply it, so the host applies it again.
+// A gadget answers its calls with effects, and the host
+// honours the ones that mean something where the call came
+// from and drops the rest. The table is
+// `Effect::honoured_in`.
+//
+// The SDK asks the same table per event in the guest, for
+// the reason written at its `gate`. The host judges again,
+// per call at gadget scope, as a guest cannot be trusted.
 // =========================================================
 
+use torchsnap_base::console::Log;
 use torchsnap_gadget_services::host_api::views::UpdateEntry;
 use torchsnap_gadget_ui::{Effect, Standing};
 
-/// What the host does with the effects of one background call.
+/// What the host does with the effects of one call.
 #[derive(Debug, Default, PartialEq)]
-pub(crate) struct Judged {
+pub struct Judged {
     /// The effects to act on, in the order the gadget gave them.
-    pub(crate) honoured: Vec<Effect>,
-    /// How many effects of each kind were dropped, in order of first
-    /// appearance. The caller writes one warn record per kind.
-    pub(crate) dropped: Vec<(&'static str, usize)>,
+    pub honoured: Vec<Effect>,
+    pub dropped: Dropped,
+}
+
+/// Judges the effects of a call by [`Effect::honoured_in`].
+pub fn judge(standing: Standing, effects: Vec<Effect>) -> Judged {
+    let mut judged = Judged::default();
+    for effect in effects {
+        if effect.honoured_in(standing) {
+            judged.honoured.push(effect);
+        } else {
+            judged.dropped.add(effect.name());
+        }
+    }
+    judged
+}
+
+/// The effects of one call the host does not act on: each kind with its
+/// count, in order of first appearance.
+#[derive(Debug, Default, PartialEq)]
+pub struct Dropped(Vec<(&'static str, usize)>);
+
+/// Why an effect is dropped that the table does not honour.
+pub const NO_MEANING: &str = "they have no meaning there";
+
+impl Dropped {
+    /// Counts one more dropped effect of kind `name`.
+    pub fn add(&mut self, name: &'static str) {
+        match self.0.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, count)) => *count += 1,
+            None => self.0.push((name, 1)),
+        }
+    }
+
+    /// The kinds dropped, in order of first appearance.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.0.iter().map(|(name, _)| *name)
+    }
+
+    /// Writes one warn per kind, so that thousands of effects don't fill
+    /// the console. `call` names the call, such as "a background call".
+    pub fn record(&self, console: &Log, call: &str, why: &str) {
+        for (name, count) in &self.0 {
+            torchsnap_base::record!(
+                console,
+                Warn,
+                "gadget.effect",
+                effect = *name,
+                count = *count as u64;
+                "Dropped {count} {name} effect(s) of {call}: {why}"
+            );
+        }
+    }
 }
 
 /// What the host does with the effects a settings page action answered.
@@ -34,64 +86,44 @@ pub(crate) struct JudgedAction {
     /// The effects that concern the gadget as a whole, in the order the
     /// gadget gave them.
     pub(crate) honoured: Vec<Effect>,
-    /// How many effects of each kind were dropped, in order of first
-    /// appearance. The caller writes one warn record per kind.
-    pub(crate) dropped: Vec<(&'static str, usize)>,
+    pub(crate) dropped: Dropped,
 }
 
 /// Judges the effects of a settings page action. The user is in Settings,
-/// so a `show-message` is the action's failure and `open-settings` has
-/// nothing left to open. A problem report, its clearing and a request to
-/// search again concern the gadget and are honoured as in a background
-/// call. Everything
-/// else, a second message included, is dropped.
+/// so the first `show-message` is the action's failure and `open-settings`
+/// has nothing left to open. A further message is dropped like the effects
+/// the table does not honour.
 pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
+    let Judged {
+        honoured,
+        mut dropped,
+    } = judge(Standing::SettingsAction, effects);
     let mut judged = JudgedAction::default();
-    for effect in effects {
+    for effect in honoured {
         match effect {
             Effect::ShowMessage(text) if judged.message.is_none() => {
                 judged.message = Some(text);
             }
-            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem => {
-                judged.honoured.push(effect)
-            }
+            Effect::ShowMessage(_) => dropped.add("show-message"),
             Effect::OpenSettings => {}
-            other => note_dropped(&mut judged.dropped, other.name()),
+            other => judged.honoured.push(other),
         }
     }
+    judged.dropped = dropped;
     judged
-}
-
-/// Counts one more dropped effect of kind `name`.
-fn note_dropped(dropped: &mut Vec<(&'static str, usize)>, name: &'static str) {
-    match dropped.iter_mut().find(|(known, _)| *known == name) {
-        Some((_, count)) => *count += 1,
-        None => dropped.push((name, 1)),
-    }
 }
 
 /// Judges the effects of a background call. `stamped` is whether the call
 /// descends from a user event that is still recent: then a `dismiss` or a
 /// `show-message` is the answer to what the user just did. Without it only
-/// the effects that concern the gadget itself count. Everything that
-/// needs a direct stamp, or that a gadget has no business doing at
-/// gadget scope, is dropped.
+/// the effects that concern the gadget itself count.
 pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
     let standing = if stamped {
         Standing::StampedTask
     } else {
         Standing::Background
     };
-    let mut judged = Judged::default();
-    for effect in effects {
-        let honoured = effect.honoured_in(standing);
-        if honoured {
-            judged.honoured.push(effect);
-            continue;
-        }
-        note_dropped(&mut judged.dropped, effect.name());
-    }
-    judged
+    judge(standing, effects)
 }
 
 /// What the host does with the effects of one view call.

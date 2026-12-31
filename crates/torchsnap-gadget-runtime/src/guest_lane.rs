@@ -26,7 +26,7 @@ use crate::bindings::outcome_of;
 use crate::bindings::torchsnap::gadget::tree::Tree;
 use torchsnap_base::console::{Level, Log, OpId};
 
-use super::judge::judge_background;
+use super::judge::{NO_MEANING, judge_background};
 use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
@@ -543,16 +543,9 @@ impl LaneTarget for GuestTarget {
         let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
         let effects = outcome_of(update.effects.clone(), &self.console, op).effects;
         let judged = judge_background(stamp.is_some(), effects);
-        for (name, count) in &judged.dropped {
-            torchsnap_base::record!(
-                console,
-                Warn,
-                "gadget.effect",
-                effect = *name,
-                count = *count as u64;
-                "Dropped {count} {name} effect(s) of a background call: they have no meaning there"
-            );
-        }
+        judged
+            .dropped
+            .record(&console, "a background call", NO_MEANING);
         if judged.honoured.is_empty() {
             return;
         }
@@ -601,7 +594,7 @@ impl LaneTarget for GuestTarget {
         let effects = outcome_of(update.effects, &self.console, op).effects;
         let judged = judge_background(stamp.is_some(), effects);
         let applied: Vec<&str> = judged.honoured.iter().map(Effect::name).collect();
-        let dropped: Vec<&str> = judged.dropped.iter().map(|(name, _)| *name).collect();
+        let dropped: Vec<&str> = judged.dropped.names().collect();
         let list = |names: &[&str]| {
             if names.is_empty() {
                 "none".to_owned()

@@ -1304,8 +1304,8 @@ fn a_gadget_without_a_bundled_list_beside_it_is_not_checked() {
 // =========================================================
 
 /// Every entry point against every effect, cell by cell. The host's judge
-/// holds the same table; a change on one side fails here until the other
-/// follows.
+/// asks the same table, `Effect::honoured_in`, so a change to the table
+/// shows here for both.
 #[test]
 fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
     use torchsnap_gadget_ui::ViewRequest;

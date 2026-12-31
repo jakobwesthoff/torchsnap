@@ -36,7 +36,7 @@ use torchsnap_gadget_manifest::{Manifest, api};
 use super::guest_lane::{
     GuestLane, GuestTarget, GuestUpdate, LaneLink, SlotLinks, SubscriptionSources, ViewTrees,
 };
-use super::judge::judge_settings_action;
+use super::judge::{NO_MEANING, judge_settings_action};
 use super::published_catalog::PublishedCatalog;
 use super::start_probe::{StartProbe, Unobserved};
 use crate::bindings::outcome_of;
@@ -586,16 +586,11 @@ impl Gadget for WasmGadgetBridge {
         )?;
         let outcome = outcome_of(update.update.effects, &self.slot.console, update.op);
         let judged = judge_settings_action(outcome.effects);
-        for (name, count) in &judged.dropped {
-            torchsnap_base::record!(
-                self.slot.console.with_op(update.op),
-                Warn,
-                "gadget.effect",
-                effect = *name,
-                count = *count as u64;
-                "Dropped {count} {name} effect(s) of a settings action: they have no meaning there"
-            );
-        }
+        judged.dropped.record(
+            &self.slot.console.with_op(update.op),
+            "a settings action",
+            NO_MEANING,
+        );
         if !judged.honoured.is_empty() {
             self.slot.honour(None, update.op, judged.honoured);
         }

@@ -149,9 +149,10 @@ impl Effect {
 
 /// What stands behind a call into a gadget, and so which of its effects
 /// mean something. The host judges the effects of every answer by this,
-/// and the SDK applies the same table on the guest side to tell an author
-/// when the host would drop an effect. The guest cannot be trusted to
-/// apply it, so the host judges again.
+/// per call. The SDK applies the same table on the guest side, per event,
+/// as one answer can hold the effects of several events, which the host
+/// can't tell apart. The guest cannot be trusted to apply it, so the host
+/// judges again.
 ///
 /// The gadget-scope standings are the entry points of the gadget itself.
 /// The view standings are the calls of an open view.
