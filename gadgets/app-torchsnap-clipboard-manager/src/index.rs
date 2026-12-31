@@ -13,9 +13,9 @@ use crate::search::{MatchTerms, match_terms};
 
 const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
 
-/// The most entries a list or a search returns, which keeps its keys within
-/// the largest result a statement may have.
-const MAX_KEYS: i64 = 200_000;
+/// The most entries a list or a search returns. The host refuses a list higher
+/// than `MAX_COLLECTION_POINTS`, and this many compact rows stay below it.
+const MAX_KEYS: i64 = 1 << 18;
 
 /// The search for long and short terms together.
 ///

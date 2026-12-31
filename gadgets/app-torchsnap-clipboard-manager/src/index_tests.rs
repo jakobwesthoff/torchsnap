@@ -4,6 +4,7 @@
 
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::{limits, ui};
 
 use super::*;
 use crate::describe::{Excerpt, describe};
@@ -33,6 +34,16 @@ fn resume_history() -> SqlHandle {
 /// The titles of [`RESUME`] as the list shows them, newest first.
 fn resume_newest_first() -> Vec<String> {
     RESUME.iter().rev().map(|c| (*c).to_owned()).collect()
+}
+
+#[test]
+fn a_list_of_the_most_entries_is_no_higher_than_the_host_takes() {
+    let height = MAX_KEYS as f64 * f64::from(ui::EntrySize::Compact.height());
+
+    assert!(
+        height <= f64::from(limits::MAX_COLLECTION_POINTS),
+        "{MAX_KEYS} rows are {height} points high"
+    );
 }
 
 // =========================================================

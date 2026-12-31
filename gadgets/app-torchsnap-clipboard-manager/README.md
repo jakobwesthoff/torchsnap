@@ -10,6 +10,9 @@ as password managers can, never reaches the history. The launcher lists the
 entries, newest first. Type a part of a copied text, and the list narrows to
 the entries that hold it.
 
+The list shows at most 262,144 entries, the newest first. When yours is not
+among them, type more of its text, so that fewer entries match.
+
 - Copied files have their names as the title. You find them by their
   folders too.
 - A copy that holds only HTML or RTF is found by the text inside the
