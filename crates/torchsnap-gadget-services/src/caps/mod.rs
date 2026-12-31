@@ -134,6 +134,14 @@ impl ProvisionedCaps {
 /// registration time — the host builds `ProvisionedCaps` from
 /// a `Vec<CapRequest>`.
 ///
+/// The list is the step between a gadget's manifest and its
+/// capabilities. The runtime's bridge writes it from the manifest, so
+/// the host builds caps without reading manifests, and a test can ask
+/// for the caps it needs. Gadgets compiled into the app, which had no
+/// manifest, wrote the list themselves. This todo weighs whether WASM
+/// gadgets alone still need it:
+/// `01MB64XT4FG93FNYEHM2G11F0N-merge-the-trait-gadget-the-bridge-and-caprequest-into-one-shape-for.md`.
+///
 /// Struct variants use named `permissions` / `config` fields
 /// to maintain an explicit structural division between
 /// security-relevant permission data and non-security
