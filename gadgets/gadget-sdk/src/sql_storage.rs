@@ -20,6 +20,8 @@
 //!   host call, and `SqlHandle::begin` starts a [`Transaction`] that the
 //!   host rolls back when it is dropped. A `Transaction` dereferences to
 //!   its handle, so a function that takes `&SqlHandle` runs in one too.
+//!   `SqlHandle::transaction` runs a closure in one and ends it by the
+//!   closure's result.
 //!
 //! Higher-level patterns (`derive(FromRow)`, named bind parameters) are
 //! left for a future iteration once gadget authors actually motivate
@@ -219,6 +221,46 @@ impl SqlHandle {
         })
     }
 
+    /// Runs `work` in a transaction and ends it for you: an `Ok` commits, an
+    /// `Err` rolls back, also one that `?` returns. You get the value of
+    /// `work`, or the first error. A begin or a commit that fails becomes
+    /// your error type through its `From<SqlError>`.
+    ///
+    /// The transaction is [`BeginMode::Immediate`]: it takes the write lock
+    /// at once, so a lock that another connection holds fails the begin, and
+    /// `work` does not run. While another transaction is open the call fails
+    /// with [`SqlError::InvalidStatement`]. Call [`SqlHandle::begin`] for a
+    /// deferred transaction, for one that you hold across an `.await`, or to
+    /// roll back without an error.
+    ///
+    /// Write out the return type of the closure, as below. Your error type
+    /// can be any that takes a [`SqlError`], and the `?` inside the closure
+    /// does not say which one you mean.
+    ///
+    /// ```
+    /// use torchsnap_gadget_sdk::sql_storage::{self, SqlError};
+    ///
+    /// fn replace(word: &str) -> Result<(), Box<dyn std::error::Error>> {
+    ///     let database = sql_storage::connection();
+    ///     database.transaction(|transaction| -> Result<(), SqlError> {
+    ///         transaction.execute("DELETE FROM words", &[])?;
+    ///         transaction.execute("INSERT INTO words VALUES (?1)", &[word.into()])?;
+    ///         Ok(())
+    ///     })?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn transaction<T, E: From<SqlError>>(
+        &self,
+        work: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        // The early return of a `?` drops the transaction, which rolls back.
+        let transaction = self.begin(BeginMode::Immediate)?;
+        let value = work(&transaction)?;
+        transaction.commit()?;
+        Ok(value)
+    }
+
     /// The blob stored under `key`, or `None`. You can keep the [`Blob`] and
     /// read it in later calls, until it is deleted. An open that reaches the
     /// call's time limit ends the call.
@@ -256,14 +298,15 @@ impl From<BeginMode> for wit::BeginMode {
     }
 }
 
-/// A transaction on the gadget's connection, from [`SqlHandle::begin`].
+/// A transaction on the gadget's connection, from [`SqlHandle::begin`] or
+/// [`SqlHandle::transaction`].
 /// It dereferences to the handle it borrows, whose statements run inside it,
 /// so a function that takes `&SqlHandle` takes `&Transaction` too. End it
 /// with [`Transaction::commit`] or [`Transaction::rollback`]; dropping it
 /// does the second.
 ///
-/// The handle's `begin` and `vacuum` are reachable as well, and the host
-/// refuses both while the transaction is open.
+/// The handle's `begin`, `transaction` and `vacuum` are reachable as well, and
+/// the host refuses them while the transaction is open.
 pub struct Transaction<'handle> {
     handle: &'handle SqlHandle,
     inner: host::Transaction,

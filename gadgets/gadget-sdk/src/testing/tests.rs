@@ -488,6 +488,23 @@ fn the_database_and_its_temporary_tables_have_the_host_s_size_bound() {
     assert_not_authorized("PRAGMA main.max_page_count");
 }
 
+/// Immediate, so that a lock another connection holds fails the begin and
+/// not a write halfway through the closure.
+#[test]
+fn a_transaction_of_a_closure_takes_the_write_lock_at_its_begin() {
+    fakes();
+    let connection = host::sql_storage::shared_connection();
+
+    let state = sql_storage::connection().transaction(|_| -> Result<_, SqlError> {
+        Ok(connection
+            .borrow()
+            .transaction_state(None::<&str>)
+            .expect("reads the state"))
+    });
+
+    assert_eq!(state, Ok(rusqlite::TransactionState::Write));
+}
+
 #[test]
 fn a_bad_statement_is_an_error_text_not_a_panic() {
     fakes();

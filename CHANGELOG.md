@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   height and lies between 0.25 and 4, and Torchsnap refuses a tree with one
   outside that range. When you size a box from a picture, clamp the picture's
   ratio to it.
+- For gadget authors: `transaction` on the database handle of the Rust SDK runs
+  your closure in a database transaction. An `Ok` commits it, and an error rolls
+  it back.
 - The search of the clipboard history finds parts of words. It also finds
   copied files by their folders, and copies of HTML or RTF by the text inside.
 

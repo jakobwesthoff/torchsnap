@@ -747,3 +747,120 @@ fn a_large_write_reaches_the_host_in_pieces() {
     let tail = stored.read_at(content.len() as u64 - 4, 4).expect("read");
     assert_eq!(tail, content[content.len() - 4..]);
 }
+
+// =========================================================
+// A transaction as a closure
+// =========================================================
+
+/// A connection with an empty table `t`.
+fn table() -> SqlHandle {
+    let db = connection();
+    db.execute("CREATE TABLE t (a INTEGER NOT NULL)", &[])
+        .expect("creates");
+    db
+}
+
+fn rows_in_t(db: &SqlHandle) -> usize {
+    db.query("SELECT a FROM t", &[]).expect("queries").len()
+}
+
+#[test]
+fn a_closure_that_succeeds_commits_and_gives_its_value() {
+    crate::testing::fakes();
+    let db = table();
+
+    let value = db.transaction(|transaction| -> Result<u8, SqlError> {
+        transaction.execute("INSERT INTO t VALUES (1)", &[])?;
+        Ok(7)
+    });
+
+    assert_eq!(value, Ok(7));
+    assert_eq!(rows_in_t(&db), 1);
+    db.begin(BeginMode::Immediate)
+        .expect("no transaction is left open");
+}
+
+#[test]
+fn a_closure_that_fails_leaves_nothing_behind() {
+    crate::testing::fakes();
+    let db = table();
+
+    let result = db.transaction(|transaction| -> Result<(), SqlError> {
+        transaction.execute("INSERT INTO t VALUES (1)", &[])?;
+        Err(SqlError::Other("stop".into()))
+    });
+
+    assert_eq!(result, Err(SqlError::Other("stop".into())));
+    assert_eq!(rows_in_t(&db), 0);
+    db.begin(BeginMode::Immediate)
+        .expect("no transaction is left open");
+}
+
+#[test]
+fn a_question_mark_in_the_closure_rolls_back_into_a_boxed_error() {
+    crate::testing::fakes();
+    let db = table();
+
+    let error = db
+        .transaction(|transaction| -> Result<(), Box<dyn std::error::Error>> {
+            transaction.execute("INSERT INTO t VALUES (1)", &[])?;
+            transaction.execute("INSERT INTO t VALUES (NULL)", &[])?;
+            Ok(())
+        })
+        .expect_err("a NOT NULL column");
+
+    assert!(
+        error
+            .to_string()
+            .contains("NOT NULL constraint failed: t.a"),
+        "{error}"
+    );
+    assert_eq!(rows_in_t(&db), 0);
+}
+
+#[test]
+fn a_failed_commit_is_the_error_and_keeps_nothing() {
+    crate::testing::fakes();
+    let db = table();
+    db.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)", &[])
+        .expect("creates");
+    db.execute(
+        "CREATE TABLE child (p REFERENCES parent DEFERRABLE INITIALLY DEFERRED)",
+        &[],
+    )
+    .expect("creates");
+
+    // The missing parent is found at the commit, not at the insert.
+    let result = db.transaction(|transaction| -> Result<(), SqlError> {
+        transaction.execute("INSERT INTO t VALUES (1)", &[])?;
+        transaction.execute("INSERT INTO child VALUES (9)", &[])?;
+        Ok(())
+    });
+
+    assert!(
+        matches!(&result, Err(SqlError::Constraint(text)) if text.starts_with("commit: ")),
+        "{result:?}"
+    );
+    assert_eq!(rows_in_t(&db), 0);
+    db.begin(BeginMode::Immediate)
+        .expect("no transaction is left open");
+}
+
+#[test]
+fn a_transaction_that_cannot_begin_does_not_run_the_closure() {
+    crate::testing::fakes();
+    let db = table();
+    let open = db.begin(BeginMode::Immediate).expect("begin");
+    let mut ran = false;
+
+    let result = open.transaction(|_| -> Result<(), SqlError> {
+        ran = true;
+        Ok(())
+    });
+
+    assert!(
+        matches!(result, Err(SqlError::InvalidStatement(_))),
+        "{result:?}"
+    );
+    assert!(!ran);
+}
