@@ -3151,8 +3151,9 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn a_crash_during_quit_changes_nothing() {
-        let f = fixture(RecordingGadget::default(), true);
+        let mut f = fixture(RecordingGadget::default(), true);
         f.slot.start();
+        f.use_up_restarts();
         disable_slots(std::slice::from_ref(&*f.slot));
 
         f.crash("unreachable");
@@ -3349,7 +3350,8 @@ pub(crate) mod setting_dispatch {
             "the fourth crash turns it off"
         );
         assert!(!f.crash_answer("unreachable"), "it is already off");
-        let quitting = fixture(RecordingGadget::default(), true);
+        let mut quitting = fixture(RecordingGadget::default(), true);
+        quitting.use_up_restarts();
         disable_slots(std::slice::from_ref(&*quitting.slot));
         assert!(
             !quitting.crash_answer("unreachable"),
@@ -3371,10 +3373,11 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn a_crash_of_a_gadget_the_user_turned_off_records_nothing() {
-        let f = fixture(RecordingGadget::default(), false);
+        let mut f = fixture(RecordingGadget::default(), false);
 
         f.crash("unreachable");
 
+        assert!(f.restarts.try_recv().is_err(), "no restart is asked for");
         assert!(f.status.crashes().is_empty());
         assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
         assert_eq!(f.store.save_count(), 0);
