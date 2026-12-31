@@ -271,6 +271,39 @@ impl SqlHandle {
         Ok(blob.map(|inner| Blob { inner }))
     }
 
+    /// The keys of your stored blobs that sort after `after`, in byte order,
+    /// at most 1,000. Without `after` the list starts at the first key. An
+    /// empty list means there are no more, and a blob that a writer has not
+    /// finished is left out.
+    ///
+    /// Use it to find blobs that no row of yours names any more. Start the
+    /// next page after the last key of this one, which also works while you
+    /// delete:
+    ///
+    /// ```
+    /// use std::collections::HashSet;
+    /// use torchsnap_gadget_sdk::sql_storage::{self, SqlError};
+    ///
+    /// fn delete_unused(used: &HashSet<String>) -> Result<(), SqlError> {
+    ///     let database = sql_storage::connection();
+    ///     let mut after: Option<String> = None;
+    ///     loop {
+    ///         let keys = database.blob_keys(after.as_deref())?;
+    ///         let Some(last) = keys.last() else { return Ok(()) };
+    ///         database.transaction(|transaction| -> Result<(), SqlError> {
+    ///             for key in keys.iter().filter(|key| !used.contains(*key)) {
+    ///                 transaction.delete_blob(key)?;
+    ///             }
+    ///             Ok(())
+    ///         })?;
+    ///         after = Some(last.clone());
+    ///     }
+    /// }
+    /// ```
+    pub fn blob_keys(&self, after: Option<&str>) -> Result<Vec<String>, SqlError> {
+        self.open()?.blob_keys(after).map_err(Into::into)
+    }
+
     /// Rebuild the database without the free pages that deleted rows left,
     /// so the file shrinks. It has no time limit, except in a call that a
     /// turn-off or a quit waits for, such as `stop`. Run it from `update`

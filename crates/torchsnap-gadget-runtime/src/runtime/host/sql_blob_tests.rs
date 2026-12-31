@@ -225,6 +225,15 @@ impl Gadget {
                     .map_or_else(|error| case_of(&error), Answer::Deleted)
             }
             Step::Open(key) => self.open(key),
+            Step::ListKeys(after) => {
+                let handle = self.handle();
+                HostSqlHandle::blob_keys(&mut self.state, handle, after.map(str::to_owned))
+                    .expect("the call does not trap")
+                    .map_or_else(
+                        |error| case_of(&error),
+                        |keys| Answer::Keys(keys.join(" ").into()),
+                    )
+            }
             Step::Commit => {
                 let transaction = self.transaction();
                 let committed = done(HostTransaction::commit(&mut self.state, transaction));

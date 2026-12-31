@@ -4,7 +4,7 @@
 
 use rusqlite::{Connection, ErrorCode};
 
-use super::{CHUNK_BYTES, Stored, Writer};
+use super::{CHUNK_BYTES, Stored, Writer, keys};
 use crate::failure::{SqlFailure, classify};
 use crate::policy::with_private_tables;
 
@@ -593,4 +593,18 @@ fn the_gadgets_rules_hold_again_after_a_failed_blob_call() {
     .expect_err("the failure arrives");
 
     assert_refused(&conn, "SELECT key FROM torchsnap_blob");
+}
+
+#[test]
+fn a_page_of_keys_holds_at_most_its_limit_and_the_next_starts_after_it() {
+    let mut conn = gadget_connection();
+    for key in ["c", "a", "e", "b", "d"] {
+        put(&mut conn, key, b"x", 1).expect("put");
+    }
+    let mut page = |after| private(&mut conn, |conn| keys(conn, after, 2));
+
+    assert_eq!(page(None), ["a", "b"]);
+    assert_eq!(page(Some("b")), ["c", "d"]);
+    assert_eq!(page(Some("d")), ["e"]);
+    assert_eq!(page(Some("e")), Vec::<String>::new());
 }

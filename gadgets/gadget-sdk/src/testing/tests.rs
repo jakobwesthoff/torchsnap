@@ -1245,8 +1245,10 @@ fn blob_writes_are_refused_after_sqlite_rolled_the_transaction_back() {
         .create_blob("b")
         .map(drop)
         .expect_err("create is refused");
+    let listed = db.blob_keys(None).expect_err("the keys are refused");
 
     for error in [
+        listed.to_string(),
         appended.to_string(),
         repeated.to_string(),
         finished.to_string(),

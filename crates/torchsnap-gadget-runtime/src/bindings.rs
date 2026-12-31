@@ -57,6 +57,7 @@ wasmtime::component::bindgen!({
         "torchsnap:host/sql-storage.[method]transaction.create-blob": trappable,
         "torchsnap:host/sql-storage.[method]transaction.delete-blob": trappable,
         "torchsnap:host/sql-storage.[method]sql-handle.open-blob": trappable,
+        "torchsnap:host/sql-storage.[method]sql-handle.blob-keys": trappable,
         "torchsnap:host/sql-storage.[method]blob-writer.append": trappable,
         "torchsnap:host/sql-storage.[method]blob-writer.finish": trappable,
         // The constructor ends the call when the resource table is full or

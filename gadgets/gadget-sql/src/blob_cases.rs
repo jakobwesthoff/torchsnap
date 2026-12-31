@@ -11,10 +11,10 @@
 
 use std::borrow::Cow;
 
-use Answer::{Content, Deleted, Done, Fails, Missing};
+use Answer::{Content, Deleted, Done, Fails, Keys, Missing};
 use Step::{
-    Append, AppendZeros, Commit, CopyBlob, Create, Delete, DropWriter, Fill, Finish, Open, Put,
-    PutZeros, Rollback,
+    Append, AppendZeros, Commit, CopyBlob, Create, Delete, DropWriter, Fill, Finish, ListKeys,
+    Open, Put, PutZeros, Rollback,
 };
 
 /// The size bound of the database of a case.
@@ -44,6 +44,8 @@ pub enum Step {
     Open(&'static str),
     Commit,
     Rollback,
+    /// `blob-keys` after this key.
+    ListKeys(Option<&'static str>),
 }
 
 /// What a call answers.
@@ -54,6 +56,8 @@ pub enum Answer {
     Deleted(bool),
     Missing,
     Content(Cow<'static, [u8]>),
+    /// What `blob-keys` lists, the keys joined with a space.
+    Keys(Cow<'static, str>),
     /// The call fails with the `sql-error` case of this name.
     Fails(&'static str),
 }
@@ -69,6 +73,33 @@ const LONG_KEY: &str = match std::str::from_utf8(&[b'k'; 129]) {
 };
 
 pub const CASES: &[Case] = &[
+    Case {
+        name: "the keys of the stored blobs are listed in byte order",
+        steps: &[
+            (ListKeys(None), Keys(Cow::Borrowed(""))),
+            (Put("b", b"x"), Done),
+            (Put("a9", b"x"), Done),
+            (Put("B", b"x"), Done),
+            (Put("a10", b"x"), Done),
+            (ListKeys(None), Keys(Cow::Borrowed("B a10 a9 b"))),
+            (ListKeys(Some("a10")), Keys(Cow::Borrowed("a9 b"))),
+            // `after` needs no blob of its own.
+            (ListKeys(Some("a")), Keys(Cow::Borrowed("a10 a9 b"))),
+            (ListKeys(Some("b")), Keys(Cow::Borrowed(""))),
+        ],
+    },
+    Case {
+        name: "an unfinished or deleted blob has no key",
+        steps: &[
+            (Put("a", b"x"), Done),
+            (Create("b"), Done),
+            (ListKeys(None), Keys(Cow::Borrowed("a"))),
+            (Finish, Done),
+            (ListKeys(None), Keys(Cow::Borrowed("a b"))),
+            (Delete("a"), Deleted(true)),
+            (ListKeys(None), Keys(Cow::Borrowed("b"))),
+        ],
+    },
     Case {
         name: "a blob that was put is read back, before the commit and after it",
         steps: &[

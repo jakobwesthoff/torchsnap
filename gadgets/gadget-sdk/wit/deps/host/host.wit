@@ -1253,6 +1253,11 @@ interface sql-storage {
     /// read it in later calls, until it is deleted. An open that reaches the
     /// call's time limit ends the call.
     open-blob: func(key: string) -> result<option<blob>, sql-error>;
+    /// The keys of the stored blobs that sort after `after`, in byte order,
+    /// at most 1,000. Without `after` the list starts at the first key, and
+    /// an empty list means there are no more. A blob that a writer has not
+    /// finished is left out.
+    blob-keys: func(after: option<string>) -> result<list<string>, sql-error>;
     /// Execute a statement that modifies data (INSERT,
     /// UPDATE, DELETE). Returns the number of rows
     /// affected.

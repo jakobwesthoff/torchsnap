@@ -417,6 +417,21 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         }
     }
 
+    fn blob_keys(
+        &mut self,
+        handle: Resource<SqlHandleEntry>,
+        after: Option<String>,
+    ) -> wasmtime::Result<Result<Vec<String>, SqlError>> {
+        let storage = match self.database(&handle, "blob-keys") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match storage.blob_keys(after, self.statement_bounds()) {
+            Ok(keys) => Ok(Ok(keys)),
+            Err(error) => self.sql_failure("blob-keys", error),
+        }
+    }
+
     fn vacuum(
         &mut self,
         handle: Resource<SqlHandleEntry>,

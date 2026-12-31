@@ -95,6 +95,7 @@ fn store() {
     transaction.put_blob("copied", &written).expect("copy");
     assert!(transaction.delete_blob("written").expect("delete"));
     transaction.commit().expect("commit");
+    assert_eq!(database.blob_keys(None).expect("list"), ["copied"]);
 
     let copy = database
         .open_blob("copied")

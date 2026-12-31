@@ -172,6 +172,28 @@ pub fn read(
     Ok(Some(bytes))
 }
 
+/// The most keys one `blob-keys` call answers.
+pub const KEY_PAGE: usize = 1000;
+
+/// The keys of the finished blobs that sort after `after`, in byte order, at
+/// most `limit` of them.
+pub fn keys(conn: &Connection, after: Option<&str>, limit: usize) -> anyhow::Result<Vec<String>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT key FROM main.torchsnap_blob WHERE key > ?1 AND size IS NOT NULL \
+             ORDER BY key LIMIT ?2",
+        )
+        .context("prepare the list of blob keys")?;
+    // A key has at least one byte, so every key sorts after the empty text.
+    let keys = statement
+        .query_map(params![after.unwrap_or(""), i64::try_from(limit)?], |row| {
+            row.get(0)
+        })
+        .and_then(Iterator::collect)
+        .context("list the blob keys")?;
+    Ok(keys)
+}
+
 /// Deletes the blob under `key` with its chunks and tells whether there was
 /// one.
 pub fn delete(conn: &Connection, key: &str) -> anyhow::Result<bool> {

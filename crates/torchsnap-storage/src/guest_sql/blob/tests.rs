@@ -788,6 +788,34 @@ fn after_a_rollback_by_sqlite_blobs_are_read_and_not_written() {
 
     assert_writes_refused(&database, transaction, "SQLite rolled the transaction back");
     assert_eq!(whole(&*stored(&database, "key").expect("stored")), b"abc");
+    let listing = database
+        .blob_keys(None, bounds())
+        .expect_err("the keys are refused like a query");
+    assert!(
+        listing
+            .to_string()
+            .contains("SQLite rolled the transaction back"),
+        "{listing}"
+    );
+}
+
+#[test]
+fn a_page_of_keys_holds_at_most_1000_and_the_next_goes_on_after_it() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let transaction = begin(&database);
+    let keys: Vec<String> = (0..1001).map(|number| format!("{number:04}")).collect();
+    for key in &keys {
+        put(&database, transaction, key, b"");
+    }
+
+    let first = database.blob_keys(None, bounds()).expect("list");
+    let next = database
+        .blob_keys(first.last().cloned(), bounds())
+        .expect("list");
+
+    assert_eq!(first, keys[..1000]);
+    assert_eq!(next, keys[1000..]);
 }
 
 // =========================================================

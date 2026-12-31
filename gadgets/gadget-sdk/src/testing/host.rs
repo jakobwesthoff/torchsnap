@@ -1669,6 +1669,15 @@ pub mod sql_storage {
             }))
         }
 
+        pub fn blob_keys(&self, after: Option<&str>) -> Result<Vec<String>, SqlError> {
+            granted()?;
+            injected()?;
+            refuse_rolled_back("blob-keys", "list the blobs")?;
+            on_blob_tables(&self.connection, "blob-keys", |connection| {
+                tables::keys(connection, after, tables::KEY_PAGE)
+            })
+        }
+
         /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
         pub fn vacuum(&self) -> Result<(), SqlError> {
             granted()?;

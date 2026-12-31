@@ -12,6 +12,8 @@ Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-ma
 
 Amends [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
+Amended by [125. List the keys of a gadget's blobs](0125-list-the-keys-of-a-gadget-s-blobs.md): a gadget can list the keys of its blobs, which this record says it cannot.
+
 ## Context
 
 A gadget gets large content as a blob, a handle to bytes the host keeps

@@ -86,6 +86,24 @@ impl GuestDatabase {
         }))
     }
 
+    /// One page of the keys of the stored blobs that sort after `after`
+    /// ([`tables::keys`]). While SQLite's rollback of the gadget's
+    /// transaction is not ended it is refused, as a query is: the list would
+    /// miss what the transaction wrote.
+    pub fn blob_keys(
+        &self,
+        after: Option<String>,
+        bounds: StatementBounds,
+    ) -> Result<Vec<String>, GuestSqlError> {
+        let shared = Arc::clone(&self.shared);
+        self.run(bounds, move |conn, bounds, guest| {
+            shared.refuse_rolled_back()?;
+            on_tables(conn, bounds, guest, |conn| {
+                tables::keys(conn, after.as_deref(), tables::KEY_PAGE)
+            })
+        })
+    }
+
     /// Stores `content` under `key` in the gadget's transaction, or nothing.
     pub fn put_blob(
         self: &Arc<Self>,

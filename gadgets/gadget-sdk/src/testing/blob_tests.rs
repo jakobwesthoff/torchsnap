@@ -111,6 +111,10 @@ impl Gadget {
                 .delete_blob(key)
                 .map_or_else(|error| case_of(&error), Answer::Deleted),
             Step::Open(key) => self.open(key),
+            Step::ListKeys(after) => self.database.blob_keys(after).map_or_else(
+                |error| case_of(&error),
+                |keys| Answer::Keys(keys.join(" ").into()),
+            ),
             Step::Commit => {
                 let committed = done(self.transaction.commit());
                 if committed == Answer::Done {
