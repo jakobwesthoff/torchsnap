@@ -125,22 +125,15 @@ impl std::ops::Deref for TestHost {
 }
 
 impl Fixture {
-    pub(super) fn services(&self) -> Arc<dyn HostServices> {
-        Arc::clone(&self.services) as Arc<dyn HostServices>
-    }
-
-    pub(super) fn clipboard_watch(&self) -> Arc<ClipboardWatchService> {
-        Arc::clone(&self.host.clipboard_watch)
-    }
-
     pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
         self.add_gadget_of_kind(gadget, GadgetSourceKind::System);
     }
 
     pub(super) fn add_gadget_of_kind(&mut self, gadget: Arc<dyn Gadget>, kind: GadgetSourceKind) {
         let (shortcut_signal, _unread) = mpsc::channel(1);
-        self.host.slots.push(GadgetSlot::new(
-            gadget,
+        let id = gadget.id().clone();
+        let slot = build_slot(
+            &id,
             kind,
             SlotLinks {
                 status: Arc::clone(&self.host.status),
@@ -152,7 +145,10 @@ impl Fixture {
                 refresh: Arc::clone(&self.host.refresh),
             },
             Collector::new(false).log(),
-        ));
+            |_notes| Ok(gadget),
+        )
+        .expect("the gadget is there already");
+        self.host.slots.push(slot);
     }
 
     pub(super) fn context(&self) -> ProvisioningContext {

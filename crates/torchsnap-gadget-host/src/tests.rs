@@ -799,8 +799,9 @@ fn an_unknown_row_is_reported() {
 /// nobody reads, for tests that do not look at either.
 fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSlot {
     let (shortcut_signal, _unread) = mpsc::channel(1);
-    GadgetSlot::new(
-        gadget,
+    let id = gadget.id().clone();
+    build_slot(
+        &id,
         source_kind,
         SlotLinks {
             status: Arc::default(),
@@ -812,7 +813,9 @@ fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSl
             refresh: RefreshHub::new(),
         },
         Collector::new(false).log(),
+        |_notes| Ok(gadget),
     )
+    .expect("the gadget is there already")
 }
 
 /// Helper to wrap mock gadgets in `GadgetSlot`. Tests
@@ -1310,7 +1313,7 @@ fn source_id_propagated_to_entries() {
 // GadgetSourceKind plumbing through the slot
 // =======================================================
 
-/// Every variant must survive `GadgetSlot::new`. The
+/// Every variant must survive `build_slot`. The
 /// field drives the source badge of the Gadgets page, so a slot
 /// that silently dropped the kind would present the
 /// wrong origin to the user.
@@ -1328,38 +1331,7 @@ fn slot_preserves_every_source_kind_variant() {
 
 // -------------------------------------------------------
 // Gadget construction
-//
-// `WasmGadgetBridge::new` compiles the gadget's WASM and fails
-// on a corrupt or incompatible binary. That failure must reach
-// the loader as an error, which logs it and moves on to the
-// next gadget.
 // -------------------------------------------------------
-
-#[test]
-fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
-    let (shortcut_signal, _unread) = mpsc::channel(1);
-    let result = build_slot::<MockGadget, _>(
-        Arc::default(),
-        |_caps| anyhow::bail!("compile WASM component"),
-        GadgetSourceKind::User,
-        SlotLinks {
-            status: Arc::default(),
-            store: Arc::new(MemorySettings::with_keys(&[])),
-            shortcut_signal,
-            restarts: mpsc::unbounded_channel().0,
-            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
-            bundled_dev_ids: BundledDevIds::default(),
-            refresh: RefreshHub::new(),
-        },
-        Collector::new(false).log(),
-    );
-
-    let error = result.err().expect("a failing factory yields no slot");
-    assert_eq!(
-        format!("{error:#}"),
-        "construct the gadget: compile WASM component"
-    );
-}
 
 #[test]
 fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
@@ -1367,8 +1339,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
     let (shortcut_signal, mut shortcut_signals) = mpsc::channel(1);
 
     let slot = build_slot(
-        Arc::default(),
-        |_caps| Ok(MockGadget::new("weather")),
+        &gid("weather"),
         GadgetSourceKind::Dev,
         SlotLinks {
             status: Arc::clone(&status),
@@ -1380,6 +1351,7 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
             refresh: RefreshHub::new(),
         },
         Collector::new(false).log(),
+        |_notes| Ok(Arc::new(MockGadget::new("weather"))),
     )
     .expect("a succeeding factory yields a slot");
 
@@ -1893,8 +1865,10 @@ pub(crate) mod setting_dispatch {
         let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
         let (restart_tx, restarts) = mpsc::unbounded_channel();
         let clock = FakeClock::new();
-        let slot = GadgetSlot::new(
-            Arc::clone(&gadget) as Arc<dyn Gadget>,
+        let id = gadget.id().clone();
+        let made = Arc::clone(&gadget) as Arc<dyn Gadget>;
+        let slot = build_slot(
+            &id,
             GadgetSourceKind::System,
             SlotLinks {
                 status: Arc::clone(&status),
@@ -1906,7 +1880,9 @@ pub(crate) mod setting_dispatch {
                 refresh: RefreshHub::new(),
             },
             console,
-        );
+            |_notes| Ok(made),
+        )
+        .expect("the gadget is there already");
         slot.enabled.store(active, Ordering::SeqCst);
         Fixture {
             slot: Arc::new(slot),

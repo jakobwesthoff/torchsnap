@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::host_api::gadget_status::HostNoteKind;
+use crate::host_api::gadget_status::{HostNoteKind, HostNotes};
 use torchsnap_storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementBounds};
 
 // =========================================================
@@ -81,8 +81,9 @@ pub struct SqlStorageCap {
     /// The workers of this gadget's database that a call gave up and that
     /// still run their statement.
     given_up: Arc<GivenUpWorkers>,
-    /// The host's notes about the gadget, set once its host knows them.
-    host_notes: std::sync::OnceLock<crate::host_api::gadget_status::HostNotes>,
+    /// The host's notes about the gadget. A database without a card, as
+    /// in a test, has none.
+    host_notes: Option<HostNotes>,
 }
 
 impl SqlStorageCap {
@@ -93,7 +94,7 @@ impl SqlStorageCap {
             migration_limit,
             max_bytes: torchsnap_storage::DatabaseLimits::GADGET.max_bytes,
             given_up: Arc::default(),
-            host_notes: std::sync::OnceLock::new(),
+            host_notes: None,
         }
     }
 
@@ -103,15 +104,12 @@ impl SqlStorageCap {
         Self { max_bytes, ..self }
     }
 
-    /// Hand the storage the host's notes about its gadget. The first
-    /// handle stays; the host gives each gadget one. A statement this
-    /// gadget gives up from here on shows as a note while it runs.
-    pub fn set_host_notes(&self, notes: crate::host_api::gadget_status::HostNotes) {
+    /// The cap with the host's notes about its gadget. A statement the
+    /// gadget gives up shows as a note while it runs.
+    #[must_use]
+    pub fn with_host_notes(self, notes: HostNotes) -> Self {
         let for_workers = notes.clone();
-        if self.host_notes.set(notes).is_err() {
-            return;
-        }
-        self.given_up.listen(move |change| match change {
+        let given_up = GivenUpWorkers::listening(move |change| match change {
             GivenUpChange::Running => {
                 for_workers.set(HostNoteKind::SqlWorker, GIVEN_UP_RUNNING);
             }
@@ -119,11 +117,18 @@ impl SqlStorageCap {
                 for_workers.clear(HostNoteKind::SqlWorker, &given_up_ended(ran_for));
             }
         });
+        Self {
+            given_up: Arc::new(given_up),
+            host_notes: Some(notes),
+            ..self
+        }
     }
 
-    /// The host's notes about the storage's gadget, once its host set them.
-    pub fn host_notes(&self) -> Option<&crate::host_api::gadget_status::HostNotes> {
-        self.host_notes.get()
+    /// The host's notes about the storage's gadget, when it was built with
+    /// them.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn host_notes(&self) -> Option<&HostNotes> {
+        self.host_notes.as_ref()
     }
 
     /// Where the gadget's database lives.
@@ -186,7 +191,7 @@ impl SqlStorageCap {
         } else {
             return;
         };
-        if let Some(notes) = self.host_notes.get() {
+        if let Some(notes) = self.host_notes.as_ref() {
             torchsnap_base::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
         }
     }
@@ -196,7 +201,7 @@ impl SqlStorageCap {
     /// on a full disk. The gadget's console says why.
     fn warn_when_past_the_bound(&self, database: &GuestDatabase) {
         const MIB: u64 = 1024 * 1024;
-        let Some(notes) = self.host_notes.get() else {
+        let Some(notes) = self.host_notes.as_ref() else {
             return;
         };
         let Ok(taken) = database.database_bytes() else {

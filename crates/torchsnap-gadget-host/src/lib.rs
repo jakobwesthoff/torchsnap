@@ -57,7 +57,9 @@ use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarge
 use torchsnap_gadget_services::host_api::gadget_contract::{
     CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
 };
-use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
+use torchsnap_gadget_services::host_api::gadget_status::{
+    GadgetStatus, GadgetStatusStore, HostNotes,
+};
 use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
 use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
 use torchsnap_gadget_services::host_api::shortcuts::{Shortcut, ShortcutProblem};
@@ -177,26 +179,74 @@ struct InlineState {
 // Gadget construction
 // =========================================================
 
-/// Construct a gadget from its provisioned caps and wrap it in a slot
-/// that reports to the host through `links`.
-fn build_slot<G, F>(
-    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
-    factory: F,
+/// Construct the gadget `gadget_id` with `make` and wrap it in a slot
+/// that reports to the host through `links`. `make` gets the host's notes
+/// about the gadget, which exist before the gadget does.
+fn build_slot(
+    gadget_id: &GadgetId,
     source_kind: GadgetSourceKind,
     links: SlotLinks,
     console: Log,
-) -> anyhow::Result<GadgetSlot>
-where
-    G: Gadget + 'static,
-    F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
-{
-    let gadget = factory(caps).context("construct the gadget")?;
-    Ok(GadgetSlot::new(
-        Arc::new(gadget) as Arc<dyn Gadget>,
+    make: impl FnOnce(&HostNotes) -> anyhow::Result<Arc<dyn Gadget>>,
+) -> anyhow::Result<GadgetSlot> {
+    let SlotLinks {
+        status,
+        store,
+        shortcut_signal,
+        restarts,
+        clock,
+        bundled_dev_ids,
+        refresh,
+    } = links;
+    let enabled = Arc::new(AtomicBool::new(true));
+    let running = Arc::new(AtomicBool::new(false));
+    let shutting_down = Arc::new(AtomicBool::new(false));
+    let restart_due = Arc::new(AtomicBool::new(false));
+    let crashes = Arc::new(CrashLimit::new(clock));
+    let host_notes = HostNotes::new(
+        gadget_id,
+        Arc::clone(&status),
+        console.for_gadget(gadget_id.as_str()),
+    );
+    let gadget = make(&host_notes)?;
+    // Only now, so that a gadget that fails to build is not entered in the
+    // image pool.
+    torchsnap_gadget_services::images::image_pool::ImagePool::shared()
+        .watch_gadget(host_notes.clone());
+    gadget.set_host_notes(host_notes);
+    gadget.set_crash_hook(crash_hook(
+        gadget_id.clone(),
+        CrashHookState {
+            enabled: Arc::clone(&enabled),
+            running: Arc::clone(&running),
+            shutting_down: Arc::clone(&shutting_down),
+            restart_due: Arc::clone(&restart_due),
+            crashes: Arc::clone(&crashes),
+            restarts,
+        },
+        Arc::clone(&status),
+        store,
+        shortcut_signal.clone(),
+        console.for_gadget(gadget_id.as_str()),
+    ));
+    Ok(GadgetSlot {
+        gadget,
         source_kind,
-        links,
+        enabled,
+        dispatcher: CoalescingDispatcher::new(),
+        status,
+        shortcut_signal,
+        running,
+        restart_due,
+        crashes,
+        start_order: AtomicU64::new(0),
+        launch_rank: AtomicU64::new(0),
+        lifecycle: std::sync::Mutex::new(()),
+        shutting_down,
         console,
-    ))
+        bundled_dev_ids,
+        refresh,
+    })
 }
 
 // =========================================================
@@ -567,69 +617,6 @@ struct GadgetSlot {
 }
 
 impl GadgetSlot {
-    fn new(
-        gadget: Arc<dyn Gadget>,
-        source_kind: GadgetSourceKind,
-        links: SlotLinks,
-        console: Log,
-    ) -> Self {
-        let SlotLinks {
-            status,
-            store,
-            shortcut_signal,
-            restarts,
-            clock,
-            bundled_dev_ids,
-            refresh,
-        } = links;
-        let enabled = Arc::new(AtomicBool::new(true));
-        let running = Arc::new(AtomicBool::new(false));
-        let shutting_down = Arc::new(AtomicBool::new(false));
-        let restart_due = Arc::new(AtomicBool::new(false));
-        let crashes = Arc::new(CrashLimit::new(clock));
-        let host_notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
-            gadget.id(),
-            Arc::clone(&status),
-            console.for_gadget(gadget.id().as_str()),
-        );
-        torchsnap_gadget_services::images::image_pool::ImagePool::shared()
-            .watch_gadget(host_notes.clone());
-        gadget.set_host_notes(host_notes);
-        gadget.set_crash_hook(crash_hook(
-            gadget.id().clone(),
-            CrashHookState {
-                enabled: Arc::clone(&enabled),
-                running: Arc::clone(&running),
-                shutting_down: Arc::clone(&shutting_down),
-                restart_due: Arc::clone(&restart_due),
-                crashes: Arc::clone(&crashes),
-                restarts,
-            },
-            Arc::clone(&status),
-            store,
-            shortcut_signal.clone(),
-            console.for_gadget(gadget.id().as_str()),
-        ));
-        Self {
-            gadget,
-            source_kind,
-            enabled,
-            dispatcher: CoalescingDispatcher::new(),
-            status,
-            shortcut_signal,
-            running,
-            restart_due,
-            crashes,
-            start_order: AtomicU64::new(0),
-            launch_rank: AtomicU64::new(0),
-            lifecycle: std::sync::Mutex::new(()),
-            shutting_down,
-            console,
-            bundled_dev_ids,
-            refresh,
-        }
-    }
-
     /// Whether this gadget ships with the app. Decides who keeps a prefix
     /// two gadgets claim and who wins a tie of inline views.
     fn is_bundled(&self) -> bool {
@@ -1348,13 +1335,12 @@ impl GadgetHost {
     /// `source_path` is the gadget's archive/source root. Without one, a
     /// `PathResolver` gets a `gadget_archive` pointing to an empty path.
     pub(crate) fn build_provisioned_caps(
+        &self,
         gadget_id: &GadgetId,
         requests: &[torchsnap_gadget_services::caps::CapRequest],
         ctx: &ProvisioningContext,
-        services: &Arc<dyn HostServices>,
-        clipboard_watch: &Arc<ClipboardWatchService>,
         source_path: Option<&std::path::Path>,
-        console: &Log,
+        notes: &HostNotes,
     ) -> anyhow::Result<Arc<torchsnap_gadget_services::caps::ProvisionedCaps>> {
         use anyhow::Context;
         use std::path::PathBuf;
@@ -1386,7 +1372,7 @@ impl GadgetHost {
             match request {
                 CapRequest::Opener { permissions } => {
                     caps.opener = Some(Arc::new(OpenerCap::from_services(
-                        Arc::clone(services),
+                        Arc::clone(&self.services),
                         permissions.clone(),
                     )));
                 }
@@ -1400,7 +1386,7 @@ impl GadgetHost {
                     let fs_cap = FilesystemCap::new(&permissions.read, paths, &ctx.dirs.own_dirs())
                         .context("compile filesystem patterns")?;
                     let fs_cap = if permissions.pick {
-                        fs_cap.with_file_picker(Arc::clone(services))
+                        fs_cap.with_file_picker(Arc::clone(&self.services))
                     } else {
                         fs_cap
                     };
@@ -1414,7 +1400,7 @@ impl GadgetHost {
                     let cmd_cap =
                         CommandCap::new(permissions, paths, &own_dirs, ctx.command_profile.clone())
                             .context("compile command rules")?
-                            .with_console(console.for_gadget(gadget_id.as_str()));
+                            .with_console(notes.console().clone());
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
@@ -1425,18 +1411,19 @@ impl GadgetHost {
                     // whether the gadget is on or off.
                     caps.sql_storage = Some(Arc::new(
                         SqlStorageCap::new(db_path, config.migrations.clone(), ctx.migration_limit)
-                            .with_database_bound(config.max_bytes),
+                            .with_database_bound(config.max_bytes)
+                            .with_host_notes(notes.clone()),
                     ));
                 }
                 CapRequest::Clipboard => {
-                    let services = Arc::clone(services);
+                    let services = Arc::clone(&self.services);
                     caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
                         move |contents, marks| services.write_clipboard(contents, marks),
                     ))));
                 }
                 CapRequest::ClipboardWatch => {
                     caps.clipboard_watch = Some(Arc::new(ClipboardWatchCap::new(
-                        Arc::clone(clipboard_watch),
+                        Arc::clone(&self.clipboard_watch),
                         gadget_id.clone(),
                     )));
                 }
@@ -1462,22 +1449,22 @@ impl GadgetHost {
                 }
                 CapRequest::AppCommands { permissions } => {
                     caps.app_commands = Some(Arc::new(AppCommandsCap::new(
-                        Arc::clone(services),
+                        Arc::clone(&self.services),
                         permissions.clone(),
                     )));
                 }
                 CapRequest::DarkMode => {
-                    caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(services))));
+                    caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(&self.services))));
                 }
                 CapRequest::Launchables { permissions } => {
                     caps.launchables = Some(Arc::new(LaunchablesCap::new(
-                        Arc::clone(services),
+                        Arc::clone(&self.services),
                         permissions.clone(),
                     )));
                 }
                 CapRequest::SystemActions { permissions } => {
                     caps.system_actions = Some(Arc::new(SystemActionsCap::new(
-                        Arc::clone(services),
+                        Arc::clone(&self.services),
                         permissions.clone(),
                     )));
                 }
@@ -1513,26 +1500,22 @@ impl GadgetHost {
         G: Gadget + 'static,
         F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
-        let caps = Self::build_provisioned_caps(
+        let slot = build_slot(
             gadget_id,
-            &requests,
-            ctx,
-            &self.services,
-            &self.clipboard_watch,
-            source_path,
-            &self.console,
-        )
-        .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
-        self.slots.push(
-            build_slot(
-                caps,
-                factory,
-                source_kind,
-                self.slot_links(),
-                self.console.clone(),
-            )
-            .with_context(|| format!("build the slot of `{gadget_id}`"))?,
-        );
+            source_kind,
+            self.slot_links(),
+            self.console.clone(),
+            |notes| {
+                let caps = self
+                    .build_provisioned_caps(gadget_id, &requests, ctx, source_path, notes)
+                    .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
+                let gadget = factory(caps)
+                    .context("construct the gadget")
+                    .with_context(|| format!("build the slot of `{gadget_id}`"))?;
+                Ok(Arc::new(gadget) as Arc<dyn Gadget>)
+            },
+        )?;
+        self.slots.push(slot);
         Ok(())
     }
 

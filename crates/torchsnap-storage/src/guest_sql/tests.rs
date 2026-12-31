@@ -387,11 +387,10 @@ fn an_abandoned_database_has_nothing_to_roll_back() {
 
 /// Workers whose changes arrive on the returned channel.
 fn listened() -> (Arc<GivenUpWorkers>, mpsc::Receiver<GivenUpChange>) {
-    let given_up = Arc::new(GivenUpWorkers::default());
     let (sender, changes) = mpsc::channel();
-    given_up.listen(move |change| {
+    let given_up = Arc::new(GivenUpWorkers::listening(move |change| {
         torchsnap_base::best_effort::discard(sender.send(change), "the test has ended");
-    });
+    }));
     (given_up, changes)
 }
 

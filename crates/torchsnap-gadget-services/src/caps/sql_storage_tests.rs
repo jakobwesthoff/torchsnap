@@ -123,7 +123,7 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
         .expect("1.4 MiB fit 256 MiB");
     let cap = items_cap(&tmp).with_database_bound(MIB);
     let collector = Collector::new(true);
-    cap.set_host_notes(HostNotes::new(
+    let cap = cap.with_host_notes(HostNotes::new(
         &gid("things"),
         Arc::new(GadgetStatusStore::default()),
         collector.log().for_gadget("things"),
@@ -284,7 +284,7 @@ fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
     let cap = items_cap(&tmp);
     plant_alter_function_schema(&cap);
     let collector = Collector::new(true);
-    cap.set_host_notes(HostNotes::new(
+    let cap = cap.with_host_notes(HostNotes::new(
         &gid("things"),
         Arc::new(GadgetStatusStore::default()),
         collector.log().for_gadget("things"),
@@ -325,7 +325,7 @@ fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a
         .expect("plant the schema");
     drop(older);
     let collector = Collector::new(true);
-    cap.set_host_notes(HostNotes::new(
+    let cap = cap.with_host_notes(HostNotes::new(
         &gid("things"),
         Arc::new(GadgetStatusStore::default()),
         collector.log().for_gadget("things"),
@@ -356,7 +356,7 @@ fn a_given_up_statement_is_a_host_note_until_it_ends() {
     let cap = items_cap(&tmp);
     let problems = Arc::new(GadgetStatusStore::default());
     let collector = Collector::new(true);
-    cap.set_host_notes(HostNotes::new(
+    let cap = cap.with_host_notes(HostNotes::new(
         &gid("things"),
         Arc::clone(&problems),
         collector.log().for_gadget("things"),
@@ -410,40 +410,6 @@ fn give_up_a_held_job(database: &GuestDatabase) -> std::sync::mpsc::Sender<()> {
     release
 }
 
-/// The host gives each gadget one handle, so a second one is ignored
-/// and the notes of the first keep showing the running statement.
-#[test]
-fn a_second_set_of_host_notes_is_ignored() {
-    use crate::host_api::gadget_status::{GadgetStatusStore, HostNoteKind, HostNotes, notes_of};
-    use torchsnap_base::console::Collector;
-
-    let tmp = TempDir::new().expect("temp dir");
-    let cap = items_cap(&tmp);
-    let collector = Collector::new(true);
-    let first = Arc::new(GadgetStatusStore::default());
-    let second = Arc::new(GadgetStatusStore::default());
-    cap.set_host_notes(HostNotes::new(
-        &gid("things"),
-        Arc::clone(&first),
-        collector.log().for_gadget("things"),
-    ));
-    cap.set_host_notes(HostNotes::new(
-        &gid("things"),
-        Arc::clone(&second),
-        collector.log().for_gadget("things"),
-    ));
-    let database = cap.open().expect("open");
-
-    let release = give_up_a_held_job(&database);
-
-    let kept = notes_of(&first, &gid("things"));
-    assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].0, HostNoteKind::SqlWorker);
-    assert!(second.subscribe().borrow().is_empty());
-    drop(release);
-    assert!(database.wait_exited(Duration::from_secs(10)));
-}
-
 /// A database that cannot tell its size says nothing about a bound.
 #[test]
 fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
@@ -453,7 +419,7 @@ fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
     let tmp = TempDir::new().expect("temp dir");
     let collector = Collector::new(true);
     let cap = items_cap(&tmp);
-    cap.set_host_notes(HostNotes::new(
+    let cap = cap.with_host_notes(HostNotes::new(
         &gid("things"),
         Arc::new(GadgetStatusStore::default()),
         collector.log().for_gadget("things"),

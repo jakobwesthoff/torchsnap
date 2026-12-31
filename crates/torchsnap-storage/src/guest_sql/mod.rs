@@ -254,21 +254,21 @@ pub enum GivenUpChange {
 
 /// The workers of one gadget's database that were given up and still run.
 /// The gadget's SQL cap refuses to open the database while one does, so a
-/// gadget turned on again cannot add a second. Nobody hears of them before
-/// a listener is set.
+/// gadget turned on again cannot add a second. The default has no listener
+/// and only counts.
 #[derive(Default)]
 pub struct GivenUpWorkers {
     running: Mutex<usize>,
-    listener: OnceLock<Box<dyn Fn(GivenUpChange) + Send + Sync>>,
+    listener: Option<Box<dyn Fn(GivenUpChange) + Send + Sync>>,
 }
 
 impl GivenUpWorkers {
-    /// Sets who hears the changes. The first listener stays.
-    pub fn listen(&self, listener: impl Fn(GivenUpChange) + Send + Sync + 'static) {
-        torchsnap_base::best_effort::discard(
-            self.listener.set(Box::new(listener)),
-            "the first listener stays",
-        );
+    /// Workers whose changes `listener` hears.
+    pub fn listening(listener: impl Fn(GivenUpChange) + Send + Sync + 'static) -> Self {
+        Self {
+            running: Mutex::default(),
+            listener: Some(Box::new(listener)),
+        }
     }
 
     /// How many given-up workers still run.
@@ -299,7 +299,7 @@ impl GivenUpWorkers {
     }
 
     fn tell(&self, change: GivenUpChange) {
-        if let Some(listener) = self.listener.get() {
+        if let Some(listener) = &self.listener {
             listener(change);
         }
     }

@@ -23,7 +23,7 @@ behind a single struct:
 5. **Entry store correlation**: keeping the shown results so
    `execute()` can resolve the action of a stored entry and record its
    use (`resolve_and_record_use`).
-6. **Capability provisioning**: `ProvisioningContext` and `build_provisioned_caps` (about 175 lines, takes no `self`).
+6. **Capability provisioning**: `ProvisioningContext` and `build_provisioned_caps` (about 175 lines).
 
 Further facts for the split:
 
@@ -60,7 +60,7 @@ Two reviewers looked at this independently, and both advise to move code into fi
 Each file gets its part and, where needed, its own `impl GadgetHost` block. In this order:
 
 1. `provisioning.rs`: `ProvisioningContext`, `build_provisioned_caps`. The handwritten `Clone` of `ProvisioningContext` can be derived.
-2. `slot.rs`: `GadgetSlot`, `SlotLinks`, `SlotChange`, `route_setting_key`, `crash_hook`. Every other part uses the slot, so it comes before them. `GadgetSlot::new` unpacks the five fields of `SlotLinks` into fields of the same names; it can keep the struct.
+2. `slot.rs`: `GadgetSlot`, `build_slot`, `SlotLinks`, `SlotChange`, `route_setting_key`, `crash_hook`. Every other part uses the slot, so it comes before them. `build_slot` moves `status`, `shortcut_signal`, `bundled_dev_ids` and `refresh` of `SlotLinks` into fields of `GadgetSlot` of the same names.
 3. `effects.rs`: `ServicesSink`, `apply_effects`, `EntryPoint`.
 4. `shortcuts.rs` (exists, with `plan_shortcuts` and the shortcut problem state): `register_all_shortcuts` and what belongs to it.
 5. `search.rs` with `InlineState` and the catalog search, and `routing.rs` with the prefix functions.

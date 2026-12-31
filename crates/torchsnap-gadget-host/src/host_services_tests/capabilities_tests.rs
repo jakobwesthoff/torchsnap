@@ -12,7 +12,13 @@ use torchsnap_gadget_services::caps::CapRequest;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, ClipboardChange, ContentOrigin, WriteMarks,
 };
+use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, notes_of};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, dirs_below};
+
+/// The host's notes about `id`, for a capability nobody watches.
+fn unheard_notes(id: GadgetId) -> HostNotes {
+    HostNotes::new(&id, Arc::default(), Collector::new(false).log())
+}
 
 // =========================================================
 // Capabilities built from the services
@@ -27,16 +33,16 @@ fn the_clipboard_cap_writes_through_the_services() {
         ..WriteMarks::default()
     };
 
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("notes"),
-        &[CapRequest::Clipboard],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("notes")),
+        )
+        .expect("caps");
     caps.clipboard
         .as_ref()
         .expect("clipboard cap")
@@ -57,16 +63,16 @@ fn a_clipboard_failure_carries_the_services_message() {
         .clipboard_error
         .lock()
         .expect("not poisoned") = Some("pasteboard busy".to_string());
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("notes"),
-        &[CapRequest::Clipboard],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("notes")),
+        )
+        .expect("caps");
 
     let error = caps
         .clipboard
@@ -90,21 +96,21 @@ async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_gr
         .lock()
         .expect("not poisoned")
         .push_back(PickBehaviour::Cancel);
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("importer"),
-        &[CapRequest::Filesystem {
-            permissions: FsPermissionsDef {
-                read: Vec::new(),
-                pick: true,
-            },
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("importer"),
+            &[CapRequest::Filesystem {
+                permissions: FsPermissionsDef {
+                    read: Vec::new(),
+                    pick: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("importer")),
+        )
+        .expect("caps");
 
     let picked = caps
         .filesystem
@@ -123,21 +129,21 @@ async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_gr
 #[tokio::test(flavor = "multi_thread")]
 async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
     let fixture = fixture();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("reader"),
-        &[CapRequest::Filesystem {
-            permissions: FsPermissionsDef {
-                read: vec!["${home}/*.txt".to_owned()],
-                pick: false,
-            },
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("reader"),
+            &[CapRequest::Filesystem {
+                permissions: FsPermissionsDef {
+                    read: vec!["${home}/*.txt".to_owned()],
+                    pick: false,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("reader")),
+        )
+        .expect("caps");
 
     let refused = caps
         .filesystem
@@ -161,21 +167,21 @@ async fn the_filesystem_cap_keeps_out_of_torchsnaps_own_directories() {
     let database = data.join("gadget-home/other/sql/storage.sqlite3");
     std::fs::create_dir_all(database.parent().expect("a parent")).expect("create the folder");
     std::fs::write(&database, b"contents").expect("write the database");
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("reader"),
-        &[CapRequest::Filesystem {
-            permissions: FsPermissionsDef {
-                read: vec![format!("{}/**", data.display())],
-                pick: false,
-            },
-        }],
-        &context,
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("reader"),
+            &[CapRequest::Filesystem {
+                permissions: FsPermissionsDef {
+                    read: vec![format!("{}/**", data.display())],
+                    pick: false,
+                },
+            }],
+            &context,
+            None,
+            &unheard_notes(gid("reader")),
+        )
+        .expect("caps");
 
     let refused = caps
         .filesystem
@@ -197,18 +203,18 @@ async fn the_filesystem_cap_keeps_out_of_torchsnaps_own_directories() {
 #[test]
 fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
     let fixture = fixture();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("remote"),
-        &[CapRequest::AppCommands {
-            permissions: [torchsnap_gadget_manifest::permissions::AppCommand::Quit].into(),
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("remote"),
+            &[CapRequest::AppCommands {
+                permissions: [torchsnap_gadget_manifest::permissions::AppCommand::Quit].into(),
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("remote")),
+        )
+        .expect("caps");
     let commands = caps.app_commands.as_ref().expect("app commands cap");
 
     commands.quit().expect("granted");
@@ -222,18 +228,18 @@ fn the_system_actions_cap_starts_the_granted_actions_through_the_services() {
     use torchsnap_gadget_manifest::permissions::SystemAction;
 
     let fixture = fixture();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("remote"),
-        &[CapRequest::SystemActions {
-            permissions: [SystemAction::Sleep].into(),
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("remote"),
+            &[CapRequest::SystemActions {
+                permissions: [SystemAction::Sleep].into(),
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("remote")),
+        )
+        .expect("caps");
     let actions = caps.system_actions.as_ref().expect("system actions cap");
 
     drop(actions.start(SystemAction::Sleep).expect("granted"));
@@ -247,22 +253,22 @@ fn the_system_actions_cap_starts_the_granted_actions_through_the_services() {
 #[test]
 fn the_opener_cap_opens_through_the_services_within_its_permissions() {
     let fixture = fixture();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("links"),
-        &[CapRequest::Opener {
-            permissions: OpenerPermissionsDef {
-                schemes: vec!["https".to_string()],
-                open_path: false,
-                reveal_path: true,
-            },
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("links"),
+            &[CapRequest::Opener {
+                permissions: OpenerPermissionsDef {
+                    schemes: vec!["https".to_string()],
+                    open_path: false,
+                    reveal_path: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("links")),
+        )
+        .expect("caps");
     let opener = caps.opener.as_ref().expect("opener cap");
 
     opener
@@ -303,22 +309,22 @@ fn the_opener_cap_opens_through_the_services_within_its_permissions() {
 #[test]
 fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
     let fixture = fixture();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("links"),
-        &[CapRequest::Opener {
-            permissions: OpenerPermissionsDef {
-                schemes: vec![],
-                open_path: true,
-                reveal_path: true,
-            },
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("links"),
+            &[CapRequest::Opener {
+                permissions: OpenerPermissionsDef {
+                    schemes: vec![],
+                    open_path: true,
+                    reveal_path: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("links")),
+        )
+        .expect("caps");
     let opener = caps.opener.as_ref().expect("opener cap");
 
     opener
@@ -347,21 +353,21 @@ fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
 fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
     let fixture = fixture();
 
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("notes"),
-        &[CapRequest::SqlStorage {
-            config: torchsnap_gadget_services::caps::SqlStorageConfig {
-                migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
-                max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
-            },
-        }],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::SqlStorage {
+                config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                    migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("notes")),
+        )
+        .expect("caps");
 
     let database = dirs_below(fixture.dir.path())
         .app_data_dir
@@ -399,25 +405,25 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
             migration_limit: std::time::Duration::from_millis(200),
             ..fixture.context()
         };
-        let caps = GadgetHost::build_provisioned_caps(
-            &gid("notes"),
-            &[CapRequest::SqlStorage {
-                config: torchsnap_gadget_services::caps::SqlStorageConfig {
-                    migrations: vec![
-                        "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+        let caps = fixture
+            .host
+            .build_provisioned_caps(
+                &gid("notes"),
+                &[CapRequest::SqlStorage {
+                    config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                        migrations: vec![
+                            "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
                              (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
-                            .to_string(),
-                    ],
-                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
-                },
-            }],
-            &context,
-            &fixture.services(),
-            &fixture.clipboard_watch(),
-            None,
-            &Collector::new(false).log(),
-        )
-        .expect("provisioning runs no migration");
+                                .to_string(),
+                        ],
+                        max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                    },
+                }],
+                &context,
+                None,
+                &unheard_notes(gid("notes")),
+            )
+            .expect("provisioning runs no migration");
         let result = caps
             .sql_storage
             .as_ref()
@@ -448,16 +454,16 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
         .store
         .set("gadgets.notes.fontSize", serde_json::json!(14));
 
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("notes"),
-        &[CapRequest::Settings],
-        &fixture.context(),
-        &fixture.services(),
-        &fixture.clipboard_watch(),
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::Settings],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("notes")),
+        )
+        .expect("caps");
 
     assert_eq!(
         caps.settings
@@ -471,17 +477,16 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
 #[test]
 fn the_clipboard_watch_cap_hears_of_copies_through_the_services() {
     let fixture = fixture();
-    let service = fixture.clipboard_watch();
-    let caps = GadgetHost::build_provisioned_caps(
-        &gid("notes"),
-        &[CapRequest::ClipboardWatch],
-        &fixture.context(),
-        &fixture.services(),
-        &service,
-        None,
-        &Collector::new(false).log(),
-    )
-    .expect("caps");
+    let caps = fixture
+        .host
+        .build_provisioned_caps(
+            &gid("notes"),
+            &[CapRequest::ClipboardWatch],
+            &fixture.context(),
+            None,
+            &unheard_notes(gid("notes")),
+        )
+        .expect("caps");
     let cap = caps.clipboard_watch.as_ref().expect("clipboard watch cap");
     let (told, numbers) = std::sync::mpsc::channel();
 
@@ -507,4 +512,72 @@ fn the_clipboard_watch_cap_hears_of_copies_through_the_services() {
     cap.settle(number);
     assert!(cap.take().is_none());
     drop(subscription);
+}
+
+// =========================================================
+// Registration
+// =========================================================
+
+#[test]
+fn a_registered_gadgets_sql_storage_notes_on_the_gadgets_card() {
+    let mut fixture = fixture();
+    let context = fixture.context();
+
+    fixture
+        .host
+        .register_with_caps(
+            &gid("notes"),
+            vec![CapRequest::SqlStorage {
+                config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                    migrations: Vec::new(),
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                },
+            }],
+            &context,
+            None,
+            |caps| {
+                caps.sql_storage
+                    .as_ref()
+                    .expect("sql cap")
+                    .host_notes()
+                    .expect("the storage was built with the notes")
+                    .set(HostNoteKind::SqlWorker, "A worker runs on");
+                Ok(ShortcutGadget {
+                    id: gid("notes"),
+                    on_press: Default::default(),
+                })
+            },
+            GadgetSourceKind::System,
+        )
+        .expect("registers");
+
+    assert_eq!(
+        notes_of(&fixture.host.status, &gid("notes")),
+        [(HostNoteKind::SqlWorker, "A worker runs on".to_owned())]
+    );
+}
+
+// `WasmGadgetBridge::new` compiles the gadget's WASM and fails on a
+// corrupt or incompatible binary. That failure must reach the loader as
+// an error, which logs it and moves on to the next gadget.
+#[test]
+fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
+    let mut fixture = fixture();
+    let context = fixture.context();
+
+    let result = fixture.host.register_with_caps::<ShortcutGadget, _>(
+        &gid("broken"),
+        vec![],
+        &context,
+        None,
+        |_caps| anyhow::bail!("compile WASM component"),
+        GadgetSourceKind::User,
+    );
+
+    let error = result.expect_err("a failing factory registers nothing");
+    assert_eq!(
+        format!("{error:#}"),
+        "build the slot of `broken`: construct the gadget: compile WASM component"
+    );
+    assert!(fixture.host.gadget_sources().is_empty());
 }

@@ -648,12 +648,7 @@ impl Gadget for WasmGadgetBridge {
         );
     }
 
-    /// Keeps the handle for the bridge's own host code and hands it to
-    /// the gadget's SQL storage, which notes a worker that outlives a call.
     fn set_host_notes(&self, notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes) {
-        if let Some(storage) = &self.slot.caps.sql_storage {
-            storage.set_host_notes(notes.clone());
-        }
         // The slot first: an instance built from now on takes the handle
         // from there, and one built before is handed it below, so none is
         // missed in between.

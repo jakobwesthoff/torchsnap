@@ -7,7 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::runtime::WasmRuntime;
-use torchsnap_base::console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
@@ -472,58 +472,4 @@ fn a_crash_at_the_backstop_leaves_no_slow_note() {
 
     assert!(!bridge.instance_is_some(), "the loop crashed the gadget");
     assert_eq!(slow_note_of(&notes), None);
-}
-
-#[test]
-fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let storage = Arc::new(torchsnap_gadget_services::caps::SqlStorageCap::new(
-        tmp.path().join("storage.sqlite3"),
-        Vec::new(),
-        std::time::Duration::from_secs(10),
-    ));
-    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("lifecycle-only-gadget");
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
-    let manifest = source.manifest().clone();
-    let compile_cache = shared_compile_cache(&source);
-    let bridge = WasmGadgetBridge::new(
-        manifest,
-        test_runtime(),
-        quiet_console(),
-        source,
-        tmp.path(),
-        compile_cache,
-        test_caps_with_sql(Some(Arc::clone(&storage))),
-    )
-    .expect("bridge construction");
-    assert!(bridge.host_notes().is_none());
-    assert!(storage.host_notes().is_none());
-
-    let notes =
-        Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
-    Gadget::set_host_notes(
-        &bridge,
-        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
-            &gid("lifecycle-only-gadget"),
-            Arc::clone(&notes),
-            torchsnap_base::console::Collector::new(true).log(),
-        ),
-    );
-    storage
-        .host_notes()
-        .expect("the storage has the handle")
-        .set(
-            torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SqlWorker,
-            "A worker runs on",
-        );
-    bridge.host_notes().expect("the bridge has the handle").set(
-        torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
-        "Its calls are slow",
-    );
-    let kept = torchsnap_gadget_services::host_api::gadget_status::notes_of(
-        &notes,
-        &gid("lifecycle-only-gadget"),
-    );
-    assert_eq!(kept.len(), 2);
 }
