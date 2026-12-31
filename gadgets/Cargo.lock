@@ -1108,7 +1108,6 @@ dependencies = [
  "serde_json",
  "torchsnap-link",
  "torchsnap-ui-kit",
- "unicode-normalization",
  "unicode-segmentation",
 ]
 
