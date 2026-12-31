@@ -633,7 +633,7 @@ fn turning_off_the_gadget_whose_inline_shows_brings_up_the_next_offer() {
     let serial = last_inline_serial(&received).expect("an inline was sent");
     assert_eq!(last_inline(&received).as_deref(), Some("inline a/k"));
 
-    host.handle_setting_changed("enabled.a", serde_json::json!(false));
+    host.apply_setting_change("enabled.a", serde_json::json!(false));
 
     assert_eq!(
         last_inline(&received).as_deref(),
@@ -694,7 +694,7 @@ fn an_answer_that_arrives_after_its_gadget_stopped_offers_nothing() {
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the search reaches the gadget");
 
-    host.handle_setting_changed("enabled.a", serde_json::json!(false));
+    host.apply_setting_change("enabled.a", serde_json::json!(false));
     release.send(()).expect("the search waits");
     search.join().expect("the search does not panic");
 
@@ -716,7 +716,7 @@ fn withdrawing_after_the_search_ended_sends_nothing() {
     host.end_search(&sink);
     let sent = messages_of(&received);
 
-    host.handle_setting_changed("enabled.a", serde_json::json!(false));
+    host.apply_setting_change("enabled.a", serde_json::json!(false));
 
     assert_eq!(messages_of(&received), sent);
 }
@@ -751,7 +751,7 @@ fn a_withdrawal_into_a_closed_sink_ends_the_search() {
     );
     open.store(false, Ordering::SeqCst);
 
-    host.handle_setting_changed("enabled.a", serde_json::json!(false));
+    host.apply_setting_change("enabled.a", serde_json::json!(false));
 
     assert!(
         host.refresh.ticket(&gadget_rows("b")).is_none(),

@@ -160,9 +160,7 @@ pub trait Gadget: Send + Sync {
         settings
     }
 
-    /// Activate the gadget. Runs on a `spawn_blocking` thread at
-    /// startup, and on the thread that delivers the settings change
-    /// when the user turns the gadget on later.
+    /// Activate the gadget. Runs on a `spawn_blocking` thread.
     ///
     /// Returning `Err` deactivates the gadget: no further calls are
     /// dispatched and its shortcuts are not registered. The host keeps

@@ -29,9 +29,9 @@
 // Threading model:
 //
 // - Both `enqueue()` and `dispatch()` run on the thread of the
-//   caller: the `settings-changed` listener (a tokio worker) or
-//   a Retry (a `spawn_blocking` thread). Whichever caller drains
-//   runs every queued change on its own thread.
+//   caller. Whichever caller drains runs every queued change on its
+//   own thread. The gadget host enqueues settings changes on the
+//   settings dispatch thread and drains on the blocking pool.
 // - The queue lock is never held while a callback runs, so a
 //   callback may enqueue.
 // =========================================================

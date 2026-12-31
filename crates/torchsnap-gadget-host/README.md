@@ -36,9 +36,10 @@ search without a prefix off. Their entries stream back through a
 picked on the gadget that owns it.
 
 Setting changes reach the host through `settings_dispatch`, which runs on
-a thread of its own. The host routes each `gadgets.<id>.*` key to the
-gadget behind it, and registers the global shortcuts again when a change
-affects one.
+a thread of its own. That thread only queues a gadget's change, and the
+blocking pool applies it, so a slow start delays no other setting. The
+host routes each `gadgets.<id>.*` key to the gadget behind it, and registers
+the global shortcuts again when a change affects one.
 
 ## Making a change
 

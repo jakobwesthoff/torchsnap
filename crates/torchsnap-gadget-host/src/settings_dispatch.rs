@@ -29,11 +29,12 @@ use torchsnap_base::settings::{SettingChange, SettingsStore};
 
 /// Apply the changes announced by `store` on a dedicated thread.
 ///
-/// A thread, not a task: `GadgetHost::handle_setting_changed` can run
-/// gadget code that blocks, and changes must reach the host in the
-/// order they were announced. The thread ends when the store is
-/// dropped. A panic in one reaction is logged and does not stop it, so
-/// one broken gadget cannot silence every other settings reaction.
+/// One thread, so changes reach the host in the order they were
+/// announced. A gadget's change is only queued here and applied on the
+/// blocking pool, so a slow start or stop holds up no other change. The
+/// thread ends when the store is dropped. A panic in one reaction is logged
+/// and does not stop it, so one broken gadget cannot silence every other
+/// settings reaction.
 pub fn spawn_settings_dispatch(
     store: &Arc<dyn SettingsStore>,
     notifier: Arc<SettingsNotifier>,
@@ -52,7 +53,7 @@ pub fn spawn_settings_dispatch(
                     notifier.notify(key, value.clone());
                 });
                 guarded("the gadget host", key, || {
-                    host.handle_setting_changed(key, value);
+                    host.queue_setting_change(key, value);
                 });
                 guarded("the shortcut reactor", key, || {
                     if host.is_key_watched(key) {

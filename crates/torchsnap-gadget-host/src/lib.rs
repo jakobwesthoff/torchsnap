@@ -496,7 +496,7 @@ impl GadgetSlot {
     fn apply_queued(&self) {
         // A panic is caught per change. Left to unwind, it would keep
         // the dispatcher's drain flag set and silence this gadget for
-        // good, and it would kill the settings-dispatch thread.
+        // good.
         self.dispatcher.dispatch(|change, value| {
             // The guard is taken outside the catch below, so a panic in the
             // gadget's call does not poison the lock; it guards no data,
@@ -1676,7 +1676,7 @@ impl GadgetHost {
         let key = enabled_key(gadget_id);
         retry_with(
             || self.store.get(&key),
-            |on| self.handle_setting_changed(&key, serde_json::Value::Bool(on)),
+            |on| self.apply_setting_change(&key, serde_json::Value::Bool(on)),
         )
     }
 
@@ -2557,11 +2557,20 @@ impl GadgetHost {
     /// `enabled.<id>` changes to the host-managed lifecycle and
     /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
     ///
-    /// Called by the settings dispatcher (`settings_dispatch.rs`).
-    /// Both paths go through the gadget's `CoalescingDispatcher`
-    /// for serialization and dedup.
-    pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
+    /// The change goes through the gadget's `CoalescingDispatcher` and is
+    /// applied on the caller's thread when this returns, unless another
+    /// caller is applying already. The settings dispatcher, which must not
+    /// wait for a start or a stop, uses `queue_setting_change`.
+    pub fn apply_setting_change(&self, key: &str, value: serde_json::Value) {
         deliver_setting_change(&self.slots, key, value);
+    }
+
+    /// [`Self::apply_setting_change`] without the wait: the change is
+    /// applied on the blocking pool.
+    pub(crate) fn queue_setting_change(self: &Arc<Self>, key: &str, value: serde_json::Value) {
+        if let Some((index, change)) = slot_change(&self.slots, key) {
+            self.queue_change(index, change, value);
+        }
     }
 }
 
@@ -2695,16 +2704,20 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
 /// off.
 const QUIT_TIMEOUT: std::time::Duration = torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
 
+/// The place of the slot a settings key belongs to and the change it is
+/// there. A key of no registered gadget has none.
+fn slot_change(slots: &[GadgetSlot], key: &str) -> Option<(usize, SlotChange)> {
+    let (gadget_id, change) = route_setting_key(key)?;
+    let index = slots.iter().position(|s| *s.gadget.id() == gadget_id)?;
+    Some((index, change))
+}
+
 /// Hand a settings change to the slot of the gadget its key belongs
-/// to; keys of no registered gadget are ignored.
+/// to and apply it there.
 fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
-    let Some((gadget_id, change)) = route_setting_key(key) else {
-        return;
-    };
-    let Some(slot) = slots.iter().find(|s| *s.gadget.id() == gadget_id) else {
-        return;
-    };
-    slot.submit(change, value);
+    if let Some((index, change)) = slot_change(slots, key) {
+        slots[index].submit(change, value);
+    }
 }
 
 // =========================================================

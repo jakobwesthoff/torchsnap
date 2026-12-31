@@ -1487,7 +1487,7 @@ fn every_function_key_the_recorder_accepts_parses() {
 // Settings change routing and delivery through a slot
 //
 // These tests drive `route_setting_key` and `GadgetSlot::submit`, which make up
-// `handle_setting_changed` apart from the slot lookup.
+// `apply_setting_change` apart from the slot lookup.
 // =======================================================
 
 pub(crate) mod setting_dispatch {

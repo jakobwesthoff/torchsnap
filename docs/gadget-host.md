@@ -627,8 +627,9 @@ each key to three stages:
 
 1. The `SettingsNotifier` feeds the `SettingsWatch` channels of the parts
    outside the gadgets, such as frecency and the control server.
-2. `GadgetHost::handle_setting_changed` routes the key to its gadget's
-   slot.
+2. `GadgetHost::queue_setting_change` queues the key's change in its
+   gadget's slot. The blocking pool applies it, so a slow start or stop of
+   one gadget doesn't delay the changes after it.
 3. The shortcut reactor hears about the key when it's one the reactor
    watches. "Global shortcuts" below explains which keys those are.
 
@@ -651,9 +652,11 @@ up while the slot applies an earlier one collapse to the latest value per
 key, and different keys keep their order. A burst of writes to one key then
 reaches the gadget once, with the final value.
 
-Several callers submit changes to a slot, such as the start at launch or
-the dispatch thread. Whichever caller starts draining the queue applies
-every change in it, the others' too. The others return at once. One drain
+Several callers hand changes to a slot, such as the start at launch or
+the dispatch thread. These two only queue the change and leave the rest to
+the blocking pool. A Retry applies the queue on its own thread, as it waits
+for the result. Whichever caller starts draining the queue applies every
+change in it, the others' too. The others return at once. One drain
 applies one change at a time, so a gadget never sees a setting change while
 its start or stop still runs.
 

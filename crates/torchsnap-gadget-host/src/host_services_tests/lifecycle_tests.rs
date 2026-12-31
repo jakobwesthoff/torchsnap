@@ -8,6 +8,7 @@ use super::super::tests::MockGadget;
 use super::super::*;
 use super::built_gadget::registered_from;
 use super::support::*;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
@@ -144,6 +145,38 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
 
     let (owner, _) = find_prefix_match(&host.slots, "!x").expect("someone owns it");
     assert_eq!(owner.id(), "first");
+    host.disable_all();
+}
+
+#[test]
+fn a_gadgets_slow_start_holds_up_no_other_setting() {
+    let mut fixture = fixture();
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    fixture.add_gadget(Arc::new(GatedStart {
+        id: gid("slow"),
+        entered: std::sync::Mutex::new(entered_tx),
+        release: std::sync::Mutex::new(release_rx),
+    }));
+    let store = Arc::clone(&fixture.store);
+    let notifier = Arc::new(SettingsNotifier::new());
+    let mut watch = notifier.watch_with_initial::<bool>("other.setting", serde_json::json!(false));
+    let host = Arc::new(fixture.host);
+    crate::settings_dispatch::spawn_settings_dispatch(&store, notifier, Arc::clone(&host));
+    let wait = std::time::Duration::from_secs(10);
+    store.set("enabled.slow", serde_json::json!(true));
+    store.notify("enabled.slow");
+    entered.recv_timeout(wait).expect("the start began");
+
+    store.set("other.setting", serde_json::json!(true));
+    store.notify("other.setting");
+
+    // Far below the time the gate holds the start.
+    let changed = torchsnap_base::runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), watch.changed()).await
+    });
+    assert_eq!(changed.expect("heard during the start"), Some(true));
+    release.send(()).expect("the start waits");
     host.disable_all();
 }
 

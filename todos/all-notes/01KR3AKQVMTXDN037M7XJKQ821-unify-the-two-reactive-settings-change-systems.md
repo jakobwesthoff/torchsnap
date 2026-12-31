@@ -28,7 +28,7 @@ The dispatch thread routes to both, and also to the shortcut reactor (`notify_sh
 
 ```rust
 notifier.notify(key, value.clone());      // path 1
-host.handle_setting_changed(key, value);  // path 2
+host.queue_setting_change(key, value);  // path 2
 ```
 
 ## Why this is bad
@@ -88,4 +88,4 @@ becomes unnecessary.
 - `crates/torchsnap-base/src/settings/notifier.rs`
 - `crates/torchsnap-base/src/settings/coalescing_dispatcher.rs`
 - `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (the routing)
-- `crates/torchsnap-gadget-host/src/lib.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)
+- `crates/torchsnap-gadget-host/src/lib.rs` (`GadgetHost::queue_setting_change`, the settings dispatch path)

@@ -1447,7 +1447,7 @@ fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
     let switch = |on: bool| {
         launcher
             .host
-            .handle_setting_changed("enabled.views-gadget", serde_json::json!(on));
+            .apply_setting_change("enabled.views-gadget", serde_json::json!(on));
     };
     switch(false);
     assert!(matches!(
@@ -1563,7 +1563,7 @@ fn a_search_on_screen_hears_of_a_withdrawn_inline_view() {
 
     launcher
         .host
-        .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
+        .apply_setting_change("enabled.inline-gadget", serde_json::json!(false));
 
     let message = received
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -1583,7 +1583,7 @@ fn a_dropped_search_hears_nothing_more_of_the_host() {
     drop(handle);
     launcher
         .host
-        .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
+        .apply_setting_change("enabled.inline-gadget", serde_json::json!(false));
 
     assert!(received.try_recv().is_err());
 }
