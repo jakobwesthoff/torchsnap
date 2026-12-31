@@ -42,8 +42,8 @@ const TYPE_NAMES: &[&[&str]] = &[
     &[OWN_WRITE_TYPE, PASSWORD_HINT_TYPE],
 ];
 
-/// The interned atoms of [`TYPE_NAMES`]. An offered target that is not
-/// among them is never named, so no `GetAtomName` is sent for it.
+/// The interned atoms of [`TYPE_NAMES`], whose names a read knows without
+/// asking the server.
 pub(crate) struct TypeAtoms {
     named: Vec<(Atom, &'static str)>,
 }
@@ -66,12 +66,5 @@ impl TypeAtoms {
             .iter()
             .find(|(known, _)| *known == atom)
             .map(|&(_, name)| name)
-    }
-
-    pub(crate) fn atom_of(&self, name: &str) -> Option<Atom> {
-        self.named
-            .iter()
-            .find(|(_, known)| *known == name)
-            .map(|&(atom, _)| atom)
     }
 }

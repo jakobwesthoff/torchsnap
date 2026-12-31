@@ -9,7 +9,7 @@
 //! `THIRD-PARTY-NOTICES`), which checks for a pending owner change before
 //! each target. No code was copied.
 
-use crate::linux::formats::{content_of, read_plan};
+use crate::linux::formats::{IMAGE_READ_TYPES, content_of, read_plan};
 use crate::linux::limits::{HINT_READ_LIMITS, ReadFailure, ReadLimits, TARGETS_READ_LIMITS};
 use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
@@ -19,7 +19,9 @@ use crate::linux::x11::protocol::{atoms_of, targets_cleared};
 use crate::linux::x11::reader::{Conversion, PendingChange};
 use crate::marks::reads_content;
 use crate::{ClipboardChange, ContentOrigin};
-use x11rb::errors::ConnectionError;
+use x11rb::errors::{ConnectionError, ReplyError};
+use x11rb::protocol::xproto::{Atom, ConnectionExt as _};
+use x11rb::rust_connection::RustConnection;
 
 /// Why a capture ended without a change to deliver or to drop.
 #[derive(Debug)]
@@ -33,8 +35,8 @@ pub(crate) enum CaptureEnd {
 }
 
 /// Reads the change whose owner `conversion` asks: `TARGETS` first,
-/// always, then [`capture_offer`] over the offered targets the crate
-/// knows by name. `content_limits` bounds the reads of the content.
+/// always, then [`capture_offer`] over the offered targets whose names
+/// [`offered_names`] gives. `content_limits` bounds the reads of the content.
 pub(crate) fn capture_change(
     conversion: &Conversion<'_>,
     types: &TypeAtoms,
@@ -48,15 +50,84 @@ pub(crate) fn capture_change(
         log::debug!("the clipboard was cleared: its owner offers no targets");
         return Ok(None);
     }
-    let offered: Vec<&'static str> = targets
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|atom| types.name_of(atom))
-        .collect();
-    capture_offer(&offered, content_limits, |mime, limits| {
-        let target = types.atom_of(mime).ok_or(ReadFailure::Refused)?;
+    let offered = offered_names(
+        &targets.unwrap_or_default(),
+        |atom| types.name_of(atom),
+        |atoms| atom_names(conversion.connection, atoms),
+    )
+    .map_err(CaptureEnd::Broken)?;
+    let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
+    capture_offer(&names, content_limits, |mime, limits| {
+        let target = offered
+            .iter()
+            .find(|(_, name)| name == mime)
+            .map(|&(atom, _)| atom)
+            .ok_or(ReadFailure::Refused)?;
         conversion.read(target, limits, pending)
     })
+}
+
+/// The most targets the crate has no name for that a read asks the server
+/// to name.
+const MAX_NAMED_TARGETS: usize = 64;
+
+/// The offered targets with their names, in the order of `targets`.
+///
+/// Those the crate knows are named without the server. The others are only
+/// of interest as a picture of another type, so their names are asked for
+/// only when no picture type of [`IMAGE_READ_TYPES`] is offered. `ask` gets
+/// them all at once, which costs one round trip.
+pub(crate) fn offered_names<E>(
+    targets: &[Atom],
+    known: impl Fn(Atom) -> Option<&'static str>,
+    ask: impl FnOnce(&[Atom]) -> Result<Vec<Option<String>>, E>,
+) -> Result<Vec<(Atom, String)>, E> {
+    let mut offered: Vec<(Atom, Option<String>)> = targets
+        .iter()
+        .map(|&atom| (atom, known(atom).map(str::to_owned)))
+        .collect();
+    let knows_a_picture = offered
+        .iter()
+        .filter_map(|(_, name)| name.as_deref())
+        .any(|name| IMAGE_READ_TYPES.contains(&name));
+    let unknown: Vec<Atom> = offered
+        .iter()
+        .filter(|(_, name)| name.is_none())
+        .map(|&(atom, _)| atom)
+        .take(MAX_NAMED_TARGETS)
+        .collect();
+    if !knows_a_picture && !unknown.is_empty() {
+        let mut names = ask(&unknown)?.into_iter();
+        let nameless = offered.iter_mut().filter(|(_, name)| name.is_none());
+        for (_, name) in nameless.take(unknown.len()) {
+            *name = names.next().flatten();
+        }
+    }
+    Ok(offered
+        .into_iter()
+        .filter_map(|(atom, name)| name.map(|name| (atom, name)))
+        .collect())
+}
+
+/// The name of each atom, `None` for one the server does not name.
+fn atom_names(
+    connection: &RustConnection,
+    atoms: &[Atom],
+) -> Result<Vec<Option<String>>, ConnectionError> {
+    // All requests go out before the first answer is read.
+    let cookies = atoms
+        .iter()
+        .map(|&atom| connection.get_atom_name(atom))
+        .collect::<Result<Vec<_>, _>>()?;
+    cookies
+        .into_iter()
+        .map(|cookie| match cookie.reply() {
+            Ok(reply) => Ok(String::from_utf8(reply.name).ok()),
+            // An owner may list a target that is no atom.
+            Err(ReplyError::X11Error(_)) => Ok(None),
+            Err(ReplyError::ConnectionError(error)) => Err(error),
+        })
+        .collect()
 }
 
 /// The marks and formats of one owner's offer, read through `convert`,
@@ -73,7 +144,7 @@ pub(crate) fn capture_change(
 pub(crate) fn capture_offer(
     offered: &[&str],
     content_limits: &ReadLimits,
-    mut convert: impl FnMut(&'static str, &ReadLimits) -> Result<Vec<u8>, ReadFailure>,
+    mut convert: impl FnMut(&str, &ReadLimits) -> Result<Vec<u8>, ReadFailure>,
 ) -> Result<Option<ClipboardChange>, CaptureEnd> {
     let mut origin = ContentOrigin {
         own_write: offers_own_write_marker(offered),

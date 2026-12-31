@@ -8,6 +8,8 @@ Accepted
 
 Amends [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md)
 
+Amended by [135. Keep a copied picture in the format its program wrote](0135-keep-a-copied-picture-in-the-format-its-program-wrote.md): a part must also have the same picture format.
+
 ## Context
 
 When the app a copy came from closes, GNOME takes the clipboard over and

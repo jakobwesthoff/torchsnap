@@ -20,6 +20,8 @@ Amended by [120. Let a gadget with a permission of its own learn of every clipbo
 
 Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md): the clipboard history is a WASM gadget on the clipboard watch, and the port `SystemClipboard` is gone.
 
+Amended by [135. Keep a copied picture in the format its program wrote](0135-keep-a-copied-picture-in-the-format-its-program-wrote.md): a picture is read and written in its own format, not only as PNG.
+
 ## Context
 
 The app had three pieces of clipboard code. The clipboard history watched

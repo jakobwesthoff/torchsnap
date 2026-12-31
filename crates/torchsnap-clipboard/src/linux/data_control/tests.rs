@@ -57,7 +57,7 @@ fn an_offer_with_the_hint_reads_it_first() {
         OfferPlan {
             own_write: false,
             hint: true,
-            content: vec![(ClipFormat::Text, "text/plain;charset=utf-8")],
+            content: vec![(ClipFormat::Text, "text/plain;charset=utf-8".to_owned())],
         }
     );
 }
@@ -76,10 +76,10 @@ fn each_format_receives_the_first_offered_type_of_its_row() {
             own_write: false,
             hint: false,
             content: vec![
-                (ClipFormat::Text, "text/plain"),
-                (ClipFormat::Files, "text/uri-list"),
-                (ClipFormat::Html, "text/html"),
-                (ClipFormat::Image, "image/png"),
+                (ClipFormat::Text, "text/plain".to_owned()),
+                (ClipFormat::Files, "text/uri-list".to_owned()),
+                (ClipFormat::Html, "text/html".to_owned()),
+                (ClipFormat::Image, "image/png".to_owned()),
             ],
         }
     );

@@ -6,21 +6,64 @@
 //! read for each format, how an answer becomes a format's content, and
 //! which types a write offers.
 //!
-//! Reads take only these types, never every offered one. `STRING` is
-//! Latin-1 under ICCCM, so it is neither read nor written.
+//! Reads take only these types, never every offered one. A picture is read
+//! in one type: the first of [`IMAGE_READ_TYPES`] that is offered, else the
+//! first other picture type. `STRING` is Latin-1 under ICCCM, so it is
+//! neither read nor written.
 
 use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
 use crate::linux::marks::{PASSWORD_HINT_TYPE, SECRET_HINT};
 use crate::marks::OWN_WRITE_TYPE;
-use crate::{ClipContent, ClipFormat, ClipboardError, ImageFormat, PNG_SIGNATURE, WriteMarks};
+use crate::{ClipContent, ClipFormat, ClipboardError, ImageFormat, WriteMarks};
 
 pub(crate) const TEXT_READ_TYPES: &[&str] =
     &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 pub(crate) const HTML_READ_TYPES: &[&str] = &["text/html"];
 pub(crate) const RTF_READ_TYPES: &[&str] = &["text/rtf", "text/richtext"];
 pub(crate) const FILES_READ_TYPES: &[&str] = &["text/uri-list", "x-special/gnome-copied-files"];
-pub(crate) const IMAGE_READ_TYPES: &[&str] = &["image/png"];
+/// The picture types that are asked for by name, the most wanted first.
+pub(crate) const IMAGE_READ_TYPES: &[&str] = &[
+    "image/png",
+    "image/webp",
+    "image/jpeg",
+    "image/gif",
+    "image/tiff",
+    "image/bmp",
+];
+
+/// The longest name of a picture type that is read or written. It is the
+/// bound the gadget API has for the name.
+const MAX_TYPE_NAME_BYTES: usize = 255;
+
+/// Whether `name` is taken for a picture type, when reading and when writing.
+fn is_picture_type(name: &str) -> bool {
+    name.starts_with("image/")
+        && name.len() <= MAX_TYPE_NAME_BYTES
+        && name.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// The type the picture of an offer is read in.
+fn picture_read_type<'a>(offered: &[&'a str]) -> Option<&'a str> {
+    let offers = |wanted: &&str| offered.iter().copied().find(|name| name == wanted);
+    IMAGE_READ_TYPES
+        .iter()
+        .find_map(offers)
+        .or_else(|| offered.iter().copied().find(|name| is_picture_type(name)))
+}
+
+/// The format of the bytes offered as the picture type `mime`.
+fn picture_format(mime: &str) -> ImageFormat {
+    match mime {
+        "image/png" => ImageFormat::Png,
+        "image/jpeg" => ImageFormat::Jpeg,
+        "image/webp" => ImageFormat::Webp,
+        "image/gif" => ImageFormat::Gif,
+        "image/tiff" => ImageFormat::Tiff,
+        "image/bmp" => ImageFormat::Bmp,
+        other => ImageFormat::Other(other.to_owned()),
+    }
+}
 
 /// Every format, in the order a change reads and lists them. A change
 /// that is too large loses the later ones first.
@@ -32,36 +75,35 @@ const FORMATS: [ClipFormat; 5] = [
     ClipFormat::Image,
 ];
 
-/// The types a format is read from, the most wanted first.
-fn read_types(format: ClipFormat) -> &'static [&'static str] {
-    match format {
+/// The offered types a format is read from, the most wanted first.
+fn offered_types<'a>(format: ClipFormat, offered: &[&'a str]) -> Vec<&'a str> {
+    let row = match format {
         ClipFormat::Text => TEXT_READ_TYPES,
         ClipFormat::Html => HTML_READ_TYPES,
         ClipFormat::Rtf => RTF_READ_TYPES,
         ClipFormat::Files => FILES_READ_TYPES,
-        ClipFormat::Image => IMAGE_READ_TYPES,
-    }
+        ClipFormat::Image => return picture_read_type(offered).into_iter().collect(),
+    };
+    row.iter()
+        .filter_map(|wanted| offered.iter().copied().find(|name| name == wanted))
+        .collect()
 }
 
-/// For each format with an offered type, the offered types of its row,
-/// in row order.
-pub(crate) fn read_plan(offered: &[&str]) -> Vec<(ClipFormat, Vec<&'static str>)> {
+/// For each format with an offered type to read it from, those types, the
+/// most wanted first.
+pub(crate) fn read_plan<'a>(offered: &[&'a str]) -> Vec<(ClipFormat, Vec<&'a str>)> {
     FORMATS
         .into_iter()
         .filter_map(|format| {
-            let types: Vec<&'static str> = read_types(format)
-                .iter()
-                .copied()
-                .filter(|wanted| offered.contains(wanted))
-                .collect();
+            let types = offered_types(format, offered);
             (!types.is_empty()).then_some((format, types))
         })
         .collect()
 }
 
 /// The answer to a read of `mime` as the content of `format`. Text must
-/// be UTF-8 (`text/plain` without a charset is taken as UTF-8 too), a
-/// file list must hold a local file, PNG must start with its signature.
+/// be UTF-8 (`text/plain` without a charset is taken as UTF-8 too) and a
+/// file list must hold a local file. A picture is taken as its type says.
 /// An answer that is empty or fails its check counts as `Refused`: on
 /// X11 the next type of the row is then tried, on data-control the
 /// format is missing.
@@ -85,12 +127,10 @@ pub(crate) fn content_of(
             };
             (!paths.is_empty()).then_some(ClipContent::Files(paths))
         }
-        ClipFormat::Image => answer
-            .starts_with(PNG_SIGNATURE)
-            .then_some(ClipContent::Image {
-                format: ImageFormat::Png,
-                bytes: answer,
-            }),
+        ClipFormat::Image => Some(ClipContent::Image {
+            format: picture_format(mime),
+            bytes: answer,
+        }),
     };
     content.ok_or(ReadFailure::Refused)
 }
@@ -112,11 +152,7 @@ fn picture_type(format: &ImageFormat) -> Result<&str, ClipboardError> {
         ImageFormat::Gif => "image/gif",
         ImageFormat::Tiff => "image/tiff",
         ImageFormat::Bmp => "image/bmp",
-        ImageFormat::Other(name)
-            if name.starts_with("image/") && name.bytes().all(|byte| byte.is_ascii_graphic()) =>
-        {
-            name
-        }
+        ImageFormat::Other(name) if is_picture_type(name) => name,
         ImageFormat::Other(name) => return Err(ClipboardError::NoPictureType(name.clone())),
     })
 }

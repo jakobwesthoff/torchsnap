@@ -16,6 +16,8 @@ Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0
 
 Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md): the clipboard history itself is a WASM gadget that hears of copies through this watch.
 
+Amended by [135. Keep a copied picture in the format its program wrote](0135-keep-a-copied-picture-in-the-format-its-program-wrote.md): a change names the format of its picture, which is the one the program wrote on Linux.
+
 ## Context
 
 A clipboard history keeps what the user copies. As a gadget, it has to hear

@@ -5,8 +5,9 @@
 use super::*;
 use crate::linux::formats::{Route, write_items};
 use crate::linux::limits::CONTENT_READ_LIMITS;
-use crate::{ClipContent, WriteMarks};
+use crate::{ClipContent, ImageFormat, WriteMarks};
 use std::collections::HashMap;
+use x11rb::protocol::xproto::Atom;
 
 /// What a scripted owner answers for one type.
 type Answer = fn() -> Result<Vec<u8>, ReadFailure>;
@@ -15,7 +16,7 @@ type Answer = fn() -> Result<Vec<u8>, ReadFailure>;
 /// other one, and records the types it was asked for.
 struct ScriptedOwner {
     answers: HashMap<&'static str, Answer>,
-    asked: Vec<&'static str>,
+    asked: Vec<String>,
     /// How many bytes each of those conversions might take.
     allowed: Vec<usize>,
 }
@@ -41,7 +42,7 @@ impl ScriptedOwner {
         content_limits: &ReadLimits,
     ) -> Result<Option<ClipboardChange>, CaptureEnd> {
         capture_offer(offered, content_limits, |mime, limits| {
-            self.asked.push(mime);
+            self.asked.push(mime.to_owned());
             self.allowed.push(limits.max_bytes);
             let answer = match self.answers.get(mime) {
                 Some(answer) => answer()?,
@@ -320,4 +321,76 @@ fn a_format_gets_what_is_left_and_a_later_smaller_one_is_kept() {
     );
     assert_eq!(owner.asked, ["text/plain", "text/html", "text/rtf"]);
     assert_eq!(owner.allowed, [10, 5, 5]);
+}
+
+/// Names the targets 1 to the length of `names`: a `Some` is a type the crate
+/// knows, a `None` one whose name the server has to say.
+fn named(
+    names: &[Option<&'static str>],
+    server: impl Fn(Atom) -> Option<&'static str>,
+) -> (Vec<String>, Vec<Atom>) {
+    let targets: Vec<Atom> = (1..).take(names.len()).collect();
+    let mut asked = Vec::new();
+    let offered = offered_names(
+        &targets,
+        |atom| names[atom as usize - 1],
+        |atoms| {
+            asked.extend_from_slice(atoms);
+            Ok::<_, ()>(
+                atoms
+                    .iter()
+                    .map(|&atom| server(atom).map(str::to_owned))
+                    .collect(),
+            )
+        },
+    )
+    .expect("the server answers");
+    let names = offered.into_iter().map(|(_, name)| name).collect();
+    (names, asked)
+}
+
+#[test]
+fn no_name_is_asked_for_when_a_known_picture_type_is_offered() {
+    let (offered, asked) = named(&[None, Some("image/png"), None], |_| {
+        unreachable!("nothing is asked")
+    });
+
+    assert_eq!(offered, ["image/png"]);
+    assert_eq!(asked, Vec::<Atom>::new());
+}
+
+#[test]
+fn unknown_targets_are_named_in_their_place_among_the_others() {
+    let (offered, _) = named(&[None, Some("text/html"), None, None], |atom| match atom {
+        1 => Some("image/avif"),
+        3 => None,
+        _ => Some("image/heic"),
+    });
+
+    assert_eq!(offered, ["image/avif", "text/html", "image/heic"]);
+}
+
+#[test]
+fn a_read_names_at_most_64_unknown_targets() {
+    let (offered, asked) = named(&[None; 70], |_| Some("image/heic"));
+
+    assert_eq!(asked.len(), 64);
+    assert_eq!(offered.len(), 64);
+}
+
+#[test]
+fn a_picture_of_a_type_the_crate_does_not_know_is_read() {
+    let mut owner = ScriptedOwner::new(&[("image/avif", hello)]);
+
+    let change = owner
+        .capture(&["image/avif"])
+        .expect("the capture ends normally");
+
+    assert_eq!(
+        change,
+        plain(vec![ClipContent::Image {
+            format: ImageFormat::Other("image/avif".to_owned()),
+            bytes: b"hello".to_vec(),
+        }])
+    );
 }

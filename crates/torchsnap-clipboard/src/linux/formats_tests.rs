@@ -185,22 +185,84 @@ fn an_empty_answer_is_missing() {
         content_of(ClipFormat::Text, "UTF8_STRING", Vec::new()),
         Err(ReadFailure::Refused)
     ));
+    assert!(matches!(
+        content_of(ClipFormat::Image, "image/png", Vec::new()),
+        Err(ReadFailure::Refused)
+    ));
 }
 
 #[test]
-fn png_needs_its_signature() {
-    let png = [PNG_SIGNATURE, b"rest"].concat();
-    assert_eq!(
-        content_of(ClipFormat::Image, "image/png", png.clone()).expect("a PNG"),
-        ClipContent::Image {
-            format: ImageFormat::Png,
-            bytes: png,
-        }
-    );
-    assert!(matches!(
-        content_of(ClipFormat::Image, "image/png", b"GIF89a".to_vec()),
-        Err(ReadFailure::Refused)
-    ));
+fn a_picture_is_taken_as_its_type_says_whatever_its_bytes() {
+    for (mime, format) in [
+        ("image/png", ImageFormat::Png),
+        ("image/webp", ImageFormat::Webp),
+        ("image/jpeg", ImageFormat::Jpeg),
+        ("image/gif", ImageFormat::Gif),
+        ("image/tiff", ImageFormat::Tiff),
+        ("image/bmp", ImageFormat::Bmp),
+        ("image/x-bmp", ImageFormat::Other("image/x-bmp".to_owned())),
+    ] {
+        assert_eq!(
+            content_of(ClipFormat::Image, mime, b"bytes".to_vec()).expect("a picture"),
+            ClipContent::Image {
+                format,
+                bytes: b"bytes".to_vec(),
+            },
+            "{mime}"
+        );
+    }
+}
+
+/// The type read for a picture, `None` when none of `offered` is one.
+fn picture_read<'a>(offered: &[&'a str]) -> Option<&'a str> {
+    read_plan(offered)
+        .into_iter()
+        .find(|(format, _)| *format == ClipFormat::Image)
+        .map(|(_, types)| {
+            assert_eq!(types.len(), 1, "{types:?}");
+            types[0]
+        })
+}
+
+#[test]
+fn a_picture_is_read_in_the_first_of_the_six_types_offered() {
+    let mut offered = vec![
+        "image/avif",
+        "image/bmp",
+        "image/tiff",
+        "image/gif",
+        "image/jpeg",
+        "image/webp",
+        "image/png",
+    ];
+    for expected in [
+        "image/png",
+        "image/webp",
+        "image/jpeg",
+        "image/gif",
+        "image/tiff",
+        "image/bmp",
+        "image/avif",
+    ] {
+        assert_eq!(picture_read(&offered), Some(expected), "{offered:?}");
+        offered.retain(|&mime| mime != expected);
+    }
+}
+
+#[test]
+fn without_one_of_the_six_the_first_other_picture_type_is_read() {
+    let long = format!("image/{}", "a".repeat(250));
+    let offered = [
+        "text/plain",
+        "image/with space",
+        "image/br\neak",
+        &long,
+        "image/x-first",
+        "image/heic",
+    ];
+
+    assert_eq!(picture_read(&offered), Some("image/x-first"));
+    assert_eq!(picture_read(&offered[..4]), None);
 }
 
 fn paths(list: &[&str]) -> Vec<PathBuf> {
@@ -331,7 +393,14 @@ fn a_picture_is_written_under_the_type_of_its_format() {
 /// A gadget could otherwise offer any type, the marks included.
 #[test]
 fn another_name_that_is_no_picture_type_is_refused() {
-    for name in ["text/plain", OWN_WRITE_TYPE, "image/a b", "image/\u{e4}"] {
+    let long = format!("image/{}", "a".repeat(250));
+    for name in [
+        "text/plain",
+        OWN_WRITE_TYPE,
+        "image/a b",
+        "image/\u{e4}",
+        &long,
+    ] {
         let other = picture(ImageFormat::Other(name.to_owned()));
         let written = write_items(Route::X11, vec![other], &WriteMarks::default());
         assert!(

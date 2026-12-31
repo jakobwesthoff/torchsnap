@@ -165,7 +165,7 @@ struct OfferPlan {
     /// For each format, the first offered type of its row. A Wayland
     /// source serves what it lists, so the other types of the row are not
     /// tried.
-    content: Vec<(ClipFormat, &'static str)>,
+    content: Vec<(ClipFormat, String)>,
 }
 
 fn plan_offer(offered: &[&str]) -> OfferPlan {
@@ -181,7 +181,7 @@ fn plan_offer(offered: &[&str]) -> OfferPlan {
         hint: offers_password_hint(offered),
         content: read_plan(offered)
             .into_iter()
-            .filter_map(|(format, types)| types.first().map(|&first| (format, first)))
+            .filter_map(|(format, types)| types.first().map(|&first| (format, first.to_owned())))
             .collect(),
     }
 }
@@ -217,7 +217,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
     let pipes: Vec<_> = plan
         .content
         .into_iter()
-        .filter_map(|(format, mime)| match offer.receive(mime) {
+        .filter_map(|(format, mime)| match offer.receive(&mime) {
             Ok(pipe) => Some((format, mime, pipe)),
             Err(error) => {
                 log::warn!("receive {mime} of clipboard change {sequence}: {error}");
@@ -244,7 +244,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
                 .map(|((format, mime), read)| {
                     (
                         format,
-                        read.and_then(|answer| content_of(format, mime, answer)),
+                        read.and_then(|answer| content_of(format, &mime, answer)),
                     )
                 })
                 .collect();

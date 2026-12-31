@@ -11,10 +11,14 @@ A clipboard change is a `ClipboardChange`: the formats that could be
 read, each a `ClipContent`, and the marks of the change, a
 `ContentOrigin`. The `format()` of a `ClipContent` is its `ClipFormat`.
 It holds a string for text, HTML and RTF, the paths for files, and for a
-picture its bytes with their `ImageFormat`. A read gives a picture as a
-PNG. A change that is Torchsnap's own write or concealed
-arrives without contents; a change none of whose formats could be read
+picture its bytes with their `ImageFormat`. A change that is Torchsnap's own
+write or concealed arrives without contents; a change none of whose formats could be read
 does not arrive at all.
+
+A program often offers a picture in several types, and a read takes one. On
+Linux it takes the first of PNG, WebP, JPEG, GIF, TIFF and BMP that is
+offered, else the first other `image/` type, and the bytes stay as they came.
+On macOS a read gives a PNG.
 
 One change holds at most 512 MiB over all its formats
 (`MAX_CHANGE_BYTES`). When they don't all fit, the first ones in this order
