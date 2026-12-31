@@ -21,7 +21,6 @@ Counted with `rg` over the test files on 2026-11-29:
 - `test_runtime()` four times and `test_caps()` three times inside `torchsnap-gadget-runtime` (`bridge_tests/support.rs`, `interface_gate_tests.rs`, `runtime/cached_component_tests.rs`, `runtime/tests.rs`).
   `ProvisionedCaps` derives `Default`, so a copy that grants little needs no shared definition: a literal with `..Default::default()` does.
 - `make_fifo(path)` in `torchsnap-gadget-services/src/caps/filesystem_tests.rs`, `torchsnap-gadget-services/src/caps/command/child_tests.rs` and `torchsnap-gadget-services/src/gadget_source/source_tests.rs`.
-- A clipboard that does nothing: `NoClipboard` implements `SystemClipboard` in `torchsnap-gadget-host/src/gadget_loader_tests.rs`, `NoDesktop` in `torchsnap-gadget-host/examples/headless.rs`. The clipboard gadget's own tests share one `FakeClipboard` (`torchsnap-builtin-gadgets/src/clipboard/test_rig.rs`).
 - A key source for the shortcut recorder that does nothing (`pause_hotkeys`, `resume_hotkeys`, `physical_code`, `physical_key`): `torchsnap-ui/src/controls/shortcut_recorder_tests.rs`, `torchsnap-ui/tests/visual/stories/shortcut_recorder.rs`, `torchsnap-app/src/shared/shortcut_section_tests.rs`, `torchsnap-app/src/windows/settings/pages/general_tests.rs`.
 - Waiting for a thread with a limit (added 2026-12-26): in crates that ban `Receiver::recv_timeout` in `clippy.toml`, each such wait in a test carries an `#[expect(clippy::disallowed_methods, reason = "...")]` of four lines, for example five in `crates/torchsnap-app/src/file_log_tests.rs`. A script found at least 16 sites.
 
@@ -47,7 +46,6 @@ Nothing here serves a case; the copies exist because the second test file was wr
 - `shared_compile_cache`, `test_runtime`, `next_view_message`: one definition behind `torchsnap-gadget-runtime`'s `test-support` feature (the crate's own tests and `torchsnap-gadget-host` already enable it).
 - `eventually`, `test_caps`: one per crate, in a `test_util` module of the runtime's tests.
 - `make_fifo`: `torchsnap-test-support`, next to `read_only_dir`.
-- The no-op clipboard: a fake behind the `test-support` feature of `torchsnap-builtin-gadgets`, used by the tests of `torchsnap-gadget-host` and the example.
 - The no-op key source: `torchsnap-ui`'s `test_support`, which the app's tests already use.
 - `torchsnap_ui::test_support::input` with `click(cx, selector)`, `press(cx, key)`, `redraw(cx)` and `settle_frames(cx, n)`; the app's quiet period wait stays in the app as `settle_quiet`. The two variants that do not park need a look: either they keep a name that says so or their tests are shown to pass with parking.
 - The bounded wait: `receive(&receiver, limit)` in `torchsnap-test-support`, which panics with a clear message when nothing arrives. That crate has no `clippy.toml`, so the helper needs no exception. The bans on `thread::sleep` and on `recv` without a limit stay in force in tests.
@@ -67,4 +65,3 @@ Found by Fable in the review of 2026-11-29 (tests).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do, riding along with 01M8MKEGTN, 01M8MJV85W and the fixture work. Effort: small.
-- Minor correction: the no-op clipboard in `examples/headless.rs` is `NoDesktop`, a general fake over several traits.

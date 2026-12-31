@@ -25,10 +25,10 @@ under the XDG directories, so an export has to read both:
   install feels like starting over.
 - **Gadget data**: each gadget's directory `gadget-home/<id>/` with its
   SQLite database, for example the calculator's history.
-- **Clipboard history**: the native clipboard gadget keeps it in
-  `sql/clipboard.sqlite3` and large entries as files beside it
-  (`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`). It is the
-  most sensitive part of an export.
+- **Clipboard history**: part of the gadget data, in
+  `gadget-home/app-torchsnap-clipboard-manager/sql/storage.sqlite3`, which
+  holds the copies themselves and can grow to 4 GiB. It is the most
+  sensitive part of an export.
 - **Installed gadgets**: the archives in `app_data_dir/gadgets/`
   (`crates/torchsnap-install/src/paths.rs`), or a list of
   them so they can be fetched again on import.

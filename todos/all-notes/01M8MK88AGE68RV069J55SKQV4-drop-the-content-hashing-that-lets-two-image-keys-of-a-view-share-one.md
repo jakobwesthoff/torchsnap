@@ -14,14 +14,14 @@ When a view call brings image bytes, the runtime's intake hashes every new buffe
 
 ## Finding
 
-`crates/torchsnap-gadget-runtime/src/view_images.rs` (read at `HEAD`):
+`crates/torchsnap-gadget-runtime/src/view_images.rs`:
 
-- `ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>` and `IntakeState::content` per session (lines 29, 57 to 60).
-- `ImageIntake::shared` (187 to 203): hash, prune dead weak pointers, compare byte for byte against every live buffer with that hash ("so even a hash that collides never swaps one image for another"), keep or return the held one. Called for every new key (161) and every package file read (252).
-- `Hasher = fn(&[u8]) -> [u8; 32]`, the `hash` field and `with_hasher` (37 to 41, 49, 96 to 100): an injectable hash so a test can force a collision.
-- What already settles a key's identity without the index: `IntakeState::sent` (61 to 64) keeps, per key, the buffer a call sent and the one handed on. A resend of the same allocation is taken as is (131 to 135), other bytes under a known key replace its picture and warn once (since `95919f6ab`, around lines 128 to 150).
+- `ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>` and `IntakeState::content` per session.
+- `ImageIntake::shared`: hash, prune dead weak pointers, compare byte for byte against every live buffer with that hash ("so even a hash that collides never swaps one image for another"), keep or return the held one. Called for every new key and every package file read.
+- `Hasher = fn(&[u8]) -> [u8; 32]`, the `hash` field and `with_hasher`: an injectable hash so a test can force a collision.
+- What already settles a key's identity without the index: `IntakeState::sent` keeps, per key, the buffer a call sent and the one handed on. A resend of the same allocation is taken as is, and other bytes under a known key replace its picture and warn once.
 
-The launcher then hashes again: `crates/torchsnap-app/src/views/content_images.rs`, `Digests::of` (lines 99 to 111), blake3 over the buffer by its address, for the decode cache's key.
+The launcher then hashes again: `crates/torchsnap-app/src/views/content_images.rs`, `Digests::of`, blake3 over the buffer by its address, for the decode cache's key.
 
 ## Why it is worth less than it costs
 
@@ -49,34 +49,21 @@ Found by Fable in the review of 2026-11-29 (rendering).
 ## Also found by Opus
 
 I read the intake on my own before this todo landed and first judged
-the index worth keeping, for one case: the clipboard history holding the
-same picture in two entries, each sent under its own key
-(`clip-<id>`, `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`
-line 655). Checking that case against the code changes my view, and I
-now agree with the proposal:
-
-- The clipboard store refuses a second entry with the same content: a
-  unique index on `content_hash` (`clipboard/schema.rs` line 41), and a
-  duplicate copy bumps the existing entry
-  (`storage_tests.rs` line 423,
-  `a_duplicate_bumps_the_existing_entry_without_writing_files`). So two
-  keys with equal bytes do not arise there.
-- The clipboard view shows one picture at a time, the detail's preview
-  (`view.rs` lines 507 to 512), so even a repeat would not be held twice
-  for long.
-- No other bundled gadget or the SDK sends `ImageSource::Key` images
-  (`rg 'ImageSource::Key'` over `gadgets/*/src` and the built-in
-  gadgets finds only the clipboard).
+the index worth keeping for one case, the same picture held twice under
+two keys. No bundled gadget sends `ImageSource::Key` images (`rg
+'ImageSource::Key' gadgets/app-torchsnap-*/src` finds nothing): the
+clipboard history shows its stored pictures with `ImageSource::Blob`,
+for which the host takes no bytes. I agree with the proposal.
 
 What I would keep from the index's job, if anything: the byte-for-byte
 comparison in `sent` that tells a resend from "other bytes under a known
-key" (around lines 128 to 150). It needs no hash, as the slice comparison
+key" (`ImageIntake`, where a call's images are taken up). It needs no hash, as the slice comparison
 checks the length first. One thing to add to the assessment: a package
-file and a key with equal bytes (the `shared` call at line 252) is the
-second case the index merges; I found no gadget that does that either.
+file and a key with equal bytes (the `shared` call for package files) is
+the second case the index merges; I found no gadget that does that either.
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds; only the clipboard sends `ImageSource::Key`, and its store refuses duplicate content. Keep the byte comparison in `sent`, as Opus says.
+- Holds; no bundled gadget sends `ImageSource::Key`. Keep the byte comparison in `sent`, as Opus says.
 - The image-key correction in `view_images.rs` that this waited for has landed (`95919f6ab`).

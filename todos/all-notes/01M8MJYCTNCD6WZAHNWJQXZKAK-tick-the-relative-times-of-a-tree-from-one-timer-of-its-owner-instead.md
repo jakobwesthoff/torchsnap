@@ -19,7 +19,7 @@ Every `time` primitive with the relative style ("5 min ago") is drawn as a GPUI 
 - Lines 61 to 104: `LiveTime` with `_tick`, a task that loops on a 60 second timer and notifies itself.
 - The closure holds an `Rc` of the frame's owner. For a view that is the `ViewOwner` with its selection maps, the frame's pictures and the `Arc<ViewTree>`; the entity keeps the owner of the last frame that drew it alive until the next frame replaces it.
 
-Where it multiplies: the kit's `list_entry` takes `Subtitle::Time` (`gadgets/ui-kit/src/components/list_entry.rs`), which the clipboard history uses for every row (`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs:541`). A page of rows plus the overscan of `collection.rs` (200 points each side) is about 15 to 20 entities with a timer each; each timer fires at its own phase, so the list redraws piecemeal over the minute.
+Where it multiplies: the kit's `list_entry` takes `Subtitle::Time` (`gadgets/ui-kit/src/components/list_entry.rs`), which the clipboard history uses for every row (`row` in `gadgets/app-torchsnap-clipboard-manager/src/view.rs`). A page of rows plus the overscan of `collection.rs` (200 points each side) is about 15 to 20 entities with a timer each; each timer fires at its own phase, so the list redraws piecemeal over the minute.
 
 The spec names this as the example for when a primitive gets an entity ("such as a relative time that redraws as it ages"), so it is a decision, not an accident.
 

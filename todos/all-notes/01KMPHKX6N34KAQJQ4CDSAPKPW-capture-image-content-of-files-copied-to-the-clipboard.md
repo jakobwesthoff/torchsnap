@@ -2,6 +2,7 @@
 title: "Capture image content of files copied to the clipboard"
 kind: improvement
 component: gadgets
+status: needs-discussion
 ---
 # Capture image content of files copied to the clipboard
 
@@ -9,18 +10,17 @@ When an image file (PNG, JPEG and so on) is copied in Finder, macOS puts the fil
 
 ## Current behaviour
 
-A capture holds every format that is present (`Capture` in `crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`), so a Finder copy stores `files` (the paths) and `image` (the PNG of the file-type icon) side by side. The earlier rule that skipped the image when files were present (`f578c795`) was replaced by this format-agnostic capture in `68cfe7fe`, which keeps paste-back faithful: pasting the entry restores both formats as Finder offered them. `display_text` and `Capture::primary_format` rank `files` above `image`, so the list row names the files.
+The gadget stores every format of a copy, so a Finder copy holds `files` (the paths) and `image` (the PNG of the file-type icon) side by side, and pasting the entry restores both as Finder offered them. `files` ranks above `image` (`Excerpt::primary_format` and `describe` in `gadgets/app-torchsnap-clipboard-manager/src/describe.rs`), so the list row names the files, and the detail pane shows the icon beside the paths (`gadgets/app-torchsnap-clipboard-manager/src/detail.rs`).
 
 ## Proposal
 
-1. When `files` is captured, check which paths are image files (by extension or magic bytes).
-2. Load the image data from disk and keep it for the preview, the way a directly copied image is stored (`FileStorage` through `store_entry` in `storage.rs`).
-3. Keep paste-back faithful: the stored icon `image` format is what Finder offered and is restored as it is; the loaded picture is preview data, not a format written back to the pasteboard.
+1. When a copy holds `files`, find the paths that are image files (by extension or magic bytes).
+2. Get the picture and keep it for the preview as a blob of its own, which the detail pane names with `ImageSource::Blob`.
+3. Keep paste-back faithful: the stored icon is what Finder offered and is restored as it is. The loaded picture is preview data, not a format written back to the clipboard.
 
 ## Open questions
 
+- Who reads the file. The gadget is a WASM gadget, so it reads only the paths its manifest grants under `[permissions.filesystem]`, and a copied file can lie anywhere. Either the gadget asks for that wide a grant, or the host hands it the picture of a copied image file, which is a new part of the gadget API.
 - Multiple files: one preview per image file, or one entry with several previews. The "one clipboard change = one entry" model suggests one entry.
-- A size cap for loaded images (raw photos can be large). The image preview of the clipboard history view (`clipboard/preview.rs`) caps its picture at 2048 px.
-- Where the preview data lives: a separate format name that `load_contents` in `storage.rs` leaves out (the tables allow only the five clipboard formats), or a column of its own.
-
-The clipboard history view and its image preview exist, so a loaded picture shows as soon as the capture side stores it.
+- A size cap for loaded pictures (raw photos can be large). A stored picture the launcher draws has at most 64 MiB, and a blob a gadget builds from bytes at most 48 MiB.
+- Where the preview data lives: the tables allow only the five clipboard formats, so it needs a migration.

@@ -34,9 +34,8 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
-keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs` and
-`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`. There are 27 `SqlStorage::open(` call
-sites in `crates/` (counted 2026-12-05; 30 on 2026-12-01), the majority in test modules.
+keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`. There are 30 `SqlStorage::open(` call
+sites in `crates/` (counted 2026-12-31), the majority in test modules.
 
 The gadget SDK's test harness already does what this todo proposes for
 the host: its fake `sql-storage` opens `rusqlite::Connection::open_in_memory()`
@@ -77,8 +76,7 @@ different build:
   be that WAL is rejected and the constructor needs a separate pragma
   path. It does not.
 - `foreign_keys = on` and `busy_timeout` both apply normally. Foreign
-  keys matter: the clipboard schema relies on `ON DELETE CASCADE` for
-  FTS index cleanup, so a test database that silently lost FK
+  keys matter: a test database that silently lost FK
   enforcement would be worse than useless.
 
 ## Proposal
@@ -141,12 +139,6 @@ persistence, file layout, WAL files, or reopening a database must keep
 using a real file. Grep for tests that call `open()` twice on the same
 path before converting anything.
 
-`crates/torchsnap-builtin-gadgets/src/clipboard/storage_tests.rs` is a deliberate keep-on-disk case: its
-integration tests exercise FTS5 triggers and `ON DELETE CASCADE`
-against the production schema, and while those would work in memory,
-the suite is also the closest thing to a regression harness for real
-database behaviour. Converting it buys little and removes fidelity.
-
 ## Test coverage
 
 For the constructor itself, in `crates/torchsnap-storage/src/sql_storage.rs` tests:
@@ -155,7 +147,7 @@ For the constructor itself, in `crates/torchsnap-storage/src/sql_storage.rs` tes
 - Multiple migrations apply in order and each runs once.
 - `foreign_keys` is actually on: insert a child row referencing a
   missing parent and assert it fails. This is the pragma most likely to
-  regress silently and the one the clipboard schema depends on.
+  regress silently.
 - Two `open_in_memory` calls produce genuinely independent databases:
   write to one, assert the other does not see it. This is the guard
   against someone later "optimising" it into a shared-cache URI.

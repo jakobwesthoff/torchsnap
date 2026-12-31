@@ -6,7 +6,7 @@ horizon: someday
 ---
 # Encapsulate GadgetSource as a capability
 
-`GadgetSource`, which loads assets from gadget archives, is a WASM-only concept in the bridge internals. Routing it through `ProvisionedCaps` belongs to the unified capability permission system, but the work is deferred because native gadgets have no use for it today.
+`GadgetSource`, which loads assets from gadget archives, is a WASM-only concept in the bridge internals. Routing it through `ProvisionedCaps` belongs to the unified capability permission system, but nothing asks for it: every gadget is a WASM gadget and reads its files through the bridge.
 
 ## Context
 
@@ -20,7 +20,7 @@ already wired into `ProvisionedCaps` and the `paths::resolve` host import.
 
 As part of the unified capability permission system (see Relations),
 all resources a gadget receives should flow through `ProvisionedCaps`.
-`GadgetSource` is deferred because native gadgets have no use for it today.
+Nothing asks for a `GadgetSourceCap` today, as no native gadget is left.
 
 ## TODO
 
@@ -30,9 +30,7 @@ all resources a gadget receives should flow through `ProvisionedCaps`.
   holding it directly (the bridge sets `GadgetState.gadget_source` in
   `crates/torchsnap-gadget-runtime/src/runtime/state.rs` at enable and clears
   it in `clear_caps`; checked on 2026-11-20)
-- Consider whether native gadgets could benefit from asset loading for bundled
-  resources
 
 ## Revisit when
 
-Native gadgets need asset loading for bundled resources, the question raised in the last TODO item.
+The unified capability system is taken up, or something besides the WASM bridge needs a gadget's files.
