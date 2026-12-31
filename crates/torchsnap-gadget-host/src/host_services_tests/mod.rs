@@ -19,8 +19,6 @@ mod inline_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
-mod native_views_tests;
-#[cfg(test)]
 mod problems_tests;
 #[cfg(test)]
 mod refresh_tests;
@@ -36,3 +34,5 @@ mod support;
 mod system_commands_gadget_tests;
 #[cfg(test)]
 mod system_preferences_gadget_tests;
+#[cfg(test)]
+mod views_tests;

@@ -5,6 +5,7 @@
 use crate::ports::launcher::ResultSource;
 use crate::test_support::hits;
 use crate::test_support::ids::{address, gid};
+use crate::test_support::wasm_gadgets::{self, WasmGadget};
 use std::sync::LazyLock;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -782,13 +783,38 @@ fn launcher_after_a_search() -> (CoreLauncher, tempfile::TempDir) {
 
 /// A launcher over a real host that holds `gadget` as `id`, after a
 /// search for `query` whose messages went to `sink`.
+fn launcher_over<G: Gadget + 'static>(
+    id: &str,
+    gadget: G,
+    query: &str,
+    sink: Arc<dyn ResultSink>,
+) -> (CoreLauncher, tempfile::TempDir) {
+    launcher_on_host(
+        |host, context, _registry, _workspace| {
+            host.register_with_caps::<G, _>(
+                &gid(id),
+                vec![],
+                context,
+                None,
+                |_caps| Ok(gadget),
+                GadgetSourceKind::Builtin,
+            )
+            .expect("the gadget registers");
+        },
+        query,
+        sink,
+    )
+}
+
+/// A launcher over a real host that `register` filled, after a search for
+/// `query` whose messages went to `sink`. `register` also gets the folder
+/// of the host's data.
 #[expect(
     clippy::disallowed_methods,
     reason = "the search runs on core's runtime and the test waits for it to fill the entry store"
 )]
-fn launcher_over<G: Gadget + 'static>(
-    id: &str,
-    gadget: G,
+fn launcher_on_host(
+    register: impl FnOnce(&mut GadgetHost, &ProvisioningContext, &mut GadgetSources, &std::path::Path),
     query: &str,
     sink: Arc<dyn ResultSink>,
 ) -> (CoreLauncher, tempfile::TempDir) {
@@ -834,19 +860,16 @@ fn launcher_over<G: Gadget + 'static>(
         ),
     };
     let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
-    host.register_with_caps::<G, _>(
-        &gid(id),
-        vec![],
-        &context,
-        None,
-        |_caps| Ok(gadget),
-        GadgetSourceKind::Builtin,
-    )
-    .expect("the gadget registers");
+    let mut registry = GadgetSources::new();
+    register(&mut host, &context, &mut registry, dir.path());
     host.initialize_and_start();
     let host = Arc::new(host);
     host.start_gadgets();
-    let launcher = CoreLauncher::new(Arc::clone(&host), metadata.favicon_store(), Arc::default());
+    let launcher = CoreLauncher::new(
+        Arc::clone(&host),
+        metadata.favicon_store(),
+        Arc::new(registry),
+    );
     runtime::block_on(host.search(query, sink));
     (launcher, dir)
 }
@@ -1162,230 +1185,88 @@ fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
 }
 
 // ---------------------------------------------------------
-// The port over a real host with native views
+// The port over a real host with the views of fixture components
 // ---------------------------------------------------------
 
-use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
-
-/// What the view code of the test gadgets heard, in order. The lane
-/// runs the code on its own thread, so a test waits for a line.
-#[derive(Default)]
-pub(crate) struct Heard {
-    lines: std::sync::Mutex<Vec<String>>,
-    heard: std::sync::Condvar,
-}
-
-impl Heard {
-    fn note(&self, line: impl Into<String>) {
-        self.lines
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(line.into());
-        self.heard.notify_all();
-    }
-
-    fn lines(&self) -> Vec<String> {
-        self.lines
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .clone()
-    }
-
-    /// Whether the view code hears `line` within ten seconds.
-    pub(crate) fn hears(&self, line: &str) -> bool {
-        let (_lines, wait) = self
-            .heard
-            .wait_timeout_while(
-                self.lines
-                    .lock()
-                    .expect("no test thread panics while holding the lock"),
-                std::time::Duration::from_secs(10),
-                |lines| !lines.iter().any(|heard| heard == line),
+/// A launcher over a real host that runs the runtime's fixture components
+/// `names`, with the collector of the host's console.
+pub(crate) fn launcher_with_fixtures(
+    names: &[&'static str],
+) -> (
+    CoreLauncher,
+    torchsnap_base::console::Collector,
+    tempfile::TempDir,
+) {
+    let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+    let (console, collector) = torchsnap_base::console::testing::collecting_console();
+    let (launcher, dir) = launcher_on_host(
+        |host, context, registry, workspace| {
+            host.set_console(console);
+            let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+                torchsnap_gadget_runtime::runtime::Compiler::InProcess,
             )
-            .expect("no test thread panics while holding the lock");
-        !wait.timed_out()
-    }
-}
-
-/// A list of two items behind the prefix `ii `, narrowed by the query.
-/// Running an item says so in `Heard`.
-struct ItemsView {
-    query: String,
-}
-
-impl torchsnap_gadget_ui::View for ItemsView {
-    const NAME: &'static str = "items";
-    const PREFIX: Option<&'static str> = Some("ii ");
-    const RECORD_FRECENCY: bool = true;
-    type Context = Heard;
-    type Msg = String;
-
-    fn open(
-        heard: &Heard,
-        request: torchsnap_gadget_ui::OpenRequest,
-    ) -> Result<(Self, torchsnap_gadget_ui::Cmd<String>), String> {
-        heard.note(format!("open:{}", request.query));
-        Ok((
-            ItemsView {
-                query: request.query,
-            },
-            torchsnap_gadget_ui::Cmd::none(),
-        ))
-    }
-
-    fn update(
-        &mut self,
-        heard: &Heard,
-        event: torchsnap_gadget_ui::Event<String>,
-    ) -> torchsnap_gadget_ui::Cmd<String> {
-        match event {
-            torchsnap_gadget_ui::Event::Query(query) => {
-                heard.note(format!("query:{query}"));
-                self.query = query;
+            .expect("the runtime builds");
+            let runtime = Arc::new(runtime);
+            for name in names {
+                let gadget = WasmGadget::fixture(name).expect("the fixture opens");
+                wasm_gadgets::register(host, context, &runtime, registry, workspace, &gadget)
+                    .expect("the fixture registers");
             }
-            torchsnap_gadget_ui::Event::Msg(message) => heard.note(format!("msg:{message}")),
-            _ => {}
-        }
-        torchsnap_gadget_ui::Cmd::none()
-    }
-
-    /// The items that hold the query, in a list keyed `items`, or the empty
-    /// state.
-    fn view(&self) -> Primitive<String> {
-        use torchsnap_ui_kit::components::{
-            EmptyState, List, ListEntry, empty_state, list, list_entry,
-        };
-        use torchsnap_ui_kit::text::Line;
-        let rows: Vec<Primitive<String>> = ["milk", "bread"]
-            .into_iter()
-            .filter(|item| item.contains(&self.query))
-            .map(|item| {
-                list_entry(ListEntry {
-                    actions: torchsnap_ui_kit::Actions::new().primary("Run", format!("run {item}")),
-                    ..ListEntry::new(item, Line::sanitized(item))
-                })
-            })
-            .collect();
-        if rows.is_empty() {
-            return empty_state(EmptyState::new(Line::sanitized("No items")));
-        }
-        list(List::new("items", Line::sanitized("Items"), rows))
-    }
-
-    fn close(self, heard: &Heard) {
-        heard.note("close");
-    }
+        },
+        "x",
+        Arc::new(searched),
+    );
+    (launcher, collector, dir)
 }
 
-/// A view behind the prefix `dd ` that is one markdown document with a
-/// single https link.
-struct DocsView;
-
-impl torchsnap_gadget_ui::View for DocsView {
-    const NAME: &'static str = "docs";
-    const PREFIX: Option<&'static str> = Some("dd ");
-    type Context = ();
-    type Msg = ();
-
-    fn open(
-        _context: &(),
-        _request: torchsnap_gadget_ui::OpenRequest,
-    ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
-        Ok((DocsView, torchsnap_gadget_ui::Cmd::none()))
-    }
-
-    fn update(
-        &mut self,
-        _context: &(),
-        _event: torchsnap_gadget_ui::Event<()>,
-    ) -> torchsnap_gadget_ui::Cmd<()> {
-        torchsnap_gadget_ui::Cmd::none()
-    }
-
-    /// The markdown inside a `div` keyed `md`, since a markdown node takes
-    /// no key of its own.
-    fn view(&self) -> Primitive<()> {
-        use torchsnap_ui_kit::primitives::{DivProps, MarkdownProps};
-        Primitive::from(DivProps {
-            key: Some("md".into()),
-            children: vec![Primitive::from(MarkdownProps {
-                source: torchsnap_ui_kit::text::Block::sanitized(
-                    "[docs](https://example.com/docs)",
-                ),
-            })],
-            ..DivProps::default()
-        })
-    }
+/// A launcher over the fixture `views-gadget`, ready to route the prefix of
+/// its list.
+pub(crate) fn launcher_with_notes() -> (
+    CoreLauncher,
+    torchsnap_base::console::Collector,
+    tempfile::TempDir,
+) {
+    let (launcher, collector, dir) = launcher_with_fixtures(&["views-gadget"]);
+    wait_until_the_prefix_routes(&launcher, "v ");
+    (launcher, collector, dir)
 }
 
-/// A native gadget that runs one view and claims `search_prefixes` for
-/// its search.
-struct ViewGadget {
-    ui: Arc<dyn ErasedUi>,
-    search_prefixes: Vec<String>,
+/// Waits until a gadget runs and routes `prefix`. `start_gadgets` starts
+/// each gadget on a blocking thread of its own, so under load a test could
+/// route a query or open the view before the gadget had started, and saw
+/// `Route::Plain` or `NoSuchView`.
+pub(crate) fn wait_until_the_prefix_routes(launcher: &CoreLauncher, prefix: &str) {
+    wait_until(
+        "the gadget started",
+        std::time::Duration::from_secs(60),
+        || launcher.route(&format!("{prefix}x")) != Route::Plain,
+    );
 }
 
-impl Search for ViewGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::dismiss())
-    }
-}
-
-impl Gadget for ViewGadget {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("views"));
-        &ID
-    }
-
-    fn ui(&self) -> Option<Arc<dyn ErasedUi>> {
-        Some(Arc::clone(&self.ui))
-    }
-
-    fn search_prefixes(&self) -> Arc<[String]> {
-        Arc::from(self.search_prefixes.as_slice())
-    }
-}
-
-/// A launcher over the gadget `views` that runs the items view, and
-/// what the view's code hears.
-pub(crate) fn launcher_with_items() -> (CoreLauncher, Arc<Heard>, tempfile::TempDir) {
-    let heard = Arc::new(Heard::default());
-    let gadget = ViewGadget {
-        ui: Arc::new(ViewHost::<ItemsView>::new(Arc::clone(&heard))),
-        search_prefixes: vec!["ss ".to_owned()],
-    };
-    let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
-    let (launcher, dir) = launcher_over("views", gadget, "x", Arc::new(searched));
-    wait_until_the_view_routes::<ItemsView>(&launcher);
-    (launcher, heard, dir)
-}
-
-/// A launcher over the gadget `views` that runs the docs view.
-pub(crate) fn launcher_with_docs() -> (CoreLauncher, tempfile::TempDir) {
-    let gadget = ViewGadget {
-        ui: Arc::new(ViewHost::<DocsView>::new(Arc::new(()))),
-        search_prefixes: Vec::new(),
-    };
-    let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
-    let (launcher, dir) = launcher_over("views", gadget, "x", Arc::new(searched));
-    wait_until_the_view_routes::<DocsView>(&launcher);
-    (launcher, dir)
-}
-
-/// Waits until the gadget `views` runs and routes the prefix of view `V`.
-/// `start_gadgets` starts each gadget on a blocking thread of its own, so
-/// under load a test could route a query or open the view before the
-/// gadget had started, and saw `Route::Plain` or `NoSuchView`.
-fn wait_until_the_view_routes<V: torchsnap_gadget_ui::View>(launcher: &CoreLauncher) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let prefix = V::PREFIX.expect("the test views declare a prefix");
-    while launcher.route(&format!("{prefix}x")) == Route::Plain {
+/// Waits until `condition` holds, which a host thread brings about, and
+/// fails the test with `what` after `limit`.
+fn wait_until(what: &str, limit: std::time::Duration, condition: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + limit;
+    while !condition() {
         assert!(
             std::time::Instant::now() < deadline,
-            "the views gadget started within 10 seconds"
+            "{what} within {limit:?}"
         );
-        pause_between_route_checks();
+        pause_between_checks();
     }
+}
+
+/// The targets of the records of the calls into view sessions, in order.
+fn view_calls(collector: &torchsnap_base::console::Collector) -> Vec<String> {
+    collector
+        .records()
+        .iter()
+        // `describe` is asked when the gadget starts, of no session.
+        .filter(|record| {
+            record.target.starts_with("gadget.ui.") && record.target != "gadget.ui.describe"
+        })
+        .map(|record| record.target.clone())
+        .collect()
 }
 
 /// Sleeps on the runtime's timer from a plain test thread. The timer is
@@ -1396,13 +1277,13 @@ fn wait_until_the_view_routes<V: torchsnap_gadget_ui::View>(launcher: &CoreLaunc
     clippy::disallowed_methods,
     reason = "the test waits for a host thread, which no GPUI executor drives"
 )]
-fn pause_between_route_checks() {
+fn pause_between_checks() {
     runtime::block_on(async { tokio::time::sleep(std::time::Duration::from_millis(5)).await });
 }
 
 #[test]
-fn the_pause_between_route_checks_works_on_a_thread_outside_the_runtime() {
-    pause_between_route_checks();
+fn the_pause_between_checks_works_on_a_thread_outside_the_runtime() {
+    pause_between_checks();
 }
 
 fn view_request(view: &str, query: &str) -> OpenView {
@@ -1419,17 +1300,18 @@ fn view_request(view: &str, query: &str) -> OpenView {
 
 type ViewMessages = std::sync::mpsc::Receiver<ViewMessage>;
 
-/// Opens `view` of the gadget `views` and returns the session with the
-/// receiver of its messages.
+/// Opens `view` of `gadget` and returns the session with the receiver of its
+/// messages.
 fn open_view_of(
     launcher: &CoreLauncher,
+    gadget: &str,
     view: &str,
     query: &str,
 ) -> (Box<dyn ViewHandle>, ViewMessages) {
     let (sender, messages) = std::sync::mpsc::channel();
     let session = launcher
         .open_view(
-            &gid("views"),
+            &gid(gadget),
             view_request(view, query),
             Box::new(move |message| {
                 torchsnap_base::best_effort::discard(
@@ -1469,65 +1351,66 @@ fn next_update_of(messages: &ViewMessages) -> (u64, Option<Arc<ViewTree>>, Updat
     }
 }
 
-/// Where the item `key` of a tree's list stands.
-fn path_of_item(tree: &ViewTree, key: &str) -> String {
+/// The keys of the items of a tree's list.
+pub(crate) fn item_keys(tree: &ViewTree) -> Vec<&str> {
     tree.actions
         .actionables
-        .iter()
-        .find(|(_, entry)| entry.item && entry.key == key)
-        .unwrap_or_else(|| panic!("the list holds {key}"))
-        .0
-        .clone()
+        .values()
+        .filter(|entry| entry.item)
+        .map(|entry| entry.key.as_str())
+        .collect()
 }
 
 #[test]
 fn a_query_goes_to_plain_a_gadgets_search_or_a_gadgets_view_by_its_prefix() {
-    let (launcher, _heard, _dir) = launcher_with_items();
+    let (launcher, _collector, _dir) = launcher_with_notes();
 
     assert_eq!(launcher.route("milk"), Route::Plain);
     assert_eq!(
-        launcher.route("ss milk"),
+        launcher.route("vs milk"),
         Route::Search {
-            gadget: gid("views"),
-            prefix: "ss ".into()
+            gadget: gid("views-gadget"),
+            prefix: "vs ".into()
         }
     );
     assert_eq!(
-        launcher.route("ii milk"),
+        launcher.route("v milk"),
         Route::View {
-            gadget: gid("views"),
-            view: "items".into(),
-            prefix: "ii ".into()
+            gadget: gid("views-gadget"),
+            view: "list".into(),
+            prefix: "v ".into()
         }
     );
 }
 
 #[test]
 fn the_prefix_of_a_view_is_known_by_gadget_and_view_name() {
-    let (launcher, _heard, _dir) = launcher_with_items();
+    let (launcher, _collector, _dir) = launcher_with_notes();
 
     assert_eq!(
-        launcher.view_prefix(&gid("views"), "items").as_deref(),
-        Some("ii ")
+        launcher
+            .view_prefix(&gid("views-gadget"), "list")
+            .as_deref(),
+        Some("v ")
     );
-    assert_eq!(launcher.view_prefix(&gid("views"), "nope"), None);
-    assert_eq!(launcher.view_prefix(&gid("ghost"), "items"), None);
+    assert_eq!(launcher.view_prefix(&gid("views-gadget"), "nope"), None);
+    assert_eq!(launcher.view_prefix(&gid("ghost"), "list"), None);
 }
 
 #[test]
 fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() {
-    let (launcher, _heard, _dir) = launcher_with_items();
+    let (launcher, _collector, _dir) = launcher_with_notes();
     let sink = || -> ViewSink { Box::new(|_| {}) };
 
     assert_eq!(
         launcher
-            .open_view(&gid("views"), view_request("nope", ""), sink())
+            .open_view(&gid("views-gadget"), view_request("nope", ""), sink())
             .err(),
         Some(OpenRefused::NoSuchView("nope".into()))
     );
     assert_eq!(
         launcher
-            .open_view(&gid("ghost"), view_request("items", ""), sink())
+            .open_view(&gid("ghost"), view_request("list", ""), sink())
             .err(),
         Some(OpenRefused::Closed)
     );
@@ -1535,22 +1418,23 @@ fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() 
 
 #[test]
 fn an_opened_view_sends_its_first_tree_as_the_open_the_user_asked_for() {
-    let (launcher, heard, _dir) = launcher_with_items();
+    let (launcher, collector, _dir) = launcher_with_notes();
 
-    let (session, messages) = open_view_of(&launcher, "items", "m");
+    let (session, messages) = open_view_of(&launcher, "views-gadget", "list", "m");
 
-    assert_eq!(*session.gadget(), "views");
+    assert_eq!(*session.gadget(), "views-gadget");
     let (version, tree, entry, _) = next_update_of(&messages);
     assert_eq!(entry, UpdateEntry::OpenUser);
     assert!(version >= 1);
-    path_of_item(&tree.expect("the first tree"), "milk");
-    assert_eq!(heard.lines(), ["open:m"]);
+    // The query of the open reached the view.
+    assert_eq!(item_keys(&tree.expect("the first tree")), ["milk"]);
+    assert_eq!(view_calls(&collector), ["gadget.ui.open"]);
 }
 
 #[test]
 fn an_input_reaches_the_view_and_its_answer_is_an_update() {
-    let (launcher, heard, _dir) = launcher_with_items();
-    let (session, messages) = open_view_of(&launcher, "items", "");
+    let (launcher, _collector, _dir) = launcher_with_notes();
+    let (session, messages) = open_view_of(&launcher, "views-gadget", "list", "");
     next_update_of(&messages);
 
     let seq = session
@@ -1560,13 +1444,12 @@ fn an_input_reaches_the_view_and_its_answer_is_an_update() {
     let (_, tree, entry, covered) = next_update_of(&messages);
     assert_eq!(entry, UpdateEntry::Update);
     assert_eq!(covered, seq);
-    path_of_item(&tree.expect("the list narrowed"), "bread");
-    assert!(heard.hears("query:br"));
+    assert_eq!(item_keys(&tree.expect("the list narrowed")), ["bread"]);
 }
 
 #[test]
 fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
-    let (launcher, _heard, _dir) = launcher_with_items();
+    let (launcher, _collector, _dir) = launcher_with_notes();
     let query = || ViewInput::Query("m".into());
     let view_of = |gadget: &str, id| CoreView {
         host: Arc::clone(&launcher.host),
@@ -1574,31 +1457,34 @@ fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
         id: core_views::SessionId(id),
     };
 
-    assert_eq!(view_of("views", 99).send(query(), None), None);
+    assert_eq!(view_of("views-gadget", 99).send(query(), None), None);
     assert_eq!(view_of("ghost", 1).send(query(), None), None);
 }
 
 #[test]
 fn the_excerpt_the_list_needs_makes_the_view_answer_again() {
-    let (launcher, _heard, _dir) = launcher_with_items();
-    let (session, messages) = open_view_of(&launcher, "items", "");
+    let (launcher, _collector, _dir) = launcher_with_fixtures(&["collection-gadget"]);
+    wait_until_the_prefix_routes(&launcher, "l ");
+    let (session, messages) = open_view_of(&launcher, "collection-gadget", "letters", "");
     next_update_of(&messages);
 
     session.want_excerpt(CollectionExcerpt {
-        key_path: "items".into(),
-        start: 0,
+        key_path: "letters".into(),
+        start: 5_000,
         count: 50,
         selected: None,
-        visible: 0..8,
+        visible: 5_000..5_008,
     });
 
-    next_update_of(&messages);
+    let (_, tree, _, _) = next_update_of(&messages);
+    let tree = tree.expect("the list moved");
+    assert_eq!(tree.collection("letters").expect("the list").offset, 5_000);
 }
 
 #[test]
 fn dropping_a_views_handle_ends_its_session() {
-    let (launcher, heard, _dir) = launcher_with_items();
-    let (session, messages) = open_view_of(&launcher, "items", "");
+    let (launcher, collector, _dir) = launcher_with_notes();
+    let (session, messages) = open_view_of(&launcher, "views-gadget", "list", "");
     next_update_of(&messages);
     let id = session.id();
     assert!(session.send(ViewInput::Query("m".into()), None).is_some());
@@ -1607,21 +1493,34 @@ fn dropping_a_views_handle_ends_its_session() {
 
     let query = core_views::UiEvent::Query("m".into());
     assert_eq!(
-        launcher.host.send_view(&gid("views"), id, query, None),
+        launcher
+            .host
+            .send_view(&gid("views-gadget"), id, query, None),
         None
     );
-    assert!(heard.hears("close"));
+    // The view's close runs on the session's lane, after the drop. The
+    // record's text tells a close that ran from one that failed.
+    wait_until(
+        "the view closed",
+        std::time::Duration::from_secs(10),
+        || {
+            collector
+                .records()
+                .iter()
+                .any(|record| record.message.contains("closed a view"))
+        },
+    );
 }
 
 #[test]
 fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
-    let (launcher, _heard, _dir) = launcher_with_items();
-    let (old, old_messages) = open_view_of(&launcher, "items", "");
+    let (launcher, _collector, _dir) = launcher_with_notes();
+    let (old, old_messages) = open_view_of(&launcher, "views-gadget", "list", "");
     next_update_of(&old_messages);
     let switch = |on: bool| {
         launcher
             .host
-            .handle_setting_changed("enabled.views", serde_json::json!(on));
+            .handle_setting_changed("enabled.views-gadget", serde_json::json!(on));
     };
     switch(false);
     assert!(matches!(
@@ -1632,8 +1531,8 @@ fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
         }
     ));
     switch(true);
-    wait_until_the_view_routes::<ItemsView>(&launcher);
-    let (new, new_messages) = open_view_of(&launcher, "items", "");
+    wait_until_the_prefix_routes(&launcher, "v ");
+    let (new, new_messages) = open_view_of(&launcher, "views-gadget", "list", "");
     next_update_of(&new_messages);
     assert_ne!(new.id(), old.id(), "the host never mints an id twice");
 
@@ -1646,18 +1545,18 @@ fn a_handle_dropped_after_its_gadget_went_off_and_on_again_closes_nothing() {
 #[test]
 fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
     use torchsnap_storage::StorageKey;
-    let (launcher, _heard, _dir) = launcher_with_items();
+    let (launcher, _collector, _dir) = launcher_with_notes();
     let url = "https://cdn.example.com/a.svg";
     let key = StorageKey::new(url).to_string();
     launcher.favicons.learn_website(&key, url);
 
     assert_eq!(
-        launcher.decode_source(&gid("views"), &favicon(&format!("{key}.svg"))),
+        launcher.decode_source(&gid("views-gadget"), &favicon(&format!("{key}.svg"))),
         image_pool::DecodeSource::Website("cdn.example.com".to_owned())
     );
     assert_eq!(
-        launcher.decode_source(&gid("views"), &EntryIcon::Emoji("x".into())),
-        image_pool::DecodeSource::Gadget(gid("views"))
+        launcher.decode_source(&gid("views-gadget"), &EntryIcon::Emoji("x".into())),
+        image_pool::DecodeSource::Gadget(gid("views-gadget"))
     );
 }
 

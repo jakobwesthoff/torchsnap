@@ -96,7 +96,7 @@ fn a_gadget_with_a_build_is_found_where_it_lies() {
     .expect("a file that exists is a build");
 
     assert_eq!(
-        (found.id, found.archive, found.edge),
+        (found.id, found.path, found.edge),
         ("calculator", archive, Edge::NoNetwork)
     );
 }

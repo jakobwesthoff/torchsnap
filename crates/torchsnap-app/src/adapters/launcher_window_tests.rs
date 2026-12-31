@@ -4,10 +4,9 @@
 
 //! The launcher's view calls over the real gadget host. A click or a key
 //! press in the window builds the `UserActivation` a view's action needs,
-//! and the port under it is the adapter that drives a native gadget's
-//! views. Only the search is cut short, and the host's messages reach the
-//! window when the test hands them over, so the window's executor stays
-//! deterministic.
+//! and the port under it is the adapter that drives a gadget's views. Only
+//! the search is cut short, and the host's messages reach the window when
+//! the test hands them over, so the window's executor stays deterministic.
 
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
@@ -19,7 +18,9 @@ use torchsnap_base::error::SharedError;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use super::launcher::CoreLauncher;
-use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
+use super::launcher::tests::{
+    item_keys, launcher_with_fixtures, launcher_with_notes, wait_until_the_prefix_routes,
+};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     CollectionExcerpt, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
@@ -345,9 +346,8 @@ fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContex
     cx.run_until_parked();
 }
 
-/// The launcher on the items view with its first tree painted.
-struct OnItems {
-    heard: Arc<Heard>,
+/// The launcher on the list of notes with its first tree painted.
+struct OnNotes {
     port: Arc<CorePort>,
     tree: Arc<ViewTree>,
     launcher: Entity<Launcher>,
@@ -355,24 +355,29 @@ struct OnItems {
     _dir: tempfile::TempDir,
 }
 
-fn on_items_view(cx: &mut TestAppContext) -> (OnItems, &mut VisualTestContext) {
-    let (core, heard, dir) = launcher_with_items();
+fn on_notes_view(cx: &mut TestAppContext) -> (OnNotes, &mut VisualTestContext) {
+    let (core, _collector, dir) = launcher_with_notes();
     let port = CorePort::new(core);
     let (launcher, cx) = launcher(&port, cx);
-    type_query(&launcher, "ii ", cx);
+    type_query(&launcher, "v ", cx);
     let tree = port.deliver_next().expect("the first tree");
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    let on_items = OnItems {
-        heard,
+    let on_notes = OnNotes {
         port,
         tree,
         launcher,
         _dir: dir,
     };
-    (on_items, cx)
+    (on_notes, cx)
+}
+
+/// Hands the window the host's messages up to the first whose tree
+/// `matches`.
+fn deliver_until(port: &CorePort, matches: impl Fn(&ViewTree) -> bool) {
+    while !port.deliver_next().is_some_and(|tree| matches(&tree)) {}
 }
 
 /// Where the item `key` of a tree's list or grid stands.
@@ -399,29 +404,30 @@ fn press_enter(cx: &mut VisualTestContext) {
 fn the_enter_key_runs_the_action_of_the_selected_item_in_the_gadget_through_the_host(
     cx: &mut TestAppContext,
 ) {
-    let (items, cx) = on_items_view(cx);
+    let (notes, cx) = on_notes_view(cx);
 
     press_enter(cx);
 
-    assert!(items.heard.hears("msg:run milk"));
-    let activations = CorePort::calls(&items.port.activations);
+    // The view shows the run it heard of in its next tree.
+    deliver_until(&notes.port, |tree| item_keys(tree).contains(&"ran milk"));
+    let activations = CorePort::calls(&notes.port.activations);
     assert_eq!(activations.len(), 1, "{activations:?}");
-    assert_eq!(activations[0].path, path_of_item(&items.tree, "milk"));
+    assert_eq!(activations[0].path, path_of_item(&notes.tree, "milk"));
     assert!(activations[0].taken);
 }
 
 #[gpui::test]
 fn the_host_drops_an_activation_of_a_tree_it_never_sent(cx: &mut TestAppContext) {
-    let (items, cx) = on_items_view(cx);
+    let (notes, cx) = on_notes_view(cx);
     press_enter(cx);
-    let first = CorePort::calls(&items.port.activations)[0].version;
-    let milk = path_of_item(&items.tree, "milk");
+    let first = CorePort::calls(&notes.port.activations)[0].version;
+    let milk = path_of_item(&notes.tree, "milk");
 
-    assert!(!items.port.view().activate(
+    assert!(!notes.port.view().activate(
         first + 100,
         &milk,
         Slot::Primary,
-        items.port.activation()
+        notes.port.activation()
     ));
 }
 
@@ -429,31 +435,32 @@ fn the_host_drops_an_activation_of_a_tree_it_never_sent(cx: &mut TestAppContext)
 fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
     cx: &mut TestAppContext,
 ) {
-    let (items, cx) = on_items_view(cx);
+    let (notes, cx) = on_notes_view(cx);
     press_enter(cx);
-    let first = CorePort::calls(&items.port.activations)[0].version;
-    let milk = path_of_item(&items.tree, "milk");
+    let first = CorePort::calls(&notes.port.activations)[0].version;
+    let milk = path_of_item(&notes.tree, "milk");
     assert!(
-        items
+        notes
             .port
             .view()
-            .activate(first, &milk, Slot::Primary, items.port.activation()),
+            .activate(first, &milk, Slot::Primary, notes.port.activation()),
         "the first tree is held until a later one is painted"
     );
 
     // A query no item matches gives the view a second tree, after the
     // answers to the two actions.
-    type_query(&items.launcher, "ii zz", cx);
-    while items.port.deliver_next().is_none() {}
+    type_query(&notes.launcher, "v zz", cx);
+    // The actions change the tree too, so the wait is for the empty list.
+    deliver_until(&notes.port, |tree| item_keys(tree).is_empty());
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 
     assert!(
-        !items
+        !notes
             .port
             .view()
-            .activate(first, &milk, Slot::Primary, items.port.activation())
+            .activate(first, &milk, Slot::Primary, notes.port.activation())
     );
 }
 
@@ -465,7 +472,8 @@ fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
 fn a_click_on_a_link_opens_it_through_the_host_and_a_link_the_tree_lacks_is_refused(
     cx: &mut TestAppContext,
 ) {
-    let (core, _dir) = launcher_with_docs();
+    let (core, _collector, _dir) = launcher_with_fixtures(&["view-link-gadget"]);
+    wait_until_the_prefix_routes(&core, "dd ");
     let port = CorePort::new(core);
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "dd ", cx);

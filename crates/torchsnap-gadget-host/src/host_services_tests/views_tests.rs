@@ -2,101 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The views and settings page of a native gadget.
+//! The views of a gadget and its settings page, driven through the host. The
+//! views are those of the runtime's fixture components.
 
 use super::super::tests::MockGadget;
 use super::super::*;
+use super::built_gadget::{collecting_fixture, fixture_source, register_on};
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
-/// A native view that is one markdown link, and reports a problem as
-/// it opens.
-struct DocsView;
-
-impl torchsnap_gadget_ui::View for DocsView {
-    const NAME: &'static str = "docs";
-    type Context = ();
-    type Msg = ();
-
-    fn open(
-        _context: &(),
-        _request: torchsnap_gadget_ui::OpenRequest,
-    ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
-        Ok((
-            DocsView,
-            torchsnap_gadget_ui::Cmd::report_problem("the docs are stale"),
-        ))
-    }
-
-    fn update(
-        &mut self,
-        _context: &(),
-        _event: torchsnap_gadget_ui::Event<()>,
-    ) -> torchsnap_gadget_ui::Cmd<()> {
-        torchsnap_gadget_ui::Cmd::none()
-    }
-
-    /// The markdown inside a div keyed `md`, since a markdown node takes
-    /// no key of its own.
-    fn view(&self) -> torchsnap_gadget_ui::ui::Primitive<()> {
-        use torchsnap_gadget_ui::ui::{self, primitives};
-        ui::Primitive::from(primitives::DivProps {
-            key: Some("md".into()),
-            children: vec![ui::Primitive::from(primitives::MarkdownProps {
-                source: ui::Block::sanitized("[docs](https://example.com/docs)"),
-            })],
-            ..primitives::DivProps::default()
-        })
-    }
-}
-
-/// A native view of one item, whose activation the host does not
-/// record as a use.
-struct PlainListView;
-
-impl torchsnap_gadget_ui::View for PlainListView {
-    const NAME: &'static str = "plain";
-    type Context = ();
-    type Msg = ();
-
-    fn open(
-        _context: &(),
-        _request: torchsnap_gadget_ui::OpenRequest,
-    ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
-        Ok((PlainListView, torchsnap_gadget_ui::Cmd::none()))
-    }
-
-    fn update(
-        &mut self,
-        _context: &(),
-        _event: torchsnap_gadget_ui::Event<()>,
-    ) -> torchsnap_gadget_ui::Cmd<()> {
-        torchsnap_gadget_ui::Cmd::none()
-    }
-
-    fn view(&self) -> torchsnap_gadget_ui::ui::Primitive<()> {
-        use torchsnap_gadget_ui::ui;
-        let row = ui::list_entry(ui::ListEntry {
-            actions: ui::Actions::new().primary("Run", ()),
-            ..ui::ListEntry::new("one", ui::Line::sanitized("one"))
-        });
-        ui::list(ui::List::new(
-            "items",
-            ui::Line::sanitized("Items"),
-            vec![row],
-        ))
-    }
-}
-
-/// A native gadget that runs `ui` as its views and answers one
-/// statistics item (`totals`) and one action item (`clear`) of its
-/// settings page. The action reports a failure.
+/// A native gadget that answers one statistics item (`totals`) and one
+/// action item (`clear`) of its settings page. The action reports a
+/// failure.
 struct NativeGadget {
     id: GadgetId,
-    ui: Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>>,
 }
 
 impl Search for NativeGadget {
@@ -108,10 +30,6 @@ impl Search for NativeGadget {
 impl Gadget for NativeGadget {
     fn id(&self) -> &GadgetId {
         &self.id
-    }
-
-    fn ui(&self) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>> {
-        self.ui.clone()
     }
 
     /// `totals` is a facts tree; `button` holds an actionable, which a
@@ -144,31 +62,43 @@ impl Gadget for NativeGadget {
     }
 }
 
-/// A host over native gadgets, each started, as `(id, views)`.
-fn native_fixture(
-    gadgets: Vec<(
-        &'static str,
-        Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>>,
-    )>,
-) -> Fixture {
+/// A host over the native gadget `id`, started.
+fn native_fixture(id: &'static str) -> Fixture {
     let mut fixture = fixture();
-    for (id, ui) in gadgets {
-        fixture.add_gadget(Arc::new(NativeGadget { id: gid(id), ui }));
-    }
+    fixture.add_gadget(Arc::new(NativeGadget { id: gid(id) }));
+    start(&mut fixture);
+    fixture
+}
+
+fn start(fixture: &mut Fixture) {
     fixture.host.initialize_and_start();
     for slot in &fixture.host.slots {
         slot.start();
     }
-    fixture
 }
 
-fn notes_fixture(
-    notes: &Arc<torchsnap_gadget_services::host_api::views::native::testing::Notes>,
-) -> Fixture {
-    let views = torchsnap_gadget_services::host_api::views::ViewHost::<
-        torchsnap_gadget_services::host_api::views::native::testing::NotesView,
-    >::new(Arc::clone(notes));
-    native_fixture(vec![("notes", Some(Arc::new(views)))])
+/// A started host that holds the fixture components `names`, with the
+/// collector of its console.
+fn views_fixture(names: &[&str]) -> (Fixture, torchsnap_base::console::Collector) {
+    let (mut fixture, collector) = collecting_fixture();
+    for name in names {
+        register_on(&mut fixture, fixture_source(name));
+    }
+    start(&mut fixture);
+    (fixture, collector)
+}
+
+/// The targets of the records of the calls into view sessions, in order.
+fn view_calls(collector: &torchsnap_base::console::Collector) -> Vec<String> {
+    collector
+        .records()
+        .iter()
+        // `describe` is asked when the gadget starts, of no session.
+        .filter(|record| {
+            record.target.starts_with("gadget.ui.") && record.target != "gadget.ui.describe"
+        })
+        .map(|record| record.target.clone())
+        .collect()
 }
 
 type ViewMessages =
@@ -226,8 +156,24 @@ fn item_path(tree: &torchsnap_gadget_services::host_api::views::ViewTree, key: &
         .clone()
 }
 
-fn open_notes(
+/// A request to open `view` from the launcher with an empty query.
+fn view_request(view: &str) -> torchsnap_gadget_services::host_api::views::OpenView {
+    torchsnap_gadget_services::host_api::views::OpenView {
+        surface: Default::default(),
+        view: view.into(),
+        argument: None,
+        query: String::new(),
+        stamp: None,
+        rebuild: false,
+        remembered: None,
+    }
+}
+
+/// Opens `view` of `gadget` and takes its first tree.
+fn open(
     host: &GadgetHost,
+    gadget: &str,
+    view: &str,
 ) -> (
     torchsnap_gadget_services::host_api::views::SessionId,
     ViewMessages,
@@ -236,14 +182,32 @@ fn open_notes(
 ) {
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     let session = host
-        .open_view(
-            &gid("notes"),
-            torchsnap_gadget_services::host_api::views::native::testing::request("notes", ""),
-            sink,
-        )
+        .open_view(&gid(gadget), view_request(view), sink)
         .expect("the running gadget opens its view");
     let (version, tree) = next_update(&mut messages);
     (session, messages, version, tree.expect("the first tree"))
+}
+
+/// Opens the list of notes of `views-gadget`.
+fn open_notes(
+    host: &GadgetHost,
+) -> (
+    torchsnap_gadget_services::host_api::views::SessionId,
+    ViewMessages,
+    u64,
+    Arc<torchsnap_gadget_services::host_api::views::ViewTree>,
+) {
+    open(host, "views-gadget", "list")
+}
+
+/// The keys of the items of a tree, in order.
+fn item_keys(tree: &torchsnap_gadget_services::host_api::views::ViewTree) -> Vec<String> {
+    torchsnap_gadget_ui_host::index::index(&tree.tree)
+        .actionables
+        .iter()
+        .filter(|actionable| actionable.item)
+        .map(|actionable| actionable.key.to_owned())
+        .collect()
 }
 
 // =========================================================
@@ -258,7 +222,7 @@ fn stamp_now() -> UserStamp {
 }
 
 // =========================================================
-// The views and settings page of a native gadget, driven through the host
+// The views of a gadget and its settings page, driven through the host
 // =========================================================
 
 #[test]
@@ -285,29 +249,20 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     let gadget = Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v "))]));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize_and_start();
-    let request = |view: &str| torchsnap_gadget_services::host_api::views::OpenView {
-        surface: Default::default(),
-        view: view.into(),
-        argument: None,
-        query: String::new(),
-        stamp: None,
-        rebuild: false,
-        remembered: None,
-    };
     let sink = || tokio::sync::mpsc::unbounded_channel().0;
     let host = &fixture.host;
 
     assert_eq!(
-        host.open_view(&gid("notes"), request("nope"), sink()),
+        host.open_view(&gid("notes"), view_request("nope"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::NoSuchView("nope".into()))
     );
     assert_eq!(
-        host.open_view(&gid("notes"), request("list"), sink()),
+        host.open_view(&gid("notes"), view_request("list"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed),
         "the mock runs no sessions"
     );
     assert_eq!(
-        host.open_view(&gid("ghost"), request("list"), sink()),
+        host.open_view(&gid("ghost"), view_request("list"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed)
     );
     let session = torchsnap_gadget_services::host_api::views::SessionId(1);
@@ -341,35 +296,25 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
 }
 
 #[test]
-fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&[
-        "milk", "bread",
-    ]);
-    let fixture = notes_fixture(&notes);
+fn a_view_opens_through_the_host_and_shows_its_first_tree() {
+    let (fixture, collector) = views_fixture(&["views-gadget"]);
 
     let (_session, _messages, version, tree) = open_notes(&fixture.host);
 
     assert_eq!(version, 1);
-    let keys: Vec<&str> = torchsnap_gadget_ui_host::index::index(&tree.tree)
-        .actionables
-        .iter()
-        .filter(|actionable| actionable.item)
-        .map(|actionable| actionable.key)
-        .collect();
-    assert_eq!(keys, ["milk", "bread"]);
-    assert!(notes.take_log().iter().any(|line| line == "open:"));
+    assert_eq!(item_keys(&tree), ["milk", "bread"]);
+    assert_eq!(view_calls(&collector), ["gadget.ui.open"]);
 }
 
 #[test]
 fn activating_a_view_item_runs_its_action_and_records_its_use() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let fixture = notes_fixture(&notes);
+    let (fixture, _collector) = views_fixture(&["views-gadget"]);
     let host = &fixture.host;
     let (session, mut messages, version, tree) = open_notes(host);
     let milk = item_path(&tree, "milk");
 
     assert!(host.activate_view(
-        &gid("notes"),
+        &gid("views-gadget"),
         session,
         version,
         &milk,
@@ -377,58 +322,39 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
         stamp_now()
     ));
 
-    next_update(&mut messages);
-    assert!(
-        notes
-            .take_log()
-            .iter()
-            .any(|line| line.contains("Add(\"milk\")")),
+    let (_, tree) = next_update(&mut messages);
+    assert_eq!(
+        item_keys(&tree.expect("the list with the run note")),
+        ["milk", "bread", "ran milk"],
         "the view heard its action"
     );
     // The write goes to the blocking pool, so it lands after the call.
     super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
-        host.frecency.score(&address("notes", "view:notes:milk")) > 0
+        host.frecency
+            .score(&address("views-gadget", "view:list:milk"))
+            > 0
     });
 }
 
 #[test]
 fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let views = torchsnap_gadget_services::host_api::views::ViewHost::<
-        torchsnap_gadget_services::host_api::views::native::testing::NotesView,
-    >::new(Arc::clone(&notes));
-    let plain =
-        torchsnap_gadget_services::host_api::views::ViewHost::<PlainListView>::new(Arc::new(()));
-    let fixture = native_fixture(vec![
-        ("lists", Some(Arc::new(plain))),
-        ("notes", Some(Arc::new(views))),
-    ]);
+    let (fixture, _collector) = views_fixture(&["collection-gadget", "views-gadget"]);
     let host = &fixture.host;
-    let open = |gadget: &str, view: &str| {
-        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
-        let session = host
-            .open_view(
-                &gid(gadget),
-                torchsnap_gadget_services::host_api::views::native::testing::request(view, ""),
-                sink,
-            )
-            .expect("opens");
-        let (version, tree) = next_update(&mut messages);
-        (session, version, tree.expect("a tree"), messages)
-    };
-    let (plain_session, plain_version, plain_tree, _plain_messages) = open("lists", "plain");
-    let (notes_session, notes_version, notes_tree, _notes_messages) = open("notes", "notes");
+    let (letters_session, _letters_messages, letters_version, letters_tree) =
+        open(host, "collection-gadget", "letters");
+    let (notes_session, _notes_messages, notes_version, notes_tree) = open_notes(host);
 
     assert!(host.activate_view(
-        &gid("lists"),
-        plain_session,
-        plain_version,
-        &item_path(&plain_tree, "one"),
-        Slot::Primary,
+        &gid("collection-gadget"),
+        letters_session,
+        letters_version,
+        &item_path(&letters_tree, "letter 0"),
+        // Its items only copy, which records a use as Enter does.
+        Slot::Copy,
         stamp_now()
     ));
     assert!(host.activate_view(
-        &gid("notes"),
+        &gid("views-gadget"),
         notes_session,
         notes_version,
         &item_path(&notes_tree, "milk"),
@@ -439,15 +365,20 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
     // Both writes go to the blocking pool; once the one that is due has
     // landed, the one that is not due had its chance to as well.
     super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
-        host.frecency.score(&address("notes", "view:notes:milk")) > 0
+        host.frecency
+            .score(&address("views-gadget", "view:list:milk"))
+            > 0
     });
-    assert_eq!(host.frecency.score(&address("lists", "view:plain:one")), 0);
+    assert_eq!(
+        host.frecency
+            .score(&address("collection-gadget", "view:letters:letter 0")),
+        0
+    );
 }
 
 #[test]
 fn an_activation_the_session_cannot_take_is_dropped() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let fixture = notes_fixture(&notes);
+    let (fixture, _collector) = views_fixture(&["views-gadget"]);
     let host = &fixture.host;
     let (session, _messages, version, tree) = open_notes(host);
     let milk = item_path(&tree, "milk");
@@ -458,7 +389,14 @@ fn an_activation_the_session_cannot_take_is_dropped() {
         (version, milk.as_str(), Slot::Delete),
     ] {
         assert!(
-            !host.activate_view(&gid("notes"), session, version, path, slot, stamp_now()),
+            !host.activate_view(
+                &gid("views-gadget"),
+                session,
+                version,
+                path,
+                slot,
+                stamp_now()
+            ),
             "{version} {path} {slot:?}"
         );
     }
@@ -466,14 +404,13 @@ fn an_activation_the_session_cannot_take_is_dropped() {
 
 #[test]
 fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let fixture = notes_fixture(&notes);
+    let (fixture, _collector) = views_fixture(&["views-gadget"]);
     let host = &fixture.host;
     let (session, mut messages, first, tree) = open_notes(host);
     let milk = item_path(&tree, "milk");
     assert!(
         host.send_view(
-            &gid("notes"),
+            &gid("views-gadget"),
             session,
             torchsnap_gadget_services::host_api::views::UiEvent::Query("zz".into()),
             None
@@ -484,7 +421,7 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
     assert!(second > first);
     assert!(
         host.activate_view(
-            &gid("notes"),
+            &gid("views-gadget"),
             session,
             first,
             &milk,
@@ -494,10 +431,10 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
         "the first tree is held until a later one is painted"
     );
 
-    host.report_view_painted(&gid("notes"), session, second);
+    host.report_view_painted(&gid("views-gadget"), session, second);
 
     assert!(!host.activate_view(
-        &gid("notes"),
+        &gid("views-gadget"),
         session,
         first,
         &milk,
@@ -508,64 +445,57 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
 
 #[test]
 fn the_excerpt_the_launcher_shows_makes_the_view_call_again() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let fixture = notes_fixture(&notes);
+    let (fixture, _collector) = views_fixture(&["collection-gadget"]);
     let host = &fixture.host;
-    let (session, mut messages, _version, _tree) = open_notes(host);
+    let (session, mut messages, _version, _tree) = open(host, "collection-gadget", "letters");
 
     host.want_view_excerpt(
-        &gid("notes"),
+        &gid("collection-gadget"),
         session,
         torchsnap_gadget_services::host_api::views::CollectionExcerpt {
-            key_path: String::new(),
-            start: 0,
+            key_path: "letters".into(),
+            start: 5_000,
             count: 50,
             selected: None,
-            visible: 0..8,
+            visible: 5_000..5_008,
         },
     );
 
-    next_update(&mut messages);
+    let (_, tree) = next_update(&mut messages);
+    let tree = tree.expect("the list moved");
+    assert_eq!(tree.collection("letters").expect("the list").offset, 5_000);
 }
 
 #[test]
 fn closing_a_view_ends_its_session() {
-    let notes = torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-    let fixture = notes_fixture(&notes);
+    let (fixture, _collector) = views_fixture(&["views-gadget"]);
     let host = &fixture.host;
     let (session, _messages, _version, _tree) = open_notes(host);
     let query = || torchsnap_gadget_services::host_api::views::UiEvent::Query("m".into());
     assert!(
-        host.send_view(&gid("notes"), session, query(), None)
+        host.send_view(&gid("views-gadget"), session, query(), None)
             .is_some()
     );
 
-    host.close_view(&gid("notes"), session);
+    host.close_view(&gid("views-gadget"), session);
 
-    assert_eq!(host.send_view(&gid("notes"), session, query(), None), None);
+    assert_eq!(
+        host.send_view(&gid("views-gadget"), session, query(), None),
+        None
+    );
 }
 
 #[test]
-fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_services() {
-    let docs = Arc::new(torchsnap_gadget_services::host_api::views::ViewHost::<
-        DocsView,
-    >::new(Arc::new(())));
-    let fixture = native_fixture(vec![("docs", Some(docs))]);
+fn a_view_reports_through_the_sink_and_opens_its_links_through_the_services() {
+    let (fixture, _collector) = views_fixture(&["view-link-gadget"]);
     let host = &fixture.host;
-    let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
-    let session = host
-        .open_view(
-            &gid("docs"),
-            torchsnap_gadget_services::host_api::views::native::testing::request("docs", ""),
-            sink,
-        )
-        .expect("opens");
-    let (version, _) = next_update(&mut messages);
+    let docs = gid("view-link-gadget");
+    let (session, mut messages, version, _tree) = open(host, "view-link-gadget", "docs");
     // The lane honours the effects of a call before it takes the next
     // one, so the answer to a second call says the first is done.
     assert!(
         host.send_view(
-            &gid("docs"),
+            &docs,
             session,
             torchsnap_gadget_services::host_api::views::UiEvent::Query("q".into()),
             None
@@ -575,12 +505,15 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
     next_update(&mut messages);
 
     assert_eq!(
-        host.status.problems().get("docs").map(String::as_str),
+        host.status
+            .problems()
+            .get("view-link-gadget")
+            .map(String::as_str),
         Some("the docs are stale"),
         "the effects of the view reach the host's sink"
     );
     let opened = host
-        .open_view_link(&gid("docs"), session, version, "/md/#0", 0, stamp_now())
+        .open_view_link(&docs, session, version, "/md/#0", 0, stamp_now())
         .expect("the https link opens");
     assert_eq!(opened.host(), "example.com");
     assert!(
@@ -592,14 +525,14 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
         fixture.services.calls()
     );
     assert_eq!(
-        host.open_view_link(&gid("docs"), session, version, "/md", 1, stamp_now()),
+        host.open_view_link(&docs, session, version, "/md", 1, stamp_now()),
         Err(torchsnap_gadget_services::host_api::views::LinkRefused::NoSuchLink)
     );
 }
 
 #[test]
 fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
-    let fixture = native_fixture(vec![("pager", None)]);
+    let fixture = native_fixture("pager");
     let host = &fixture.host;
 
     let tree = host
@@ -630,7 +563,7 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
 
 #[test]
 fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
-    let fixture = native_fixture(vec![("pager", None)]);
+    let fixture = native_fixture("pager");
     let host = &fixture.host;
 
     let unknown = host.stats(&gid("ghost"), "totals").expect_err("unknown");

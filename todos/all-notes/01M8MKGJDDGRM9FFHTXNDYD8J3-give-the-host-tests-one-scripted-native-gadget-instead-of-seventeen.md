@@ -14,10 +14,10 @@ The tests of the gadget host and of the app's adapters implement the `Gadget` an
 
 Types that implement `Gadget` in test code (`rg 'impl .*Gadget for'` over `crates/`, 2026-11-29):
 
-- `crates/torchsnap-gadget-host/src/host_services_tests/`, nine: `ShortcutGadget`, `CrashingGadget`, `StampGadget`, `RefreshGadget` (`support.rs`), `GatedStart` (`lifecycle_tests.rs`), `NativeGadget` (`native_views_tests.rs`), `ScriptedGadget`, `FailingStart` (`inline_tests.rs`), `OrderRecorder` (`search_tests.rs`). Together about 575 lines of struct, constructor and the two trait impls.
+- `crates/torchsnap-gadget-host/src/host_services_tests/`, nine: `ShortcutGadget`, `CrashingGadget`, `StampGadget`, `RefreshGadget` (`support.rs`), `GatedStart` (`lifecycle_tests.rs`), `NativeGadget` (`views_tests.rs`), `ScriptedGadget`, `FailingStart` (`inline_tests.rs`), `OrderRecorder` (`search_tests.rs`). Together about 575 lines of struct, constructor and the two trait impls.
 - `crates/torchsnap-gadget-host/src/tests.rs`: `MockGadget` (62) and `RecordingGadget`, the latter used 96 times in that file.
 - `crates/torchsnap-gadget-host/src/lifecycle_tests.rs`: `TestGadget`.
-- `crates/torchsnap-app/src/adapters/launcher_tests.rs`: `CommandGadget`, `InlineGadget`, `ViewGadget`, `GatedGadget` (from line 772).
+- `crates/torchsnap-app/src/adapters/launcher_tests.rs`: `CommandGadget`, `InlineGadget`, `GatedGadget` (from line 772).
 - `crates/torchsnap-app/src/adapters/gadgets_tests.rs`: `ProbeGadget`.
 
 `ScriptedGadget` shows where this wants to go: it already holds an id, prefixes, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `CrashingGadget` and `FailingStart` its hook, `OrderRecorder` and `StampGadget` its record.
@@ -28,7 +28,7 @@ Each type was the shortest way to the next test at the time. The price is that a
 
 ## Proposal
 
-One `ScriptedGadget` behind the `test-support` feature of `torchsnap-gadget-services` (module `host_api`), where `host_testing.rs` and `views/native_testing.rs` already live: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, the views it has, and a record of every call with its arguments (query, order, stamp). The seventeen types become constructor calls. A type stays where it carries real logic of its own, which `NativeGadget` with its two views may.
+One `ScriptedGadget` behind the `test-support` feature of `torchsnap-gadget-services` (module `host_api`), where `host_testing.rs` and `views/native_testing.rs` already live: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, the views it has, and a record of every call with its arguments (query, order, stamp). These types become constructor calls. A type stays where it carries real logic of its own, which `NativeGadget` with its settings page may.
 
 What would be lost: nothing in coverage.
 

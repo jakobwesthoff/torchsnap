@@ -30,7 +30,7 @@ use torchsnap_gadget_services::caps::{
     CapRequest, CommandCap, CommandProfile, FilesystemCap, HttpCap, ProvisionedCaps,
 };
 use torchsnap_gadget_services::gadget_source::source::{
-    ArchiveSource, GadgetSource, GadgetSourceKind,
+    ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
 };
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 
@@ -61,9 +61,10 @@ pub enum Edge {
 /// A gadget's build and how its edges are replaced.
 pub struct WasmGadget {
     pub id: &'static str,
-    archive: PathBuf,
+    /// The gadget's archive, or the folder of a fixture.
+    path: PathBuf,
     edge: Edge,
-    /// The command that builds the archive again.
+    /// The command that builds it again.
     pub build: String,
 }
 
@@ -106,10 +107,11 @@ impl WasmGadget {
     /// more than the gadget's own writes put into it, such as how long ago
     /// each was made.
     pub fn database(&self, workspace: &Path) -> anyhow::Result<torchsnap_storage::SqlStorage> {
-        let source = ArchiveSource::open(&self.archive)
-            .with_context(|| format!("open the archive of {}", self.id))?;
-        let requests = WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), &source)
-            .with_context(|| format!("read the capability requests of {}", self.id))?;
+        let source =
+            open_source(&self.path).with_context(|| format!("open the build of {}", self.id))?;
+        let requests =
+            WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), source.as_ref())
+                .with_context(|| format!("read the capability requests of {}", self.id))?;
         let migrations = requests
             .into_iter()
             .find_map(|request| match request {
@@ -129,6 +131,15 @@ impl WasmGadget {
         .with_context(|| format!("open the database of {}", self.id))
     }
 
+    /// A test component of the runtime's fixture folder `id`, as
+    /// `just build-test-fixtures` builds it.
+    pub fn fixture(id: &'static str) -> Result<Self, String> {
+        let folder = repository_root()
+            .join("crates/torchsnap-gadget-runtime/tests/fixtures")
+            .join(id);
+        Self::opened(id, folder, Edge::Host, "just build-test-fixtures")
+    }
+
     pub(super) fn at(
         id: &'static str,
         archive: PathBuf,
@@ -141,28 +152,44 @@ impl WasmGadget {
                 archive.display()
             ));
         }
-        // An archive staged for another gadget API would only fail when the
-        // gadget starts, as a test that waits for an answer until it times
-        // out. Its manifest names the API, so it is judged here.
-        let source = ArchiveSource::open(&archive).map_err(|error| {
+        Self::opened(id, archive, edge, build)
+    }
+
+    /// The gadget whose build lies at `path`, once that build opens and
+    /// names the host's gadget API.
+    fn opened(id: &'static str, path: PathBuf, edge: Edge, build: &str) -> Result<Self, String> {
+        // A build for another gadget API would only fail when the gadget
+        // starts, as a test that waits for an answer until it times out. Its
+        // manifest names the API, so it is judged here.
+        let source = open_source(&path).map_err(|error| {
             format!(
                 "the build of {id} at {} does not open: {error:#}. Run `{build}`",
-                archive.display()
+                path.display()
             )
         })?;
         source.manifest().check_gadget_api().map_err(|mismatch| {
             format!(
                 "the build of {id} at {} is stale, {mismatch}. Run `{build}`",
-                archive.display()
+                path.display()
             )
         })?;
         Ok(Self {
             id,
-            archive,
+            path,
             edge,
             build: build.to_owned(),
         })
     }
+}
+
+/// A gadget's build as the host reads it: the folder of a fixture or the
+/// archive of any other gadget.
+fn open_source(path: &Path) -> anyhow::Result<Arc<dyn GadgetSource + Send + Sync>> {
+    Ok(if path.is_dir() {
+        Arc::new(DirectorySource::open(path)?)
+    } else {
+        Arc::new(ArchiveSource::open(path)?)
+    })
 }
 
 /// The build of a bundled gadget for a test that runs it. A checkout that
@@ -218,10 +245,7 @@ pub fn register(
     gadget: &WasmGadget,
 ) -> anyhow::Result<()> {
     let id = gadget.id;
-    let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
-        ArchiveSource::open(&gadget.archive)
-            .with_context(|| format!("open the archive of {id}"))?,
-    );
+    let source = open_source(&gadget.path).with_context(|| format!("open the build of {id}"))?;
     let manifest = source.manifest().clone();
     let gadget_id = manifest.gadget.id.clone();
     let requests = WasmGadgetBridge::cap_requests_from_manifest(&manifest, source.as_ref())

@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A built gadget of the repository on a host.
+//! A WASM gadget on a host: a built gadget of the repository, or a test
+//! component of the runtime's fixtures.
 //!
-//! The component comes from `target/bundled-gadgets/` or from
+//! A built gadget comes from `target/bundled-gadgets/` or from
 //! `cargo build --release` in `gadgets/`. With neither, a test skips
-//! unless `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which `just test` sets.
+//! unless `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which `just test` sets. The
+//! fixture components are tracked, so a test that runs one never skips.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -89,11 +91,26 @@ pub(super) fn registered(
     Some((fixture, collector, files))
 }
 
+/// The source of the test component in the runtime's fixture folder `name`.
+pub(super) fn fixture_source(name: &str) -> Arc<dyn GadgetSource + Send + Sync> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../torchsnap-gadget-runtime/tests/fixtures")
+        .join(name);
+    Arc::new(DirectorySource::open(&folder).expect("the fixture opens"))
+}
+
 /// A fixture whose host holds the WASM gadget of `source` and nothing else,
 /// with its collector.
 pub(super) fn registered_from(
     source: Arc<dyn GadgetSource + Send + Sync>,
 ) -> (Fixture, torchsnap_base::console::Collector) {
+    let (mut fixture, collector) = collecting_fixture();
+    register_on(&mut fixture, source);
+    (fixture, collector)
+}
+
+/// A fixture without gadgets whose host writes to the returned collector.
+pub(super) fn collecting_fixture() -> (Fixture, torchsnap_base::console::Collector) {
     let mut fixture = fixture();
     // The app stores a global shortcut at its first start, and a host
     // without one warns that it is missing.
@@ -101,7 +118,14 @@ pub(super) fn registered_from(
         .store
         .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
     let (console, collector) = collecting_console();
-    fixture.host.set_console(console.clone());
+    fixture.host.set_console(console);
+    (fixture, collector)
+}
+
+/// Registers the WASM gadget of `source` on the fixture's host, as the
+/// loader registers one.
+pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + Send + Sync>) {
+    let console = fixture.host.console().clone();
     let context = fixture.context();
 
     let manifest = source.manifest().clone();
@@ -141,8 +165,6 @@ pub(super) fn registered_from(
             GadgetSourceKind::System,
         )
         .expect("the gadget registers");
-
-    (fixture, collector)
 }
 
 /// A started host that holds `gadget`.
