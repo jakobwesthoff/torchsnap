@@ -5,8 +5,10 @@
 //! What the history shows and searches of a copy: the format that stands
 //! for it, its title and the text the search index takes.
 
+use std::io;
 use std::path::Path;
 
+use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::ui::text::{clean_block_text, is_blank};
 
@@ -19,6 +21,15 @@ pub const MAX_INDEX_CHARS: usize = 128_000;
 
 /// The most characters of a text a title shows.
 const MAX_TITLE_CHARS: usize = 40;
+
+/// The most bytes of a text or of markup that are read. A character has at
+/// most four bytes, so this holds as many characters as the index takes.
+/// Tags and runs of separators count here though the index text drops them,
+/// so the search can miss the end of long markup or of deeply indented text.
+const MAX_TEXT_BYTES: u32 = 4 * MAX_INDEX_CHARS as u32;
+
+/// The bytes a PNG's size is read from.
+const PNG_HEADER_BYTES: u32 = 24;
 
 /// The part of a copy its description is made of. A format the
 /// copy does not have is `None`.
@@ -50,6 +61,23 @@ impl Excerpt {
             ClipFormat::Text
         }
     }
+}
+
+/// The start of a text or of markup, as far as the history looks into it.
+pub fn read_text_start(content: &Blob) -> io::Result<String> {
+    let start = read_start(content, MAX_TEXT_BYTES)?;
+    Ok(String::from_utf8_lossy(&start).into_owned())
+}
+
+/// The start of an image, which [`png_dimensions`] reads its size from.
+pub fn read_image_header(content: &Blob) -> io::Result<Vec<u8>> {
+    read_start(content, PNG_HEADER_BYTES)
+}
+
+/// The first `limit` bytes, or all of a shorter content. Unlike a reader of
+/// the blob this fetches no more than that from the host.
+fn read_start(content: &Blob, limit: u32) -> io::Result<Vec<u8>> {
+    content.read_at(0, limit).map_err(io::Error::other)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,14 +251,17 @@ fn title_line(text: &str) -> String {
     line
 }
 
+/// `n` and the noun in its number: "1 file", "2 files".
+pub fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// A title for a text that shows nothing, by what it holds. `None` for an
 /// empty text and for one that shows something.
 fn blank_title(text: &str) -> Option<String> {
     if text.is_empty() || !is_blank(text) {
         return None;
     }
-    let counted =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     if text.chars().all(|c| matches!(c, '\n' | '\r')) {
         // `\r\n` is one line break.
         let breaks = text.replace("\r\n", "\n").chars().count();

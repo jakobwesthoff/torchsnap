@@ -4,23 +4,13 @@
 
 //! Turns a copy into an entry of the history.
 
-use std::io::{self, Read};
+use std::io;
 
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::describe::{Excerpt, MAX_INDEX_CHARS, describe};
+use crate::describe::{Excerpt, describe, read_image_header, read_text_start};
 use crate::history::{self, NewEntry, format_name};
-
-/// The most bytes of a text or of markup that are read to describe it. A
-/// character has at most four bytes, so this holds as many characters as the
-/// index takes. Tags and runs of separators count here though the index text
-/// drops them, so the search can miss the end of long markup or of deeply
-/// indented text.
-const MAX_DESCRIBED_BYTES: u64 = 4 * MAX_INDEX_CHARS as u64;
-
-/// The bytes a PNG's size is read from.
-const PNG_HEADER_BYTES: u64 = 24;
 
 /// The hex digits of an id.
 const ID_CHARS: usize = 32;
@@ -83,22 +73,12 @@ fn excerpt(contents: &[ClipItem]) -> io::Result<Excerpt> {
             excerpt.files = Some(item.read_paths().map_err(io::Error::other)?);
             continue;
         }
-        let limit = match item.format() {
-            ClipFormat::Image => PNG_HEADER_BYTES,
-            _ => MAX_DESCRIBED_BYTES,
-        };
-        let mut start = Vec::new();
-        item.content()
-            .reader()
-            .take(limit)
-            .read_to_end(&mut start)?;
-        let text = || String::from_utf8_lossy(&start).into_owned();
-
+        let text = || read_text_start(item.content());
         match item.format() {
-            ClipFormat::Text => excerpt.text = Some(text()),
-            ClipFormat::Html => excerpt.html = Some(text()),
-            ClipFormat::Rtf => excerpt.rtf = Some(text()),
-            ClipFormat::Image => excerpt.image = Some(start),
+            ClipFormat::Text => excerpt.text = Some(text()?),
+            ClipFormat::Html => excerpt.html = Some(text()?),
+            ClipFormat::Rtf => excerpt.rtf = Some(text()?),
+            ClipFormat::Image => excerpt.image = Some(read_image_header(item.content())?),
             ClipFormat::Files => unreachable!("read above"),
         }
     }
