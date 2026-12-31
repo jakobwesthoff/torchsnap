@@ -129,18 +129,14 @@ else
   run env TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test --locked --no-fail-fast "${packages[@]}"
 fi
 
-# Gadget tests: `just test-gadgets` runs the whole gadgets workspace and
-# gadget-ui once more with `send-tasks`; a selection does the same for
-# the selected packages.
+# Gadget tests: `just test-gadgets` runs the whole gadgets workspace; a
+# selection runs the selected packages.
 if [ "$GADGET_TESTS" = all ]; then
   run just test-gadgets
 elif [ -n "$GADGET_TESTS" ]; then
   gadget_packages=()
   for crate in $GADGET_TESTS; do gadget_packages+=(-p "$crate"); done
   run env -C gadgets cargo test --target "$host" "${gadget_packages[@]}"
-  case " $GADGET_TESTS " in
-  *" torchsnap-gadget-ui "*) run env -C gadgets cargo test -p torchsnap-gadget-ui --features send-tasks --target "$host" ;;
-  esac
 else
   skip "gadget tests" "no gadgets package changed"
 fi

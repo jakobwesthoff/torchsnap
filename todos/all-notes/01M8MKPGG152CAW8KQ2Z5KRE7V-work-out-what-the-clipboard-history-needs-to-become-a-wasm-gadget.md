@@ -170,5 +170,4 @@ To try:
 ## Relations
 
 - Relates to: [Show images from a gadget's own files once a capability writes them](01M7XKCARH8ASZE1RDR7XY3CEV-show-images-from-a-gadgets-own-files-once-a-capability-writes-them.md), the second option for storing images
-- Relates to: [Run only the doctest of gadget-ui a second time with send-tasks, not its whole suite](01M8MK50BGYDCZQPP9YP48C223-run-only-the-doctest-of-gadget-ui-a-second-time-with-send-tasks-not-its.md), pointless after the move
 - Relates to: [Give the host tests one scripted native gadget instead of seventeen gadget types](01M8MKGJDDGRM9FFHTXNDYD8J3-give-the-host-tests-one-scripted-native-gadget-instead-of-seventeen.md), pointless after the move

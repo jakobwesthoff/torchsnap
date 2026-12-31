@@ -41,8 +41,7 @@ mod view_tests;
 pub mod wire;
 
 pub use cmd::{
-    Cmd, Effect, MaybeSend, Never, SelectTarget, Standing, TaskKind, TaskSpec, TaskWork,
-    ViewRequest,
+    Cmd, Effect, Never, SelectTarget, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest,
 };
 pub use encode::{
     DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_inline, encode_results,

@@ -46,7 +46,7 @@ holds:
 - ADR 41: no gadget is registered from code, so there is no failed
   registration to record.
 - ADR 44: a view's tasks run inside its component. None runs on the
-  host's runtime.
+  host's runtime, and the `send-tasks` feature is gone.
 - ADR 46: `entries()` stays on the trait, and the bridge answers it from
   the catalog the gadget published.
 - ADR 48: only the SDK logs the node count of a tree the host refuses. A

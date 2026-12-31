@@ -54,13 +54,14 @@ Whenever a gadget or a view handles an event, it answers with a `Cmd`.
 A `Cmd` holds effects, which ask the host for something, such as closing
 the launcher, showing a message, opening another view or running the
 query again. It can also hold tasks: work that runs in the background
-and hands its result to `update` as a message when it's done.
+and hands its result to `update` as a message when it's done. A task's
+future need not be `Send`, as a gadget runs its tasks on one thread.
 
-A WASM gadget gets all of this through the SDK, whose prelude re-exports
+A gadget gets all of this through the SDK, whose prelude re-exports
 it, so a gadget rarely names this crate itself. The host crates use it to
 read what the gadgets send.
 
-A WASM gadget's values reach the host in two forms. Effects cross the
+A gadget's values reach the host in two forms. Effects cross the
 WIT interface as generated types: the SDK converts them into the
 bindings, and the runtime's `bindings.rs` turns them back into `Effect`.
 Trees and rows cross as JSON text: the `encode_*` functions here write
@@ -89,7 +90,7 @@ refuses the same writes as the app:
 
 To add an effect, add it to `Effect` and give `Cmd` a constructor for it in
 `src/cmd.rs`. Name it in `Effect::honoured_in` there for the calls it works
-in, as the host drops an effect the function does not name. A WASM gadget's
+in, as the host drops an effect the function does not name. A gadget's
 effects cross WIT, so the effect also needs a variant in the WIT world under
 `gadgets/gadget-sdk/wit/`, its encoding in the SDK's `src/effects.rs` and its
 decoding in the runtime's `src/bindings.rs`. A change to the WIT is a change of the gadget API, which
@@ -110,18 +111,11 @@ test keeps it that way. A flattened field makes serde buffer every key it
 doesn't know before it decodes, and the host's decoder could no longer
 bound what a gadget's tree makes it allocate.
 
-The feature `send-tasks` makes the futures of `Cmd::task` and `Cmd::run`
-`Send`. A WASM gadget runs its tasks on one thread and needs no `Send`.
-The host's crates turn the feature on, because a native view's task runs
-on the host's runtime.
-
 ## Tests
 
 The unit tests live next to the modules, in `src/*_tests.rs`.
-`just test-gadget gadget-ui` runs them on your machine's target, without
-`send-tasks`. `just test-gadgets` runs the whole gadgets workspace and
-then this crate once more with `send-tasks`, as the host builds it. A
-change to `Cmd`'s tasks is worth checking both ways.
+`just test-gadget gadget-ui` runs them on your machine's target, and
+`just test-gadgets` runs the whole gadgets workspace.
 
 `src/surface_tests.rs` keeps the encoders and the wire types out of `ui`
 and in `model`, so a gadget that builds with `ui` can't come to depend on

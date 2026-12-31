@@ -7,12 +7,6 @@ rust-version = "1.100"
 publish = false
 description = "The model of gadget UI: commands, effects and result rows, and the shared clipboard rules"
 
-[features]
-# The futures of `Cmd::task` and `Cmd::run` must be `Send`. Only the host's
-# crates turn it on, for the tasks of native views; a WASM component runs
-# its tasks on one thread.
-send-tasks = []
-
 [dependencies]
 torchsnap-link = { version = "0.19.0", path = "../link" }
 torchsnap-ui-kit = { version = "0.19.0", path = "../ui-kit" }
