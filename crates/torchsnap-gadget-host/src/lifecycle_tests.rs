@@ -670,6 +670,7 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
         HostNoteKind::Pictures,
         HostNoteKind::SqlWorker,
         HostNoteKind::SlowCall,
+        HostNoteKind::ClipboardWatch,
     ] {
         status.set_host_note(&gid("broken"), kind, format!("{kind:?}"), &console);
     }
@@ -680,7 +681,7 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
     apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
     assert_eq!(
         notes_of(&status, &gid("broken")).len(),
-        3,
+        4,
         "turning off keeps every note"
     );
 
@@ -692,5 +693,6 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
     );
     assert!(HostNoteKind::Pictures.clears_on_start());
     assert!(HostNoteKind::SlowCall.clears_on_start());
+    assert!(HostNoteKind::ClipboardWatch.clears_on_start());
     assert!(!HostNoteKind::SqlWorker.clears_on_start());
 }

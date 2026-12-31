@@ -12,8 +12,8 @@ use gpui::{App, Context, InteractiveElement, IntoElement, ParentElement, RenderO
 use super::actions::CONTENT_FOCUS;
 use super::{Launcher, reveal_in_finder, session};
 use crate::models::gadgets::{
-    GadgetsModel, crash_key, crash_notice_text, load_failure_key, load_failure_text,
-    start_failure_key,
+    GadgetsModel, clipboard_watch_key, crash_key, crash_notice_text, load_failure_key,
+    load_failure_text, start_failure_key,
 };
 use crate::models::settings::{RETRYING_SAVE, SaveState};
 use crate::shared::launcher_parts::LauncherNotice;
@@ -100,8 +100,9 @@ pub(super) fn more_text(count: usize) -> String {
     format!("and {count} more")
 }
 
-/// The gadgets that failed to start, those that crashed and those the
-/// loader skipped.
+/// The gadgets that failed to start, those that crashed, those the loader
+/// skipped and those the host cannot watch the clipboard for. The last
+/// still run.
 fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
     let failed_to_start = model
         .failed_gadgets()
@@ -127,7 +128,20 @@ fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
         name: failure.name.clone(),
         crashed: false,
     });
-    failed_to_start.chain(crashed).chain(not_loaded).collect()
+    let unwatched = model
+        .gadgets_without_clipboard_watch()
+        .into_iter()
+        .map(|(id, name)| GadgetProblem {
+            key: clipboard_watch_key(&id),
+            line: format!("{name} cannot watch the clipboard"),
+            name,
+            crashed: false,
+        });
+    failed_to_start
+        .chain(crashed)
+        .chain(not_loaded)
+        .chain(unwatched)
+        .collect()
 }
 
 /// One notice in the card. Focus on its buttons takes the arrows and Return

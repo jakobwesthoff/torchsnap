@@ -65,6 +65,8 @@ pub enum HostNoteKind {
     SqlWorker,
     /// The gadget's calls run longer than the host waits for.
     SlowCall,
+    /// The host cannot watch the clipboard for the gadget.
+    ClipboardWatch,
 }
 
 impl HostNoteKind {
@@ -73,7 +75,7 @@ impl HostNoteKind {
     /// restart, and so does its note.
     pub fn clears_on_start(self) -> bool {
         match self {
-            HostNoteKind::Pictures | HostNoteKind::SlowCall => true,
+            HostNoteKind::Pictures | HostNoteKind::SlowCall | HostNoteKind::ClipboardWatch => true,
             HostNoteKind::SqlWorker => false,
         }
     }

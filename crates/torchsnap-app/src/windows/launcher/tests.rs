@@ -1618,6 +1618,62 @@ fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut Te
 }
 
 #[gpui::test]
+fn a_gadget_that_cannot_watch_the_clipboard_is_named_until_the_note_goes(cx: &mut TestAppContext) {
+    let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+    fake.set_unwatched(["app-torchsnap-clipboard-manager"]);
+    cx.run_until_parked();
+    assert_eq!(
+        notice(&launcher, cx).as_deref(),
+        Some("Clipboard cannot watch the clipboard")
+    );
+
+    fake.set_unwatched([]);
+    cx.run_until_parked();
+    assert_eq!(notice(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_dismissed_clipboard_watch_notice_shows_again_when_the_note_comes_back(
+    cx: &mut TestAppContext,
+) {
+    let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+    fake.set_unwatched(["app-torchsnap-launcher"]);
+    cx.run_until_parked();
+    let dismiss = cx
+        .debug_bounds("gadget-notice-clipboard-watch:app-torchsnap-launcher-dismiss")
+        .expect("the button is drawn");
+    cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    assert_eq!(notice(&launcher, cx), None);
+
+    // The next status change leaves the dismissed notice away.
+    fake.announce();
+    cx.run_until_parked();
+    assert_eq!(notice(&launcher, cx), None);
+
+    fake.set_unwatched([]);
+    cx.run_until_parked();
+    fake.set_unwatched(["app-torchsnap-launcher"]);
+    cx.run_until_parked();
+
+    assert_eq!(
+        notice(&launcher, cx).as_deref(),
+        Some("App Launcher cannot watch the clipboard")
+    );
+}
+
+/// The other notes are on the gadget's card only.
+#[gpui::test]
+fn the_other_host_notes_give_no_notice(cx: &mut TestAppContext) {
+    let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+    fake.set_host_notes([(
+        "app-torchsnap-launcher",
+        vec!["pictures are off", "a worker runs on", "a call ran long"],
+    )]);
+    cx.run_until_parked();
+    assert_eq!(notice(&launcher, cx), None);
+}
+
+#[gpui::test]
 fn crashed_gadgets_come_before_the_other_problems(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);

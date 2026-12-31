@@ -230,12 +230,33 @@ impl FakeGadgets {
                 HostNoteKind::Pictures,
                 HostNoteKind::SqlWorker,
                 HostNoteKind::SlowCall,
+                HostNoteKind::ClipboardWatch,
             ];
             assert!(texts.len() <= kinds.len(), "a gadget has one note a kind");
             self.lock().status.entry(gid(id)).or_default().host_notes = kinds
                 .into_iter()
                 .zip(texts.into_iter().map(str::to_owned))
                 .collect();
+        }
+        self.announce();
+    }
+
+    /// Puts the note that the host cannot watch the clipboard on each of
+    /// `ids` and on no other gadget, and announces the change.
+    pub fn set_unwatched(&self, ids: impl IntoIterator<Item = &'static str>) {
+        self.set_status(|status| {
+            status.host_notes.remove(&HostNoteKind::ClipboardWatch);
+        });
+        for id in ids {
+            self.lock()
+                .status
+                .entry(gid(id))
+                .or_default()
+                .host_notes
+                .insert(
+                    HostNoteKind::ClipboardWatch,
+                    "Torchsnap cannot watch the clipboard: no clipboard service".to_owned(),
+                );
         }
         self.announce();
     }

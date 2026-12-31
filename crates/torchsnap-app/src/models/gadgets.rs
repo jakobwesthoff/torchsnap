@@ -30,7 +30,7 @@ use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
-use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
@@ -327,6 +327,12 @@ impl GadgetsModel {
         self.named(|status| status.crash.is_some())
     }
 
+    /// The gadgets the host cannot watch the clipboard for, as
+    /// `(id, name)` in id order.
+    pub fn gadgets_without_clipboard_watch(&self) -> Vec<(GadgetId, String)> {
+        self.named(cannot_watch_the_clipboard)
+    }
+
     /// The gadgets whose record `wanted` picks, as `(id, name)` in id
     /// order.
     fn named(&self, wanted: fn(&GadgetStatus) -> bool) -> Vec<(GadgetId, String)> {
@@ -370,7 +376,16 @@ impl GadgetsModel {
             .filter(|(_, status)| status.crash.is_some())
             .map(|(id, _)| crash_key(id));
         let skipped = self.load_failures.iter().map(load_failure_key);
-        failed.chain(crashed).chain(skipped).collect()
+        let unwatched = self
+            .status
+            .iter()
+            .filter(|(_, status)| cannot_watch_the_clipboard(status))
+            .map(|(id, _)| clipboard_watch_key(id));
+        failed
+            .chain(crashed)
+            .chain(skipped)
+            .chain(unwatched)
+            .collect()
     }
 
     pub fn is_retrying(&self, id: &GadgetId) -> bool {
@@ -448,6 +463,12 @@ impl GadgetsModel {
     }
 }
 
+fn cannot_watch_the_clipboard(status: &GadgetStatus) -> bool {
+    status
+        .host_notes
+        .contains_key(&HostNoteKind::ClipboardWatch)
+}
+
 /// The key of a failed start in the dismissed problems.
 pub fn start_failure_key(id: &GadgetId) -> String {
     id.to_string()
@@ -456,6 +477,11 @@ pub fn start_failure_key(id: &GadgetId) -> String {
 /// The key of a crash in the dismissed problems.
 pub fn crash_key(id: &GadgetId) -> String {
     format!("crash:{id}")
+}
+
+/// The key of a clipboard the host cannot watch in the dismissed problems.
+pub fn clipboard_watch_key(id: &GadgetId) -> String {
+    format!("clipboard-watch:{id}")
 }
 
 /// The key of a gadget the loader skipped in the dismissed problems. Such a
