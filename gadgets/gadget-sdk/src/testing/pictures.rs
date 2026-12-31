@@ -43,16 +43,5 @@ fn refusal_of(size: Option<u64>) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_blob_is_refused_when_it_is_missing_or_over_64_mib() {
-        assert_eq!(refusal_of(None).as_deref(), Some("is not stored"));
-        assert_eq!(refusal_of(Some(64 * 1024 * 1024)), None);
-        assert_eq!(
-            refusal_of(Some(64 * 1024 * 1024 + 1)).as_deref(),
-            Some("has 67108865 bytes, over the 64 MiB a picture may have")
-        );
-    }
-}
+#[path = "pictures_tests.rs"]
+mod tests;
