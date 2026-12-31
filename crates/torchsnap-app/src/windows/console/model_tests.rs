@@ -8,7 +8,7 @@ use torchsnap_base::console::{ThreadKey, ThreadKind};
 use super::*;
 use crate::models::gadgets::GadgetsModel;
 use crate::test_support::console::FakeConsole;
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 fn model(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Entity<ConsoleModel> {
@@ -64,7 +64,7 @@ fn model_with_gadgets(
     cx: &mut TestAppContext,
 ) -> (Entity<ConsoleModel>, Arc<FakeGadgets>, Entity<GadgetsModel>) {
     let console = FakeConsole::new();
-    let gadgets = FakeGadgets::new(loaded.iter().map(|id| native(id, id)).collect());
+    let gadgets = FakeGadgets::new(loaded.iter().map(|id| bundled(id, id)).collect());
     let (model, list) = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
         let list = gadgets_model(gadgets.clone(), settings, cx);
@@ -137,9 +137,9 @@ fn a_new_gadget_that_collides_with_nothing_moves_no_other(cx: &mut TestAppContex
     let before = positions(&model, &["calculator", "clipboard"], cx);
 
     gadgets.set_gadgets(vec![
-        native("calculator", "calculator"),
-        native("clipboard", "clipboard"),
-        native("bangs", "bangs"),
+        bundled("calculator", "calculator"),
+        bundled("clipboard", "clipboard"),
+        bundled("bangs", "bangs"),
     ]);
     list.update(cx, |list, cx| list.reread_list(cx));
     cx.run_until_parked();
@@ -157,9 +157,9 @@ fn installing_a_colliding_gadget_moves_only_that_one(cx: &mut TestAppContext) {
     );
 
     gadgets.set_gadgets(vec![
-        native("calculator", "calculator"),
-        native("clipboard", "clipboard"),
-        native("emoji", "emoji"),
+        bundled("calculator", "calculator"),
+        bundled("clipboard", "clipboard"),
+        bundled("emoji", "emoji"),
     ]);
     list.update(cx, |list, cx| list.reread_list(cx));
     cx.run_until_parked();

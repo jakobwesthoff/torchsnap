@@ -12,7 +12,6 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{
@@ -24,8 +23,8 @@ use torchsnap_ui_kit::tokens::{Align, Axis, Color, IconSize, Step, TextSize, Wei
 use torchsnap_ui_kit::{Actions, Icon, Primitive, Space};
 
 use super::{
-    FakeGadgets, FakeSettings, Settings, WINDOW_SIZE, check_both, fixture_gadgets, install_fixture,
-    keys, native,
+    FakeGadgets, FakeSettings, Settings, WINDOW_SIZE, bundled, check_both, fixture_gadgets,
+    install_fixture, keys,
 };
 use crate::ports::gadgets::GadgetDescription;
 use crate::test_support::repository_gadgets::manifest_of;
@@ -202,10 +201,9 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
     let mut described = fixture_gadgets();
     described.push(GadgetDescription {
         settings_page: manifest_of("app-torchsnap-dictionary").settings_page,
-        source: GadgetSourceKind::System,
-        version: Some("0.1.0".to_owned()),
+        version: "0.1.0".to_owned(),
         description: "Look up German and English words in the Ding word list".to_owned(),
-        ..native("app-torchsnap-dictionary", "Dictionary")
+        ..bundled("app-torchsnap-dictionary", "Dictionary")
     });
     let gadgets = FakeGadgets::new(described);
     let script = gadgets.clone();

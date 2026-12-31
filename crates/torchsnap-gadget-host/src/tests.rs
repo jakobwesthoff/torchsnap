@@ -23,7 +23,7 @@ fn a_load_failure_reason_is_the_root_cause_not_the_loader_steps() {
         .context("read the manifest")
         .context("build the gadget");
 
-    let failure = LoadFailure::new("Weather".to_owned(), None, error);
+    let failure = LoadFailure::new("Weather".to_owned(), "/gadgets/weather".into(), error);
 
     assert_eq!(failure.reason(), "manifest.toml is not valid");
 }
@@ -32,14 +32,18 @@ fn a_load_failure_reason_is_the_root_cause_not_the_loader_steps() {
 fn a_load_failure_reason_is_one_trimmed_line() {
     let error = anyhow::anyhow!("  TOML parse error at line 1\n  | broken\n");
 
-    let failure = LoadFailure::new("Weather".to_owned(), None, error);
+    let failure = LoadFailure::new("Weather".to_owned(), "/gadgets/weather".into(), error);
 
     assert_eq!(failure.reason(), "TOML parse error at line 1");
 }
 
 #[test]
 fn a_load_failure_reason_of_an_empty_message_is_empty() {
-    let failure = LoadFailure::new("Weather".to_owned(), None, anyhow::anyhow!(""));
+    let failure = LoadFailure::new(
+        "Weather".to_owned(),
+        "/gadgets/weather".into(),
+        anyhow::anyhow!(""),
+    );
 
     assert_eq!(failure.reason(), "");
 }
@@ -49,7 +53,11 @@ fn a_load_failure_keeps_the_whole_chain_and_the_typed_cause() {
     let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
     let error = anyhow::Error::new(io).context("open the archive");
 
-    let failure = LoadFailure::new("notes.tsgadget".to_owned(), None, error);
+    let failure = LoadFailure::new(
+        "notes.tsgadget".to_owned(),
+        "/gadgets/notes.tsgadget".into(),
+        error,
+    );
 
     assert_eq!(failure.error.to_string(), "open the archive: no such file");
     assert!(torchsnap_base::error::find_source::<std::io::Error>(&**failure.error).is_some());
@@ -723,7 +731,7 @@ fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSl
 }
 
 /// Helper to wrap mock gadgets in `GadgetSlot`. Tests
-/// default slots to `GadgetSourceKind::Builtin` since
+/// default slots to `GadgetSourceKind::System` since
 /// they exercise host routing logic, not source-kind
 /// plumbing — dedicated tests below cover the source-kind
 /// path.
@@ -732,7 +740,7 @@ fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
         .into_iter()
         .map(|p| {
             let enabled = p.enabled;
-            let slot = test_slot(Arc::new(p), GadgetSourceKind::Builtin);
+            let slot = test_slot(Arc::new(p), GadgetSourceKind::System);
             slot.enabled.store(enabled, Ordering::Relaxed);
             slot
         })
@@ -846,7 +854,7 @@ fn of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix() {
 fn the_loser_of_a_prefix_keeps_its_other_prefixes() {
     let slots = vec![
         kind_slot("user", &["!", "u:"], GadgetSourceKind::User),
-        kind_slot("bundled", &["!"], GadgetSourceKind::Builtin),
+        kind_slot("bundled", &["!"], GadgetSourceKind::System),
     ];
 
     let (gadget, prefix) = find_prefix_match(&slots, "u:x").expect("the user's own prefix");
@@ -1026,11 +1034,7 @@ fn a_gadget_lists_its_search_prefixes_before_its_view_prefixes() {
 
 #[test]
 fn a_gadget_lists_the_prefixes_it_claims_and_owns() {
-    let slots = vec![kind_slot(
-        "calc",
-        &["=", "calc:"],
-        GadgetSourceKind::Builtin,
-    )];
+    let slots = vec![kind_slot("calc", &["=", "calc:"], GadgetSourceKind::System)];
 
     assert_eq!(
         claims(&slots, "calc"),
@@ -1042,7 +1046,7 @@ fn a_gadget_lists_the_prefixes_it_claims_and_owns() {
 fn the_loser_of_a_prefix_lists_it_with_the_gadget_that_owns_it() {
     let slots = vec![
         kind_slot("user", &["!", "u:"], GadgetSourceKind::User),
-        kind_slot("bundled", &["!"], GadgetSourceKind::Builtin),
+        kind_slot("bundled", &["!"], GadgetSourceKind::System),
     ];
 
     assert_eq!(
@@ -1057,7 +1061,7 @@ fn the_loser_of_a_prefix_lists_it_with_the_gadget_that_owns_it() {
 
 #[test]
 fn a_gadget_that_is_off_or_unknown_lists_no_prefixes() {
-    let slots = vec![kind_slot("calc", &["="], GadgetSourceKind::Builtin)];
+    let slots = vec![kind_slot("calc", &["="], GadgetSourceKind::System)];
     slots[0].enabled.store(false, Ordering::SeqCst);
 
     assert!(claims(&slots, "calc").is_empty());
@@ -1228,7 +1232,6 @@ fn source_id_propagated_to_entries() {
 #[test]
 fn slot_preserves_every_source_kind_variant() {
     for kind in [
-        GadgetSourceKind::Builtin,
         GadgetSourceKind::System,
         GadgetSourceKind::User,
         GadgetSourceKind::Dev,
@@ -1250,7 +1253,7 @@ fn settings_pages_list_only_the_gadgets_that_declare_one() {
         ),
         test_slot(
             Arc::new(MockGadget::new("without-page")),
-            GadgetSourceKind::Builtin,
+            GadgetSourceKind::System,
         ),
     ];
     let pages = settings_pages_of(&slots);
@@ -1827,7 +1830,7 @@ pub(crate) mod setting_dispatch {
         let clock = FakeClock::new();
         let slot = GadgetSlot::new(
             Arc::clone(&gadget) as Arc<dyn Gadget>,
-            GadgetSourceKind::Builtin,
+            GadgetSourceKind::System,
             SlotLinks {
                 status: Arc::clone(&status),
                 store: Arc::clone(&store) as Arc<dyn SettingsStore>,

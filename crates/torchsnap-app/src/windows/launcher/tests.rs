@@ -965,10 +965,10 @@ fn launcher_with_store<'a>(
     Arc<crate::test_support::gadgets::FakeGadgets>,
     &'a mut VisualTestContext,
 ) {
-    use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+    use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
     let fake = FakeGadgets::new(vec![
-        native("app-torchsnap-clipboard-manager", "Clipboard"),
-        native("app-torchsnap-launcher", "App Launcher"),
+        bundled("app-torchsnap-clipboard-manager", "Clipboard"),
+        bundled("app-torchsnap-launcher", "App Launcher"),
     ]);
     fake.set_failures(failures.iter().copied());
     fake.set_load_failures(load_failures);
@@ -1586,7 +1586,7 @@ fn a_crashed_gadget_that_is_always_on_is_not_said_to_be_off(cx: &mut TestAppCont
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
     let commands = crate::ports::gadgets::GadgetDescription {
         always_on: true,
-        ..crate::test_support::gadgets::native("commands", "Torchsnap Commands")
+        ..crate::test_support::gadgets::bundled("commands", "Torchsnap Commands")
     };
     fake.set_gadgets(vec![commands]);
     cx.update(|_, cx| {
@@ -2720,7 +2720,7 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
     let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
     cx.update(|cx| {
         let fake = crate::test_support::gadgets::FakeGadgets::new(vec![
-            crate::test_support::gadgets::native("calc", "Calculator"),
+            crate::test_support::gadgets::bundled("calc", "Calculator"),
         ]);
         let settings = test_settings(cx);
         let model = crate::test_support::gadgets::gadgets_model(fake, settings, cx);

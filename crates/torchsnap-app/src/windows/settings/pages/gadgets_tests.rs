@@ -17,7 +17,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::PortError;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::install::{FakeInstall, install_model, pending_gadget, request};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
@@ -46,7 +46,7 @@ fn row_texts_are_unique_across_rows_and_parts() {
 fn description(id: &str, name: &str, source: GadgetSourceKind) -> GadgetDescription {
     GadgetDescription {
         source,
-        ..native(id, name)
+        ..bundled(id, name)
     }
 }
 
@@ -55,7 +55,7 @@ fn row(source: GadgetSourceKind, change: Option<PendingGadget>) -> GadgetRow {
         id: gid("weather"),
         name: "Weather".to_owned(),
         description: String::new(),
-        icon: GadgetIconRef::Iconify("heroicons:cube"),
+        icon: GadgetIcon::Hero("cube".to_owned()),
         source,
         always_on: false,
         version: Some("1.0.0".to_owned()),
@@ -78,7 +78,7 @@ fn change(kind: PendingKind, version: Option<&str>, previous: Option<&str>) -> P
 #[test]
 fn loaded_gadgets_come_first_in_the_hosts_order_and_installs_follow_by_name() {
     let gadgets = [
-        description("zeta", "Zeta", GadgetSourceKind::Builtin),
+        description("zeta", "Zeta", GadgetSourceKind::System),
         description("alpha", "Alpha", GadgetSourceKind::System),
     ];
     let pending = HashMap::from([
@@ -94,6 +94,7 @@ fn loaded_gadgets_come_first_in_the_hosts_order_and_installs_follow_by_name() {
     assert!(rows[0].loaded && rows[0].change.is_none());
     assert!(rows[1].loaded && rows[1].change.is_some());
     assert!(!rows[2].loaded && rows[2].source == GadgetSourceKind::User);
+    assert!(matches!(&rows[2].icon, GadgetIcon::Hero(name) if name == "puzzle-piece"));
 }
 
 fn pending_named(name: &str) -> PendingGadget {
@@ -108,6 +109,17 @@ fn a_gadget_the_host_does_not_list_has_no_row() {
     // Core drops a gadget without a source kind from the list, so
     // the page has nothing to show for it.
     assert!(rows(&[], &HashMap::new()).is_empty());
+}
+
+#[test]
+fn a_loaded_row_has_the_running_version_and_a_waiting_install_has_none() {
+    let gadgets = [description("zeta", "Zeta", GadgetSourceKind::System)];
+    let pending = HashMap::from([(gid("yarn"), pending_named("Yarn"))]);
+
+    let rows = rows(&gadgets, &pending);
+
+    let versions: Vec<Option<&str>> = rows.iter().map(|row| row.version.as_deref()).collect();
+    assert_eq!(versions, [Some("1.0.0"), None]);
 }
 
 #[test]
@@ -159,11 +171,6 @@ fn the_version_is_the_running_one_or_the_change_of_version() {
         version(Some(change(PendingKind::Installed, Some("1.0.0"), None))).as_deref(),
         Some("1.0.0")
     );
-    let native = GadgetRow {
-        version: None,
-        ..row(GadgetSourceKind::Builtin, None)
-    };
-    assert_eq!(version_text(&native), None);
 }
 
 #[test]
@@ -241,32 +248,17 @@ fn the_trailing_slot_holds_uninstall_or_the_source_badge_and_stays_empty_for_a_r
         trailing(&row(GadgetSourceKind::User, None)),
         Trailing::Uninstall
     );
-    for kind in [
-        GadgetSourceKind::Builtin,
-        GadgetSourceKind::System,
-        GadgetSourceKind::Dev,
+    for (kind, badge) in [
+        (GadgetSourceKind::System, Trailing::Bundled),
+        (GadgetSourceKind::Dev, Trailing::Dev),
     ] {
-        assert_eq!(trailing(&row(kind, None)), Trailing::Badge(kind));
+        assert_eq!(trailing(&row(kind, None)), badge);
         let fixed = GadgetRow {
             always_on: true,
             ..row(kind, None)
         };
         assert_eq!(trailing(&fixed), Trailing::AlwaysOn);
     }
-}
-
-#[test]
-fn every_source_badge_has_a_label_and_a_reason() {
-    let labels: Vec<&str> = [
-        GadgetSourceKind::Builtin,
-        GadgetSourceKind::System,
-        GadgetSourceKind::User,
-        GadgetSourceKind::Dev,
-    ]
-    .into_iter()
-    .map(|kind| badge_text(kind).0)
-    .collect();
-    assert_eq!(labels, ["Built-in", "Bundled", "User", "Dev"]);
 }
 
 #[test]
@@ -295,20 +287,13 @@ fn the_permission_line_names_the_groups_and_flags_broad_access() {
     let groups = group_permissions(&items, &[], Platform::MacOs);
 
     assert_eq!(
-        permission_summary(GadgetSourceKind::User, &groups),
+        permission_summary(&groups),
         PermissionSummary::Groups {
             titles: vec!["Runs programs", "Clipboard"],
             broad: true,
         }
     );
-    assert_eq!(
-        permission_summary(GadgetSourceKind::User, &[]),
-        PermissionSummary::None
-    );
-    assert_eq!(
-        permission_summary(GadgetSourceKind::Builtin, &groups),
-        PermissionSummary::NotListed
-    );
+    assert_eq!(permission_summary(&[]), PermissionSummary::None);
 }
 
 // =========================================================
@@ -502,13 +487,15 @@ fn gadgets_that_cannot_be_removed_have_a_badge_and_no_button(cx: &mut TestAppCon
     app(
         cx,
         vec![
-            description("clipboard-manager", "Clipboard", GadgetSourceKind::Builtin),
-            description("calculator", "Calculator", GadgetSourceKind::System),
+            description("clipboard-manager", "Clipboard", GadgetSourceKind::System),
+            description("calculator", "Calculator", GadgetSourceKind::Dev),
         ],
         Vec::new(),
         Vec::new(),
     );
     let mut cx = open_gadgets(cx);
+    assert!(has(&mut cx, "badge-Bundled", "clipboard-manager"));
+    assert!(has(&mut cx, "badge-Dev", "calculator"));
     for id in ["clipboard-manager", "calculator"] {
         assert!(has(&mut cx, "switch", id));
         assert!(!has(&mut cx, "uninstall", id));
@@ -623,11 +610,7 @@ fn the_banner_of_a_failed_load_in_the_gadgets_directory_uninstalls_it(cx: &mut T
     fail_to_load(
         &rig,
         &mut cx,
-        vec![load_failure_at(
-            "Weather",
-            Some(&path),
-            "version is no semver",
-        )],
+        vec![load_failure_at("Weather", &path, "version is no semver")],
     );
 
     let button = cx
@@ -652,7 +635,7 @@ fn a_double_click_on_the_uninstall_of_a_failed_load_makes_one_call(cx: &mut Test
         &mut cx,
         vec![load_failure_at(
             "Weather",
-            Some(&unloaded_archive("weather")),
+            &unloaded_archive("weather"),
             "version is no semver",
         )],
     );
@@ -688,26 +671,25 @@ fn the_banner_of_a_failure_that_is_no_archive_of_the_gadgets_directory_offers_no
         &rig,
         &mut cx,
         vec![
-            load_failure_at("No path", None, "compiled in"),
             load_failure_at(
                 "Elsewhere",
-                Some(Path::new("/elsewhere/gadgets/weather.torchsnap")),
+                Path::new("/elsewhere/gadgets/weather.torchsnap"),
                 "not valid",
             ),
             load_failure_at(
                 "Directory form",
-                Some(Path::new("/data/gadgets/weather")),
+                Path::new("/data/gadgets/weather"),
                 "not valid",
             ),
             load_failure_at(
                 "Backup",
-                Some(Path::new("/data/gadgets/.weather.torchsnap.prev")),
+                Path::new("/data/gadgets/.weather.torchsnap.prev"),
                 "not valid",
             ),
         ],
     );
 
-    for index in 0..4 {
+    for index in 0..3 {
         assert!(
             cx.debug_bounds(leak(format!("gadget-load-failure-{index}")))
                 .is_some(),
@@ -736,7 +718,7 @@ fn the_banner_of_a_failed_load_whose_id_a_loaded_gadget_has_offers_no_uninstall(
         &mut cx,
         vec![load_failure_at(
             "Weather",
-            Some(&unloaded_archive("weather")),
+            &unloaded_archive("weather"),
             "the name is taken",
         )],
     );
@@ -756,7 +738,7 @@ fn a_failed_load_removed_on_restart_gives_its_banner_to_a_row(cx: &mut TestAppCo
         &mut cx,
         vec![load_failure_at(
             "Weather",
-            Some(&unloaded_archive("weather")),
+            &unloaded_archive("weather"),
             "version is no semver",
         )],
     );

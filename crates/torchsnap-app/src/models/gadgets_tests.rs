@@ -13,7 +13,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
 use super::*;
 use crate::ports::settings::SettingsPort;
-use crate::test_support::gadgets::{FakeGadgets, load_failure, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, load_failure};
 use crate::test_support::settings::FakeSettings;
 
 /// The click on an action's button.
@@ -35,8 +35,8 @@ struct Rig {
 
 fn rig(settings: &[(&'static str, serde_json::Value)], cx: &mut TestAppContext) -> Rig {
     let gadgets = FakeGadgets::new(vec![
-        native("app-torchsnap-clipboard-manager", "Clipboard"),
-        native("app-torchsnap-launcher", "App Launcher"),
+        bundled("app-torchsnap-clipboard-manager", "Clipboard"),
+        bundled("app-torchsnap-launcher", "App Launcher"),
     ]);
     let store: Arc<dyn SettingsPort> = FakeSettings::new(settings.iter().cloned());
     let port: Arc<dyn GadgetsPort> = gadgets.clone();
@@ -316,7 +316,7 @@ fn a_skipped_gadget_reads_name_could_not_be_loaded_reason() {
 fn a_skipped_gadget_reads_the_root_cause_not_the_loader_steps() {
     let failure = LoadFailure::new(
         "Weather".to_owned(),
-        None,
+        "/gadgets/weather".into(),
         anyhow::anyhow!("manifest.toml is not valid").context("build the bridge"),
     );
 
@@ -717,9 +717,9 @@ use crate::test_support::pools::PrivatePool;
 /// `decode_pool`.
 fn rig_on(pool: BlockingPool, decode_pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
     let gadgets = FakeGadgets::new(vec![
-        native("app-torchsnap-clipboard-manager", "Clipboard"),
-        native("app-torchsnap-launcher", "App Launcher"),
-        native("app-torchsnap-bangs", "Bangs"),
+        bundled("app-torchsnap-clipboard-manager", "Clipboard"),
+        bundled("app-torchsnap-launcher", "App Launcher"),
+        bundled("app-torchsnap-bangs", "Bangs"),
     ]);
     let store: Arc<dyn SettingsPort> = FakeSettings::new([]);
     let port: Arc<dyn GadgetsPort> = gadgets.clone();

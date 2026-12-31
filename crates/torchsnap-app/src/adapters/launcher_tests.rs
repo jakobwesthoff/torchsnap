@@ -795,7 +795,7 @@ fn launcher_over<G: Gadget + 'static>(
                 context,
                 None,
                 |_caps| Ok(gadget),
-                GadgetSourceKind::Builtin,
+                GadgetSourceKind::System,
             )
             .expect("the gadget registers");
         },

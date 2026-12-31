@@ -437,7 +437,7 @@ fn the_ring_of_a_control_in_a_dimmed_gadget_row_is_not_faded(cx: &mut TestAppCon
     // and the Retry button of its failed start stay live.
     let (_, gadgets, mut cx) = open_over(
         cx,
-        vec![crate::test_support::gadgets::native("weather", "Weather")],
+        vec![crate::test_support::gadgets::bundled("weather", "Weather")],
         Vec::new(),
         vec![("weather", pending_gadget(PendingKind::Reinstalled))],
     );

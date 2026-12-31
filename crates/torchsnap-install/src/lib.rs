@@ -36,9 +36,9 @@
 //!
 //! 1. Decide the same way (`decision::decide_uninstall`):
 //!    user gadgets, installs made since startup and an archive on
-//!    disk that did not load can be removed, built-in, system and
-//!    dev gadgets cannot. The Gadgets page offers the last one on
-//!    the banner of a failed load (`GadgetInstaller::uninstall_unloaded`).
+//!    disk that did not load can be removed, system and dev gadgets
+//!    cannot. The Gadgets page offers the last one on the banner
+//!    of a failed load (`GadgetInstaller::uninstall_unloaded`).
 //! 2. Remove the archive and the directory form, and leave an uninstall
 //!    marker for an archive that was on disk at startup, loaded or not
 //!    (`archive_ops::remove_user_gadget`).
@@ -225,8 +225,7 @@ impl GadgetInstaller {
         &self.registered
     }
 
-    /// Uninstall a user-installed gadget. Rejects built-in, system and
-    /// dev gadgets.
+    /// Uninstall a user-installed gadget. Rejects system and dev gadgets.
     pub fn uninstall(&self, gadget_id: &GadgetId) -> anyhow::Result<UninstallResult> {
         let mut pending = self.lock_pending();
         let result = uninstall(&self.paths, &self.registered, &mut pending, gadget_id);

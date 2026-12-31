@@ -1799,16 +1799,16 @@ fn launcher_crash_notice(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
         move |cx: &mut App| {
-            use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+            use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             let fake = FakeGadgets::new(vec![
-                native("clipboard-manager", "Clipboard"),
-                native("app-launcher", "App Launcher"),
-                native("weather", "Weather"),
-                native("notes", "Notes"),
+                bundled("clipboard-manager", "Clipboard"),
+                bundled("app-launcher", "App Launcher"),
+                bundled("weather", "Weather"),
+                bundled("notes", "Notes"),
             ]);
             fake.set_crashes(crashed.iter().copied());
             let gadgets = gadgets_model(fake, settings.clone(), cx);

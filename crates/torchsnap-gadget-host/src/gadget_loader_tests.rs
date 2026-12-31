@@ -700,12 +700,7 @@ fn failure_at(fixture: &Fixture, folder: &str) -> Option<crate::LoadFailure> {
         .host
         .load_failures()
         .iter()
-        .find(|failure| {
-            failure
-                .path
-                .as_deref()
-                .is_some_and(|path| path.ends_with(&suffix))
-        })
+        .find(|failure| failure.path.ends_with(&suffix))
         .cloned()
 }
 
@@ -1020,12 +1015,7 @@ fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_lin
         .host
         .load_failures()
         .iter()
-        .filter(|failure| {
-            failure
-                .path
-                .as_deref()
-                .is_some_and(|path| path.ends_with("gadgets/broken"))
-        })
+        .filter(|failure| failure.path.ends_with("gadgets/broken"))
         .collect();
     assert_eq!(failures.len(), 1, "{failures:#?}");
     assert_eq!(failures[0].name, "broken");
@@ -1093,12 +1083,7 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
         .host
         .load_failures()
         .iter()
-        .filter(|failure| {
-            failure
-                .path
-                .as_deref()
-                .is_some_and(|path| path.ends_with("gadgets/minimal-gadget"))
-        })
+        .filter(|failure| failure.path.ends_with("gadgets/minimal-gadget"))
         .collect();
     assert_eq!(failures.len(), 1, "{failures:#?}");
     assert_eq!(failures[0].name, "Minimal Test Gadget");
@@ -1296,14 +1281,12 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
     .expect("scan succeeds");
 
     assert!(
-        fixture.host.load_failures().iter().all(|failure| !failure
-            .path
-            .as_deref()
-            .is_some_and(|path| path.ends_with("minimal-gadget"))
-            && !failure
-                .path
-                .as_deref()
-                .is_some_and(|path| path.ends_with("minimal-gadget-copy"))),
+        fixture
+            .host
+            .load_failures()
+            .iter()
+            .all(|failure| !failure.path.ends_with("minimal-gadget")
+                && !failure.path.ends_with("minimal-gadget-copy")),
         "{:#?}",
         fixture.host.load_failures()
     );

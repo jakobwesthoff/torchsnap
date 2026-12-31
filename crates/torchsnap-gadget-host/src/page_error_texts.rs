@@ -41,7 +41,7 @@ fn reason(manifest: &str) -> String {
     let error: anyhow::Error = Manifest::parse(&minimal(manifest))
         .expect_err(manifest)
         .into();
-    LoadFailure::new("test".into(), None, error).reason()
+    LoadFailure::new("test".into(), "/gadgets/test".into(), error).reason()
 }
 
 const AT: &str = "invalid settings page: section 1 \"Main\", item 1";

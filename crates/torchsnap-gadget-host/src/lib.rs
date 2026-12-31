@@ -943,16 +943,15 @@ pub struct LoadFailure {
     /// The manifest's gadget name when the manifest was read, else the
     /// name of the file or folder that failed.
     pub name: String,
-    /// The archive or folder the gadget came from; none for a gadget
-    /// compiled into the binary.
-    pub path: Option<std::path::PathBuf>,
+    /// The archive or folder the gadget came from.
+    pub path: std::path::PathBuf,
     /// What went wrong, with the loader steps and the typed cause kept.
     /// Views word it with [`LoadFailure::reason`].
     pub error: SharedError,
 }
 
 impl LoadFailure {
-    pub fn new(name: String, path: Option<std::path::PathBuf>, error: anyhow::Error) -> Self {
+    pub fn new(name: String, path: std::path::PathBuf, error: anyhow::Error) -> Self {
         Self {
             name,
             path,

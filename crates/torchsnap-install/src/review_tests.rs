@@ -918,7 +918,7 @@ fn a_replace_review_carries_both_versions_and_their_relation() {
 #[test]
 fn a_rejected_review_carries_the_reason() {
     let decision = InstallDecision::Reject {
-        reason: "Built-in gadgets cannot be replaced.".to_string(),
+        reason: "Bundled gadgets cannot be replaced.".to_string(),
         detail: None,
     };
 
@@ -932,7 +932,7 @@ fn a_rejected_review_carries_the_reason() {
     assert_eq!(
         review.action,
         ReviewAction::Reject {
-            reason: "Built-in gadgets cannot be replaced.".to_string(),
+            reason: "Bundled gadgets cannot be replaced.".to_string(),
             detail: None,
         }
     );

@@ -51,23 +51,16 @@ fn each_gadget_has_the_source_and_version_of_its_kind() {
     assert_eq!(clipboard.source, GadgetSourceKind::System);
     assert_eq!(
         clipboard.version,
-        Some(
-            manifest_of("app-torchsnap-clipboard-manager")
-                .gadget
-                .version
-        )
+        manifest_of("app-torchsnap-clipboard-manager")
+            .gadget
+            .version
     );
 
     let calculator = named(&listed, "Calculator");
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(
-        calculator.version.as_deref(),
-        Some(
-            manifest_of("app-torchsnap-calculator")
-                .gadget
-                .version
-                .as_str()
-        )
+        calculator.version,
+        manifest_of("app-torchsnap-calculator").gadget.version
     );
 
     let zerotier = named(&listed, "ZeroTier");

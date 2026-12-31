@@ -35,7 +35,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 #[cfg(test)]
 use crate::ports::launcher::{UpdateEntry, ViewImages, ViewMessage, ViewTree};
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{
     FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
@@ -206,19 +206,18 @@ fn tools_tree() -> std::sync::Arc<crate::ports::launcher::ViewTree> {
 fn fixture_gadgets() -> Vec<GadgetDescription> {
     let described = |id: &str, name: &str, description: &str| GadgetDescription {
         description: description.to_owned(),
-        ..native(id, name)
+        ..bundled(id, name)
     };
     vec![
         GadgetDescription {
             settings_page: Some(calculator_page()),
-            source: GadgetSourceKind::System,
-            version: Some("0.18.0".to_owned()),
+            version: "0.18.0".to_owned(),
             ..described("calculator", "Calculator", "Evaluates expressions")
         },
         GadgetDescription {
             settings_page: Some(weather_page()),
             source: GadgetSourceKind::User,
-            version: Some("1.2.0".to_owned()),
+            version: "1.2.0".to_owned(),
             ..described("weather", "Weather", "Shows the forecast for a city")
         },
         GadgetDescription {
@@ -522,7 +521,7 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
             let gadgets = FakeGadgets::new(fixture_gadgets());
             gadgets.set_load_failures(vec![crate::test_support::gadgets::load_failure_at(
                 "Tides",
-                Some(&crate::test_support::install::unloaded_archive("tides")),
+                &crate::test_support::install::unloaded_archive("tides"),
                 "version `nightly` is not a semantic version",
             )]);
             install_fixture(&resources_path, store, gadgets, cx);
@@ -703,7 +702,7 @@ fn settings_gadget_page_crash() {
 }
 
 #[test]
-fn settings_builtin_gadget_page() {
+fn settings_bundled_gadget_page() {
     check("calculator");
 }
 
@@ -987,10 +986,9 @@ mod docs_review;
 fn an_always_on_gadget(gadgets: &FakeGadgets) {
     let commands = GadgetDescription {
         description: "Controls Torchsnap from the launcher".to_owned(),
-        source: GadgetSourceKind::System,
-        version: Some("0.18.0".to_owned()),
+        version: "0.18.0".to_owned(),
         always_on: true,
-        ..native("commands", "Torchsnap Commands")
+        ..bundled("commands", "Torchsnap Commands")
     };
     gadgets.set_gadgets(std::iter::once(commands).chain(fixture_gadgets()).collect());
 }

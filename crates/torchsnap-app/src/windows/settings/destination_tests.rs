@@ -3,13 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_support::gadgets::native;
+use crate::test_support::gadgets::bundled;
 use crate::test_support::ids::gid;
 
 fn gadgets() -> Vec<GadgetDescription> {
     vec![
-        native("app-torchsnap-calculator", "Calculator"),
-        native("general", "Shadows a page"),
+        bundled("app-torchsnap-calculator", "Calculator"),
+        bundled("general", "Shadows a page"),
     ]
 }
 

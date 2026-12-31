@@ -487,10 +487,7 @@ pub fn clipboard_watch_key(id: &GadgetId) -> String {
 /// The key of a gadget the loader skipped in the dismissed problems. Such a
 /// gadget has no id, so its path stands in.
 pub fn load_failure_key(failure: &LoadFailure) -> String {
-    match &failure.path {
-        Some(path) => format!("load:{}", path.display()),
-        None => format!("load:{}", failure.name),
-    }
+    format!("load:{}", failure.path.display())
 }
 
 /// What the launcher notice and the Gadgets page say about a gadget the

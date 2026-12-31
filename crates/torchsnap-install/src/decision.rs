@@ -160,17 +160,9 @@ pub fn decide_install(
         };
     }
 
-    // Built-in, system and dev ids are never installable, whatever
-    // happened in this session.
+    // System and dev ids are never installable, whatever happened in
+    // this session.
     let registered_user = match registered {
-        Some(Registration::Builtin) => {
-            return InstallDecision::Reject {
-                reason: format!(
-                    "A built-in gadget with id `{gadget_id}` already exists. Built-in gadgets cannot be replaced."
-                ),
-                detail: None,
-            };
-        }
         Some(Registration::System) => {
             return InstallDecision::Reject {
                 reason: format!(
@@ -289,7 +281,6 @@ pub fn decide_uninstall(
     archive_present: bool,
 ) -> UninstallDecision {
     let kind = match registered {
-        Some(Registration::Builtin) => Some("built-in"),
         Some(Registration::System) => Some("bundled"),
         Some(Registration::Dev) => Some("development"),
         Some(Registration::User { .. }) | None => None,

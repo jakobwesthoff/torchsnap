@@ -324,11 +324,8 @@ fn refuse_gadget(
         "Could not load {}: {error:#}",
         path.display()
     );
-    ctx.host.record_load_failure(crate::LoadFailure::new(
-        name,
-        Some(path.to_path_buf()),
-        error,
-    ));
+    ctx.host
+        .record_load_failure(crate::LoadFailure::new(name, path.to_path_buf(), error));
 }
 
 /// Host state shared across every gadget discovered during a

@@ -10,7 +10,6 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::theme::IconStep;
 
 use crate::models::gadgets::GadgetsModel;
-use crate::ports::gadgets::GadgetIconRef;
 use crate::ports::launcher::{IconBytes, IconFormat};
 use crate::shared::launcher_parts::icons;
 
@@ -28,16 +27,12 @@ enum Picture<'a> {
     Fallback,
 }
 
-fn picture(icon: &GadgetIconRef) -> Picture<'_> {
+fn picture(icon: &GadgetIcon) -> Picture<'_> {
     match icon {
-        GadgetIconRef::Iconify(name) => match name.strip_prefix("heroicons:") {
-            Some(hero) => Picture::Hero(hero),
-            None => Picture::Fallback,
-        },
-        GadgetIconRef::Manifest(GadgetIcon::Hero(name)) => Picture::Hero(name),
-        GadgetIconRef::Manifest(GadgetIcon::Emoji(emoji)) if emoji.is_empty() => Picture::Fallback,
-        GadgetIconRef::Manifest(GadgetIcon::Emoji(emoji)) => Picture::Emoji(emoji),
-        GadgetIconRef::Manifest(GadgetIcon::Asset(_) | GadgetIcon::Data(_)) => Picture::Image,
+        GadgetIcon::Hero(name) => Picture::Hero(name),
+        GadgetIcon::Emoji(emoji) if emoji.is_empty() => Picture::Fallback,
+        GadgetIcon::Emoji(emoji) => Picture::Emoji(emoji),
+        GadgetIcon::Asset(_) | GadgetIcon::Data(_) => Picture::Image,
     }
 }
 
@@ -155,7 +150,7 @@ pub fn decode_image(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
 pub fn gadget_icon(
     gadgets: &Entity<GadgetsModel>,
     id: &GadgetId,
-    icon: &GadgetIconRef,
+    icon: &GadgetIcon,
     size: IconStep,
     scale: f32,
     cx: &mut App,

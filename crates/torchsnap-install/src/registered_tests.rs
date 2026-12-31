@@ -16,8 +16,9 @@ fn user_gadgets_carry_their_manifest_and_source_form() {
         (gid("weather"), GadgetSourceKind::User),
         (
             gid("app-torchsnap-clipboard-manager"),
-            GadgetSourceKind::Builtin,
+            GadgetSourceKind::System,
         ),
+        (gid("notes"), GadgetSourceKind::Dev),
     ]);
     let sources = HashMap::from([(gid("weather"), source)]);
 
@@ -29,7 +30,11 @@ fn user_gadgets_carry_their_manifest_and_source_form() {
     ));
     assert!(matches!(
         registered.get(&gid("app-torchsnap-clipboard-manager")),
-        Some(Registration::Builtin)
+        Some(Registration::System)
+    ));
+    assert!(matches!(
+        registered.get(&gid("notes")),
+        Some(Registration::Dev)
     ));
 }
 

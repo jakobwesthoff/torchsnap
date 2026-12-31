@@ -5,26 +5,14 @@
 use super::*;
 
 #[test]
-fn a_native_gadgets_iconify_name_names_a_heroicon() {
-    let icon = GadgetIconRef::Iconify("heroicons:cog-8-tooth");
-    assert_eq!(picture(&icon), Picture::Hero("cog-8-tooth"));
-}
-
-#[test]
-fn an_iconify_name_of_another_set_has_no_picture() {
-    let icon = GadgetIconRef::Iconify("mdi:cog");
-    assert_eq!(picture(&icon), Picture::Fallback);
-}
-
-#[test]
 fn a_manifests_heroicon_names_a_heroicon() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Hero("calculator".to_owned()));
+    let icon = GadgetIcon::Hero("calculator".to_owned());
     assert_eq!(picture(&icon), Picture::Hero("calculator"));
 }
 
 #[test]
 fn a_manifests_image_asset_names_an_image_file() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Asset("assets/icon.webp".to_owned()));
+    let icon = GadgetIcon::Asset("assets/icon.webp".to_owned());
     assert_eq!(picture(&icon), Picture::Image);
 }
 
@@ -52,19 +40,19 @@ fn base64_of(bytes: &[u8]) -> String {
 
 #[test]
 fn a_manifests_emoji_icon_names_a_character() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Emoji("🧮".to_owned()));
+    let icon = GadgetIcon::Emoji("🧮".to_owned());
     assert_eq!(picture(&icon), Picture::Emoji("🧮"));
 }
 
 #[test]
 fn an_emoji_icon_without_a_character_has_no_picture() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Emoji(String::new()));
+    let icon = GadgetIcon::Emoji(String::new());
     assert_eq!(picture(&icon), Picture::Fallback);
 }
 
 #[test]
 fn a_manifests_data_url_names_an_image() {
-    let icon = GadgetIconRef::Manifest(GadgetIcon::Data("data:image/png;base64,AAAA".to_owned()));
+    let icon = GadgetIcon::Data("data:image/png;base64,AAAA".to_owned());
     assert_eq!(picture(&icon), Picture::Image);
 }
 

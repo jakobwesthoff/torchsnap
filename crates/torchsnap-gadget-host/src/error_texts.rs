@@ -24,7 +24,7 @@ fn rejected(extra: &str) -> String {
 /// The text the Gadgets page shows for the same manifest.
 fn reason(extra: &str) -> String {
     let error: anyhow::Error = Manifest::parse(&minimal(extra)).expect_err(extra).into();
-    LoadFailure::new("test".into(), None, error).reason()
+    LoadFailure::new("test".into(), "/gadgets/test".into(), error).reason()
 }
 
 // =========================================================
@@ -830,7 +830,10 @@ fn a_version_that_is_no_semantic_version() {
     let text = "invalid `gadget.version`: `latest` is not a semantic version such as `1.2.0`: \
                 unexpected character 'l' while parsing major version number";
     assert_eq!(format!("{error:#}"), text);
-    assert_eq!(LoadFailure::new("test".into(), None, error).reason(), text);
+    assert_eq!(
+        LoadFailure::new("test".into(), "/gadgets/test".into(), error).reason(),
+        text
+    );
 }
 
 /// The whole text names the key and the keys the table knows; the

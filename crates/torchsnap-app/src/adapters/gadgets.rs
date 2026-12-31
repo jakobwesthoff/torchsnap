@@ -22,7 +22,7 @@ use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use crate::adapters::launcher::open_core_view;
 use crate::bridge::pump;
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
@@ -57,8 +57,8 @@ pub(crate) fn describe(
             Some(GadgetDescription {
                 name: manifest.gadget.name.clone(),
                 description: manifest.gadget.description.clone(),
-                icon: GadgetIconRef::Manifest(manifest.gadget.icon.clone()),
-                version: Some(manifest.gadget.version.clone()),
+                icon: manifest.gadget.icon.clone(),
+                version: manifest.gadget.version.clone(),
                 source,
                 always_on: is_always_on(&id),
                 permissions: manifest.permissions.clone(),

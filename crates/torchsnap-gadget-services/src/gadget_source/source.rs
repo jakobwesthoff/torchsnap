@@ -49,22 +49,19 @@ pub use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 ///
 /// - Show a source badge next to each gadget.
 /// - Gate the uninstall action to `User` only.
-/// - Reject install-time ID collisions against `Builtin`,
-///   `System`, and `Dev` gadgets.
+/// - Reject install-time ID collisions against `System` and
+///   `Dev` gadgets.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GadgetSourceKind {
-    /// Native Rust gadget compiled directly into the host
-    /// binary. Always present; not uninstallable.
-    Builtin,
-    /// WASM gadget shipped inside the application bundle
-    /// under `<resource_dir>/gadgets/`. Upgraded with the
-    /// app; not uninstallable at runtime.
+    /// Gadget shipped inside the application bundle under
+    /// `<resource_dir>/gadgets/`. Upgraded with the app; not
+    /// uninstallable at runtime.
     System,
-    /// WASM gadget installed by the user under
+    /// Gadget installed by the user under
     /// `<app_data_dir>/gadgets/`. Uninstallable from the
     /// Gadgets settings panel.
     User,
-    /// WASM gadget loaded from the repo-relative development
+    /// Gadget loaded from the repo-relative development
     /// path (`CARGO_MANIFEST_DIR/../../gadgets`) in debug
     /// builds. Skipped entirely in release builds.
     Dev,
@@ -72,12 +69,12 @@ pub enum GadgetSourceKind {
 
 impl GadgetSourceKind {
     /// Whether the gadget `gadget_id` loaded from this kind of root ships
-    /// with the app: a native or system gadget, or a development gadget
-    /// whose id `gadgets/bundled.toml` lists (`bundled_dev_ids`). A gadget
-    /// of the user's directory is somebody else's, whatever its id.
+    /// with the app: a system gadget, or a development gadget whose id
+    /// `gadgets/bundled.toml` lists (`bundled_dev_ids`). A gadget of the
+    /// user's directory is somebody else's, whatever its id.
     pub fn ships_with_app(self, gadget_id: &GadgetId, bundled_dev_ids: &[GadgetId]) -> bool {
         match self {
-            GadgetSourceKind::Builtin | GadgetSourceKind::System => true,
+            GadgetSourceKind::System => true,
             GadgetSourceKind::Dev => bundled_dev_ids.contains(gadget_id),
             GadgetSourceKind::User => false,
         }

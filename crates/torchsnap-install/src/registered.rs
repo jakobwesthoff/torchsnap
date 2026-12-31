@@ -19,7 +19,6 @@ use torchsnap_gadget_services::host_api::gadget_name::ProtectedName;
 /// How a gadget id was registered at startup.
 #[derive(Debug, Clone)]
 pub enum Registration {
-    Builtin,
     System,
     Dev,
     /// A user-installed gadget. Replacing it compares against this
@@ -34,8 +33,7 @@ pub enum Registration {
 #[derive(Debug, Clone, Default)]
 pub struct RegisteredGadgets {
     entries: HashMap<GadgetId, Registration>,
-    /// The display name of every gadget with a source at startup, by id:
-    /// the user's gadgets and the bundled and development ones.
+    /// The display name of every gadget registered at startup, by id.
     names: HashMap<GadgetId, String>,
     /// The ids of the gadgets that ship with the app, whether or not
     /// they loaded.
@@ -103,9 +101,8 @@ impl RegisteredGadgets {
         self.names.iter().map(|(id, name)| (id, name.as_str()))
     }
 
-    /// Build the snapshot from the host's source kinds and the loaded
-    /// WASM sources. A user gadget always comes from a WASM source; if
-    /// one is missing from the source map it did not load, so it is
+    /// Build the snapshot from the host's source kinds and the sources
+    /// of the loaded gadgets. A user gadget whose source is missing is
     /// left out rather than registered without a manifest.
     pub fn from_host(
         kinds: HashMap<GadgetId, GadgetSourceKind>,
@@ -117,7 +114,6 @@ impl RegisteredGadgets {
             .collect();
         let entries = kinds.into_iter().filter_map(|(id, kind)| {
             let registration = match kind {
-                GadgetSourceKind::Builtin => Registration::Builtin,
                 GadgetSourceKind::System => Registration::System,
                 GadgetSourceKind::Dev => Registration::Dev,
                 GadgetSourceKind::User => {

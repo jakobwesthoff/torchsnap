@@ -18,7 +18,7 @@ use crate::models::gadgets::MIN_RETRY_DISPLAY_DURATION;
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{
     FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
@@ -69,7 +69,7 @@ fn app_on_platform(
     make_settings: MakeSettings,
     platform: Platform,
 ) -> Arc<FakeGadgets> {
-    let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| native(id, name)).collect());
+    let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| bundled(id, name)).collect());
     cx.update(|cx| {
         let settings = make_settings(store, cx);
         let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
@@ -682,10 +682,8 @@ fn the_options_ask_for_the_specified_sizes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
     let fake = app(cx, &[]);
-    let mut pictured = native("pictured", "Pictured");
-    pictured.icon = crate::ports::gadgets::GadgetIconRef::Manifest(
-        torchsnap_gadget_manifest::GadgetIcon::Asset("icon.png".to_owned()),
-    );
+    let mut pictured = bundled("pictured", "Pictured");
+    pictured.icon = torchsnap_gadget_manifest::GadgetIcon::Asset("icon.png".to_owned());
     fake.set_gadgets(vec![pictured]);
     cx.update(crate::test_support::gadgets::reread_list);
 

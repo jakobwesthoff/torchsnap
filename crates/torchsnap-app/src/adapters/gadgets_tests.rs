@@ -33,7 +33,7 @@ fn gadgets_with_a_manifest_are_described_and_others_left_out() {
             gid("app-torchsnap-clipboard-manager"),
             GadgetSourceKind::User,
         ),
-        (gid("commands"), GadgetSourceKind::Builtin),
+        (gid("commands"), GadgetSourceKind::System),
         (gid("app-torchsnap-calculator"), GadgetSourceKind::System),
     ]);
     let manifests = HashMap::from([
@@ -66,12 +66,12 @@ fn gadgets_with_a_manifest_are_described_and_others_left_out() {
     let calculator = &described[0];
     assert!(calculator.always_on);
     assert!(!described[1].always_on);
-    assert_eq!(calculator.version.as_deref(), Some("1.2.0"));
+    assert_eq!(calculator.version, "1.2.0");
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(calculator.settings_page, Some(page));
     let clipboard = &described[1];
     assert_eq!(clipboard.name, "Clipboard");
-    assert!(matches!(clipboard.icon, GadgetIconRef::Manifest(_)));
+    assert!(matches!(&clipboard.icon, GadgetIcon::Hero(name) if name == "calculator"));
     assert_eq!(clipboard.settings_page, None);
 }
 
@@ -387,7 +387,7 @@ fn host_fixture() -> HostFixture {
         &context,
         None,
         |_caps| Ok(gadget),
-        GadgetSourceKind::Builtin,
+        GadgetSourceKind::System,
     )
     .expect("the gadget registers");
     host.initialize_and_start();
@@ -591,7 +591,7 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
 fn a_gadget_without_a_description_is_logged() {
     let sources = std::collections::HashMap::from([(
         crate::test_support::ids::gid("forgotten"),
-        GadgetSourceKind::Builtin,
+        GadgetSourceKind::System,
     )]);
 
     let records = torchsnap_test_support::log_capture::capture(|| {

@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_gadget_host::LoadFailure;
-use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::{GadgetIcon, GadgetId};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
@@ -32,7 +32,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, Settings
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
 use torchsnap_gadget_ui::Surface;
 
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::test_support::gate::Gate;
 use crate::test_support::ids::gid;
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -102,15 +102,15 @@ pub fn reread_list(cx: &mut gpui::App) {
     gadgets.update(cx, |model, cx| model.reread_list(cx));
 }
 
-/// A native gadget's description as `FakeGadgets` lists it.
-pub fn native(id: &str, name: &str) -> GadgetDescription {
+/// A bundled gadget's description as `FakeGadgets` lists it.
+pub fn bundled(id: &str, name: &str) -> GadgetDescription {
     GadgetDescription {
         id: gid(id),
         name: name.to_owned(),
         description: format!("{name} for tests"),
-        icon: GadgetIconRef::Iconify("heroicons:cube"),
-        version: None,
-        source: GadgetSourceKind::Builtin,
+        icon: GadgetIcon::Hero("cube".to_owned()),
+        version: "1.0.0".to_owned(),
+        source: GadgetSourceKind::System,
         always_on: false,
         permissions: None,
         database_bytes: None,
@@ -122,16 +122,16 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
 pub fn load_failure(name: &str, reason: &str) -> LoadFailure {
     LoadFailure::new(
         name.to_owned(),
-        Some(std::path::PathBuf::from(format!("/gadgets/{name}"))),
+        std::path::PathBuf::from(format!("/gadgets/{name}")),
         anyhow::anyhow!(reason.to_owned()),
     )
 }
 
 /// A skipped gadget that came from `path`.
-pub fn load_failure_at(name: &str, path: Option<&std::path::Path>, reason: &str) -> LoadFailure {
+pub fn load_failure_at(name: &str, path: &std::path::Path, reason: &str) -> LoadFailure {
     LoadFailure::new(
         name.to_owned(),
-        path.map(std::path::Path::to_owned),
+        path.to_owned(),
         anyhow::anyhow!(reason.to_owned()),
     )
 }
@@ -420,7 +420,7 @@ pub fn gadgets_model(
 /// `ids`, for windows that read the process-wide models. Returns the fake
 /// to script further changes.
 pub fn install_models(ids: &[&str], cx: &mut App) -> Arc<FakeGadgets> {
-    let fake = FakeGadgets::new(ids.iter().map(|id| native(id, id)).collect());
+    let fake = FakeGadgets::new(ids.iter().map(|id| bundled(id, id)).collect());
     let settings = settings_model(FakeSettings::new([]), cx);
     let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());

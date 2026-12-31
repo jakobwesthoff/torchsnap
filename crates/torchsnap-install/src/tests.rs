@@ -171,10 +171,6 @@ fn install_over_a_gadget_whose_manifest_no_longer_loads_replaces_its_archive_and
 fn install_rejects_ids_owned_by_other_source_kinds() {
     let cases = [
         (
-            Registration::Builtin,
-            "A built-in gadget with id `weather` already exists",
-        ),
-        (
             Registration::System,
             "A bundled gadget with id `weather` ships with Torchsnap",
         ),
@@ -502,7 +498,7 @@ fn uninstall_removes_both_forms_and_defers_the_state_cleanup() {
 fn uninstall_rejects_unknown_ids_and_non_user_gadgets() {
     let (_root, paths) = temp_paths();
     let registry =
-        RegisteredGadgets::from_entries([(gid("clipboard-manager"), Registration::Builtin)]);
+        RegisteredGadgets::from_entries([(gid("clipboard-manager"), Registration::System)]);
 
     let unknown = uninstall(
         &paths,
@@ -513,14 +509,14 @@ fn uninstall_rejects_unknown_ids_and_non_user_gadgets() {
     .expect_err("unknown id");
     assert!(format!("{unknown:#}").contains("unknown gadget id `weather`"));
 
-    let builtin = uninstall(
+    let bundled = uninstall(
         &paths,
         &registry,
         &mut PendingChanges::default(),
         &gid("clipboard-manager"),
     )
-    .expect_err("builtin");
-    assert!(format!("{builtin:#}").contains("only user-installed gadgets can be uninstalled"));
+    .expect_err("bundled");
+    assert!(format!("{bundled:#}").contains("only user-installed gadgets can be uninstalled"));
 }
 
 // =========================================================
@@ -603,7 +599,7 @@ fn a_rejected_install_leaves_no_staged_copy_behind() {
     let staging = StagingArea::new(root.path().join("install-staging"));
     let (_src, archive) = archive_with_manifest("clipboard-manager", "1.0.0", "");
     let registry =
-        RegisteredGadgets::from_entries([(gid("clipboard-manager"), Registration::Builtin)]);
+        RegisteredGadgets::from_entries([(gid("clipboard-manager"), Registration::System)]);
 
     install_via(
         &paths,
@@ -612,7 +608,7 @@ fn a_rejected_install_leaves_no_staged_copy_behind() {
         &staging,
         &archive,
     )
-    .expect_err("builtin id must be rejected");
+    .expect_err("bundled id must be rejected");
 
     assert!(dir_entries(&root.path().join("install-staging")).is_empty());
 }

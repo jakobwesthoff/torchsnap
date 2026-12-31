@@ -434,10 +434,6 @@ fn an_id_that_is_not_bundled_installs_although_others_are() {
 fn other_source_kinds_are_rejected_with_their_own_message() {
     let cases = [
         (
-            Registration::Builtin,
-            "A built-in gadget with id `weather` already exists",
-        ),
-        (
             Registration::System,
             "A bundled gadget with id `weather` ships with Torchsnap",
         ),
@@ -643,11 +639,7 @@ fn a_reinstalled_or_replaced_gadget_that_never_loaded_can_be_uninstalled() {
 
 #[test]
 fn non_user_gadgets_cannot_be_uninstalled() {
-    for registration in [
-        Registration::Builtin,
-        Registration::System,
-        Registration::Dev,
-    ] {
+    for registration in [Registration::System, Registration::Dev] {
         let UninstallDecision::Reject(message) =
             decide_uninstall(Some(&registration), None, &gid("weather"), false)
         else {

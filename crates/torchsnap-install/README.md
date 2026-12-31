@@ -33,8 +33,9 @@ install, it only buffers what arrives.
 
 `decision.rs` decides whether an install or uninstall may go ahead. It
 combines how a gadget was registered at start (`RegisteredGadgets`) with
-the pending changes. Built-in, bundled and dev gadgets can't be replaced or
-uninstalled, for example.
+the pending changes. For example, it refuses to replace or uninstall a
+bundled gadget, which ships with the app, or a dev gadget, which a debug
+build loads from the repository.
 
 An uninstall removes the archive and leaves a marker. The gadget keeps
 running until the app quits, so its data, compiled code, settings and usage

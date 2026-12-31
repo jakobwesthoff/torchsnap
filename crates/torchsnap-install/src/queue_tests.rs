@@ -613,7 +613,7 @@ fn confirming_a_request_that_is_not_ready_is_rejected() {
 fn confirming_a_rejected_review_is_refused() {
     let fixture = Fixture::started(RegisteredGadgets::from_entries([(
         gid("weather"),
-        Registration::Builtin,
+        Registration::System,
     )]));
     let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
     let id = fixture.submit_and_process(&archive);

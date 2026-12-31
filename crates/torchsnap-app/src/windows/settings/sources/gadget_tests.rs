@@ -14,7 +14,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 use super::*;
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::windows::settings::page_view::PageView;
 
@@ -90,7 +90,7 @@ fn open_page(
     let page = SettingsPage {
         sections: vec![Section { title: None, items }],
     };
-    let gadgets = FakeGadgets::new(vec![native("bangs", "Bangs")]);
+    let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
     script(&gadgets);
     let (settings, models) = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new(stored.iter().cloned()), cx);

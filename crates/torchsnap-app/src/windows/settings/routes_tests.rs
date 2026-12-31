@@ -15,7 +15,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 /// The app state over fakes, with `app-torchsnap-calculator` declaring a page of
@@ -41,9 +41,9 @@ fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     };
     let declaring = GadgetDescription {
         settings_page: Some(page),
-        ..native("app-torchsnap-calculator", "Calculator")
+        ..bundled("app-torchsnap-calculator", "Calculator")
     };
-    let fake = FakeGadgets::new(vec![declaring, native("app-torchsnap-bangs", "Bangs")]);
+    let fake = FakeGadgets::new(vec![declaring, bundled("app-torchsnap-bangs", "Bangs")]);
     let store = FakeSettings::new([]);
     cx.update(|cx| {
         let settings = settings_model(store.clone(), cx);

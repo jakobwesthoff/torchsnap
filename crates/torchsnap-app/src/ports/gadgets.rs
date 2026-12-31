@@ -35,27 +35,17 @@ pub struct GadgetDescription {
     pub id: GadgetId,
     pub name: String,
     pub description: String,
-    pub icon: GadgetIconRef,
-    /// `None` for native gadgets, which have the app's version.
-    pub version: Option<String>,
+    pub icon: GadgetIcon,
+    pub version: String,
     pub source: GadgetSourceKind,
     /// The user can't turn the gadget off.
     pub always_on: bool,
-    /// What a WASM gadget's manifest grants; `None` for native gadgets
-    /// and for gadgets that ask for nothing.
+    /// The `[permissions]` table of the gadget's manifest; `None` when
+    /// the manifest has none.
     pub permissions: Option<PermissionsDef>,
-    /// The bound of a WASM gadget's SQL database; `None` without one.
+    /// The bound of the gadget's SQL database; `None` without one.
     pub database_bytes: Option<u64>,
     pub settings_page: Option<SettingsPage>,
-}
-
-/// Where a gadget's icon comes from.
-#[derive(Debug, Clone)]
-pub enum GadgetIconRef {
-    /// An Iconify name of a native gadget, such as `heroicons:cog-8-tooth`.
-    Iconify(&'static str),
-    /// What a WASM gadget's manifest names.
-    Manifest(GadgetIcon),
 }
 
 pub trait GadgetsPort: Send + Sync + 'static {
@@ -84,7 +74,7 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// gadget's `enable()` runs.
     fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError>;
 
-    /// The bytes of the image file a WASM gadget's manifest names as its
+    /// The bytes of the image file a gadget's manifest names as its
     /// icon, read from the gadget's source. `None` for a gadget whose
     /// icon is not an image file, an unknown gadget and an unreadable
     /// file. Blocks while the file is read.

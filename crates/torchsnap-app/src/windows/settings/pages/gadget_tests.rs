@@ -17,7 +17,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
 
@@ -59,9 +59,9 @@ fn app_on(
     let declaring = GadgetDescription {
         settings_page: Some(page),
         description: "Evaluates expressions".to_owned(),
-        ..native("calculator", "Calculator")
+        ..bundled("calculator", "Calculator")
     };
-    let fake = FakeGadgets::new(vec![declaring, native("bangs", "Bangs")]);
+    let fake = FakeGadgets::new(vec![declaring, bundled("bangs", "Bangs")]);
     let store = FakeSettings::new([]);
     let problems: Vec<_> = problems.to_vec();
     cx.update(|cx| {
@@ -109,7 +109,7 @@ fn the_page_of_a_gadget_that_is_always_on_has_a_badge_and_no_switch(cx: &mut Tes
     let (_, fake) = app(&[], cx);
     fake.set_gadgets(vec![GadgetDescription {
         always_on: true,
-        ..native("commands", "Torchsnap Commands")
+        ..bundled("commands", "Torchsnap Commands")
     }]);
     cx.update(crate::test_support::gadgets::reread_list);
     let mut cx = open_at(cx, "commands");

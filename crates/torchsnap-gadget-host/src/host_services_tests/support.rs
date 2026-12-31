@@ -134,7 +134,7 @@ impl Fixture {
     }
 
     pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
-        self.add_gadget_of_kind(gadget, GadgetSourceKind::Builtin);
+        self.add_gadget_of_kind(gadget, GadgetSourceKind::System);
     }
 
     pub(super) fn add_gadget_of_kind(&mut self, gadget: Arc<dyn Gadget>, kind: GadgetSourceKind) {
@@ -292,7 +292,7 @@ pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
             &fixture.context(),
             None,
             move |_caps| Ok(gadget),
-            GadgetSourceKind::Builtin,
+            GadgetSourceKind::System,
         )
         .expect("registers");
     probe

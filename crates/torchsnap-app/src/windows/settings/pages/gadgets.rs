@@ -26,7 +26,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
-use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::{GadgetIcon, GadgetId};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
@@ -47,7 +47,7 @@ use crate::install;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
+use crate::ports::gadgets::GadgetDescription;
 use crate::shared::gadget_icon::gadget_icon;
 use crate::windows::settings::gadget_state::{
     self, ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,
@@ -77,12 +77,11 @@ struct GadgetRow {
     id: GadgetId,
     name: String,
     description: String,
-    icon: GadgetIconRef,
+    icon: GadgetIcon,
     source: GadgetSourceKind,
     /// The user can't turn the gadget off, so the row has no switch.
     always_on: bool,
-    /// The version that runs. `None` for native gadgets and for a gadget
-    /// that is not loaded yet.
+    /// The version that runs. `None` for a gadget that is not loaded yet.
     version: Option<String>,
     permissions: Vec<PermissionItem>,
     /// False for a gadget that exists only as a change waiting for a
@@ -106,7 +105,7 @@ fn rows(
             icon: gadget.icon.clone(),
             source: gadget.source,
             always_on: gadget.always_on,
-            version: gadget.version.clone(),
+            version: Some(gadget.version.clone()),
             permissions: declared_permission_items(
                 gadget.permissions.as_ref(),
                 gadget.database_bytes,
@@ -123,7 +122,7 @@ fn rows(
             id: id.clone(),
             name: change.name.clone(),
             description: change.description.clone(),
-            icon: GadgetIconRef::Iconify("heroicons:puzzle-piece"),
+            icon: GadgetIcon::Hero("puzzle-piece".to_owned()),
             source: GadgetSourceKind::User,
             always_on: false,
             version: None,
@@ -171,7 +170,9 @@ fn is_switch_disabled(row: &GadgetRow) -> bool {
 enum Trailing {
     Uninstall,
     /// Says why the gadget cannot be uninstalled.
-    Badge(GadgetSourceKind),
+    Bundled,
+    /// Says where the gadget was loaded from.
+    Dev,
     /// Says why the gadget has no switch, which also says that it stays.
     AlwaysOn,
     /// A gadget that is removed on restart has nothing left to offer.
@@ -184,40 +185,29 @@ fn trailing(row: &GadgetRow) -> Trailing {
         .as_ref()
         .is_some_and(|change| change.kind == PendingKind::Uninstalled)
     {
-        Trailing::Nothing
-    } else if row.source == GadgetSourceKind::User {
-        Trailing::Uninstall
-    } else if row.always_on {
-        Trailing::AlwaysOn
-    } else {
-        Trailing::Badge(row.source)
+        return Trailing::Nothing;
+    }
+    match row.source {
+        GadgetSourceKind::User => Trailing::Uninstall,
+        _ if row.always_on => Trailing::AlwaysOn,
+        GadgetSourceKind::System => Trailing::Bundled,
+        GadgetSourceKind::Dev => Trailing::Dev,
     }
 }
 
-/// The text and tooltip of a source badge.
-fn badge_text(kind: GadgetSourceKind) -> (&'static str, &'static str) {
-    match kind {
-        GadgetSourceKind::Builtin => (
-            "Built-in",
-            "Native gadget compiled into the app. Always present.",
-        ),
-        GadgetSourceKind::System => (
-            "Bundled",
-            "Bundled with the app. Updated with Torchsnap; cannot be uninstalled.",
-        ),
-        GadgetSourceKind::User => ("User", "WASM gadget you installed. Uninstall available."),
-        GadgetSourceKind::Dev => (
-            "Dev",
-            "WASM gadget loaded from the repository in debug builds. Release builds never include it.",
-        ),
-    }
-}
+/// The text and tooltip of each badge that says where a gadget comes from.
+const BUNDLED_BADGE: (&str, &str) = (
+    "Bundled",
+    "Comes with Torchsnap and updates with it. You can't uninstall it.",
+);
+const DEV_BADGE: (&str, &str) = (
+    "Dev",
+    "Loaded from the gadgets folder of the repository. Only a debug build loads gadgets from there.",
+);
 
 /// What the line under a gadget says about its permissions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PermissionSummary {
-    /// Native gadgets are code of the app: there is no manifest to list.
-    NotListed,
     None,
     Groups {
         titles: Vec<&'static str>,
@@ -225,10 +215,7 @@ enum PermissionSummary {
     },
 }
 
-fn permission_summary(source: GadgetSourceKind, groups: &[PermissionGroup]) -> PermissionSummary {
-    if source == GadgetSourceKind::Builtin {
-        return PermissionSummary::NotListed;
-    }
+fn permission_summary(groups: &[PermissionGroup]) -> PermissionSummary {
     if groups.is_empty() {
         return PermissionSummary::None;
     }
@@ -305,14 +292,10 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             .iter()
             .enumerate()
             .filter_map(|(index, failure)| {
-                let uninstallable =
-                    installs
-                        .as_ref()
-                        .zip(failure.path.as_ref())
-                        .and_then(|(installs, path)| {
-                            let id = installs.read(cx).unloaded_gadget_id(path)?;
-                            Some((installs.clone(), path.clone(), id))
-                        });
+                let uninstallable = installs.as_ref().and_then(|installs| {
+                    let id = installs.read(cx).unloaded_gadget_id(&failure.path)?;
+                    Some((installs.clone(), failure.path.clone(), id))
+                });
                 if let Some((_, _, id)) = &uninstallable
                     && pending.contains_key(id)
                 {
@@ -356,8 +339,8 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             Label::part(
                 &ElementId::from("gadgets-page"),
                 "description",
-                "Enable, disable, install and uninstall gadgets. Built-in and \
-                 bundled gadgets ship with the app and cannot be removed.",
+                "Enable, disable, install and uninstall gadgets. Bundled \
+                 gadgets ship with the app and cannot be removed.",
             )
             .color(Color::TextMuted),
         )
@@ -533,7 +516,7 @@ fn render_row(
         .into_any_element()
 }
 
-/// Uninstall, the source badge or nothing.
+/// Uninstall, a badge or nothing.
 fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) -> AnyElement {
     let id = row.id.clone();
     let name = &row.name;
@@ -561,39 +544,30 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 .into_any_element()
         }
         Trailing::Nothing => div().into_any_element(),
-        Trailing::Badge(kind) => {
-            let scale = match kind {
-                GadgetSourceKind::User => Scale::Accent,
-                _ => Scale::Neutral,
-            };
-            explained_badge(&id, badge_text(kind), scale)
-        }
+        Trailing::Bundled => explained_badge(&id, BUNDLED_BADGE),
+        Trailing::Dev => explained_badge(&id, DEV_BADGE),
         Trailing::AlwaysOn => {
             let selector = format!("gadget-always-on-{id}");
             div()
                 .debug_selector(move || selector.clone())
-                .child(explained_badge(
-                    &id,
-                    (ALWAYS_ON_LABEL, ALWAYS_ON_REASON),
-                    Scale::Neutral,
-                ))
+                .child(explained_badge(&id, (ALWAYS_ON_LABEL, ALWAYS_ON_REASON)))
                 .into_any_element()
         }
     }
 }
 
 /// A badge of the row `id` that explains itself in a tooltip.
-fn explained_badge(
-    id: &GadgetId,
-    (label, tooltip): (&'static str, &'static str),
-    scale: Scale,
-) -> AnyElement {
+fn explained_badge(id: &GadgetId, (label, tooltip): (&'static str, &'static str)) -> AnyElement {
+    // The selector names the badge's text, so a window test can tell
+    // which badge a row drew.
+    let selector = format!("gadget-badge-{label}-{id}");
     div()
         .id(SharedString::from(format!("badge-{id}")))
+        .debug_selector(move || selector.clone())
         .tooltip(Tooltip::text(tooltip))
         .child(
             Badge::new(SharedString::from(format!("badge-label-{id}")), label)
-                .scale(scale)
+                .scale(Scale::Neutral)
                 .described(tooltip),
         )
         .into_any_element()
@@ -629,10 +603,7 @@ fn permission_line(row: &GadgetRow, open: bool) -> AnyElement {
             .mt(px(4.))
             .into_any_element()
     };
-    match permission_summary(row.source, &groups) {
-        PermissionSummary::NotListed => {
-            quiet("Permissions aren't listed for gadgets built into Torchsnap")
-        }
+    match permission_summary(&groups) {
         PermissionSummary::None => quiet("No permissions"),
         PermissionSummary::Groups { titles, broad } => {
             let mut label = titles.join(" · ");
