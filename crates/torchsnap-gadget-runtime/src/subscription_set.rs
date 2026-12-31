@@ -23,11 +23,11 @@ use std::time::Duration;
 use super::bindings::torchsnap::gadget::ui_types::{
     Subscription, TimerPlacement as WireTimerPlacement,
 };
+use crate::session_types::ViewSubscription;
 use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
 use torchsnap_gadget_services::caps::ClipboardWatchCap;
 use torchsnap_gadget_services::clipboard_watch::ClipboardSubscription;
 use torchsnap_gadget_services::host_api::gadget_status::HostNotes;
-use torchsnap_gadget_services::host_api::views::ViewSubscription;
 use torchsnap_gadget_ui::TimerPlacement;
 
 impl From<&Subscription> for ViewSubscription {

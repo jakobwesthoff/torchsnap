@@ -10,8 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
 
+use crate::session_types::TreeReply;
 use serde_json::{Value, json};
-use torchsnap_gadget_services::host_api::views::{SessionId, TreeReply, ViewTree};
+use torchsnap_gadget_services::host_api::views::{SessionId, ViewTree};
 use torchsnap_gadget_services::images::icons::{CachedIcon, IconCache};
 use torchsnap_gadget_ui::wire::TreeJson;
 

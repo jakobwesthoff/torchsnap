@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Judging the effects of a background call
+// Judging the effects of a call
 //
 // A call that no user is waiting for (a timer tick, a setting
 // change, a finished request) still answers with
@@ -13,6 +13,7 @@
 // apply it, so the host applies it again.
 // =========================================================
 
+use torchsnap_gadget_services::host_api::views::UpdateEntry;
 use torchsnap_gadget_ui::{Effect, Standing};
 
 /// What the host does with the effects of one background call.
@@ -89,6 +90,92 @@ pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
             continue;
         }
         note_dropped(&mut judged.dropped, effect.name());
+    }
+    judged
+}
+
+/// What the host does with the effects of one view call.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct JudgedEffects {
+    /// For the launcher, in order.
+    pub ui: Vec<Effect>,
+    /// Gadget-wide effects a `to_gadget` asked for, which the host carries
+    /// out as it does a background call's.
+    pub gadget: Vec<Effect>,
+    /// The names of the effects dropped, for the gadget's console.
+    pub dropped: Vec<&'static str>,
+}
+
+/// What a view call was, for the effects it may ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CallKind {
+    /// Where the session of the call is shown.
+    pub surface: torchsnap_gadget_ui::Surface,
+    pub entry: UpdateEntry,
+    /// The call's batch held an event of the user's.
+    pub stamped: bool,
+    pub answers_input: bool,
+    /// The host refused the tree the call sent.
+    pub refused: bool,
+}
+
+impl CallKind {
+    /// How the console names the call.
+    pub fn name(self) -> &'static str {
+        match (self.entry, self.stamped) {
+            (UpdateEntry::OpenUser, true) => "open",
+            (UpdateEntry::OpenUser, false) => "open without a user event",
+            (UpdateEntry::Rebuild, _) => "rebuild",
+            (UpdateEntry::Update, true) => "update with a user event",
+            (UpdateEntry::Update, false) => "update without a user event",
+        }
+    }
+
+    /// The standing the call's effects are judged by.
+    fn standing(self) -> Standing {
+        // A settings page has no query to answer, no list to select in and
+        // no launcher to close or dismiss: what it can show is a message.
+        if self.surface == torchsnap_gadget_ui::Surface::Settings {
+            return Standing::ViewMessageOnly;
+        }
+        match (self.entry, self.stamped) {
+            (UpdateEntry::OpenUser | UpdateEntry::Update, true) if self.answers_input => {
+                Standing::ViewAnswering
+            }
+            (UpdateEntry::OpenUser | UpdateEntry::Update, true) => Standing::ViewUserEvent,
+            (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => Standing::ViewMessageOnly,
+            (UpdateEntry::Update, false) => Standing::ViewUnstampedUpdate,
+        }
+    }
+}
+
+/// Judge the effects of a view call by what the call was. The user's open
+/// and a call with a user event may ask for every effect of the view's
+/// own UI, opening Settings only when the call answers what the user typed
+/// or ran. A rebuild and an open without the user's stamp may only show a
+/// message, and a call without a user event may only show a message or go
+/// back. `rerun-query`, `report-problem` and `clear-problem` pass from
+/// every call, as they do at gadget scope. A refused tree's `set-query` and
+/// `select` point into a tree the launcher never shows, so they go.
+pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
+    let mut judged = JudgedEffects::default();
+    for effect in effects {
+        if matches!(
+            effect,
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
+        ) {
+            judged.gadget.push(effect);
+            continue;
+        }
+        let honoured = match &effect {
+            Effect::SetQuery(_) | Effect::Select(_) if kind.refused => false,
+            _ => effect.honoured_in(kind.standing()),
+        };
+        if honoured {
+            judged.ui.push(effect);
+        } else {
+            judged.dropped.push(effect.name());
+        }
     }
     judged
 }

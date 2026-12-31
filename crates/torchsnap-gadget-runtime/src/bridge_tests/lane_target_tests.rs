@@ -752,7 +752,7 @@ fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
         [
             (
                 "about a view".to_owned(),
-                vec![torchsnap_gadget_services::host_api::views::session_thread(
+                vec![crate::session_types::session_thread(
                     torchsnap_gadget_services::host_api::views::SessionId(4)
                 )]
             ),

@@ -11,8 +11,8 @@ use torchsnap_gadget_services::images::icons::CachedIcon;
 use torchsnap_ui_kit::{Action, Icon};
 
 use super::*;
+use crate::session_types::TreeReply;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
-use torchsnap_gadget_services::host_api::views::TreeReply;
 use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui::ui;

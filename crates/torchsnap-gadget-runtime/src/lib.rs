@@ -27,6 +27,7 @@ pub(crate) mod judge;
 pub mod manifest;
 pub mod published_catalog;
 pub mod runtime;
+pub(crate) mod session_types;
 pub(crate) mod start_probe;
 pub(crate) mod subscription_set;
 pub(crate) mod ui_tree;

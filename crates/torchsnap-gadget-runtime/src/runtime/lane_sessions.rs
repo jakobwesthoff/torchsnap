@@ -27,15 +27,19 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
+use crate::judge::{CallKind, judge_view_effects};
+use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, TreeReply, UiQueued};
 use crate::subscription_set::{Fire, SubscriptionSet};
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{
-    Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
-    MAX_SESSIONS, MAX_WOKEN, OpenRefused, OpenView, Picture, QueuedEvent, SessionId,
-    SessionOutcome, TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages,
-    ViewMessage, ViewSink, ViewTree, judge_view_effects,
+    Activated, CollectionExcerpt, EndReason, ImageSource, LinkRefused, OpenRefused, OpenView,
+    Picture, SessionId, UiEvent, UpdateEntry, ViewActions, ViewImages, ViewMessage, ViewSink,
+    ViewTree,
 };
+
+/// The most sessions one gadget may have, closing ones counted.
+pub(crate) const MAX_SESSIONS: usize = 8;
 
 /// The most `notify` messages a session holds before its view took them.
 pub(crate) const MAX_UNDELIVERED: usize = 64;
@@ -1296,7 +1300,7 @@ fn subscribe(
     timers: &SessionTimers,
     id: SessionId,
     slot: &mut SessionSlot,
-    reply: &torchsnap_gadget_services::host_api::views::SessionReply,
+    reply: &crate::session_types::SessionReply,
 ) -> Vec<String> {
     let set = slot
         .subscribed
@@ -1498,7 +1502,7 @@ struct Answered {
 fn publish(
     id: SessionId,
     slot: &mut SessionSlot,
-    reply: torchsnap_gadget_services::host_api::views::SessionReply,
+    reply: crate::session_types::SessionReply,
     entry: UpdateEntry,
     answered: Answered,
 ) -> (ViewMessage, Judged) {

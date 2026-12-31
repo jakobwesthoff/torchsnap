@@ -37,11 +37,13 @@ use crate::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::bindings::exports::torchsnap::gadget::query as wit_query;
 use crate::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::bindings::torchsnap::gadget::ui_types;
+use crate::session_types::{HostView, QueuedEvent, UiQueued, session_thread};
 use std::sync::PoisonError;
 use torchsnap_gadget_services::host_api::gadget_status::HostNoteKind;
-use torchsnap_gadget_services::host_api::views::{
-    HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued, session_thread,
-};
+use torchsnap_gadget_services::host_api::views::{OpenView, SessionId, UiEvent};
+
+/// How many items the first excerpt around a remembered item holds.
+const REMEMBERED_EXCERPT: u32 = 50;
 
 /// A loaded WASM gadget instance.
 ///
@@ -979,7 +981,7 @@ impl WasmGadgetInstance {
             .map(|item| ui_types::CollectionState {
                 key_path: item.key_path.clone(),
                 start: 0,
-                count: torchsnap_gadget_services::host_api::views::REMEMBERED_EXCERPT,
+                count: REMEMBERED_EXCERPT,
                 selected: Some(item.key.clone()),
                 visible: None,
             })

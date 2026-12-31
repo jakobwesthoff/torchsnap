@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::runtime::clock::Clock as _;
-use torchsnap_gadget_services::host_api::views::SessionReply;
+use crate::session_types::SessionReply;
 use torchsnap_ui_kit::Slot;
 
 fn quiet() -> ViewSink {
@@ -934,10 +934,9 @@ fn a_held_back_failure_line_writes_no_record() {
 
 // ----- the collection excerpt ------------------------------------------
 
+use crate::session_types::HostView;
 use serde_json::Value;
-use torchsnap_gadget_services::host_api::views::{
-    CollectionExcerpt, HostView, RememberedItem, ViewTree,
-};
+use torchsnap_gadget_services::host_api::views::{CollectionExcerpt, RememberedItem, ViewTree};
 
 /// An excerpt of the list keyed `letters`.
 fn excerpt(start: u32, count: u32) -> CollectionExcerpt {

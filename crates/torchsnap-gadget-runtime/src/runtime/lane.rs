@@ -35,10 +35,11 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
+use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, UiQueued};
 use torchsnap_base::console::OpId;
 use torchsnap_gadget_services::host_api::views::{
-    Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
-    OpenView, QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
+    Activated, CollectionExcerpt, EndReason, LinkRefused, OpenRefused, OpenView, SessionId,
+    UiEvent, ViewSessions, ViewSink,
 };
 use torchsnap_gadget_ui::link::ValidLink;
 
@@ -120,7 +121,7 @@ pub struct Called<U> {
 }
 
 /// What the lane drives. The bridge implements it over the guest.
-pub trait LaneTarget: Send + Sync + 'static {
+pub(crate) trait LaneTarget: Send + Sync + 'static {
     type Update: Send + 'static;
     type Stats: Send + 'static;
 
@@ -293,7 +294,7 @@ fn count_cross_wake<T: LaneTarget>(state: &mut State<T>) -> Option<String> {
     })
 }
 
-pub struct GadgetLane<T: LaneTarget> {
+pub(crate) struct GadgetLane<T: LaneTarget> {
     shared: Arc<Shared<T>>,
 }
 

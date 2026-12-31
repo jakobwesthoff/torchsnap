@@ -24,6 +24,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::published_catalog::PublishedCatalog;
 use torchsnap_base::console::{Log, OpId};
 use torchsnap_gadget_services::caps::ProvisionedCaps;
+use torchsnap_gadget_services::host_api::views::SessionId;
 
 use super::epoch::CallBudget;
 use super::guest_output::GuestOutputs;
@@ -108,7 +109,9 @@ pub struct GadgetState {
     pub(crate) notify: Option<Notify>,
 }
 
-pub(crate) use torchsnap_gadget_services::host_api::views::Notify;
+/// Queues a gadget's `notify` for one of its sessions, or for all of them
+/// with `None`.
+pub(crate) type Notify = Arc<dyn Fn(Option<SessionId>, &str) + Send + Sync>;
 
 impl GadgetState {
     /// Build a fresh `GadgetState` with the given caps.

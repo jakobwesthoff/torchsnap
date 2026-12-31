@@ -230,7 +230,7 @@ pub(crate) type ParseMarkdown<'a> = dyn FnMut(&[(String, &str)]) -> ParsedMarkdo
 
 /// What the host makes of a view's tree.
 pub(crate) struct ConvertedView {
-    pub(crate) tree: torchsnap_gadget_services::host_api::views::TreeReply,
+    pub(crate) tree: crate::session_types::TreeReply,
     /// Icons that failed the gate.
     pub(crate) warnings: Vec<String>,
     /// What the check refused, one line each.
@@ -248,7 +248,7 @@ pub(crate) fn convert_view(
     grants: &IconGrants,
     markdown: &mut ParseMarkdown<'_>,
 ) -> ConvertedView {
-    use torchsnap_gadget_services::host_api::views::TreeReply;
+    use crate::session_types::TreeReply;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
     let primitive = match Primitive::<String>::from_wire(tree, root, &Caps::HOST) {

@@ -36,12 +36,12 @@ use super::runtime::lane::{
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::subscription_set::{ClipboardSource, Fire, SubscriptionSet};
 use super::ui_tree::convert_view;
+use crate::session_types::{
+    HostView, SessionOutcome, SessionReply, TreeReply, UiQueued, session_thread,
+};
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_gadget_services::host_api::views::{
-    HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
-    session_thread,
-};
+use torchsnap_gadget_services::host_api::views::{OpenView, SessionId};
 use torchsnap_gadget_ui::wire::TreeJson;
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
@@ -326,7 +326,7 @@ impl GuestTarget {
                 subscriptions: update
                     .subscriptions
                     .iter()
-                    .map(torchsnap_gadget_services::host_api::views::ViewSubscription::from)
+                    .map(crate::session_types::ViewSubscription::from)
                     .collect(),
                 images,
                 wake: update.wake.iter().copied().map(SessionId).collect(),
