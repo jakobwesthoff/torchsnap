@@ -40,11 +40,14 @@ use super::sql_storage::{execute_looking, open_confined, query_map_looking};
 use bounds::{BoundsGuard, ClockSlot, GuestStatement, migrate_bounded};
 
 pub(crate) mod alloc;
+mod blob;
 pub(crate) mod bounds;
 mod busy;
 mod size;
 
 pub(crate) use busy::SleepStep;
+
+pub use blob::{BlobWriter, PutBlobError};
 
 pub use alloc::MAX_GADGET_MEMORY_BYTES;
 pub use bounds::StatementBounds;
@@ -91,9 +94,9 @@ const ABORT_GRACE: Duration = Duration::from_millis(250);
 /// How often a waiting caller looks at the abort flag.
 const ABORT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The most one value of a read may hold: room for a row with a full chunk
-/// of a blob.
-const MAX_READ_VALUE_BYTES: usize = 2 * 1024 * 1024;
+/// The most one value of a job of the blob tables may hold: room for a row
+/// with a full chunk.
+const MAX_BLOB_ROW_BYTES: usize = 2 * 1024 * 1024;
 
 /// How long a statement the host itself sends (the rollback of a
 /// transaction the gadget left open) may run.
@@ -114,7 +117,8 @@ pub enum GuestSqlError {
     Failed(anyhow::Error),
     /// The statement ran past its deadline, or past the gadget's abort when
     /// `turned_off` is set, and was given up. The database is not used
-    /// again.
+    /// again. A blob write whose call is out of time answers this too, to
+    /// end the call, and leaves the database usable.
     Abandoned { turned_off: bool },
     /// The database was given up before, or its worker ended without an
     /// answer.
@@ -904,10 +908,6 @@ impl GuestDatabase {
     /// answer within `bounds`. A caller that stops waiting cuts its own job
     /// and leaves the database usable, unlike a given-up statement: a picture
     /// that waits behind a vacuum must not cost the gadget its database.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the reads of blobs are its callers")
-    )]
     fn read<T: Send + 'static>(
         &self,
         bounds: &ReadBounds,
@@ -920,7 +920,7 @@ impl GuestDatabase {
         }
         let bounds = StatementBounds {
             deadline: bounds.deadline,
-            max_result_bytes: MAX_READ_VALUE_BYTES,
+            max_result_bytes: MAX_BLOB_ROW_BYTES,
             abort: bounds.abort.clone(),
         };
         if bounds.ran_out() {
@@ -1279,6 +1279,9 @@ fn open_and_migrate(
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
         .context("bound the database's size for its migrations")?;
+    // After the headroom is set, so a full database still takes the tables,
+    // and before `restrict`, which refuses their names.
+    torchsnap_gadget_sql::blob::create_tables(&mut conn)?;
     torchsnap_gadget_sql::restrict(&mut conn)?;
     // The connection holds a pointer to `clock` from here; the worker drops
     // the connection before its `clock`.

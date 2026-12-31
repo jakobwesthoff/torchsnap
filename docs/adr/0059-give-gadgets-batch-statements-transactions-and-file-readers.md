@@ -14,6 +14,8 @@ Amended by [62. Refuse a gadget's calls after SQLite rolled back its transaction
 
 Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md)
 
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+
 ## Context
 
 A gadget that writes many rows made one `execute` call for each: one round

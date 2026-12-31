@@ -23,7 +23,7 @@ use rusqlite::{Connection, OptionalExtension as _, ffi, params};
 use torchsnap_gadget_ui::limits::MAX_BLOB_KEY_BYTES;
 
 /// The length of every chunk of a blob but its last.
-const CHUNK_BYTES: usize = 1024 * 1024;
+pub const CHUNK_BYTES: usize = 1024 * 1024;
 
 /// What a write of a blob leaves free at least.
 const RESERVE_BYTES: u64 = 1024 * 1024;

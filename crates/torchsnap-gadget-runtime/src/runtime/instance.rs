@@ -304,7 +304,9 @@ impl WasmGadgetInstance {
             // transaction still open here was begun by a call that trapped
             // or was stopped before its `COMMIT`, and no later call of this
             // instance will end it. The handles above held the only other
-            // references to the connection, so taking it out closes it.
+            // lasting references to the connection, so taking it out closes
+            // it. A read of one of the gadget's blobs that runs right now
+            // holds one more, and the connection closes when that read ends.
             if let Some(storage) = state.sql_storage.take() {
                 match storage.rollback_open_transaction() {
                     Ok(false) => {}

@@ -20,6 +20,8 @@ Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content
 
 Amended by [118. Let a vacuum run without a time limit](0118-let-a-vacuum-run-without-a-time-limit.md)
 
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

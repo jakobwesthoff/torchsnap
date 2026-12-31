@@ -7,6 +7,16 @@ use std::sync::atomic::AtomicUsize;
 use super::*;
 use bounds::{BoundsGuard, GuestStatement, LockWait};
 
+/// What the schema of a database without migrations lists: the host's blob
+/// tables with their indexes and their trigger.
+const BLOB_OBJECTS: [&str; 5] = [
+    "sqlite_autoindex_torchsnap_blob_1",
+    "sqlite_autoindex_torchsnap_blob_chunk_1",
+    "torchsnap_blob",
+    "torchsnap_blob_chunk",
+    "torchsnap_blob_deleted",
+];
+
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
 /// The terms of a [`loop_free_statement`] that a short deadline gives up:
@@ -514,10 +524,14 @@ fn a_migration_that_indexes_an_internal_table_fails_the_open() {
         "{text}"
     );
     let file = crate::raw_connection(&dir.path().join("storage.sqlite3"));
-    let objects: i64 = file
-        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
-        .expect("read the schema");
-    assert_eq!(objects, 0);
+    let objects: Vec<String> = file
+        .prepare("SELECT name FROM sqlite_schema ORDER BY name")
+        .expect("read the schema")
+        .query_map([], |row| row.get(0))
+        .expect("read the schema")
+        .collect::<rusqlite::Result<_>>()
+        .expect("the names are texts");
+    assert_eq!(objects, BLOB_OBJECTS);
 }
 
 /// A gadget's statement cannot index one either, and the next statement is
@@ -1105,8 +1119,8 @@ fn a_gadget_without_migrations_opens_its_database() {
     let database = open_migrated(&dir, &[]).expect("the database opens");
 
     assert_eq!(
-        run(&database, "SELECT count(*) FROM sqlite_schema").expect("read the schema"),
-        [[SqlValue::Integer(0)]]
+        run(&database, "SELECT name FROM sqlite_schema ORDER BY name").expect("read the schema"),
+        BLOB_OBJECTS.map(|name| [SqlValue::from(name)])
     );
 }
 

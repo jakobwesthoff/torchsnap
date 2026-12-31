@@ -17,8 +17,9 @@ mod sql_storage;
 
 pub use file_storage::{FileStorage, StorageKey};
 pub use guest_sql::{
-    BatchError, DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
-    MAX_GADGET_MEMORY_BYTES, ReadError, SqlMemoryBound, TransactionId, TransactionMode,
+    BatchError, BlobWriter, DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase,
+    GuestSqlError, MAX_GADGET_MEMORY_BYTES, PutBlobError, ReadError, SqlMemoryBound, TransactionId,
+    TransactionMode,
 };
 pub use guest_sql::{LONG_SQL_TIMEOUT, Migrated, StatementBounds};
 pub use sql_storage::RowTooLarge;

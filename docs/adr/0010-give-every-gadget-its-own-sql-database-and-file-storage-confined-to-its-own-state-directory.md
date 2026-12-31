@@ -14,6 +14,8 @@ Amended by [59. Give gadgets batch statements, transactions and file readers](00
 
 Amended by [117. Overwrite deleted content in gadget databases](0117-overwrite-deleted-content-in-gadget-databases.md)
 
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+
 ## Context
 
 Gadgets need persistent storage. A history needs filtered, sorted and

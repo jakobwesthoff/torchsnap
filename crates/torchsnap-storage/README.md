@@ -8,7 +8,7 @@ opened or limited, or how stored files are laid out.
 
 ## How it fits together
 
-`FileStorage` keeps blobs below a base directory. A file's path is
+`FileStorage` keeps files below a base directory. A file's path is
 `<first two hex digits>/<full hash>.<ext>`, so no single directory grows
 large. The key is a `StorageKey`, which wraps a blake3 hash in hex, so a
 raw string can't stand in for one. The icon cache and the favicon store in
@@ -35,14 +35,19 @@ SQL it likes, so its database needs guards the host's stores don't:
 - The connection lives on a worker thread of its own. SQLite checks a
   deadline only at certain points, so a statement can run past it. The
   caller waits until the deadline or the gadget's abort, plus a short
-  grace, and then gives the statement up. The worker ends when the
-  statement does.
+  grace, and then gives the statement up. The database is not used again
+  after that, and the worker ends when the statement does.
 - `DatabaseLimits` sets how much SQLite memory the connection may hold, how
   large the file and the WAL may grow, and how much room the migrations get
   beyond that. `DatabaseLimits::GADGET` holds the defaults.
 - SQLite's memory is counted per gadget. `guest_sql/alloc.rs` wraps
   SQLite's allocator and charges every allocation to the gadget whose
   worker made it.
+
+A `GuestDatabase` also holds the gadget's blobs. A blob is content too large
+for the gadget's memory, which the gadget stores under a key and reads back in
+pieces. A slow read of a blob never costs the gadget its database, as a slow
+statement can. Only the read stops, and the database stays usable.
 
 Every connection, the host's included, is confined to its own database
 file. The rules for that, and for what a gadget's SQL may use, live in
@@ -53,6 +58,10 @@ file. The rules for that, and for what a gadget's SQL may use, live in
 To change a guard of gadget databases, start in `src/guest_sql/mod.rs`. The
 memory accounting is in `guest_sql/alloc.rs` and the size bounds are in
 `guest_sql/size.rs`.
+
+To change how a gadget's blobs are written or read, start in
+`guest_sql/blob.rs`. The tables behind them and their SQL are in
+`torchsnap-gadget-sql`.
 
 To change the limits a gadget's database gets, look at two places.
 `DatabaseLimits::GADGET` here holds the defaults. The SQL capability in
