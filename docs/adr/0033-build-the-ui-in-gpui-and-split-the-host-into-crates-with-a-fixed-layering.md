@@ -22,6 +22,8 @@ Amended by [85. Drop the list of allowed size constants and the ceiling on raw s
 
 Amended by [86. Keep the crate and dependency tables in the architecture test](0086-keep-the-crate-and-dependency-tables-in-the-architecture-test.md)
 
+Amended by [126. Keep plain data types described on both sides of the platform border](0126-keep-plain-data-types-described-on-both-sides-of-the-platform-border.md)
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a
