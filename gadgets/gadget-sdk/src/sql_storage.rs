@@ -216,8 +216,10 @@ impl SqlHandle {
     }
 
     /// Rebuild the database without the free pages that deleted rows left,
-    /// so the file shrinks. Run it from `update` or a task, not from
-    /// `query.answer`; it fails inside an open transaction.
+    /// so the file shrinks. It has no time limit, except in a call that a
+    /// turn-off or a quit waits for, such as `stop`. Run it from `update`
+    /// or a task, not from `query.answer`; it fails inside an open
+    /// transaction.
     pub fn vacuum(&self) -> Result<(), SqlError> {
         self.open()?.vacuum().map_err(Into::into)
     }

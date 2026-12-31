@@ -53,7 +53,7 @@ fn size_text(bytes: u64) -> String {
 }
 
 /// The gadget's card and console while a statement it gave up still runs.
-const GIVEN_UP_RUNNING: &str = "A SQL statement that ran past its time limit is still running \
+const GIVEN_UP_RUNNING: &str = "A SQL statement that was given up is still running \
                                 and keeps a processor core busy. The gadget's database opens \
                                 again when it ends.";
 
@@ -61,7 +61,7 @@ const GIVEN_UP_RUNNING: &str = "A SQL statement that ran past its time limit is 
 /// given up.
 fn given_up_ended(ran_for: Duration) -> String {
     format!(
-        "The SQL statement that ran past its time limit ended after {} s. \
+        "The SQL statement that was given up ended after {} s. \
          The gadget can be turned on again.",
         ran_for.as_secs()
     )

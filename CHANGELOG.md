@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy SQLite left behind when it reorganised a page can stay until that page
   is rewritten or a vacuum runs. A full-text index keeps deleted words until it
   merges them away, unless the gadget switches on FTS5's `secure-delete` for it.
+- `db.vacuum()` has no time limit, so a large database can be shrunk however
+  long it takes. The time it needs does not count against the gadget's call,
+  except in a call that a turn-off or a quit waits for, such as `stop`.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

@@ -124,6 +124,46 @@ fn a_call_begins_with_the_wall_time_limit_of_its_class() {
     close_and_join(&timing, thread);
 }
 
+/// A slow report that keeps the calls it was told are slow.
+#[derive(Default)]
+struct Slow(std::sync::Mutex<Vec<&'static str>>);
+
+impl SlowCallReport for Slow {
+    fn slow(&self, call: &'static str, _: Duration, _: Duration) {
+        self.0.lock().expect("not poisoned").push(call);
+    }
+
+    fn ended(&self, _: &'static str, _: Duration, _: super::super::slow::Ended) {}
+}
+
+/// The watch of slow calls reads the clock of the call's budget, so what
+/// holds that clock holds the slow time too.
+#[test]
+fn a_call_whose_clock_is_held_does_not_become_slow() {
+    let (ticker, thread) =
+        EpochTicker::start_joinable(TICK_INTERVAL, || true).expect("the ticker thread starts");
+    let watch = Arc::new(SlowWatch::default());
+    let timing = CallTiming::new(ticker, GuestLimits::default(), Arc::clone(&watch));
+    let mut store = store();
+    let report = Arc::new(Slow::default());
+    let _running = timing.begin(
+        &mut store,
+        CallClass::Long,
+        "update",
+        Arc::clone(&report) as _,
+    );
+    let _held = store
+        .data()
+        .budget
+        .hold(Instant::now())
+        .expect("a long call may be held");
+
+    watch.look(Instant::now() + Duration::from_secs(3_600));
+
+    assert_eq!(*report.0.lock().expect("not poisoned"), Vec::<&str>::new());
+    close_and_join(&timing, thread);
+}
+
 #[test]
 fn the_instantiation_of_a_component_begins_as_a_long_call() {
     let (timing, thread) = timing();
@@ -208,6 +248,32 @@ fn time_waiting_in_the_host_counts_like_any_other_time() {
     // whatever the guest did meanwhile.
     assert_eq!(budget.verdict(after(t0, 90)), Verdict::Continue(3));
     assert_eq!(budget.verdict(after(t0, 100)), Verdict::Stop);
+}
+
+/// 40 ms of the 100 are used when the clock is held for 5 s.
+#[test]
+fn time_that_held_the_clock_does_not_count() {
+    let (mut budget, t0) = budget();
+
+    let held = budget.hold(after(t0, 40)).expect("the call may be held");
+    assert_eq!(
+        budget.remaining(after(t0, 3_000)),
+        Some(Duration::from_millis(60))
+    );
+    held.end_at(after(t0, 5_040));
+
+    assert_eq!(budget.verdict(after(t0, 5_040)), Verdict::Continue(13));
+    assert_eq!(budget.deadline(), Some(after(t0, 5_100)));
+    assert_eq!(budget.verdict(after(t0, 5_100)), Verdict::Stop);
+}
+
+#[test]
+fn a_call_that_forbids_a_hold_is_not_held() {
+    let (mut budget, t0) = budget();
+
+    budget.forbid_hold();
+
+    assert!(budget.hold(after(t0, 40)).is_none());
 }
 
 #[test]

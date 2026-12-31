@@ -13,10 +13,12 @@
 // by that instance's `Arc<GuestDatabase>`, whose statements
 // run on a thread of their own. A statement that runs past
 // the call's limit is given up and ends the call with a trap.
+// A VACUUM has bounds of its own (`vacuum_bounds`).
 // =========================================================
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
@@ -30,6 +32,7 @@ use torchsnap_storage::{
 };
 
 use super::super::GadgetState;
+use crate::runtime::call_clock::Held;
 
 /// Whether and how the gadget's SQL storage is configured.
 /// Lives on the bridge across disable/re-enable cycles.
@@ -95,6 +98,10 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 pub(super) const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(60);
 
+/// The deadline of a VACUUM that has no time limit, which only a hung disk
+/// reaches.
+const VACUUM_BACKSTOP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 impl GadgetState {
     /// The limits of a statement of the running call: it ends when the call
     /// does.
@@ -108,6 +115,25 @@ impl GadgetState {
             max_result_bytes: MAX_SQL_RESULT_BYTES,
             abort: self.budget.abort_flag(),
         }
+    }
+
+    /// The limits of a VACUUM, which takes as long as the database is large:
+    /// it has no time limit and holds the call's clock for as long as the
+    /// returned hold lives. Something has to be able to end it, so a call
+    /// nobody can turn off bounds it like any statement, and so does a
+    /// teardown call, which may not be held.
+    fn vacuum_bounds(&self) -> (StatementBounds, Option<Held>) {
+        if let Some(abort) = self.budget.abort_flag()
+            && let Some(held) = self.budget.hold(Instant::now())
+        {
+            let bounds = StatementBounds {
+                deadline: Instant::now() + VACUUM_BACKSTOP,
+                max_result_bytes: MAX_SQL_RESULT_BYTES,
+                abort: Some(abort),
+            };
+            return (bounds, Some(held));
+        }
+        (self.statement_bounds(), None)
     }
 
     /// What a failed SQL call gives the guest. A statement that was given
@@ -353,7 +379,7 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             Ok(storage) => storage,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let bounds = self.statement_bounds();
+        let (bounds, _held) = self.vacuum_bounds();
         match storage.vacuum(bounds) {
             Ok(()) => Ok(Ok(())),
             Err(error) => self.sql_failure("vacuum", error),

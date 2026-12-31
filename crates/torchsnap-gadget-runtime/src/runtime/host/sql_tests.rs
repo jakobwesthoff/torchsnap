@@ -1235,3 +1235,158 @@ fn a_gadget_s_commit_of_a_transaction_sqlite_rolled_back_fails_and_ends_it() {
     );
     assert_eq!(names(&mut state, rep), ["b"]);
 }
+
+// ─── a vacuum has no time limit ───────────────────────
+
+use crate::runtime::epoch::{CallBudget, CallTiming, EpochTicker, Verdict};
+use crate::runtime::limits::{CallClass, GuestLimits};
+use crate::runtime::slow::{Ended, SlowCallReport};
+use wasmtime::Store;
+
+/// A state on a database that a VACUUM shrinks, and the handle's rep.
+fn state_with_free_pages(dir: &tempfile::TempDir) -> (GadgetState, u32) {
+    let mut state = state_with_sql_storage(items_storage(dir));
+    let rep = open_handle(&mut state).rep();
+    state
+        .execute_ok(
+            handle(rep),
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000) \
+             INSERT INTO items (name) SELECT printf('%.*c', 512, 'x') FROM n"
+                .to_string(),
+            vec![],
+        )
+        .expect("fill");
+    state
+        .execute_ok(
+            handle(rep),
+            "DELETE FROM items WHERE id > 2000".to_string(),
+            vec![],
+        )
+        .expect("empty half of it");
+    (state, rep)
+}
+
+fn database_bytes(state: &GadgetState) -> u64 {
+    state
+        .sql_storage
+        .as_ref()
+        .expect("the state has a database")
+        .database_bytes()
+        .expect("read the size")
+}
+
+fn item_count(state: &mut GadgetState, rep: u32) -> usize {
+    names(state, rep).len()
+}
+
+/// Runs a VACUUM in a call of `class` whose limit is zero, as
+/// `CallTiming::begin` starts one.
+fn vacuum_in_a_call_without_time(class: CallClass) -> (Result<(), String>, u64, u64) {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (mut state, _rep) = state_with_free_pages(&dir);
+    let before = database_bytes(&state);
+    // A call that can be turned off, as every instance's is.
+    state.budget.abort_handle();
+    let mut store = Store::new(&wasmtime::Engine::default(), state);
+    let limits = GuestLimits {
+        long: std::time::Duration::ZERO,
+        teardown: std::time::Duration::ZERO,
+        ..GuestLimits::default()
+    };
+    let ticker = EpochTicker::start(limits.tick, || true).expect("the ticker thread starts");
+    let timing = CallTiming::new(ticker, limits, Arc::default());
+    let _running = timing.begin(&mut store, class, "update", Arc::new(Unheard));
+
+    let state = store.data_mut();
+    let rep = state.sql_handle_reps[0];
+    let vacuumed = HostSqlHandle::vacuum(state, handle(rep))
+        .expect("the call does not trap")
+        .map_err(text_of);
+
+    (vacuumed, before, database_bytes(state))
+}
+
+struct Unheard;
+
+impl SlowCallReport for Unheard {
+    fn slow(&self, _: &'static str, _: std::time::Duration, _: std::time::Duration) {}
+
+    fn ended(&self, _: &'static str, _: std::time::Duration, _: Ended) {}
+}
+
+#[test]
+fn a_vacuum_runs_past_the_call_s_time_limit() {
+    let (vacuumed, before, after) = vacuum_in_a_call_without_time(CallClass::Long);
+
+    vacuumed.expect("the VACUUM has no time limit");
+    assert!(after < before, "{after} of {before}");
+}
+
+#[test]
+fn a_vacuum_in_a_teardown_call_keeps_the_call_s_time_limit() {
+    let (vacuumed, before, after) = vacuum_in_a_call_without_time(CallClass::Teardown);
+
+    let message = vacuumed.expect_err("a teardown call has no time to spare");
+    assert!(
+        message.contains("ran past the call's time limit"),
+        "{message}"
+    );
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_turn_off_stops_a_vacuum_and_keeps_the_data() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (mut state, rep) = state_with_free_pages(&dir);
+    in_a_call_of(&mut state, std::time::Duration::from_secs(60));
+    state.budget.abort_handle().set();
+
+    let vacuumed = HostSqlHandle::vacuum(&mut state, handle(rep)).expect("no trap");
+
+    vacuumed
+        .map_err(text_of)
+        .expect_err("the gadget is turned off");
+    // The next call is not turned off, so it can look.
+    state.budget = CallBudget::new(std::time::Duration::from_millis(5));
+    assert_eq!(item_count(&mut state, rep), 2000);
+}
+
+#[test]
+fn after_a_vacuum_the_call_still_ends_at_its_limit() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (mut state, rep) = state_with_free_pages(&dir);
+    state.budget.abort_handle();
+    let limit = std::time::Duration::from_millis(500);
+    in_a_call_of(&mut state, limit);
+    let started = std::time::Instant::now();
+
+    let deadline = state.budget.deadline().expect("a call runs");
+
+    HostSqlHandle::vacuum(&mut state, handle(rep))
+        .expect("the call does not trap")
+        .map_err(text_of)
+        .expect("the VACUUM runs");
+    let vacuumed = started.elapsed();
+    // The clock was held while the VACUUM ran, not only for a moment
+    // before it. Half of the measured time leaves room for what the host
+    // does around the statement.
+    let moved = state.budget.deadline().expect("a call runs") - deadline;
+    assert!(moved >= vacuumed / 2, "{moved:?} of {vacuumed:?}");
+    let endless = state.query_ok(
+        handle(rep),
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c"
+            .to_string(),
+        vec![],
+    );
+
+    let message = endless.map(|rows| rows.len()).expect_err("never finishes");
+    assert!(
+        message.contains("ran past the call's time limit"),
+        "{message}"
+    );
+    // What the epoch callback asks: the clock went on after the VACUUM.
+    assert_eq!(
+        state.budget.verdict(started + vacuumed + limit),
+        Verdict::Stop
+    );
+}

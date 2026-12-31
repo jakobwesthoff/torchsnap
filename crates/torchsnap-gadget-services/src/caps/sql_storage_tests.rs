@@ -380,7 +380,7 @@ fn a_given_up_statement_is_a_host_note_until_it_ends() {
     assert!(
         records[1]
             .1
-            .starts_with("The SQL statement that ran past its time limit ended after ")
+            .starts_with("The SQL statement that was given up ended after ")
             && records[1]
                 .1
                 .ends_with(" s. The gadget can be turned on again."),

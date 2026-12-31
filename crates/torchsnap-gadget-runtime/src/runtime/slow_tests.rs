@@ -44,7 +44,7 @@ fn watching() -> (Arc<SlowWatch>, Arc<Recording>, Watching, Instant) {
     let report = Arc::new(Recording::default());
     let t0 = Instant::now();
     let call = watch.watch(
-        t0,
+        CallClock::started(t0),
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
         "search",
@@ -155,7 +155,7 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
     let watch = Arc::new(SlowWatch::default());
     let t0 = Instant::now();
     let call = watch.watch(
-        t0,
+        CallClock::started(t0),
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
         "update",
@@ -210,7 +210,7 @@ fn a_panicking_report_is_contained() {
     let watch = Arc::new(SlowWatch::default());
     let t0 = Instant::now();
     let failing = watch.watch(
-        t0,
+        CallClock::started(t0),
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
         "search",
@@ -218,7 +218,7 @@ fn a_panicking_report_is_contained() {
     );
     let report = Arc::new(Recording::default());
     let other = watch.watch(
-        t0,
+        CallClock::started(t0),
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
         "update",
@@ -237,5 +237,37 @@ fn a_panicking_report_is_contained() {
             Heard::Ended("update", Duration::from_millis(500), Ended::Returned),
         ],
         "the other call is still reported"
+    );
+}
+
+#[test]
+fn time_that_held_the_clock_makes_no_call_slow() {
+    let watch = Arc::new(SlowWatch::default());
+    let report = Arc::new(Recording::default());
+    let t0 = Instant::now();
+    let clock = CallClock::started(t0);
+    let call = watch.watch(
+        Arc::clone(&clock),
+        SLOW_THRESHOLD,
+        STOP_TIMEOUT,
+        "update",
+        Arc::clone(&report) as _,
+    );
+
+    let held = clock.hold(after(t0, 50));
+    watch.look(after(t0, 10_000));
+    assert_eq!(report.heard(), [], "held, however late the look");
+    held.end_at(after(t0, 10_000));
+    watch.look(after(t0, 10_049));
+    assert_eq!(report.heard(), [], "99 ms of the call count so far");
+    watch.look(after(t0, 10_050));
+    call.end_at(after(t0, 10_200));
+
+    assert_eq!(
+        report.heard(),
+        [
+            Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT),
+            Heard::Ended("update", Duration::from_millis(250), Ended::Returned),
+        ]
     );
 }

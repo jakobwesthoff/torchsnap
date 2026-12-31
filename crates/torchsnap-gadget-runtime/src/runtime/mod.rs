@@ -51,6 +51,7 @@
 // =========================================================
 
 pub mod cached_component;
+pub(crate) mod call_clock;
 pub mod clock;
 mod compiler;
 pub mod engine;

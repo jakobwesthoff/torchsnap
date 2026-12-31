@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use wasmtime::Store;
 
+use super::call_clock::{CallClock, Held};
 use super::limits::{CallClass, GuestLimits};
 use super::slow::{SlowCallReport, SlowWatch, Watching};
 use super::state::GadgetState;
@@ -27,12 +28,14 @@ use super::state::GadgetState;
 // =========================================================
 // The budget of one call
 //
-// A call has one clock: wall time from its start. The limit of its
-// class counts everything the call does, guest compute, calls into
-// the host and waits in a host import alike, so a call that hangs in
-// a sleep is stopped at the same moment as one that spins. A wait that
-// really takes long (a network request, a command) goes through the
-// `requests` imports and does not hold the call.
+// A call has one clock (`call_clock.rs`): wall time from its start.
+// The limit of its class counts everything the call does, guest
+// compute, calls into the host and waits in a host import alike, so a
+// call that hangs in a sleep is stopped at the same moment as one that
+// spins. A wait that really takes long (a network request, a command)
+// goes through the `requests` imports and does not hold the call. The
+// one thing that holds the clock is a gadget's VACUUM
+// (`host/sql.rs`), except in a teardown call.
 // =========================================================
 
 /// What the epoch callback does when a call reaches its deadline.
@@ -88,8 +91,11 @@ impl AbortSignal {
 /// time as an argument, so tests drive it with made-up instants.
 pub(crate) struct CallBudget {
     tick: Duration,
-    started: Option<Instant>,
+    clock: Option<Arc<CallClock>>,
     limit: Duration,
+    /// Set for a call whose time all counts, so that nothing may hold
+    /// its clock.
+    hold_forbidden: bool,
     /// Set from outside when the call must end now, so the epoch callback
     /// stops it at its next look.
     abort: Option<Arc<AbortSignal>>,
@@ -99,8 +105,9 @@ impl CallBudget {
     pub(crate) fn new(tick: Duration) -> Self {
         Self {
             tick,
-            started: None,
+            clock: None,
             limit: Duration::ZERO,
+            hold_forbidden: false,
             abort: None,
         }
     }
@@ -133,22 +140,41 @@ impl CallBudget {
         self.abort.as_ref().is_some_and(|signal| signal.is_set())
     }
 
-    /// A call starts with `limit` of wall time.
-    pub(crate) fn start(&mut self, now: Instant, limit: Duration) {
-        self.started = Some(now);
+    /// A call starts with `limit` of wall time, counted by the returned
+    /// clock.
+    pub(crate) fn start(&mut self, now: Instant, limit: Duration) -> Arc<CallClock> {
+        let clock = CallClock::started(now);
+        self.clock = Some(Arc::clone(&clock));
         self.limit = limit;
+        self.hold_forbidden = false;
+        clock
+    }
+
+    /// Makes all of the running call's time count, whatever it does. A
+    /// teardown call keeps to its limit, since a turn-off and a quit wait
+    /// no longer than that (ADR 44).
+    pub(crate) fn forbid_hold(&mut self) {
+        self.hold_forbidden = true;
+    }
+
+    /// Stops the running call's clock at `now`, until the returned value
+    /// drops. `None` when its time counts whatever it does, and when no
+    /// call runs.
+    pub(crate) fn hold(&self, now: Instant) -> Option<Held> {
+        let clock = self.clock.as_ref().filter(|_| !self.hold_forbidden)?;
+        Some(clock.hold(now))
     }
 
     /// The call reached its epoch deadline at `now`: stop it, or say when
     /// to look again.
     pub(crate) fn verdict(&mut self, now: Instant) -> Verdict {
-        let Some(started) = self.started else {
+        let Some(clock) = self.clock.as_ref() else {
             return Verdict::Stop;
         };
         if self.aborted() {
             return Verdict::Stop;
         }
-        let elapsed = now.saturating_duration_since(started);
+        let elapsed = clock.elapsed(now);
         if elapsed >= self.limit {
             return Verdict::Stop;
         }
@@ -166,16 +192,13 @@ impl CallBudget {
     /// the host ends at. `None` before the first call; after a call ends,
     /// the deadline of that call, since host imports run only inside a call.
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.started.map(|started| started + self.limit)
+        self.clock.as_ref().map(|clock| clock.deadline(self.limit))
     }
 
     /// How long the running call may still take. `None` when no call runs.
     pub(crate) fn remaining(&self, now: Instant) -> Option<Duration> {
-        let started = self.started?;
-        Some(
-            self.limit
-                .saturating_sub(now.saturating_duration_since(started)),
-        )
+        let clock = self.clock.as_ref()?;
+        Some(self.limit.saturating_sub(clock.elapsed(now)))
     }
 }
 
@@ -215,19 +238,18 @@ impl CallTiming {
         report: Arc<dyn SlowCallReport>,
     ) -> RunningCall {
         let mut running = self.ticker.call_started();
-        if let Some(slow_after) = self.limits.slow_after(class) {
-            running.watching = Some(self.watch.watch(
-                Instant::now(),
-                slow_after,
-                self.limits.limit(class),
-                call,
-                report,
-            ));
+        let budget = &mut store.data_mut().budget;
+        let clock = budget.start(Instant::now(), self.limits.limit(class));
+        if class == CallClass::Teardown {
+            budget.forbid_hold();
         }
-        store
-            .data_mut()
-            .budget
-            .start(Instant::now(), self.limits.limit(class));
+        if let Some(slow_after) = self.limits.slow_after(class) {
+            running.watching =
+                Some(
+                    self.watch
+                        .watch(clock, slow_after, self.limits.limit(class), call, report),
+                );
+        }
         // A call that can be aborted is looked at after its first tick, and
         // the budget asks for the next look one tick on, so the abort flag
         // is read often. The look is cheap: it compares two instants.

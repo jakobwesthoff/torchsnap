@@ -18,6 +18,8 @@ Amended by [61. Write a gadget's stdout and stderr as its console records](0061-
 
 Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md)
 
+Amended by [118. Let a vacuum run without a time limit](0118-let-a-vacuum-run-without-a-time-limit.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

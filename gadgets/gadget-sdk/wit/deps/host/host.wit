@@ -239,11 +239,17 @@ interface sql-storage {
     query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
     /// Rebuild the database without the free pages that deleted
     /// rows left, so the file shrinks. The host runs SQLite's
-    /// `VACUUM` under the call's time limit, the same as a
-    /// statement; call it from `update` or a task, not from
-    /// `query.answer`. Fails inside an open transaction. Takes time and
-    /// temporary disk space in proportion to the database, and the
-    /// copy back into the file is a step no time limit stops.
+    /// `VACUUM`, which has no time limit: its time counts neither
+    /// against the call's limit nor towards the report of a slow call.
+    /// Turning the gadget off ends the call; a copy back into the file
+    /// that has begun still finishes, and the gadget cannot start again
+    /// until then. In a call that a turn-off or a quit waits for, such
+    /// as `disable`, it keeps to the call's limit.
+    ///
+    /// Call it from `update` or a task, not from `query.answer`, since
+    /// the gadget answers nothing while it runs. Fails inside an open
+    /// transaction. Takes time and temporary disk space in proportion to
+    /// the database.
     vacuum: func() -> result<_, sql-error>;
   }
 

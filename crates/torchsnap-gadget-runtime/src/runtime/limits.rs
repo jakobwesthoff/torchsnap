@@ -11,10 +11,13 @@
 //
 // A call has two times, both counted in wall time from its start.
 // Past its slow time the host reports it in the gadget's console and
-// on its card and goes on waiting; past its limit the call is stopped
-// and the gadget is turned off. The limit is a backstop for a call
-// that has very likely hung. A teardown call has the one limit that
-// a turn-off and a quit wait for (ADR 44).
+// on its card and goes on waiting; past its limit the call is stopped.
+// That is a crash: the host starts the gadget again, and turns it off
+// at its fourth crash within an hour (ADR 115). The limit is a
+// backstop for a call that has very likely hung. A teardown call has
+// the one limit that a turn-off and a quit wait for (ADR 44). A
+// gadget's VACUUM counts towards neither time, except in a teardown
+// call (`call_clock.rs`).
 // =========================================================
 
 use std::time::Duration;

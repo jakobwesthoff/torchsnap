@@ -9,9 +9,11 @@
 // gadget's console and on its card, and reported again when it ends.
 // The call goes on: only its limit stops it.
 //
-// The time is wall time from the moment the call took the store, as is
-// the limit: a search held up five seconds in a SQL statement or a WASI
-// wait is as slow for the person waiting as one that computes.
+// The time is read from the clock of the call, which the limit is read
+// from as well (`call_clock.rs`): wall time from the moment the call
+// took the store, without what held the clock. A search that waits
+// five seconds in a SQL statement or a WASI wait is as slow for the
+// person in front of it as one that computes.
 // The epoch callback cannot see that, since wasmtime runs it only at
 // epoch checks in guest code, so the epoch ticker thread looks at the
 // running calls on each of its ticks, which it makes while any call
@@ -21,6 +23,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+use super::call_clock::CallClock;
 
 /// How a reported call ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +54,7 @@ pub(crate) struct SlowWatch {
 
 /// One running call.
 struct Watched {
-    started: Instant,
+    clock: Arc<CallClock>,
     slow_after: Duration,
     stop_at: Duration,
     call: &'static str,
@@ -91,17 +95,17 @@ fn contained(report: impl FnOnce()) {
 }
 
 impl SlowWatch {
-    /// Watches a call that took the store at `started`.
+    /// Watches the call whose time `clock` counts.
     pub(crate) fn watch(
         self: &Arc<Self>,
-        started: Instant,
+        clock: Arc<CallClock>,
         slow_after: Duration,
         stop_at: Duration,
         call: &'static str,
         report: Arc<dyn SlowCallReport>,
     ) -> Watching {
         let entry = Arc::new(Watched {
-            started,
+            clock,
             slow_after,
             stop_at,
             call,
@@ -123,7 +127,7 @@ impl SlowWatch {
     pub(crate) fn look(&self, now: Instant) {
         let due: Vec<Arc<Watched>> = lock(&self.calls)
             .iter()
-            .filter(|entry| now.saturating_duration_since(entry.started) >= entry.slow_after)
+            .filter(|entry| entry.clock.elapsed(now) >= entry.slow_after)
             .cloned()
             .collect();
         for entry in due {
@@ -187,7 +191,7 @@ impl Watching {
         let mut state = lock(&entry.state);
         state.ended = true;
         if state.warned {
-            let took = now.saturating_duration_since(entry.started);
+            let took = entry.clock.elapsed(now);
             let how = self.how;
             contained(|| entry.report.ended(entry.call, took, how));
         }

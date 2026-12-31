@@ -280,8 +280,9 @@ fn a_failed_open_of_a_call_that_is_cut_or_out_of_time_stops_the_call() {
             .start(Instant::now(), Duration::from_secs(10));
         harness.state.budget.abort_handle().set();
     };
-    let out_of_time =
-        |harness: &mut Harness| harness.state.budget.start(Instant::now(), Duration::ZERO);
+    let out_of_time = |harness: &mut Harness| {
+        harness.state.budget.start(Instant::now(), Duration::ZERO);
+    };
     let stops: [&dyn Fn(&mut Harness); 2] = [&cut, &out_of_time];
 
     for stop in stops {
