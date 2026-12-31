@@ -1267,7 +1267,10 @@ installs the cargo-about version pinned in
 The licences we accept are in `packaging/licences/about.toml`. A crate
 whose licence isn't on that list fails the run, and adding a licence
 needs a decision first ("Dependencies" in `AGENTS.md`). A new crate in
-either workspace declares its `license` in its manifest.
+either workspace declares its `license` in its manifest. `tools/verify-bundle`
+checks the app's part of the file, too. It has to name the SQLite crates
+that only a native build links, so a file collected for the wrong target
+fails the bundle.
 
 `just stage-acknowledgements` then joins the third-party notices, the
 licences of the fonts and icons and the crate licences into one
