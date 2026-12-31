@@ -55,7 +55,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
 };
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarget};
 use torchsnap_gadget_services::host_api::gadget_contract::{
-    CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
+    CrashHook, Gadget, GadgetEffectSink, HostLinks, PrefixClaim,
 };
 use torchsnap_gadget_services::host_api::gadget_status::{
     GadgetStatus, GadgetStatusStore, HostNotes,
@@ -180,14 +180,14 @@ struct InlineState {
 // =========================================================
 
 /// Construct the gadget `gadget_id` with `make` and wrap it in a slot
-/// that reports to the host through `links`. `make` gets the host's notes
-/// about the gadget, which exist before the gadget does.
+/// that reports to the host through `links`. `make` gets the gadget's own
+/// links to the host, which exist before the gadget does.
 fn build_slot(
     gadget_id: &GadgetId,
     source_kind: GadgetSourceKind,
     links: SlotLinks,
     console: Log,
-    make: impl FnOnce(&HostNotes) -> anyhow::Result<Arc<dyn Gadget>>,
+    make: impl FnOnce(HostLinks) -> anyhow::Result<Arc<dyn Gadget>>,
 ) -> anyhow::Result<GadgetSlot> {
     let SlotLinks {
         status,
@@ -197,6 +197,7 @@ fn build_slot(
         clock,
         bundled_dev_ids,
         refresh,
+        effects,
     } = links;
     let enabled = Arc::new(AtomicBool::new(true));
     let running = Arc::new(AtomicBool::new(false));
@@ -208,13 +209,7 @@ fn build_slot(
         Arc::clone(&status),
         console.for_gadget(gadget_id.as_str()),
     );
-    let gadget = make(&host_notes)?;
-    // Only now, so that a gadget that fails to build is not entered in the
-    // image pool.
-    torchsnap_gadget_services::images::image_pool::ImagePool::shared()
-        .watch_gadget(host_notes.clone());
-    gadget.set_host_notes(host_notes);
-    gadget.set_crash_hook(crash_hook(
+    let hook = crash_hook(
         gadget_id.clone(),
         CrashHookState {
             enabled: Arc::clone(&enabled),
@@ -228,7 +223,16 @@ fn build_slot(
         store,
         shortcut_signal.clone(),
         console.for_gadget(gadget_id.as_str()),
-    ));
+    );
+    let host_links = HostLinks {
+        crash_hook: hook,
+        notes: host_notes.clone(),
+        effects,
+    };
+    let gadget = make(host_links)?;
+    // Only now, so that a gadget that fails to build is not entered in the
+    // image pool.
+    torchsnap_gadget_services::images::image_pool::ImagePool::shared().watch_gadget(host_notes);
     Ok(GadgetSlot {
         gadget,
         source_kind,
@@ -526,6 +530,8 @@ struct SlotLinks {
     /// The search on screen, where a gadget that stops takes its inline
     /// view back.
     refresh: Arc<RefreshHub>,
+    /// Where the effects of the gadget's background calls go.
+    effects: Arc<dyn GadgetEffectSink>,
 }
 
 /// The ids of `gadgets/bundled.toml` a debug build reads: a development
@@ -1317,7 +1323,8 @@ impl GadgetHost {
     }
 
     /// Write the host's records through `console`, the handle of the
-    /// process's collector.
+    /// process's collector. Call it before the first registration, as a
+    /// gadget's slot takes the handle the host has then.
     pub fn set_console(&mut self, console: Log) {
         self.console = console;
     }
@@ -1481,10 +1488,10 @@ impl GadgetHost {
     }
 
     /// Register a gadget via the factory pattern. The host builds
-    /// `ProvisionedCaps` from the declared `requests`, then calls
-    /// the `factory` closure with the caps to construct the gadget.
-    /// The gadget receives caps as a plain field at construction.
-    /// A failing factory registers nothing and returns its error.
+    /// `ProvisionedCaps` from the declared `requests` and the gadget's
+    /// [`HostLinks`] back to the host, then calls the `factory` closure
+    /// with both to construct the gadget. A failing factory registers
+    /// nothing and returns its error.
     ///
     /// `source_path` is the gadget's archive/source root.
     pub fn register_with_caps<G, F>(
@@ -1498,18 +1505,21 @@ impl GadgetHost {
     ) -> anyhow::Result<()>
     where
         G: Gadget + 'static,
-        F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
+        F: FnOnce(
+            Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
+            HostLinks,
+        ) -> anyhow::Result<G>,
     {
         let slot = build_slot(
             gadget_id,
             source_kind,
             self.slot_links(),
             self.console.clone(),
-            |notes| {
+            |links| {
                 let caps = self
-                    .build_provisioned_caps(gadget_id, &requests, ctx, source_path, notes)
+                    .build_provisioned_caps(gadget_id, &requests, ctx, source_path, &links.notes)
                     .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
-                let gadget = factory(caps)
+                let gadget = factory(caps, links)
                     .context("construct the gadget")
                     .with_context(|| format!("build the slot of `{gadget_id}`"))?;
                 Ok(Arc::new(gadget) as Arc<dyn Gadget>)
@@ -1551,14 +1561,6 @@ impl GadgetHost {
             let current = SettingsInit::from_store(&self.store, &prefix);
             let initialized = slot.gadget.initialize_settings(current);
             initialized.apply(&self.store, &prefix);
-
-            let sink: Arc<dyn GadgetEffectSink> = Arc::new(ServicesSink {
-                services: Arc::clone(&self.services),
-                status: Arc::clone(&self.status),
-                refresh: Arc::clone(&self.refresh),
-                console: self.console.clone(),
-            });
-            slot.gadget.set_effect_sink(sink);
 
             // The host-managed switch is on where no value exists, and
             // for a gadget the user can't turn off, also after a crash
@@ -1874,6 +1876,12 @@ impl GadgetHost {
             clock: Arc::new(SystemClock),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
+            effects: Arc::new(ServicesSink {
+                services: Arc::clone(&self.services),
+                status: Arc::clone(&self.status),
+                refresh: Arc::clone(&self.refresh),
+                console: self.console.clone(),
+            }),
         }
     }
 

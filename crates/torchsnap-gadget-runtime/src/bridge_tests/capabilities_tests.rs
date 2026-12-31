@@ -60,7 +60,7 @@ fn test_bridge_with_caps(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         app_data_dir,
         compile_cache,

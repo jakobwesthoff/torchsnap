@@ -70,30 +70,29 @@ Windows 3 to 5 were concluded from the code on 2026-12-31 and not reproduced. No
 8. A queued call can crash the instance right after the lane opens, before `enable` returns. `enable` must not turn "crashed" back into "running".
 9. A search that came during a start is owed one refresh afterwards. It is neither lost nor paid twice.
 10. A turn-off takes the instance out before it cuts, so the cut call is no crash. It still needs the lane to wait for it.
-11. `set_host_notes` can come while an instance is built. Either the instance gets the notes when it is built or right after. This case goes once a gadget gets its links to the host at construction.
-12. After a crash and the turn-off that follows, late calls still read "crashed" and are not reported as a bug.
-13. During a start the lane already takes setting changes.
+11. After a crash and the turn-off that follows, late calls still read "crashed" and are not reported as a bug.
+12. During a start the lane already takes setting changes.
 
 From the host's half:
 
-14. A crash during a start that the host answers with a restart must not leave the gadget as running (`restart_due`).
-15. A gadget the user turned off meanwhile stays off, although a restart is queued.
-16. A crash while the app quits, or while the gadget is being turned off, is not recorded.
-17. A gadget keeps its place in the start order while it runs and gives it up when it stops, as the order decides who gets a shared prefix.
+13. A crash during a start that the host answers with a restart must not leave the gadget as running (`restart_due`).
+14. A gadget the user turned off meanwhile stays off, although a restart is queued.
+15. A crash while the app quits, or while the gadget is being turned off, is not recorded.
+16. A gadget keeps its place in the start order while it runs and gives it up when it stops, as the order decides who gets a shared prefix.
 
 Orders the code relies on, which a new shape has to keep or make unnecessary:
 
-18. A quit marks a gadget as `disabling` before it clears `running`, so the watchdog never takes it for off. No test for the order.
-19. A quit sets `shutting_down` for all gadgets before it calls the first one.
-20. The crash hook reads `shutting_down` once. A quit right after it can still get a restart request, which the slot drops. Tested one after the other, not overlapping.
-21. A Retry reads the stored switch again after its start, as its own "on" may have replaced a queued "off".
-22. The place in the start order and the inline view are updated inside the lock `lifecycle`, after a panic too.
-23. The signal to register shortcuts comes after the switch is applied, whoever applies it.
-24. When the thread for settings falls behind, every stored key is applied again. A gadget that is off after a failed start, with its switch on, then starts once more.
-25. `crashed` is set before the lane closes, as a caller whose job is dropped reads it to say why. Tests set the flag by hand.
-26. `start_failed` is set before `starting` goes. No test for the moment between.
-27. The last look for a cut comes before the lane opens, so no queued job reaches a stopped instance. No test for this look.
-28. An instance that left the slot during its start gets no lane.
+17. A quit marks a gadget as `disabling` before it clears `running`, so the watchdog never takes it for off. No test for the order.
+18. A quit sets `shutting_down` for all gadgets before it calls the first one.
+19. The crash hook reads `shutting_down` once. A quit right after it can still get a restart request, which the slot drops. Tested one after the other, not overlapping.
+20. A Retry reads the stored switch again after its start, as its own "on" may have replaced a queued "off".
+21. The place in the start order and the inline view are updated inside the lock `lifecycle`, after a panic too.
+22. The signal to register shortcuts comes after the switch is applied, whoever applies it.
+23. When the thread for settings falls behind, every stored key is applied again. A gadget that is off after a failed start, with its switch on, then starts once more.
+24. `crashed` is set before the lane closes, as a caller whose job is dropped reads it to say why. Tests set the flag by hand.
+25. `start_failed` is set before `starting` goes. No test for the moment between.
+26. The last look for a cut comes before the lane opens, so no queued job reaches a stopped instance. No test for this look.
+27. An instance that left the slot during its start gets no lane.
 
 The lock `lifecycle` in the host's slot already keeps two starts, or a start and a turn-off, apart. This list was read from the code and is not proven complete. Completing it is the first step.
 
@@ -216,7 +215,7 @@ Step 2 is a condition for every variant, as mistakes here are races that other t
 
 ## A small step in the host
 
-A crash could go through the slot's queue like every other change: the hook only counts it and queues "restart" or "off". Then `restart_due` goes, and `enabled` and `running` are written under one lock, so `start_with` needs no special order. Two things would change: a gadget turned off right after a crash starts once more before it stops, and after the last allowed crash the gadget counts as active until the queue gets to it. Risk medium, cases 14 to 17. It was left out of the work on the switch, as variants B, C and D each replace these flags in another way.
+A crash could go through the slot's queue like every other change: the hook only counts it and queues "restart" or "off". Then `restart_due` goes, and `enabled` and `running` are written under one lock, so `start_with` needs no special order. Two things would change: a gadget turned off right after a crash starts once more before it stops, and after the last allowed crash the gadget counts as active until the queue gets to it. Risk medium, cases 13 to 16. It was left out of the work on the switch, as variants B, C and D each replace these flags in another way.
 
 ## To settle in the design round
 
@@ -231,10 +230,10 @@ In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_a
 
 The host's cases have these tests:
 
-- 14: `a_crash_while_the_gadget_still_starts_is_followed_by_a_restart`, `a_crash_right_after_enable_returned_leaves_the_gadget_not_running`
-- 15: `a_gadget_turned_off_before_its_restart_stays_off`, `a_gadget_turned_off_and_on_before_its_restart_starts_once`
-- 16: `a_crash_during_quit_changes_nothing`, `a_crash_of_a_gadget_the_user_turned_off_records_nothing`
-- 17: `starting_a_slot_notes_its_place_and_switching_it_off_clears_it`, `a_restart_takes_a_new_place_in_the_start_order_and_ends_the_start_notes`
+- 13: `a_crash_while_the_gadget_still_starts_is_followed_by_a_restart`, `a_crash_right_after_enable_returned_leaves_the_gadget_not_running`
+- 14: `a_gadget_turned_off_before_its_restart_stays_off`, `a_gadget_turned_off_and_on_before_its_restart_starts_once`
+- 15: `a_crash_during_quit_changes_nothing`, `a_crash_of_a_gadget_the_user_turned_off_records_nothing`
+- 16: `starting_a_slot_notes_its_place_and_switching_it_off_clears_it`, `a_restart_takes_a_new_place_in_the_start_order_and_ends_the_start_notes`
 
 Some set `crashed` and `abort_requested` or call `fail_start` directly and have to be rewritten to reach the state through calls. The probe points of `StartProbe` can hold a start where a test needs it.
 

@@ -17,6 +17,8 @@ Those are the directory that ships with the app, the checkout's
 
 A gadget never builds its own capabilities. `register_with_caps` builds
 the ones a gadget asks for and hands them to the gadget's constructor.
+The constructor also gets the gadget's `HostLinks`, its ways back to the
+host, which [the gadget host's docs](../../docs/gadget-host.md) describe.
 
 The app builds one `GadgetHost` at start and shares it as
 `Arc<GadgetHost>`, without a lock. Once all gadgets are registered,

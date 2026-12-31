@@ -393,7 +393,6 @@ fn load_gadget(
         .with_context(|| format!("read the capability requests of `{gadget_id}`"))?;
 
     let runtime = Arc::clone(&ctx.runtime);
-    let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
     let compile_cache =
         torchsnap_base::app_dirs::compile_cache_dir(&ctx.prov_ctx.dirs.app_cache_dir, &gadget_id);
@@ -406,11 +405,11 @@ fn load_gadget(
             cap_requests,
             ctx.prov_ctx,
             Some(&source_path),
-            |caps| {
+            |caps, links| {
                 torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
                     manifest,
                     runtime,
-                    console,
+                    links,
                     Arc::clone(&source),
                     app_data_dir,
                     compile_cache,

@@ -46,5 +46,5 @@ mod views_tests;
 
 pub(super) use support::{
     FIXTURE_ROOT, Views, finishes_within_ten_seconds, item_keys, next_view_message,
-    shared_compile_cache, test_caps_inner,
+    shared_compile_cache, test_caps_inner, unheard_links,
 };

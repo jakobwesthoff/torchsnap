@@ -375,7 +375,7 @@ sequenceDiagram
     Note over App,Storage: When the app starts
     App->>Host: load the gadgets
     Host->>Services: build each gadget's caps
-    Host->>Runtime: WasmGadgetBridge::new(caps)
+    Host->>Runtime: WasmGadgetBridge::new(caps, links)
     Note over App,Storage: When a gadget is turned on
     Runtime->>Services: open the database through the SQL cap
     Services->>Storage: GuestDatabase::open

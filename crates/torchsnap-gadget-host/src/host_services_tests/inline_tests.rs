@@ -122,13 +122,6 @@ impl Gadget for ScriptedGadget {
         Arc::from(self.prefixes.as_slice())
     }
 
-    fn set_crash_hook(
-        &self,
-        hook: torchsnap_gadget_services::host_api::gadget_contract::CrashHook,
-    ) {
-        *self.hook.lock().expect("not poisoned") = Some(hook);
-    }
-
     fn may_offer_inline(&self) -> bool {
         true
     }
@@ -180,7 +173,8 @@ fn inline_host(
 ) {
     let mut fixture = fixture();
     for (gadget, kind) in gadgets {
-        fixture.add_gadget_of_kind(gadget, kind);
+        let links = fixture.add_gadget_of_kind(Arc::clone(&gadget) as Arc<dyn Gadget>, kind);
+        *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
     }
     let services = Arc::clone(&fixture.services);
     fixture.host.initialize_and_start();

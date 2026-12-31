@@ -14,7 +14,7 @@ The tests of the gadget host and of the app's adapters implement the `Gadget` tr
 
 The types are listed by `rg 'impl .*Gadget for' crates/torchsnap-gadget-host crates/torchsnap-app` (2026-12-31). Most are in `crates/torchsnap-gadget-host/src/host_services_tests/`, beside `MockGadget` and `RecordingGadget` in `tests.rs` and the gadgets of the app's adapter tests.
 
-`ScriptedGadget` (`inline_tests.rs`) shows where this wants to go: it already holds an id, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `CrashingGadget` and `FailingStart` its hook, `OrderRecorder` and `StampGadget` its record.
+`ScriptedGadget` (`inline_tests.rs`) shows where this wants to go: it already holds an id, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `register_crasher` keeps a crash hook as it does, and `OrderRecorder` and `StampGadget` repeat its record.
 
 ## What the many types cost
 

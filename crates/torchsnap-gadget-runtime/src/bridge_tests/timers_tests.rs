@@ -29,9 +29,12 @@ fn assert_no_more_ticks(receiver: &std::sync::mpsc::Receiver<Applied>) {
 #[test]
 fn a_first_update_that_asks_to_be_called_again_gets_that_call() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("first-update-wakes-gadget", tmp.path()).expect("bridge");
-    let (sender, receiver) = std::sync::mpsc::channel();
-    Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+    let (effects, receiver) = recording_sink();
+    let bridge = test_bridge_linked("first-update-wakes-gadget", tmp.path(), |links| HostLinks {
+        effects,
+        ..links
+    })
+    .expect("bridge");
 
     Gadget::enable(&bridge).expect("the fixture enables");
 

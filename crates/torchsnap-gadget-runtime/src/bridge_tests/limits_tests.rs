@@ -29,10 +29,15 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let compile_cache = shared_compile_cache(&source);
+    let (crash_hook, causes) = recording_hook();
+    let links = HostLinks {
+        crash_hook,
+        ..unheard_links(&source, quiet_console())
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
-        quiet_console(),
+        links,
         source,
         tmp,
         compile_cache,
@@ -40,12 +45,6 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
     )
     .expect("bridge");
     bridge.enable().expect("the fixture enables");
-    let causes = Causes::default();
-    let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause, _op| {
-        sink.lock().expect("not poisoned").push(cause);
-        true
-    }));
     (Arc::new(bridge), causes)
 }
 
@@ -297,11 +296,12 @@ fn bridge_behind_a_long_direct_search(
     tmp: &std::path::Path,
     busy: std::time::Duration,
     query: &'static str,
+    change: impl FnOnce(HostLinks) -> HostLinks,
 ) -> (
     Arc<WasmGadgetBridge>,
     std::thread::JoinHandle<Option<GadgetResponse>>,
 ) {
-    let (bridge, search) = bridge_behind_a_direct_search(tmp, busy, query);
+    let (bridge, search) = bridge_behind_a_direct_search(tmp, busy, query, change);
     let holding_since = std::time::Instant::now();
     while holding_since.elapsed() <= busy {
         std::thread::yield_now();
@@ -317,6 +317,7 @@ fn bridge_behind_a_direct_search(
     tmp: &std::path::Path,
     busy: std::time::Duration,
     query: &'static str,
+    change: impl FnOnce(HostLinks) -> HostLinks,
 ) -> (
     Arc<WasmGadgetBridge>,
     std::thread::JoinHandle<Option<GadgetResponse>>,
@@ -327,9 +328,11 @@ fn bridge_behind_a_direct_search(
         quick: std::time::Duration::from_secs(30),
         ..Default::default()
     };
-    let (bridge, _collector, _causes) = cutting_bridge_under(
+    let (bridge, _collector, _causes) = cutting_bridge_linked(
         tmp,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
+        |bridge| bridge,
+        change,
     );
     let bridge = Arc::new(
         Arc::try_unwrap(bridge)
@@ -366,6 +369,7 @@ fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
         tmp.path(),
         std::time::Duration::from_millis(50),
         "loop",
+        |links| links,
     );
     let searching = Arc::clone(&bridge);
 
@@ -384,8 +388,12 @@ fn a_search_waits_for_a_call_that_has_not_run_long() {
     let tmp = tempfile::tempdir().expect("tempdir");
     // A busy time far above the first call's 300 ms sleep, so that call
     // never counts as having run too long.
-    let (bridge, sleeping) =
-        bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_secs(5), "sleep-300ms");
+    let (bridge, sleeping) = bridge_behind_a_direct_search(
+        tmp.path(),
+        std::time::Duration::from_secs(5),
+        "sleep-300ms",
+        |links| links,
+    );
     let searching = Arc::clone(&bridge);
     let behind_since = std::time::Instant::now();
 
@@ -412,6 +420,7 @@ fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
         tmp.path(),
         std::time::Duration::from_millis(50),
         "loop",
+        |links| links,
     );
     let started = std::time::Instant::now();
     let quitting = Arc::clone(&bridge);
@@ -431,11 +440,23 @@ fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
     assert!(!bridge.instance_is_some());
 }
 
-/// What reaches the gadget's effect sink, read by a test.
-fn recording_sink(bridge: &WasmGadgetBridge) -> std::sync::mpsc::Receiver<Applied> {
-    let (sender, applied) = std::sync::mpsc::channel();
-    Gadget::set_effect_sink(bridge, Arc::new(RecordingSink(Mutex::new(sender))));
-    applied
+/// [`cutting_bridge_configured`] whose effects the test reads. The sink
+/// listens from the start on, which sends nothing.
+fn listening_bridge(
+    tmp: &std::path::Path,
+    runtime: Arc<WasmRuntime>,
+    configure: impl FnOnce(WasmGadgetBridge) -> WasmGadgetBridge,
+) -> (
+    Arc<WasmGadgetBridge>,
+    torchsnap_base::console::Collector,
+    std::sync::mpsc::Receiver<Applied>,
+) {
+    let (effects, applied) = recording_sink();
+    let (bridge, collector, _causes) = cutting_bridge_linked(tmp, runtime, configure, |links| {
+        HostLinks { effects, ..links }
+    });
+    assert!(applied.try_recv().is_err(), "the start sends no effect");
+    (bridge, collector, applied)
 }
 
 /// The gadget asks the host to search `gadget` again, as `rerun-query`
@@ -452,12 +473,14 @@ fn assert_refresh_asked(applied: &std::sync::mpsc::Receiver<Applied>, gadget: &s
 #[test]
 fn a_skipped_search_is_asked_again_when_the_call_ends() {
     let tmp = tempfile::tempdir().expect("tempdir");
+    let (effects, applied) = recording_sink();
     let (bridge, sleeping) = bridge_behind_a_long_direct_search(
         tmp.path(),
         std::time::Duration::from_millis(50),
         "sleep-300ms",
+        |links| HostLinks { effects, ..links },
     );
-    let applied = recording_sink(&bridge);
+    assert!(applied.try_recv().is_err(), "the start sends no effect");
 
     assert!(
         bridge
@@ -475,8 +498,8 @@ fn a_skipped_search_is_asked_again_when_the_call_ends() {
 #[test]
 fn a_call_without_a_skipped_search_asks_for_no_refresh() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
-    let applied = recording_sink(&bridge);
+    let (bridge, _collector, applied) =
+        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
 
     bridge.search("sleep-300ms", None, SearchOrder::of_a_first_search());
 
@@ -489,8 +512,8 @@ fn a_call_without_a_skipped_search_asks_for_no_refresh() {
 #[test]
 fn a_search_owed_after_the_call_ended_is_asked_at_once_and_once() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
-    let applied = recording_sink(&bridge);
+    let (bridge, _collector, applied) =
+        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
 
     bridge.slot.owe_search(|| false);
 
@@ -506,8 +529,8 @@ fn a_search_owed_after_the_call_ended_is_asked_at_once_and_once() {
 #[test]
 fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
-    let applied = recording_sink(&bridge);
+    let (bridge, _collector, applied) =
+        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
 
     bridge.slot.owe_search(|| true);
     assert!(applied.try_recv().is_err(), "the call still runs");
@@ -520,9 +543,14 @@ fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
 #[test]
 fn a_search_skipped_during_the_start_is_asked_again_once_started() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
+    let (effects, applied) = recording_sink();
+    let (bridge, _collector, probe) =
+        catalog_bridge_linked(tmp.path(), |links| HostLinks { effects, ..links });
+    assert!(
+        applied.try_recv().is_err(),
+        "the first start sends no effect"
+    );
     bridge.disable();
-    let applied = recording_sink(&bridge);
     *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(|bridge| {
         assert!(
             bridge
@@ -718,12 +746,11 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     };
     // The caller gives up after 110 ms, long before the fixture's `late`
     // answers.
-    let (bridge, collector, _causes) = cutting_bridge_configured(
+    let (bridge, collector, applied) = listening_bridge(
         tmp.path(),
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
-    let applied = recording_sink(&bridge);
     let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),

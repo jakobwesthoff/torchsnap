@@ -522,11 +522,15 @@ fn measure_a_full_import_of_the_real_word_list() {
     let collector = Collector::new(true);
     let manifest = source.manifest().clone();
     let compile_cache = compile_cache(&source);
+    let links = torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(
+        &manifest.gadget.id,
+        collector.log(),
+    );
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
             .expect("the runtime builds"),
-        collector.log(),
+        links,
         source,
         data.path(),
         compile_cache,

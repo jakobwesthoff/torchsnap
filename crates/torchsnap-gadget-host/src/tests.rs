@@ -10,7 +10,7 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, ScoredEntry,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, HostLinks};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};
@@ -373,7 +373,10 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
             torchsnap_gadget_runtime::runtime::Compiler::InProcess,
         )
         .expect("runtime"),
-        torchsnap_base::console::testing::quiet_console(),
+        HostLinks::unheard(
+            &source.manifest().gadget.id,
+            torchsnap_base::console::testing::quiet_console(),
+        ),
         source,
         dir,
         compile_cache,
@@ -795,25 +798,30 @@ fn an_unknown_row_is_reported() {
     );
 }
 
+/// Links of a slot that belongs to no host, for struct update.
+pub(crate) fn lone_slot_links() -> SlotLinks {
+    SlotLinks {
+        status: Arc::default(),
+        store: Arc::new(MemorySettings::with_keys(&[])),
+        shortcut_signal: mpsc::channel(1).0,
+        restarts: mpsc::unbounded_channel().0,
+        clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
+        bundled_dev_ids: BundledDevIds::default(),
+        refresh: RefreshHub::new(),
+        effects: HostLinks::unheard(&gid("unheard"), Collector::new(false).log()).effects,
+    }
+}
+
 /// A slot with its own enable failures and a shortcut signal
 /// nobody reads, for tests that do not look at either.
 fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSlot {
-    let (shortcut_signal, _unread) = mpsc::channel(1);
     let id = gadget.id().clone();
     build_slot(
         &id,
         source_kind,
-        SlotLinks {
-            status: Arc::default(),
-            store: Arc::new(MemorySettings::with_keys(&[])),
-            shortcut_signal,
-            restarts: mpsc::unbounded_channel().0,
-            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
-            bundled_dev_ids: BundledDevIds::default(),
-            refresh: RefreshHub::new(),
-        },
+        lone_slot_links(),
         Collector::new(false).log(),
-        |_notes| Ok(gadget),
+        |_links| Ok(gadget),
     )
     .expect("the gadget is there already")
 }
@@ -1343,15 +1351,11 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
         GadgetSourceKind::Dev,
         SlotLinks {
             status: Arc::clone(&status),
-            store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
-            restarts: mpsc::unbounded_channel().0,
-            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
-            bundled_dev_ids: BundledDevIds::default(),
-            refresh: RefreshHub::new(),
+            ..lone_slot_links()
         },
         Collector::new(false).log(),
-        |_notes| Ok(Arc::new(MockGadget::new("weather"))),
+        |_links| Ok(Arc::new(MockGadget::new("weather"))),
     )
     .expect("a succeeding factory yields a slot");
 
@@ -1790,10 +1794,6 @@ pub(crate) mod setting_dispatch {
             self.note_teardown("abort_start");
         }
 
-        fn set_crash_hook(&self, hook: CrashHook) {
-            *self.crash_hook.lock().expect("not poisoned") = Some(hook);
-        }
-
         fn setting_changed(&self, key: &str, value: serde_json::Value) {
             self.setting_changes
                 .lock()
@@ -1876,11 +1876,13 @@ pub(crate) mod setting_dispatch {
                 shortcut_signal,
                 restarts: restart_tx,
                 clock: Arc::clone(&clock) as Arc<dyn Clock>,
-                bundled_dev_ids: BundledDevIds::default(),
-                refresh: RefreshHub::new(),
+                ..lone_slot_links()
             },
             console,
-            |_notes| Ok(made),
+            |links| {
+                *gadget.crash_hook.lock().expect("not poisoned") = Some(links.crash_hook);
+                Ok(made)
+            },
         )
         .expect("the gadget is there already");
         slot.enabled.store(active, Ordering::SeqCst);

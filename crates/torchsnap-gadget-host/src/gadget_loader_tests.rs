@@ -283,7 +283,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
             }],
             &fixture.context,
             None,
-            |_| anyhow::bail!("no gadget is built without its capabilities"),
+            |_, _| anyhow::bail!("no gadget is built without its capabilities"),
             GadgetSourceKind::User,
         )
         .expect_err("the pattern names no variable");

@@ -47,13 +47,11 @@ fn failed_start() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
 
 /// The fixture, enabled, with a crash hook that records its causes.
 fn crashing_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, Causes) {
-    let (bridge, _instance) = enabled_trapping_calls(tmp);
-    let causes = Causes::default();
-    let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause, _op| {
-        sink.lock().expect("not poisoned").push(cause);
-        true
-    }));
+    let (crash_hook, causes) = recording_hook();
+    let (bridge, _instance) = enabled_trapping_calls_linked(tmp, |links| HostLinks {
+        crash_hook,
+        ..links
+    });
     (bridge, causes)
 }
 
@@ -63,9 +61,12 @@ fn crashing_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, Causes) {
 #[test]
 fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
+    let (bridge, collector) =
+        test_bridge_collecting_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+            crash_hook: Arc::new(|_cause, _op| true),
+            ..links
+        });
     bridge.enable().expect("the fixture enables");
-    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
 
     bridge.execute("trap", None).expect_err("the call traps");
 
@@ -203,13 +204,12 @@ fn a_gadget_enables_again_with_a_fresh_instance_after_a_crash() {
 #[test]
 fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge");
-    let causes = Causes::default();
-    let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause, _op| {
-        sink.lock().expect("not poisoned").push(cause);
-        true
-    }));
+    let (crash_hook, causes) = recording_hook();
+    let bridge = test_bridge_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+        crash_hook,
+        ..links
+    })
+    .expect("bridge");
     // `enable()` stores the instance before the guest's `enable()` runs.
     // The guest traps there, which poisons the store, and a search that
     // waited for the store then enters the poisoned instance.
@@ -237,14 +237,20 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
 #[test]
 fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = Arc::new(test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge"));
-    let in_hook = Arc::downgrade(&bridge);
-    bridge.set_crash_hook(Arc::new(move |_cause, _op| {
-        if let Some(bridge) = in_hook.upgrade() {
-            bridge.enable().expect("the gadget enables again");
-        }
-        true
-    }));
+    // The hook calls back into the bridge it is built into.
+    let bridge = Arc::new_cyclic(|in_hook: &std::sync::Weak<WasmGadgetBridge>| {
+        let in_hook = in_hook.clone();
+        test_bridge_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+            crash_hook: Arc::new(move |_cause, _op| {
+                if let Some(bridge) = in_hook.upgrade() {
+                    bridge.enable().expect("the gadget enables again");
+                }
+                true
+            }),
+            ..links
+        })
+        .expect("bridge")
+    });
     bridge.enable().expect("the fixture enables");
 
     assert!(
@@ -266,17 +272,20 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
+    let links = HostLinks {
+        crash_hook: Arc::new(|_cause, _op| false),
+        ..unheard_links(&source, context)
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         tmp.path(),
         compile_cache,
         test_caps(),
     )
     .expect("bridge");
-    bridge.set_crash_hook(Arc::new(|_cause, _op| false));
     bridge.enable().expect("the fixture enables");
 
     assert!(
@@ -302,17 +311,20 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
+    let links = HostLinks {
+        crash_hook: Arc::new(|_cause, _op| true),
+        ..unheard_links(&source, context)
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         tmp.path(),
         compile_cache,
         test_caps(),
     )
     .expect("bridge");
-    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
     bridge.enable().expect("the fixture enables");
 
     assert!(
@@ -433,7 +445,7 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,

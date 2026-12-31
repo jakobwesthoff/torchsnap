@@ -85,8 +85,8 @@ its slot, and taking it decides who tears down, so a crash and a disable at
 the same moment tear down once. The lane closes, which stops the gadget's
 timers (ADR 56), `clear_caps` runs, and
 the guest's `disable()` is not called. One `gadget.crash` record carries the
-cause and the backtrace. The bridge tells the host through a hook the host
-installs with `Gadget::set_crash_hook`.
+cause and the backtrace. The bridge tells the host through a hook that the
+host hands in when it builds the gadget.
 
 Every end of an instance, a crash, a disable or a failed start, rolls back an
 SQL transaction the gadget began with its own `BEGIN` and left open, and

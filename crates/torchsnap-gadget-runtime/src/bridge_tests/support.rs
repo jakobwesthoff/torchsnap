@@ -47,6 +47,38 @@ impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for 
     fn catalog_changed(&self) {}
 }
 
+/// Links that no host listens to, for a bridge over `source` whose records
+/// go to `console`.
+pub(in crate::bridge) fn unheard_links(
+    source: &Arc<dyn GadgetSource + Send + Sync>,
+    console: Log,
+) -> HostLinks {
+    HostLinks::unheard(&source.manifest().gadget.id, console)
+}
+
+/// A sink for a bridge's links, and what reaches it.
+pub(super) fn recording_sink() -> (
+    Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
+    std::sync::mpsc::Receiver<Applied>,
+) {
+    let (sender, applied) = std::sync::mpsc::channel();
+    (Arc::new(RecordingSink(Mutex::new(sender))), applied)
+}
+
+/// A crash hook that turns the gadget off, and the causes it hears.
+pub(super) fn recording_hook() -> (
+    torchsnap_gadget_services::host_api::gadget_contract::CrashHook,
+    Causes,
+) {
+    let causes = Causes::default();
+    let heard = Arc::clone(&causes);
+    let hook = Arc::new(move |cause, _op| {
+        heard.lock().expect("not poisoned").push(cause);
+        true
+    });
+    (hook, causes)
+}
+
 pub(super) fn async_bridge(
     dir: &std::path::Path,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
@@ -126,18 +158,21 @@ pub(super) fn async_bridge_edited(
     let mut manifest = source.manifest().clone();
     edit(&mut manifest);
     let compile_cache = shared_compile_cache(&source);
+    let (effects, receiver) = recording_sink();
+    let links = HostLinks {
+        effects,
+        ..unheard_links(&source, context)
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         dir,
         compile_cache,
         caps,
     )
     .expect("bridge construction");
-    let (sender, receiver) = std::sync::mpsc::channel();
-    Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
     Gadget::enable(&bridge).expect("the fixture enables");
     (bridge, receiver)
 }
@@ -178,18 +213,21 @@ pub(super) fn requests_bridge_with_clipboard(
     );
     let manifest = source.manifest().clone();
     let compile_cache = shared_compile_cache(&source);
+    let (effects, receiver) = recording_sink();
+    let links = HostLinks {
+        effects,
+        ..unheard_links(&source, context)
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         dir,
         compile_cache,
         caps,
     )
     .expect("bridge construction");
-    let (sender, receiver) = std::sync::mpsc::channel();
-    Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
     Gadget::enable(&bridge).expect("the fixture enables");
     (bridge, receiver)
 }
@@ -205,6 +243,15 @@ pub(super) fn test_bridge_collecting(
     fixture: &str,
     app_data_dir: &std::path::Path,
 ) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
+    test_bridge_collecting_linked(fixture, app_data_dir, |links| links)
+}
+
+/// [`test_bridge_collecting`] with `change` applied to the bridge's links.
+pub(super) fn test_bridge_collecting_linked(
+    fixture: &str,
+    app_data_dir: &std::path::Path,
+    change: impl FnOnce(HostLinks) -> HostLinks,
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
         DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
             .expect("open the fixture"),
@@ -212,10 +259,11 @@ pub(super) fn test_bridge_collecting(
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
+    let links = change(unheard_links(&source, context));
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         app_data_dir,
         compile_cache,
@@ -301,7 +349,7 @@ pub(super) fn views_bridge_under(
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         tmp,
         compile_cache,
@@ -334,7 +382,7 @@ pub(super) fn bridge_with_manifest(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         dir,
         compile_cache,
@@ -367,7 +415,7 @@ pub(super) fn collecting_bridge_with(
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         dir,
         compile_cache,
@@ -397,7 +445,15 @@ pub(super) fn request_thread(number: u64) -> torchsnap_base::console::ThreadKey 
 pub(super) fn enabled_trapping_calls(
     tmp: &std::path::Path,
 ) -> (WasmGadgetBridge, Arc<WasmGadgetInstance>) {
-    let bridge = test_bridge("trapping-calls-gadget", tmp).expect("bridge");
+    enabled_trapping_calls_linked(tmp, |links| links)
+}
+
+/// [`enabled_trapping_calls`] with `change` applied to the bridge's links.
+pub(super) fn enabled_trapping_calls_linked(
+    tmp: &std::path::Path,
+    change: impl FnOnce(HostLinks) -> HostLinks,
+) -> (WasmGadgetBridge, Arc<WasmGadgetInstance>) {
+    let bridge = test_bridge_linked("trapping-calls-gadget", tmp, change).expect("bridge");
     bridge.enable().expect("the fixture enables");
     let instance = bridge
         .current_instance()
@@ -516,6 +572,15 @@ pub(super) fn test_bridge(
     fixture: &str,
     app_data_dir: &std::path::Path,
 ) -> anyhow::Result<WasmGadgetBridge> {
+    test_bridge_linked(fixture, app_data_dir, |links| links)
+}
+
+/// [`test_bridge`] with `change` applied to the bridge's links.
+pub(super) fn test_bridge_linked(
+    fixture: &str,
+    app_data_dir: &std::path::Path,
+    change: impl FnOnce(HostLinks) -> HostLinks,
+) -> anyhow::Result<WasmGadgetBridge> {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
         DirectorySource::open(&fixture_path)
@@ -523,10 +588,11 @@ pub(super) fn test_bridge(
     );
     let manifest = source.manifest().clone();
     let compile_cache = shared_compile_cache(&source);
+    let links = change(unheard_links(&source, quiet_console()));
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        links,
         source,
         app_data_dir,
         compile_cache,
@@ -592,7 +658,7 @@ pub(super) fn bridge_with_manifest_extra(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         app_data_dir,
         compile_cache,
@@ -674,16 +740,36 @@ pub(super) fn cutting_bridge_configured(
     torchsnap_base::console::Collector,
     Causes,
 ) {
+    cutting_bridge_linked(tmp, runtime, configure, |links| links)
+}
+
+/// [`cutting_bridge_configured`] with `change` applied to the bridge's
+/// links.
+pub(super) fn cutting_bridge_linked(
+    tmp: &std::path::Path,
+    runtime: Arc<WasmRuntime>,
+    configure: impl FnOnce(WasmGadgetBridge) -> WasmGadgetBridge,
+    change: impl FnOnce(HostLinks) -> HostLinks,
+) -> (
+    Arc<WasmGadgetBridge>,
+    torchsnap_base::console::Collector,
+    Causes,
+) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
+    let (crash_hook, causes) = recording_hook();
+    let links = change(HostLinks {
+        crash_hook,
+        ..unheard_links(&source, context)
+    });
     let bridge = WasmGadgetBridge::new(
         manifest,
         runtime,
-        context,
+        links,
         source,
         tmp,
         compile_cache,
@@ -696,12 +782,6 @@ pub(super) fn cutting_bridge_configured(
     );
     let bridge = configure(bridge);
     bridge.enable().expect("the fixture enables");
-    let causes = Causes::default();
-    let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause, _op| {
-        sink.lock().expect("not poisoned").push(cause);
-        true
-    }));
     (Arc::new(bridge), collector, causes)
 }
 
@@ -718,16 +798,29 @@ pub(super) fn catalog_bridge_probed(
     torchsnap_base::console::Collector,
     Arc<TestProbe>,
 ) {
+    catalog_bridge_linked(tmp, |links| links)
+}
+
+/// [`catalog_bridge_probed`] with `change` applied to the bridge's links.
+pub(super) fn catalog_bridge_linked(
+    tmp: &std::path::Path,
+    change: impl FnOnce(HostLinks) -> HostLinks,
+) -> (
+    WasmGadgetBridge,
+    torchsnap_base::console::Collector,
+    Arc<TestProbe>,
+) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("catalog-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
+    let links = change(unheard_links(&source, context));
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        links,
         source,
         tmp,
         compile_cache,

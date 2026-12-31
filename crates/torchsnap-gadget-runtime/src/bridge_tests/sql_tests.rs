@@ -71,7 +71,7 @@ fn sql_transaction_bridge_on(
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         runtime,
-        context,
+        unheard_links(&source, context),
         source,
         app_data,
         compile_cache,
@@ -260,7 +260,7 @@ fn sql_fixture_bridge(
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         app_data,
         compile_cache,
@@ -890,7 +890,7 @@ migrations = ["migrations/001_init.sql"]
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         app_data_dir,
         compile_cache,
@@ -1042,7 +1042,7 @@ migrations = ["migrations/001_init.sql"]
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         app_data.path(),
         compile_cache,

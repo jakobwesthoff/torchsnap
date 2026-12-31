@@ -17,9 +17,8 @@ use torchsnap_ui_kit::Actions;
 
 #[test]
 fn an_effect_dropped_for_want_of_a_stamp_is_named_in_the_console() {
-    let (mut fixture, _seen, sink) = stamp_fixture();
     let collector = Collector::new(true);
-    fixture.host.set_console(collector.log());
+    let (mut fixture, _seen, sink) = stamp_fixture_logging_to(collector.log());
     let sink = started_sink(&mut fixture, &sink);
 
     sink.apply(

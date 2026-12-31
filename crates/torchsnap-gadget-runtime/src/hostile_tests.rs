@@ -16,7 +16,7 @@
 
 use super::tests::{
     FIXTURE_ROOT, Views, finishes_within_ten_seconds, item_keys, next_view_message,
-    shared_compile_cache, test_caps_inner,
+    shared_compile_cache, test_caps_inner, unheard_links,
 };
 use super::*;
 use crate::runtime::WasmRuntime;
@@ -63,7 +63,7 @@ fn hostile_bridge(
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
-        context,
+        unheard_links(&source, context),
         source,
         tmp,
         compile_cache,

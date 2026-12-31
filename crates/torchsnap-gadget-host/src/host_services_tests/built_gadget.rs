@@ -151,11 +151,11 @@ pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + 
             requests,
             &context,
             Some(source.root_path()),
-            |caps| {
+            |caps, links| {
                 WasmGadgetBridge::new(
                     manifest,
                     Arc::clone(&runtime),
-                    console,
+                    links,
                     Arc::clone(&source),
                     &data,
                     compile_cache,

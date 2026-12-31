@@ -54,7 +54,7 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,
@@ -117,7 +117,7 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,
@@ -167,7 +167,7 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_event
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,
@@ -218,7 +218,7 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,
@@ -265,7 +265,7 @@ fn an_update_without_events_writes_no_events_field() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,
@@ -313,7 +313,7 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp.path(),
         compile_cache,

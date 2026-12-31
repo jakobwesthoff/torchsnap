@@ -58,7 +58,7 @@ fn bridge_declaring_api(
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         app_data_dir,
         compile_cache,
@@ -389,7 +389,7 @@ api = "0.19"
     let result = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        unheard_links(&source, quiet_console()),
         source,
         app_data.path(),
         compile_cache,

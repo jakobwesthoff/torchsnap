@@ -83,7 +83,7 @@ fn refreshing_host_whose_gadget(query: &str, prepare: impl FnOnce(&RefreshGadget
     let mut fixture = fixture();
     let (gadget, sink_slot) = RefreshGadget::new();
     prepare(&gadget);
-    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
     let services = Arc::clone(&fixture.services);
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
@@ -292,7 +292,7 @@ fn a_rerun_query_effect_of_a_background_call_refreshes_and_goes_no_further() {
 fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystroke_batch() {
     let mut fixture = fixture();
     let (gadget, sink_slot) = RefreshGadget::new();
-    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
@@ -338,13 +338,6 @@ fn an_action_that_asks_for_a_refresh_refreshes() {
     let (host, _gadget, _sink_slot, _sink, received, arrived, services) =
         refreshing_host("r:weather");
     arrived.try_iter().for_each(drop);
-    host.slots[0].gadget.set_effect_sink(Arc::new(ServicesSink {
-        services: Arc::clone(&services) as Arc<dyn HostServices>,
-        status: Arc::clone(&host.status),
-        refresh: Arc::clone(&host.refresh),
-        console: host.console().clone(),
-    }));
-
     let leftover = apply_effects(
         &*services,
         &host.status,
@@ -470,7 +463,7 @@ fn a_changed_catalog_is_not_matched_without_a_search() {
     let mut fixture = fixture();
     let (gadget, sink_slot) = RefreshGadget::new();
     gadget.set_catalog(&["weather now"]);
-    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     let (console_sink, received, _arrived) = collecting_sink();

@@ -65,7 +65,9 @@ use torchsnap_gadget_services::gadget_source::source::{
 };
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, GadgetFrecency};
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{
+    CrashHook, Gadget, HostLinks, SettingsActionReply,
+};
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
@@ -453,6 +455,21 @@ fn shared_compile_cache(source: &Arc<dyn GadgetSource + Send + Sync>) -> PathBuf
 /// The causes a gadget's crash hook was called with.
 type Crashes = Arc<Mutex<Vec<String>>>;
 
+/// A crash hook that answers as the host does when it turns the crashed
+/// gadget off, and the causes it hears.
+fn recording_hook() -> (CrashHook, Crashes) {
+    let crashes = Crashes::default();
+    let recorder = Arc::clone(&crashes);
+    let hook = Arc::new(move |cause, _op| {
+        recorder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(cause);
+        true
+    });
+    (hook, crashes)
+}
+
 fn enabled_bridge(
     source: Arc<dyn GadgetSource + Send + Sync>,
     data: &Path,
@@ -466,31 +483,22 @@ fn enabled_bridge(
     let id = manifest.gadget.id.as_str().to_owned();
 
     let compile_cache = shared_compile_cache(&source);
+    let (crash_hook, crashes) = recording_hook();
+    let links = HostLinks {
+        crash_hook,
+        ..HostLinks::unheard(&manifest.gadget.id, Collector::new(false).log())
+    };
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
             .expect("the runtime builds"),
-        Collector::new(false).log(),
+        links,
         source,
         data,
         compile_cache,
         caps,
     )
     .expect("the bridge builds from the real component");
-
-    // `true` is the host's answer: the crashed gadget is turned off.
-    let crashes = Crashes::default();
-    let recorder = Arc::clone(&crashes);
-    Gadget::set_crash_hook(
-        &bridge,
-        Arc::new(move |cause, _op| {
-            recorder
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(cause);
-            true
-        }),
-    );
 
     // The host writes a gadget's manifest defaults into the store before
     // it enables the gadget.
@@ -1584,31 +1592,23 @@ end if";
     ) -> (WasmGadgetBridge, Crashes) {
         let manifest = source.manifest().clone();
         let compile_cache = shared_compile_cache(&source);
+        let (crash_hook, crashes) = super::recording_hook();
+        let links = HostLinks {
+            crash_hook,
+            effects: sink,
+            ..HostLinks::unheard(&manifest.gadget.id, log)
+        };
         let bridge = WasmGadgetBridge::new(
             manifest,
             WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
                 .expect("the runtime builds"),
-            log,
+            links,
             source,
             data,
             compile_cache,
             caps,
         )
         .expect("the bridge builds from the real component");
-
-        let crashes = Crashes::default();
-        let recorder = Arc::clone(&crashes);
-        Gadget::set_crash_hook(
-            &bridge,
-            Arc::new(move |cause, _op| {
-                recorder
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(cause);
-                true
-            }),
-        );
-        Gadget::set_effect_sink(&bridge, sink);
         let prefix = "gadgets.app-torchsnap-awake.";
         Gadget::initialize_settings(&bridge, SettingsInit::from_store(store, prefix))
             .apply(store, prefix);

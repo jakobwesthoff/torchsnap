@@ -13,7 +13,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, ScoredEntry, ViewRequest,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, HostLinks};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -125,30 +125,43 @@ impl std::ops::Deref for TestHost {
 }
 
 impl Fixture {
-    pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
-        self.add_gadget_of_kind(gadget, GadgetSourceKind::System);
+    pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) -> HostLinks {
+        self.add_gadget_of_kind(gadget, GadgetSourceKind::System)
     }
 
-    pub(super) fn add_gadget_of_kind(&mut self, gadget: Arc<dyn Gadget>, kind: GadgetSourceKind) {
+    /// Adds `gadget` in a slot of its own and returns the links the slot
+    /// gave it.
+    pub(super) fn add_gadget_of_kind(
+        &mut self,
+        gadget: Arc<dyn Gadget>,
+        kind: GadgetSourceKind,
+    ) -> HostLinks {
         let (shortcut_signal, _unread) = mpsc::channel(1);
         let id = gadget.id().clone();
+        let mut given = None;
         let slot = build_slot(
             &id,
             kind,
             SlotLinks {
-                status: Arc::clone(&self.host.status),
-                store: Arc::clone(&self.store),
                 shortcut_signal,
-                restarts: self.host.restart_tx.clone(),
-                clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
-                bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
-                refresh: Arc::clone(&self.host.refresh),
+                ..self.host.slot_links()
             },
             Collector::new(false).log(),
-            |_notes| Ok(gadget),
+            |links| {
+                given = Some(links);
+                Ok(gadget)
+            },
         )
         .expect("the gadget is there already");
         self.host.slots.push(slot);
+        given.expect("a slot is built with links")
+    }
+
+    /// [`Fixture::add_gadget`] that keeps the gadget's effect sink in
+    /// `sink`.
+    pub(super) fn add_gadget_keeping_sink(&mut self, gadget: Arc<dyn Gadget>, sink: &SinkSlot) {
+        let links = self.add_gadget(gadget);
+        *sink.lock().expect("not poisoned") = Some(links.effects);
     }
 
     pub(super) fn context(&self) -> ProvisioningContext {
@@ -175,15 +188,8 @@ impl Fixture {
 // Crashes and starts of registered gadgets
 // =========================================================
 
-/// A gadget that hands the crash hook the host installed to the test
-/// and reports each `enable()`.
+/// A gadget that reports each `enable()`.
 pub(super) struct CrashingGadget {
-    pub(super) hook: Arc<
-        std::sync::Mutex<Option<torchsnap_gadget_services::host_api::gadget_contract::CrashHook>>,
-    >,
-    pub(super) notes: Arc<
-        std::sync::Mutex<Option<torchsnap_gadget_services::host_api::gadget_status::HostNotes>>,
-    >,
     pub(super) enables: Arc<std::sync::atomic::AtomicUsize>,
     pub(super) enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
 }
@@ -203,12 +209,11 @@ pub(super) struct CrashingProbe {
 pub(super) fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
     let hook = Arc::new(std::sync::Mutex::new(None));
     let notes = Arc::new(std::sync::Mutex::new(None));
+    // Both are filled where the gadget is registered.
     let enables = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (enabled_tx, enabled_rx) = std::sync::mpsc::channel();
     (
         CrashingGadget {
-            hook: Arc::clone(&hook),
-            notes: Arc::clone(&notes),
             enables: Arc::clone(&enables),
             enabled: std::sync::Mutex::new(enabled_tx),
         },
@@ -261,17 +266,6 @@ impl Gadget for CrashingGadget {
         Ok(())
     }
 
-    fn set_crash_hook(
-        &self,
-        hook: torchsnap_gadget_services::host_api::gadget_contract::CrashHook,
-    ) {
-        *self.hook.lock().expect("not poisoned") = Some(hook);
-    }
-
-    fn set_host_notes(&self, notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes) {
-        *self.notes.lock().expect("not poisoned") = Some(notes);
-    }
-
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         Ok(ActionOutcome::none())
     }
@@ -280,6 +274,7 @@ impl Gadget for CrashingGadget {
 /// Registers a [`CrashingGadget`] on the host of `fixture`.
 pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
     let (gadget, probe) = crashing_gadget();
+    let (hook, notes) = (Arc::clone(&probe.hook), Arc::clone(&probe.notes));
     fixture
         .host
         .register_with_caps(
@@ -287,7 +282,11 @@ pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
             vec![],
             &fixture.context(),
             None,
-            move |_caps| Ok(gadget),
+            move |_caps, links| {
+                *hook.lock().expect("not poisoned") = Some(links.crash_hook);
+                *notes.lock().expect("not poisoned") = Some(links.notes);
+                Ok(gadget)
+            },
             GadgetSourceKind::System,
         )
         .expect("registers");
@@ -298,11 +297,9 @@ pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
 // User stamps
 // =========================================================
 
-/// A gadget that writes down the stamps its calls came with and keeps
-/// the sink the host gave it.
+/// A gadget that writes down the stamps its calls came with.
 pub(super) struct StampGadget {
     pub(super) seen: Arc<Mutex<Vec<String>>>,
-    pub(super) sink: SinkSlot,
 }
 
 impl Gadget for StampGadget {
@@ -345,13 +342,6 @@ impl Gadget for StampGadget {
         Ok(Default::default())
     }
 
-    fn set_effect_sink(
-        &self,
-        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
-    ) {
-        *self.sink.lock().expect("not poisoned") = Some(sink);
-    }
-
     fn execute(
         &self,
         command: &str,
@@ -371,13 +361,28 @@ pub(super) type SinkSlot = Arc<
 >;
 
 pub(super) fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
+    stamp_fixture_on(fixture())
+}
+
+/// [`stamp_fixture`] whose host writes its records to `console`, which a
+/// sink takes over when its gadget is added.
+pub(super) fn stamp_fixture_logging_to(
+    console: Log,
+) -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     let mut fixture = fixture();
+    fixture.host.set_console(console);
+    stamp_fixture_on(fixture)
+}
+
+fn stamp_fixture_on(mut fixture: Fixture) -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::new(Mutex::new(None));
-    fixture.add_gadget(Arc::new(StampGadget {
-        seen: Arc::clone(&seen),
-        sink: Arc::clone(&sink),
-    }));
+    let sink = SinkSlot::default();
+    fixture.add_gadget_keeping_sink(
+        Arc::new(StampGadget {
+            seen: Arc::clone(&seen),
+        }),
+        &sink,
+    );
     (fixture, seen, sink)
 }
 
@@ -439,13 +444,12 @@ impl SearchGate {
 }
 
 /// A gadget that answers every search with one entry named after how
-/// often it was asked, claims the prefix `r:`, holds the catalog a test
-/// gives it, and keeps the sink the host gave it.
+/// often it was asked, claims the prefix `r:` and holds the catalog a test
+/// gives it.
 pub(super) struct RefreshGadget {
     pub(super) calls: std::sync::atomic::AtomicUsize,
     pub(super) asked: Mutex<Vec<(String, Option<String>)>>,
     pub(super) gate: Mutex<SearchGate>,
-    pub(super) sink: SinkSlot,
     /// How many of the next searches answer nothing, as a gadget that
     /// skipped them answers.
     pub(super) silent_searches: std::sync::atomic::AtomicUsize,
@@ -456,13 +460,14 @@ pub(super) struct RefreshGadget {
 }
 
 impl RefreshGadget {
+    /// The gadget, and the slot for its sink, which
+    /// [`Fixture::add_gadget_keeping_sink`] fills.
     pub(super) fn new() -> (Arc<Self>, SinkSlot) {
         let sink: SinkSlot = Arc::default();
         let gadget = Arc::new(Self {
             calls: std::sync::atomic::AtomicUsize::new(0),
             asked: Mutex::default(),
             gate: Mutex::default(),
-            sink: Arc::clone(&sink),
             silent_searches: std::sync::atomic::AtomicUsize::new(0),
             catalog: Mutex::default(),
             catalog_gate: Mutex::default(),
@@ -509,13 +514,6 @@ impl Gadget for RefreshGadget {
 
     fn search_prefixes(&self) -> Arc<[String]> {
         Arc::from(["r:".to_owned()])
-    }
-
-    fn set_effect_sink(
-        &self,
-        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
-    ) {
-        *self.sink.lock().expect("not poisoned") = Some(sink);
     }
 
     fn search(

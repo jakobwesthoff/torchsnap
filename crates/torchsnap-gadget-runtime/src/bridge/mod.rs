@@ -26,7 +26,7 @@ use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, GadgetResponse,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, HostLinks};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
@@ -281,9 +281,9 @@ impl WasmGadgetBridge {
     /// Build a bridge from a parsed manifest, a handle to
     /// the shared runtime, and the gadget source.
     ///
-    /// The bridge receives `Arc<ProvisionedCaps>` at construction
-    /// — the host built them from the `cap_requests_from_manifest`
-    /// output.
+    /// The host built `caps` from the `cap_requests_from_manifest`
+    /// output. `links` are the gadget's links back to the host; the
+    /// bridge's records go to the console of `links.notes`.
     ///
     /// Construction is cheap — no WASM compilation happens
     /// here. The `CachedComponent` compiles (or deserializes
@@ -293,14 +293,14 @@ impl WasmGadgetBridge {
     pub fn new(
         manifest: Manifest,
         runtime: Arc<WasmRuntime>,
-        log: Log,
+        host_links: HostLinks,
         source: Arc<dyn GadgetSource + Send + Sync>,
         app_data_dir: &std::path::Path,
         compile_cache: std::path::PathBuf,
         caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     ) -> anyhow::Result<Self> {
         let gadget_id = manifest.gadget.id.clone();
-        let console = log.for_gadget(gadget_id.as_str());
+        let console = host_links.notes.console().clone();
 
         // SqlConfig tracks whether SQL storage was configured,
         // used by test helpers that verify SQL lifecycle.
@@ -312,7 +312,8 @@ impl WasmGadgetBridge {
             },
         };
 
-        let cached = CachedComponent::new(runtime, log, Arc::clone(&source), compile_cache);
+        let cached =
+            CachedComponent::new(runtime, console.clone(), Arc::clone(&source), compile_cache);
 
         let slot = Arc::new(InstanceSlot {
             gadget_id: gadget_id.clone(),
@@ -328,9 +329,7 @@ impl WasmGadgetBridge {
             caps: Arc::clone(&caps),
             console,
             crashed: AtomicBool::new(false),
-            crash_hook: std::sync::OnceLock::new(),
-            host_notes: std::sync::OnceLock::new(),
-            effect_sink: std::sync::OnceLock::new(),
+            host_links,
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
             lane_answer_margin: LaneConfig::default().answer_margin,
@@ -377,13 +376,6 @@ impl WasmGadgetBridge {
             .permissions
             .as_ref()
             .is_some_and(|permissions| permissions.inline_view)
-    }
-
-    /// The host's notes about this gadget, once the host handed them over.
-    pub fn host_notes(
-        &self,
-    ) -> Option<&torchsnap_gadget_services::host_api::gadget_status::HostNotes> {
-        self.slot.host_notes.get()
     }
 
     /// Write a record about this gadget for a bridge-level event
@@ -636,41 +628,6 @@ impl Gadget for WasmGadgetBridge {
             }
         });
         Ok(torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply { message })
-    }
-
-    fn set_crash_hook(
-        &self,
-        hook: torchsnap_gadget_services::host_api::gadget_contract::CrashHook,
-    ) {
-        torchsnap_base::best_effort::discard(
-            self.slot.crash_hook.set(hook),
-            "the host installs one hook per gadget; a second install is ignored",
-        );
-    }
-
-    fn set_host_notes(&self, notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes) {
-        // The slot first: an instance built from now on takes the handle
-        // from there, and one built before is handed it below, so none is
-        // missed in between.
-        torchsnap_base::best_effort::discard(
-            self.slot.host_notes.set(notes),
-            "the host hands one handle per gadget; a second one is ignored",
-        );
-        if let Some(instance) = self.current_instance()
-            && let Some(notes) = self.slot.host_notes.get()
-        {
-            instance.set_host_notes(notes.clone());
-        }
-    }
-
-    fn set_effect_sink(
-        &self,
-        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
-    ) {
-        torchsnap_base::best_effort::discard(
-            self.slot.effect_sink.set(sink),
-            "the host installs one sink per gadget; a second install is ignored",
-        );
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {

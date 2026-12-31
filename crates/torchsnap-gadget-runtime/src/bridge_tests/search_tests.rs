@@ -161,12 +161,10 @@ impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for 
 #[test]
 fn the_catalog_published_at_enable_is_announced_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
-    bridge.disable();
     let listener = Arc::new(CatalogListener::default());
-    Gadget::set_effect_sink(&bridge, Arc::clone(&listener) as _);
-
-    Gadget::enable(&bridge).expect("the fixture enables");
+    let effects = Arc::clone(&listener);
+    let (bridge, _collector, _probe) =
+        catalog_bridge_linked(tmp.path(), |links| HostLinks { effects, ..links });
 
     assert_eq!(listener.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     bridge.disable();
@@ -312,8 +310,10 @@ fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
 #[test]
 fn a_crash_drops_the_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
-    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
+    let (bridge, _collector, _probe) = catalog_bridge_linked(tmp.path(), |links| HostLinks {
+        crash_hook: Arc::new(|_cause, _op| true),
+        ..links
+    });
     assert_eq!(catalog_ids(&bridge), ["greet"]);
 
     assert!(

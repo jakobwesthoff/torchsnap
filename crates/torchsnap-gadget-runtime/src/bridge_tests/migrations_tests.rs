@@ -75,7 +75,7 @@ fn migrating_bridge(
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        context,
+        unheard_links(&source, context),
         source,
         tmp,
         compile_cache,
@@ -381,19 +381,21 @@ fn noted_bridge(
     Arc<WasmGadgetBridge>,
     Arc<torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore>,
 ) {
-    let (bridge, collector, _causes) = cutting_bridge_under(
-        tmp,
-        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
-    );
     let notes =
         Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
-    Gadget::set_host_notes(
-        &*bridge,
-        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
-            &gid("bounds-gadget"),
-            Arc::clone(&notes),
-            collector.log(),
-        ),
+    let status = Arc::clone(&notes);
+    let (bridge, _collector, _causes) = cutting_bridge_linked(
+        tmp,
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
+        |bridge| bridge,
+        |links| HostLinks {
+            notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
+                &gid("bounds-gadget"),
+                status,
+                links.notes.console().clone(),
+            ),
+            ..links
+        },
     );
     (bridge, notes)
 }

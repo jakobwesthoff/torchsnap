@@ -251,15 +251,10 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-/// A gadget that claims the search prefix `pr`, keeps what the
-/// host hands it for reporting problems and notes, and answers the
+/// A gadget that claims the search prefix `pr` and answers the
 /// statistics and action item `fail` with an error and `panic` with a
 /// panic.
-#[derive(Default)]
-struct ProbeGadget {
-    sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>>,
-    notes: Arc<Mutex<Option<HostNotes>>>,
-}
+struct ProbeGadget;
 
 impl Gadget for ProbeGadget {
     fn id(&self) -> &GadgetId {
@@ -269,14 +264,6 @@ impl Gadget for ProbeGadget {
 
     fn search_prefixes(&self) -> Arc<[String]> {
         Arc::from(["pr".to_owned()])
-    }
-
-    fn set_effect_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
-        *self.sink.lock().expect("no test thread panics holding it") = Some(sink);
-    }
-
-    fn set_host_notes(&self, notes: HostNotes) {
-        *self.notes.lock().expect("no test thread panics holding it") = Some(notes);
     }
 
     /// One fact: the item's name and 3.
@@ -375,15 +362,20 @@ fn host_fixture() -> HostFixture {
             std::env::temp_dir(),
         ),
     };
-    let gadget = ProbeGadget::default();
-    let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
+    // What the host gives the gadget for reporting problems and notes.
+    let sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>> = Arc::default();
+    let notes: Arc<Mutex<Option<HostNotes>>> = Arc::default();
     let mut host = GadgetHost::new(store, frecency, services);
     host.register_with_caps::<ProbeGadget, _>(
         &gid("probe"),
         vec![],
         &context,
         None,
-        |_caps| Ok(gadget),
+        |_caps, links| {
+            *sink.lock().expect("no test thread panics holding it") = Some(links.effects);
+            *notes.lock().expect("no test thread panics holding it") = Some(links.notes);
+            Ok(ProbeGadget)
+        },
         GadgetSourceKind::System,
     )
     .expect("the gadget registers");

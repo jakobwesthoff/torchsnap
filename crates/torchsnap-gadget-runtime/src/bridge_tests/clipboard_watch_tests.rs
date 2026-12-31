@@ -39,6 +39,11 @@ struct Rig {
 
 /// The fixture, not enabled yet.
 fn rig_with(host: RecordingHost) -> Rig {
+    rig_linked(host, |links| links)
+}
+
+/// [`rig_with`] with `change` applied to the bridge's links.
+fn rig_linked(host: RecordingHost, change: impl FnOnce(HostLinks) -> HostLinks) -> Rig {
     let dir = tempfile::tempdir().expect("tempdir");
     let host = Arc::new(host);
     let services = Arc::clone(&host) as Arc<dyn HostServices>;
@@ -57,27 +62,27 @@ fn rig_with(host: RecordingHost) -> Rig {
     );
     let manifest = source.manifest().clone();
     let compile_cache = shared_compile_cache(&source);
+    let status = Arc::new(GadgetStatusStore::default());
+    let (effects, applied) = recording_sink();
+    let links = change(HostLinks {
+        notes: HostNotes::new(
+            &gid("clipboard-watch-gadget"),
+            Arc::clone(&status),
+            quiet_console(),
+        ),
+        effects,
+        ..unheard_links(&source, quiet_console())
+    });
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        quiet_console(),
+        links,
         source,
         dir.path(),
         compile_cache,
         caps,
     )
     .expect("bridge construction");
-    let status = Arc::new(GadgetStatusStore::default());
-    Gadget::set_host_notes(
-        &bridge,
-        HostNotes::new(
-            &gid("clipboard-watch-gadget"),
-            Arc::clone(&status),
-            quiet_console(),
-        ),
-    );
-    let (sender, applied) = channel();
-    Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
     Rig {
         bridge: Arc::new(bridge),
         host,
@@ -324,14 +329,17 @@ fn turning_the_gadget_off_while_copies_arrive_ends_in_time() {
 
 #[test]
 fn a_crash_loses_the_gadgets_waiting_copies_and_the_next_enable_subscribes_again() {
-    let rig = watching_rig();
     let (crashed, crash) = channel();
     let crashed = Mutex::new(crashed);
-    rig.bridge.set_crash_hook(Arc::new(move |_cause, _op| {
-        let sender = crashed.lock().expect("not poisoned");
-        sender.send(()).expect("the test listens");
-        true
-    }));
+    let rig = rig_linked(RecordingHost::default(), |links| HostLinks {
+        crash_hook: Arc::new(move |_cause, _op| {
+            let sender = crashed.lock().expect("not poisoned");
+            sender.send(()).expect("the test listens");
+            true
+        }),
+        ..links
+    });
+    rig.enable();
     let other = ClipboardWatchCap::new(Arc::clone(&rig.service), gid("other"));
     let others = other.subscribe(None, Arc::new(|_| {}));
     rig.act("trap");

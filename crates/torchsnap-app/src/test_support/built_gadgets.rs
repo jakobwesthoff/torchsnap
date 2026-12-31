@@ -259,14 +259,14 @@ pub fn register(
         requests,
         context,
         Some(source.root_path()),
-        |provisioned| {
+        |provisioned, links| {
             let mut caps = Arc::into_inner(provisioned)
                 .context("the host hands the capabilities to the gadget alone")?;
             replace_edges(&mut caps, edge, &permissions, workspace, id)?;
             WasmGadgetBridge::new(
                 manifest,
                 Arc::clone(runtime),
-                console,
+                links,
                 Arc::clone(&source),
                 workspace,
                 compile_cache,

@@ -794,7 +794,7 @@ fn launcher_over<G: Gadget + 'static>(
                 vec![],
                 context,
                 None,
-                |_caps| Ok(gadget),
+                |_caps, _links| Ok(gadget),
                 GadgetSourceKind::System,
             )
             .expect("the gadget registers");

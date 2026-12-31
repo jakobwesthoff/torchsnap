@@ -14,7 +14,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 
 `crates/torchsnap-gadget-runtime/src/bridge_tests/` (7492 lines and 247 tests on 2026-12-05, then in one file):
 
-- `WasmGadgetBridge::new(manifest, runtime, console, source, dir, compile_cache, caps)` appears 29 times, `DirectorySource::open(...)` 32 times (2026-12-05; 28 and 31 on 2026-11-29).
+- `WasmGadgetBridge::new(manifest, runtime, links, source, dir, compile_cache, caps)` appears 29 times, `DirectorySource::open(...)` 32 times (2026-12-05; 28 and 31 on 2026-11-29).
 - The constructors, by what they vary:
   - fixture only: `test_bridge`, `enabled_bridge`, `enabled_views_bridge`, `enabled_trapping_calls`, `catalog_bridge`, `requests_bridge`, `async_bridge`, `async_bridge_in`;
   - capabilities: `test_bridge_with_caps`, `collecting_bridge_with`, `bridge_with_sql`, `sql_transaction_bridge`, `sql_transaction_bridge_migrating`, `sql_transaction_bridge_on`;

@@ -24,10 +24,11 @@
 // `Arc<dyn Gadget>`.
 //
 // `GadgetHost::register_with_caps` builds a gadget's
-// capabilities and hands them to a factory, which constructs
-// the gadget with them.
+// capabilities and its links back to the host, and hands both
+// to a factory, which constructs the gadget with them.
 // =========================================================
 
+use crate::host_api::gadget_status::HostNotes;
 use crate::host_api::search_order::SearchOrder;
 use std::sync::Arc;
 
@@ -59,6 +60,50 @@ pub trait GadgetEffectSink: Send + Sync {
     /// The gadget's catalog reads differently now. Like [`Self::apply`], it
     /// may run on any thread and must not block.
     fn catalog_changed(&self);
+}
+
+// =========================================================
+// HostLinks
+// =========================================================
+
+/// A gadget's links back to its host. A gadget gets them when it is built.
+#[derive(Clone)]
+pub struct HostLinks {
+    /// Told when the gadget crashed.
+    pub crash_hook: CrashHook,
+    /// The host's notes about the gadget, which host code inside the
+    /// gadget's runtime sets and clears. Their console is the gadget's.
+    pub notes: HostNotes,
+    /// Where the effects of the gadget's background calls go.
+    pub effects: Arc<dyn GadgetEffectSink>,
+}
+
+/// Links that no host listens to, for tests.
+#[cfg(any(test, feature = "test-support"))]
+impl HostLinks {
+    /// Links of the gadget `id`: the hook answers `false`, the sink drops
+    /// everything and the notes go to a store of their own. The notes
+    /// carry `console`, so a test that puts its own `notes` in place keeps
+    /// the console with `links.notes.console().clone()`.
+    pub fn unheard(id: &GadgetId, console: torchsnap_base::console::Log) -> Self {
+        struct Unheard;
+        impl GadgetEffectSink for Unheard {
+            fn apply(
+                &self,
+                _: &GadgetId,
+                _: Option<UserStamp>,
+                _: Vec<torchsnap_gadget_ui::Effect>,
+            ) {
+            }
+
+            fn catalog_changed(&self) {}
+        }
+        Self {
+            crash_hook: Arc::new(|_, _| false),
+            notes: HostNotes::new(id, Arc::default(), console.for_gadget(id.as_str())),
+            effects: Arc::new(Unheard),
+        }
+    }
 }
 
 // =========================================================
@@ -100,8 +145,8 @@ pub struct GadgetMessage(pub String);
 /// ## Lifecycle
 ///
 /// 1. The loader reads the gadget's `CapRequest`s from its manifest
-/// 2. `register_with_caps()` builds the caps and calls the factory
-///    closure with them to construct the gadget
+/// 2. `register_with_caps()` builds the caps and the [`HostLinks`] and
+///    calls the factory closure with them to construct the gadget
 /// 3. `initialize_settings()` is called synchronously at startup
 /// 4. `enable()` is called on a background thread if `enabled.<id>`
 ///    is `true` in the settings store
@@ -198,20 +243,6 @@ pub trait Gadget: Send + Sync {
     fn answers_root_query(&self) -> bool {
         true
     }
-
-    /// Receive the hook the host calls, with a one-line cause, when the
-    /// gadget crashes and tears itself down (a component whose call
-    /// trapped). The default drops it, which is enough for a test's fake.
-    fn set_crash_hook(&self, _hook: CrashHook) {}
-
-    /// Receive the handle for the host's notes about the gadget, which
-    /// host code inside the gadget's runtime sets and clears. The default
-    /// drops it, which is enough for a test's fake.
-    fn set_host_notes(&self, _notes: crate::host_api::gadget_status::HostNotes) {}
-
-    /// Receive the sink for the effects of the gadget's background calls.
-    /// The default drops it, which is enough for a test's fake.
-    fn set_effect_sink(&self, _sink: std::sync::Arc<dyn GadgetEffectSink>) {}
 
     fn setting_changed(&self, _key: &str, _value: serde_json::Value) {}
 

@@ -132,6 +132,22 @@ uses it in two places:
   through the `path-resolver` import. It needs them to build a command
   argument that a `path-under` rule accepts.
 
+## How a gadget reaches back to the host
+
+A gadget has things to tell the host on its own, such as that it crashed.
+For that its constructor receives, beside the capabilities, the gadget's
+`HostLinks`:
+
+- The crash hook tells the host that the gadget crashed.
+- The notes put a line on the gadget's card in Settings, for example while
+  a call runs long. They also carry the console that the gadget's records
+  go to.
+- The effect sink takes what the gadget asks of the host in a background
+  call, one that answers no query and no action, such as a timer tick. It
+  can ask the host to search again, for example. Through the sink the host
+  also hears that the gadget's catalog, the entries it keeps ready for the
+  search, changed.
+
 ## Turning a gadget on and off
 
 Every gadget has a switch, the setting `enabled.<id>`, and the host owns

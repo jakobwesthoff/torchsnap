@@ -535,7 +535,8 @@ fn a_registered_gadgets_sql_storage_notes_on_the_gadgets_card() {
             }],
             &context,
             None,
-            |caps| {
+            |caps, links| {
+                assert_eq!(links.notes.console().gadget(), Some("notes"));
                 caps.sql_storage
                     .as_ref()
                     .expect("sql cap")
@@ -570,7 +571,7 @@ fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
         vec![],
         &context,
         None,
-        |_caps| anyhow::bail!("compile WASM component"),
+        |_caps, _links| anyhow::bail!("compile WASM component"),
         GadgetSourceKind::User,
     );
 

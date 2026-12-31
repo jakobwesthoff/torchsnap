@@ -53,16 +53,8 @@ pub(super) struct InstanceSlot {
     /// built. Calls that find the slot empty while it is set are the
     /// expected tail of the crash.
     pub(super) crashed: AtomicBool,
-    /// Where the host wants to hear about a crash.
-    pub(super) crash_hook:
-        std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_contract::CrashHook>,
-    /// The host's notes about the gadget, for host code of its runtime.
-    pub(super) host_notes:
-        std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
-    /// Where the effects of the gadget's background calls go.
-    pub(super) effect_sink: std::sync::OnceLock<
-        Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
-    >,
+    /// The gadget's links back to its host.
+    pub(super) host_links: HostLinks,
     /// Numbers the requests of every instance this slot builds, so a request
     /// id never repeats and an old instance cannot reach a newer table.
     pub(super) request_ids: Arc<AtomicU64>,
@@ -147,9 +139,7 @@ impl InstanceSlot {
             },
         ));
         instance.set_requests(Arc::clone(&table));
-        if let Some(notes) = self.host_notes.get() {
-            instance.set_host_notes(notes.clone());
-        }
+        instance.set_host_notes(self.host_links.notes.clone());
         // A search skipped behind a long call is owed until the last call of
         // the instance ends.
         instance.set_on_idle({
@@ -161,9 +151,9 @@ impl InstanceSlot {
             }
         });
         // Before the start, which publishes the first catalog.
-        if let Some(sink) = self.effect_sink.get() {
-            instance.published().set_sink(Arc::clone(sink));
-        }
+        instance
+            .published()
+            .set_sink(Arc::clone(&self.host_links.effects));
         self.probe.instance_built(&table);
         instance.set_probe(Arc::clone(&self.probe));
         let arc = Arc::new(instance);
@@ -183,7 +173,7 @@ impl InstanceSlot {
                     .caps
                     .clipboard_watch
                     .as_ref()
-                    .map(|cap| (Arc::clone(cap), self.host_notes.get().cloned())),
+                    .map(|cap| (Arc::clone(cap), Some(self.host_links.notes.clone()))),
             },
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),
@@ -353,10 +343,7 @@ impl InstanceSlot {
         // together.
         let op = failed_call.and_then(GuestCallFailed::op);
         let console = self.console.with_op(op);
-        let turned_off = self
-            .crash_hook
-            .get()
-            .is_some_and(|hook| hook(cause.clone(), op));
+        let turned_off = (self.host_links.crash_hook)(cause.clone(), op);
         if turned_off {
             torchsnap_base::record!(
                 console,
@@ -408,19 +395,11 @@ impl SlotLinks for InstanceSlot {
     fn honour(
         &self,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-        op: Option<torchsnap_base::console::OpId>,
+        _op: Option<torchsnap_base::console::OpId>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
-        match self.effect_sink.get() {
-            Some(sink) => sink.apply(&self.gadget_id, stamp, effects),
-            None => torchsnap_base::record!(
-                self.console.with_op(op),
-                Debug,
-                "gadget.effect",
-                count = effects.len() as u64;
-                "No launcher channel for {} effect(s) of a background call",
-                effects.len()
-            ),
-        }
+        self.host_links
+            .effects
+            .apply(&self.gadget_id, stamp, effects);
     }
 }
