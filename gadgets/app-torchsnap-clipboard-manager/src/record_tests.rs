@@ -55,10 +55,16 @@ fn the_entry_holds_what_the_description_makes_of_the_copy() {
     let entry = history::entry(&db, &newest(&db))
         .expect("loads")
         .expect("the entry exists");
-    assert_eq!(entry.title, "an apple");
+    assert_eq!(
+        column(&db, "SELECT title FROM clipboard_entries"),
+        ["an apple"]
+    );
     assert_eq!(entry.primary_format, ClipFormat::Text);
     assert_eq!(entry.copied_at, NOW);
-    assert_eq!(entry.source_app.as_deref(), Some("org.example.Editor"));
+    assert_eq!(
+        column(&db, "SELECT source_app FROM clipboard_entries"),
+        ["org.example.Editor"]
+    );
     assert_eq!(entry.formats, [(ClipFormat::Text, 10)]);
     assert_eq!(index_text(&db), "an  apple\n");
 }

@@ -43,11 +43,13 @@ const BOTH_KINDS: &str = "SELECT rowid FROM clipboard_fragments WHERE clipboard_
      AND +rowid IN (SELECT rowid FROM clipboard_words WHERE clipboard_words MATCH ?)
      ORDER BY rowid DESC LIMIT ?";
 
-/// The `seq` of an entry that moves to the front: one past the highest of the
-/// other entries, and its own where that one is higher already. `?1` is the
-/// entry's id.
-const FRONT_SEQ: &str = "MAX(seq, (SELECT COALESCE(MAX(seq), 0) + 1
-                  FROM clipboard_entries WHERE id <> ?1))";
+/// The `seq` of an entry that moves to the front.
+const FRONT_SEQ: &str = "(SELECT MAX(seq) + 1 FROM clipboard_entries)";
+
+/// Whether the entry `?1` stands behind another one. No row when the history
+/// holds no such entry.
+const IS_BEHIND: &str = "SELECT seq < (SELECT MAX(seq) FROM clipboard_entries)
+     FROM clipboard_entries WHERE id = ?1";
 
 /// Every entry, newest first.
 const ALL_SEQS: &str = "SELECT seq FROM clipboard_entries ORDER BY seq DESC LIMIT ?";
@@ -74,8 +76,6 @@ pub struct Entry {
     pub id: String,
     pub copied_at: i64,
     pub primary_format: ClipFormat,
-    pub title: String,
-    pub source_app: Option<String>,
     /// Each stored format with the size of its content.
     pub formats: Vec<(ClipFormat, u64)>,
 }
@@ -132,47 +132,73 @@ pub fn blob_key(id: &str, format: ClipFormat) -> String {
 
 /// Moves the entry `id` to the front as a copy made now by `source_app`.
 /// `false` when the history holds no such entry.
-///
-/// An entry that is at the front already keeps its `seq`, so its text is not
-/// indexed again. The same holds for [`bring_to_front`].
 pub fn copied_again(
     db: &SqlHandle,
     id: &str,
     now: i64,
     source_app: Option<&str>,
 ) -> Result<bool, String> {
-    overwriting(db, |transaction| {
-        transaction.execute(
-            &format!(
-                "UPDATE clipboard_entries
-             SET seq = {FRONT_SEQ}, copied_at = ?2, source_app = ?3
-             WHERE id = ?1"
-            ),
-            &[
-                SqlValue::from(id),
-                SqlValue::from(now),
-                optional(source_app),
-            ],
-        )
-    })
-    .map(|changed| changed > 0)
-    .map_err(failed("look up an entry with the same content"))
+    move_to_front(
+        db,
+        "copied_at = ?2, source_app = ?3",
+        &[
+            SqlValue::from(id),
+            SqlValue::from(now),
+            optional(source_app),
+        ],
+        "look up an entry with the same content",
+        "move the entry with the same content to the front",
+    )
 }
 
 /// Moves the entry `id` to the front, as a paste does.
 pub fn bring_to_front(db: &SqlHandle, id: &str, now: i64) -> Result<(), String> {
-    overwriting(db, |transaction| {
-        transaction.execute(
-            &format!(
-                "UPDATE clipboard_entries
-             SET seq = {FRONT_SEQ}, copied_at = ?2
-             WHERE id = ?1"
-            ),
-            &[SqlValue::from(id), SqlValue::from(now)],
-        )
-    })
+    const BUMP: &str = "bump the timestamp of the entry";
+
+    move_to_front(
+        db,
+        "copied_at = ?2",
+        &[SqlValue::from(id), SqlValue::from(now)],
+        BUMP,
+        BUMP,
+    )
     .map(drop)
-    .map_err(failed("bump the timestamp of the entry"))
+}
+
+/// Sets the columns `set` of an entry and moves it to the front. `values`
+/// starts with the entry's id, which is `?1`. `false` when the history holds
+/// no such entry. `look_up` and `write` say in an error what was being done.
+///
+/// An entry that is at the front already keeps its `seq`. Nothing leaves the
+/// indexes then, so they are not switched to overwriting.
+fn move_to_front(
+    db: &SqlHandle,
+    set: &str,
+    values: &[SqlValue],
+    look_up: &str,
+    write: &str,
+) -> Result<bool, String> {
+    let Some(found) = db
+        .query_one(IS_BEHIND, &values[..1])
+        .map_err(failed(look_up))?
+    else {
+        return Ok(false);
+    };
+    let written = if found.integer(0) == Some(1) {
+        overwriting(db, |transaction| {
+            transaction.execute(
+                &format!("UPDATE clipboard_entries SET seq = {FRONT_SEQ}, {set} WHERE id = ?1"),
+                values,
+            )
+        })
+    } else {
+        db.execute(
+            &format!("UPDATE clipboard_entries SET {set} WHERE id = ?1"),
+            values,
+        )
+    };
+    written.map_err(failed(write))?;
+    Ok(true)
 }
 
 /// Stores `entry` with its contents. In a full database the oldest entries
@@ -358,7 +384,7 @@ fn delete_oldest(transaction: &Transaction, before: i64, limit: i64) -> Result<u
 pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
     let found = db
         .query_one(
-            "SELECT copied_at, primary_format, title, source_app
+            "SELECT copied_at, primary_format
              FROM clipboard_entries WHERE id = ?1",
             &[SqlValue::from(id)],
         )
@@ -380,8 +406,6 @@ pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
         id: id.to_owned(),
         copied_at: row.integer(0).unwrap_or_default(),
         primary_format: column_format(&row, 1),
-        title: column_text(&row, 2),
-        source_app: row.text(3).map(str::to_owned),
         formats,
     }))
 }

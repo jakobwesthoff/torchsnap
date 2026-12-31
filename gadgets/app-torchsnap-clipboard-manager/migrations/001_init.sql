@@ -60,8 +60,7 @@ CREATE TRIGGER clipboard_entries_delete AFTER DELETE ON clipboard_entries BEGIN
   INSERT INTO clipboard_fragments (clipboard_fragments, rowid, index_text)
     VALUES ('delete', old.seq, old.index_text);
 END;
-CREATE TRIGGER clipboard_entries_renumber AFTER UPDATE OF seq ON clipboard_entries
-WHEN new.seq <> old.seq BEGIN
+CREATE TRIGGER clipboard_entries_renumber AFTER UPDATE OF seq ON clipboard_entries BEGIN
   INSERT INTO clipboard_words (clipboard_words, rowid, index_text)
     VALUES ('delete', old.seq, old.index_text);
   INSERT INTO clipboard_fragments (clipboard_fragments, rowid, index_text)

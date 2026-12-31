@@ -452,8 +452,39 @@ fn an_entry_brought_to_the_front_keeps_its_app() {
     assert_eq!(found(&db, ""), ["apple", "banana"]);
     let entry = entry(&db, &apple).expect("loads").expect("exists");
     assert_eq!(entry.copied_at, NOW + 2);
-    assert_eq!(entry.source_app.as_deref(), Some("org.example.Editor"));
+    assert_eq!(front_app(&db), "org.example.Editor");
     assert_in_step(&db);
+}
+
+#[test]
+fn a_paste_of_the_front_entry_leaves_the_indexes_on_the_fast_way() {
+    let db = database();
+    let apple = copy_text(&db, NOW, "apple");
+
+    // The look-up and the update of the row. Switching the indexes to
+    // overwriting would take more statements.
+    Fakes::current().fail_sql_after(2, injected());
+    bring_to_front(&db, &apple, NOW + 1).expect("moves");
+
+    db.query("SELECT 1", &[])
+        .expect_err("a third statement did not run");
+    let entry = entry(&db, &apple).expect("loads").expect("exists");
+    assert_eq!(entry.copied_at, NOW + 1);
+}
+
+#[test]
+fn a_failed_move_is_told_apart_from_a_failed_look_up() {
+    let db = database();
+    record(&db, &[text("apple")], None, NOW).expect("records");
+
+    // The look-up is the first statement, the write the second.
+    Fakes::current().fail_sql_after(1, injected());
+    let error = record(&db, &[text("apple")], None, NOW + 1).expect_err("the write fails");
+
+    assert!(
+        error.starts_with("move the entry with the same content to the front: "),
+        "{error}"
+    );
 }
 
 /// The terms of the indexes as they are stored, which a rewrite of an entry
@@ -510,16 +541,54 @@ fn an_entry_at_the_front_already_keeps_its_number_and_the_indexes() {
 }
 
 #[test]
-fn an_entry_names_the_app_of_its_last_copy() {
+fn only_an_entry_that_moves_switches_the_indexes_to_overwriting() {
     let db = database();
-    let app = |db: &SqlHandle, id: &str| entry(db, id).expect("loads").expect("exists").source_app;
+    // FTS5 writes the setting down when it is first changed.
+    let switched = |db: &SqlHandle| {
+        number(
+            db,
+            "SELECT count(*) FROM clipboard_words_config WHERE k = 'secure-delete'",
+        )
+    };
 
     record(&db, &[text("apple")], None, NOW).expect("records");
-    let id = newest(&db);
-    assert_eq!(app(&db, &id), None);
+    record(&db, &[text("apple")], Some("org.example.Editor"), NOW + 9).expect("records");
+
+    assert_eq!(
+        switched(&db),
+        0,
+        "a new copy and one at the front take nothing out"
+    );
+    let front = entry(&db, &newest(&db)).expect("loads").expect("exists");
+    assert_eq!(front.copied_at, NOW + 9);
+    assert_eq!(front_app(&db), "org.example.Editor");
+    assert_eq!(number(&db, "SELECT seq FROM clipboard_entries"), 1);
+
+    copy_text(&db, NOW, "banana");
+    copy_text(&db, NOW, "apple");
+
+    assert_eq!(switched(&db), 1, "a move takes the old place out");
+    assert_eq!(found(&db, ""), ["apple", "banana"]);
+}
+
+/// The app the entry at the front names, or `none`.
+fn front_app(db: &SqlHandle) -> String {
+    column(
+        db,
+        "SELECT ifnull(source_app, 'none') FROM clipboard_entries ORDER BY seq DESC LIMIT 1",
+    )
+    .remove(0)
+}
+
+#[test]
+fn an_entry_names_the_app_of_its_last_copy() {
+    let db = database();
+
+    record(&db, &[text("apple")], None, NOW).expect("records");
+    assert_eq!(front_app(&db), "none");
 
     record(&db, &[text("apple")], Some("org.example.Editor"), NOW).expect("records");
-    assert_eq!(app(&db, &id).as_deref(), Some("org.example.Editor"));
+    assert_eq!(front_app(&db), "org.example.Editor");
 }
 
 // =========================================================
