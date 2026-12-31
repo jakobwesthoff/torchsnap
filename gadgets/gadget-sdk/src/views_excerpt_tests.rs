@@ -325,6 +325,16 @@ fn a_select_effect_centres_the_excerpt_on_its_key() {
     opened(None);
     let answer = send(&ShelfMsg::Select("b7000".into()), excerpt(0, 50, None));
     assert_eq!(collection(&valid(&answer)).offset, 6_975);
+    // The host still hears of it, to move its selection.
+    let selected: Vec<&str> = answer
+        .effects
+        .iter()
+        .map(|effect| match effect {
+            crate::torchsnap::gadget::ui_types::Effect::Select(target) => target.key.as_str(),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(selected, ["b7000"]);
 }
 
 #[test]

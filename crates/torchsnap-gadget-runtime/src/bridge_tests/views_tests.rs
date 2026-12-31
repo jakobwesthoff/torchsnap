@@ -476,6 +476,19 @@ fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
 }
 
 #[test]
+fn session_ids_go_on_counting_after_the_gadget_was_off_and_on() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bridge = enabled_views_bridge(tmp.path());
+    let (first, _first_views) = open_list(&bridge);
+
+    Gadget::disable(&bridge);
+    Gadget::enable(&bridge).expect("enables again");
+    let (second, _second_views) = open_list(&bridge);
+
+    assert!(second > first, "{second:?} after {first:?}");
+}
+
+#[test]
 fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());

@@ -374,7 +374,11 @@ fn cancel_stops_the_task_under_its_key_and_its_request() {
     let id = only_http_request();
 
     update(vec![action(&Msg::Cancel("fetch".into()))]);
+    // A completion that comes late delivers no message.
+    Fakes::current().finish_http(id, ok(200));
+    update(vec![Wit::Completed(id)]);
 
+    assert!(log().is_empty(), "{:?}", log());
     assert_eq!(Fakes::current().cancelled_requests(), [id]);
 }
 

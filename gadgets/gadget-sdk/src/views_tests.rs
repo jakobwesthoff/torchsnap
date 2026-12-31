@@ -15,8 +15,8 @@ use super::update as update_session;
 use super::*;
 use crate::testing::{self, Fakes};
 use crate::torchsnap::gadget::ui_types::{
-    Effect as WitEffect, Event as WitEvent, HostState, OpenRequest as WitOpenRequest, Subscription,
-    Surface as WitSurface,
+    Effect as WitEffect, Event as WitEvent, HostState, OpenRequest as WitOpenRequest,
+    SettingChange, Subscription, Surface as WitSurface,
 };
 use crate::{Gadget, GadgetEvent, GadgetViews, StartContext, UiGuest, time};
 
@@ -111,6 +111,14 @@ enum ListMsg {
     Listen,
     Tick,
     Close,
+    Show(String),
+    /// Starts a `Cmd::run` under the key that succeeds.
+    RunOk(String),
+    /// Starts a `Cmd::run` under the key that fails.
+    RunFails(String),
+    /// Starts a `Cmd::run` under the key that sleeps and then fails.
+    RunWaits(String),
+    Stop(String),
 }
 
 impl View for ListView {
@@ -160,6 +168,16 @@ impl View for ListView {
                 Cmd::none()
             }
             Event::Msg(ListMsg::Close) => Cmd::close_view(),
+            Event::Msg(ListMsg::Show(text)) => Cmd::show_message(text),
+            Event::Msg(ListMsg::RunOk(key)) => Cmd::run(key, async { Ok(()) }),
+            Event::Msg(ListMsg::RunFails(key)) => {
+                Cmd::run(key, async { Err("the work failed".into()) })
+            }
+            Event::Msg(ListMsg::RunWaits(key)) => Cmd::run(key, async {
+                let _ = time::sleep(Duration::from_secs(1)).await;
+                Err("too late".into())
+            }),
+            Event::Msg(ListMsg::Stop(key)) => Cmd::cancel(key),
             Event::SettingChanged { .. } | Event::Selected { .. } => {
                 self.notes = notes.notes.clone();
                 Cmd::none()
@@ -591,4 +609,288 @@ fn a_view_opened_for_the_settings_page_hears_its_surface() {
         !log().contains(&"surface:settings".to_owned()),
         "the launcher's open does not say settings"
     );
+}
+
+#[test]
+fn a_setting_change_reaches_the_view_with_its_json_value() {
+    started();
+    <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
+    log();
+    Fakes::current().take_logs();
+    let change = |value: &str| {
+        WitEvent::SettingChanged(SettingChange {
+            key: "theme".into(),
+            value: value.into(),
+        })
+    };
+
+    update(1, vec![change("\"dark\""), change("not json")]);
+
+    assert_eq!(
+        log(),
+        [
+            "update:SettingChanged { key: \"theme\", value: String(\"dark\") }",
+            "view"
+        ]
+    );
+    let warnings: Vec<_> = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|record| record.message)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("Dropped the change of setting `theme` for the view list:"),
+        "{}",
+        warnings[0]
+    );
+}
+
+#[test]
+fn the_effects_of_several_events_come_back_in_their_order() {
+    started();
+    <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
+
+    let answer = update(
+        1,
+        vec![
+            action(&ListMsg::Show("one".into())),
+            action(&ListMsg::Close),
+            action(&ListMsg::Show("two".into())),
+        ],
+    );
+
+    let effects: Vec<&str> = answer
+        .effects
+        .iter()
+        .map(|effect| match effect {
+            WitEffect::ShowMessage(text) => text.as_str(),
+            WitEffect::CloseView => "close-view",
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(effects, ["one", "close-view", "two"]);
+}
+
+#[test]
+fn a_failing_run_task_is_warned_of_and_one_that_succeeds_or_is_cancelled_is_not() {
+    started();
+    <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
+    Fakes::current().take_logs();
+
+    update(1, vec![action(&ListMsg::RunOk("fine".into()))]);
+    update(1, vec![action(&ListMsg::RunWaits("gone".into()))]);
+    let sleeps = Fakes::current().started_requests();
+    let [(sleep, _)] = sleeps.as_slice() else {
+        panic!("one sleep, got {}", sleeps.len());
+    };
+    update(1, vec![action(&ListMsg::Stop("gone".into()))]);
+    Fakes::current().finish_sleep(*sleep);
+    update(1, vec![WitEvent::Completed(*sleep)]);
+    assert!(Fakes::current().take_logs().is_empty());
+
+    update(1, vec![action(&ListMsg::RunFails("sync".into()))]);
+
+    let records = Fakes::current().take_logs();
+    let warnings: Vec<&str> = records
+        .iter()
+        .map(|record| record.message.as_str())
+        .collect();
+    assert_eq!(warnings, ["The task `sync` failed: the work failed"]);
+    assert_eq!(records[0].level, crate::logging::Level::Warn);
+}
+
+/// Notes its drop, so a test sees when the task that holds it went.
+struct NotesItsDrop;
+
+impl Drop for NotesItsDrop {
+    fn drop(&mut self) {
+        note("task dropped");
+    }
+}
+
+/// A view whose open starts a task that waits.
+struct HoldingView;
+
+impl View for HoldingView {
+    const NAME: &'static str = "holding";
+    type Context = Notes;
+    type Msg = ListMsg;
+
+    fn open(_: &Notes, _: OpenRequest) -> Result<(Self, Cmd<ListMsg>), String> {
+        let held = NotesItsDrop;
+        let wait = Cmd::task("held", async move {
+            let _held = held;
+            let _ = time::sleep(Duration::from_secs(1)).await;
+            ListMsg::Tick
+        });
+        Ok((HoldingView, wait))
+    }
+
+    fn update(&mut self, _: &Notes, _: Event<ListMsg>) -> Cmd<ListMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Primitive<ListMsg> {
+        ui::status_line(ui::Line::sanitized("holding"))
+    }
+
+    fn close(self, _: &Notes) {
+        note("holding:closed");
+    }
+}
+
+#[test]
+fn closing_a_view_drops_its_tasks_before_the_views_close() {
+    started();
+    open_export::<Notes, HoldingView>(1, request("holding", "")).expect("opens");
+    log();
+
+    super::close::<Notes, HoldingView>(1);
+
+    assert_eq!(log(), ["task dropped", "holding:closed"]);
+}
+
+/// A shot by key twice, one key without bytes, and a file of the package.
+struct PicturedView;
+
+impl View for PicturedView {
+    const NAME: &'static str = "pictured";
+    type Context = Notes;
+    type Msg = ListMsg;
+
+    fn open(_: &Notes, _: OpenRequest) -> Result<(Self, Cmd<ListMsg>), String> {
+        Ok((PicturedView, Cmd::none()))
+    }
+
+    fn update(&mut self, _: &Notes, _: Event<ListMsg>) -> Cmd<ListMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Primitive<ListMsg> {
+        use ui::primitives::{Alt, DivProps, ImageProps, ImageSource};
+        let image = |source: ImageSource| {
+            ui::Primitive::from(ImageProps {
+                source,
+                alt: Alt::Decorative,
+                fit: ui::tokens::ImageFit::default(),
+            })
+        };
+        ui::Primitive::from(DivProps {
+            children: vec![
+                image(ImageSource::Key("shot".into())),
+                image(ImageSource::Key("gone".into())),
+                image(ImageSource::Asset("a.png".into())),
+                image(ImageSource::Key("shot".into())),
+            ],
+            ..DivProps::default()
+        })
+    }
+
+    fn image(&self, key: &str) -> Option<std::sync::Arc<[u8]>> {
+        (key == "shot").then(|| std::sync::Arc::from(vec![1u8, 2, 3]))
+    }
+}
+
+#[test]
+fn a_picture_named_twice_is_sent_once_and_a_key_without_bytes_is_warned_of_once() {
+    started();
+    Fakes::current().take_logs();
+
+    let first = open_export::<Notes, PicturedView>(1, request("pictured", "")).expect("opens");
+    let resent = update_session::<Notes, PicturedView>(
+        1,
+        Vec::new(),
+        &HostState {
+            resend: true,
+            ..state()
+        },
+    )
+    .expect("open");
+
+    let images: Vec<(&str, &[u8])> = first
+        .images
+        .iter()
+        .map(|image| (image.key.as_str(), image.bytes.as_slice()))
+        .collect();
+    assert_eq!(images, [("shot", &[1u8, 2, 3][..])]);
+    assert_eq!(resent.images.len(), 1, "a resend brings it once again");
+    let warnings: Vec<_> = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|record| record.message)
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "The view pictured shows the image \"gone\" but gives no bytes for it; it shows the placeholder"
+        ]
+    );
+}
+
+/// A message whose encoding always fails.
+#[derive(Debug, Clone, Deserialize)]
+struct Unencodable;
+
+impl Serialize for Unencodable {
+    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("this message does not encode"))
+    }
+}
+
+/// A view whose tree holds such a message.
+struct StubbornView;
+
+impl View for StubbornView {
+    const NAME: &'static str = "stubborn";
+    type Context = Notes;
+    type Msg = Unencodable;
+
+    fn open(_: &Notes, _: OpenRequest) -> Result<(Self, Cmd<Unencodable>), String> {
+        Ok((StubbornView, Cmd::none()))
+    }
+
+    fn update(&mut self, _: &Notes, _: Event<Unencodable>) -> Cmd<Unencodable> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Primitive<Unencodable> {
+        ui::list_entry(ui::ListEntry {
+            actions: ui::Actions::new().primary("Go", Unencodable),
+            ..ui::ListEntry::new("a", ui::Line::sanitized("a"))
+        })
+    }
+}
+
+#[test]
+fn a_tree_whose_message_does_not_encode_is_not_sent_and_each_call_says_why() {
+    started();
+    Fakes::current().take_logs();
+    let warnings = || -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .map(|record| record.message)
+            .collect()
+    };
+    let says_why = |warnings: &[String]| {
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with("The tree of the view stubborn is not sent: ")
+                && warnings[0].contains("this message does not encode"),
+            "{}",
+            warnings[0]
+        );
+    };
+
+    let opened = open_export::<Notes, StubbornView>(1, request("stubborn", ""))
+        .expect("the open itself works");
+
+    assert!(opened.render.is_none(), "no tree goes out");
+    assert!(opened.images.is_empty());
+    says_why(&warnings());
+
+    let again = update_session::<Notes, StubbornView>(1, Vec::new(), &state()).expect("open");
+    assert!(again.tree.is_none());
+    says_why(&warnings());
 }

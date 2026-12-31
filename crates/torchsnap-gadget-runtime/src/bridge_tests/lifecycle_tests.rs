@@ -255,6 +255,7 @@ fn a_failed_start_ends_what_the_gadget_started() {
 
     assert!(lane.is_closed());
     assert_eq!(lane.target().open_requests(), 0, "the sleep is cancelled");
+    assert!(Gadget::view_sessions(&bridge).is_none());
     assert!(bridge.lane().is_none());
     assert!(bridge.current_instance().is_none());
     assert!(Gadget::search_prefixes(&bridge).is_empty());
@@ -379,6 +380,7 @@ fn a_disabled_gadget_has_no_lane_and_the_old_lane_takes_nothing() {
 
     Gadget::disable(&bridge);
 
+    assert!(Gadget::view_sessions(&bridge).is_none());
     assert!(bridge.lane().is_none());
     lane.enqueue(sleep_refresh(None));
     assert!(
