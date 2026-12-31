@@ -50,12 +50,14 @@
 //! The start order calls `process_uninstall_markers` before settings and
 //! gadget initialisation, then `move_renamed_gadgets`, which moves the
 //! state of the gadgets whose id changed (`renamed_gadgets`), then
+//! `delete_native_clipboard_history` (`native_clipboard_history`),
 //! `take_reopen_marker` and `StagingArea::sweep`.
 
 pub mod archive_ops;
 pub mod arrival;
 pub mod decision;
 pub mod intake;
+pub mod native_clipboard_history;
 pub mod paths;
 pub mod pending;
 pub mod permission_groups;
@@ -71,6 +73,7 @@ pub mod submission;
 pub use archive_ops::{process_uninstall_markers, take_reopen_marker};
 pub use arrival::QueueArrival;
 pub use intake::InstallOrigin;
+pub use native_clipboard_history::delete_native_clipboard_history;
 pub use paths::InstallPaths;
 pub use pending::PendingChanges;
 pub use queue::{InstallQueue, InstallRequestId, InstallRequestView, QueueContext};

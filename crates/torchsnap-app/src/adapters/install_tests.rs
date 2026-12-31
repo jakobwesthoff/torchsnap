@@ -408,6 +408,67 @@ fn the_start_moves_the_state_of_a_renamed_gadget_to_its_new_id() {
     assert_eq!(left.store.get("enabled.calculator"), None);
 }
 
+/// The history under the old id moves to the new id and is deleted there,
+/// in one start.
+#[test]
+fn the_start_deletes_the_history_it_has_just_moved_from_the_old_id() {
+    let left = leftovers();
+    let paths = InstallPaths::new(&left.data, &left.cache);
+    let old = paths.home(&gid("clipboard-manager"));
+    std::fs::create_dir_all(old.join("sql")).expect("state tree");
+    std::fs::create_dir_all(old.join("files")).expect("files");
+    std::fs::write(old.join("sql/clipboard.sqlite3"), b"x").expect("history");
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        run_startup(&left.data, &left.cache, left.store.as_ref());
+    });
+
+    let home = paths.home(&gid("app-torchsnap-clipboard-manager"));
+    assert!(home.join("sql").exists(), "moved");
+    assert!(!home.join("sql/clipboard.sqlite3").exists());
+    assert!(!home.join("files").exists());
+    let said: Vec<_> = records
+        .iter()
+        .filter(|record| record.message.contains("clipboard history"))
+        .map(|record| (record.level, record.message.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [(log::Level::Info, "deleted the old clipboard history")]
+    );
+}
+
+#[test]
+fn a_start_that_cannot_delete_the_old_history_warns_and_goes_on() {
+    let left = leftovers();
+    let paths = InstallPaths::new(&left.data, &left.cache);
+    let stuck = paths
+        .home(&gid("app-torchsnap-clipboard-manager"))
+        .join("sql/clipboard.sqlite3");
+    std::fs::create_dir_all(&stuck).expect("a folder in place of the database");
+    std::fs::write(&paths.reopen_settings_marker, b"").expect("marker");
+
+    let mut reopen_settings = false;
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        reopen_settings = run_startup(&left.data, &left.cache, left.store.as_ref()).reopen_settings;
+    });
+
+    assert!(reopen_settings, "the steps after it run");
+    let warnings: Vec<&str> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .map(|record| record.message.as_str())
+        .collect();
+    let [warning] = warnings[..] else {
+        panic!("one warning, got {warnings:?}");
+    };
+    assert!(
+        warning.starts_with("failed to delete the old clipboard history: remove ")
+            && warning.contains(&stuck.display().to_string()),
+        "{warning}"
+    );
+}
+
 /// A gadget of the user under an old id that the last session
 /// uninstalled loses its state at this start. None of it arrives under
 /// the new id.

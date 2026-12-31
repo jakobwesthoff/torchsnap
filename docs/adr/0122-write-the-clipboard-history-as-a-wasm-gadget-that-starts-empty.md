@@ -28,6 +28,8 @@ it hears of every copy through the clipboard watch (ADR 120).
 shortcut and the settings keys of the built-in history.
 
 **It starts empty.** The old history is not moved into the gadget.
+Every start deletes its database and files, under the gadget's id and
+the id before it, as they hold copies that nothing shows any more.
 
 **The built-in history goes.** The crate `torchsnap-builtin-gadgets` is
 removed with it, and the host logic loses that layer.
@@ -69,7 +71,8 @@ the statistics in Settings says so until it is done.
 
 ## Consequences
 
-- The history is empty once after the update.
+- The history is empty once after the update, and an older release
+  started on the same profile finds no history.
 - The words of an entry that expired or made room can stay in the database
   file until the indexes merge that part or a clean-up runs.
 - The history holds at most 4 GiB.

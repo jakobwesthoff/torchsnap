@@ -80,9 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list of `ClipItem`s. Each one is a format of the copy, such as text or an
   image, with its content.
 - The clipboard history starts empty after the update. **What it held before
-  is gone.** It now keeps up to 4 GiB, and when a new copy has no room, the
-  oldest entries go. In Settings it shows as a bundled gadget, with its
-  version and its permissions.
+  is gone:** Torchsnap deletes the old files at the first start. It now keeps
+  up to 4 GiB, and when a new copy has no room, the oldest entries go. In
+  Settings it shows as a bundled gadget, with its version and its
+  permissions.
 
 ### Removed
 
