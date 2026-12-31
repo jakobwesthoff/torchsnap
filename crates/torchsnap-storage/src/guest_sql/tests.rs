@@ -2891,3 +2891,233 @@ fn a_gadget_database_knows_no_blake3_function() {
 
     assert!(error.contains("no such function: blake3"), "{error}");
 }
+
+// =========================================================
+// A full-text index a gadget maintains itself
+//
+// A gadget that indexes a table of its own keeps the index in step with
+// triggers and gives it FTS5's commands, which are inserts into the index
+// table. These tests hold what the connection lets such a gadget do.
+// =========================================================
+
+/// One table, an index over it and the triggers that keep the two in step.
+const INDEXED_ENTRIES: &str = "
+    CREATE TABLE entries (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);
+    CREATE VIRTUAL TABLE entry_words USING fts5 (body, content = 'entries', content_rowid = 'seq');
+    CREATE TRIGGER entries_inserted AFTER INSERT ON entries BEGIN
+      INSERT INTO entry_words (rowid, body) VALUES (new.seq, new.body);
+    END;
+    CREATE TRIGGER entries_deleted AFTER DELETE ON entries BEGIN
+      INSERT INTO entry_words (entry_words, rowid, body) VALUES ('delete', old.seq, old.body);
+    END;";
+
+/// A word in a script no other text of these tests has. FTS5 stores a term
+/// without the beginning it shares with the term before it, so the bytes of
+/// an ordinary word can be missing from a file that holds the word.
+const MARKER: &str = "жщю";
+
+fn open_entries(dir: &tempfile::TempDir, limits: DatabaseLimits) -> GuestDatabase {
+    GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![INDEXED_ENTRIES.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        limits,
+    )
+    .expect("open the database")
+}
+
+fn change(database: &GuestDatabase, sql: &str) -> Result<usize, GuestSqlError> {
+    database.execute(sql.to_owned(), vec![], bounds_in(Duration::from_secs(10)))
+}
+
+fn add_entries(database: &GuestDatabase, bodies: &[&str]) {
+    for body in bodies {
+        database
+            .execute(
+                "INSERT INTO entries (body) VALUES (?)".to_owned(),
+                vec![SqlValue::from(*body)],
+                bounds_in(Duration::from_secs(10)),
+            )
+            .expect("add an entry");
+    }
+}
+
+/// The numbers of the entries the index finds for `term`.
+fn found(database: &GuestDatabase, term: &str) -> Vec<Vec<SqlValue>> {
+    run(
+        database,
+        &format!(
+            "SELECT rowid FROM entry_words WHERE entry_words MATCH '\"{term}\"' ORDER BY rowid"
+        ),
+    )
+    .expect("search")
+}
+
+/// FTS5's own check, which with `rank` 1 also compares the index with the
+/// table it indexes.
+fn assert_index_matches_the_table(database: &GuestDatabase) {
+    change(
+        database,
+        "INSERT INTO entry_words (entry_words, rank) VALUES ('integrity-check', 1)",
+    )
+    .expect("the index matches the table");
+}
+
+/// Empties the table and the index without the delete trigger running for
+/// each row, and puts the trigger back as the schema has it.
+fn clear_past_the_trigger(database: &GuestDatabase) {
+    let rows = run(
+        database,
+        "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'entries_deleted'",
+    )
+    .expect("read the trigger");
+    let [SqlValue::Text(trigger)] = rows[0].as_slice() else {
+        panic!("{rows:?}");
+    };
+    for statement in [
+        "DROP TRIGGER entries_deleted",
+        "INSERT INTO entry_words (entry_words) VALUES ('delete-all')",
+        "DELETE FROM entries",
+        trigger,
+    ] {
+        change(database, statement).unwrap_or_else(|error| panic!("{statement}: {error:?}"));
+    }
+}
+
+#[test]
+fn a_gadget_clears_an_indexed_table_past_its_delete_trigger_in_one_transaction() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_entries(&dir, DatabaseLimits::GADGET);
+    add_entries(&database, &["alpha one", "beta two"]);
+
+    let transaction = database
+        .begin(
+            TransactionMode::Immediate,
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("begin");
+    clear_past_the_trigger(&database);
+    database
+        .commit(transaction, bounds_in(Duration::from_secs(10)))
+        .expect("commit");
+
+    assert_index_matches_the_table(&database);
+    assert_eq!(found(&database, "alpha"), Vec::<Vec<SqlValue>>::new());
+
+    // The trigger is back: a row deleted by itself leaves the index too.
+    add_entries(&database, &["gamma", "delta"]);
+    change(&database, "DELETE FROM entries WHERE body = 'gamma'").expect("delete");
+    assert_index_matches_the_table(&database);
+}
+
+#[test]
+fn a_rolled_back_clear_leaves_rows_index_and_trigger_as_they_were() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_entries(&dir, DatabaseLimits::GADGET);
+    add_entries(&database, &["alpha one", "beta two"]);
+    let schema = "SELECT type, name, sql FROM sqlite_schema ORDER BY name";
+    let schema_before = run(&database, schema).expect("read the schema");
+
+    let transaction = database
+        .begin(
+            TransactionMode::Immediate,
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("begin");
+    clear_past_the_trigger(&database);
+    database
+        .rollback(transaction, bounds_in(Duration::from_secs(10)))
+        .expect("roll back");
+
+    assert_eq!(
+        run(&database, "SELECT seq, body FROM entries ORDER BY seq").expect("read"),
+        [
+            [SqlValue::Integer(1), SqlValue::from("alpha one")],
+            [SqlValue::Integer(2), SqlValue::from("beta two")],
+        ]
+    );
+    assert_eq!(found(&database, "alpha"), [[SqlValue::Integer(1)]]);
+    assert_eq!(
+        run(&database, schema).expect("read the schema"),
+        schema_before
+    );
+    assert_index_matches_the_table(&database);
+}
+
+/// Whether the database file or its WAL holds the bytes of [`MARKER`].
+fn files_hold_the_marker(dir: &tempfile::TempDir) -> bool {
+    ["storage.sqlite3", "storage.sqlite3-wal"]
+        .iter()
+        .any(|name| {
+            std::fs::read(dir.path().join(name))
+                .expect("read the file")
+                .windows(MARKER.len())
+                .any(|window| window == MARKER.as_bytes())
+        })
+}
+
+/// A deleted row stays in the index until its part of the index is merged,
+/// and `VACUUM` alone copies it along.
+#[test]
+fn a_deleted_rows_words_leave_the_file_with_optimize_and_vacuum() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_entries(&dir, DatabaseLimits::GADGET);
+    add_entries(&database, &[&format!("abcdefg {MARKER} hijklmn"), "kept"]);
+    assert!(files_hold_the_marker(&dir), "the marker is written");
+
+    change(&database, "DELETE FROM entries WHERE seq = 1").expect("delete");
+    change(
+        &database,
+        "INSERT INTO entry_words (entry_words) VALUES ('optimize')",
+    )
+    .expect("optimize");
+    database
+        .vacuum(bounds_in(Duration::from_secs(10)))
+        .expect("the VACUUM runs");
+
+    assert!(!files_hold_the_marker(&dir));
+    assert_eq!(found(&database, "kept"), [[SqlValue::Integer(2)]]);
+}
+
+/// `optimize` writes the merged index before it frees the old one, so at the
+/// bound there is no room for it. `VACUUM` still runs there.
+#[test]
+fn optimize_fails_as_full_at_the_bound_where_vacuum_still_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_entries(&dir, DatabaseLimits::GADGET);
+    change(
+        &database,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 200) \
+         INSERT INTO entries (body) SELECT replace(hex(randomblob(300)), 'A', ' ') FROM c",
+    )
+    .expect("index 200 entries");
+    let file_bytes = database.database_bytes().expect("the size");
+    drop(database);
+    // Room for a hundredth more, far less than a second copy of the index.
+    let database = open_entries(
+        &dir,
+        DatabaseLimits {
+            max_bytes: file_bytes + file_bytes / 100,
+            ..DatabaseLimits::GADGET
+        },
+    );
+    change(&database, "DELETE FROM entries WHERE seq <= 2").expect("delete");
+
+    let optimized = change(
+        &database,
+        "INSERT INTO entry_words (entry_words) VALUES ('optimize')",
+    );
+
+    assert!(
+        matches!(&optimized, Err(GuestSqlError::Failed(error))
+            if format!("{error:#}").contains("database or disk is full")),
+        "{optimized:?}"
+    );
+    database
+        .vacuum(bounds_in(Duration::from_secs(10)))
+        .expect("the VACUUM runs");
+    add_entries(&database, &["written after"]);
+    assert_eq!(found(&database, "after"), [[SqlValue::Integer(201)]]);
+    assert_index_matches_the_table(&database);
+}
