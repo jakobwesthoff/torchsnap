@@ -6,9 +6,8 @@
 
 use super::*;
 
-/// What a start answers when the switch went off or the app quit while it
-/// ran.
-const TURNED_OFF_WHILE_STARTING: &str = "the gadget was turned off while it started";
+/// What a start answers when the app quit while it ran.
+const QUIT_WHILE_STARTING: &str = "Torchsnap quit while the gadget started";
 
 /// Checks the prefixes a gadget describes at start: their shape, and for a
 /// gadget that does not ship with the app that none starts with a prefix
@@ -25,9 +24,24 @@ pub(super) fn check_described_prefixes(
 }
 
 impl WasmGadgetBridge {
+    /// Cuts the start that runs, so a quit does not wait for it, and every
+    /// start that begins afterwards. Only a quit cuts, so nothing takes a
+    /// cut back.
+    pub(super) fn cut_start(&self) {
+        // The flag first, also when no start runs: a start that has not put
+        // its instance into the slot finds it there, and one that has is cut
+        // below.
+        self.slot.abort_requested.store(true, Ordering::SeqCst);
+        if !self.slot.starting.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Some(instance) = self.current_instance() {
+            instance.abort();
+        }
+    }
+
     /// Starts the gadget and keeps the flags a call reads while it starts.
     pub(super) fn start(&self) -> anyhow::Result<()> {
-        self.slot.abort_requested.store(false, Ordering::SeqCst);
         self.slot.start_failed.store(false, Ordering::SeqCst);
         self.slot.starting.store(true, Ordering::SeqCst);
         let started = self.start_up();
@@ -46,13 +60,12 @@ impl WasmGadgetBridge {
         // A cut that saw `starting` set may have stopped the instance after
         // the start's last guest call: its abort is permanent, so the next
         // call that runs past an epoch tick, runs SQL or waits in an import
-        // would trap and count as a crash. `abort_start` stores the flag
+        // would trap and count as a crash. `cut_start` stores the flag
         // before it reads `starting`, and `starting` is cleared above before
         // the flag is read here, so every such cut is seen. The read can
         // also see a cut that came after `starting` was cleared and did not
         // stop the instance; that start is undone too, with the guest's
-        // `disable`. For a switch-off the queued off then finds the gadget
-        // not running; a coalesced off-then-on costs one more start.
+        // `disable`.
         //
         // `start_up` looked for a cut after the guest's `start` and before
         // the lane opened, so this catches only a cut in its last steps. Not
@@ -69,7 +82,7 @@ impl WasmGadgetBridge {
                 let aborted = instance.is_aborted();
                 self.slot.fail_start(instance, !aborted);
             }
-            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+            anyhow::bail!(QUIT_WHILE_STARTING);
         }
         // The searches skipped while the gadget started: it can answer them
         // now.
@@ -88,9 +101,9 @@ impl WasmGadgetBridge {
         self.slot.probe.before_instance(self);
 
         // A start cut before its database opens leaves the database alone:
-        // the migrations of a gadget the user no longer wants do not run.
+        // its migrations do not run once Torchsnap quits.
         if self.slot.abort_requested.load(Ordering::SeqCst) {
-            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+            anyhow::bail!(QUIT_WHILE_STARTING);
         }
 
         // The database opens here, on the thread that starts the gadget,
@@ -103,7 +116,7 @@ impl WasmGadgetBridge {
             Some(cap) => match self.open_database(cap) {
                 Ok(database) => Some(database),
                 Err(_) if self.slot.abort_requested.load(Ordering::SeqCst) => {
-                    anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+                    anyhow::bail!(QUIT_WHILE_STARTING);
                 }
                 Err(error) => {
                     let error = error.context("open the gadget's database");
@@ -119,7 +132,7 @@ impl WasmGadgetBridge {
 
         if self.slot.abort_requested.load(Ordering::SeqCst) {
             self.slot.fail_start(instance, false);
-            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+            anyhow::bail!(QUIT_WHILE_STARTING);
         }
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
@@ -170,7 +183,7 @@ impl WasmGadgetBridge {
         }
         let aborted = instance.is_aborted();
         self.slot.fail_start(Arc::clone(instance), !aborted);
-        anyhow::bail!(TURNED_OFF_WHILE_STARTING)
+        anyhow::bail!(QUIT_WHILE_STARTING)
     }
 
     /// Opens the gadget's database and runs its migrations, which can take

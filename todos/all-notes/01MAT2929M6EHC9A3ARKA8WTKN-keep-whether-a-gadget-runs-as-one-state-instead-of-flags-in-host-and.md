@@ -35,28 +35,27 @@ What that costs:
 - A call that finds no instance has to guess whether that is normal or a bug of the host (`log_dispatched_while_disabled` in `bridge/mod.rs`).
 - `restart_due` was added on 2026-12-30 for the automatic restart after a crash (ADR 0115). The last new rule was paid for with one more flag.
 
-**The cause** is the trait `Gadget`. It describes a gadget that exists whether or not it runs, and mixes three things: facts of the manifest (`id`, `shortcuts`), control (`enable`, `disable`, `abort_start`), and calls that only a running gadget can answer (`search`, `execute`, `views`). So "I don't run" has to be a possible answer of every call. That fitted when some gadgets were compiled into the app. Today every gadget has an instance exactly while it runs.
+**The cause** is the trait `Gadget`. It describes a gadget that exists whether or not it runs, and mixes three things: facts of the manifest (`id`, `shortcuts`), control (`enable`, `disable`, `begin_shutdown`), and calls that only a running gadget can answer (`search`, `execute`, `views`). So "I don't run" has to be a possible answer of every call. That fitted when some gadgets were compiled into the app. Today every gadget has an instance exactly while it runs.
 
 ### The way of a crash today
 
 1. A call fails. `quarantine` empties the runtime's slot, sets `crashed` and calls the crash hook of the host.
 2. The hook looks at `enabled`, sets `restart_due`, clears `running` and sends to a channel.
 3. A listener queues `Restart`. The queue looks at `restart_due` and `enabled`, clears `running` again and starts the gadget.
-4. The start resets three flags of the runtime and fills its slot.
+4. The start resets two flags of the runtime and fills its slot.
 
 ## Windows that are open today
 
-None was seen in use. Each is rare, and each but window 4 does little harm:
+None was seen in use. Each is rare, and each but window 3 does little harm:
 
 1. A search that reaches an instance a turn-off just stopped counts as a crash.
-2. A late cut can hit the gadget's own `disable`.
-3. A cut that comes between two steps of a start is lost, and the start runs to its end (`abort_start` in `bridge/mod.rs`). When the cut comes from a quit, the quit waits for the whole start, and its watchdog does not help, as `running` and `disabling` are both false then.
-4. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. The restart then fails with "has an instance already". The host records a failed start while the new instance stays in the runtime's slot, and no later start succeeds until Torchsnap starts again. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
-5. The crash hook clears `enabled` and records the crash some lines later. When the user turns the gadget off and on in between, Settings show the crash on a gadget that runs, with a Retry button that does nothing, and the launcher notice names it. Both go when the gadget is turned off or Torchsnap starts again.
+2. A late cut can hit the gadget's own `disable`. Only a quit cuts a start, so this one concerns the quit.
+3. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. The restart then fails with "has an instance already". The host records a failed start while the new instance stays in the runtime's slot, and no later start succeeds until Torchsnap starts again. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
+4. The crash hook clears `enabled` and records the crash some lines later. When the user turns the gadget off and on in between, Settings show the crash on a gadget that runs, with a Retry button that does nothing, and the launcher notice names it. Both go when the gadget is turned off or Torchsnap starts again.
 
-Windows 3 to 5 were concluded from the code on 2026-12-31 and not reproduced. No test for them was found, except for the runtime's half of 4 (`a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane`).
+Windows 3 and 4 were concluded from the code on 2026-12-31 and not reproduced. No test for them was found, except for the runtime's half of 3 (`a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane`).
 
-`start_instance` also holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it.
+`start_instance` also holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown` and `abort_calls` can wait for a compile, although they want to stop it.
 
 ## The cases a new shape must keep
 
@@ -226,7 +225,7 @@ A crash could go through the slot's queue like every other change: the hook only
 
 ## Tests that hold it today
 
-In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
+In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_cut_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
 
 The host's cases have these tests:
 

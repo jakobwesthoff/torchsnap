@@ -91,16 +91,6 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
         queue.items.push((key, value));
     }
 
-    /// The value queued under `key`, or `None` when nothing is queued for
-    /// it. A change a drain already took out of the queue is not pending.
-    pub fn pending(&self, key: &K) -> Option<Value> {
-        self.lock_queue()
-            .items
-            .iter()
-            .find(|(queued, _)| queued == key)
-            .map(|(_, value)| value.clone())
-    }
-
     /// Process all pending changes by calling `callback` for each
     /// `(key, value)` pair. If another `dispatch()` call is already
     /// draining, this returns immediately and that drain processes

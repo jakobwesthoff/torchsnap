@@ -508,28 +508,6 @@ impl Gadget for WasmGadgetBridge {
         self.start()
     }
 
-    fn abort_start(&self) {
-        // The flag first: a start that has not put its instance into the
-        // slot yet finds it there, and one that has is cut below. It is set
-        // even when no start runs, since `enable()` resets it before it
-        // marks the start as running and a cut in between would be lost;
-        // the next `enable()` resets it again.
-        //
-        // A cut that lands after the drain took the start and before
-        // `enable()` resets the flag is lost: the start runs to its end, and
-        // the off queued behind it turns the gadget off then. The reset at
-        // the start is what lets an off for a gadget that does not run, and
-        // an off followed by an on that coalesced over it, leave the next
-        // start alone, so the window stays.
-        self.slot.abort_requested.store(true, Ordering::SeqCst);
-        if !self.slot.starting.load(Ordering::SeqCst) {
-            return;
-        }
-        if let Some(instance) = self.current_instance() {
-            instance.abort();
-        }
-    }
-
     fn abort_calls(&self) {
         // An abort flag on an idle instance would also cut the guest's
         // `disable()` that `disable_by` calls after the wait.
@@ -543,7 +521,7 @@ impl Gadget for WasmGadgetBridge {
     fn begin_shutdown(&self) {
         // A start that still runs would hold the lifecycle lock that the
         // disable waits for until its time limit.
-        self.abort_start();
+        self.cut_start();
         if let Some(lane) = self.slot.lane() {
             lane.close_with(EndReason::Disabled);
         }

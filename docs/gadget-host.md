@@ -239,10 +239,9 @@ At launch, `start_gadgets` starts every gadget whose switch is on. The
 starts run side by side on the blocking pool, the threads the async
 runtime keeps for work that may block. Each start goes through the slot's
 queue as a `SlotChange::Start`. A switch the user flips during a slow start
-therefore waits behind it instead of racing it.
-
-A switch to off doesn't wait for the whole start, though. The slot cuts
-the running start short, and the off follows once the start has ended.
+therefore waits behind it instead of racing it. That holds for turning the
+gadget off too. Only [quitting the app](#quitting-the-app) cuts a running
+start short.
 
 ### Stopping a gadget
 

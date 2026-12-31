@@ -1598,7 +1598,7 @@ pub(crate) mod setting_dispatch {
         in_flight: AtomicUsize,
         /// The most `enable()` and `disable()` calls that ran at once.
         max_in_flight: AtomicUsize,
-        /// What `begin_shutdown`, `disable_by` and `abort_start` saw, in
+        /// What `begin_shutdown` and `disable_by` saw, in
         /// order, each with its place in the order of all such calls.
         teardown: Mutex<Vec<(&'static str, usize)>>,
         /// The deadline `disable_by` got.
@@ -1768,10 +1768,6 @@ pub(crate) mod setting_dispatch {
             let (flag, cut) = &self.cut;
             *flag.lock().expect("not poisoned") = true;
             cut.notify_all();
-        }
-
-        fn abort_start(&self) {
-            self.note_teardown("abort_start");
         }
 
         fn setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -2825,57 +2821,7 @@ pub(crate) mod setting_dispatch {
     }
 
     #[test]
-    fn switching_a_gadget_off_cuts_its_start_before_it_waits_for_the_lifecycle() {
-        let (gadget, gate) = RecordingGadget::default().with_enable_gate();
-        let f = fixture(gadget, true);
-        let starting = {
-            let slot = Arc::clone(&f.slot);
-            std::thread::spawn(move || slot.start())
-        };
-        gate.wait_until_started();
-
-        f.slot
-            .submit(SlotChange::Enabled, serde_json::Value::Bool(false));
-
-        let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
-        assert_eq!(calls, ["abort_start"], "while enable() still runs");
-        gate.release();
-        starting.join().expect("the start thread ends");
-    }
-
-    #[test]
-    fn a_pending_off_cuts_the_start_that_runs() {
-        let f = fixture(RecordingGadget::default(), true);
-        f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
-
-        f.slot.cut_start_for_pending_off();
-
-        let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
-        assert_eq!(calls, ["abort_start"]);
-    }
-
-    #[test]
-    fn a_switch_back_on_queued_after_the_off_keeps_the_start() {
-        let f = fixture(RecordingGadget::default(), true);
-        f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
-        f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(true));
-
-        f.slot.cut_start_for_pending_off();
-
-        assert!(f.gadget.teardown_calls().is_empty());
-    }
-
-    #[test]
-    fn an_off_a_drain_already_took_cuts_nothing() {
-        let f = fixture(RecordingGadget::default(), true);
-
-        f.slot.cut_start_for_pending_off();
-
-        assert!(f.gadget.teardown_calls().is_empty());
-    }
-
-    #[test]
-    fn a_switch_off_is_queued_before_the_start_is_cut() {
+    fn switching_a_gadget_off_leaves_its_start_running() {
         let (gadget, gate) = RecordingGadget::default().with_enable_gate();
         let f = fixture(gadget, true);
         let starting = f.start_on_thread();
@@ -2883,11 +2829,8 @@ pub(crate) mod setting_dispatch {
 
         f.slot.submit(SlotChange::Enabled, json!(false));
 
-        assert_eq!(
-            f.slot.dispatcher.pending(&SlotChange::Enabled),
-            Some(json!(false)),
-            "the start's drain has not reached the off yet"
-        );
+        assert!(f.gadget.teardown_calls().is_empty(), "while enable() runs");
+        assert!(f.gadget.cut_times().is_empty());
         gate.release();
         starting.join().expect("the start thread ends");
     }

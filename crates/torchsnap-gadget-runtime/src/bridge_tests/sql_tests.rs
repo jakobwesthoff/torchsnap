@@ -732,7 +732,7 @@ fn assert_migrations_were_cut(
     let error = started.expect_err("a cut start does not enable the gadget");
     assert_eq!(
         format!("{error:#}"),
-        "the gadget was turned off while it started"
+        "Torchsnap quit while the gadget started"
     );
     assert_start_undone(bridge);
     assert!(
@@ -746,15 +746,6 @@ fn assert_migrations_were_cut(
 }
 
 #[test]
-fn a_switch_that_goes_off_while_its_migrations_run_cuts_them() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector, answer) =
-        bridge_whose_migrations_are_cut_by(tmp.path(), Gadget::abort_start);
-
-    assert_migrations_were_cut(&bridge, &collector, &answer);
-}
-
-#[test]
 fn a_quit_cuts_a_start_while_its_migrations_run() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector, answer) =
@@ -764,19 +755,20 @@ fn a_quit_cuts_a_start_while_its_migrations_run() {
 }
 
 /// A start that was cut before its database opened opens none: the
-/// migrations of a gadget the user no longer wants do not run.
+/// migrations do not run once Torchsnap quits.
 #[test]
-fn a_switch_that_goes_off_before_the_database_opens_opens_none() {
+fn a_cut_before_the_database_opens_opens_none() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = sql_transaction_bridge(tmp.path());
     let (bridge, probe) = probed(bridge);
-    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    *probe.before_instance.lock().expect("not poisoned") =
+        Some(Box::new(WasmGadgetBridge::cut_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
 
     assert_eq!(
         format!("{error:#}"),
-        "the gadget was turned off while it started"
+        "Torchsnap quit while the gadget started"
     );
     assert!(
         !tmp.path().join("storage.sqlite3").exists(),

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A start that is turned off before it ends.
+//! A start that is cut before it ends.
 
 use super::super::*;
 use super::support::*;
@@ -111,15 +111,6 @@ fn abort_calls_on_a_disabled_gadget_does_nothing() {
 }
 
 #[test]
-fn a_switch_that_goes_off_while_the_gadget_starts_cuts_the_start() {
-    let (bridge, answer) = bridge_whose_start_loops();
-
-    Gadget::abort_start(&*bridge);
-
-    assert_start_was_cut(&bridge, &answer);
-}
-
-#[test]
 fn a_quit_cuts_a_start_that_still_runs() {
     let (bridge, answer) = bridge_whose_start_loops();
 
@@ -129,15 +120,30 @@ fn a_quit_cuts_a_start_that_still_runs() {
 }
 
 #[test]
-fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
+fn a_quit_before_the_starts_first_step_ends_the_start() {
+    let bridge = test_bridge("minimal-gadget").expect("bridge");
+    Gadget::begin_shutdown(&bridge);
+
+    let error = Gadget::enable(&bridge).expect_err("the app quits");
+
+    assert!(
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
+        "{error:#}"
+    );
+    assert_start_undone(&bridge);
+}
+
+#[test]
+fn a_cut_before_the_instance_exists_still_cuts_the_start() {
     let bridge = test_bridge("minimal-gadget").expect("bridge");
     let (bridge, probe) = probed(bridge);
-    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    *probe.before_instance.lock().expect("not poisoned") =
+        Some(Box::new(WasmGadgetBridge::cut_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
 
     assert!(
-        format!("{error:#}").contains("turned off while it started"),
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
         "{error:#}"
     );
     assert_start_undone(&bridge);
@@ -145,12 +151,12 @@ fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
 
 #[test]
 fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
-    let (bridge, collector) = bridge_whose_start_ends_with(Gadget::abort_start);
+    let (bridge, collector) = bridge_whose_start_ends_with(WasmGadgetBridge::cut_start);
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
     assert!(
-        format!("{error:#}").contains("turned off while it started"),
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
         "{error:#}"
     );
     assert_start_undone(&bridge);
@@ -167,12 +173,13 @@ fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
 fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
     let (bridge, collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
-    *probe.after_guest_start.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    *probe.after_guest_start.lock().expect("not poisoned") =
+        Some(Box::new(WasmGadgetBridge::cut_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
     assert!(
-        format!("{error:#}").contains("turned off while it started"),
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
         "{error:#}"
     );
     let describes = collector
@@ -186,64 +193,21 @@ fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
 }
 
 #[test]
-fn a_gadget_whose_start_was_cut_late_starts_on_a_new_instance() {
-    let cut: Arc<Mutex<Option<Arc<WasmGadgetInstance>>>> = Arc::default();
-    let kept = Arc::clone(&cut);
-    let cuts_the_first_start = AtomicBool::new(true);
-    let (bridge, _collector) = bridge_whose_start_ends_with(move |bridge| {
-        if cuts_the_first_start.swap(false, Ordering::SeqCst) {
-            *kept.lock().expect("not poisoned") = bridge.current_instance();
-            Gadget::abort_start(bridge);
-        }
-    });
-    torchsnap_base::best_effort::discard(
-        Gadget::enable(&bridge),
-        "the next start is what the test looks at",
-    );
-
-    Gadget::enable(&bridge).expect("the next start runs");
-
-    let cut = cut
-        .lock()
-        .expect("not poisoned")
-        .clone()
-        .expect("the first start had an instance");
-    let running = bridge.current_instance().expect("the gadget runs");
-    assert!(
-        !Arc::ptr_eq(&running, &cut),
-        "the gadget runs on the instance the cut stopped"
-    );
-    assert!(!running.is_aborted());
-    bridge.disable();
-}
-
-#[test]
 fn a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo() {
     let (bridge, collector) = bridge_whose_start_ends_with(|bridge| {
         // A crash or a disable took the instance first.
         drop(bridge.take_instance());
-        Gadget::abort_start(bridge);
+        WasmGadgetBridge::cut_start(bridge);
     });
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
     assert!(
-        format!("{error:#}").contains("turned off while it started"),
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
         "{error:#}"
     );
     assert_start_undone(&bridge);
     assert_eq!(guest_disables(&collector), 0);
-}
-
-#[test]
-fn a_gadget_that_is_not_starting_ignores_an_abort() {
-    let bridge = enabled_bridge("minimal-gadget");
-
-    Gadget::abort_start(&bridge);
-    Gadget::disable(&bridge);
-    Gadget::enable(&bridge).expect("an abort of no start leaves the next one alone");
-
-    assert!(bridge.instance_is_some());
 }
 
 #[test]
@@ -257,7 +221,7 @@ fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
     assert!(
-        format!("{error:#}").contains("turned off while it started"),
+        format!("{error:#}").contains("Torchsnap quit while the gadget started"),
         "{error:#}"
     );
     assert_start_undone(&bridge);

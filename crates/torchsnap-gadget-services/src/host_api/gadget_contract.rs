@@ -195,12 +195,6 @@ pub trait Gadget: Send + Sync {
     /// nothing.
     fn abort_calls(&self) {}
 
-    /// The switch went off while `enable()` still runs: cut the start so
-    /// the pending `disable` does not wait for it. Called before the
-    /// change waits for the slot's lifecycle lock. The default does
-    /// nothing.
-    fn abort_start(&self) {}
-
     /// The entries the host matches against every query without a prefix.
     /// It is asked once per keystroke, so it answers from what the gadget
     /// holds and never waits on the gadget. A shared slice, so a gadget

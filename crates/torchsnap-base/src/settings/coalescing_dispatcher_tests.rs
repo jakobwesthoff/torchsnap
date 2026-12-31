@@ -393,53 +393,6 @@ fn interleaved_keys_preserve_order() {
 }
 
 #[test]
-fn pending_shows_the_latest_value_queued_under_a_key() {
-    let d = dispatcher();
-    d.enqueue("a".into(), json(1));
-    d.enqueue("b".into(), json(2));
-    d.enqueue("a".into(), json(3));
-
-    assert_eq!(d.pending(&"a".to_string()), Some(json(3)));
-    assert_eq!(d.pending(&"b".to_string()), Some(json(2)));
-}
-
-#[test]
-fn pending_is_none_for_a_key_never_queued() {
-    let d = dispatcher();
-    d.enqueue("a".into(), json(1));
-
-    assert_eq!(d.pending(&"other".to_string()), None);
-}
-
-#[test]
-fn pending_does_not_take_the_value_out_of_the_queue() {
-    let d = dispatcher();
-    let collected = Arc::new(Mutex::new(Vec::new()));
-    d.enqueue("a".into(), json(1));
-
-    let _ = d.pending(&"a".to_string());
-    d.dispatch(collecting_callback(&collected));
-
-    assert_eq!(collected.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn pending_is_none_once_a_drain_took_the_change() {
-    let d = Arc::new(dispatcher());
-    d.enqueue("a".into(), json(1));
-    let seen = Arc::new(Mutex::new(Vec::new()));
-
-    // The callback runs after the drain took the batch out of the
-    // queue, so the change it handles is no longer pending.
-    let inner = Arc::clone(&d);
-    let seen_inner = Arc::clone(&seen);
-    d.dispatch(move |key, _| seen_inner.lock().unwrap().push(inner.pending(key)));
-
-    assert_eq!(*seen.lock().unwrap(), vec![None]);
-    assert_eq!(d.pending(&"a".to_string()), None);
-}
-
-#[test]
 fn dispatch_after_drain_is_empty() {
     let d = dispatcher();
     let collected = Arc::new(Mutex::new(Vec::new()));

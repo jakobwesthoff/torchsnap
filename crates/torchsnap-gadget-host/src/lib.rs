@@ -476,31 +476,11 @@ impl GadgetSlot {
         }
     }
 
-    /// Cuts the start that runs, unless the queue already holds a newer
-    /// switch back on. An off the drain already took is left alone: the
-    /// drain applies it itself, and what runs by now may be a start the
-    /// user wanted after it.
-    fn cut_start_for_pending_off(&self) {
-        if self.dispatcher.pending(&SlotChange::Enabled) == Some(serde_json::Value::Bool(false)) {
-            self.gadget.abort_start();
-        }
-    }
-
     /// Deliver a settings change to this gadget. When another caller
     /// is draining this slot's dispatcher, this returns at once and
     /// that caller applies the change after the ones before it.
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
-        // A switch that goes off while `enable()` runs would wait for the
-        // lifecycle lock, which the start holds until it ends. Cutting the
-        // start lets the lock go sooner. The change is queued first, so a
-        // switch back on that follows it coalesces over the off before the
-        // decision to cut is taken.
-        let switched_off =
-            matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false);
         self.dispatcher.enqueue(change, value);
-        if switched_off {
-            self.cut_start_for_pending_off();
-        }
 
         // A panic is caught per change. Left to unwind, it would keep
         // the dispatcher's drain flag set and silence this gadget for
@@ -846,9 +826,9 @@ async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver
     }
 }
 
-/// How long a gadget's database migrations may run. A turn-off or a quit
-/// cuts them between statements and inside a statement that loops, so this
-/// holds nothing the user cannot stop, and a migration that rebuilds a
+/// How long a gadget's database migrations may run. A quit cuts them
+/// between statements and inside a statement that loops, and nothing else
+/// does: the gadget's switch waits for them. A migration that rebuilds a
 /// large database gets its time.
 pub const MIGRATION_TIMEOUT: std::time::Duration = torchsnap_storage::LONG_SQL_TIMEOUT;
 

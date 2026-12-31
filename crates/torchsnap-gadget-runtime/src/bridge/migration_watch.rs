@@ -146,7 +146,7 @@ impl MigrationWatch {
                 self.console,
                 Info,
                 "gadget.cap.sql";
-                "Stopped the migrations of {name} after {took:.1} s: the gadget was turned off"
+                "Stopped the migrations of {name} after {took:.1} s: Torchsnap quit"
             ),
             Err(error) => torchsnap_base::record!(
                 self.console,

@@ -73,10 +73,10 @@ pub(super) struct InstanceSlot {
     /// The catalog search reads it here and not through `instance`, whose
     /// lock a start holds while it compiles and instantiates the component.
     pub(super) published: std::sync::RwLock<Option<Arc<PublishedCatalog>>>,
-    /// Set while `enable()` runs, so a switch that goes off meanwhile can
-    /// cut the start.
+    /// Set while `enable()` runs, so a quit knows that there is a start to
+    /// cut.
     pub(super) starting: AtomicBool,
-    /// Set by a cut of the running start. The start may be opening its
+    /// Set by a quit and never reset. A start may be opening its
     /// database or building its instance, which no cut of an instance can
     /// reach yet: the migrations read it while they run, and the start
     /// looks here before it opens the database and once the instance is in
