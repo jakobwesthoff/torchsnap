@@ -196,14 +196,8 @@ fn trailing(row: &GadgetRow) -> Trailing {
 }
 
 /// The text and tooltip of each badge that says where a gadget comes from.
-const BUNDLED_BADGE: (&str, &str) = (
-    "Bundled",
-    "Comes with Torchsnap and updates with it. You can't uninstall it.",
-);
-const DEV_BADGE: (&str, &str) = (
-    "Dev",
-    "Loaded from the gadgets folder of the repository. Only a debug build loads gadgets from there.",
-);
+const BUNDLED_BADGE: (&str, &str) = ("Bundled", "Part of Torchsnap, can't be uninstalled.");
+const DEV_BADGE: (&str, &str) = ("Dev", "Loaded from the repository (debug build).");
 
 /// What the line under a gadget says about its permissions.
 #[derive(Debug, Clone, PartialEq, Eq)]
