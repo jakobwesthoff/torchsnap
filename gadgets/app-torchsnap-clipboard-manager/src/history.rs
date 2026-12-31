@@ -52,6 +52,10 @@ const FRONT_SEQ: &str = "MAX(seq, (SELECT COALESCE(MAX(seq), 0) + 1
 /// Every entry, newest first.
 const ALL_SEQS: &str = "SELECT seq FROM clipboard_entries ORDER BY seq DESC LIMIT ?";
 
+/// The number of entries of each primary format.
+const FORMAT_COUNTS: &str =
+    "SELECT primary_format, COUNT(*) FROM clipboard_entries GROUP BY primary_format";
+
 /// The entries [`delete_oldest`] picks: at most `?2` of those copied before
 /// `?1`, the oldest first.
 const OLDEST: &str = "SELECT id FROM clipboard_entries WHERE copied_at < ?1
@@ -449,10 +453,7 @@ pub fn matching_seqs(db: &SqlHandle, query: &str) -> Result<Vec<i64>, String> {
 
 pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
     let entries_by_format: HashMap<ClipFormat, u64> = db
-        .query(
-            "SELECT primary_format, COUNT(*) FROM clipboard_entries GROUP BY primary_format",
-            &[],
-        )
+        .query(FORMAT_COUNTS, &[])
         .map_err(failed("count the entries per format"))?
         .iter()
         .map(|row| (column_format(row, 0), column_count(row, 1)))

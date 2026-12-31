@@ -3199,6 +3199,38 @@ fn a_row_deleted_with_the_switch_on_leaves_no_words_in_the_file() {
     assert_index_matches_the_table(&database);
 }
 
+/// An index that only answers terms of one word can leave out their positions.
+#[test]
+fn an_index_without_positions_overwrites_a_deleted_rows_words_too() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let full = "content_rowid = 'seq');";
+    let migration = INDEXED_ENTRIES.replace(
+        full,
+        "content_rowid = 'seq', detail = none, columnsize = 0);",
+    );
+    assert_ne!(migration, INDEXED_ENTRIES, "the options were added");
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![migration],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+    add_entries(
+        &database,
+        &["first", &format!("abcdefg {MARKER} hijklmn"), "kept"],
+    );
+    checkpoint(&dir);
+    assert!(files_hold_the_marker(&dir), "the marker is written");
+
+    overwrite_with(&database, "DELETE FROM entries WHERE seq = 2");
+    checkpoint(&dir);
+
+    assert!(!files_hold_the_marker(&dir));
+    assert_index_matches_the_table(&database);
+}
+
 #[test]
 fn a_row_that_got_a_new_number_with_the_switch_on_leaves_no_words_either() {
     let dir = tempfile::tempdir().expect("create temp dir");

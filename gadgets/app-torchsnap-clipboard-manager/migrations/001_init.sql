@@ -16,12 +16,14 @@ CREATE TABLE clipboard_entries (
   primary_format TEXT NOT NULL
     CHECK (primary_format IN ('text', 'html', 'rtf', 'files', 'image')),
   title TEXT NOT NULL,
-  index_text TEXT NOT NULL,
-  source_app TEXT
+  source_app TEXT,
+  -- Last, as it is long and reading a column behind it would read all of it.
+  index_text TEXT NOT NULL
 );
 CREATE INDEX clipboard_entries_copied_at ON clipboard_entries (copied_at);
--- Listing every entry reads this index and not the texts in the table.
-CREATE INDEX clipboard_entries_seq ON clipboard_entries (seq);
+-- Listing every entry and counting the formats read this index and not the
+-- texts in the table.
+CREATE INDEX clipboard_entries_seq ON clipboard_entries (seq, primary_format);
 
 -- The content of a format is the blob `<entry_id>/<format>`.
 CREATE TABLE clipboard_content (
@@ -31,13 +33,19 @@ CREATE TABLE clipboard_content (
   PRIMARY KEY (entry_id, format)
 ) WITHOUT ROWID;
 
--- Whole words and their beginnings, for terms of one or two characters.
+-- Neither index keeps the number of words of each row, which only ranking
+-- needs.
+
+-- Whole words and their beginnings, for terms of one or two characters. Such a
+-- term is a single word, so the index keeps no positions. A term of two words
+-- would fail on it.
 CREATE VIRTUAL TABLE clipboard_words USING fts5 (
-  index_text, content = 'clipboard_entries', content_rowid = 'seq', prefix = '1 2');
+  index_text, content = 'clipboard_entries', content_rowid = 'seq', prefix = '1 2',
+  detail = none, columnsize = 0);
 -- Any three characters in a row, for longer terms.
 CREATE VIRTUAL TABLE clipboard_fragments USING fts5 (
   index_text, content = 'clipboard_entries', content_rowid = 'seq',
-  tokenize = 'trigram remove_diacritics 1');
+  tokenize = 'trigram remove_diacritics 1', columnsize = 0);
 
 -- The indexes read their text from the table, but FTS5 does not notice when
 -- the table changes. These triggers tell it.

@@ -155,6 +155,44 @@ fn an_entry_without_a_copy_time_is_refused() {
 }
 
 #[test]
+fn the_statistics_count_the_formats_from_the_index_alone() {
+    let db = database();
+
+    let plan: Vec<String> = db
+        .query(&format!("EXPLAIN QUERY PLAN {FORMAT_COUNTS}"), &[])
+        .expect("the plan is read")
+        .iter()
+        .filter_map(|row| row.text(3).map(str::to_owned))
+        .collect();
+
+    assert!(
+        plan.iter()
+            .any(|step| step.contains("USING COVERING INDEX clipboard_entries_seq")),
+        "{plan:?}"
+    );
+}
+
+/// The words index keeps no positions, so a term that it splits into two words
+/// would fail there.
+#[test]
+fn terms_of_one_or_two_characters_find_their_entries_in_any_script() {
+    let db = database();
+    for body in ["की किताब", "กินข้าว", "to go"] {
+        copy_text(&db, NOW, body);
+    }
+
+    for (term, body) in [
+        ("क", "की किताब"),
+        ("की", "की किताब"),
+        ("กิ", "กินข้าว"),
+        ("g", "to go"),
+        ("to", "to go"),
+    ] {
+        assert_eq!(found(&db, term), [body], "{term:?}");
+    }
+}
+
+#[test]
 fn listing_every_entry_reads_the_index_of_the_numbers_alone() {
     let db = database();
 
