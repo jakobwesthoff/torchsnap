@@ -141,7 +141,7 @@ impl Fixture {
             gadget,
             kind,
             SlotLinks {
-                status: Arc::default(),
+                status: Arc::clone(&self.host.status),
                 store: Arc::clone(&self.store),
                 shortcut_signal,
                 restarts: self.host.restart_tx.clone(),

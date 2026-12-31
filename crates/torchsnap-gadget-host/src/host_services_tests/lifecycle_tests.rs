@@ -120,15 +120,12 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
         }));
     }
     let (started_tx, started) = std::sync::mpsc::channel();
-    for slot in &fixture.host.slots {
-        let started_tx = started_tx.clone();
-        let mut records = slot.status.subscribe();
-        torchsnap_base::runtime::spawn(async move {
-            while records.changed().await.is_ok() {
-                torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
-            }
-        });
-    }
+    let mut records = fixture.host.status();
+    torchsnap_base::runtime::spawn(async move {
+        while records.changed().await.is_ok() {
+            torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
+        }
+    });
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
