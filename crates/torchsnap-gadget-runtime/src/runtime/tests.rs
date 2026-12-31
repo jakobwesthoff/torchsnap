@@ -52,17 +52,17 @@ fn test_runtime() -> Arc<WasmRuntime> {
         .expect("WasmRuntime::new should succeed with default config")
 }
 
-/// Compile and return the minimal-gadget fixture component.
+/// The minimal-gadget fixture component.
 fn compile_minimal(runtime: &WasmRuntime) -> Component {
-    runtime
-        .compile(MINIMAL_GADGET_WASM)
-        .expect("compile minimal fixture")
+    runtime.compile_shared(MINIMAL_GADGET_WASM)
 }
 
 #[test]
 fn compile_returns_component() {
     let runtime = test_runtime();
-    let _component = compile_minimal(&runtime);
+    runtime
+        .compile(MINIMAL_GADGET_WASM)
+        .expect("compile minimal fixture");
 }
 
 #[test]
@@ -350,9 +350,7 @@ fn compile_opener_http_fixture(
     caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = test_runtime();
-    let component = runtime
-        .compile(OPENER_HTTP_GADGET_WASM)
-        .expect("compile opener-http fixture");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let instance = runtime
         .instantiate(
             &gid("opener-http-gadget"),
@@ -443,9 +441,7 @@ fn opener_http_fixture_with_slow_opener(
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
         .expect("runtime construction succeeds");
-    let component = runtime
-        .compile(OPENER_HTTP_GADGET_WASM)
-        .expect("compile opener-http fixture");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         opener: Some(Arc::new(
             torchsnap_gadget_services::caps::OpenerCap::from_closures(
@@ -555,9 +551,7 @@ fn compile_website_metadata_fixture(
     caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = test_runtime();
-    let component = runtime
-        .compile(WEBSITE_METADATA_GADGET_WASM)
-        .expect("compile website-metadata fixture");
+    let component = runtime.compile_shared(WEBSITE_METADATA_GADGET_WASM);
     let instance = runtime
         .instantiate(
             &gid("website-metadata-gadget"),
@@ -1037,9 +1031,7 @@ fn assets_into_io_error_includes_full_chain() {
 
 fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = test_runtime();
-    let component = runtime
-        .compile(ASSETS_GADGET_WASM)
-        .expect("compile assets fixture");
+    let component = runtime.compile_shared(ASSETS_GADGET_WASM);
     let instance = runtime
         .instantiate(
             &gid("assets-gadget"),

@@ -273,9 +273,8 @@ fn sql_fixture_bridge(
 
 /// Whether a connection of the test's own can start a write transaction
 /// now, as another process could: the gadget holds the database's one
-/// writer while its transaction is open. Also the committed rows of
-/// `items`.
-fn writer_is_free(app_data: &std::path::Path) -> (bool, i64) {
+/// writer while its transaction is open.
+fn writer_lock_is_free(app_data: &std::path::Path) -> bool {
     let connection = torchsnap_storage::raw_connection(&app_data.join("storage.sqlite3"));
     connection
         .busy_timeout(std::time::Duration::ZERO)
@@ -286,7 +285,13 @@ fn writer_is_free(app_data: &std::path::Path) -> (bool, i64) {
             .execute_batch("ROLLBACK")
             .expect("the probe ends its own transaction");
     }
-    let rows = connection
+    free
+}
+
+/// [`writer_lock_is_free`] and the committed rows of `items`.
+fn writer_is_free(app_data: &std::path::Path) -> (bool, i64) {
+    let free = writer_lock_is_free(app_data);
+    let rows = torchsnap_storage::raw_connection(&app_data.join("storage.sqlite3"))
         .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
         .expect("count the committed rows");
     (free, rows)
@@ -419,9 +424,12 @@ fn wait_for<T>(limit: std::time::Duration, mut probe: impl FnMut() -> Option<T>)
     }
 }
 
-/// The rows the fixture's job writes in all.
-const FILL_TOTAL: i64 = 60_000;
+/// The rows the fixture's short jobs write in all.
+const SHORT_FILL_TOTAL: i64 = 400;
 
+/// Runs in real time: the slice is a time the guest measures with its own
+/// clock, so only a job that spends it shows how long a call waits. The test
+/// ends after the few chunks it needs to see.
 #[test]
 fn a_lane_call_during_a_job_waits_for_one_slice_and_the_pause_at_most() {
     // The job's slice is 100 ms and its pause 50 ms, and a call that
@@ -433,21 +441,19 @@ fn a_lane_call_during_a_job_waits_for_one_slice_and_the_pause_at_most() {
     Gadget::settings_action(&bridge, "start", None).expect("the job starts");
 
     let mut longest = std::time::Duration::ZERO;
-    let mut pings_during_the_job = 0;
-    let (numbers, phase) = wait_for(std::time::Duration::from_secs(60), || {
+    let (mut rows, _) = fill_state(tmp.path());
+    let mut chunks_during_the_pings = 0;
+    wait_for(std::time::Duration::from_secs(30), || {
         let began = std::time::Instant::now();
         Gadget::settings_action(&bridge, "ping", None).expect("the ping runs");
         longest = longest.max(began.elapsed());
-        let state = fill_state(tmp.path());
-        pings_during_the_job += usize::from(state.1.as_deref() == Some("running"));
-        (state.1.as_deref() == Some("done")).then_some(state)
+        let (now, phase) = fill_state(tmp.path());
+        assert_eq!(phase.as_deref(), Some("running"), "after {now} rows");
+        chunks_during_the_pings += usize::from(now != rows);
+        rows = now;
+        (chunks_during_the_pings == 3).then_some(())
     });
 
-    assert_eq!((numbers, phase.as_deref()), (FILL_TOTAL, Some("done")));
-    assert!(
-        pings_during_the_job >= 3,
-        "the job ran in several chunks while the pings came: {pings_during_the_job}"
-    );
     assert!(
         longest <= bound,
         "a ping waited {longest:?}, more than {bound:?}"
@@ -472,33 +478,73 @@ fn a_cancelled_job_cleans_up_what_it_wrote() {
     bridge.disable();
 }
 
-#[test]
-fn a_job_the_gadget_was_turned_off_in_continues_when_it_is_turned_on() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
-    Gadget::settings_action(&bridge, "start", None).expect("the job starts");
-    let before = wait_for(std::time::Duration::from_secs(30), || {
-        let (numbers, _) = fill_state(tmp.path());
-        (numbers > 0).then_some(numbers)
-    });
-    assert!(before < FILL_TOTAL, "the job is still running");
-
-    bridge.disable();
-    let (kept, phase) = fill_state(tmp.path());
-    assert_eq!(phase.as_deref(), Some("running"), "the row says it was cut");
-    assert!(kept >= before && kept < FILL_TOTAL, "{kept} rows are kept");
+/// Turns the gadget of a cut short job on again and expects that the job
+/// ends with every row written once.
+fn assert_the_job_resumes_and_ends(bridge: &WasmGadgetBridge, app_data: &std::path::Path) {
     bridge.enable().expect("the fixture enables again");
 
-    let (numbers, phase) = wait_for(std::time::Duration::from_secs(60), || {
-        let state = fill_state(tmp.path());
+    let (numbers, phase) = wait_for(std::time::Duration::from_secs(30), || {
+        let state = fill_state(app_data);
         (state.1.as_deref() == Some("done")).then_some(state)
     });
     assert_eq!(
         (numbers, phase.as_deref()),
-        (FILL_TOTAL, Some("done")),
+        (SHORT_FILL_TOTAL, Some("done")),
         "the resume neither lost nor doubled a row"
     );
     bridge.disable();
+}
+
+#[test]
+fn a_job_the_gadget_was_turned_off_in_continues_when_it_is_turned_on() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
+    // The first chunk runs within the action, and the next one is an hour
+    // away.
+    Gadget::settings_action(&bridge, "start-paused", None).expect("the job starts");
+    let (before, _) = fill_state(tmp.path());
+    assert!(
+        before > 0 && before < SHORT_FILL_TOTAL,
+        "{before} rows after the first chunk"
+    );
+
+    bridge.disable();
+
+    assert_eq!(
+        fill_state(tmp.path()),
+        (before, Some("running".to_owned())),
+        "the row says the job was cut"
+    );
+    assert_the_job_resumes_and_ends(&bridge, tmp.path());
+}
+
+#[test]
+fn a_turn_off_during_a_chunk_keeps_the_chunks_before_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
+    // The second chunk never returns, so waiting for it only takes time.
+    let bridge = bridge.with_teardown_times(
+        std::time::Duration::from_millis(20),
+        std::time::Duration::from_secs(5),
+    );
+    Gadget::settings_action(&bridge, "start-hanging", None).expect("the job starts");
+    let (before, _) = fill_state(tmp.path());
+    assert!(
+        before > 0 && before < SHORT_FILL_TOTAL,
+        "{before} rows after the first chunk"
+    );
+    wait_for(std::time::Duration::from_secs(10), || {
+        (!writer_lock_is_free(tmp.path())).then_some(())
+    });
+
+    bridge.disable();
+
+    assert_eq!(
+        fill_state(tmp.path()),
+        (before, Some("running".to_owned())),
+        "the cut chunk is rolled back"
+    );
+    assert_the_job_resumes_and_ends(&bridge, tmp.path());
 }
 
 // =========================================================

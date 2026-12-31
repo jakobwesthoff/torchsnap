@@ -31,7 +31,7 @@ const TRAPPING_EXECUTE: &[u8] =
 fn enabled(wasm: &[u8]) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
         .expect("runtime construction succeeds");
-    let component = runtime.compile(wasm).expect("compile the fixture");
+    let component = runtime.compile_shared(wasm);
     let state = GadgetState::default_for_test();
     let instance = runtime
         .instantiate(

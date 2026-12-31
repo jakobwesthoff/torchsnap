@@ -328,7 +328,7 @@ fn hash_wasm(source: &dyn GadgetSource) -> anyhow::Result<(blake3::Hash, u64)> {
 /// Compute the cache filename from the WASM hash and runtime config.
 ///
 /// Format: `<blake3_of_wasm>.<engine_compat_hash>.cwasm`
-fn cache_filename(runtime: &WasmRuntime, wasm_hash: &blake3::Hash) -> String {
+pub(super) fn cache_filename(runtime: &WasmRuntime, wasm_hash: &blake3::Hash) -> String {
     let wasm_hash = wasm_hash.to_hex();
     let engine_hash = runtime.engine_hash().0;
     format!("{wasm_hash}.{engine_hash}.cwasm")

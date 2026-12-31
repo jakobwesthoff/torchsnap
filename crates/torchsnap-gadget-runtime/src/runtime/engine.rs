@@ -221,31 +221,30 @@ impl WasmRuntime {
     /// A test fixture compiled for this engine, through one compiled file
     /// that every test process of the build shares. nextest runs each test
     /// in a process of its own, and compiling a fixture costs up to a
-    /// quarter of a second; reading the file back costs a few
-    /// milliseconds.
+    /// second; reading the file back costs a few milliseconds.
     ///
-    /// The file is keyed by the fixture's bytes and the engine's
-    /// compatibility, and written under a temporary name and renamed, so a
-    /// process that reads it while another writes sees the whole file or
-    /// none.
+    /// The directory and the file's name are those a `CachedComponent` over
+    /// [`compile_cache::dir_for`](torchsnap_test_support::compile_cache::dir_for)
+    /// uses, so a fixture that a bridge compiled is not compiled again. The
+    /// file is renamed into place, so a process that dies while it writes
+    /// leaves no half file under the name.
     #[cfg(test)]
     pub(crate) fn compile_shared(&self, wasm_bytes: &[u8]) -> Component {
-        let EngineHash(compatibility) = self.engine_hash();
-        let key = [wasm_bytes, compatibility.as_bytes()].concat();
-        let dir = torchsnap_test_support::compile_cache::dir_for(&key, |dir| {
-            if dir.join("fixture.cwasm").exists() {
+        let filename = super::cached_component::cache_filename(self, &blake3::hash(wasm_bytes));
+        let dir = torchsnap_test_support::compile_cache::dir_for(wasm_bytes, |dir| {
+            if dir.join(&filename).exists() {
                 return;
             }
             let bytes = self
                 .engine
                 .precompile_component(wasm_bytes)
                 .expect("the fixture compiles");
-            let partial = dir.join(format!("fixture.cwasm.{}", std::process::id()));
+            let partial = dir.join(format!("{filename}.tmp"));
             std::fs::write(&partial, bytes).expect("the compiled fixture is written");
-            std::fs::rename(&partial, dir.join("fixture.cwasm"))
+            std::fs::rename(&partial, dir.join(&filename))
                 .expect("the compiled fixture takes its name");
         });
-        self.deserialize_component(&dir.join("fixture.cwasm"))
+        self.deserialize_component(&dir.join(&filename))
             .expect("a compiled fixture of this engine reads back")
     }
 

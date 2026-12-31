@@ -232,10 +232,13 @@ wherever a test doesn't look at it:
 
 - `FileSettingsStore::open` takes a `Durability`. The app passes
   `Synced`; the tests that save hundreds of times pass `Unsynced`.
-- Tests of gadget bridges share one compile-cache directory per gadget
-  under `target/<profile>/test-compile-cache/`
-  (`torchsnap_test_support::compile_cache::dir_for`). Tests of
-  persistence, WAL and the file layout stay on temporary directories.
+- Tests that run a gadget share its compiled component, so a WASM file is
+  compiled once per build profile and not once per test. It lies in
+  `test-compile-cache/` in the profile's directory of cargo's build
+  directory. That's `target/debug/` unless you moved the build directory.
+  A new test gets it from
+  `torchsnap_test_support::compile_cache::dir_for`. Tests of persistence,
+  WAL and the file layout stay on temporary directories.
 - If you use kache, it doesn't store test executables: `.kache.toml`
   turns that off. A test executable of a crate you just changed never
   gets a cache hit, so storing it would only cost writes. The numbers

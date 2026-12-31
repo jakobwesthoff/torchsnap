@@ -431,7 +431,7 @@ fn enabled(
 ) {
     let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
         .expect("runtime construction succeeds");
-    let component = runtime.compile(wasm).expect("compile the fixture");
+    let component = runtime.compile_shared(wasm);
     let state = GadgetState::default_for_test();
     let (context, collector) = collecting_console();
     let instance = runtime

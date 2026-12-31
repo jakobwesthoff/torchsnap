@@ -23,7 +23,7 @@ const STDOUT: &[u8] = include_bytes!("../../tests/fixtures/stdout-gadget/stdout_
 fn instance() -> (WasmGadgetInstance, Collector) {
     let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
         .expect("runtime construction succeeds");
-    let component = runtime.compile(STDOUT).expect("compile the fixture");
+    let component = runtime.compile_shared(STDOUT);
     let (context, collector) = collecting_console();
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
