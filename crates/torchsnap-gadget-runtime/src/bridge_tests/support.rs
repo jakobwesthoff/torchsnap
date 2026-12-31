@@ -142,7 +142,7 @@ pub(super) fn async_bridge_with_settings(
     dir: &std::path::Path,
     context: Log,
     edit: impl FnOnce(&mut torchsnap_gadget_manifest::Manifest),
-    settings: Option<Arc<torchsnap_gadget_services::caps::SettingsCap>>,
+    settings: Option<Arc<torchsnap_base::settings::GadgetSettings>>,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let service =

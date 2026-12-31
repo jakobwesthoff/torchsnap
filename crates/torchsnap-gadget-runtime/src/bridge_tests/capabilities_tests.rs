@@ -79,7 +79,7 @@ fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
 
     let caps_with_cache = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         icon_cache: Some(Arc::new(
-            torchsnap_gadget_services::caps::IconCacheCap::new(tmp.path().join("icon-cache")),
+            torchsnap_gadget_services::images::icons::IconCache::new(tmp.path().join("icon-cache")),
         )),
         ..test_caps_inner()
     });

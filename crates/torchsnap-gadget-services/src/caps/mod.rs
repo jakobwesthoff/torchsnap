@@ -20,10 +20,14 @@
 
 use std::sync::Arc;
 
+use torchsnap_base::settings::GadgetSettings;
 use torchsnap_gadget_manifest::permissions::{
     AppCommand, CommandPermissionDef, FsPermissionsDef, HttpPermissionsDef, LaunchableKind,
     OpenerPermissionsDef, SystemAction,
 };
+
+use crate::host_api::frecency::GadgetFrecency;
+use crate::images::icons::IconCache;
 
 mod app_commands;
 mod clipboard;
@@ -33,13 +37,10 @@ mod command_profile;
 mod dark_mode;
 mod file_pick;
 mod filesystem;
-mod frecency;
 mod http;
-mod icon_cache;
 mod launchables;
 mod opener;
 mod path_resolver;
-mod settings;
 mod sql_storage;
 mod system_actions;
 mod website_metadata;
@@ -52,13 +53,10 @@ pub use command_profile::CommandProfile;
 pub use dark_mode::*;
 pub use file_pick::{PickCapError, PickOutcome, PickedFile};
 pub use filesystem::*;
-pub use frecency::*;
 pub use http::*;
-pub use icon_cache::*;
 pub use launchables::*;
 pub use opener::*;
 pub use path_resolver::*;
-pub use settings::*;
 pub use sql_storage::*;
 pub use system_actions::*;
 pub use website_metadata::*;
@@ -101,9 +99,9 @@ pub struct ProvisionedCaps {
     pub clipboard_watch: Option<Arc<ClipboardWatchCap>>,
     pub sql_storage: Option<Arc<SqlStorageCap>>,
     pub website_metadata: Option<Arc<WebsiteMetadataCap>>,
-    pub icon_cache: Option<Arc<IconCacheCap>>,
-    pub settings: Option<Arc<SettingsCap>>,
-    pub frecency: Option<Arc<FrecencyCap>>,
+    pub icon_cache: Option<Arc<IconCache>>,
+    pub settings: Option<Arc<GadgetSettings>>,
+    pub frecency: Option<Arc<GadgetFrecency>>,
     pub path_resolver: Option<Arc<PathResolverCap>>,
     pub app_commands: Option<Arc<AppCommandsCap>>,
     pub system_actions: Option<Arc<SystemActionsCap>>,
