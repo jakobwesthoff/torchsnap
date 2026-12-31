@@ -3096,6 +3096,9 @@ fn optimize_fails_as_full_at_the_bound_where_vacuum_still_runs() {
          INSERT INTO entries (body) SELECT replace(hex(randomblob(300)), 'A', ' ') FROM c",
     )
     .expect("index 200 entries");
+    // Deleted before the bound is set: a delete adds pages to the index as
+    // well, and how many depends on the random text.
+    change(&database, "DELETE FROM entries WHERE seq <= 2").expect("delete");
     let file_bytes = database.database_bytes().expect("the size");
     drop(database);
     // Room for a hundredth more, far less than a second copy of the index.
@@ -3106,7 +3109,6 @@ fn optimize_fails_as_full_at_the_bound_where_vacuum_still_runs() {
             ..DatabaseLimits::GADGET
         },
     );
-    change(&database, "DELETE FROM entries WHERE seq <= 2").expect("delete");
 
     let optimized = change(
         &database,
