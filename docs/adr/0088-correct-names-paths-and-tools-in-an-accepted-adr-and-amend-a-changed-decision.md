@@ -8,6 +8,8 @@ Accepted
 
 Amends [71. Consolidate and renumber accepted ADRs only by exception and by explicit decision](0071-consolidate-and-renumber-accepted-adrs-only-by-exception-and-by-explicit-decision.md)
 
+Amended by [127. Say in the link of an amended ADR what the newer one changed](0127-say-in-the-link-of-an-amended-adr-what-the-newer-one-changed.md): the link at the top says what changed, not only which ADR changed it.
+
 ## Context
 
 ADR 71 keeps the way of ADR 1: an accepted ADR stays as it is, and a

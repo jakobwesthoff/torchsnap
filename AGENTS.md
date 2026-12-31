@@ -170,7 +170,14 @@ Record decisions in `docs/adr/`:
 - Create: `EDITOR=true adrs new "<title>"`, then fill Context, Decision,
   Consequences and set Status to `Accepted`.
 - Link changed ADRs both ways, below the status: `Amends [N. Title](file)`
-  in the new one, `Amended by [N. Title](file)` in the old one.
+  in the new one, `Amended by [N. Title](file): <what changed>.` in the old
+  one. The text after the link is half a sentence in the same line. It says
+  what of the old ADR no longer holds, or what the new one adds (ADR 127).
+- An ADR of which nothing is left gets the status `Superseded` and the link
+  `Superseded by [N. Title](file)`. The new one links it with `Supersedes`.
+- Write these links by hand. `adrs link`, `adrs new --link` and
+  `adrs new --supersedes` remove from the older ADR every link that text
+  follows.
 - Record only what was decided; no invented rationale.
 - A changed decision gets a new ADR, linked both ways at the top. The text
   of the old one stays. A name, a path or a tool that changes without

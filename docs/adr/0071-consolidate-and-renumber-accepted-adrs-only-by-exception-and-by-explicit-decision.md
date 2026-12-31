@@ -8,7 +8,9 @@ Accepted
 
 Amends [1. Record architecture decisions](0001-record-architecture-decisions.md)
 
-Amended by [88. Correct names, paths and tools in an accepted ADR and amend a changed decision](0088-correct-names-paths-and-tools-in-an-accepted-adr-and-amend-a-changed-decision.md)
+Amended by [88. Correct names, paths and tools in an accepted ADR and amend a changed decision](0088-correct-names-paths-and-tools-in-an-accepted-adr-and-amend-a-changed-decision.md): a name, a path or a tool is corrected in an accepted ADR, and only a changed decision needs a new one.
+
+Amended by [127. Say in the link of an amended ADR what the newer one changed](0127-say-in-the-link-of-an-amended-adr-what-the-newer-one-changed.md): the older ADR says beside its link what changed, and has the status `Superseded` when nothing of it is left.
 
 ## Context
 
