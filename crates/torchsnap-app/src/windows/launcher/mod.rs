@@ -1411,6 +1411,18 @@ impl Render for Launcher {
         // Painting first: a newly painted tree can end a waiting question,
         // and nothing below may draw one that ended.
         self.paint_view(window);
+        // A view that closed or an inline view that went lets go of its
+        // stored pictures.
+        let shown: Vec<_> = [
+            self.view.as_ref().map(|open| &open.images),
+            self.inline.as_ref().map(|shown| &shown.view.images),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        self.content_images.update(cx, |images, cx| {
+            images.release_stored(&shown, window, cx);
+        });
         let confirmation = self
             .confirm
             .as_ref()

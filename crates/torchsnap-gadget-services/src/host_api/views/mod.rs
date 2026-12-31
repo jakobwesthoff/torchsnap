@@ -16,6 +16,7 @@
 
 use std::sync::Arc;
 
+use torchsnap_base::blob::Blob;
 use torchsnap_gadget_ui::{Effect, Selection, Standing, TimerPlacement};
 
 use torchsnap_ui_kit::Slot;
@@ -368,10 +369,11 @@ pub struct SessionReply {
     pub effects: Vec<Effect>,
     /// The complete list of what the view listens to.
     pub subscriptions: Vec<ViewSubscription>,
-    /// Image bytes the call brought, checked and shared by content: the
-    /// bytes it sent and the package files its tree names. A valid tree
-    /// names the images the session keeps (`ViewTree::images`).
-    pub images: Vec<(ImageSource, Arc<[u8]>)>,
+    /// The pictures of the call: the bytes it sent and the package files its
+    /// tree names, checked and shared by content, and the stored blobs its
+    /// tree names. A valid tree names the images the session keeps
+    /// (`ViewTree::images`).
+    pub images: Vec<(ImageSource, Picture)>,
     /// Other sessions of the gadget, and the session itself, whose tasks
     /// the call woke. At most `MAX_WOKEN` entries are read.
     pub wake: Vec<SessionId>,
@@ -388,15 +390,58 @@ pub enum LinkRefused {
     Denied,
 }
 
-/// Where an image's bytes are kept for a session: bytes a view sent under
-/// a key (`Key`), or a file of the gadget's package by its path
-/// (`Asset`). The two never meet, so a key that spells a path names other
-/// bytes than the file.
+/// Where an image's picture is kept for a session: bytes a view sent under
+/// a key (`Key`), a file of the gadget's package by its path (`Asset`), or
+/// a blob of the gadget's database (`Blob`). The three never meet, so a key
+/// that spells a path names another picture than the file.
 pub use torchsnap_ui_kit::primitives::ImageSource;
 
-/// The image bytes a session holds when an update is published, for the
+/// What the launcher draws a picture of a view from.
+#[derive(Clone)]
+pub enum Picture {
+    /// Bytes the host holds.
+    Held(Arc<[u8]>),
+    /// A blob of the gadget's database, read when the picture is drawn. Its
+    /// bytes take no room in the session.
+    Stored(Arc<dyn Blob>),
+}
+
+impl Picture {
+    /// The bytes, of a picture the host holds.
+    pub fn held(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Picture::Held(bytes) => Some(bytes),
+            Picture::Stored(_) => None,
+        }
+    }
+}
+
+/// Held bytes are equal when their content is; stored blobs only as the same
+/// handle, as comparing them would read them.
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Held(a), Self::Held(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Self::Stored(a), Self::Stored(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Picture {}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Held(bytes) => write!(formatter, "Held({} bytes)", bytes.len()),
+            Self::Stored(blob) => write!(formatter, "Stored({} bytes)", blob.size_bytes()),
+        }
+    }
+}
+
+/// The pictures a session holds when an update is published, for the
 /// launcher to draw the tree's images from.
-pub type ViewImages = Arc<std::collections::HashMap<ImageSource, Arc<[u8]>>>;
+pub type ViewImages = Arc<std::collections::HashMap<ImageSource, Picture>>;
 
 /// One entry of a view's subscription list.
 #[derive(Debug, Clone, PartialEq, Eq)]

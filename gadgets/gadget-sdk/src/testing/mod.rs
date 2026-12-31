@@ -63,6 +63,7 @@ mod manifest_tests;
 mod never_tests;
 #[cfg(test)]
 mod pick_tests;
+mod pictures;
 mod session;
 #[cfg(test)]
 mod session_task_tests;

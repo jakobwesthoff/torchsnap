@@ -357,3 +357,27 @@ fn texts_read_texts_and_markdown_in_tree_order() {
     });
     assert_eq!(texts(&tree), ["one", "**two**"]);
 }
+
+#[test]
+fn an_inline_view_that_shows_a_blob_that_is_not_stored_is_warned_about() {
+    let fakes = crate::testing::fakes();
+    let picture = ui::Primitive::from(ui::primitives::ImageProps {
+        source: ui::primitives::ImageSource::Blob("pic".to_owned()),
+        alt: ui::primitives::Alt::Decorative,
+        fit: Default::default(),
+    });
+    let inline: ui::InlineTree<Msg> =
+        ui::InlineTree::new("picture", ui::Line::sanitized("A picture"), picture);
+
+    validate(&QueryResponse::inline(inline)).expect("the host takes the answer");
+
+    let warnings: Vec<String> = fakes
+        .take_logs()
+        .into_iter()
+        .map(|record| record.message)
+        .collect();
+    assert_eq!(
+        warnings,
+        ["A picture shows the placeholder: its blob \"pic\" is not stored"]
+    );
+}

@@ -242,9 +242,10 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
         offer
             .markdown
             .insert("/note".to_owned(), Arc::clone(&document));
-        offer
-            .images
-            .insert("pic.png".to_owned(), Arc::clone(&picture));
+        offer.images.insert(
+            torchsnap_ui_kit::primitives::ImageSource::Asset("pic.png".into()),
+            torchsnap_gadget_services::host_api::views::Picture::Held(Arc::clone(&picture)),
+        );
     }
 
     let SearchMessage::Inline(Some(view)) = convert_message(message) else {
@@ -255,7 +256,7 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
     let source = torchsnap_ui_kit::primitives::ImageSource::Asset("pic.png".into());
     assert_eq!(view.images.len(), 1);
     assert!(
-        Arc::ptr_eq(&view.images[&source], &picture),
+        Arc::ptr_eq(view.images[&source].held().expect("held bytes"), &picture),
         "the bytes are handed on, not copied"
     );
 }

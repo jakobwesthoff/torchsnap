@@ -1190,7 +1190,14 @@ fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutc
             tree: TreeReply::Valid(tree),
             images: sent
                 .iter()
-                .map(|key| (ImageSource::Key((*key).into()), Arc::clone(bytes)))
+                .map(|key| {
+                    (
+                        ImageSource::Key((*key).into()),
+                        torchsnap_gadget_services::host_api::views::Picture::Held(Arc::clone(
+                            bytes,
+                        )),
+                    )
+                })
                 .collect(),
             ..SessionReply::default()
         }),

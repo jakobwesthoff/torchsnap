@@ -32,9 +32,9 @@ use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{
     Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
-    MAX_SESSIONS, MAX_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
-    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages, ViewMessage, ViewSink,
-    ViewTree, judge_view_effects,
+    MAX_SESSIONS, MAX_WOKEN, OpenRefused, OpenView, Picture, QueuedEvent, SessionId,
+    SessionOutcome, TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages,
+    ViewMessage, ViewSink, ViewTree, judge_view_effects,
 };
 
 /// The most `notify` messages a session holds before its view took them.
@@ -166,14 +166,17 @@ struct ImageStore {
 
 #[derive(Debug)]
 struct StoredImage {
-    bytes: Arc<[u8]>,
+    picture: Picture,
     /// The newest version whose tree names the key.
     last_named: u64,
 }
 
 impl ImageStore {
     fn live(&self) -> usize {
-        self.entries.values().map(|entry| entry.bytes.len()).sum()
+        self.entries
+            .values()
+            .map(|entry| held_bytes(&entry.picture))
+            .sum()
     }
 
     /// Tree `version` names `named`: its keys stay, and a missing key it no
@@ -196,14 +199,14 @@ impl ImageStore {
     /// not fit becomes missing, and a replaced picture that does not fit
     /// goes with it instead of showing stale; a package file that does not
     /// fit shows the placeholder until a later call has room.
-    fn admit(&mut self, images: Vec<(ImageSource, Arc<[u8]>)>, version: u64) {
+    fn admit(&mut self, images: Vec<(ImageSource, Picture)>, version: u64) {
         let budget = MAX_LIVE_IMAGE_BYTES as usize;
-        for (key, bytes) in images {
+        for (key, picture) in images {
             if !self.named.contains(&key) {
                 continue;
             }
             if let Some(entry) = self.entries.get_mut(&key) {
-                if Arc::ptr_eq(&entry.bytes, &bytes) || *entry.bytes == *bytes {
+                if entry.picture == picture {
                     entry.last_named = entry.last_named.max(version);
                     continue;
                 }
@@ -211,9 +214,9 @@ impl ImageStore {
                 // count against the budget.
                 self.entries.remove(&key);
             }
-            if self.live() + bytes.len() > budget {
+            if self.live() + held_bytes(&picture) > budget {
                 if let ImageSource::Key(key) = key {
-                    self.missing.insert(key, bytes.len());
+                    self.missing.insert(key, held_bytes(&picture));
                 }
                 continue;
             }
@@ -223,7 +226,7 @@ impl ImageStore {
             self.entries.insert(
                 key,
                 StoredImage {
-                    bytes,
+                    picture,
                     last_named: version,
                 },
             );
@@ -254,10 +257,16 @@ impl ImageStore {
         Arc::new(
             self.entries
                 .iter()
-                .map(|(key, entry)| (key.clone(), Arc::clone(&entry.bytes)))
+                .map(|(key, entry)| (key.clone(), entry.picture.clone()))
                 .collect(),
         )
     }
+}
+
+/// The bytes `picture` takes of a session's live budget. A stored blob is
+/// read when it is drawn and takes none.
+fn held_bytes(picture: &Picture) -> usize {
+    picture.held().map_or(0, |bytes| bytes.len())
 }
 
 /// What a session knows of the excerpts its lists and grids show.

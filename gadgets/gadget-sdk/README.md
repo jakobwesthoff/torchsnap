@@ -48,7 +48,8 @@ blob on the clipboard without reading it first.
 To keep such content, a gadget stores it in its database under a key, with
 `put_blob` on a transaction. Content that arrives in pieces goes through the
 writer that `create_blob` gives. `open_blob` returns the stored content as a
-`Blob` again.
+`Blob` again. A view shows a stored picture by its key, with
+`ImageSource::Blob`.
 
 The `testing` feature replaces the host with fakes. A gadget turns it on
 in its `[dev-dependencies]`, and its tests then run on your own machine.

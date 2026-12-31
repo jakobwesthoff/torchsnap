@@ -262,14 +262,18 @@ fn a_completed_inline_carries_its_markdown_without_link_targets_and_its_package_
     let mut response = convert(answer(None, Some(picture_inline_tree())), true).response;
     let files: super::super::view_images::AssetFiles =
         std::sync::Arc::new(|path: &str, _cap: u64| Ok(path.as_bytes().to_vec()));
-    let intake = super::super::view_images::ImageIntake::new(Some(files));
+    let intake = super::super::view_images::ImageIntake::new(Some(files), None);
     let mut warnings = Vec::new();
 
     complete_inline(&mut response, Some(&intake), &mut warnings);
 
     let offer = the_offer(&response);
     assert_eq!(
-        offer.images.get("pic.png").map(|bytes| &**bytes),
+        offer
+            .images
+            .get(&torchsnap_gadget_services::host_api::views::ImageSource::Asset("pic.png".into()))
+            .and_then(torchsnap_gadget_services::host_api::views::Picture::held)
+            .map(|bytes| &**bytes),
         Some(&b"pic.png"[..])
     );
     let note = offer

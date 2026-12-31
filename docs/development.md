@@ -994,6 +994,10 @@ thread as well, through `call_image_decode`. They run on a pool of their
 own that no gadget call uses. When that pool is full, it refuses the job
 with `BridgeError::PoolFull` instead of letting it wait.
 
+A gadget can also store pictures in its database. The UI does not get the
+bytes of such a picture, only an object it can read them from. The decode job
+does that reading too, so the main thread never waits for the database.
+
 ### From the host logic to the UI
 
 Sometimes the host logic needs the UI, such as when it asks the app to

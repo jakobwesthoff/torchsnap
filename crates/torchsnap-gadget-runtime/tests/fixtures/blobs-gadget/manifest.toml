@@ -7,4 +7,7 @@ wasm = "blobs_gadget.wasm"
 icon = "heroicons:beaker"
 api = "0.19"
 
+[permissions]
+inline-view = true
+
 [storage.sql]

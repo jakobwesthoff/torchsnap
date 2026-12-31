@@ -711,7 +711,11 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
     else {
         panic!("an update, got {message:?}");
     };
-    let held: u64 = images.values().map(|bytes| bytes.len() as u64).sum();
+    let held: u64 = images
+        .values()
+        .filter_map(|picture| picture.held())
+        .map(|bytes| bytes.len() as u64)
+        .sum();
     assert!(held <= MAX_LIVE_IMAGE_BYTES, "{held} bytes are held");
     assert_eq!(images.len(), fit, "the image past the budget is not kept");
 }

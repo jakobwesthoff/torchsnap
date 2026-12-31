@@ -54,12 +54,53 @@ fn with_images(message: ViewMessage, images: &[(&str, &[u8])]) -> ViewMessage {
                 .map(|(key, bytes)| {
                     (
                         ImageSource::Key((*key).to_owned()),
-                        Arc::<[u8]>::from(*bytes),
+                        crate::ports::launcher::Picture::Held(Arc::from(*bytes)),
                     )
                 })
                 .collect(),
         ),
     }
+}
+
+// =========================================================
+// Stored pictures
+// =========================================================
+
+#[gpui::test]
+fn closing_a_view_lets_go_of_its_stored_pictures(cx: &mut TestAppContext) {
+    use torchsnap_base::blob::{Blob, MemoryBlob};
+    use torchsnap_ui_kit::primitives::{Alt, ImageProps};
+
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let source = ImageSource::Blob("stored".to_owned());
+    let blob: Arc<dyn Blob> = Arc::new(MemoryBlob::new(png_of([255, 0, 0, 255])));
+    let handle = Arc::downgrade(&blob);
+    let mut message = update(
+        1,
+        1,
+        Some(checked(Tree::from(ImageProps {
+            source: source.clone(),
+            alt: Alt::Decorative,
+            fit: Default::default(),
+        }))),
+        None,
+        None,
+        0,
+    );
+    if let ViewMessage::Update { images, .. } = &mut message {
+        let picture = crate::ports::launcher::Picture::Stored(blob);
+        *images = Arc::new([(source, picture)].into_iter().collect());
+    }
+    port.deliver(1, message);
+    settle(cx);
+    assert!(handle.upgrade().is_some(), "the view holds the picture");
+
+    launcher.update(cx, |launcher, cx| launcher.close_view(cx));
+    settle(cx);
+
+    assert!(handle.upgrade().is_none(), "the launcher holds the blob");
 }
 
 // =========================================================

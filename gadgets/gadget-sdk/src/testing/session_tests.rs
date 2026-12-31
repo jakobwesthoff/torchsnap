@@ -209,7 +209,40 @@ impl View for Checklist {
     }
 }
 
-crate::wire_gadget!(TasksWiring for Tasks, views: [Checklist]);
+/// A view of one picture of a stored blob. Each message changes its tree.
+struct Album {
+    updates: usize,
+}
+
+impl View for Album {
+    const NAME: &'static str = "album";
+    type Context = Tasks;
+    type Msg = ChecklistMsg;
+
+    fn open(_tasks: &Tasks, _request: OpenRequest) -> Result<(Self, Cmd<ChecklistMsg>), String> {
+        Ok((Album { updates: 0 }, Cmd::none()))
+    }
+
+    fn update(&mut self, _tasks: &Tasks, _event: Event<ChecklistMsg>) -> Cmd<ChecklistMsg> {
+        self.updates += 1;
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Primitive<ChecklistMsg> {
+        let picture = ui::Primitive::from(ui::primitives::ImageProps {
+            source: ui::primitives::ImageSource::Blob("pic".to_owned()),
+            alt: ui::primitives::Alt::Decorative,
+            fit: Default::default(),
+        });
+        let count = ui::status_line(ui::Line::sanitized(&self.updates.to_string()));
+        ui::Primitive::from(ui::primitives::DivProps {
+            children: vec![picture, count],
+            ..Default::default()
+        })
+    }
+}
+
+crate::wire_gadget!(TasksWiring for Tasks, views: [Checklist, Album]);
 
 fn session(query: &str) -> testing::TestSession<Checklist> {
     let tasks = testing::start::<Tasks>().expect("starts");
@@ -581,4 +614,43 @@ fn a_settings_view_whose_tree_holds_a_list_is_refused_as_the_host_refuses_it() {
 fn the_same_tree_passes_in_the_launcher() {
     let mut view = session("water plants");
     let _ = view.run_slot("current", Slot::Primary);
+}
+
+#[test]
+fn a_picture_of_a_blob_that_is_not_stored_is_warned_about_once() {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    let mut album = testing::open::<Album>(&tasks, OpenRequest::new("")).expect("opens");
+    let _ = album.send(ChecklistMsg::Later);
+
+    let warnings: Vec<String> = testing::Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|record| record.message)
+        .filter(|message| message.contains("blob"))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["A picture shows the placeholder: its blob \"pic\" is not stored"]
+    );
+}
+
+#[test]
+fn a_picture_of_a_stored_blob_is_not_warned_about() {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    let database = crate::sql_storage::connection();
+    let transaction = database
+        .begin(crate::sql_storage::BeginMode::Immediate)
+        .expect("begin");
+    transaction
+        .put_blob("pic", &crate::blobs::Blob::from_bytes(b"png"))
+        .expect("store");
+    transaction.commit().expect("commit");
+
+    let _album = testing::open::<Album>(&tasks, OpenRequest::new("")).expect("opens");
+
+    let logs = testing::Fakes::current().take_logs();
+    assert!(
+        !logs.iter().any(|record| record.message.contains("blob")),
+        "{logs:?}"
+    );
 }

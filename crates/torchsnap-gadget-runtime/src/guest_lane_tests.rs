@@ -207,7 +207,8 @@ fn take_picture(
 ) -> Arc<[u8]> {
     let sent = vec![(key.to_owned(), Arc::<[u8]>::from(bytes))];
     let mut taken = take_images(views, &collector.log(), session, sent, &TreeReply::Same);
-    taken.remove(0).1
+    let picture = taken.remove(0).1;
+    Arc::clone(picture.held().expect("sent bytes are held"))
 }
 
 #[test]

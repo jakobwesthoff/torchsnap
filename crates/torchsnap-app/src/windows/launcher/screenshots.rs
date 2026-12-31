@@ -1385,7 +1385,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     };
                     let images = HashMap::from([(
                         ImageSource::Key("photo".into()),
-                        Arc::<[u8]>::from(gradient_png()),
+                        crate::ports::launcher::Picture::Held(Arc::from(gradient_png())),
                     )]);
                     backend.deliver(ViewMessage::Update {
                         session,

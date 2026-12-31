@@ -236,7 +236,10 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
     assert!(tree.is_some());
     let small = torchsnap_gadget_services::host_api::views::ImageSource::Key("small".into());
     assert_eq!(
-        images.get(&small).map(|bytes| &**bytes),
+        images
+            .get(&small)
+            .and_then(torchsnap_gadget_services::host_api::views::Picture::held)
+            .map(|bytes| &**bytes),
         Some(&[1u8, 2, 3][..])
     );
     assert!(
@@ -268,7 +271,11 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
     let picture = std::fs::read(std::path::Path::new(FIXTURE_ROOT).join("images-gadget/pic.png"))
         .expect("the fixture's picture");
     assert_eq!(
-        offer.images.get("pic.png").map(|bytes| &**bytes),
+        offer
+            .images
+            .get(&torchsnap_gadget_services::host_api::views::ImageSource::Asset("pic.png".into()))
+            .and_then(torchsnap_gadget_services::host_api::views::Picture::held)
+            .map(|bytes| &**bytes),
         Some(&picture[..]),
         "the package picture comes with the offer"
     );
@@ -707,4 +714,64 @@ fn quit_calls_close_once_per_opened_session_before_disable() {
     );
 
     assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
+}
+
+#[test]
+fn a_stored_blob_comes_as_a_picture_with_a_view_and_with_a_search_inline() {
+    use torchsnap_gadget_services::host_api::views::{ImageSource, OpenView, Picture, ViewMessage};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sql = torchsnap_gadget_services::caps::SqlStorageCap::new(
+        tmp.path().join("storage.sqlite3"),
+        Vec::new(),
+        std::time::Duration::from_secs(10),
+    );
+    let (bridge, collector) = collecting_bridge_with(
+        "blobs-gadget",
+        tmp.path(),
+        test_caps_with_sql(Some(Arc::new(sql))),
+    );
+    let stored = ImageSource::Blob("pic".to_owned());
+    let picture = std::fs::read(std::path::Path::new(FIXTURE_ROOT).join("images-gadget/pic.png"))
+        .expect("the stored picture");
+
+    let Some(GadgetResponse::WithInline {
+        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
+        ..
+    }) = bridge.search("picture", None, SearchOrder::of_a_first_search())
+    else {
+        panic!("the fixture offers an inline view");
+    };
+    let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
+    Gadget::view_sessions(&bridge)
+        .expect("an enabled gadget has sessions")
+        .open(
+            OpenView {
+                surface: Default::default(),
+                view: "pictures".into(),
+                argument: None,
+                query: String::new(),
+                stamp: None,
+                rebuild: false,
+                remembered: None,
+            },
+            sink,
+        )
+        .expect("opens");
+    let ViewMessage::Update { images, .. } = next_view_message(&mut received) else {
+        panic!("the first tree");
+    };
+
+    for held in [offer.images.get(&stored), images.get(&stored)] {
+        let Some(Picture::Stored(blob)) = held else {
+            panic!("a stored picture: {held:?}, {:?}", warnings(&collector));
+        };
+        let bounds = torchsnap_base::blob::ReadBounds {
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+            abort: None,
+        };
+        assert_eq!(
+            blob.read_at(0, picture.len(), &bounds).expect("reads"),
+            picture
+        );
+    }
 }

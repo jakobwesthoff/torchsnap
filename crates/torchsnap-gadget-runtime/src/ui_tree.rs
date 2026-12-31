@@ -192,7 +192,7 @@ pub(crate) fn convert_answer(
 }
 
 /// Complete the inline offer of `response`: its markdown parsed and the
-/// package files its pictures name, read through `images`, the intake of
+/// pictures it names, a package file or a stored blob, from `images`, the intake of
 /// the gadget's instance. Without an intake the pictures show the
 /// placeholder.
 pub(crate) fn complete_inline(
@@ -211,7 +211,7 @@ pub(crate) fn complete_inline(
     let markdown = owned_paths(&indexed);
     offer.markdown = super::view_markdown::inline_documents(&markdown);
     if let Some(images) = images {
-        offer.images = images.inline_files(&indexed.images, warnings);
+        offer.images = images.inline_pictures(&indexed.images, warnings);
     }
 }
 

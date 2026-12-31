@@ -41,6 +41,7 @@
 
 use std::collections::HashSet;
 
+use torchsnap_gadget_ui::limits::MAX_BLOB_KEY_BYTES;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::stops::{Placement, Stops};
@@ -472,6 +473,7 @@ impl<'a> Walk<'a> {
         let fit = match source {
             ImageSource::Key(key) => usable_key(key, self.caps).is_some_and(|clean| clean == *key),
             ImageSource::Asset(asset) => !asset.trim().is_empty(),
+            ImageSource::Blob(key) => !key.is_empty() && key.len() <= MAX_BLOB_KEY_BYTES,
         };
         if fit {
             Ok(())
@@ -479,7 +481,7 @@ impl<'a> Walk<'a> {
             Err(refuse(
                 RefusalKind::BadValue,
                 path,
-                "an image names a usable key or a file of the package",
+                "an image names a usable key, a file of the package or a blob's key of 1 to 128 bytes",
             ))
         }
     }
@@ -598,7 +600,9 @@ fn own_text_bytes(node: &Primitive<String>) -> usize {
             } = props;
             {
                 let source = match source {
-                    ImageSource::Asset(value) | ImageSource::Key(value) => value.len(),
+                    ImageSource::Asset(value)
+                    | ImageSource::Key(value)
+                    | ImageSource::Blob(value) => value.len(),
                 };
                 let alt = match alt {
                     Alt::Text(text) => text.len(),

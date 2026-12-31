@@ -426,7 +426,12 @@ fn with_images(update: ViewMessage, images: HashMap<ImageSource, Arc<[u8]>>) -> 
             gadget_initiated,
             entry,
             subscribes_selection,
-            images: Arc::new(images),
+            images: Arc::new(
+                images
+                    .into_iter()
+                    .map(|(source, bytes)| (source, crate::ports::launcher::Picture::Held(bytes)))
+                    .collect(),
+            ),
         },
         other => other,
     }

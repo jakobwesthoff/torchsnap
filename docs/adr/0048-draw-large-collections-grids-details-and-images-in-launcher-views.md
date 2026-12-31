@@ -14,6 +14,8 @@ Amends [43. Rasterise untrusted SVG with host-owned options](0043-rasterise-untr
 
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [121. Show a stored blob as a picture](0121-show-a-stored-blob-as-a-picture.md)
+
 ## Context
 
 ADR 5 runs launcher views as gadget sessions and draws their trees. A

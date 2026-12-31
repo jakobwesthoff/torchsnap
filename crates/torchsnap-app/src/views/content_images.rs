@@ -27,11 +27,12 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, SharedString, Task, Window};
+use torchsnap_base::blob::Blob;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
-use crate::ports::launcher::ViewImages;
+use crate::ports::launcher::{Picture, ViewImages};
 use crate::views::owner;
 
 /// A picture of a view as the launcher decodes it: from the bytes of
@@ -118,19 +119,76 @@ impl Digests {
     }
 }
 
-/// One decode of a picture: its bytes fitted into a box.
+/// A stored blob, known by its handle: reading it to know its content would
+/// cost as much as drawing it, and the host hands on one handle while a key
+/// is unchanged. A key that holds the handle keeps its address taken.
+#[derive(Clone)]
+struct Handle(Arc<dyn Blob>);
+
+impl Handle {
+    fn address(&self) -> usize {
+        Arc::as_ptr(&self.0) as *const u8 as usize
+    }
+}
+
+impl PartialEq for Handle {
+    fn eq(&self, other: &Self) -> bool {
+        self.address() == other.address()
+    }
+}
+
+impl Eq for Handle {}
+
+impl Hash for Handle {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.address().hash(state);
+    }
+}
+
+/// What a decode reads.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Source {
+    Held(Bytes),
+    Stored(Handle),
+}
+
+impl Source {
+    fn of(picture: &Picture, digests: &Digests) -> Self {
+        match picture {
+            Picture::Held(bytes) => Self::Held(digests.of(bytes)),
+            Picture::Stored(blob) => Self::Stored(Handle(Arc::clone(blob))),
+        }
+    }
+
+    fn picture(&self) -> Picture {
+        match self {
+            Self::Held(held) => Picture::Held(Arc::clone(&held.bytes)),
+            Self::Stored(handle) => Picture::Stored(Arc::clone(&handle.0)),
+        }
+    }
+
+    /// The bytes a cache key of this source keeps alive.
+    fn held_bytes(&self) -> u64 {
+        match self {
+            Self::Held(held) => held.bytes.len() as u64,
+            Self::Stored(_) => 0,
+        }
+    }
+}
+
+/// One decode of a picture: its source fitted into a box.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ContentKey {
-    bytes: Bytes,
+    source: Source,
     box_px: (u32, u32),
     fit: torchsnap_ui::image::Fit,
 }
 
 impl ContentKey {
     fn of(request: &ImageRequest, images: &ViewImages, digests: &Digests) -> Option<Self> {
-        let bytes = images.get(&request.source)?;
+        let picture = images.get(&request.source)?;
         Some(Self {
-            bytes: digests.of(bytes),
+            source: Source::of(picture, digests),
             box_px: request.box_px,
             fit: request.fit,
         })
@@ -302,7 +360,7 @@ impl ContentImages {
             let cache = self.caches.entry(owner.clone()).or_insert_with(|| {
                 // A key holds its source bytes, so they count too.
                 ImageCache::with_budget_and_key_cost(self.cache_bytes, |key: &ContentKey| {
-                    key.bytes.bytes.len() as u64
+                    key.source.held_bytes()
                 })
             });
             let waiting = (owner.clone(), key.clone());
@@ -345,15 +403,55 @@ impl ContentImages {
         }
         self.pruned_for = Some(Arc::clone(images));
         self.digests.prune();
-        let held: HashSet<Digest> = images
+        let held: HashSet<Source> = images
             .values()
-            .map(|bytes| self.digests.of(bytes).digest)
+            .map(|picture| Source::of(picture, &self.digests))
             .collect();
-        let holds = |key: &ContentKey| held.contains(&key.bytes.digest);
+        let holds = |key: &ContentKey| held.contains(&key.source);
         if let Some(cache) = self.caches.get_mut(owner) {
             cache.retain(holds, window, cx);
         }
-        self.refused.retain(|(_, key)| holds(key));
+        self.refused
+            .retain(|(gadget, key)| gadget != owner || holds(key));
+        // Dropping the task of a decode that waits for a place cancels it.
+        self.decoding
+            .retain(|(gadget, key), _| gadget != owner || holds(key));
+    }
+
+    /// Drops the stored pictures that nothing on screen holds any more,
+    /// where `shown` is what the view and the inline view hold. Their
+    /// handles go with them, so a view opened later asks the database
+    /// again.
+    pub(crate) fn release_stored(
+        &mut self,
+        shown: &[&ViewImages],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on_screen: HashSet<usize> = shown
+            .iter()
+            .flat_map(|images| images.values())
+            .filter_map(|picture| match picture {
+                Picture::Stored(blob) => Some(Handle(Arc::clone(blob)).address()),
+                Picture::Held(_) => None,
+            })
+            .collect();
+        let keep = |key: &ContentKey| match &key.source {
+            Source::Held(_) => true,
+            Source::Stored(handle) => on_screen.contains(&handle.address()),
+        };
+        for cache in self.caches.values_mut() {
+            cache.retain(keep, window, cx);
+        }
+        self.refused.retain(|(_, key)| keep(key));
+        self.decoding.retain(|(_, key), _| keep(key));
+        if self
+            .pruned_for
+            .as_ref()
+            .is_some_and(|pruned| !shown.iter().any(|images| Arc::ptr_eq(pruned, images)))
+        {
+            self.pruned_for = None;
+        }
     }
 
     /// The view sent a new tree: the pictures the pool refused are asked
@@ -416,9 +514,9 @@ impl ContentImages {
         if let Some(freed) = &mut self.freed {
             freed.borrow_and_update();
         }
-        let job =
-            self.jobs
-                .content_image(owner, Arc::clone(&key.bytes.bytes), key.box_px, key.fit, cx);
+        let job = self
+            .jobs
+            .content_image(owner, key.source.picture(), key.box_px, key.fit, cx);
         let waiting = (owner.clone(), key.clone());
         let task = cx.spawn_in(window, {
             let waiting = waiting.clone();

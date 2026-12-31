@@ -244,7 +244,7 @@ fn picture_inline(png: Vec<u8>) -> InlineView {
     );
     view.images = Arc::new(std::collections::HashMap::from([(
         ImageSource::Asset("pic.png".into()),
-        Arc::from(png),
+        crate::ports::launcher::Picture::Held(Arc::from(png)),
     )]));
     view.markdown = std::collections::HashMap::from([(
         "/#0/note/#0".to_owned(),
@@ -1869,7 +1869,12 @@ fn pictures_inline(files: &[&str], images: &[(&str, &[u8])]) -> InlineView {
     view.images = Arc::new(
         images
             .iter()
-            .map(|(file, bytes)| (ImageSource::Asset((*file).into()), Arc::from(*bytes)))
+            .map(|(file, bytes)| {
+                (
+                    ImageSource::Asset((*file).into()),
+                    crate::ports::launcher::Picture::Held(Arc::from(*bytes)),
+                )
+            })
             .collect(),
     );
     view
@@ -1957,8 +1962,12 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
         let shown = launcher.inline.as_ref().expect("the view shows");
         assert!(
             !Arc::ptr_eq(
-                &shown.view.images[&ImageSource::Asset("a.png".into())],
-                &again.images[&ImageSource::Asset("a.png".into())]
+                shown.view.images[&ImageSource::Asset("a.png".into())]
+                    .held()
+                    .expect("held bytes"),
+                again.images[&ImageSource::Asset("a.png".into())]
+                    .held()
+                    .expect("held bytes")
             ),
             "the new view's bytes are in a new buffer"
         );

@@ -16,7 +16,8 @@
 //! that already started runs to its end and its result is discarded.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use torchsnap_base::blob::{Blob, BlobError, ReadBounds};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
@@ -28,7 +29,7 @@ use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::decode_job::{DECODE_TIMEOUT, Decoded, within};
-use crate::ports::launcher::{LauncherPort, PostAction};
+use crate::ports::launcher::{LauncherPort, Picture, PostAction};
 use crate::shared::gadget_icon;
 use crate::shared::launcher_parts::icons;
 
@@ -49,8 +50,9 @@ pub enum ContentLoad {
     /// The bytes are no picture the launcher draws, a picture too large to
     /// decode, or they hang the decoder. Asking again gives the same answer.
     Failed,
-    /// The image pool had no place for the decode, or it waited in the
-    /// queue until the deadline. Asking again once a place frees may work.
+    /// The image pool had no place for the decode, it waited in the queue
+    /// until the deadline, or a stored blob was not read in time. Asking
+    /// again once a place frees may work.
     Unavailable,
 }
 
@@ -151,21 +153,32 @@ impl LauncherJobs {
         })
     }
 
-    /// The picture `bytes` of a view of the gadget `owner`, decoded to fit
-    /// a box of `box_px` pixels, on the image pool in the gadget's share,
-    /// with the deadline icons have. A picture that cannot be decoded is
-    /// logged with its gadget.
+    /// The `picture` of a view of the gadget `owner`, decoded to fit a box
+    /// of `box_px` pixels, on the image pool in the gadget's share, with the
+    /// deadline icons have. A stored blob is read there too. A picture that
+    /// cannot be read or decoded is logged with its gadget.
     pub fn content_image(
         &self,
         owner: &GadgetId,
-        bytes: Arc<[u8]>,
+        picture: Picture,
         box_px: (u32, u32),
         fit: Fit,
         cx: &App,
     ) -> Task<ContentLoad> {
         let pool = self.decode_pool;
         let job = pool.run_decode(cx, DecodeSource::Gadget(owner.clone()), move || {
-            decode_content(&bytes, box_px, fit)
+            // A failure with no reason is one nobody needs to hear of.
+            let decode = |bytes: &[u8]| decode_content(bytes, box_px, fit).map_err(Some);
+            match picture {
+                Picture::Held(bytes) => decode(&bytes).map(Some),
+                Picture::Stored(blob) => match read_whole(&*blob) {
+                    Ok(bytes) => decode(&bytes).map(Some),
+                    Err(BlobError::Stopped) => Ok(None),
+                    // Deleted before it was read, as a gadget may at any time.
+                    Err(BlobError::Gone) => Err(None),
+                    Err(error) => Err(Some(error.to_string())),
+                },
+            }
         });
         let deadline = cx.background_executor().timer(self.icon_deadline);
         let owner = owner.clone();
@@ -175,9 +188,15 @@ impl LauncherJobs {
                 pool.check_overdue();
             }
             match outcome {
-                Decoded::Done(Ok(picture)) => ContentLoad::Ready(Arc::new(picture)),
+                Decoded::Done(Ok(Some(picture))) => ContentLoad::Ready(Arc::new(picture)),
+                Decoded::Done(Ok(None)) => ContentLoad::Unavailable,
                 Decoded::Done(Err(why)) => {
-                    log::warn!("a picture of the gadget {owner} is not drawn: {why}");
+                    match why {
+                        Some(why) => {
+                            log::warn!("a picture of the gadget {owner} is not drawn: {why}");
+                        }
+                        None => log::debug!("a picture of the gadget {owner} is gone"),
+                    }
                     ContentLoad::Failed
                 }
                 Decoded::Failed(failure) => {
@@ -255,6 +274,38 @@ impl LauncherJobs {
         })
     }
 }
+
+/// How long the read of a stored blob may take, below the time the image
+/// pool gives a decode.
+const BLOB_READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The content of `blob`, or [`BlobError::Stopped`] once
+/// [`BLOB_READ_TIMEOUT`] is over.
+fn read_whole(blob: &dyn Blob) -> Result<Vec<u8>, BlobError> {
+    let bounds = ReadBounds {
+        deadline: Instant::now() + BLOB_READ_TIMEOUT,
+        abort: None,
+    };
+    let size = blob.size_bytes();
+    // The intake refuses a picture over the 64 MiB it may have, so the size
+    // is safe to reserve.
+    let mut bytes = Vec::with_capacity(size as usize);
+    while (bytes.len() as u64) < size {
+        // In pieces, so that other statements of the database get their turn
+        // between them.
+        let piece = blob.read_at(bytes.len() as u64, BLOB_PIECE_BYTES, &bounds)?;
+        if piece.is_empty() {
+            return Err(BlobError::Failed(
+                "the blob ends before its size".to_owned(),
+            ));
+        }
+        bytes.extend_from_slice(&piece);
+    }
+    Ok(bytes)
+}
+
+/// What one read of a stored blob asks for.
+const BLOB_PIECE_BYTES: usize = 1024 * 1024;
 
 /// Decodes a picture a gadget sent, whose format its first bytes tell, to
 /// fit `box_px`.

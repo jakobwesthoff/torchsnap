@@ -516,6 +516,11 @@ pub enum ImageSource {
     Asset(String),
     /// Bytes the gadget sent under this key earlier in the session.
     Key(Key),
+    /// A picture the gadget stored in its database as a blob, by the blob's
+    /// key of 1 to 128 bytes. The gadget sends no bytes for it, and it may
+    /// have up to 64 MiB. Store a changed picture under a new key, as the
+    /// launcher goes on showing the old one while a view holds the key.
+    Blob(String),
 }
 
 /// What a screen reader says for an image.

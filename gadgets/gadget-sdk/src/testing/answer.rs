@@ -5,6 +5,7 @@
 //! A query answer as the host takes it: encoded as the SDK sends it and
 //! checked as the host checks it, with the host's caps.
 
+use super::pictures::warn_about_blobs;
 use serde::Serialize;
 use torchsnap_gadget_ui::QueryResponse;
 use torchsnap_gadget_ui::ui::{InlineTree, Primitive};
@@ -68,7 +69,9 @@ pub(super) fn checked_trees<M: Serialize>(
                     kind: RefusalKind::ActionNotEncodable,
                     detail: format!("the inline view: {error}"),
                 })?;
-            Some(InlineTree::from_wire(&tree, Root::Inline, &Caps::HOST)?)
+            let checked = InlineTree::from_wire(&tree, Root::Inline, &Caps::HOST)?;
+            warn_about_blobs(&checked.content);
+            Some(checked)
         }
     };
     Ok(CheckedTrees { rows, inline })

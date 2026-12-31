@@ -706,7 +706,15 @@ fn a_picture_cut_off_after_its_header_is_refused_as_undecodable() {
 async fn a_lost_picture_job_fails_with_a_warning_naming_the_gadget(cx: &mut TestAppContext) {
     let bytes: Arc<[u8]> = Arc::from(picture(image::ImageFormat::Png, 4));
     let jobs = lost_jobs();
-    let task = cx.update(|cx| jobs.content_image(&gid("notes"), bytes, (8, 8), Fit::Contain, cx));
+    let task = cx.update(|cx| {
+        jobs.content_image(
+            &gid("notes"),
+            crate::ports::launcher::Picture::Held(bytes),
+            (8, 8),
+            Fit::Contain,
+            cx,
+        )
+    });
 
     let records = crate::test_support::log_capture::logged_during(|| cx.run_until_parked());
 

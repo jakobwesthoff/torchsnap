@@ -107,6 +107,21 @@ fn store() {
     assert_eq!(end, [PIECES as u8 - 1; 2]);
 }
 
+/// Stores the PNG of the images fixture under the blob key `pic`, once.
+fn store_picture() {
+    let database = sql_storage::connection().expect("the database is open");
+    if database.open_blob("pic").expect("open").is_some() {
+        return;
+    }
+    let transaction = database.begin(BeginMode::Immediate).expect("begin");
+    let picture = Blob::new(include_bytes!("../../images-gadget/pic.png"));
+    transaction.put_blob("pic", &picture).expect("store");
+    transaction.commit().expect("commit");
+}
+
+/// An image of the stored blob `pic`.
+const STORED_PICTURE: &str = r#"{"image":{"source":{"blob":"pic"},"alt":{"text":"A red picture"}}}"#;
+
 impl QueryGuest for BlobsGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
@@ -115,6 +130,7 @@ impl QueryGuest for BlobsGadget {
     }
 
     fn answer(request: QueryRequest) -> QueryResponse {
+        let mut inline = None;
         match request.query.as_str() {
             "roundtrip" => roundtrip(),
             // One buffer for every blob, so the gadget's own memory holds
@@ -133,11 +149,17 @@ impl QueryGuest for BlobsGadget {
             }
             "keep" => keep(Blob::new(b"kept")),
             "store" => store(),
+            "picture" => {
+                store_picture();
+                inline = Some(format!(
+                    r#"{{"key":"stored","title":"Stored","score":500,"content":{STORED_PICTURE}}}"#
+                ));
+            }
             _ => {}
         }
         QueryResponse {
             results: None,
-            inline: None,
+            inline,
             wake_gadget: false,
         }
     }
@@ -179,17 +201,23 @@ impl GadgetEventsGuest for BlobsGadget {
     }
 }
 
-// The fixture has no views.
+// One view, `pictures`, which shows the stored picture.
 impl exports::torchsnap::gadget::ui::Guest for BlobsGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
-        Vec::new()
+        vec![torchsnap::gadget::ui_types::ViewInfo {
+            name: "pictures".to_owned(),
+            title: None,
+            prefix: None,
+            record_frecency: false,
+        }]
     }
 
     fn open(
         _session: u64,
         _request: torchsnap::gadget::ui_types::OpenRequest,
     ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
-        Err("the fixture has no views".to_owned())
+        store_picture();
+        Ok(view_update(Some(STORED_PICTURE.to_owned())))
     }
 
     fn update(
@@ -197,8 +225,19 @@ impl exports::torchsnap::gadget::ui::Guest for BlobsGadget {
         _events: Vec<torchsnap::gadget::ui_types::Event>,
         _state: torchsnap::gadget::ui_types::HostState,
     ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
-        Err("the fixture has no views".to_owned())
+        Ok(view_update(None))
     }
 
     fn close(_session: u64) {}
+}
+
+fn view_update(render: Option<Tree>) -> torchsnap::gadget::ui_types::ViewUpdate {
+    torchsnap::gadget::ui_types::ViewUpdate {
+        render,
+        images: Vec::new(),
+        effects: Vec::new(),
+        subscriptions: Vec::new(),
+        wake: Vec::new(),
+        wake_gadget: false,
+    }
 }

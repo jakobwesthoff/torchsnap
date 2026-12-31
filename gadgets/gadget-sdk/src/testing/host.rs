@@ -1985,6 +1985,17 @@ pub mod sql_storage {
                 .clone()
         })
     }
+
+    /// The size of the finished blob under `key`, as the host finds it for
+    /// a picture.
+    pub(in crate::testing) fn blob_size(key: &str) -> Option<u64> {
+        on_blob_tables(&shared_connection(), "open-blob", |connection| {
+            tables::find(connection, key)
+        })
+        .ok()
+        .flatten()
+        .map(|found| found.size)
+    }
 }
 
 #[cfg(test)]

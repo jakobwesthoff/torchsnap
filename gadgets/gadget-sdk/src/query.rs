@@ -53,7 +53,7 @@ pub(crate) fn nothing() -> wit::QueryResponse {
 
 /// How many pictures `inline` names by key. A query answer carries no
 /// image bytes, so the host shows each of them as its placeholder; only
-/// the gadget's package files show.
+/// the gadget's package files and stored blobs show.
 pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::InlineTree<C>) -> usize {
     use torchsnap_gadget_ui::ui::{Primitive, primitives::ImageSource};
     let mut unsent = 0;
@@ -96,7 +96,7 @@ pub(crate) fn encode_response<C: Serialize>(
         if unsent > 0 {
             crate::warn!(
                 pictures = unsent;
-                "a search's inline view shows only pictures of the gadget's package; the others show as placeholders"
+                "a search's inline view can't show a picture given by `ImageSource::Key`, so its placeholder shows; use `ImageSource::Asset` or `ImageSource::Blob`"
             );
         }
         match torchsnap_gadget_ui::encode_inline(&inline, |command| data::encode(command)) {

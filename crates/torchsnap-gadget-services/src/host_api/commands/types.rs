@@ -394,9 +394,13 @@ pub struct InlineOffer {
     /// session that could open a link, so every link keeps its text and
     /// has no target.
     pub markdown: std::collections::HashMap<String, std::sync::Arc<torchsnap_markdown::Document>>,
-    /// The package files the content's images name, by path. Pictures
-    /// by key cannot come with a search and show the placeholder.
-    pub images: std::collections::HashMap<String, std::sync::Arc<[u8]>>,
+    /// The pictures of the content's images that name a package file or a
+    /// stored blob. Pictures by key cannot come with a search and show the
+    /// placeholder.
+    pub images: std::collections::HashMap<
+        torchsnap_ui_kit::primitives::ImageSource,
+        crate::host_api::views::Picture,
+    >,
 }
 
 /// The inline view the launcher shows, with the serial that names this

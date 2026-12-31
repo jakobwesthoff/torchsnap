@@ -186,10 +186,13 @@ impl InstanceSlot {
                 favicons: self.icon_grants().favicons,
                 // A new instance brings a new intake, so a reload or an update
                 // reads the package's files afresh.
-                images: crate::view_images::ImageIntake::new(Some({
-                    let source = Arc::clone(&self.source);
-                    Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
-                })),
+                images: crate::view_images::ImageIntake::new(
+                    Some({
+                        let source = Arc::clone(&self.source);
+                        Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
+                    }),
+                    Some(crate::view_images::database_blobs(&arc)),
+                ),
                 markdown: crate::view_markdown::MarkdownIntake::default(),
                 opener: self.caps.opener.clone(),
                 settings_sessions: Default::default(),

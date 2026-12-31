@@ -1450,13 +1450,17 @@ fn pictures(tree_keys: Option<&[&str]>, images: Vec<(&str, Arc<[u8]>)>) -> Sessi
             },
             images: images
                 .into_iter()
-                .map(|(key, bytes)| (ImageSource::Key(key.into()), bytes))
+                .map(|(key, bytes)| (ImageSource::Key(key.into()), Picture::Held(bytes)))
                 .collect(),
             ..SessionReply::default()
         }),
         wake_gadget: false,
         op: None,
     }
+}
+
+fn held_of(picture: &Picture) -> &Arc<[u8]> {
+    picture.held().expect("the session holds the bytes")
 }
 
 fn mib(count: usize) -> Arc<[u8]> {
@@ -1483,7 +1487,7 @@ fn keys_of(images: &torchsnap_gadget_services::host_api::views::ViewImages) -> V
     let mut keys: Vec<String> = images
         .keys()
         .map(|key| match key {
-            ImageSource::Key(key) | ImageSource::Asset(key) => key.clone(),
+            ImageSource::Key(key) | ImageSource::Asset(key) | ImageSource::Blob(key) => key.clone(),
         })
         .collect();
     keys.sort();
@@ -1510,7 +1514,32 @@ fn every_update_hands_on_the_same_bytes_of_a_picture_it_keeps() {
     let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
     let later = images_after(&mut sessions, pictures(None, Vec::new()));
     let key = ImageSource::Key("a".into());
-    assert!(Arc::ptr_eq(&first[&key], &later[&key]));
+    assert!(Arc::ptr_eq(held_of(&first[&key]), held_of(&later[&key])));
+}
+
+#[test]
+fn stored_pictures_take_no_room_of_the_live_budget() {
+    let mut sessions = one_open();
+    let keys = ["a", "b", "c", "d"];
+    let tree = crate::test_trees::view_tree(&serde_json::json!({ "div": { "children":
+        keys.map(|key| serde_json::json!(
+            { "image": { "source": { "blob": key }, "alt": "decorative" } }
+        ))
+    } }));
+    // 100 MiB together, three times the budget.
+    let stored = keys.map(|key| {
+        let blob: Arc<dyn torchsnap_base::blob::Blob> =
+            Arc::new(crate::view_images::SizedBlob(25 * 1024 * 1024));
+        (ImageSource::Blob(key.into()), Picture::Stored(blob))
+    });
+    let mut outcome = pictures(None, Vec::new());
+    let reply = outcome.reply.as_mut().expect("the call answered");
+    reply.tree = TreeReply::Valid(tree);
+    reply.images = stored.to_vec();
+
+    let shown = images_after(&mut sessions, outcome);
+
+    assert_eq!(keys_of(&shown), keys);
 }
 
 #[test]
@@ -1541,7 +1570,7 @@ fn the_store_stays_within_the_live_budget_until_a_paint_frees_it() {
         ));
     }
     let held = last.expect("twenty updates");
-    let bytes: usize = held.values().map(|bytes| bytes.len()).sum();
+    let bytes: usize = held.values().map(|picture| held_of(picture).len()).sum();
     assert!(bytes as u64 <= MAX_LIVE_IMAGE_BYTES, "{bytes} bytes held");
     assert_eq!(held.len(), 8, "eight keys of 4 MiB fill 32 MiB");
     assert!(
@@ -1628,9 +1657,12 @@ fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
             images: vec![
                 (
                     ImageSource::Key("asset:a.png".into()),
-                    Arc::from(&b"bytes"[..]),
+                    Picture::Held(Arc::from(&b"bytes"[..])),
                 ),
-                (ImageSource::Asset("a.png".into()), Arc::from(&b"file"[..])),
+                (
+                    ImageSource::Asset("a.png".into()),
+                    Picture::Held(Arc::from(&b"file"[..])),
+                ),
             ],
             ..SessionReply::default()
         }),
@@ -1638,8 +1670,14 @@ fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
         op: None,
     };
     let shown = images_after(&mut sessions, outcome);
-    assert_eq!(&*shown[&ImageSource::Key("asset:a.png".into())], b"bytes");
-    assert_eq!(&*shown[&ImageSource::Asset("a.png".into())], b"file");
+    assert_eq!(
+        &**held_of(&shown[&ImageSource::Key("asset:a.png".into())]),
+        b"bytes"
+    );
+    assert_eq!(
+        &**held_of(&shown[&ImageSource::Asset("a.png".into())]),
+        b"file"
+    );
 }
 
 #[test]
@@ -1662,7 +1700,7 @@ fn equal_bytes_sent_again_for_a_held_key_keep_the_held_allocation() {
     let again = images_after(&mut sessions, pictures(None, vec![("a", mib(1))]));
 
     let key = ImageSource::Key("a".into());
-    assert!(Arc::ptr_eq(&first[&key], &again[&key]));
+    assert!(Arc::ptr_eq(held_of(&first[&key]), held_of(&again[&key])));
 }
 
 #[test]
@@ -1674,8 +1712,12 @@ fn other_bytes_sent_for_a_held_key_replace_the_held_ones() {
     let later = images_after(&mut sessions, pictures(None, vec![("a", other.clone())]));
 
     let key = ImageSource::Key("a".into());
-    assert!(Arc::ptr_eq(&later[&key], &other));
-    assert_eq!(&*first[&key], &*mib(1), "the earlier snapshot is untouched");
+    assert!(Arc::ptr_eq(held_of(&later[&key]), &other));
+    assert_eq!(
+        &**held_of(&first[&key]),
+        &*mib(1),
+        "the earlier snapshot is untouched"
+    );
 }
 
 #[test]
@@ -1688,7 +1730,10 @@ fn a_replacement_keeps_the_key_through_the_paint_of_the_tree_that_named_it() {
     sessions.report_painted(SessionId(1), 1);
 
     let shown = images_after(&mut sessions, pictures(None, Vec::new()));
-    assert!(Arc::ptr_eq(&shown[&ImageSource::Key("a".into())], &other));
+    assert!(Arc::ptr_eq(
+        held_of(&shown[&ImageSource::Key("a".into())]),
+        &other
+    ));
 }
 
 #[test]
@@ -1703,7 +1748,10 @@ fn a_replacement_counts_for_its_own_size_not_on_top_of_the_old_bytes() {
 
     let later = images_after(&mut sessions, pictures(None, vec![("a", other.clone())]));
 
-    assert!(Arc::ptr_eq(&later[&ImageSource::Key("a".into())], &other));
+    assert!(Arc::ptr_eq(
+        held_of(&later[&ImageSource::Key("a".into())]),
+        &other
+    ));
 }
 
 #[test]

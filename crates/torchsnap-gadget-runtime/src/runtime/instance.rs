@@ -86,6 +86,9 @@ pub struct WasmGadgetInstance {
     /// the store's clone; the bridge hands this one to its slot, where the
     /// catalog search reads it without the store lock.
     published: Arc<PublishedCatalog>,
+    /// The database `set_sql_storage` installed, for readers that must not
+    /// wait for the store.
+    database: Mutex<std::sync::Weak<torchsnap_storage::GuestDatabase>>,
 }
 
 /// How many guest calls of one instance run or wait for the store, with a
@@ -155,6 +158,7 @@ impl WasmGadgetInstance {
             exports,
             console,
             newest_search: Mutex::new(None),
+            database: Mutex::default(),
             probe: std::sync::OnceLock::new(),
             slow_report,
             timing,
@@ -270,7 +274,23 @@ impl WasmGadgetInstance {
     /// Install this instance's connection to the gadget's database. Called
     /// by the bridge at `enable()`, before the guest's own `enable()`.
     pub(crate) fn set_sql_storage(&self, storage: torchsnap_storage::GuestDatabase) {
-        self.with_state_mut(|state| state.sql_storage = Some(std::sync::Arc::new(storage)));
+        let storage = std::sync::Arc::new(storage);
+        *self
+            .database
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            std::sync::Arc::downgrade(&storage);
+        self.with_state_mut(|state| state.sql_storage = Some(storage));
+    }
+
+    /// The instance's database, `None` without one and once the instance
+    /// closed it. It takes no lock of the store, so a picture can be opened
+    /// while a call runs.
+    pub(crate) fn database(&self) -> Option<std::sync::Arc<torchsnap_storage::GuestDatabase>> {
+        self.database
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .upgrade()
     }
 
     /// Clean up WASM-specific lifecycle state when the instance ends:

@@ -237,6 +237,8 @@ pub(crate) struct State {
     pub http_requests: Vec<HttpRequest>,
     pub website: HashMap<String, LookupResult>,
     pub logs: Vec<LogRecord>,
+    /// The blob keys of pictures that were warned about.
+    pub warned_blobs: std::collections::BTreeSet<String>,
     pub min_level: Option<Level>,
     pub sql: Option<Rc<RefCell<rusqlite::Connection>>>,
     /// Every catalog the gadget published, oldest first, as the host
@@ -313,6 +315,7 @@ impl Default for State {
             http_requests: Vec::new(),
             website: HashMap::new(),
             logs: Vec::new(),
+            warned_blobs: Default::default(),
             min_level: Some(Level::Trace),
             sql: None,
             published: Vec::new(),

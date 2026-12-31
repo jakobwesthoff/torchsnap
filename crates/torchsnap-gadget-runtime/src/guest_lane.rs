@@ -367,7 +367,8 @@ pub(crate) fn take_view(
 }
 
 /// The images of a view call of session `id`, taken by `views`' intake:
-/// the bytes the call sent and the package files its checked tree shows.
+/// the bytes the call sent, and the package files and stored blobs its
+/// checked tree shows.
 /// What the intake refused goes to `console`. Native views take the same
 /// path.
 pub(crate) fn take_images(

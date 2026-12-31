@@ -1133,3 +1133,13 @@ fn a_settings_view_holds_no_input() {
 fn the_roots_name_themselves_in_refusals() {
     assert_eq!(Root::SettingsView.name(), "settings view");
 }
+
+#[test]
+fn an_image_takes_a_blob_key_of_1_to_128_bytes() {
+    let image = |key: &str| json!({ "image": { "source": { "blob": key }, "alt": "decorative" } });
+
+    check(image(&"k".repeat(128))).expect("128 bytes are a key");
+    for key in [String::new(), "k".repeat(129), "é".repeat(65)] {
+        assert_eq!(refused(image(&key)).0, RefusalKind::BadValue, "{key:?}");
+    }
+}

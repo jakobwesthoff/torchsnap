@@ -2,8 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::test_support::ids::gid;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use torchsnap_base::blob::{Blob, BlobError, ReadBounds};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::image::Fit;
 use torchsnap_ui_kit::primitives::ImageSource;
@@ -59,7 +63,12 @@ fn images(pictures: &[(&str, &Arc<[u8]>)]) -> ViewImages {
     Arc::new(
         pictures
             .iter()
-            .map(|(key, bytes)| (ImageSource::Key((*key).to_owned()), Arc::clone(bytes)))
+            .map(|(key, bytes)| {
+                (
+                    ImageSource::Key((*key).to_owned()),
+                    Picture::Held(Arc::clone(bytes)),
+                )
+            })
             .collect(),
     )
 }
@@ -526,4 +535,278 @@ fn the_source_bytes_count_toward_a_gadgets_budget(cx: &mut TestAppContext) {
         "the cache counts {bytes} bytes for a {}-byte source",
         picture.len()
     );
+}
+
+// =========================================================
+// Stored blobs
+// =========================================================
+
+/// A stored blob of a small PNG that counts its reads and answers each with
+/// `failure` once there is one.
+struct FakeStored {
+    picture: Arc<[u8]>,
+    /// The length it says it has.
+    size: u64,
+    /// How many bytes one read gives at most.
+    piece: usize,
+    reads: AtomicUsize,
+    failure: Mutex<Option<fn() -> BlobError>>,
+    /// The deadline of each read.
+    deadlines: Mutex<Vec<Instant>>,
+}
+
+impl FakeStored {
+    fn new() -> Arc<Self> {
+        Self::in_pieces(usize::MAX, 0)
+    }
+
+    /// A blob whose reads give at most `piece` bytes each, and which says it
+    /// has `missing` bytes more than it gives.
+    fn in_pieces(piece: usize, missing: u64) -> Arc<Self> {
+        let picture = png(8);
+        Arc::new(Self {
+            size: picture.len() as u64 + missing,
+            picture,
+            piece,
+            reads: AtomicUsize::new(0),
+            failure: Mutex::new(None),
+            deadlines: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn fail_with(&self, failure: Option<fn() -> BlobError>) {
+        *self.failure.lock().expect("not poisoned") = failure;
+    }
+}
+
+impl Blob for FakeStored {
+    fn size_bytes(&self) -> u64 {
+        self.size
+    }
+
+    fn held_bytes(&self) -> u64 {
+        0
+    }
+
+    fn read_at(
+        &self,
+        offset: u64,
+        max_bytes: usize,
+        bounds: &ReadBounds,
+    ) -> Result<Vec<u8>, BlobError> {
+        self.deadlines
+            .lock()
+            .expect("not poisoned")
+            .push(bounds.deadline);
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(failure) = *self.failure.lock().expect("not poisoned") {
+            return Err(failure());
+        }
+        let rest = &self.picture[offset as usize..];
+        Ok(rest[..rest.len().min(max_bytes).min(self.piece)].to_vec())
+    }
+}
+
+/// What a session that shows `blob` under the key `stored` holds. Each call
+/// makes a new set, as each update of a session does.
+fn showing(blob: &Arc<FakeStored>) -> ViewImages {
+    let blob: Arc<dyn Blob> = blob.clone();
+    Arc::new(HashMap::from([(
+        ImageSource::Blob("stored".to_owned()),
+        Picture::Stored(blob),
+    )]))
+}
+
+fn stored_request() -> ImageRequest {
+    ImageRequest {
+        source: ImageSource::Blob("stored".to_owned()),
+        box_px: (8, 6),
+        fit: Fit::Contain,
+    }
+}
+
+#[gpui::test]
+fn an_unchanged_stored_picture_is_read_once_over_changing_trees(cx: &mut TestAppContext) {
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
+    let blob = FakeStored::new();
+
+    for _ in 0..3 {
+        frame(&entity, "g", &showing(&blob), &[stored_request()], cx);
+        settle_decodes(&entity, cx);
+    }
+
+    assert_eq!(decodes.dispatched(), 1);
+    assert_eq!(blob.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        shown(&entity, "g", &showing(&blob), &stored_request(), cx),
+        Some("ready")
+    );
+}
+
+#[gpui::test]
+fn a_blob_deleted_after_it_was_drawn_stays_and_one_deleted_before_fails(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let drawn = FakeStored::new();
+    frame(&entity, "g", &showing(&drawn), &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    drawn.fail_with(Some(|| BlobError::Gone));
+
+    frame(&entity, "g", &showing(&drawn), &[stored_request()], cx);
+
+    assert_eq!(
+        shown(&entity, "g", &showing(&drawn), &stored_request(), cx),
+        Some("ready")
+    );
+    let deleted = FakeStored::new();
+    deleted.fail_with(Some(|| BlobError::Gone));
+    let records = crate::test_support::log_capture::logged_during(|| {
+        frame(&entity, "g", &showing(&deleted), &[stored_request()], cx);
+        settle_decodes(&entity, cx);
+    });
+    assert!(
+        !records
+            .iter()
+            .any(|record| record.level <= log::Level::Warn),
+        "{records:?}"
+    );
+    assert_eq!(
+        shown(&entity, "g", &showing(&deleted), &stored_request(), cx),
+        Some("failed")
+    );
+}
+
+#[gpui::test]
+fn a_blob_not_read_in_time_is_asked_again_and_then_drawn(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let blob = FakeStored::new();
+    blob.fail_with(Some(|| BlobError::Stopped));
+    let held = showing(&blob);
+    frame(&entity, "g", &held, &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    assert_eq!(shown(&entity, "g", &held, &stored_request(), cx), None);
+    blob.fail_with(None);
+
+    cx.update(|_, cx| entity.update(cx, |images, cx| images.ask_refused_again(cx)));
+    frame(&entity, "g", &held, &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+
+    assert_eq!(
+        shown(&entity, "g", &held, &stored_request(), cx),
+        Some("ready")
+    );
+}
+
+#[gpui::test]
+fn a_picture_read_in_pieces_is_drawn_and_one_that_ends_too_early_fails(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let whole = FakeStored::in_pieces(16, 0);
+    frame(&entity, "g", &showing(&whole), &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    assert_eq!(
+        shown(&entity, "g", &showing(&whole), &stored_request(), cx),
+        Some("ready")
+    );
+
+    let short = FakeStored::in_pieces(16, 1);
+    frame(&entity, "g", &showing(&short), &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    assert_eq!(
+        shown(&entity, "g", &showing(&short), &stored_request(), cx),
+        Some("failed")
+    );
+}
+
+#[gpui::test]
+fn a_stored_picture_is_read_with_a_deadline_of_five_seconds(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let blob = FakeStored::new();
+
+    let before = Instant::now();
+    frame(&entity, "g", &showing(&blob), &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    let after = Instant::now();
+
+    let deadlines = blob.deadlines.lock().expect("not poisoned");
+    let limit = Duration::from_secs(5);
+    assert!(deadlines[0] >= before + limit && deadlines[0] <= after + limit);
+}
+
+#[gpui::test]
+async fn a_queued_picture_that_leaves_the_session_is_never_read(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    // Both threads hold a job, so the picture's decode waits in the queue.
+    let full = FullImagePool::holding(2);
+    let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+    let blob = FakeStored::new();
+    frame(&entity, "g", &showing(&blob), &[stored_request()], cx);
+
+    frame(&entity, "g", &ViewImages::default(), &[], cx);
+    // A cancelled job drops what it captured before any thread is free.
+    assert_eq!(Arc::strong_count(&blob), 1);
+    full.release().await;
+    settle_decodes(&entity, cx);
+
+    assert_eq!(blob.reads.load(Ordering::SeqCst), 0);
+}
+
+#[gpui::test]
+async fn a_queued_picture_stays_when_another_gadget_draws(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let full = FullImagePool::holding(2);
+    let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+    let blob = FakeStored::new();
+    frame(&entity, "a", &showing(&blob), &[stored_request()], cx);
+
+    frame(&entity, "b", &ViewImages::default(), &[], cx);
+    full.release().await;
+    settle_decodes(&entity, cx);
+
+    assert_eq!(blob.reads.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+async fn a_refused_picture_stays_refused_when_another_gadget_draws(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let full = FullImagePool::new();
+    let (jobs, decodes) = full.counted_jobs(port());
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
+    let blob = FakeStored::new();
+    let held = showing(&blob);
+    frame(&entity, "a", &held, &[stored_request()], cx);
+
+    frame(&entity, "b", &ViewImages::default(), &[], cx);
+    frame(&entity, "a", &held, &[stored_request()], cx);
+
+    assert_eq!(decodes.dispatched(), 1);
+    full.release().await;
+}
+
+#[gpui::test]
+fn a_stored_picture_that_left_the_screen_lets_its_handle_go(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let blob = FakeStored::new();
+    let handle = Arc::downgrade(&blob);
+    let held = showing(&blob);
+    drop(blob);
+    frame(&entity, "g", &held, &[stored_request()], cx);
+    settle_decodes(&entity, cx);
+    let release = |on_screen: &[&ViewImages], cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            entity.update(cx, |images, cx| {
+                images.release_stored(on_screen, window, cx)
+            });
+        });
+    };
+
+    release(&[&held], cx);
+    assert_eq!(
+        shown(&entity, "g", &held, &stored_request(), cx),
+        Some("ready"),
+        "what a view still shows stays"
+    );
+    release(&[], cx);
+    drop(held);
+
+    assert!(handle.upgrade().is_none(), "the launcher holds the blob");
 }

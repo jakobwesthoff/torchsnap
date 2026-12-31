@@ -28,6 +28,7 @@ use super::driver::{
     Driven, MAX_WAKES, PendingRequest, RequestPick, TestGadget, deliver_as, drive_until_idle,
     fail_on_drops, fail_on_unknown_views, pending_of,
 };
+use super::pictures::warn_about_blobs;
 use super::state;
 use crate::Gadget;
 use crate::command::{CommandError, CommandResult};
@@ -562,7 +563,10 @@ where
                 _ => Root::View,
             };
             match Primitive::from_wire(wire, root, &Caps::HOST) {
-                Ok(tree) => self.tree = tree,
+                Ok(tree) => {
+                    self.tree = tree;
+                    warn_about_blobs(&self.tree);
+                }
                 Err(refusal) => panic!(
                     "the host refuses the tree of the view {} ({:?}): {refusal}",
                     V::NAME,

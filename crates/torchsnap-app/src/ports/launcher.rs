@@ -144,8 +144,7 @@ pub struct InlineView {
     /// The host's parse of the content's markdown, by node path. Its
     /// links keep their text and have no target.
     pub markdown: HashMap<String, Arc<torchsnap_markdown::Document>>,
-    /// The package files the content's pictures name, under
-    /// `ImageSource::Asset`.
+    /// The pictures the content names, from package files and stored blobs.
     pub images: ViewImages,
 }
 
@@ -265,7 +264,7 @@ pub struct IconBytes {
 // =========================================================
 
 pub use torchsnap_gadget_services::host_api::views::{
-    ActionableEntry, CollectionEntry, CollectionExcerpt, EndReason, OpenRefused, OpenView,
+    ActionableEntry, CollectionEntry, CollectionExcerpt, EndReason, OpenRefused, OpenView, Picture,
     RememberedItem, SessionId, UpdateEntry, ViewImages, ViewMessage, ViewTree,
 };
 

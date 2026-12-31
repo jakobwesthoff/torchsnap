@@ -52,6 +52,10 @@ pub const MAX_LIST_ITEMS: usize = torchsnap_ui_kit::check::MAX_LIST_ROWS;
 /// shows the host's placeholder.
 pub const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 
+/// The largest blob the host draws as a picture. A larger one shows the
+/// host's placeholder.
+pub const MAX_STORED_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+
 /// The most image bytes the host keeps for one session: the bytes of every
 /// key its trees name, from the tree the launcher shows to the newest.
 pub const MAX_LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;

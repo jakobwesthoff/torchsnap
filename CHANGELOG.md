@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same transaction as its own rows, and reads it back piece by piece. In the Rust
   SDK, start with `put_blob` and `create_blob` on a transaction and `open_blob`
   on the database handle.
+- Gadgets can show pictures from their own database, in a view and in an inline
+  view. A gadget does not load such a picture into its memory, and one picture
+  may have up to 64 MiB. In the Rust SDK, use `ImageSource::Blob` with the key
+  the picture is stored under.
 
 ### Changed
 

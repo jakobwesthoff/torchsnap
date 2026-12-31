@@ -315,18 +315,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
         icons: offer.icons,
         refreshed: view.refreshed,
         markdown: offer.markdown,
-        images: Arc::new(
-            offer
-                .images
-                .into_iter()
-                .map(|(path, bytes)| {
-                    (
-                        torchsnap_ui_kit::primitives::ImageSource::Asset(path),
-                        bytes,
-                    )
-                })
-                .collect(),
-        ),
+        images: Arc::new(offer.images),
     }
 }
 
