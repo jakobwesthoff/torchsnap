@@ -10,17 +10,16 @@ When an image file (PNG, JPEG and so on) is copied in Finder, macOS puts the fil
 
 ## Current behaviour
 
-The gadget stores every format of a copy, so a Finder copy holds `files` (the paths) and `image` (the PNG of the file-type icon) side by side, and pasting the entry restores both as Finder offered them. `files` ranks above `image` (`Excerpt::primary_format` and `describe` in `gadgets/app-torchsnap-clipboard-manager/src/describe.rs`), so the list row names the files, and the detail pane shows the icon beside the paths (`gadgets/app-torchsnap-clipboard-manager/src/detail.rs`).
+The gadget stores every format of a copy, so a Finder copy holds `files` (the paths) and `image` (the file-type icon) side by side, and pasting the entry restores both as Finder offered them. `files` ranks above `image` (`Excerpt::primary_format` and `describe` in `gadgets/app-torchsnap-clipboard-manager/src/describe.rs`), so the list row names the files. The detail pane shows a file icon beside the paths (`src/detail.rs` of the gadget) and not the stored picture, and a files entry gets no preview (`src/record.rs`, ADR 134).
 
 ## Proposal
 
 1. When a copy holds `files`, find the paths that are image files (by extension or magic bytes).
-2. Get the picture and keep it for the preview as a blob of its own, which the detail pane names with `ImageSource::Blob`.
-3. Keep paste-back faithful: the stored icon is what Finder offered and is restored as it is. The loaded picture is preview data, not a format written back to the clipboard.
+2. Get the picture, make a preview of it with the `images` interface and keep it as the entry's preview, the blob `<id>/preview`, which the detail pane draws for image entries already.
+3. Keep paste-back faithful: the stored icon is what Finder offered and is restored as it is. The preview is not written back to the clipboard.
 
 ## Open questions
 
 - Who reads the file. The gadget is a WASM gadget, so it reads only the paths its manifest grants under `[permissions.filesystem]`, and a copied file can lie anywhere. Either the gadget asks for that wide a grant, or the host hands it the picture of a copied image file, which is a new part of the gadget API.
 - Multiple files: one preview per image file, or one entry with several previews. The "one clipboard change = one entry" model suggests one entry.
-- A size cap for loaded pictures (raw photos can be large). A stored picture the launcher draws has at most 64 MiB, and a blob a gadget builds from bytes at most 48 MiB.
-- Where the preview data lives: the tables allow only the five clipboard formats, so it needs a migration.
+- A size cap for loaded pictures (raw photos can be large). `images` takes at most 16384 pixels a side and 64 megapixels, and a blob a gadget builds from bytes at most 48 MiB.

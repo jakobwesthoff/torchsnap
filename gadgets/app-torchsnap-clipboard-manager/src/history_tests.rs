@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::images::ImageFormat;
 
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
@@ -207,7 +208,7 @@ fn a_failed_store_leaves_no_entry_content_or_blob() {
             copy_text(&db, NOW, "kept");
             (db, ())
         },
-        |db, ()| record(db, &captioned("apple"), None, NOW),
+        |db, ()| record(db, &captioned("apple"), None, NOW).map(drop),
         |db, ()| {
             assert_eq!(found(db, ""), ["kept"]);
             assert_eq!(number(db, "SELECT count(*) FROM clipboard_content"), 1);
@@ -951,4 +952,106 @@ fn an_empty_history_has_empty_statistics() {
             total_size_bytes: 0,
         }
     );
+}
+
+// =========================================================
+// Previews
+// =========================================================
+
+/// Records a picture and stores a preview for it.
+fn previewed(db: &SqlHandle, now: i64, bytes: &[u8]) -> String {
+    let id = copy(
+        db,
+        now,
+        &[content(ClipFormat::Image(ImageFormat::Png), bytes)],
+    );
+    let stored = insert_preview(db, &id, &Blob::from_bytes(b"small"));
+    assert_eq!(stored, Ok(true));
+    id
+}
+
+#[test]
+fn a_preview_is_stored_beside_the_picture() {
+    let db = database();
+
+    let id = previewed(&db, NOW, b"photo");
+
+    assert_eq!(
+        blob_keys(&db),
+        [format!("{id}/image"), format!("{id}/preview")]
+    );
+}
+
+#[test]
+fn a_preview_of_an_entry_that_is_gone_is_not_stored() {
+    let db = database();
+
+    let stored = insert_preview(&db, "gone", &Blob::from_bytes(b"small"));
+
+    assert_eq!(stored, Ok(false));
+    assert_eq!(blob_keys(&db), Vec::<String>::new());
+}
+
+#[test]
+fn removing_an_entry_deletes_its_preview() {
+    let db = database();
+    let id = previewed(&db, NOW, b"photo");
+
+    remove(&db, &id).expect("removed");
+
+    assert_eq!(blob_keys(&db), Vec::<String>::new());
+}
+
+/// The storage time and "Clear history" delete the same way.
+#[test]
+fn deleting_the_oldest_entries_deletes_their_previews() {
+    let db = database();
+    previewed(&db, NOW, b"photo");
+
+    delete_part(&db, i64::MAX, 1).expect("deleted");
+
+    assert_eq!(blob_keys(&db), Vec::<String>::new());
+}
+
+/// A database of [`SMALL`] size holds a few contents of this many bytes.
+const LARGE: usize = 100 * 1024;
+
+#[test]
+fn a_full_database_makes_room_for_a_preview() {
+    let db = small_database(SMALL);
+    let mut newest = String::new();
+    for byte in 0..8 {
+        newest = copy(
+            &db,
+            NOW + i64::from(byte),
+            &[content(ClipFormat::Image(ImageFormat::Png), &[byte; LARGE])],
+        );
+    }
+    let held = number(&db, "SELECT count(*) FROM clipboard_entries");
+    assert!(held < 8, "the database is full: {held} entries");
+
+    let stored = insert_preview(&db, &newest, &Blob::from_bytes(&[9; 3 * LARGE]));
+
+    assert_eq!(stored, Ok(true));
+    assert!(number(&db, "SELECT count(*) FROM clipboard_entries") < held);
+}
+
+#[test]
+fn a_preview_that_would_push_out_its_own_entry_is_not_stored() {
+    let db = small_database(SMALL);
+    let oldest = copy(
+        &db,
+        NOW,
+        &[content(
+            ClipFormat::Image(ImageFormat::Png),
+            &[1; 3 * LARGE],
+        )],
+    );
+    copy_text(&db, NOW + 1, "newer");
+
+    let stored = insert_preview(&db, &oldest, &Blob::from_bytes(&[2; 4 * LARGE]));
+
+    assert_eq!(stored, Ok(false));
+    assert_eq!(number(&db, "SELECT count(*) FROM clipboard_entries"), 2);
+    assert!(!blob_keys(&db).contains(&format!("{oldest}/preview")));
 }

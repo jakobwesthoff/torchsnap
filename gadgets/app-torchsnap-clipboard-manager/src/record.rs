@@ -8,12 +8,13 @@ use std::io;
 
 use torchsnap_gadget_sdk::blobs::{Blob, BlobError};
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
+use torchsnap_gadget_sdk::images;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::content::{read_image_header, read_text_start};
+use crate::content::read_text_start;
 use crate::describe::Kind;
-use crate::describe::{Excerpt, describe};
-use crate::history::{self, NewEntry, kind_name};
+use crate::describe::{Excerpt, Picture, describe};
+use crate::history::{self, NewEntry, kind_name, picture_name};
 
 /// The hex digits of an id.
 const ID_CHARS: usize = 32;
@@ -24,25 +25,38 @@ const COMPARED_BYTES: u32 = 1024 * 1024;
 /// Records the copy that holds `contents`. One that the history holds
 /// already moves to the front. One that is only a part of the newest entry is
 /// left out.
+///
+/// The id is that of the entry whose picture needs a preview: an image entry
+/// that has none, with a picture Torchsnap can read.
 pub fn record(
     db: &SqlHandle,
     contents: &[ClipItem],
     source_app: Option<&str>,
     now: i64,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let unreadable = |error: io::Error| format!("read the copy: {error}");
 
     let id = content_id(contents).map_err(unreadable)?;
     // Before the move, or an older entry that holds just this part would come
     // to the front.
     if is_part_of_newest(db, &id, contents)? {
-        return Ok(());
+        return Ok(None);
     }
     if history::copied_again(db, &id, now, source_app)? {
-        return Ok(());
+        // A quit or a failure can have left the picture without a preview.
+        // The stored preview is asked for first, as `info` reads the picture.
+        if let Some(picture) = picture_to_preview(contents)
+            && history::stored_preview(db, &id)?.is_none()
+            && images::info(picture.content()).is_ok()
+        {
+            return Ok(Some(id));
+        }
+        return Ok(None);
     }
 
-    let description = describe(&excerpt(contents).map_err(unreadable)?);
+    let excerpt = excerpt(contents).map_err(unreadable)?;
+    let readable = excerpt.image.as_ref().is_some_and(|it| it.size.is_some());
+    let description = describe(&excerpt);
     history::insert(
         db,
         &NewEntry {
@@ -52,7 +66,20 @@ pub fn record(
             description: &description,
         },
         contents,
-    )
+    )?;
+    let wanted = readable && description.primary_format == Kind::Image;
+    Ok(wanted.then_some(id))
+}
+
+/// The picture of a copy that makes an image entry. Copied files are a files
+/// entry, whatever picture comes with them.
+fn picture_to_preview(contents: &[ClipItem]) -> Option<&ClipItem> {
+    let files = contents
+        .iter()
+        .any(|item| *item.format() == ClipFormat::Files);
+    contents
+        .iter()
+        .find(|item| !files && Kind::of(item.format()) == Kind::Image)
 }
 
 /// Whether each format of `contents` is one of the newest entry, with the
@@ -120,7 +147,12 @@ fn content_id(contents: &[ClipItem]) -> io::Result<String> {
     let mut hasher = blake3::Hasher::new();
     for item in sorted {
         let content = item.content();
-        let name = kind_name(Kind::of(item.format())).as_bytes();
+        // The same bytes under two picture formats are two copies.
+        let name = match item.format() {
+            ClipFormat::Image(format) => format!("image {}", picture_name(format)),
+            other => kind_name(Kind::of(other)).to_owned(),
+        };
+        let name = name.as_bytes();
         hasher.update(&(name.len() as u32).to_le_bytes());
         hasher.update(name);
         hasher.update(&content.size_bytes().to_le_bytes());
@@ -144,7 +176,12 @@ fn excerpt(contents: &[ClipItem]) -> io::Result<Excerpt> {
             ClipFormat::Text => excerpt.text = Some(text()?),
             ClipFormat::Html => excerpt.html = Some(text()?),
             ClipFormat::Rtf => excerpt.rtf = Some(text()?),
-            ClipFormat::Image(_) => excerpt.image = Some(read_image_header(item.content())?),
+            ClipFormat::Image(format) => {
+                excerpt.image = Some(Picture {
+                    format: format.clone(),
+                    size: images::info(item.content()).ok().map(|info| info.size),
+                });
+            }
             ClipFormat::Files => unreachable!("read above"),
         }
     }

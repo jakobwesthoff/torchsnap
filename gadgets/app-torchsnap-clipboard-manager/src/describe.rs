@@ -8,9 +8,9 @@
 use std::path::Path;
 
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
+use torchsnap_gadget_sdk::images::{ImageFormat, ImageSize};
 use torchsnap_gadget_sdk::ui::text::{clean_block_text, is_blank};
 
-use crate::content::png_dimensions;
 use crate::markup::{html_to_text, rtf_to_text};
 use crate::search::{is_accent_mark, is_separator};
 
@@ -29,8 +29,16 @@ pub struct Excerpt {
     pub files: Option<Vec<String>>,
     pub html: Option<String>,
     pub rtf: Option<String>,
-    /// The PNG, or at least its start, which holds its size.
-    pub image: Option<Vec<u8>>,
+    pub image: Option<Picture>,
+}
+
+/// What the description takes of a copied picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub format: ImageFormat,
+    /// Width and height as shown, `None` for a picture that Torchsnap cannot
+    /// read.
+    pub size: Option<ImageSize>,
 }
 
 /// A [`ClipFormat`] without the format of its picture. An entry holds one
@@ -100,11 +108,8 @@ pub fn describe(excerpt: &Excerpt) -> Description {
         (title_of_text(&names), index_text)
     } else if let Some(text) = &excerpt.text {
         (title_of_text(&cut_to_index(text)), text.clone())
-    } else if let Some(png) = &excerpt.image {
-        let title = match png_dimensions(png) {
-            Some((width, height)) => format!("Image ({width}×{height})"),
-            None => "Image".to_owned(),
-        };
+    } else if let Some(picture) = &excerpt.image {
+        let title = picture_title(picture);
         (title.clone(), title)
     } else {
         let markup = excerpt
@@ -127,6 +132,33 @@ pub fn describe(excerpt: &Excerpt) -> Description {
         primary_format,
         title,
         index_text: cut_to_index(&collapse_separators(&index_text)),
+    }
+}
+
+/// The title of a copy that holds a picture and no text: its size, or for one
+/// that Torchsnap cannot read the short name of its format.
+fn picture_title(picture: &Picture) -> String {
+    if let Some(size) = picture.size {
+        return format!("Image ({}×{})", size.width, size.height);
+    }
+    let short = match &picture.format {
+        ImageFormat::Png => "PNG".to_owned(),
+        ImageFormat::Jpeg => "JPEG".to_owned(),
+        ImageFormat::Webp => "WEBP".to_owned(),
+        ImageFormat::Gif => "GIF".to_owned(),
+        ImageFormat::Tiff => "TIFF".to_owned(),
+        ImageFormat::Bmp => "BMP".to_owned(),
+        // `image/heic`, `public.heic` and `image/svg+xml` give HEIC, HEIC and
+        // SVG.
+        ImageFormat::Other(name) => {
+            let last = name.rsplit(['/', '.']).next().unwrap_or_default();
+            last.split('+').next().unwrap_or_default().to_uppercase()
+        }
+    };
+    if short.is_empty() {
+        "Image".to_owned()
+    } else {
+        format!("Image ({short})")
     }
 }
 

@@ -3,14 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the tests of the database share: the fake's database with the
-//! gadget's migration, copies to store, what is read back and the start of
-//! a PNG.
+//! gadget's migration, copies to store, what is read back and what the fake
+//! says of a picture.
 
 use std::io::Read;
 use std::path::Path;
 
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
+use torchsnap_gadget_sdk::images::{ImageError, ImageFormat, ImageInfo, ImageSize};
 use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 
@@ -177,13 +178,15 @@ pub fn assert_in_step(db: &SqlHandle) {
     }
 }
 
-/// The start of a PNG: the signature and the IHDR chunk up to its
-/// height, which is all that `png_dimensions` reads.
-pub fn png_header(width: u32, height: u32) -> Vec<u8> {
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-    png.extend(width.to_be_bytes());
-    png.extend(height.to_be_bytes());
-    png
+/// What `images::info` says of a picture of this size.
+pub fn picture_info(width: u32, height: u32) -> Result<ImageInfo, ImageError> {
+    let size = ImageSize { width, height };
+    Ok(ImageInfo::new(ImageFormat::Png, size, false, 8, false))
+}
+
+/// The keys of every stored blob.
+pub fn blob_keys(db: &SqlHandle) -> Vec<String> {
+    db.blob_keys(None).expect("list the blobs")
 }
 
 pub fn injected() -> SqlError {

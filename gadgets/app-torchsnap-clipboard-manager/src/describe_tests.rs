@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_support::png_header;
 
 fn text(text: &str) -> Excerpt {
     Excerpt {
@@ -19,11 +18,18 @@ fn files(paths: &[&str]) -> Excerpt {
     }
 }
 
-fn image(width: u32, height: u32) -> Excerpt {
+fn picture(format: ImageFormat, size: Option<(u32, u32)>) -> Excerpt {
     Excerpt {
-        image: Some(png_header(width, height)),
+        image: Some(Picture {
+            format,
+            size: size.map(|(width, height)| ImageSize { width, height }),
+        }),
         ..Excerpt::default()
     }
+}
+
+fn image(width: u32, height: u32) -> Excerpt {
+    picture(ImageFormat::Png, Some((width, height)))
 }
 
 fn title_of(excerpt: &Excerpt) -> String {
@@ -94,13 +100,22 @@ fn an_image_shows_its_size_unless_it_has_a_text() {
 }
 
 #[test]
-fn an_image_without_a_readable_header_shows_no_size() {
-    let excerpt = Excerpt {
-        image: Some(b"not a picture".to_vec()),
-        ..Excerpt::default()
-    };
-
-    assert_eq!(title_of(&excerpt), "Image");
+fn a_picture_that_cannot_be_read_is_named_by_its_format() {
+    let other = |name: &str| ImageFormat::Other(name.to_owned());
+    for (format, expected) in [
+        (ImageFormat::Png, "Image (PNG)"),
+        (ImageFormat::Jpeg, "Image (JPEG)"),
+        (other("image/heic"), "Image (HEIC)"),
+        (other("public.heic"), "Image (HEIC)"),
+        (other("image/svg+xml"), "Image (SVG)"),
+        (other("odd/"), "Image"),
+    ] {
+        assert_eq!(
+            title_of(&picture(format.clone(), None)),
+            expected,
+            "{format:?}"
+        );
+    }
 }
 
 // ----- formats ----------------------------------------------------------
@@ -121,7 +136,7 @@ fn the_primary_format_is_files_then_image_then_markup_then_text() {
     let html = || Some("<b>text</b>".to_owned());
     let rtf = || Some("{\\rtf1 text}".to_owned());
     let paths = || Some(vec!["/tmp/a.png".to_owned()]);
-    let png = || Some(b"png".to_vec());
+    let png = || image(1, 1).image;
 
     for (excerpt, expected) in [
         (base(), Kind::Text),

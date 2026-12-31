@@ -5,6 +5,7 @@
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::images::ImageFormat;
 use torchsnap_gadget_sdk::sql_storage::{BeginMode, SqlHandle};
+use torchsnap_gadget_sdk::testing::Fakes;
 
 use super::*;
 use crate::describe::MAX_INDEX_CHARS;
@@ -143,19 +144,118 @@ fn a_list_of_files_is_split_at_its_nul_bytes() {
     assert_eq!(title(&db), "2 files: a.txt, b.txt");
 }
 
-#[test]
-fn an_image_is_titled_by_the_size_in_its_header() {
-    let db = database();
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x02".to_vec();
-    png.extend_from_slice(&[0; 100]);
+/// A copy of a picture Torchsnap can read, 3 by 2 pixels.
+fn readable(format: ImageFormat, bytes: &[u8]) -> ClipItem {
+    Fakes::current().set_image_info(bytes, picture_info(3, 2));
+    content(ClipFormat::Image(format), bytes)
+}
 
+/// Records a copy and returns the entry that needs a preview.
+fn to_preview(db: &SqlHandle, contents: &[ClipItem]) -> Option<String> {
+    record(db, contents, None, NOW).expect("the copy is recorded")
+}
+
+#[test]
+fn an_image_is_titled_by_its_size_and_needs_a_preview() {
+    let db = database();
+
+    let wanted = to_preview(&db, &[readable(ImageFormat::Jpeg, b"photo")]);
+
+    assert_eq!(wanted, Some(newest(&db)));
+    assert_eq!(title(&db), "Image (3×2)");
+}
+
+/// A picture copied from a web page comes with a text.
+#[test]
+fn a_picture_with_a_text_needs_a_preview_too() {
+    let db = database();
+    let copied = || {
+        [
+            content(ClipFormat::Text, b"caption"),
+            readable(ImageFormat::Png, b"photo"),
+        ]
+    };
+
+    let wanted = to_preview(&db, &copied());
+    let again = to_preview(&db, &copied());
+
+    let id = newest(&db);
+    assert_eq!((wanted, again), (Some(id.clone()), Some(id)));
+    assert_eq!(title(&db), "caption");
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_needs_no_preview() {
+    let db = database();
+    let heic = ClipFormat::Image(ImageFormat::Other("image/heic".to_owned()));
+
+    let wanted = to_preview(&db, &[content(heic.clone(), b"photo")]);
+    let again = to_preview(&db, &[content(heic, b"photo")]);
+
+    assert_eq!((wanted, again), (None, None));
+    assert_eq!(title(&db), "Image (HEIC)");
+}
+
+#[test]
+fn files_with_a_picture_need_no_preview() {
+    let db = database();
+    let copied = || {
+        [
+            content(ClipFormat::Files, b"/tmp/a.png"),
+            readable(ImageFormat::Png, b"icon"),
+        ]
+    };
+
+    let wanted = to_preview(&db, &copied());
+    let again = to_preview(&db, &copied());
+
+    assert_eq!((wanted, again), (None, None));
+}
+
+#[test]
+fn a_picture_copied_again_needs_a_preview_only_while_it_has_none() {
+    let db = database();
+    let copied = || [readable(ImageFormat::Png, b"photo")];
+    let id = to_preview(&db, &copied()).expect("a new picture");
+
+    assert_eq!(to_preview(&db, &copied()), Some(id.clone()));
+
+    history::insert_preview(&db, &id, &Blob::from_bytes(b"small")).expect("stored");
+    assert_eq!(to_preview(&db, &copied()), None);
+}
+
+#[test]
+fn the_same_bytes_under_another_picture_format_are_another_entry() {
+    let db = database();
+
+    let png = copy(&db, NOW, &[readable(ImageFormat::Png, b"photo")]);
+    let jpeg = copy(&db, NOW, &[readable(ImageFormat::Jpeg, b"photo")]);
+
+    assert_ne!(png, jpeg);
+    assert_eq!(entries(&db), 2);
+}
+
+#[test]
+fn a_part_with_another_picture_format_is_an_entry_of_its_own() {
+    let db = database();
     copy(
         &db,
         NOW,
-        &[content(ClipFormat::Image(ImageFormat::Png), &png)],
+        &[text("apple"), readable(ImageFormat::Png, b"photo")],
     );
 
-    assert_eq!(title(&db), "Image (3×2)");
+    copy(&db, NOW, &[readable(ImageFormat::Jpeg, b"photo")]);
+    assert_eq!(entries(&db), 2);
+
+    // A part in the newest entry's own format is left out.
+    copy(
+        &db,
+        NOW,
+        &[text("pear"), readable(ImageFormat::Png, b"other")],
+    );
+    let wanted = to_preview(&db, &[readable(ImageFormat::Png, b"other")]);
+    assert_eq!(wanted, None);
+    assert_eq!(entries(&db), 3);
 }
 
 #[test]

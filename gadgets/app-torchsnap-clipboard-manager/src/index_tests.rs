@@ -95,7 +95,7 @@ type Change = fn(&SqlHandle, &str) -> Result<(), String>;
 #[test]
 fn a_change_that_overwrites_leaves_the_fast_way_for_the_rest() {
     let changes: [Change; 3] = [
-        |db, _| record(db, &[text("apple")], None, NOW),
+        |db, _| record(db, &[text("apple")], None, NOW).map(drop),
         |db, apple| bring_to_front(db, apple, NOW),
         |db, apple| remove(db, apple),
     ];

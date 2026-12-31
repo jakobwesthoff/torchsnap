@@ -4,13 +4,16 @@
 
 use std::path::Path;
 use std::time::Duration;
-use torchsnap_gadget_sdk::images::ImageFormat;
+use torchsnap_gadget_sdk::images::{ImageError, ImageFormat, ImageSize, TransformedImage};
 
 use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
+use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle, SqlValue};
-use torchsnap_gadget_sdk::testing::{self, ClipboardCopy, Fakes, TestGadget, TestSession};
+use torchsnap_gadget_sdk::testing::{
+    self, ClipboardCopy, Fakes, StartedRequest, TestGadget, TestSession,
+};
 use torchsnap_gadget_sdk::time;
 use torchsnap_gadget_ui::ui::Primitive;
 
@@ -18,7 +21,8 @@ use super::*;
 use crate::history;
 use crate::statistics::{self, StatisticsView};
 use crate::test_support::{
-    DAY, assert_in_step, blob_of, column, copy_text, found, number, small_gadget,
+    DAY, assert_in_step, blob_keys, blob_of, column, copy_text, found, number, picture_info,
+    small_gadget,
 };
 use crate::view::HistoryView;
 
@@ -993,6 +997,149 @@ fn a_full_database_makes_room_for_a_copy_that_waits_between_others() {
     ));
 
     let titles = titles(&db);
-    assert_eq!(titles[titles.len() - 3..], ["first", "Image", "third"]);
+    assert_eq!(
+        titles[titles.len() - 3..],
+        ["first", "Image (PNG)", "third"]
+    );
     assert!(warnings().is_empty());
+}
+
+// =========================================================
+// Previews
+// =========================================================
+
+/// A copy of the picture `bytes`, 3 by 2 pixels, which Torchsnap can read.
+fn readable_picture(bytes: &[u8]) -> ClipboardCopy {
+    Fakes::current().set_image_info(bytes, picture_info(3, 2));
+    ClipboardCopy {
+        image: Some((ImageFormat::Jpeg, bytes.to_vec())),
+        ..ClipboardCopy::default()
+    }
+}
+
+/// What the gadget waits for, as the fake names it.
+fn waiting() -> Vec<String> {
+    testing::pending()
+        .into_iter()
+        .map(|request| request.target)
+        .collect()
+}
+
+fn answer_with_a_preview(gadget: &mut TestGadget<ClipboardGadget>) {
+    let preview = TransformedImage::new(
+        Blob::from_bytes(b"small"),
+        ImageSize {
+            width: 3,
+            height: 2,
+        },
+    );
+    drop(testing::answer_transform(gadget, 0, Ok(preview)));
+}
+
+#[test]
+fn a_copied_picture_is_stored_first_and_gets_its_preview_from_the_answer() {
+    let (mut gadget, db) = started();
+
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+
+    let id = column(&db, "SELECT id FROM clipboard_entries").remove(0);
+    assert_eq!(blob_keys(&db), [format!("{id}/image")]);
+    assert_eq!(waiting(), ["webp-lossy"]);
+
+    let before = Fakes::current().notified().len();
+    answer_with_a_preview(&mut gadget);
+
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+    assert_eq!(
+        blob_keys(&db),
+        [format!("{id}/image"), format!("{id}/preview")]
+    );
+    assert!(warnings().is_empty());
+}
+
+#[test]
+fn each_picture_of_waiting_copies_gets_a_preview() {
+    let (mut gadget, db) = started();
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![readable_picture(b"one"), readable_picture(b"two")],
+    ));
+    answer_with_a_preview(&mut gadget);
+    answer_with_a_preview(&mut gadget);
+
+    assert_eq!(blob_keys(&db).len(), 4);
+}
+
+#[test]
+fn a_preview_that_cannot_be_made_is_logged_and_made_at_the_next_copy() {
+    let (mut gadget, db) = started();
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+
+    let failure = ImageError::Other("broken".to_owned());
+    drop(testing::answer_transform(&mut gadget, 0, Err(failure)));
+
+    assert_eq!(entries(&db), 1);
+    assert_eq!(blob_keys(&db).len(), 1);
+    let logged = warnings();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].contains("make the preview of a copied picture: ")
+            && logged[0].contains("broken"),
+        "{logged:?}"
+    );
+
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+    answer_with_a_preview(&mut gadget);
+    assert_eq!(blob_keys(&db).len(), 2);
+}
+
+#[test]
+fn a_picture_copied_again_while_its_preview_is_made_gets_one() {
+    let (mut gadget, db) = started();
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+    while !waiting().is_empty() {
+        answer_with_a_preview(&mut gadget);
+    }
+
+    assert_eq!(blob_keys(&db).len(), 2);
+    let logged = warnings();
+    assert!(logged.is_empty(), "{logged:?}");
+}
+
+#[test]
+fn a_picture_removed_before_its_preview_arrives_leaves_no_blob() {
+    let (mut gadget, db) = started();
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+    let id = column(&db, "SELECT id FROM clipboard_entries").remove(0);
+    history::remove(&db, &id).expect("removed");
+
+    let before = Fakes::current().notified().len();
+    answer_with_a_preview(&mut gadget);
+
+    assert_eq!(blob_keys(&db), Vec::<String>::new());
+    assert!(notified_since(before).is_empty());
+    assert!(warnings().is_empty());
+}
+
+/// The detail draws a tall picture across its full width too, so the bounds
+/// must not make its preview narrow.
+#[test]
+fn a_preview_is_asked_for_with_room_for_a_tall_picture() {
+    let (mut gadget, _db) = started();
+
+    drop(testing::copy(&mut gadget, readable_picture(b"photo")));
+
+    let started = Fakes::current().started_requests();
+    let [(_, StartedRequest::Transform { output, fit_within })] = &started[..] else {
+        panic!("one transformation, got {started:?}");
+    };
+    assert_eq!(*output, OutputFormat::WebpLossy(85));
+    let bounds = ImageSize {
+        width: 1200,
+        height: 4096,
+    };
+    assert_eq!(*fit_within, Some(bounds));
 }

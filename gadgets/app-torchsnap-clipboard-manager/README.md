@@ -17,11 +17,13 @@ among them, type more of its text, so that fewer entries match.
   folders too.
 - A copy that holds only HTML or RTF is found by the text inside the
   markup.
+- A copy that holds a picture and no text is titled by the picture's size,
+  such as "Image (3840×2160)", or by its format when Torchsnap can't read it.
 - A search word of three or more characters matches any part of a word. A
   shorter one matches only the start of a word.
 
-The entry you select shows beside the list: its text, its files or its
-picture, with its type and the time you copied it. "Copy to Clipboard" puts
+The entry you select shows beside the list: its text, its files or a preview
+of its picture, with its type and the time you copied it. "Copy to Clipboard" puts
 it back on the clipboard in every format it had and closes the launcher.
 Unless you turn that off in the settings, the entry then moves to the top of
 the list. "Remove" deletes it.
@@ -38,6 +40,9 @@ title and its search text. The content is stored next to it as blobs, one
 for each format of the copy. A blob is binary content that the database
 keeps under a key.
 
+- A picture has a small copy beside it, its preview. The gadget makes it with
+  the `images` interface right after it stored the entry, so the preview shows
+  a moment later. A picture that got none gets one when you copy it again.
 - When you copy something the history already holds, its entry moves to the
   top of the list.
 - A copy with fewer formats than the newest entry, all of them in that entry
@@ -68,6 +73,8 @@ change is about.
 - To change which copies are recorded, when entries expire, when the
   database is cleaned up or when a pasted entry moves to the top, look at
   `src/lib.rs`. The settings page is declared in `manifest.toml`.
+- To change the size or format of a preview, look at `src/lib.rs`.
+  `src/record.rs` decides which copies get one.
 - To change the statistics on that page, look at `src/statistics.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.

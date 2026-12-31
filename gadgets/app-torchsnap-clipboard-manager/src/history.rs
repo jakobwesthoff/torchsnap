@@ -138,6 +138,17 @@ pub fn blob_key(id: &str, kind: Kind) -> String {
     format!("{id}/{}", kind_name(kind))
 }
 
+/// The key of the preview of the picture of the entry `id`.
+pub fn preview_key(id: &str) -> String {
+    format!("{id}/preview")
+}
+
+/// The preview of the picture of the entry `id`, `None` without one.
+pub fn stored_preview(db: &SqlHandle, id: &str) -> Result<Option<Blob>, String> {
+    db.open_blob(&preview_key(id))
+        .map_err(failed("open the preview of the picture"))
+}
+
 // =========================================================
 // Storing and moving
 // =========================================================
@@ -218,10 +229,10 @@ fn move_to_front(
 pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result<(), String> {
     const ENTRY: &str = "insert the entry";
     let content_of = |format: &ClipFormat| {
-        failed(format!(
+        format!(
             "insert the content of the {} format",
             kind_name(Kind::of(format))
-        ))
+        )
     };
 
     let transaction = db.begin(BeginMode::Immediate).map_err(failed(ENTRY))?;
@@ -232,25 +243,8 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
     // need more room for the index than is kept free.
     for item in contents {
         let key = blob_key(entry.id, Kind::of(item.format()));
-        while let Err(error) = transaction.put_blob(&key, item.content()) {
-            if !matches!(error, SqlError::Full(_)) {
-                return Err(content_of(item.format())(error));
-            }
-            match delete_oldest(&transaction, i64::MAX, 1) {
-                Ok(0) => return Err(content_of(item.format())(error)),
-                Ok(_) => {}
-                // On a full disk SQLite has rolled the transaction back, and
-                // the host then refuses the delete. The first error names the
-                // cause.
-                Err(refused) => {
-                    return Err(format!(
-                        "{}; {}",
-                        content_of(item.format())(error),
-                        failed("delete the oldest entry")(refused)
-                    ));
-                }
-            }
-        }
+        put_blob_making_room(&transaction, &key, item.content())
+            .map_err(failed(content_of(item.format())))?;
     }
 
     transaction
@@ -284,10 +278,60 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
                     SqlValue::from(integer(item.content().size_bytes())),
                 ],
             )
-            .map_err(content_of(item.format()))?;
+            .map_err(failed(content_of(item.format())))?;
     }
 
     transaction.commit().map_err(failed(ENTRY))
+}
+
+/// Stores `content` as the preview of the picture of the entry `id`, and
+/// makes room for it like [`insert`]. `false` when the history holds no such
+/// entry, also when making room would delete it: nothing changes then.
+pub fn insert_preview(db: &SqlHandle, id: &str, content: &Blob) -> Result<bool, String> {
+    const PREVIEW: &str = "insert the preview of the picture";
+
+    let transaction = db.begin(BeginMode::Immediate).map_err(failed(PREVIEW))?;
+    put_blob_making_room(&transaction, &preview_key(id), content).map_err(failed(PREVIEW))?;
+    // Asked after the blob, as making room may delete this very entry.
+    let held = transaction
+        .query(
+            "SELECT 1 FROM clipboard_content WHERE entry_id = ?1 AND format = 'image'",
+            &[SqlValue::from(id)],
+        )
+        .map_err(failed(PREVIEW))?;
+    if held.is_empty() {
+        // Dropping the transaction rolls it back.
+        return Ok(false);
+    }
+    transaction.commit().map_err(failed(PREVIEW))?;
+    Ok(true)
+}
+
+/// Puts `content` into the blob `key`. In a full database the oldest entries
+/// make room.
+fn put_blob_making_room(
+    transaction: &Transaction,
+    key: &str,
+    content: &Blob,
+) -> Result<(), String> {
+    while let Err(error) = transaction.put_blob(key, content) {
+        if !matches!(error, SqlError::Full(_)) {
+            return Err(error.to_string());
+        }
+        match delete_oldest(transaction, i64::MAX, 1) {
+            Ok(0) => return Err(error.to_string()),
+            Ok(_) => {}
+            // On a full disk SQLite has rolled the transaction back, and the
+            // host then refuses the delete. The first error names the cause.
+            Err(refused) => {
+                return Err(format!(
+                    "{error}; {}",
+                    failed("delete the oldest entry")(refused)
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The content of one format of the entry `id`, `None` without it.
@@ -391,8 +435,12 @@ fn delete_blobs(
     params: &[SqlValue],
 ) -> Result<(), SqlError> {
     for row in transaction.query(select, params)? {
-        let key = blob_key(&column_text(&row, 0), column_kind(&row, 1));
-        transaction.delete_blob(&key)?;
+        let (id, kind) = (column_text(&row, 0), column_kind(&row, 1));
+        transaction.delete_blob(&blob_key(&id, kind))?;
+        // A preview has no row of its own.
+        if kind == Kind::Image {
+            transaction.delete_blob(&preview_key(&id))?;
+        }
     }
     Ok(())
 }
@@ -487,6 +535,7 @@ pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
         .iter()
         .map(|row| (column_kind(row, 0), column_count(row, 1)))
         .collect();
+    // Previews have no rows, so this is the size of what the user copied.
     let total_size_bytes = db
         .query_one(
             "SELECT COALESCE(SUM(size_bytes), 0) FROM clipboard_content",

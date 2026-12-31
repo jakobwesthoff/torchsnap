@@ -22,6 +22,8 @@ Amended by [124. Leave out a copy that is a part of the newest entry](0124-leave
 
 Amended by [131. Clear the clipboard history in parts and list 262,144 entries](0131-clear-the-clipboard-history-in-parts-and-list-262-144-entries.md): "Clear history" deletes in parts and not in one transaction, a copy made after it stays unless it falls in the same second as the newest entry, and a list holds 262,144 entries.
 
+Amended by [134. Keep a small preview beside each picture of the clipboard history](0134-keep-a-small-preview-beside-each-picture-of-the-clipboard-history.md): an image entry holds a preview blob beside its content, and a files entry shows no picture.
+
 ## Context
 
 The clipboard history was compiled into the app, in the crate

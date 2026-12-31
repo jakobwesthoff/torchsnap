@@ -5,20 +5,20 @@
 //! The pane beside the list: what the selected entry holds, and facts about
 //! it.
 //!
-//! The pane names a stored picture by the key of its blob, and the host reads
-//! and scales it. The gadget itself reads the start of a text, the header of
-//! a picture and the list of files.
+//! The pane names the preview of a picture by the key of its blob, and the
+//! host reads and draws it. The gadget itself reads the start of a text and the
+//! list of files, and asks the host for the size of a picture.
 
 use std::path::Path;
 
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
-use torchsnap_gadget_sdk::limits::MAX_STORED_IMAGE_BYTES;
+use torchsnap_gadget_sdk::images;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::content::{png_dimensions, read_image_header, read_text_start};
+use crate::content::read_text_start;
 use crate::describe::{Kind, counted, format_label};
-use crate::history::{self, Entry, blob_key};
+use crate::history::{self, Entry, preview_key};
 use crate::view::HistoryMsg;
 
 /// The most files the pane lists; it counts the rest below them.
@@ -35,15 +35,12 @@ enum Body {
     /// here, as a tree is built again at every key press.
     Text(ui::Block),
     Image {
-        /// The key of the picture's blob. `None` for one too large for the
-        /// host to draw.
-        picture: Option<String>,
-        /// Width and height, `None` when the header cannot be read.
+        /// The key of the preview, `None` while there is none.
+        preview: Option<String>,
+        /// Width and height, `None` for a picture Torchsnap cannot read.
         size: Option<(u32, u32)>,
     },
     Files {
-        /// The key of the icon the copy carries.
-        icon: Option<String>,
         /// The paths the pane lists.
         listed: Vec<String>,
         /// How many files the copy holds.
@@ -67,32 +64,16 @@ pub fn load(db: &SqlHandle, id: &str) -> Result<Option<Detail>, String> {
     Ok(Some(Detail { entry, body }))
 }
 
-/// The size of the entry's content of `format`.
-fn size_of(entry: &Entry, kind: Kind) -> Option<u64> {
-    entry
-        .formats
-        .iter()
-        .find(|(stored, _)| Kind::of(stored) == kind)
-        .map(|&(_, size)| size)
-}
-
-/// The key of the entry's picture, unless it has none or the host would not
-/// draw one of its size.
-fn drawable_picture(entry: &Entry) -> Option<String> {
-    size_of(entry, Kind::Image)
-        .filter(|&size| size <= MAX_STORED_IMAGE_BYTES)
-        .map(|_| blob_key(&entry.id, Kind::Image))
-}
-
 fn image_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
     let Some(content) = history::stored_content(db, &entry.id, Kind::Image)? else {
         return Ok(Body::Missing);
     };
-    let header = read_image_header(&content)
-        .map_err(|error| format!("read the size of the image: {error}"))?;
+    let preview = history::stored_preview(db, &entry.id)?.map(|_| preview_key(&entry.id));
     Ok(Body::Image {
-        picture: drawable_picture(entry),
-        size: png_dimensions(&header),
+        preview,
+        size: images::info(&content)
+            .ok()
+            .map(|info| (info.size.width, info.size.height)),
     })
 }
 
@@ -109,7 +90,6 @@ fn files_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
     paths.truncate(MAX_FILE_FACTS);
     paths.shrink_to_fit();
     Ok(Body::Files {
-        icon: drawable_picture(entry),
         listed: paths,
         count,
     })
@@ -187,15 +167,11 @@ impl Detail {
                 ..ui::Code::new("text", text.clone())
             })],
             Body::Image {
-                picture: Some(key),
+                preview: Some(key),
                 size,
             } => vec![full_width(picture_of(key, "Copied image"), *size)],
-            Body::Files {
-                icon,
-                listed,
-                count,
-            } => file_list(icon.as_deref(), listed, *count),
-            Body::Image { picture: None, .. } | Body::Missing => vec![muted("No preview")],
+            Body::Files { listed, count } => file_list(listed, *count),
+            Body::Image { preview: None, .. } | Body::Missing => vec![muted("No preview")],
         }
     }
 
@@ -282,13 +258,9 @@ fn full_width(
     })
 }
 
-/// The copied files, each by its name and folder, under the icon of the copy
-/// and their count.
-fn file_list(
-    icon: Option<&str>,
-    listed: &[String],
-    count: usize,
-) -> Vec<ui::Primitive<HistoryMsg>> {
+/// The copied files, each by its name and folder, under an icon and their
+/// count.
+fn file_list(listed: &[String], count: usize) -> Vec<ui::Primitive<HistoryMsg>> {
     let facts = listed
         .iter()
         .map(|path| {
@@ -301,16 +273,13 @@ fn file_list(
             }
         })
         .collect();
-    let icon = match icon {
-        Some(key) => picture_of(key, "File icon"),
-        None => ui::Primitive::from(ui::primitives::IconProps {
-            icon: Icon::Hero("document-duplicate".into()),
-            size: ui::tokens::IconSize::Lg,
-            color: ui::tokens::Color::Text,
-            color_in: Default::default(),
-            label: None,
-        }),
-    };
+    let icon = ui::Primitive::from(ui::primitives::IconProps {
+        icon: Icon::Hero("document-duplicate".into()),
+        size: ui::tokens::IconSize::Lg,
+        color: ui::tokens::Color::Text,
+        color_in: Default::default(),
+        label: None,
+    });
     let mut list = vec![
         icon,
         muted(&counted(count, "file", "files")),

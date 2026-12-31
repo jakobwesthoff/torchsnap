@@ -2,7 +2,7 @@
 title: "Show a preview of copied HEIC pictures on macOS"
 kind: feature
 component: platform
-status: blocked
+status: needs-discussion
 origin: discussion
 tags: [ux]
 ---
@@ -29,7 +29,3 @@ The limits on side length, pixels and memory hold for this path too. They are ch
 ## Decisions
 
 - 2026-12-31, user: pictures in a format we cannot read are kept without a preview for now. The preview through macOS comes later.
-
-## Relations
-
-- Blocked by: the host interface `images`, which is not on `main` yet

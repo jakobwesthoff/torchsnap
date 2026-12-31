@@ -67,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The clipboard history shows a small preview of each copied picture, also of a
+  photo with dozens of megapixels. It appears a moment after the copy, and
+  pasting still gives the picture as you copied it.
+- On macOS, copied files show a file icon in the clipboard history, no longer
+  the picture Finder copies with them.
 - While a gadget starts, you can't change its switch in Settings. If the start
   takes longer than a second, Settings show "Starting `<name>`...". You can
   change other settings meanwhile.

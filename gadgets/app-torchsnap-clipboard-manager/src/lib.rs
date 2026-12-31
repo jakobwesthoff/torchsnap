@@ -24,8 +24,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::clipboard_watch;
+use torchsnap_gadget_sdk::images::{self, ImageSize, OutputFormat};
 use torchsnap_gadget_sdk::prelude::*;
 
+use describe::Kind;
 use statistics::{Changed, StatisticsView};
 use view::{HistoryMsg, HistoryView};
 
@@ -44,6 +46,15 @@ const RETENTION_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// How long a clean-up waits, so that the settings page shows that it runs
 /// and a slider that is still moving starts it once.
 const CLEANUP_DELAY: Duration = Duration::from_secs(1);
+
+/// The bounds a preview fits within. The width is what counts, as the detail
+/// draws a picture across its pane, and 1200 pixels are enough for that on a
+/// screen of high density. The height leaves room for a tall picture, which
+/// the detail draws down to an aspect of 0.25 (`ui::ASPECT`).
+const PREVIEW_SIZE: ImageSize = ImageSize {
+    width: 1200,
+    height: 4096,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Msg {
@@ -94,10 +105,7 @@ impl Gadget for ClipboardGadget {
             GadgetEvent::Msg(Msg::OpenHistory) | GadgetEvent::Shortcut(_) => {
                 Cmd::open_view(ViewRequest::new::<HistoryView>())
             }
-            GadgetEvent::ClipboardChanged => {
-                record_waiting_copies();
-                Cmd::none()
-            }
+            GadgetEvent::ClipboardChanged => record_waiting_copies(),
             GadgetEvent::Msg(Msg::Pasted(id)) => entry_pasted(id),
             GadgetEvent::SettingChanged { key, .. } if key == RETENTION_KEY => {
                 self.cleaning = true;
@@ -249,9 +257,12 @@ fn start_clean_up() -> Cmd<Msg> {
 ///
 /// The loop drops each copy before it takes the next. A copy can hold
 /// 512 MiB, and the host stops a gadget that holds more than 1 GiB of them.
-fn record_waiting_copies() {
+///
+/// The command makes the previews of the stored pictures.
+fn record_waiting_copies() -> Cmd<Msg> {
     let db = sql_storage::connection();
     let mut stored = false;
+    let mut previews = Vec::new();
     for change in clipboard_watch::waiting_changes() {
         match record::record(
             &db,
@@ -259,7 +270,10 @@ fn record_waiting_copies() {
             change.source_app.as_deref(),
             time::now_unix_seconds(),
         ) {
-            Ok(()) => stored = true,
+            Ok(wanted) => {
+                stored = true;
+                previews.extend(wanted.map(preview_task));
+            }
             // A copy that cannot be stored must not take the next ones with it.
             Err(error) => warn!("store the captured clipboard entry: {error}"),
         }
@@ -267,6 +281,28 @@ fn record_waiting_copies() {
     if stored {
         history_changed();
     }
+    Cmd::batch(previews)
+}
+
+/// Makes the preview of the picture of the entry `id` in the background.
+fn preview_task(id: String) -> Cmd<Msg> {
+    Cmd::run(format!("preview:{id}"), make_preview(id))
+}
+
+async fn make_preview(id: String) -> Result<(), String> {
+    // Read from the database, so that no copy stays in memory. It is gone
+    // when the entry was deleted meanwhile.
+    let original = history::stored_content(&sql_storage::connection(), &id, Kind::Image)?;
+    let Some(original) = original else {
+        return Ok(());
+    };
+    let preview = images::transform(&original, OutputFormat::WebpLossy(85), Some(PREVIEW_SIZE))
+        .await
+        .map_err(|error| format!("make the preview of a copied picture: {error}"))?;
+    if history::insert_preview(&sql_storage::connection(), &id, &preview.content)? {
+        history_changed();
+    }
+    Ok(())
 }
 
 /// Lets a pasted entry come to the front, unless the user turned that off.

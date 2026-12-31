@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::images::ImageFormat;
-use torchsnap_gadget_sdk::limits::MAX_STORED_IMAGE_BYTES;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
 use torchsnap_gadget_sdk::testing::{self, Fakes, TestGadget, TestSession};
 use torchsnap_gadget_ui::ui::primitives::{Alt, DivProps, ImageSource};
 use torchsnap_gadget_ui::ui::tokens::{Color, Family, ImageFit};
@@ -15,7 +15,7 @@ use torchsnap_gadget_ui::ui::{Edges, Primitive, Size, Space};
 
 use crate::ClipboardGadget;
 use crate::history;
-use crate::test_support::{content, copy, copy_text, drop_blob};
+use crate::test_support::{content, copy, copy_text, drop_blob, picture_info};
 use crate::view::{HistoryMsg, HistoryView};
 
 const COPIED: i64 = 1_793_527_200;
@@ -35,40 +35,34 @@ fn selected(gadget: &TestGadget<ClipboardGadget>, id: &str) -> TestSession<Histo
     session
 }
 
-/// The start of a PNG, which holds its size. The gadget decodes no pixels.
-fn png(width: u32, height: u32) -> Vec<u8> {
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-    png.extend(width.to_be_bytes());
-    png.extend(height.to_be_bytes());
-    png
-}
-
-fn copy_image(db: &SqlHandle, width: u32, height: u32) -> String {
+/// A copy of a picture Torchsnap can read, without a preview yet.
+fn copy_picture(db: &SqlHandle, width: u32, height: u32) -> String {
+    let bytes = format!("{width} by {height}");
+    Fakes::current().set_image_info(bytes.as_str(), picture_info(width, height));
     copy(
         db,
         COPIED,
         &[content(
             ClipFormat::Image(ImageFormat::Png),
-            &png(width, height),
+            bytes.as_bytes(),
         )],
     )
 }
 
-fn files(paths: &[&str]) -> ClipItem {
-    ClipItem::files(paths)
+/// A picture of this size whose preview is stored.
+fn copy_image(db: &SqlHandle, width: u32, height: u32) -> String {
+    let id = copy_picture(db, width, height);
+    store_preview(db, &id);
+    id
 }
 
-/// Says that the stored content of `format` is `bytes` long, so that no test
-/// has to store so much.
-fn claim_size(db: &SqlHandle, format: &str, bytes: u64) {
-    db.execute(
-        "UPDATE clipboard_content SET size_bytes = ?1 WHERE format = ?2",
-        &[
-            SqlValue::from(i64::try_from(bytes).expect("fits")),
-            SqlValue::from(format),
-        ],
-    )
-    .expect("update the size");
+fn store_preview(db: &SqlHandle, id: &str) {
+    let stored = history::insert_preview(db, id, &Blob::from_bytes(b"small"));
+    assert_eq!(stored, Ok(true));
+}
+
+fn files(paths: &[&str]) -> ClipItem {
+    ClipItem::files(paths)
 }
 
 /// The parts of the detail the view sends: its root, its scroll area, the
@@ -358,7 +352,7 @@ fn the_shown_entry_copied_again_shows_its_new_time_and_keeps_its_picture() {
     copy(
         &db,
         COPIED + 60,
-        &[content(ClipFormat::Image(ImageFormat::Png), &png(20, 10))],
+        &[content(ClipFormat::Image(ImageFormat::Png), b"20 by 10")],
     );
     let cmd = session.notify(&HistoryMsg::Changed);
 
@@ -525,47 +519,24 @@ fn a_files_entry_lists_at_most_64_files_and_counts_the_rest() {
 }
 
 #[test]
-fn a_files_entry_shows_its_finder_icon_as_its_preview() {
+fn a_files_entry_shows_the_file_icon_also_with_a_picture() {
     let (gadget, db) = started();
     let id = copy(
         &db,
         COPIED,
         &[
             files(&["/tmp/x/a.txt"]),
-            content(ClipFormat::Image(ImageFormat::Png), &png(32, 32)),
+            content(ClipFormat::Image(ImageFormat::Png), b"icon"),
         ],
     );
 
     let shown = lines(&selected(&gadget, &id));
 
-    assert_eq!(
-        shown[..3],
-        [
-            format!("image {id}/image \"File icon\""),
-            "text 1 file".to_owned(),
-            "fact a.txt: /tmp/x".into(),
-        ]
-    );
+    assert_eq!(shown[0], file_icon());
     assert!(
         !shown.iter().any(|line| line.starts_with("fact Size")),
         "{shown:?}"
     );
-}
-
-#[test]
-fn an_icon_too_large_for_the_host_to_draw_gives_way_to_the_file_icon() {
-    let (gadget, db) = started();
-    let id = copy(
-        &db,
-        COPIED,
-        &[
-            files(&["/tmp/x/a.txt"]),
-            content(ClipFormat::Image(ImageFormat::Png), &png(32, 32)),
-        ],
-    );
-    claim_size(&db, "image", MAX_STORED_IMAGE_BYTES + 1);
-
-    assert_eq!(lines(&selected(&gadget, &id))[0], file_icon());
 }
 
 // =========================================================
@@ -580,7 +551,7 @@ fn an_image_names_its_stored_picture_and_its_size() {
     assert_eq!(
         lines(&selected(&gadget, &id)),
         [
-            format!("image {id}/image \"Copied image\""),
+            format!("image {id}/preview \"Copied image\""),
             "divider".into(),
             "fact Type: Image".into(),
             "fact Copied: <time>".into(),
@@ -610,6 +581,24 @@ fn an_image_takes_the_full_width_at_its_own_aspect_and_shows_whole() {
     );
 }
 
+/// `record` asks for no preview of such a picture, so this one is stored by
+/// hand.
+#[test]
+fn a_preview_of_a_picture_that_cannot_be_read_takes_a_square_box() {
+    let (gadget, db) = started();
+    let id = copy(
+        &db,
+        COPIED,
+        &[content(ClipFormat::Image(ImageFormat::Png), b"damaged")],
+    );
+    store_preview(&db, &id);
+
+    let session = selected(&gadget, &id);
+
+    let frame = image_box(&session);
+    assert_eq!(frame.sizing.aspect, Some(1.0));
+}
+
 #[test]
 fn a_tall_image_past_the_narrowest_aspect_a_box_takes_fits_whole_into_it() {
     let (gadget, db) = started();
@@ -626,35 +615,35 @@ fn a_tall_image_past_the_narrowest_aspect_a_box_takes_fits_whole_into_it() {
 }
 
 #[test]
-fn an_image_whose_size_cannot_be_read_gets_a_square_box_and_no_size() {
+fn a_picture_shows_no_preview_until_it_has_one() {
     let (gadget, db) = started();
-    let id = copy(
-        &db,
-        COPIED,
-        &[content(
-            ClipFormat::Image(ImageFormat::Png),
-            b"not a picture",
-        )],
+    let id = copy_picture(&db, 800, 450);
+    let mut session = selected(&gadget, &id);
+    assert_eq!(
+        lines(&session),
+        [
+            "text No preview",
+            "divider",
+            "fact Type: Image",
+            "fact Copied: <time>",
+            "fact Size: 800 × 450",
+        ]
     );
-    let session = selected(&gadget, &id);
 
-    let shown = lines(&session);
-    assert_eq!(shown[0], format!("image {id}/image \"Copied image\""));
-    assert!(
-        !shown.iter().any(|line| line.starts_with("fact Size")),
-        "{shown:?}"
+    store_preview(&db, &id);
+    drop(session.notify(&HistoryMsg::Changed));
+
+    assert_eq!(
+        lines(&session)[0],
+        format!("image {id}/preview \"Copied image\"")
     );
-    assert_eq!(image_box(&session).sizing.aspect, Some(1.0));
 }
 
 #[test]
-fn an_image_too_large_for_the_host_to_draw_has_no_preview() {
+fn a_picture_that_cannot_be_read_has_no_preview_and_no_size() {
     let (gadget, db) = started();
-    let id = copy_image(&db, 800, 450);
-    claim_size(&db, "image", MAX_STORED_IMAGE_BYTES);
-    assert!(lines(&selected(&gadget, &id))[0].starts_with("image "));
-
-    claim_size(&db, "image", MAX_STORED_IMAGE_BYTES + 1);
+    let heic = ClipFormat::Image(ImageFormat::Other("image/heic".to_owned()));
+    let id = copy(&db, COPIED, &[content(heic, b"photo")]);
 
     assert_eq!(
         lines(&selected(&gadget, &id)),
@@ -663,7 +652,6 @@ fn an_image_too_large_for_the_host_to_draw_has_no_preview() {
             "divider",
             "fact Type: Image",
             "fact Copied: <time>",
-            "fact Size: 800 × 450",
         ]
     );
     assert!(Fakes::current().take_messages(Level::Warn).is_empty());
