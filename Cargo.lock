@@ -7951,7 +7951,6 @@ dependencies = [
  "tokio",
  "torchsnap-base",
  "torchsnap-gadget-manifest",
- "torchsnap-test-support",
 ]
 
 [[package]]

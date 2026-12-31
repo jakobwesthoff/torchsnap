@@ -56,7 +56,6 @@ torchsnap-gadget-host = { path = "../torchsnap-gadget-host" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
-torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 torchsnap-install = { path = "../torchsnap-install" }
 torchsnap-markdown = { path = "../torchsnap-markdown" }
 torchsnap-platform = { path = "../torchsnap-platform" }
@@ -89,6 +88,8 @@ torchsnap-app = { path = ".", features = ["test-support"] }
 # gadgets without the compile helper.
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
+# The documentation gallery, a test, draws a gadget tree as the host reads it.
+torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 
 [lints.clippy]
 unwrap_used = "deny"
