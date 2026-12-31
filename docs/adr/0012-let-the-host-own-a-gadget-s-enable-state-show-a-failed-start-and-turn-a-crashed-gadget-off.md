@@ -18,6 +18,8 @@ Amended by [108. Wait for the disable of every running gadget at exit](0108-wait
 
 Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md): a crashed gadget starts again by itself, and only its fourth crash within an hour turns it off.
 
+Amended by [129. Keep the user's switch when a gadget crashes](0129-keep-the-user-s-switch-when-a-gadget-crashes.md): a crash leaves `enabled.<id>` as the user set it, so the gadget is off only until Torchsnap starts again, and Settings show the crash beside a switch that is on.
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and

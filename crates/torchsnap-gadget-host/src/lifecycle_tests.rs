@@ -536,7 +536,7 @@ fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
 }
 
 #[test]
-fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
+fn turning_a_crashed_gadget_off_drops_the_note_of_its_crash() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(false);
     let status = GadgetStatusStore::default();
@@ -545,7 +545,7 @@ fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
 
     apply_enabled_setting(&gadget, &active, &running, &status, &idle_pool(), false);
 
-    assert_eq!(status.crashes().len(), 1);
+    assert!(status.crashes().is_empty());
     assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
 }
 

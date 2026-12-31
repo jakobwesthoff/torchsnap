@@ -360,7 +360,7 @@ impl InstanceSlot {
         // together.
         let op = failed_call.and_then(GuestCallFailed::op);
         let console = self.console.with_op(op);
-        let turned_off = (self.host_links.crash_hook)(cause.clone(), op);
+        let turned_off = (self.host_links.crash_hook)(cause.clone());
         if turned_off {
             torchsnap_base::record!(
                 console,

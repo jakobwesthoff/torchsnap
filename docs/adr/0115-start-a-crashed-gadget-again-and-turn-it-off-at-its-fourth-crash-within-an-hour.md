@@ -12,6 +12,8 @@ Amends [100. Keep the gadget with the app's commands always on](0100-keep-the-ga
 
 Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [129. Keep the user's switch when a gadget crashes](0129-keep-the-user-s-switch-when-a-gadget-crashes.md): the fourth crash turns the gadget off without writing its switch, so the next start of Torchsnap tries it again.
+
 ## Context
 
 A gadget crashes when a call into it traps or runs past one of its limits.

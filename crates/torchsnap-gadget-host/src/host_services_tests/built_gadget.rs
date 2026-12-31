@@ -73,7 +73,6 @@ pub(super) struct Running {
     pub(super) host: TestHost,
     pub(super) services: Arc<torchsnap_gadget_services::host_api::host::testing::RecordingHost>,
     pub(super) collector: torchsnap_base::console::Collector,
-    pub(super) store: Arc<dyn SettingsStore>,
     _files: tempfile::TempDir,
 }
 
@@ -172,7 +171,6 @@ pub(super) fn running(gadget: Built) -> Option<Running> {
     let (mut fixture, collector, files) = registered(gadget)?;
     fixture.host.initialize_and_start();
     let services = Arc::clone(&fixture.services);
-    let store = Arc::clone(&fixture.store);
     let host = TestHost {
         host: Arc::new(fixture.host),
         dir: fixture.dir,
@@ -183,7 +181,6 @@ pub(super) fn running(gadget: Built) -> Option<Running> {
         host,
         services,
         collector,
-        store,
         _files: files,
     })
 }

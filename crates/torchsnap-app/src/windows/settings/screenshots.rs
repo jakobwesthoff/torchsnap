@@ -293,7 +293,7 @@ fn whole_page_image(appearance: WindowAppearance, section: &'static str, height:
 }
 
 /// The window as [`settings_image`], optionally after a change that could
-/// not be saved, or with the calculator crashed and switched off. With
+/// not be saved, or with the calculator crashed. With
 /// `whole_page` it panics when the page is taller than the window.
 fn settings_scene(
     appearance: WindowAppearance,
@@ -303,11 +303,7 @@ fn settings_scene(
     calculator_crashed: bool,
     whole_page: bool,
 ) -> RgbaImage {
-    let store = FakeSettings::new(if calculator_crashed {
-        vec![("enabled.calculator", serde_json::json!(false))]
-    } else {
-        Vec::new()
-    });
+    let store = FakeSettings::new(Vec::new());
     let setup_store = store.clone();
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
@@ -683,8 +679,8 @@ fn settings_gadgets() {
     check("gadgets");
 }
 
-/// The Gadgets page after the calculator crashed: its switch is off and a
-/// card under it says why.
+/// The Gadgets page after the calculator crashed: its switch is on and a
+/// card under it says why it does not run.
 #[test]
 fn settings_gadgets_crash() {
     check_both("settings-gadgets-crash", |appearance| {
@@ -1006,14 +1002,14 @@ fn settings_gadget_page_always_on() {
     check_prepared("gadget-page-always-on", "commands", an_always_on_gadget);
 }
 
-/// After a crash its card offers Restart.
+/// After a crash its card offers Retry.
 #[test]
 fn settings_gadgets_always_on_crash() {
     check_both("settings-gadgets-always-on-crash", |appearance| {
         settings_stored(
             appearance,
             "gadgets",
-            vec![("enabled.commands", serde_json::json!(false))],
+            Vec::new(),
             |gadgets| {
                 an_always_on_gadget(gadgets);
                 gadgets.set_crashes([("commands", "wasm trap")]);

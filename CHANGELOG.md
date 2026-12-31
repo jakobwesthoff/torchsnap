@@ -70,10 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log or the data of another gadget, even when its file permission covers the
   folder they are in, as `${home}/**` does. Its own data and its own package
   stay readable, and so does a file you pick yourself.
-- Torchsnap starts a crashed gadget again by itself. It turns the gadget off only
-  at the fourth crash within an hour. If a view of the gadget is open in the
-  launcher when it crashes, the view closes and the footer says that the gadget
-  stopped working.
+- Torchsnap starts a crashed gadget again by itself. At the fourth crash within
+  an hour, the gadget stays off until you click **Retry** in its box in Settings
+  or start Torchsnap again. Its switch stays on. If a view of the gadget is open
+  in the launcher when it crashes, the view closes and the footer says that the
+  gadget stopped working.
 - On Linux, the clipboard history keeps copies of up to 512 MiB. Before, it left
   out everything over 64 MiB. On some desktops, such as GNOME, it still leaves
   out content that takes longer than 12 seconds to arrive.
@@ -111,7 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - When you clicked **Retry** on a gadget that had failed to start, the message
-  "Retrying <gadget>..." could disappear before the retry had ended. It now
+  "Retrying `<gadget>`..." could disappear before the retry had ended. It now
   stays until then.
 - When you copied the selected entry again while the clipboard history was
   open, the "Copied" time beside the list stayed old. It now updates.

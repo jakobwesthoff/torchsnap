@@ -8,7 +8,9 @@
 //! ends it when the gadget goes off or the page is left. While the gadget
 //! does not run, as during its start, the item shows nothing and asks again
 //! at the next change of the page's source. A view of a crashed gadget ends
-//! with a line that says so and is not opened again (ADR 115).
+//! with a line that says so and is not opened again (ADR 115). When the
+//! crash turns the gadget off, the page closes its views, and it opens new
+//! ones once the gadget starts again.
 //!
 //! The tree the session sends is drawn by the renderer the launcher uses,
 //! through the same owner and keyboard (`crate::views`). The host judged the
@@ -110,6 +112,7 @@ impl PageView {
             return;
         }
         let Some((gadget, port)) = self.source.views(cx) else {
+            self.close_views();
             return;
         };
         let wanted: Vec<(Pos, String)> = self

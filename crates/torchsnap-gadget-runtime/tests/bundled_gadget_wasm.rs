@@ -460,7 +460,7 @@ type Crashes = Arc<Mutex<Vec<String>>>;
 fn recording_hook() -> (CrashHook, Crashes) {
     let crashes = Crashes::default();
     let recorder = Arc::clone(&crashes);
-    let hook = Arc::new(move |cause, _op| {
+    let hook = Arc::new(move |cause| {
         recorder
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

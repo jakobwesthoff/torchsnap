@@ -63,7 +63,7 @@ fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) =
         test_bridge_collecting_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
-            crash_hook: Arc::new(|_cause, _op| true),
+            crash_hook: Arc::new(|_cause| true),
             ..links
         });
     bridge.enable().expect("the fixture enables");
@@ -241,7 +241,7 @@ fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
     let bridge = Arc::new_cyclic(|in_hook: &std::sync::Weak<WasmGadgetBridge>| {
         let in_hook = in_hook.clone();
         test_bridge_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
-            crash_hook: Arc::new(move |_cause, _op| {
+            crash_hook: Arc::new(move |_cause| {
                 if let Some(bridge) = in_hook.upgrade() {
                     bridge.enable().expect("the gadget enables again");
                 }
@@ -273,7 +273,7 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
     let links = HostLinks {
-        crash_hook: Arc::new(|_cause, _op| false),
+        crash_hook: Arc::new(|_cause| false),
         ..unheard_links(&source, context)
     };
     let bridge = WasmGadgetBridge::new(
@@ -312,7 +312,7 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
     let links = HostLinks {
-        crash_hook: Arc::new(|_cause, _op| true),
+        crash_hook: Arc::new(|_cause| true),
         ..unheard_links(&source, context)
     };
     let bridge = WasmGadgetBridge::new(

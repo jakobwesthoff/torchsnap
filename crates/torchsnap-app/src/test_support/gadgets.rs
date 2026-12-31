@@ -533,9 +533,7 @@ impl GadgetsPort for FakeGadgets {
                         Some(NotRunning::FailedToStart(reason));
                 }
                 None => {
-                    if let Some(status) = state.status.get_mut(id)
-                        && status.start_failure().is_some()
-                    {
+                    if let Some(status) = state.status.get_mut(id) {
                         status.not_running = None;
                     }
                 }

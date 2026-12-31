@@ -91,7 +91,7 @@ fn each_step_clears_its_own_part_of_the_record() {
     // Each row: a reason, and what turning on, starting and turning off leave of it.
     for (reason, after_turn_on, after_start, after_turn_off) in [
         (&failed, Some(failed.clone()), None, None),
-        (&crashed, None, Some(crashed.clone()), Some(crashed.clone())),
+        (&crashed, None, Some(crashed.clone()), None),
     ] {
         let full = record_after(reason, |_, _| {});
         assert_eq!(full.not_running.as_ref(), Some(reason));
@@ -118,7 +118,7 @@ fn each_step_clears_its_own_part_of_the_record() {
                 problem: None,
                 ..full.clone()
             },
-            "the crash cause and the host notes stay"
+            "the host notes stay"
         );
         assert_eq!(
             record_after(reason, |status, id| status.crashed(id, "again".into())),

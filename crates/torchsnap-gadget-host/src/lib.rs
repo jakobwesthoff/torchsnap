@@ -191,7 +191,6 @@ fn build_slot(
 ) -> anyhow::Result<GadgetSlot> {
     let SlotLinks {
         status,
-        store,
         shortcut_signal,
         restarts,
         clock,
@@ -220,9 +219,7 @@ fn build_slot(
             restarts,
         },
         Arc::clone(&status),
-        store,
         shortcut_signal.clone(),
-        console.for_gadget(gadget_id.as_str()),
     );
     let host_links = HostLinks {
         crash_hook: hook,
@@ -516,12 +513,10 @@ struct SlotLinks {
     /// What is wrong with each gadget, and the announcement that a gadget
     /// started or stopped.
     status: Arc<GadgetStatusStore>,
-    /// The settings the switch of a gadget is written to after repeated
-    /// crashes.
-    store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
-    /// Where a crash asks the host to start the gadget again.
+    /// Where a crash hands the gadget to the host, which queues its
+    /// `SlotChange::Restart`.
     restarts: mpsc::UnboundedSender<GadgetId>,
     /// What the crashes of a gadget are counted by.
     clock: Arc<dyn Clock>,
@@ -821,25 +816,21 @@ struct CrashHookState {
 /// tore itself down. The host asks for the gadget to be started again,
 /// as often as [`CrashLimit`] allows, and the gadget stays active
 /// meanwhile, so its shortcuts stay registered. After that the gadget is
-/// switched off in the stored settings, so it stays off when the app
-/// starts again, and the cause is kept for the launcher notice and
-/// Settings. The stored switch is the user's choice; this is the one case
-/// where the host writes it. Returns whether the gadget was turned off.
+/// off until the user retries it or the app starts again, and the cause is
+/// kept for the launcher notice and Settings. The stored switch is the
+/// user's choice and stays as it is. Returns whether the gadget was turned
+/// off.
 ///
 /// A gadget the user turned off meanwhile is already off: it crashed
-/// while being switched off, and nothing is recorded. The echo of the
-/// store write comes back through the slot as `Enabled(false)` and finds
-/// the gadget off, so it calls no `disable()` on the torn-down instance.
+/// while being switched off, and nothing is recorded.
 fn crash_hook(
     id: GadgetId,
     state: CrashHookState,
     status: Arc<GadgetStatusStore>,
-    store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
-    console: Log,
 ) -> CrashHook {
-    Arc::new(move |cause, op| {
-        // The app is exiting: the switch stays as the user left it.
+    Arc::new(move |cause| {
+        // The app is exiting, so there is nothing to restart or to report.
         if state.shutting_down.load(Ordering::SeqCst) {
             return false;
         }
@@ -870,24 +861,13 @@ fn crash_hook(
         }
         state.running.store(false, Ordering::SeqCst);
         status.crashed(&id, cause);
-
-        // A failed save leaves the switch in memory only, which keeps the
-        // gadget off for this run, so it is a warning. The save runs on the
-        // thread that saw the crash, once per crash: for a timer tick
-        // that is a runtime worker whose guest call blocked it just the
-        // same.
-        let key = enabled_key(&id);
-        store.set(&key, serde_json::Value::Bool(false));
-        if let Err(error) = store.save() {
-            torchsnap_base::record!(
-                console.with_op(op),
-                Warn,
-                "gadget.crash";
-                "The switch of the crashed gadget could not be saved: {}",
-                torchsnap_base::error::Chain(&error)
-            );
-        }
-        store.notify(&key);
+        // The queued restart finds the gadget off and starts nothing. Once
+        // delivered, the slot notes that the gadget no longer runs, which
+        // takes its inline view off the screen.
+        torchsnap_base::best_effort::discard(
+            state.restarts.send(id.clone()),
+            "the receiver goes only with the host",
+        );
 
         // The reactor registered this gadget's shortcuts at startup.
         torchsnap_base::best_effort::discard(
@@ -904,6 +884,7 @@ enum SlotChange {
     /// The first start of a gadget whose switch was on at launch.
     Start,
     /// The start of a gadget after a crash, which the crash hook asks for.
+    /// After the last crash it finds the gadget off and starts nothing.
     Restart,
     /// The host-managed switch, [`enabled_key`].
     Enabled,
@@ -1151,7 +1132,7 @@ impl GadgetHost {
 
     /// Name the gadgets the user can't turn off.
     /// [`Self::initialize_and_start`] switches each one on, also when the
-    /// stored switch is off. Repeated crashes still write the switch off.
+    /// stored switch is off.
     pub fn set_always_on(&mut self, ids: Vec<GadgetId>) {
         self.always_on = ids;
     }
@@ -1563,8 +1544,8 @@ impl GadgetHost {
             initialized.apply(&self.store, &prefix);
 
             // The host-managed switch is on where no value exists, and
-            // for a gadget the user can't turn off, also after a crash
-            // wrote it off.
+            // for a gadget the user can't turn off also where the settings
+            // file holds it as off.
             let switch = enabled_key(id);
             if self.is_always_on(id) || self.store.get(&switch).is_none() {
                 self.store.set(&switch, serde_json::Value::Bool(true));
@@ -1786,8 +1767,9 @@ impl GadgetHost {
         }
     }
 
-    /// Starts each gadget a crash hook asks for, on a blocking thread as
-    /// at launch. A crash before this call waits in the channel.
+    /// Queues [`SlotChange::Restart`] for each gadget a crash hook hands
+    /// over, on a blocking thread as at launch. A crash before this call
+    /// waits in the channel.
     fn listen_for_restarts(self: &Arc<Self>) {
         let mut restarts = self
             .restart_rx
@@ -1870,7 +1852,6 @@ impl GadgetHost {
     fn slot_links(&self) -> SlotLinks {
         SlotLinks {
             status: Arc::clone(&self.status),
-            store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
             restarts: self.restart_tx.clone(),
             clock: Arc::new(SystemClock),
@@ -1885,10 +1866,11 @@ impl GadgetHost {
         }
     }
 
-    /// Start a gadget that failed to start again, the way switching it
-    /// on does (`retry_with`). Blocks while `enable()` runs, unless
-    /// another change to the gadget is being delivered: then it returns
-    /// at once, and that delivery starts the gadget once it is done.
+    /// Start a gadget again that failed to start or that its crashes turned
+    /// off, the way switching it on does (`retry_with`). Blocks while
+    /// `enable()` runs, unless another change to the gadget is being
+    /// delivered: then it returns at once, and that delivery starts the
+    /// gadget once it is done.
     pub fn retry_enable(&self, gadget_id: &GadgetId) -> anyhow::Result<()> {
         if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
             anyhow::bail!("unknown gadget source: {gadget_id}");

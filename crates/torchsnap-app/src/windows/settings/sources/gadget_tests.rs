@@ -349,6 +349,28 @@ fn the_view_of_a_crashed_gadget_says_so_and_is_not_opened_again(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn the_view_of_a_gadget_its_last_crash_turned_off_opens_again_after_a_retry(
+    cx: &mut TestAppContext,
+) {
+    let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
+    let mut rig = open_view_page(gadgets.clone(), cx);
+
+    end_the_view(&gadgets, EndReason::Crashed);
+    gadgets.set_crashes([("bangs", "wasm trap")]);
+    rig.cx.run_until_parked();
+    assert!(!rig.has(VIEW_LINE), "the page's banner says it crashed");
+
+    // As a Retry does: the host drops the crash when the start begins.
+    gadgets.set_crashes([]);
+    rig.cx.run_until_parked();
+    gadgets.run_gadgets();
+    rig.cx.run_until_parked();
+
+    assert_eq!(gadgets.open_settings_views(), 1);
+    assert!(!rig.has(VIEW_LINE));
+}
+
+#[gpui::test]
 fn a_view_opened_just_before_its_gadget_stops_opens_again_on_the_next_run(cx: &mut TestAppContext) {
     let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
     let mut rig = open_view_page(gadgets.clone(), cx);

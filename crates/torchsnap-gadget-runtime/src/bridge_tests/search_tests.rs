@@ -316,7 +316,7 @@ fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
 fn a_crash_drops_the_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector, _probe) = catalog_bridge_linked(tmp.path(), |links| HostLinks {
-        crash_hook: Arc::new(|_cause, _op| true),
+        crash_hook: Arc::new(|_cause| true),
         ..links
     });
     assert_eq!(catalog_ids(&bridge), ["greet"]);

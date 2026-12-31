@@ -70,8 +70,8 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// opened or the host could not register them. Fixed for the process.
     fn load_failures(&self) -> Vec<LoadFailure>;
 
-    /// Starts a gadget that failed to start again. Blocks while the
-    /// gadget's `enable()` runs.
+    /// Starts a gadget again that failed to start or that its crashes turned
+    /// off. Blocks while the gadget's `enable()` runs.
     fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError>;
 
     /// The bytes of the image file a gadget's manifest names as its

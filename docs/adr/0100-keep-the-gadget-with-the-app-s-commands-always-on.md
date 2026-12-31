@@ -12,6 +12,8 @@ Amends [12. Let the host own a gadget's enable state, show a failed start and tu
 
 Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md): a crashed gadget starts again by itself, and only the fourth crash within an hour turns it off.
 
+Amended by [129. Keep the user's switch when a gadget crashes](0129-keep-the-user-s-switch-when-a-gadget-crashes.md): a crash no longer sets `enabled.<id>` to false, and the button on the card is **Retry**, which starts the gadget without writing the key.
+
 ## Context
 
 The Torchsnap Commands gadget puts Quit Torchsnap, Settings, Check for

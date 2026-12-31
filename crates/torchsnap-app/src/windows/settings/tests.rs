@@ -374,28 +374,23 @@ fn no_card_shows_for_a_gadget_that_runs_or_on_other_pages(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_crash_note_of_a_gadget_that_is_switched_on_shows_no_banner(cx: &mut TestAppContext) {
+fn a_crash_note_of_a_gadget_that_is_switched_on_shows_a_banner(cx: &mut TestAppContext) {
     let fake = app(cx, &[("calculator", "Calculator")]);
     fake.set_crashes([("calculator", "call the gadget's search(): wasm trap")]);
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
 
     assert!(
-        cx.debug_bounds("gadget-banner").is_none(),
-        "the gadget was turned on again, so its crash is history"
+        cx.debug_bounds("gadget-banner").is_some(),
+        "a crash leaves the switch on, so the page says why it is off"
     );
 }
 
 #[gpui::test]
-fn the_page_of_a_crashed_gadget_says_why_it_was_turned_off_and_offers_no_retry(
-    cx: &mut TestAppContext,
-) {
-    let fake = app_over(
-        cx,
-        &[("calculator", "Calculator")],
-        FakeSettings::new([("enabled.calculator", serde_json::json!(false))]),
-    );
+fn the_page_of_a_crashed_gadget_says_why_and_its_retry_starts_it_again(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
     fake.set_crashes([("calculator", "call the gadget's search(): wasm trap")]);
+    fake.script_retry("calculator", Ok(()), None);
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
 
@@ -403,13 +398,15 @@ fn the_page_of_a_crashed_gadget_says_why_it_was_turned_off_and_offers_no_retry(
         cx.debug_bounds("gadget-banner").is_some(),
         "the banner shows"
     );
-    assert!(cx.debug_bounds("banner-action").is_none(), "no Retry");
-
-    fake.set_crashes([]);
+    click(&mut cx, "banner-action");
     cx.run_until_parked();
+    assert!(fake.calls().contains(&"retry_enable calculator".to_owned()));
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
+    cx.run_until_parked();
+
     assert!(
         cx.debug_bounds("gadget-banner").is_none(),
-        "turning it on clears it"
+        "a start of the gadget clears it"
     );
 }
 
@@ -467,7 +464,10 @@ fn the_page_of_a_switched_off_gadget_shows_the_hosts_notes(cx: &mut TestAppConte
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
 
-    assert!(cx.debug_bounds("crash-calculator").is_some());
+    assert!(
+        cx.debug_bounds("crash-calculator").is_none(),
+        "a gadget that is off is not failed"
+    );
     assert!(cx.debug_bounds("host-note-calculator-0").is_some());
 }
 

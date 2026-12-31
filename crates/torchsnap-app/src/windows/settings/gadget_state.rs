@@ -18,9 +18,7 @@ use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::prelude::*;
 
-use crate::models::gadgets::{
-    GadgetsModel, always_on_crash_banner_text, crash_banner_text, problem_banner_text,
-};
+use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
 use crate::models::settings::SettingsModel;
 
 /// What stands in place of the switch of a gadget the user can't turn off,
@@ -31,14 +29,14 @@ pub(super) const ALWAYS_ON_REASON: &str = "Part of Torchsnap, so you can't turn 
 /// One thing a gadget's state has to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum GadgetNotice {
-    /// The start that failed is being tried again.
+    /// A failed start or a crash is being retried.
     Retrying,
     /// The start failed. `retry` is false for a gadget that cannot be
     /// switched, which has no start to retry.
     Failed { reason: String, retry: bool },
-    /// The gadget crashed and was turned off. `restart` is true for a
-    /// gadget without a switch, which the card starts again.
-    Crashed { restart: bool },
+    /// The gadget crashed and does not run. `retry` as for
+    /// [`Self::Failed`].
+    Crashed { retry: bool },
     /// What the running gadget reported as wrong.
     Problem(String),
     /// What the host says about the gadget, in every state of it.
@@ -60,12 +58,17 @@ pub(super) fn notices(
     }
     let mut notices = Vec::new();
     if enabled {
-        // Asked first: the host clears the failure when the start begins.
+        // Asked first: the host clears the failure or the crash when the start
+        // begins.
         if gadgets.is_retrying(id) {
             notices.push(GadgetNotice::Retrying);
         } else if let Some(reason) = gadgets.enable_failure(id) {
             notices.push(GadgetNotice::Failed {
                 reason: reason.to_owned(),
+                retry: !switch_disabled(loaded, change),
+            });
+        } else if gadgets.crash(id).is_some() {
+            notices.push(GadgetNotice::Crashed {
                 retry: !switch_disabled(loaded, change),
             });
         }
@@ -74,11 +77,6 @@ pub(super) fn notices(
                 .problem(id)
                 .map(|text| GadgetNotice::Problem(text.to_owned())),
         );
-    } else if gadgets.crash(id).is_some() {
-        // Once the gadget is turned on again, its crash is history.
-        notices.push(GadgetNotice::Crashed {
-            restart: gadgets.is_always_on(id),
-        });
     }
     notices.extend(
         gadgets
@@ -113,14 +111,10 @@ pub(super) fn banners(
                     BannerKind::Error,
                     format!("{name} failed to start: {reason}"),
                 ),
-                GadgetNotice::Crashed { restart } => (
+                GadgetNotice::Crashed { .. } => (
                     format!("crash-{id}"),
                     BannerKind::Error,
-                    if *restart {
-                        always_on_crash_banner_text(&name)
-                    } else {
-                        crash_banner_text(&name)
-                    },
+                    crash_banner_text(&name),
                 ),
                 GadgetNotice::Problem(text) => (
                     format!("problem-{id}"),
@@ -140,26 +134,20 @@ pub(super) fn banners(
             match notice {
                 // A button keeps its full strength under a dimmed row, so
                 // only the icon and the message of this banner fade.
-                GadgetNotice::Failed { retry: true, .. } => {
+                GadgetNotice::Failed { retry: true, .. }
+                | GadgetNotice::Crashed { retry: true } => {
                     let gadgets = gadgets.clone();
                     let id = id.clone();
                     card.child(banner.dimmed(opacity).action("Retry", move |_, cx| {
                         gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
                     }))
                 }
-                GadgetNotice::Crashed { restart: true } => {
-                    let gadgets = gadgets.clone();
-                    let id = id.clone();
-                    card.child(banner.dimmed(opacity).action("Restart", move |_, cx| {
-                        gadgets.update(cx, |model, cx| model.restart(&id, cx));
-                    }))
+                GadgetNotice::Failed { .. }
+                | GadgetNotice::Crashed { .. }
+                | GadgetNotice::Retrying => card.child(banner.dimmed(opacity)),
+                GadgetNotice::Problem(_) | GadgetNotice::HostNote(_) => {
+                    card.opacity(opacity).child(banner)
                 }
-                GadgetNotice::Failed { .. } | GadgetNotice::Retrying => {
-                    card.child(banner.dimmed(opacity))
-                }
-                GadgetNotice::Crashed { restart: false }
-                | GadgetNotice::Problem(_)
-                | GadgetNotice::HostNote(_) => card.opacity(opacity).child(banner),
             }
             .into_any_element()
         })

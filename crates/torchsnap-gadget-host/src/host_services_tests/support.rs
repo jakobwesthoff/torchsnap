@@ -236,7 +236,7 @@ impl CrashingProbe {
             .expect("not poisoned")
             .clone()
             .expect("the host installed a crash hook");
-        hook(cause.to_string(), None)
+        hook(cause.to_string())
     }
 
     /// Crash as often as a gadget may before the next crash turns it off.

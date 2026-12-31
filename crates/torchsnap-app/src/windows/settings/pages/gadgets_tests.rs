@@ -814,7 +814,7 @@ fn a_switched_off_gadget_shows_no_failure_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_crashed_gadget_shows_its_cause_under_the_off_switch_and_no_retry(cx: &mut TestAppContext) {
+fn a_crashed_gadget_shows_its_cause_with_a_retry_until_it_is_turned_off(cx: &mut TestAppContext) {
     let rig = app(
         cx,
         vec![description(
@@ -827,18 +827,47 @@ fn a_crashed_gadget_shows_its_cause_under_the_off_switch_and_no_retry(cx: &mut T
     );
     rig.gadgets.set_crashes([("calculator", "wasm trap")]);
     let mut cx = open_gadgets(cx);
-    assert!(
-        cx.debug_bounds("crash-calculator").is_none(),
-        "a gadget that is on shows no crash card"
-    );
+
+    assert!(cx.debug_bounds("crash-calculator").is_some());
+    assert!(cx.debug_bounds("banner-action").is_some(), "Retry");
 
     click_on(&mut cx, "switch", "calculator");
 
-    assert!(cx.debug_bounds("crash-calculator").is_some());
-    assert!(cx.debug_bounds("banner-action").is_none());
-    rig.gadgets.set_crashes([]);
-    cx.run_until_parked();
     assert!(cx.debug_bounds("crash-calculator").is_none());
+}
+
+/// Opens Settings on one crashed gadget whose uninstall waits for a restart,
+/// and expects no action beside the restart bar's "Restart now".
+fn assert_crash_card_without_retry(cx: &mut TestAppContext, described: GadgetDescription) {
+    let rig = app(
+        cx,
+        vec![described],
+        Vec::new(),
+        vec![("weather", pending_gadget(PendingKind::Uninstalled))],
+    );
+    rig.gadgets.set_crashes([("weather", "wasm trap")]);
+    let mut cx = open_gadgets(cx);
+
+    assert!(cx.debug_bounds("crash-weather").is_some());
+    let action = cx.debug_bounds("banner-action").expect("Restart now");
+    let bar = cx.debug_bounds("restart-bar").expect("the restart bar");
+    assert!(
+        bar.contains(&action.center()),
+        "the only action is the bar's"
+    );
+}
+
+#[gpui::test]
+fn a_crashed_gadget_removed_on_restart_offers_no_retry(cx: &mut TestAppContext) {
+    assert_crash_card_without_retry(
+        cx,
+        description("weather", "Weather", GadgetSourceKind::User),
+    );
+}
+
+#[gpui::test]
+fn a_crashed_always_on_gadget_removed_on_restart_offers_no_retry(cx: &mut TestAppContext) {
+    assert_crash_card_without_retry(cx, always_on("weather", "Weather"));
 }
 
 /// A gadget the user can't turn off.
@@ -865,7 +894,7 @@ fn a_gadget_that_is_always_on_has_a_badge_and_no_switch(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_card_of_a_crashed_gadget_that_is_always_on_switches_it_on_again(cx: &mut TestAppContext) {
+fn the_card_of_a_crashed_gadget_that_is_always_on_retries_it(cx: &mut TestAppContext) {
     let rig = app(
         cx,
         vec![always_on("commands", "Torchsnap Commands")],
@@ -873,20 +902,56 @@ fn the_card_of_a_crashed_gadget_that_is_always_on_switches_it_on_again(cx: &mut 
         Vec::new(),
     );
     rig.gadgets.set_crashes([("commands", "wasm trap")]);
+    rig.gadgets.script_retry("commands", Ok(()), None);
     let mut cx = open_gadgets(cx);
-    // The host writes the switch off when the gadget crashes.
-    rig.settings.update(&mut cx, |settings, cx| {
-        settings.set_raw("enabled.commands", json!(false), cx);
-    });
-    cx.run_until_parked();
+    let before = stored(&rig, &mut cx, "enabled.commands");
     assert!(cx.debug_bounds("crash-commands").is_some());
 
-    let restart = cx.debug_bounds("banner-action").expect("Restart");
-    cx.simulate_click(restart.center(), Modifiers::none());
+    let retry = cx.debug_bounds("banner-action").expect("Retry");
+    cx.simulate_click(retry.center(), Modifiers::none());
     cx.run_until_parked();
 
-    assert_eq!(stored(&rig, &mut cx, "enabled.commands"), Some(json!(true)));
+    assert!(
+        cx.debug_bounds("start-failure-commands").is_some(),
+        "Retrying..."
+    );
+    assert!(cx.debug_bounds("banner-action").is_none());
+    assert!(
+        rig.gadgets
+            .calls()
+            .contains(&"retry_enable commands".to_owned())
+    );
+    assert_eq!(stored(&rig, &mut cx, "enabled.commands"), before);
+
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("start-failure-commands").is_none());
     assert!(cx.debug_bounds("crash-commands").is_none());
+}
+
+#[gpui::test]
+fn retrying_replaces_the_crash_card_before_the_host_has_answered(cx: &mut TestAppContext) {
+    let rig = app(
+        cx,
+        vec![always_on("commands", "Torchsnap Commands")],
+        Vec::new(),
+        Vec::new(),
+    );
+    // Without a scripted retry the status keeps the crash, as before the
+    // host's first answer.
+    rig.gadgets.set_crashes([("commands", "wasm trap")]);
+    let mut cx = open_gadgets(cx);
+
+    let retry = cx.debug_bounds("banner-action").expect("Retry");
+    cx.simulate_click(retry.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("start-failure-commands").is_some(),
+        "Retrying..."
+    );
+    assert!(cx.debug_bounds("crash-commands").is_none());
+    assert!(cx.debug_bounds("banner-action").is_none());
 }
 
 #[gpui::test]
@@ -982,8 +1047,6 @@ fn host_notes_show_beside_the_cause_of_a_crash(cx: &mut TestAppContext) {
     rig.gadgets
         .set_host_notes([("calculator", vec!["the SQL worker gave up"])]);
     let mut cx = open_gadgets(cx);
-
-    click_on(&mut cx, "switch", "calculator");
 
     assert!(cx.debug_bounds("crash-calculator").is_some());
     assert!(cx.debug_bounds("host-note-calculator-0").is_some());

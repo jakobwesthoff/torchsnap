@@ -332,7 +332,7 @@ fn a_crash_loses_the_gadgets_waiting_copies_and_the_next_enable_subscribes_again
     let (crashed, crash) = channel();
     let crashed = Mutex::new(crashed);
     let rig = rig_linked(RecordingHost::default(), |links| HostLinks {
-        crash_hook: Arc::new(move |_cause, _op| {
+        crash_hook: Arc::new(move |_cause| {
             let sender = crashed.lock().expect("not poisoned");
             sender.send(()).expect("the test listens");
             true

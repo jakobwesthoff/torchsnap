@@ -38,12 +38,9 @@ use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_manifest::GadgetId;
 
 /// Called by a gadget that tore itself down after a crash, with the
-/// one-line cause and the console operation of the call that trapped, when
-/// it had one. The host writes its own crash records under that operation.
-/// It answers whether the host turned the gadget off. It may run on any
-/// thread and must not block.
-pub type CrashHook =
-    std::sync::Arc<dyn Fn(String, Option<torchsnap_base::console::OpId>) -> bool + Send + Sync>;
+/// one-line cause. It answers whether the host turned the gadget off. It may
+/// run on any thread and must not block.
+pub type CrashHook = std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>;
 
 /// Where the host sends the effects of a gadget's background calls that it
 /// honours (a `dismiss` after a finished request, say). `stamp` is the user
@@ -99,7 +96,7 @@ impl HostLinks {
             fn catalog_changed(&self) {}
         }
         Self {
-            crash_hook: Arc::new(|_, _| false),
+            crash_hook: Arc::new(|_| false),
             notes: HostNotes::new(id, Arc::default(), console.for_gadget(id.as_str())),
             effects: Arc::new(Unheard),
         }

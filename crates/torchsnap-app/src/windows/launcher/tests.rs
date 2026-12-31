@@ -1582,7 +1582,7 @@ fn several_failed_gadgets_have_a_notice_each(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_crashed_gadget_that_is_always_on_is_not_said_to_be_off(cx: &mut TestAppContext) {
+fn a_crashed_gadget_that_is_always_on_gets_the_same_notice(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
     let commands = crate::ports::gadgets::GadgetDescription {
         always_on: true,
@@ -1608,7 +1608,7 @@ fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("App Launcher crashed and was turned off")
+        Some("App Launcher crashed")
     );
     assert_height(drawn_card_height(cx), SEARCH + NOTICE);
 
@@ -1684,7 +1684,7 @@ fn crashed_gadgets_come_before_the_other_problems(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("Clipboard crashed and was turned off / App Launcher crashed and was turned off")
+        Some("Clipboard crashed / App Launcher crashed")
     );
 
     fake.set_crashes([("app-torchsnap-launcher", "a")]);
@@ -1692,7 +1692,7 @@ fn crashed_gadgets_come_before_the_other_problems(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("App Launcher crashed and was turned off / Clipboard failed to start")
+        Some("App Launcher crashed / Clipboard failed to start")
     );
 
     fake.set_failures([]);
@@ -1701,7 +1701,7 @@ fn crashed_gadgets_come_before_the_other_problems(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("App Launcher crashed and was turned off / Weather could not be loaded: a")
+        Some("App Launcher crashed / Weather could not be loaded: a")
     );
 }
 
@@ -1724,7 +1724,7 @@ fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut Te
 
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("App Launcher crashed and was turned off")
+        Some("App Launcher crashed")
     );
 }
 
@@ -1742,7 +1742,7 @@ fn dismissing_a_start_failure_does_not_hide_a_crash_of_the_same_gadget(cx: &mut 
 
     assert_eq!(
         notice(&launcher, cx).as_deref(),
-        Some("App Launcher crashed and was turned off")
+        Some("App Launcher crashed")
     );
 }
 

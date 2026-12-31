@@ -98,7 +98,7 @@ impl ScriptedGadget {
             .expect("not poisoned")
             .clone()
             .expect("the host installed a crash hook");
-        hook("wasm trap: unreachable".to_owned(), None)
+        hook("wasm trap: unreachable".to_owned())
     }
 
     /// The next `search` announces itself and waits to be released.
@@ -650,12 +650,20 @@ fn a_crashed_gadgets_inline_leaves_the_screen() {
     let (host, _) = started_inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
 
+    let mut queued = host
+        .restart_rx
+        .lock()
+        .expect("not poisoned")
+        .take()
+        .expect("no host task listens");
     for _ in 0..3 {
         gadget.crash();
     }
+    while queued.try_recv().is_ok() {}
     assert!(gadget.crash(), "the fourth crash turns the gadget off");
-    // The crash hook's write of the switch comes back from the store.
-    host.handle_setting_changed("enabled.a", serde_json::json!(false));
+    // As the host's task delivers what the hook queued.
+    queued.try_recv().expect("the hook queued a change");
+    host.slots[0].submit(SlotChange::Restart, serde_json::Value::Null);
 
     assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
 }

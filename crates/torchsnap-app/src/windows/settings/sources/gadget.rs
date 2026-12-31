@@ -84,7 +84,12 @@ impl PageSource for GadgetSource {
     }
 
     fn views(&self, cx: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
-        Some((self.id.clone(), Arc::clone(self.gadgets.read(cx).port())))
+        let gadgets = self.gadgets.read(cx);
+        // A gadget its crashes turned off has no run a view could belong to.
+        gadgets
+            .crash(&self.id)
+            .is_none()
+            .then(|| (self.id.clone(), Arc::clone(gadgets.port())))
     }
 
     fn enabled(&self, cx: &App) -> bool {

@@ -292,8 +292,8 @@ impl GadgetsModel {
         self.named(|status| status.start_failure().is_some())
     }
 
-    /// Why the gadget was turned off after a crash, until it is turned on
-    /// again.
+    /// Why the gadget was turned off after a crash, until it starts again or
+    /// is turned off.
     pub fn crash(&self, id: &GadgetId) -> Option<&str> {
         self.status.get(id)?.crash().map(String::as_str)
     }
@@ -392,15 +392,6 @@ impl GadgetsModel {
         self.retrying.contains_key(id)
     }
 
-    /// Switches a crashed gadget on again, for one that has no switch of
-    /// its own.
-    pub fn restart(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
-        let key = enabled_key(id);
-        self.settings.update(cx, |settings, cx| {
-            settings.set_raw(&key, serde_json::Value::Bool(true), cx);
-        });
-    }
-
     /// Starts the gadget again. "Retrying..." shows until the host
     /// answered and at least [`MIN_RETRY_DISPLAY_DURATION`] passed. A second retry
     /// of the same gadget meanwhile does nothing.
@@ -495,26 +486,15 @@ pub fn load_failure_text(failure: &LoadFailure) -> String {
     format!("{} could not be loaded: {}", failure.name, failure.reason())
 }
 
-/// What the launcher notice says about one gadget that crashed. A gadget
-/// that is `always_on` has no switch that could be off.
-pub fn crash_notice_text(name: &str, always_on: bool) -> String {
-    if always_on {
-        format!("{name} crashed")
-    } else {
-        format!("{name} crashed and was turned off")
-    }
+/// What the launcher notice says about one gadget that crashed.
+pub fn crash_notice_text(name: &str) -> String {
+    format!("{name} crashed")
 }
 
 /// What Settings say under a gadget's switch, and on its page, after
 /// it crashed. The cause is technical and stays in the log file and the
 /// developer console.
 pub fn crash_banner_text(name: &str) -> String {
-    format!("{name} crashed and was turned off. Details in the log file.")
-}
-
-/// [`crash_banner_text`] for a gadget the user can't turn off, whose card
-/// offers to start it again.
-pub fn always_on_crash_banner_text(name: &str) -> String {
     format!("{name} crashed. Details in the log file.")
 }
 

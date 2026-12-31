@@ -84,8 +84,9 @@ pub trait PageSource {
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<(), PortError>>;
 
-    /// The port a `view` item opens its session through. Host pages have
-    /// no gadget views, so theirs is `None`.
+    /// The port a `view` item opens its session through. `None` closes the
+    /// page's views: host pages have no gadget views, and a gadget that its
+    /// crashes turned off has none until it starts again.
     fn views(&self, _cx: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
         None
     }

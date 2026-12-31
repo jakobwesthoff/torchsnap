@@ -6,8 +6,8 @@
 // Gadget lifecycle
 //
 // Starting a gadget, applying a change of its stored
-// `enabled.<id>` setting, and retrying a failed start. What these
-// steps have to say about a gadget lives in `gadget_status`.
+// `enabled.<id>` setting, and retrying a gadget that does not run.
+// What these steps have to say about a gadget lives in `gadget_status`.
 // =========================================================
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -146,8 +146,8 @@ pub(super) fn apply_enabled_setting(
 }
 
 /// Whether Retry may start a gadget, given its stored `enabled.<id>`
-/// value: only while the user has it turned on. Retry restarts a
-/// failed gadget; it never overrides the switch.
+/// value: only while the user has it turned on. Retry starts a gadget
+/// that failed or crashed; it never overrides the switch.
 fn retry_allowed(stored: Option<&serde_json::Value>) -> anyhow::Result<()> {
     match stored {
         Some(serde_json::Value::Bool(true)) => Ok(()),

@@ -178,8 +178,8 @@ Usually the flag follows the switch. The next two sections cover what
 happens when a gadget can't run: a failed start and a crash.
 
 The host keeps what is wrong with each gadget in one `GadgetStatus`
-record: why it failed to start, why it crashed, what it reported itself and
-the host's own notes. `GadgetHost::status` hands out a receiver of all
+record: why it doesn't run, what it reported itself and the host's own
+notes. `GadgetHost::status` hands out a receiver of all
 records, which Settings and the launcher notice follow.
 
 ### When a start fails
@@ -205,12 +205,16 @@ on a thread that is still inside the gadget's call, so it only asks for the
 restart. The restart goes through the slot's queue as a
 `SlotChange::Restart`, and a gadget the user turned off meanwhile stays off.
 
-The fourth crash within the hour turns the gadget off. The host writes the
-switch off itself, so the gadget also stays off when the app starts again.
-It keeps the cause in the gadget's `GadgetStatus`, and the launcher and the
-gadget's page in Settings say that the gadget crashed. That message goes when
-the user turns the gadget on again or restarts the app. Turning it on sets the
-count of crashes to zero, and so does a Retry after a failed restart.
+The fourth crash within the hour turns the gadget off until the user clicks
+Retry or Torchsnap starts again. The stored switch stays on, as it is the
+user's choice. The hook queues a `SlotChange::Restart` after this crash too,
+which starts nothing. Its delivery takes the gadget's inline view off the
+screen and gives up its place in the start order.
+
+The host keeps the cause in the gadget's `GadgetStatus`. The launcher says
+that the gadget crashed, and the gadget's page in Settings shows the same with
+a Retry button. Retry starts the gadget with a count of zero crashes, and
+turning the gadget off removes the message.
 
 ### Gadgets that are always on
 
@@ -222,9 +226,6 @@ a gadget of the user's can't take the place of one.
 The loader hands the list to the host, and `initialize_and_start` switches
 these gadgets on, also when the settings hold them as off. Settings shows
 **Always on** where the switch and the source badge of other gadgets are.
-
-Repeated crashes still write the switch off. The card that reports them has
-a **Restart** button, which writes the switch on again.
 
 The gadget, its manifest and the gadget API know nothing about the list.
 
@@ -610,8 +611,7 @@ A setting change reaches a gadget only after the settings store announces
 it. Writing a value alone tells nobody, which keeps the defaults written
 at startup quiet. Most changes come from the app's settings model. It
 collects the user's changes, writes them in batches and has the store
-announce each key. The host itself writes and announces one kind of key,
-the switch of a gadget it turns off after repeated crashes.
+announce each key.
 
 ### From the store to the slot
 

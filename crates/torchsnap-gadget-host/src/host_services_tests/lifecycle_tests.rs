@@ -45,7 +45,7 @@ fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
 }
 
 #[test]
-fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() {
+fn a_registered_gadget_that_crashes_is_off_noted_by_the_host_and_keeps_its_switch() {
     let mut fixture = fixture();
     let probe = register_crasher(&mut fixture);
     fixture
@@ -64,9 +64,10 @@ fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() 
             .map(String::as_str),
         Some("wasm trap: unreachable")
     );
+    assert!(!fixture.host.slots.iter().any(|slot| slot.is_active()));
     assert_eq!(
         fixture.store.get("enabled.crasher"),
-        Some(serde_json::json!(false))
+        Some(serde_json::json!(true))
     );
     assert!(fixture.host.status.enable_failures().is_empty());
 }
@@ -238,23 +239,59 @@ fn a_crashed_gadget_is_started_again_by_the_host() {
 }
 
 #[test]
-fn a_gadget_that_crashed_stays_off_when_the_host_starts_again() {
+fn a_gadget_that_crashed_is_started_again_when_the_host_starts_again() {
     let mut first = fixture();
     let crashed = register_crasher(&mut first);
     first.store.set("enabled.crasher", serde_json::json!(true));
     crashed.use_up_restarts();
     assert!(crashed.crash("wasm trap: unreachable"));
 
-    // The next run reads the settings file the crash saved.
+    // The next run reads the settings file, saved as any later change
+    // would save it.
     let Fixture {
         dir, host, store, ..
     } = first;
+    store.save().expect("the settings file can be written");
     drop((host, store));
     let mut second = fixture_in(dir);
     let again = register_crasher(&mut second);
     let _host = started(second);
 
-    assert_eq!(again.enables(), 0, "a gadget that is off is not started");
+    again
+        .enabled
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the launch starts it again");
+    again.use_up_restarts();
+    assert!(
+        again.crash("wasm trap: unreachable"),
+        "four crashes turn it off in this run too"
+    );
+}
+
+#[test]
+fn a_retry_after_the_fourth_crash_starts_the_gadget_and_counts_from_zero() {
+    let mut fixture = fixture();
+    let probe = register_crasher(&mut fixture);
+    fixture
+        .store
+        .set("enabled.crasher", serde_json::json!(true));
+    probe.use_up_restarts();
+    assert!(probe.crash("wasm trap: unreachable"));
+
+    fixture
+        .host
+        .retry_enable(&gid("crasher"))
+        .expect("the switch is still on");
+
+    assert_eq!(probe.enables(), 1);
+    assert!(fixture.host.status.crashes().is_empty());
+    for _ in 0..3 {
+        assert!(
+            !probe.crash("wasm trap: unreachable"),
+            "it is started again"
+        );
+    }
+    assert!(probe.crash("wasm trap: unreachable"));
 }
 
 #[test]

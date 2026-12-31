@@ -26,7 +26,7 @@ The code works and is well tested. The reason to change it is that every new rul
 | Locks | `lifecycle`, the queue of changes | `instance`, `lane`, `prefixes`, `views`, `published` |
 | Order | `start_order`, `launch_rank` | none |
 
-A third place, `GadgetStatusStore`, keeps the failed start and the crash that Settings shows. `enabled` is the host's own knowledge: whether the gadget is meant to run. Most of the others mirror something: `running` the instance in the runtime's slot, `restart_due` the flag `crashed`, and `start_failed` the failure in the status store.
+A third place, `GadgetStatusStore`, keeps why a gadget doesn't run, a failed start or a crash, which Settings shows. `enabled` is the host's own knowledge: whether the gadget is meant to run. Most of the others mirror something: `running` the instance in the runtime's slot, `restart_due` the flag `crashed`, and `start_failed` the failure in the status store.
 
 What that costs:
 
@@ -52,7 +52,7 @@ None was seen in use. Each is rare, and each but window 4 does little harm:
 2. A late cut can hit the gadget's own `disable`.
 3. A cut that comes between two steps of a start is lost, and the start runs to its end (`abort_start` in `bridge/mod.rs`). When the cut comes from a quit, the quit waits for the whole start, and its watchdog does not help, as `running` and `disabling` are both false then.
 4. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. The restart then fails with "has an instance already". The host records a failed start while the new instance stays in the runtime's slot, and no later start succeeds until Torchsnap starts again. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
-5. The crash hook clears `enabled` and writes the note for Settings some lines later. An off and on in between leaves the note on a gadget that runs.
+5. The crash hook clears `enabled` and records the crash some lines later. When the user turns the gadget off and on in between, Settings show the crash on a gadget that runs, with a Retry button that does nothing, and the launcher notice names it. Both go when the gadget is turned off or Torchsnap starts again.
 
 Windows 3 to 5 were concluded from the code on 2026-12-31 and not reproduced. No test for them was found, except for the runtime's half of 4 (`a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane`).
 
@@ -88,7 +88,7 @@ Orders the code relies on, which a new shape has to keep or make unnecessary:
 20. A Retry reads the stored switch again after its start, as its own "on" may have replaced a queued "off".
 21. The place in the start order and the inline view are updated inside the lock `lifecycle`, after a panic too.
 22. The signal to register shortcuts comes after the switch is applied, whoever applies it.
-23. When the thread for settings falls behind, every stored key is applied again. A gadget that is off after a failed start, with its switch on, then starts once more.
+23. When the thread for settings falls behind, every stored key is applied again. A gadget that is off after a failed start or after its last allowed crash, with its switch on, then starts once more, the second with a crash count of zero.
 24. `crashed` is set before the lane closes, as a caller whose job is dropped reads it to say why. Tests set the flag by hand.
 25. `start_failed` is set before `starting` goes. No test for the moment between.
 26. The last look for a cut comes before the lane opens, so no queued job reaches a stopped instance. No test for this look.

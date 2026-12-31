@@ -42,7 +42,7 @@ pub(super) struct GadgetProblem {
     /// The gadget's name.
     pub(super) name: String,
     pub(super) line: String,
-    /// The gadget crashed and was turned off.
+    /// The gadget crashed.
     pub(super) crashed: bool,
 }
 
@@ -118,7 +118,7 @@ fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
         .into_iter()
         .map(|(id, name)| GadgetProblem {
             key: crash_key(&id),
-            line: crash_notice_text(&name, model.is_always_on(&id)),
+            line: crash_notice_text(&name),
             name,
             crashed: true,
         });

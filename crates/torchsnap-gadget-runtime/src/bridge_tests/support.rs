@@ -72,7 +72,7 @@ pub(super) fn recording_hook() -> (
 ) {
     let causes = Causes::default();
     let heard = Arc::clone(&causes);
-    let hook = Arc::new(move |cause, _op| {
+    let hook = Arc::new(move |cause| {
         heard.lock().expect("not poisoned").push(cause);
         true
     });

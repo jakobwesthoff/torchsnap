@@ -32,10 +32,9 @@ const HOST_NOTE_TARGET: &str = "gadget.host";
 pub enum NotRunning {
     /// The gadget, turned on, failed to start.
     FailedToStart(String),
-    /// The gadget crashed and was turned off. Repeated crashes switch the
-    /// gadget off in the stored settings, so Settings show the cause beside
-    /// the off switch until the user turns it on again. It is not stored:
-    /// after a restart of the app the gadget is still off, without a cause.
+    /// The gadget crashed once too often and is off while its switch stays
+    /// on. It is not stored, so the app starts the gadget again after its own
+    /// restart.
     Crashed(String),
 }
 
@@ -210,11 +209,10 @@ impl GadgetStatusStore {
         });
     }
 
-    /// The user turned the gadget off. The crash cause stays, since a crash
-    /// writes exactly this switch.
+    /// The user turned the gadget off, which is then not failed in any way.
     pub fn turned_off(&self, gadget_id: &GadgetId) {
         self.change(gadget_id, |status| {
-            status.clear_start_failure();
+            status.not_running = None;
             status.problem = None;
         });
     }
