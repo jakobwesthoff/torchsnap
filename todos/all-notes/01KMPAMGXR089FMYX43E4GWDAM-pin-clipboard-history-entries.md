@@ -19,7 +19,7 @@ Users should be able to pin clipboard history entries so they stay at the top of
 All in `gadgets/app-torchsnap-clipboard-manager/`:
 
 - Schema: a second migration beside `migrations/001_init.sql` adding a pinned flag (or pin time, for an order among pins) to `clipboard_entries`.
-- `src/history.rs`: `delete_oldest` skips pinned rows, which covers the storage time and "Clear history" (both through `delete_part`) and the entries that make room in a full database (`insert`). `matching_seqs` orders by `seq` alone, so pinned rows come first only through a query of their own.
+- `src/history.rs`: `delete_oldest` skips pinned rows, which covers the storage time and "Clear history" (both through `delete_part`) and the entries that make room in a full database (`insert`). `matching_seqs` (`src/index.rs`) orders by `seq` alone, so pinned rows come first only through a query of their own.
 - `src/view.rs` adds the action and the section.
 
 Open questions: whether the settings page's "Clear history" action (`request_clear`) removes pinned entries too, which then takes a path of its own past the skip in `delete_oldest`, and whether a pinned entry makes room when the database is full and nothing else is left.

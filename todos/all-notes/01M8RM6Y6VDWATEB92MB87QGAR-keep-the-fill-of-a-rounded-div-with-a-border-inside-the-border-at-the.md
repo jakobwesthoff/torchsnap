@@ -12,7 +12,7 @@ A `div` with a background fill, a light border and a corner radius shows a thin 
 
 ## To find out
 
-- Whether GPUI draws the background quad to the outer edge with the full radius and the border on top with antialiasing, so the fill's antialiased edge peeks out past the border's. Read GPUI's quad shader (`crates/gpui` in the Zed checkout, the `quad` fragment code for Metal and for wgpu).
+- Whether GPUI draws the background quad to the outer edge with the full radius and the border on top with antialiasing, so the fill's antialiased edge peeks out past the border's. Read GPUI's quad shaders in the crates.io sources of the version `Cargo.lock` names (`quad_fragment` in `gpui_platform_apple`, `src/shaders.metal`; `fs_quad` in `gpui_renderer_wgpu`, `src/shaders.wgsl`).
 - Whether the kit can avoid it without patching GPUI, for example by insetting the fill by the border width with an inner radius of `radius - border`, and what that costs in elements per box.
 - Whether it shows in the real windows (settings sections, cards, selected rows with a border), not only in the story.
 

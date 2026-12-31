@@ -29,7 +29,7 @@ What is lost: the author learns of an ambiguous pair when the call is made (in t
 
 ## Effort and risk
 
-Small. Check the command permission tests in `gadget-manifest` and the `caps` module of `torchsnap-gadget-services`, the pinned error texts in `torchsnap-gadget-host/src/error_texts.rs`, the awake manifest tests (`backend/amphetamine.rs` asserts the pattern), ADR 0021 (WASM plugin command API; amend with a new ADR) and the gadget development guide.
+Small. Check the command permission tests in `gadget-manifest` and the `caps` module of `torchsnap-gadget-services`, the pinned error texts in `torchsnap-gadget-host/src/error_texts.rs`, the awake manifest tests (`backend/amphetamine_tests.rs` asserts the pattern), ADR 0021 (WASM plugin command API; amend with a new ADR) and the gadget development guide.
 
 ## To assess
 

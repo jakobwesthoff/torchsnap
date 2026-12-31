@@ -10,7 +10,7 @@ tags: [tooling, testing, performance]
 # Make the Python tests of tools/ faster and their output quiet
 
 The Python tests of `tools/tests/` (`just test-tools`, part of CI and of every
-`just release-build`) take minutes, and on macOS much longer than on Linux. Noticed on 2026-12-23 while building
+`just release-build`) take more than a minute on Linux and took much longer on macOS. Noticed on 2026-12-23 while building
 0.18.0-beta.3 on the Mac. They also print lines that look like failures in a
 run that is green. The maintainer wants to go through both together before
 anything is built.
@@ -20,21 +20,15 @@ anything is built.
 | Machine | Tests | Skipped | Time |
 |---|---|---|---|
 | Linux, 4 cores (2026-12-23) | 937 | 266 | 188 s |
+| Linux, 4 cores (2026-12-31, after the two slowest got cheaper) | 957 | 267 | 82 s |
 | GitHub's macOS runner (2026-12-22) | 937 | 52 | 505 s |
 | An Apple silicon Mac, older runs with fewer tests | 687 and 697 | 6 | 285 to 356 s |
 
 `unittest` runs the tests one after the other in one process. In
 comparison, the 10092 Rust tests of the workspace ran in 32 s on the Mac.
 
-The slowest tests on Linux, from
-`python3 -m unittest discover -s tools/tests -p 'test_*.py' --durations 40`:
-
-- `test_generate_licences.py`, `test_the_app_part_lists_sqlite`: 68.6 s, more
-  than a third of the run. It generates the licence list of the whole app and
-  all gadgets to look for three crate names.
-- `test_bench_memory.py`: about 56 s in 12 tests, most of them 4.3 s each.
-  Each starts `tools/bench-memory` with stubs.
-- No other test takes more than 2.1 s.
+`python3 -m unittest discover -s tools/tests -p 'test_*.py' --durations 40`
+lists the slowest tests.
 
 macOS runs the tests that Linux skips. Most of
 `tools/tests/test_release_recipe.py` is among them: its cases run the real
@@ -66,10 +60,6 @@ These are options, not a plan.
   time or processes (`test_bench_memory.py`, `test_memsnap.py`) can become
   flaky under load, and a test runner is a new dependency of the gate, which
   needs only the standard library so far.
-- **Make the slowest tests cheaper.** The licence test could look at a
-  smaller part than the whole list, and the waits of `bench-memory` could be
-  shorter under test. Downside: each is work on its own, and a cheaper test
-  can miss what the full run finds.
 - **Share the scratch repository** of `test_release_recipe.py`, by building
   it once and copying it per test. Downside: it only helps if the setup, and
   not the recipe itself, takes the time, which is not measured.
@@ -80,7 +70,8 @@ These are options, not a plan.
 
 ## Open questions
 
-- Which tests are the slowest on the Mac? Run the command above there first.
+- Which tests are the slowest on the Mac? Run the command under "Measured"
+  there first.
 - Is the same test slower on macOS than on Linux, or does macOS only run
   more of them?
 

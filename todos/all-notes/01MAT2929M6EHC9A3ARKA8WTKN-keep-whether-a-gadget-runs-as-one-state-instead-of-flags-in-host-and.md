@@ -209,7 +209,6 @@ Step 2 is a condition for every variant, as mistakes here are races that other t
 
 - All three would keep the overall architecture and none would do this for its own sake. The open windows alone do not justify it.
 - Opus prefers D, before the rules for starting, stopping and crashing change again. Sonnet prefers B, together with the next such change. Fable prefers C, as the first step of the next such change or never.
-- Building a gadget with everything it needs is a useful first step for all variants, as it puts the instance and its lane into one function. The state does not make that work simpler, so neither waits for the other.
 - It does not touch the gadget API, so it is not tied to version 1.0.
 
 ## A small step in the host
@@ -225,7 +224,7 @@ A crash could go through the slot's queue like every other change: the hook only
 
 ## Tests that hold it today
 
-In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_cut_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
+In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_cut_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/tests.rs`, `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
 
 The host's cases have these tests:
 

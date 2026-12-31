@@ -55,10 +55,9 @@ states.
 ## Why it is worth less than it costs
 
 The cases served: a drain task cancelled or a write job that panics
-inside `port.write`, and a write from another component (the gadget
-host's enable flags, `torchsnap-gadget-host/src/lib.rs` lines 866 and
-1533) landing in the few milliseconds between a drain's hand-out and its
-write, or between quit's read and its write. A panic in a map insert or
+inside `port.write`, and a write from another component landing in
+the few milliseconds between a drain's hand-out and its write, or between
+quit's read and its write. A panic in a map insert or
 a JSON serialisation of `serde_json::Value` is not a realistic event;
 the other component's race is a window of milliseconds on a key the user
 is unlikely to be editing at that moment. Against that stand about 400

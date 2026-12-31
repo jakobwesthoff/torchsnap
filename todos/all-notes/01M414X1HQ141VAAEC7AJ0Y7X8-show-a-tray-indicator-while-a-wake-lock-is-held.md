@@ -22,7 +22,7 @@ The `power` host service proposed in `docs/research/native-keep-awake.md`
 ## Today
 
 - The tray is the platform's `Tray` trait (`crates/torchsnap-platform/src/lib.rs`, macOS implementation in `crates/torchsnap-platform/src/macos/tray.rs`). `crates/torchsnap-app/src/tray.rs` owns the menu content and builds it once with the template image `assets/tray-icon/tray-icon-template.png`.
-- `Tray::show(icon_png, menu)` replaces any earlier icon and menu, and `set_label` and `set_visible` change single items. The app uses the setters only for the "Check for Updates..." label and the visibility of "Developer Tools...". No code swaps the icon after the first `show`, so an indicator is a second `show` with another template image, or a new setter on the trait.
+- `Tray::show(icon_png, menu)` replaces any earlier icon and menu, and `set_label` and `set_visible` change single items. The app uses the setters for the "Check for Updates..." label, for the visibility of "Developer Tools..." and, at quit, to hide every menu item (`deactivate`). No code swaps the icon after the first `show`, so an indicator is a second `show` with another template image, or a new setter on the trait.
 
 ## Discussed shape
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Keep the built-gadget tests to what crosses the host boundary and leave gadget answers to the gadgets' tests
 
-`crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` runs the bundled gadgets (seven on 2026-12-26) as built components through the host's bridge. Part of it checks what only the real component can show: the settings page a component carries, the prefix table, the frecency keys the host records. Another part pins each gadget's answer to a search as the `Debug` text of whole rows, including labels, icons, scores and highlight offsets, which the gadgets' own tests in `gadgets/<id>/src/tests.rs` already check against the SDK harness. A change of a label in a gadget then fails a host crate's test with a 400-character string to paste.
+`crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` runs the bundled gadgets (seven on 2026-12-26) as built components through the host's bridge. Part of it checks what only the real component can show: the stats and actions of a settings page, the prefix table, the frecency keys the host records. Another part pins each gadget's answer to a search as the `Debug` text of whole rows, including labels, icons, scores and highlight offsets, which the gadgets' own tests in `gadgets/<id>/src/tests.rs` already check against the SDK harness. A change of a label in a gadget then fails a host crate's test with a 400-character string to paste.
 
 ## Finding
 
@@ -21,7 +21,7 @@ Tests that pin a gadget's own logic, each with the gadget test that covers the s
 - `the_emoji_picker_view_shows_pizza_first_in_a_grid`: the first cell's text `🍕 | :pizza: | [] | Primary Some("Copy to Clipboard") {"Copy":"🍕"} / ...`, the grid's `min_cell_width` 64 and the caption. In `gadgets/app-torchsnap-emoji-picker/src/tests.rs`: the "pizza" cases around line 692.
 - `the_calculator_view_lists_the_history_newest_first_with_its_actions` against the calculator's history tests in `gadgets/app-torchsnap-calculator/src/tests.rs`.
 
-Tests that check what only the real component and the real provisioning can show, which the proposal keeps: the `*_carries_the_page_its_manifest_declares` tests, `the_bundled_prefix_table_equals_what_every_bundled_gadget_describes`, `every_bundled_gadget_has_a_search_pin`, `the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order` (the host's `view:picker:<emoji>` key), `the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses` (the clipboard cap writes), `awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start`, the stats and settings-action tests.
+Tests that check what only the real component and the real provisioning can show, which the proposal keeps: `the_bundled_prefix_table_equals_what_every_bundled_gadget_describes`, `every_bundled_gadget_has_a_search_pin`, `the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order` (the host's `view:picker:<emoji>` key), `the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses` (the clipboard cap writes), `awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start`, the stats and settings-action tests.
 
 ## Why it is worth less than it costs
 

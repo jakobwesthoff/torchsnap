@@ -7,7 +7,7 @@ tags: [gpui-rewrite, error-handling, testing, ux]
 ---
 # Test what a user sees when a 0.16 third-party gadget is installed or found
 
-Found in the beta-gaps audit of 2026-12-02. Every third-party gadget built for Torchsnap 0.16 stops working since 0.17.0, and nobody has checked what the user is told. 0.16 shipped the gadget API `torchsnap:gadget@0.2.0`. Torchsnap 0.17.0 shipped the gadget API 0.14.0, `main` is at 0.18.0 of the API, and both refuse older minors. 0.16 manifests have no `api` key, and since commit `4a09a62a` (ADR 26) a manifest without `api` fails to load with a message that names the key, so the "made for an older version" message may never appear. A manifest that does not parse shows only its first line on the Gadgets page, which todo `01M83VEYMEB5Y1FQD4KW0V9XY4-show-the-cause-of-a-refused-manifest-on-the-gadgets-page-not-only-its.md` covers separately.
+Found in the beta-gaps audit of 2026-12-02. Every third-party gadget built for Torchsnap 0.16 stops working since 0.17.0, and nobody has checked what the user is told. 0.16 shipped the gadget API `torchsnap:gadget@0.2.0`. Torchsnap 0.17.0 shipped the gadget API 0.14.0, and both it and `main` refuse older minors. 0.16 manifests have no `api` key, and a manifest without `api` fails to load before any version check (`Manifest::parse` in `gadgets/gadget-manifest/src/lib.rs`, ADR 26), so the "made for an older version" message never appears for them. The message they get instead (`ManifestError::MissingApi`) tells the gadget's author that the key is missing and does not say that the gadget is too old. A manifest that does not parse shows only its first line on the Gadgets page, which todo `01M83VEYMEB5Y1FQD4KW0V9XY4-show-the-cause-of-a-refused-manifest-on-the-gadgets-page-not-only-its.md` covers separately.
 
 ## Scope
 
@@ -24,7 +24,7 @@ There is no migration guide for gadget authors. Jakob decided on 2026-12-03 that
 
 - Both paths were run with a real 0.16 archive and the result is recorded in the commit or the test.
 - A user sees a message that says the gadget is too old, in the install review and on the Gadgets page, not only a manifest key name.
-- Tests cover a manifest without `api`, one with an older `api` minor and the startup scan with a refused gadget left in the directory.
+- Tests cover a manifest without `api` and the startup scan with a refused gadget left in the directory.
 
 ## Decisions
 

@@ -21,13 +21,13 @@ ADR 0025 (Deliver updates through a signed feed on torchsnap.app, with an own cl
 
 ## Finding
 
-`crates/torchsnap-updates/src/feed.rs` (module doc lines 7-16, code lines 79-258):
+`crates/torchsnap-updates/src/feed.rs` (module doc lines 7-23, code lines 84-262):
 
-- `RawFeed.version` has `#[serde(alias = "name")]` (line 108), and a leading `v` is trimmed (line 142).
-- `Targets` (lines 79-83, `Dynamic` at 82) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (lines 169-180), which "serves every platform".
+- `RawFeed.version` has `#[serde(alias = "name")]` (line 112), and a leading `v` is trimmed (line 146).
+- `Targets` (lines 84-87, `Dynamic` at 86) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (from line 176), which "serves every platform".
 - `Feed::decide` tries `darwin-<arch>-app` and then `darwin-<arch>` on a Mac. On Linux it tries `linux-<arch>` only (`UpdateTarget::feed_keys`, `target.rs`).
 
-`tools/release-feed` writes `version` as plain semver and `platforms` with the key `darwin-aarch64` (`PLATFORM`) and, when a Linux build is staged, `linux-x86_64` (`LINUX_PLATFORM`, since 2026-12-11), each with `url` and `signature`. `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.
+`tools/release-feed` writes `version` as plain semver and `platforms` with the key `darwin-aarch64` (`PLATFORM`) and a `linux-<arch>` entry for each staged Linux build (`x86_64` and `aarch64`, ADR 0079), each with `url` and `signature`. `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.
 
 The module docs give the reason for the port: installed 0.16.x apps read the same feed with the plugin. That binds what `tools/release-feed` must write so the old apps can update. It does not bind what the new app must accept.
 
@@ -47,7 +47,7 @@ Small. `feed.rs`, `verify.rs`, their tests, the README of the crate. Check the r
 
 ## To assess
 
-- The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29), and `linux-x86_64` is the only other key our feeds carry. Is there any other feed in use?
+- The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29), and `linux-x86_64` and `linux-aarch64` are the only other keys our feeds carry. Is there any other feed in use?
 
 Found by Fable in the review of 2026-11-29 (simplification).
 

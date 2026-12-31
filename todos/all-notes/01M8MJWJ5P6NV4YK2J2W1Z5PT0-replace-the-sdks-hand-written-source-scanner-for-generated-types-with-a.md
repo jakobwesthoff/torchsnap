@@ -8,15 +8,15 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, api-design]
 ---
 # Replace the SDK's hand-written source scanner for generated types with a syn rule or drop it
 
-The gadget SDK guards one rule, "no public item shows a type of the generated WIT bindings", with a parser for Rust source written by hand in its test code: 840 lines that read the crate's files line by line, track indentation to find where a block ends, and depend on how rustfmt breaks lines. Thirteen of its sixteen tests test the scanner itself. The architecture crate already parses Rust with `syn` for rules of the same kind.
+The gadget SDK guards one rule, "no public item shows a type of the generated WIT bindings", with a parser for Rust source written by hand in its test code, which reads the crate's files line by line, tracks indentation to find where a block ends, and depends on how rustfmt breaks lines. Most of its tests test the scanner itself. The architecture crate already parses Rust with `syn` for rules of the same kind.
 
 ## Finding
 
-`gadgets/gadget-sdk/src/surface_tests.rs` (737 lines) and `prelude_tests.rs` (105 lines):
+`gadgets/gadget-sdk/src/surface_tests.rs` and `prelude_tests.rs`:
 
 - `exposed(source)` (lines 188 to 322) walks `source.lines()` with five state variables (`hidden`, `after_cfg_test`, `skip_until`, `open_body`, the line iterator). It decides that an item is public by `line.starts_with("pub ")`, that a block ends where a line has the same indentation and a `}`, that a statement ends at `;`, `{` or `,`. Helpers: `imported_raw_names` (a `use` parser by string splitting), `test_item_end`, `closes_block`, `without_display_text`, `declared_modules`, `unaccounted_modules`, `public_use_statements`, `lib_aliases`.
-- `SOURCES` and `TESTING_SOURCES` list 32 files by hand with `include_str!`, and `the_list_of_sources_covers_every_module_the_crate_declares` exists to keep that list complete. `NOT_SCANNED` and `NOT_EXPORTED` are exception lists; `NOT_EXPORTED` matches three function signatures by their exact text, so reformatting one of them fails the test.
-- Two tests apply the rule (`no_public_item_of_the_sdk_shows_a_generated_type`, `lib_rs_exports_none_of_the_functions_it_keeps_back`). Thirteen test the scanner on planted snippets, for example `a_test_only_item_that_ends_with_a_semicolon_after_its_block_is_skipped_whole` and `a_crate_whose_name_ends_in_a_raw_word_is_not_a_generated_path`.
+- `SOURCES` and `TESTING_SOURCES` list the source files by hand with `include_str!`, and `the_list_of_sources_covers_every_module_the_crate_declares` exists to keep that list complete. `NOT_SCANNED` and `NOT_EXPORTED` are exception lists; `NOT_EXPORTED` matches three function signatures by their exact text, so reformatting one of them fails the test.
+- Two tests apply the rule (`no_public_item_of_the_sdk_shows_a_generated_type`, `lib_rs_exports_none_of_the_functions_it_keeps_back`). The others test the scanner on planted snippets, for example `a_test_only_item_that_ends_with_a_semicolon_after_its_block_is_skipped_whole` and `a_crate_whose_name_ends_in_a_raw_word_is_not_a_generated_path`.
 - `prelude_tests.rs` has a second, smaller scanner (`public_statements`) for nearly the same rule on `lib.rs` and the wrapper modules.
 - `crates/torchsnap-architecture` has `syn` with `full` and `visit`, the helpers `parse_rust_file`, `rust_files`, `visit_macro_body`, and already reads `gadgets/gadget-ui/src`, `gadgets/ui-kit/src` and the SDK's `Cargo.toml`.
 
@@ -36,7 +36,7 @@ What would be lost with the `syn` rule: nothing of the protection. The architect
 
 ## Effort and risk
 
-Medium: one new architecture rule, 840 lines of tests removed. Check with a planted leak in each position the current scanner knows (a `pub use`, a field, a variant payload, a trait method, an associated type) that the new rule finds it.
+Medium: one new architecture rule, the scanner and its tests removed. Check with a planted leak in each position the current scanner knows (a `pub use`, a field, a variant payload, a trait method, an associated type) that the new rule finds it.
 
 ## To assess
 

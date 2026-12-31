@@ -52,7 +52,7 @@ panic too. This happens when:
 ## Impact
 Subscribers of `SettingsWatch` are long-lived background
 consumers: `FrecencyStore` (`frecency.enabled`, `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`), the control
-server (`control_channel.enabled`, `crates/torchsnap-control/src/lib.rs`), the console's enabled flag
+server (`control_channel.enabled`, `crates/torchsnap-control/src/reactor.rs`), the console's enabled flag
 (`crates/torchsnap-base/src/settings/console_start.rs`) and the website
 metadata service, whose TTL watcher is a plain thread on
 `blocking_changed` (`WebsiteMetadataService::new` in

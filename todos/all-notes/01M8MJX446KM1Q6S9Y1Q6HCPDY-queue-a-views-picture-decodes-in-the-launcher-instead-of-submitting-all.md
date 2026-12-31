@@ -17,6 +17,7 @@ The launcher asks the image pool for every picture a frame drew. The pool runs t
 - `want` (lines 249 to 285) submits every picture the frame lacks.
 - The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-gadget-services/src/images/image_pool.rs`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
 - The refusal path: `ContentLoad::Unavailable` (`models/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `view.rs`, around line 1269), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
+- The pool also runs a gadget's picture transforms (ADR 133, `crates/torchsnap-gadget-services/src/images/transform_job.rs`, `transform_on`) in the same `DecodeSource::Gadget` share, so they take the same running and waiting places.
 - The pixel throttle: `MAX_GADGET_PIXELS_PER_SECOND = 32_000_000` (55), `second` and `next_second` (163 to 166), `take_pixels` (331 to 359) with a one-second timer that notifies again.
 - The result icons have the same loop in another shape: `IconLoad::Unavailable`, `icons_to_ask_again`, `icon_tasks` (`windows/launcher/mod.rs:406-418, 1778-1807, 1845-1857`), with the comment "notifying would only ask again at once".
 - The cache budget (`MAX_GADGET_CACHE_BYTES`, 64 MiB per gadget) is a third bound and is not part of this finding.
@@ -29,10 +30,10 @@ The refusal loop serves "the pool is full", which for any picture grid is every 
 
 ## Proposal
 
-`ContentImages` keeps the requests of the last frame as its queue and runs at most `GADGET_PLACES` decodes of a gadget at once: when one ends it starts the next request the last frame drew and still lacks. Nothing is submitted that the pool would refuse.
+`ContentImages` keeps the requests of the last frame as its queue and runs at most `GADGET_PLACES` decodes of a gadget at once: when one ends it starts the next request the last frame drew and still lacks. Its view decodes alone then never fill the gadget's share.
 
 - Gone: `refused`, `freed`, `waiting`, `wait_for_a_place`, `ask_refused_again`, `places_freed` on `LauncherJobs`, the pool's `freed` watch if nothing else reads it, `take_pixels`, `second`, `next_second`, `with_limits`' second parameter.
-- `ContentLoad::Unavailable` stays as an error case only (the pool is shared with icons and websites, so a place can still be taken): treat it as "not now", and the next frame that draws the picture asks again. No set, no channel.
+- `ContentLoad::Unavailable` stays as an error case only (the pool is shared with icons, websites and the gadget's own picture transforms, so a place can still be taken): treat it as "not now", and the next frame that draws the picture asks again. No set, no channel.
 - Give the result icons the same queue, or let both go through one small "decode queue per gadget" type, so `icons_to_ask_again` goes too.
 
 What it loses: the explicit per-second ceiling. A gadget that changes thirty pictures on every tick keeps two pool threads busy for as long as it does so, which the pool's design already allows. If a CPU ceiling per gadget is wanted, it belongs in the pool, where it would also cover icons, not in one of its callers.
@@ -52,6 +53,7 @@ Medium. `content_images_tests.rs` (529 lines) pins the refusal and the pixel sec
 
 ## To assess
 
+- What asks again for a decode the pool refused because the gadget's transforms hold its waiting places? A view that stands still draws no next frame, so the queue needs a trigger of its own for this case, such as the end of a running decode.
 - Did a measurement or an incident lead to the pixel limit, or was it added as a third bound by reasoning? If measured, keep the number and move it to the pool.
 - Should icons and content pictures share one queue per gadget in the launcher?
 - Is the pool's `MAX_WAITING_PER_SOURCE` still needed once its main caller never queues more than it runs? (A question for whoever assesses the pool; the simplification pair may have a view.)

@@ -77,10 +77,10 @@ variable value* contains `*`, and every substitution value is
 host/user/OS-derived. A malicious gadget chooses only *which*
 variable to reference, never the value:
 
-- `${home}` / `${xdg-config}` / `${xdg-data}` resolve from the host's
-  path services (`HostServices::home_dir`, `config_dir`, `data_dir` in
-  `crates/torchsnap-gadget-services/src/host_api/host.rs`, called from `GadgetHost` in
-  `crates/torchsnap-gadget-host/src/lib.rs`), which is pure OS/user state.
+- `${home}` / `${xdg-config}` / `${xdg-data}` resolve from the app's
+  directories (`AppDirs::platform_paths` in
+  `crates/torchsnap-base/src/app_dirs.rs`, handed to `GadgetHost` by
+  `crates/torchsnap-app/src/adapters/core.rs`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
   (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no

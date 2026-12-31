@@ -56,7 +56,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ### Files a switch touches
 
-`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/eval.rs`, `src/tests.rs`, the README and CHANGELOG of the gadget, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
+`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/eval.rs`, `src/tests.rs`, the gadget's README, `CHANGELOG.md` at the repository root, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
 
 ## Alternatives that fell out
 

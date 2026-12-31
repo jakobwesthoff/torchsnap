@@ -17,7 +17,6 @@ Several texts name macOS concepts that Linux does not have. Found in the survey 
 ## Scope
 
 - Welcome: "lives in your menu bar" (`INTRO` in `crates/torchsnap-app/src/windows/welcome/pages.rs`). The first Linux release has no tray, so the sentence is wrong there.
-- Settings, General: "Show in Dock" and "Keeps the Torchsnap icon in the Dock ... and shows a menu bar" (`DOCK_DESCRIPTION` and the page's `render` in `windows/settings/pages/general.rs`). The Dock model (`dock.rs`) has no meaning without `NSApplication`.
 - Update window: "needs macOS", "This Mac cannot take the update" (`windows/update/words.rs`, around lines 111 to 113 and 143).
 - Welcome: the demo search shows macOS apps and paths (`/Applications/Ghostty.app`), seen in the GNOME VM on 2026-12-10.
 - App Launcher on Linux: an app row's subtitle is the full path of its `.desktop` file, where macOS shows the app bundle's path. Seen in the GNOME VM on 2026-12-11.
@@ -26,7 +25,7 @@ Several texts name macOS concepts that Linux does not have. Found in the survey 
 ## Open questions
 
 - How the app picks a text per platform: a lookup per platform, or the same mechanism as a localisation (see the i18n todo).
-- The Linux wording of each text, and whether "Show in Dock" is hidden or replaced.
+- The Linux wording of each text.
 
 ## Relations
 

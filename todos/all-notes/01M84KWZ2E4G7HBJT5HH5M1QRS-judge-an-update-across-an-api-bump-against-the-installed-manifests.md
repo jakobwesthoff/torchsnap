@@ -7,7 +7,7 @@ tags: [capabilities, gpui-rewrite]
 ---
 # Judge an update across an API bump against the installed manifest's permissions and migrations
 
-When the installed version of a gadget was made for another gadget API than the host's, the install decision and the replace review see only its manifest header. The review then lists every permission of the new version as added and none as removed, and the guard against fewer storage migrations does not fire. Found by the U7 re-planner on 2026-11-23 while checking the update path of a stored 0.10 manifest; it is behaviour of the code before U7, but U7's lockstep bump to 0.11.0 made every installed gadget hit it at once, and every later bump does so again (0.17.0 shipped the gadget API 0.14.0, `main` is at 0.18.0).
+When the installed version of a gadget was made for another gadget API than the host's, the install decision and the replace review see only its manifest header. The review then lists every permission of the new version as added and none as removed, and the guard against fewer storage migrations does not fire. Found by the U7 re-planner on 2026-11-23 while checking the update path of a stored 0.10 manifest; it is behaviour of the code before U7, but U7's lockstep bump to 0.11.0 made every installed gadget hit it at once, and every later bump does so again (0.17.0 shipped the gadget API 0.14.0).
 
 ## Problem
 

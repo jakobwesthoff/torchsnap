@@ -8,21 +8,21 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
 ---
 # Fold the one-line variants of the minimal test gadget into one fixture that takes its behaviour from the test
 
-The runtime's tests load 38 committed wasm fixtures, 37 of them crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
+The runtime's tests load committed wasm fixtures, all but `loop-at-start` crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
 
 ## Finding
 
 `crates/torchsnap-gadget-runtime/tests/fixtures/` (230 tracked files on 2026-12-26; 4384 lines of Rust in `*/src/` and 11 MB on 2026-12-05):
 
-- 25 fixtures call `wit_bindgen::generate!` directly and repeat the same skeleton: the lifecycle, query, gadget-events and `ui::Guest` impls with no-op bodies. 17 of them carry the same "the fixture has no views" block of `ui::Guest`.
+- The fixtures that call `wit_bindgen::generate!` directly repeat the same skeleton: the lifecycle, query, gadget-events and `ui::Guest` impls with no-op bodies. Most of them carry the same "the fixture has no views" block of `ui::Guest`.
 - The header of these seven says "Variant of `minimal-gadget`", and a diff against `minimal-gadget/src/lib.rs` (135 lines) shows only the renamed struct, the header comment and one body:
-  - `failing-enable-gadget` (133 lines): `enable()` returns `Err`. 5 mentions in the tests.
-  - `trapping-execute-gadget` (127): `execute()` panics. 4 mentions.
-  - `describe-trap-gadget` (122): `describe()` panics. 1 mention.
-  - `first-update-fails-gadget` (128): the first `update` returns `Err`. 1 mention.
-  - `first-update-wakes-gadget` (137): the first `update` sets `wake_gadget`. 1 mention.
-  - `trapping-calls-gadget` (164): counts enables and traps on chosen calls. 9 mentions.
-  - `sql-transaction-gadget` (188).
+  - `failing-enable-gadget`: `enable()` returns `Err`. 5 mentions in the tests.
+  - `trapping-execute-gadget`: `execute()` panics. 4 mentions.
+  - `describe-trap-gadget`: `describe()` panics. 1 mention.
+  - `first-update-fails-gadget`: the first `update` returns `Err`. 1 mention.
+  - `first-update-wakes-gadget`: the first `update` sets `wake_gadget`. 1 mention.
+  - `trapping-calls-gadget`: counts enables and traps on chosen calls. 9 mentions.
+  - `sql-transaction-gadget`.
 - More single-user fixtures: `bad-prefix-gadget`, `bad-views-gadget`, `events-only-gadget`, `no-lifecycle-gadget`, `changed-lifecycle-gadget`, `changed-type-gadget`, `loop-at-enable` (one mention each outside the fixtures, counted with `rg` over `crates/` and `gadgets/`).
 - The repository already has the other shape: `bounds-gadget` picks its misuse by the query keyword, by the action name and by a settings change (`LOOP_ENABLE`), and 18 test sites share that one file.
 - `just build-test-fixtures` (`just/gadgets.just`) loops over the directories and runs one `cargo build --release` per crate, each outside any workspace, so each resolves and compiles `wit-bindgen` or the SDK into its own `target/`. On the Linux gate machine these build directories took about 7 GB of the build tmpfs and had to run apart from the workspace build.
@@ -31,7 +31,7 @@ The runtime's tests load 38 committed wasm fixtures, 37 of them crates of their 
 
 ## Why it is worth less than it costs
 
-Each copy serves one host path: "enable failed", "describe trapped", "first update failed". The path matters and the test stays. What does not pay is one crate per path. A WIT change costs an edit in up to 25 copies of the same skeleton (the `update` loop, the `QueryResponse` literal, the `ui::Guest` stub), 37 cargo builds, and a commit of dozens of binaries. A new host path that needs a misbehaving guest costs a new crate of about 130 lines plus manifest, README and lock file, where one `match` arm would do.
+Each copy serves one host path: "enable failed", "describe trapped", "first update failed". The path matters and the test stays. What does not pay is one crate per path. A WIT change costs an edit in every copy of the same skeleton (the `update` loop, the `QueryResponse` literal, the `ui::Guest` stub), one cargo build per crate, and a commit of dozens of binaries. A new host path that needs a misbehaving guest costs a new crate of about 130 lines plus manifest, README and lock file, where one `match` arm would do.
 
 ## Proposal
 
@@ -54,7 +54,7 @@ Medium. No product code. About 20 test sites change the fixture name and add the
 
 - Can a test hand the guest a value before `enable` (settings store, manifest field), or do the enable-time faults need their own fixture?
 - Is the one-workspace step wanted on its own? It removes the 7 GB of build directories and most of the build time without touching a test.
-- Should the fixtures that link the SDK (10 crates, 500 to 880 KB each) be looked at the same way: `collection`, `views`, `async-view`, `bad-views` are all small SDK gadgets with one view each.
+- Should the fixtures that link the SDK (500 to 880 KB each) be looked at the same way: `collection`, `views`, `async-view`, `bad-views` are all small SDK gadgets with one view each.
 
 Found by Fable in the review of 2026-11-29 (tests).
 

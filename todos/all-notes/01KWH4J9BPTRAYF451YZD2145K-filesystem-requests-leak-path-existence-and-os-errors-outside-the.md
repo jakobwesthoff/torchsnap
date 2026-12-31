@@ -11,9 +11,10 @@ tags: [security, capabilities]
 
 ## Problem
 Read in the code, not reproduced; rechecked at HEAD (2026-12-05).
-`resolve_request` is unchanged but for the denial text and for calling
-`canonicalize` on `allowlist.on_disk(path)` (the path a gadget names mapped
-to its place on disk, the identity outside tests). The Rust error type is
+`resolve_request` calls `canonicalize` on `allowlist.on_disk(path)` (the
+path a gadget names mapped to its place on disk, the identity outside
+tests). A path the allowlist matches that lies in Torchsnap's own
+directories is `denied` too, with a text of its own. The Rust error type is
 `FilesystemCapError` and the WIT case is `denied` (it was
 `permission-denied` when this todo was written).
 
@@ -33,6 +34,9 @@ let canonical = match std::fs::canonicalize(path) {
 if !allowlist.globset.is_match(&canonical) {
     return Err(Denied("the path is outside the paths the gadget may use".into()));
 }
+if allowlist.own_files.keep_out(&canonical) {
+    return Err(Denied("the path lies in Torchsnap's own files".into()));
+}
 Ok(canonical)
 ```
 
@@ -48,9 +52,7 @@ The variant survives the WIT bridge (`From<FilesystemCapError> for FsError` in
 ### Exact leak enumeration (path *outside* the allowlist)
 The WIT doc (`fs-error` in the `filesystem` interface of
 `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host` package)
-itself spells out three distinguishable outcomes. Its text for
-`denied` still says the message is the post-canonicalization
-path, which has not been true since `39af93dd`. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
+itself spells out three distinguishable outcomes. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
 uniformly as `invalid-path` before any I/O, and they leak nothing. For a
 syntactically clean absolute path:
 
@@ -153,6 +155,9 @@ for name in suffix.iter().rev() { effective.push(name); }
 if !allowlist.globset.is_match(&effective) {
     return deny(request);                       // out-of-allowlist: same whether leaf exists or not
 }
+if allowlist.own_files.keep_out(&effective) {
+    return Err(own_files_denied());             // same whether the leaf exists or not
+}
 if !suffix.is_empty() {
     return Err(FilesystemCapError::NotFound);       // allowed root, leaf missing
 }
@@ -161,6 +166,10 @@ Ok(effective)                                    // fully exists AND allowed
 // deny() => FilesystemCapError::Denied with today's fixed text,
 //           never the resolved canonical path.
 ```
+
+`own_files_denied()` is the `Denied` with the text `resolve_request` gives
+for Torchsnap's own files. The check runs before `not-found`, so a gadget
+cannot tell which files exist there.
 
 Why each piece matters:
 - Fully existing paths are unchanged. The first iteration is
@@ -196,8 +205,7 @@ Why each piece matters:
   without an existing ancestor (pathological), so deny.
 
 Doc changes to accompany the fix (`gadgets/gadget-sdk/wit/deps/host/host.wit`,
-the `filesystem` interface): update `denied`. Its message is a
-fixed text (already true, the doc is stale), and it no longer implies the
+the `filesystem` interface): update `denied`. It no longer implies the
 path "exists", since it covers exists-but-denied and
 missing-outside-allowlist alike. Update `io`: it no longer covers
 canonicalization failures, only post-gate read and metadata failures on

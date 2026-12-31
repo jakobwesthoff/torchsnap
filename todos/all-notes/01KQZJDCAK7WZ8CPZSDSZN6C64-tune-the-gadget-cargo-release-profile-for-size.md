@@ -57,7 +57,7 @@ All other keys stay as they are.
 
 ## Acceptance criteria
 
-- Every gadget builds and passes `check-gadgets`.
+- Every gadget builds and passes `test-gadgets` and `lint-gadgets`.
 - `.wasm` sizes shrink across the board (record exact numbers).
 - No gadget shows user-visible interaction latency regressions.
 - The profile comment block is accurate without "previously" / "now" wording (per CLAUDE.md literate-programming guidance).

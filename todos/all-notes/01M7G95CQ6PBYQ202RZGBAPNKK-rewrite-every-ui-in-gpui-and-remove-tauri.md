@@ -19,7 +19,7 @@ The planning documents of the rewrite were kept outside this repository, so ever
 
 ## Goal and scope
 
-One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes the Tauri-free library `torchsnap-core`. One release at parity through the existing update feed so 0.16.x users update automatically. The first release from this code is 0.17.0, published on 2026-12-09.
+One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes Tauri-free. One release at parity through the existing update feed so 0.16.x users update automatically. The first release from this code is 0.17.0, published on 2026-12-09.
 
 ## Binding decisions
 
@@ -31,7 +31,7 @@ From Jakob (asqr rounds, 2026-11-15 from 19:18):
 - Updater: own module on the existing feed and key, with an own update window. Sparkle was checked (it can be used from Rust) and stays a possible later backend behind the updater seam. Updates reach 0.16.x users automatically; the macOS minimum is raised with feed-side protection for old Macs.
 - Theme follows the OS only (no preference, no toggle). Settings design is free: close to native macOS, light and dark, roughly the existing colour scheme. Inter is the font in every window, embedded in the binary, no system font.
 - Gadgets: custom gadget views are out for now (accepted loss). Gadgets declare their settings in the manifest as a full schema (fields, actions, stats) and the host renders consistent generic forms. An unknown item type makes the manifest invalid (rejected with a clear error). The three bundled gadgets are migrated. Calculator and clipboard may not fully work until the gadget UI design exists. The TypeScript gadget SDK is deleted at removal.
-- Four crates were confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further was the lead's call; the root workspace has 19 members (2026-12-26) with a fixed layering that `crates/torchsnap-architecture` checks (ADR 0033).
+- Four crates were confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further was the lead's call, and the host core is split into crates of its own. The root workspace has a fixed layering that `crates/torchsnap-architecture` checks (ADR 0033).
 - Accessibility is best effort; every gap becomes a todo tagged `accessibility`.
 - evalexpr AGPL problem is fixed inside the rewrite (done: pinned `=11.3.1`, MIT).
 - No selectable text anywhere, copy buttons instead (Jakob: a copy button in the console is enough, "wahrscheinlich sogar besser").

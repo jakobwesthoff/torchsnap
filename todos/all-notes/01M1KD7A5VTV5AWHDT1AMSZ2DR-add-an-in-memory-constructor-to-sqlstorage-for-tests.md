@@ -123,15 +123,13 @@ migrated on day one.
 
 Candidates, in rough order of benefit:
 
-- `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs` `full_caps()`: the motivating case. Would
-  drop the `TempDir` from the return type entirely and revert the
-  signature back to `fn full_caps() -> ProvisionedCaps`, removing the
-  `let (caps, _dir) = ...` noise from its call sites.
-- The tests of `SqlStorageCap` (`caps/sql_storage_tests.rs` in `torchsnap-gadget-services`) are no
-  candidate: the cap opens a `GuestDatabase`, not a `SqlStorage`.
+- `full_caps()` in `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`
+  and the tests of `SqlStorageCap` (`caps/sql_storage_tests.rs` in
+  `torchsnap-gadget-services`) are no candidates: the cap opens a
+  `GuestDatabase`, not a `SqlStorage`.
 - The own tests in `crates/torchsnap-storage/src/sql_storage_tests.rs`.
-- `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`,
-  `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`: check each; some may deliberately test on-disk
+- `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`:
+  check each; some may deliberately test on-disk
   behaviour.
 
 **Do not migrate blindly.** Any test that asserts something about

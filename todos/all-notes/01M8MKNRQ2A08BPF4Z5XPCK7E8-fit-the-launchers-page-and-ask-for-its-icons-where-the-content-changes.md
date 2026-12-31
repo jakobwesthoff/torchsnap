@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 ---
 # Fit the launcher's page and ask for its icons where the content changes instead of in an observer of itself
 
-The launcher view observes itself: every `cx.notify()` it makes runs an observer that fits the result list's page size to the card and asks for the icons of the visible rows. The comment gives the aim, "this one subscription keeps both in step without a call at each mutation, and render only reads". In practice the observer runs for every notify whatever its cause, including the roughly 60 a second that GPUI makes for the launcher while anything in it animates, it cannot run for changes found during a draw, and `render` does not only read.
+The launcher view observes itself: every `cx.notify()` it makes runs an observer that fits the result list's page size to the card and asks for the icons of the visible rows. The comment gives the aim, "this one subscription keeps both in step without a call at each mutation". In practice the observer runs for every notify whatever its cause, including the roughly 60 a second that GPUI makes for the launcher while anything in it animates, it cannot run for changes found during a draw, and `render` does not only read.
 
 ## Finding
 
@@ -18,7 +18,7 @@ The launcher view observes itself: every `cx.notify()` it makes runs an observer
 - `request_visible_icons` (from line 1759) builds, per call, a `Vec` of every icon of the visible rows, the inline view and the open view's tree with cloned `EntryIcon`s and owner strings, a `HashSet` of keys, and a `Vec` of the tasks that left the view.
 - What notifies the launcher: 21 `cx.notify()` sites in `mod.rs` and 18 in `view.rs` (2026-12-05; the lead counted 21 and 17 on 2026-11-30), the pointer moving over a row, every search batch, every view message, and each animation frame (`Window::request_animation_frame` notifies the current view, `gpui/src/window.rs:2742`): a pulsing placeholder, the busy bar, a spinner.
 - The gap the pattern leaves: a measurement that arrives while the frame is drawn "does not reach the content observer, so the page follows it here" (`measured_inline`, line 1445, calls `apply_card_height` by hand), and `fit_to_work_height` calls it by hand as well (line 1508).
-- `render` mutates in spite of the comment: `self.paint_view(window, cx)` (line 1603 in `render`, reports the painted version to the host and may end a confirmation), `confirmation_drawn` and a focus move (around line 1610), `self.input.update(.. set_active_option ..)` (line 1658), and `view_panel` takes `&mut self`.
+- `render` does not only read: `self.paint_view(window, cx)` (line 1603 in `render`, reports the painted version to the host and may end a confirmation), `confirmation_drawn` and a focus move (around line 1610), `self.input.update(.. set_active_option ..)` (line 1658), and `view_panel` takes `&mut self`.
 
 ## Why it is worth less than it costs
 
@@ -49,5 +49,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 - Holds, one count wrong: 38 `cx.notify()` sites (21 in `mod.rs`, 17 in `view.rs`), not 61.
 - Do the `content_changed` helper and move `paint_view` out of `render` after the smaller step of 01M8MJRXH6, since the page arithmetic may move with the result list.
 - 2026-12-27: the notices change in one function, `refresh_notices` in `windows/launcher/notice_bar.rs`, which needs one call of `content_changed`.
-- 2026-12-26: the module doc of `windows/launcher/mod.rs` and the comment at the content observer say that "`render` only reads". That is wrong until this todo is done. Check both when closing it.
 - 2026-12-26: do it after the row icons have moved out of `Launcher`, the first step of [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md). This todo changes who asks for the icons, that one where the asking lives.

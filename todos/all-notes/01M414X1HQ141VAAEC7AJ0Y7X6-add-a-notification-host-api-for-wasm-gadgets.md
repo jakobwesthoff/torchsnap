@@ -25,10 +25,12 @@ Checked on 2026-11-20, the async step of the
 GPUI rewrite's gadget plan:
 
 - The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`,
-  checked again 2026-12-29) imports `logging`, `clipboard`, `sql-storage`,
-  `frecency`, `settings`, `opener`, `requests`, `http`, `filesystem`,
+  checked again 2026-12-31) imports `logging`, `blobs`, `image-types`,
+  `requests`, `images`, `clipboard-types`, `clipboard`, `clipboard-watch`,
+  `sql-storage`, `frecency`, `settings`, `opener`, `http`, `filesystem`,
   `assets`, `command`, `platform`, `path-resolver`, `website-metadata`,
-  `app-commands`, `system-actions`, `dark-mode` and `launchables`, all as `torchsnap:host/...@0.18.0` from the `torchsnap:host` package
+  `app-commands`, `system-actions`, `dark-mode` and `launchables`, all from
+  the `torchsnap:host` package
   (`gadgets/gadget-sdk/wit/deps/host/host.wit`), plus the interfaces of the
   gadget package itself (`tree`, `ui-types`, `catalog`, `ui-host`). None is
   a notification interface; `ui-host` has a `notify` function, which only

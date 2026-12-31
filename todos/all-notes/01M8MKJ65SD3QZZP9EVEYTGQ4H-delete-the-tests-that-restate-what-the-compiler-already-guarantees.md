@@ -14,14 +14,13 @@ Two small groups of tests cannot fail unless the language breaks. In the `caps` 
 
 `crates/torchsnap-gadget-services/src/caps/`, tests that predate the rewrite's style (they sit at the top of each file under `// ───` rulers):
 
-- `http_tests.rs`: `new_creates_with_origins` (line 146) asserts the constructor kept its argument.
-- `sql_storage_tests.rs`: `sql_storage_config_stores_migrations` (line 31) and `sql_storage_config_empty_migrations` (line 41) build a `SqlStorageConfig` literal and read the fields back.
-- `tests.rs`: `cap_request_opener_variant` (line 49), `cap_request_http_variant` (68), `cap_request_filesystem_variant` (84), `cap_request_command_variant` (99), `cap_request_sql_storage_variant` (112). Each builds `CapRequest::<Variant> { .. }` and matches the same variant back out. `cap_request_unit_variants` (129) puts six unit variants in a `vec!` and asserts `variants.len() == 6`. Keep `cap_request_is_send_and_sync` (line 142): it is a static check that fails to compile when a field that is not `Send` or `Sync` is added, so it is not a restatement.
-- Same kind next door: `crates/torchsnap-gadget-services/src/network/http_tests.rs`, `new_creates_client_with_defaults` asserts two fields equal the two constants the constructor assigns.
+- `http_tests.rs`: `new_creates_with_origins` asserts the constructor kept its argument.
+- `sql_storage_tests.rs`: `sql_storage_config_stores_migrations` and `sql_storage_config_empty_migrations` build a `SqlStorageConfig` literal and read the fields back.
+- `tests.rs`: `cap_request_opener_variant`, `cap_request_http_variant`, `cap_request_filesystem_variant`, `cap_request_command_variant`, `cap_request_sql_storage_variant`. Each builds `CapRequest::<Variant> { .. }` and matches the same variant back out. `cap_request_unit_variants` puts six unit variants in a `vec!` and asserts `variants.len() == 6`. Keep `cap_request_is_send_and_sync`: it is a static check that fails to compile when a field that is not `Send` or `Sync` is added, so it is not a restatement.
 
 `gadgets/gadget-sdk/src/`, one test per module that uses `wit_error!`:
 
-- `each_case_of_the_host_error_arrives_as_its_own` in `app_commands_tests.rs`, `assets_tests.rs`, `clipboard_tests.rs`, `filesystem_tests.rs`, `opener_tests.rs`, `path_resolver_tests.rs`, and `every_case_of_the_host_error_arrives_as_its_own_and_goes_back` in `command_tests.rs`, `http_tests.rs`, `sql_storage_tests.rs`, `website_metadata_tests.rs`. Each is 10 to 29 lines of pairs such as `(wit::HttpError::Timeout, HttpError::Timeout)`.
+- `each_case_of_the_host_error_arrives_as_its_own` in `app_commands_tests.rs`, `assets_tests.rs`, `blobs_tests.rs`, `clipboard_tests.rs`, `filesystem_tests.rs`, `opener_tests.rs`, `path_resolver_tests.rs`, and `every_case_of_the_host_error_arrives_as_its_own_and_goes_back` in `command_tests.rs`, `http_tests.rs`, `sql_storage_tests.rs`, `website_metadata_tests.rs`. Each is 10 to 29 lines of pairs such as `(wit::HttpError::Timeout, HttpError::Timeout)`.
 - The macro (`wit_error.rs`, line 54) generates both `From` impls from one list: `wit_case!(... $wit $case ...) => Self::$case`. A case cannot map to another case, and a case missing on either side is a compile error in the exhaustive `match`. `wit_error_tests.rs` tests the macro itself on a sample enum, both directions.
 
 `crates/torchsnap-platform/src/resources_tests.rs`: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. Tests build in the debug profile in every recipe, so this one is never compiled.
@@ -38,7 +37,7 @@ What would be lost: if somebody replaced `wit_error!` in one module by hand-writ
 
 ## Effort and risk
 
-Small. Twenty tests in fourteen files, no product code.
+Small. Test deletions only, no product code.
 
 ## To assess
 

@@ -13,7 +13,7 @@ When the ZeroTier daemon stops after the zerotier gadget has validated its token
 All in `gadgets/app-torchsnap-zerotier/src/lib.rs`:
 
 - `auth_retry_due` returns `false` once `auth_state` is `AuthState::Validated`, so the token is never checked again.
-- A failed poll lands in `store_poll` through `Command::Polled(Err(..))`. It stores the `Err` in `NetworkList::latest` and asks for `refresh_search` once, but leaves `auth_state` at `Validated`.
+- A failed poll lands in `store_poll` through `Command::Polled(Err(..))`. It stores the `Err` in `NetworkList::latest` and asks for `Cmd::rerun_query` once, but leaves `auth_state` at `Validated`.
 - `current_live_state` turns a failed poll into an empty list, so `merge_live_and_known` shows each network of the history table as `KnownOnly` with a "Connect" action.
 - `failure_entry` looks only at `auth_state`, which is still `Validated`, so no "ZeroTier daemon not running" entry appears.
 - The test `a_poll_that_fails_shows_the_remembered_networks_and_asks_for_a_search_once` pins this behaviour: after a failed poll the query `home` lists `home · Connect to ZeroTier Network`.

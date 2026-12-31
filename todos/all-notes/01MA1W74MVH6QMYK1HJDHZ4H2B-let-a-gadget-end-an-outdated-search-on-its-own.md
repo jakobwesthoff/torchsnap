@@ -12,7 +12,7 @@ When the user types on, the host does not stop a gadget's running `query.answer`
 
 ## Findings
 
-- Stopping a call from outside kills the instance in wasmtime 51.0.1, as ADR 45 says. A failed component call marks the store trapped (`src/runtime/component/func.rs`, `call_impl`), and from then on every entry fails with `Trap::CannotEnterComponent` (`src/runtime/vm/traphandlers.rs`).
+- Stopping a call from outside kills the instance in wasmtime, as ADR 45 says. A failed component call marks the store trapped (`src/runtime/component/func.rs`, `call_impl`), and from then on every entry fails with `Trap::CannotEnterComponent` (`src/runtime/vm/traphandlers.rs`).
 - There is no trap-free way to stop from outside. `UpdateDeadline::Yield` works only for `*_async` calls; the runtime calls synchronously with `set_max_fibers(0)` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `instantiate`). Dropping a suspended `call_async` future marks the store trapped as well (`src/runtime/fiber.rs`, `Drop for FiberFuture`). Keeping the future holds the store, so nothing else can enter.
 - Component-model async offers no way out: wasmtime's docs for `call_concurrent` say a task can only be cancelled by dropping the store, and that a cancellation request (wasmtime issue #11833) is not implemented. Torchsnap does not build that feature (ADR 44).
 - A call that returns on its own is an ordinary return. The host already knows when a search is outdated: `WasmGadgetInstance::newest_search` holds the newest `(generation, sequence)` (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`). The busy skip in `WasmGadgetBridge::search` (`bridge/mod.rs`) returns before the order is recorded.
