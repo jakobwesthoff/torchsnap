@@ -116,7 +116,6 @@ impl ProvisionedCaps {
     cap_accessor!(http -> HttpCap);
     cap_accessor!(clipboard -> ClipboardCap);
     cap_accessor!(clipboard_watch -> ClipboardWatchCap);
-    cap_accessor!(settings -> SettingsCap);
     cap_accessor!(path_resolver -> PathResolverCap);
     cap_accessor!(filesystem -> FilesystemCap);
     cap_accessor!(command -> CommandCap);

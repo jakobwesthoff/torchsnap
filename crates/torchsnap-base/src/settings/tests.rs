@@ -45,10 +45,12 @@ fn init_only_sees_keys_under_its_prefix() {
     store.set("gadgets.a.size", json!(1));
     store.set("gadgets.b.size", json!(2));
 
-    let mut init = SettingsInit::from_store(&store, "gadgets.a.");
+    let init = SettingsInit::from_store(&store, "gadgets.a.");
 
-    assert_eq!(init.remove("size"), Some(json!(1)));
-    assert_eq!(init.remove("gadgets.b.size"), None);
+    assert_eq!(
+        init.entries(),
+        &HashMap::from([("size".to_owned(), json!(1))])
+    );
 }
 
 #[test]
@@ -70,19 +72,8 @@ fn gadget_settings_read_only_their_own_namespace() {
     store.set("precision", json!(9));
     let settings = GadgetSettings::new(Arc::clone(&store), &gid("app-torchsnap-calculator"));
 
-    assert_eq!(settings.get::<u32>("precision"), Some(4));
     assert_eq!(settings.get_raw("precision"), Some("4".to_string()));
-    assert_eq!(settings.get::<u32>("missing"), None);
     assert_eq!(settings.get_raw("missing"), None);
-}
-
-#[test]
-fn gadget_settings_ignore_a_value_of_the_wrong_type() {
-    let (_dir, store) = store();
-    store.set("gadgets.app-torchsnap-calculator.precision", json!("four"));
-    let settings = GadgetSettings::new(store, &gid("app-torchsnap-calculator"));
-
-    assert_eq!(settings.get::<u32>("precision"), None);
 }
 
 #[test]

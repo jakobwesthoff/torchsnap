@@ -33,15 +33,14 @@ pub use torchsnap_gadget_manifest::{page, page_error};
 //   exist in the store. Works for both global app settings and
 //   per-gadget settings via a key prefix.
 //
-// - GadgetSettings: runtime read wrapper injected into gadgets
-//   during setup. Scopes all reads to `gadgets.<id>.` so gadgets
-//   can only access their own namespace.
+// - GadgetSettings: the runtime read wrapper behind a gadget's
+//   settings capability. Scopes all reads to `gadgets.<id>.` so
+//   gadgets can only access their own namespace.
 // =========================================================
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use torchsnap_gadget_manifest::GadgetId;
 
@@ -111,22 +110,6 @@ impl SettingsInit {
         self
     }
 
-    /// Remove a key from the initializer, returning its value if present.
-    ///
-    /// The documented primitive for settings-key migrations: pull the
-    /// value out under its old name, then re-insert it via `ensure`
-    /// under the new name.
-    ///
-    /// ```ignore
-    /// if let Some(old) = settings.remove("poll_interval") {
-    ///     settings = settings.ensure("polling_interval", old);
-    /// }
-    /// ```
-    #[allow(dead_code)]
-    pub fn remove(&mut self, key: &str) -> Option<Value> {
-        self.entries.remove(key)
-    }
-
     /// Write all entries back to the store under the given prefix.
     ///
     /// Each key in the map is prefixed before writing, so
@@ -135,11 +118,6 @@ impl SettingsInit {
     pub fn apply(self, store: &Arc<dyn SettingsStore>, prefix: &str) {
         for (key, value) in self.entries {
             let full_key = format!("{prefix}{key}");
-            // Only write keys that don't already exist or whose value
-            // changed. Since `from_store` loaded the current state and
-            // `ensure` only fills gaps, most keys will already match —
-            // but migrations via `remove` + `ensure` can produce new
-            // values that need writing.
             store.set(&full_key, value);
         }
         // Persist to disk so the defaults are in the file at once. A
@@ -164,8 +142,8 @@ impl SettingsInit {
 /// (`gadgets.<id>.`) so gadgets can read their own settings
 /// without knowing the full key path.
 ///
-/// Injected into `Gadget::enable()` (via `GadgetContext`)
-/// after defaults have been initialized via `SettingsInit`.
+/// The gadget's settings capability, built after `SettingsInit`
+/// has filled in the defaults.
 pub struct GadgetSettings {
     store: Arc<dyn SettingsStore>,
     prefix: String,
@@ -187,17 +165,6 @@ impl GadgetSettings {
             store,
             prefix: gadget_key_prefix(gadget_id),
         }
-    }
-
-    /// Read a setting value, deserializing from the stored JSON.
-    ///
-    /// Returns `None` if the key does not exist. Panics should not
-    /// occur if defaults were initialized correctly via `SettingsInit`.
-    pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        let full_key = format!("{}{}", self.prefix, key);
-        self.store
-            .get(&full_key)
-            .and_then(|v| serde_json::from_value(v).ok())
     }
 
     /// Read the raw JSON-encoded value for `key` as a string.

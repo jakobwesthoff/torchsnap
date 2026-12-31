@@ -463,8 +463,8 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
         caps.settings
             .as_ref()
             .expect("settings cap")
-            .get::<u32>("fontSize"),
-        Some(14)
+            .get_raw("fontSize"),
+        Some("14".to_owned())
     );
 }
 

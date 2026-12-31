@@ -60,8 +60,7 @@ impl<T: DeserializeOwned> SettingsWatch<T> {
 
     /// Block the current thread until the value changes, then return
     /// the new value. Intended for use in dedicated background threads
-    /// (e.g., the retention cleanup thread) that are not running on
-    /// the Tokio runtime.
+    /// that are not running on the Tokio runtime.
     ///
     /// Returns `None` if the sender was dropped (notifier shut down).
     pub fn blocking_changed(&mut self) -> Option<T> {
