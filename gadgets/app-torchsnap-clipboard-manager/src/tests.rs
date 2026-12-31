@@ -9,13 +9,13 @@ use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
-use torchsnap_gadget_sdk::testing::{self, Fakes, TestGadget, TestSession};
+use torchsnap_gadget_sdk::testing::{self, ClipboardCopy, Fakes, TestGadget, TestSession};
 use torchsnap_gadget_sdk::time;
 use torchsnap_gadget_ui::ui::Primitive;
 
 use super::*;
 use crate::statistics::{self, StatisticsView};
-use crate::test_support::{DAY, blob_of, column, copy_text, found, number};
+use crate::test_support::{DAY, blob_of, column, copy_text, found, number, small_gadget};
 use crate::view::HistoryView;
 
 #[test]
@@ -222,12 +222,15 @@ fn the_shortcut_opens_the_history_view() {
 // =========================================================
 
 #[test]
-fn the_gadget_subscribes_a_retention_timer_every_thirty_minutes() {
+fn the_gadget_subscribes_its_retention_timer_and_the_clipboard() {
     let (gadget, _db) = started();
 
     assert_eq!(
         testing::subscriptions(&gadget),
-        [Sub::every("retention", Duration::from_secs(30 * 60), Msg::Expire).soon_after_start()]
+        [
+            Sub::every("retention", Duration::from_secs(30 * 60), Msg::Expire).soon_after_start(),
+            Sub::clipboard(),
+        ]
     );
 }
 
@@ -559,4 +562,212 @@ fn the_statistics_of_a_stats_item_are_an_error() {
     let (gadget, _db) = started();
 
     testing::stats(&gadget, "stats").expect_err("the page has no stats item");
+}
+
+// =========================================================
+// Recording
+// =========================================================
+
+fn copied(text: &str) -> ClipboardCopy {
+    ClipboardCopy {
+        text: Some(text.to_owned()),
+        ..ClipboardCopy::default()
+    }
+}
+
+/// `bytes` bytes the fake takes for a picture: the PNG signature, then
+/// `byte`. They hold no header, so the entry has no size.
+fn png(byte: u8, bytes: usize) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(bytes, byte);
+    png
+}
+
+fn picture(byte: u8, bytes: usize) -> ClipboardCopy {
+    ClipboardCopy {
+        image: Some(png(byte, bytes)),
+        ..ClipboardCopy::default()
+    }
+}
+
+/// The titles of the history, oldest first.
+fn titles(db: &SqlHandle) -> Vec<String> {
+    column(db, "SELECT title FROM clipboard_entries ORDER BY seq")
+}
+
+#[test]
+fn a_stored_copy_and_a_repeated_one_each_tell_the_views() {
+    let (mut gadget, db) = started();
+
+    let before = Fakes::current().notified().len();
+    drop(testing::copy(&mut gadget, copied("apple")));
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+
+    let before = Fakes::current().notified().len();
+    drop(testing::copy(&mut gadget, copied("apple")));
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+    assert_eq!(titles(&db), ["apple"]);
+}
+
+#[test]
+fn copies_that_wait_together_are_entries_in_their_order() {
+    let (mut gadget, db) = started();
+    let before = Fakes::current().notified().len();
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![copied("first"), copied("second"), copied("third")],
+    ));
+
+    assert_eq!(titles(&db), ["first", "second", "third"]);
+    // The views answer after the call, so one notice of each is enough for
+    // all three. The events after the first find no copy.
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+    assert!(warnings().is_empty());
+}
+
+#[test]
+fn a_copy_is_stored_in_every_format_with_the_app_that_made_it() {
+    let (mut gadget, db) = started();
+    let copied_after = time::now_unix_seconds();
+
+    drop(testing::copy(
+        &mut gadget,
+        ClipboardCopy {
+            text: Some("plain".to_owned()),
+            html: Some("<b>bold</b>".to_owned()),
+            rtf: Some(r"{\rtf1 rich}".to_owned()),
+            files: vec!["/home/user/notes.txt".to_owned()],
+            image: Some(png(0, 16)),
+            source_app: Some("com.apple.Notes".to_owned()),
+            ..ClipboardCopy::default()
+        },
+    ));
+
+    let copied_at = number(&db, "SELECT copied_at FROM clipboard_entries");
+    assert!(
+        (copied_after..=time::now_unix_seconds()).contains(&copied_at),
+        "{copied_at}"
+    );
+    let id = column(&db, "SELECT id FROM clipboard_entries").remove(0);
+    for (format, bytes) in [
+        (ClipFormat::Text, "plain".as_bytes()),
+        (ClipFormat::Html, b"<b>bold</b>"),
+        (ClipFormat::Rtf, br"{\rtf1 rich}"),
+        (ClipFormat::Files, b"/home/user/notes.txt"),
+        (ClipFormat::Image, &png(0, 16)),
+    ] {
+        assert_eq!(
+            blob_of(&db, &id, format).as_deref(),
+            Some(bytes),
+            "{format:?}"
+        );
+    }
+    assert_eq!(
+        column(&db, "SELECT source_app FROM clipboard_entries"),
+        ["com.apple.Notes"]
+    );
+}
+
+#[test]
+fn transient_and_auto_generated_copies_are_stored() {
+    let (mut gadget, db) = started();
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![
+            ClipboardCopy {
+                transient: true,
+                ..copied("short-lived")
+            },
+            ClipboardCopy {
+                auto_generated: true,
+                ..copied("made by an app")
+            },
+        ],
+    ));
+
+    assert_eq!(titles(&db), ["short-lived", "made by an app"]);
+}
+
+#[test]
+fn a_copy_that_cannot_be_stored_is_logged_and_the_next_one_is_recorded() {
+    let (mut gadget, db) = started();
+    Fakes::current().fail_sql_after(0, injected());
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![copied("lost"), copied("next")],
+    ));
+
+    assert_eq!(titles(&db), ["next"]);
+    let logged = warnings();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].starts_with("store the captured clipboard entry: ")
+            && logged[0].contains("injected"),
+        "{logged:?}"
+    );
+}
+
+#[test]
+fn a_capture_that_cannot_be_stored_names_the_store_and_keeps_the_database_error() {
+    let (mut gadget, db) = started();
+    db.execute("DROP TABLE clipboard_entries", &[])
+        .expect("drop the table");
+    let before = Fakes::current().notified().len();
+
+    drop(testing::copy(&mut gadget, copied("apple")));
+
+    let logged = warnings();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].starts_with("store the captured clipboard entry: ")
+            && logged[0].contains("no such table"),
+        "{logged:?}"
+    );
+    assert!(notified_since(before).is_empty(), "nothing was stored");
+}
+
+/// A database this small holds a few pictures of [`PICTURE`] bytes.
+const SMALL: &str = "1536 KiB";
+
+const PICTURE: usize = 100 * 1024;
+
+fn started_small() -> (TestGadget<ClipboardGadget>, SqlHandle) {
+    let dir = small_gadget(SMALL);
+    let gadget = testing::start_from::<ClipboardGadget>(dir.path()).expect("the gadget starts");
+    (gadget, sql_storage::connection())
+}
+
+#[test]
+fn a_copy_larger_than_the_database_is_left_out_between_two_others() {
+    let (mut gadget, db) = started_small();
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![copied("first"), picture(1, 7 * PICTURE), copied("third")],
+    ));
+
+    assert_eq!(titles(&db), ["first", "third"]);
+    assert_eq!(warnings().len(), 1);
+}
+
+#[test]
+fn a_full_database_makes_room_for_a_copy_that_waits_between_others() {
+    let (mut gadget, db) = started_small();
+    for byte in 0..8 {
+        drop(testing::copy(&mut gadget, picture(byte, PICTURE)));
+    }
+    let held = entries(&db);
+    assert!(held < 8, "the database is full: {held} entries");
+
+    drop(testing::copies(
+        &mut gadget,
+        vec![copied("first"), picture(100, PICTURE), copied("third")],
+    ));
+
+    let titles = titles(&db);
+    assert_eq!(titles[titles.len() - 3..], ["first", "Image", "third"]);
+    assert!(warnings().is_empty());
 }

@@ -4,17 +4,18 @@ The clipboard history as a gadget: it keeps what you copy, so you can
 search it and paste it again.
 
 > [!NOTE]
-> The gadget is being built, and it does not record your copies yet. The
-> clipboard history you use in the app is the one in
+> The gadget is being built, and the app does not use it yet. The clipboard
+> history you use in the app is the one in
 > `crates/torchsnap-builtin-gadgets`. Both are named "Clipboard", and the app
 > refuses a second gadget of that name, so a debug build lists this one as
 > failed.
 
 ## What it does
 
-Each copy becomes an entry with a title. The launcher lists the entries,
-newest first. Type a part of a copied text, and the list narrows to the
-entries that hold it.
+Each copy becomes an entry with a title. A copy that an app marks as secret,
+as password managers can, never reaches the history. The launcher lists the
+entries, newest first. Type a part of a copied text, and the list narrows to
+the entries that hold it.
 
 - Copied files have their names as the title. You find them by their
   folders too.
@@ -61,9 +62,9 @@ change is about.
   it is empty, look at `src/view.rs`.
 - To change what shows beside the list for the selected entry, look at
   `src/detail.rs`.
-- To change when entries expire, when the database is cleaned up or when a
-  pasted entry moves to the front, look at `src/lib.rs`. The settings page
-  is declared in `manifest.toml`.
+- To change which copies are recorded, when entries expire, when the
+  database is cleaned up or when a pasted entry moves to the top, look at
+  `src/lib.rs`. The settings page is declared in `manifest.toml`.
 - To change the statistics on that page, look at `src/statistics.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.

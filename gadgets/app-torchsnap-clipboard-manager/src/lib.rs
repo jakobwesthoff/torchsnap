@@ -21,6 +21,7 @@ mod tests;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::clipboard_watch;
 use torchsnap_gadget_sdk::prelude::*;
 
 use statistics::{Changed, StatisticsView};
@@ -84,6 +85,10 @@ impl Gadget for ClipboardGadget {
             GadgetEvent::Msg(Msg::OpenHistory) | GadgetEvent::Shortcut(_) => {
                 Cmd::open_view(ViewRequest::new::<HistoryView>())
             }
+            GadgetEvent::ClipboardChanged => {
+                record_waiting_copies();
+                Cmd::none()
+            }
             GadgetEvent::Msg(Msg::Pasted(id)) => entry_pasted(id),
             GadgetEvent::SettingChanged { key, .. } if key == RETENTION_KEY => {
                 self.cleaning = true;
@@ -116,7 +121,10 @@ impl Gadget for ClipboardGadget {
     }
 
     fn subscriptions(&self) -> Vec<Sub<Msg>> {
-        vec![Sub::every("retention", RETENTION_INTERVAL, Msg::Expire).soon_after_start()]
+        vec![
+            Sub::every("retention", RETENTION_INTERVAL, Msg::Expire).soon_after_start(),
+            Sub::clipboard(),
+        ]
     }
 
     fn catalog(&self) -> Vec<ui::Item<Msg>> {
@@ -192,6 +200,33 @@ fn start_clean_up() -> Cmd<Msg> {
         let _ = time::sleep(CLEANUP_DELAY).await;
         Msg::CleanUp
     })
+}
+
+/// Adds every copy that waits to the history. The host keeps a copy only
+/// until the call with its event returns, so the copies are stored here and
+/// not in a task. One call may bring several events, and the first takes all
+/// their copies.
+///
+/// The loop drops each copy before it takes the next. A copy can hold
+/// 512 MiB, and the host stops a gadget that holds more than 1 GiB of them.
+fn record_waiting_copies() {
+    let db = sql_storage::connection();
+    let mut stored = false;
+    for change in clipboard_watch::waiting_changes() {
+        match record::record(
+            &db,
+            &change.contents,
+            change.source_app.as_deref(),
+            time::now_unix_seconds(),
+        ) {
+            Ok(()) => stored = true,
+            // A copy that cannot be stored must not take the next ones with it.
+            Err(error) => warn!("store the captured clipboard entry: {error}"),
+        }
+    }
+    if stored {
+        history_changed();
+    }
 }
 
 /// Lets a pasted entry come to the front, unless the user turned that off.

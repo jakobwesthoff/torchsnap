@@ -30,6 +30,16 @@ pub fn database() -> SqlHandle {
 
 /// A database like [`database`] that may only grow to `max_size`.
 pub fn small_database(max_size: &str) -> SqlHandle {
+    let dir = small_gadget(max_size);
+    testing::fakes()
+        .load_manifest(dir.path())
+        .expect("the manifest loads");
+    sql_storage::connection()
+}
+
+/// A copy of the gadget's manifest and migration in which the database may
+/// only grow to `max_size`.
+pub fn small_gadget(max_size: &str) -> tempfile::TempDir {
     let gadget = Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = std::fs::read_to_string(gadget.join("manifest.toml")).expect("the manifest");
     let small = manifest.replace("\"4 GiB\"", &format!("\"{max_size}\""));
@@ -43,10 +53,7 @@ pub fn small_database(max_size: &str) -> SqlHandle {
         dir.path().join("migrations/001_init.sql"),
     )
     .expect("copy the migration");
-    testing::fakes()
-        .load_manifest(dir.path())
-        .expect("the manifest loads");
-    sql_storage::connection()
+    dir
 }
 
 pub fn text(text: &str) -> ClipItem {

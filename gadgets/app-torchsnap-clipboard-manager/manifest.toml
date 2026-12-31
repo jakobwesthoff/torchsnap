@@ -9,6 +9,7 @@ api = "0.19"
 
 [permissions]
 clipboard = true
+clipboard-watch = true
 
 # What you type in the launcher does not go to this gadget. The launcher finds
 # its catalog entry, and its history has a search field of its own once it is
