@@ -194,6 +194,11 @@ crate cost after a change to its `lib.rs`:
 | `torchsnap-base` | 2 s, 0.01 GB written | 106 s, 1.28 GB |
 | `torchsnap-ui` | 18 s, 0.12 GB | 50 s, 0.40 GB |
 
+The slowest one to build is `torchsnap-app`. It sits above nearly every
+other crate, so `just test-affected` for a crate further down almost always
+includes it. We recommend `just test-unit` for the crate you're working on,
+and `just test-affected` once, when you're done.
+
 A few things to know about these recipes:
 
 - `just test-unit` builds with `-p <crate>`, so cargo resolves the

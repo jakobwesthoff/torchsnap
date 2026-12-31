@@ -18,6 +18,11 @@
   clippy and the tests of the crates it touches. The full run comes at
   least once before the branch lands, and after any step that touches
   many crates, `Cargo.lock`, a visual reference or shared test support.
+- While you work, build and test only the crates you change
+  (`just test-unit <crate>`), not the crates above them. `torchsnap-app`
+  lies above nearly every other crate, and its tests take minutes to
+  build. Run them when you change that crate, and once before the branch
+  lands.
 - Run `just test-tools` only when a change touches `tools/`, `just/`,
   `Justfile`, `packaging/`, the CI workflow, a `Cargo.toml` or a lock file, or
   adds or removes a crate. `just fullcycle` does not contain it.
