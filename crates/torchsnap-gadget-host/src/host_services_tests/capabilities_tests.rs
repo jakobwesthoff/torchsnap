@@ -383,6 +383,44 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
     assert!(database.exists(), "{}", database.display());
 }
 
+/// The database lies in the gadget's own directory, so an id that begins
+/// with another one gets a directory beside it, not inside it.
+#[test]
+fn two_gadgets_get_separate_database_directories() {
+    let fixture = fixture();
+    let database_of = |id: &str| {
+        fixture
+            .host
+            .build_provisioned_caps(
+                &gid(id),
+                &[CapRequest::SqlStorage {
+                    config: torchsnap_gadget_services::caps::SqlStorageConfig {
+                        migrations: Vec::new(),
+                        max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                    },
+                }],
+                &fixture.context(),
+                None,
+                &unheard_notes(gid(id)),
+            )
+            .expect("caps")
+            .sql_storage
+            .as_ref()
+            .expect("sql cap")
+            .db_path()
+            .to_path_buf()
+    };
+
+    let homes = dirs_below(fixture.dir.path())
+        .app_data_dir
+        .join("gadget-home");
+    assert_eq!(database_of("foo"), homes.join("foo/sql/storage.sqlite3"));
+    assert_eq!(
+        database_of("foo-bar"),
+        homes.join("foo-bar/sql/storage.sqlite3")
+    );
+}
+
 /// A turn-off or a quit cuts the migrations, so a long limit holds
 /// nothing the user cannot stop, and a migration that rebuilds a large
 /// database gets its time.

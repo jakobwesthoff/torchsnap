@@ -357,7 +357,7 @@ fn shared_compile_cache(
 
 /// The committed catalog-gadget fixture, enabled: it publishes the same
 /// entry at enable.
-fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::WasmGadgetBridge {
+fn catalog_fixture() -> torchsnap_gadget_runtime::bridge::WasmGadgetBridge {
     use torchsnap_gadget_services::gadget_source::source::GadgetSource;
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../torchsnap-gadget-runtime/tests/fixtures/catalog-gadget");
@@ -377,7 +377,6 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
             torchsnap_base::console::testing::quiet_console(),
         ),
         source,
-        dir,
         compile_cache,
         Arc::default(),
     )
@@ -388,11 +387,10 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
 
 #[test]
 fn a_published_wasm_catalog_matches_like_the_same_mock_catalog() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let mut mock = MockGadget::new("catalog-gadget");
     mock.catalog_entries = vec![greeting_entry()];
     let mock: Arc<dyn Gadget> = Arc::new(mock);
-    let wasm = catalog_fixture(tmp.path());
+    let wasm = catalog_fixture();
     let wasm: Arc<dyn Gadget> = Arc::new(wasm);
     let (frecency, _dir) = FrecencyStore::for_tests();
     frecency.record(&address("catalog-gadget", "greet"));

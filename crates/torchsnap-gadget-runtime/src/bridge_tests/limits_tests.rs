@@ -17,7 +17,7 @@ use torchsnap_gadget_ui::Effect;
 
 /// The bounds fixture, enabled, under limits that stop a loop within
 /// a fraction of a second, with a crash hook that records its causes.
-fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
+fn looping_bridge() -> (Arc<WasmGadgetBridge>, Causes) {
     let limits = crate::runtime::limits::GuestLimits {
         quick: std::time::Duration::from_millis(100),
         long: std::time::Duration::from_millis(300),
@@ -39,7 +39,6 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         links,
         source,
-        tmp,
         compile_cache,
         test_caps(),
     )
@@ -68,8 +67,7 @@ fn a_disable_waits_for_a_running_call_as_long_as_a_teardown_may_take() {
 /// teardown time that a turn-off waits for a running call.
 #[test]
 fn the_default_answer_wait_is_the_long_slow_time_plus_the_margin() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+    let (bridge, _collector, _causes) = cutting_bridge();
     let instance = bridge.current_instance().expect("an instance");
 
     assert_eq!(
@@ -85,8 +83,7 @@ fn the_default_answer_wait_is_the_long_slow_time_plus_the_margin() {
 
 #[test]
 fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector, causes) = cutting_bridge(tmp.path());
+    let (bridge, collector, causes) = cutting_bridge();
     let instance = bridge.current_instance().expect("an instance");
 
     let running = Arc::clone(&bridge);
@@ -131,9 +128,7 @@ fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
 /// the test likes.
 #[test]
 fn a_call_that_waits_for_the_store_counts_as_running() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector, _causes) = cutting_bridge_under(
-        tmp.path(),
         WasmRuntime::with_limits(
             crate::runtime::Compiler::InProcess,
             crate::runtime::limits::GuestLimits::default(),
@@ -161,13 +156,11 @@ fn a_call_that_waits_for_the_store_counts_as_running() {
 /// and cuts it, where it would otherwise wait for the call limit.
 #[test]
 fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let slow_limits = crate::runtime::limits::GuestLimits {
         quick: std::time::Duration::from_secs(8),
         ..Default::default()
     };
     let (bridge, _collector, causes) = cutting_bridge_under(
-        tmp.path(),
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, slow_limits)
             .expect("runtime"),
     );
@@ -207,8 +200,7 @@ fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
 
 #[test]
 fn a_loop_in_search_turns_the_gadget_off_and_names_the_time_limit() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = looping_bridge(tmp.path());
+    let (bridge, causes) = looping_bridge();
 
     let looping = Arc::clone(&bridge);
     finishes_within_ten_seconds(move || {
@@ -235,8 +227,7 @@ fn a_loop_in_search_turns_the_gadget_off_and_names_the_time_limit() {
 /// store.
 #[test]
 fn a_disable_behind_a_loop_returns_and_the_stopped_call_is_not_a_crash() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = looping_bridge(tmp.path());
+    let (bridge, causes) = looping_bridge();
     let instance = bridge.current_instance().expect("an instance");
 
     let looping = Arc::clone(&bridge);
@@ -268,8 +259,7 @@ fn a_disable_behind_a_loop_returns_and_the_stopped_call_is_not_a_crash() {
 
 #[test]
 fn a_disable_after_the_stopped_loop_finds_nothing_to_do() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = looping_bridge(tmp.path());
+    let (bridge, causes) = looping_bridge();
     let looping = Arc::clone(&bridge);
     finishes_within_ten_seconds(move || {
         assert!(
@@ -293,7 +283,6 @@ fn a_disable_after_the_stopped_loop_finds_nothing_to_do() {
 /// search has held the store for longer than `busy`, so the call has run
 /// too long.
 fn bridge_behind_a_long_direct_search(
-    tmp: &std::path::Path,
     busy: std::time::Duration,
     query: &'static str,
     change: impl FnOnce(HostLinks) -> HostLinks,
@@ -301,7 +290,7 @@ fn bridge_behind_a_long_direct_search(
     Arc<WasmGadgetBridge>,
     std::thread::JoinHandle<Option<GadgetResponse>>,
 ) {
-    let (bridge, search) = bridge_behind_a_direct_search(tmp, busy, query, change);
+    let (bridge, search) = bridge_behind_a_direct_search(busy, query, change);
     let holding_since = std::time::Instant::now();
     while holding_since.elapsed() <= busy {
         std::thread::yield_now();
@@ -314,7 +303,6 @@ fn bridge_behind_a_long_direct_search(
 /// would wait 5 s for a running call. Returns as soon as the search holds
 /// the store, with the search's thread.
 fn bridge_behind_a_direct_search(
-    tmp: &std::path::Path,
     busy: std::time::Duration,
     query: &'static str,
     change: impl FnOnce(HostLinks) -> HostLinks,
@@ -329,7 +317,6 @@ fn bridge_behind_a_direct_search(
         ..Default::default()
     };
     let (bridge, _collector, _causes) = cutting_bridge_linked(
-        tmp,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge,
         change,
@@ -364,13 +351,10 @@ fn bridge_behind_a_direct_search(
 
 #[test]
 fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _looping) = bridge_behind_a_long_direct_search(
-        tmp.path(),
-        std::time::Duration::from_millis(50),
-        "loop",
-        |links| links,
-    );
+    let (bridge, _looping) =
+        bridge_behind_a_long_direct_search(std::time::Duration::from_millis(50), "loop", |links| {
+            links
+        });
     let searching = Arc::clone(&bridge);
 
     let answer = answers_within_three_seconds(move || {
@@ -385,15 +369,12 @@ fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
 /// answers for the query typed last.
 #[test]
 fn a_search_waits_for_a_call_that_has_not_run_long() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     // A busy time far above the first call's 300 ms sleep, so that call
     // never counts as having run too long.
-    let (bridge, sleeping) = bridge_behind_a_direct_search(
-        tmp.path(),
-        std::time::Duration::from_secs(5),
-        "sleep-300ms",
-        |links| links,
-    );
+    let (bridge, sleeping) =
+        bridge_behind_a_direct_search(std::time::Duration::from_secs(5), "sleep-300ms", |links| {
+            links
+        });
     let searching = Arc::clone(&bridge);
     let behind_since = std::time::Instant::now();
 
@@ -415,13 +396,10 @@ fn a_search_waits_for_a_call_that_has_not_run_long() {
 
 #[test]
 fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _looping) = bridge_behind_a_long_direct_search(
-        tmp.path(),
-        std::time::Duration::from_millis(50),
-        "loop",
-        |links| links,
-    );
+    let (bridge, _looping) =
+        bridge_behind_a_long_direct_search(std::time::Duration::from_millis(50), "loop", |links| {
+            links
+        });
     let started = std::time::Instant::now();
     let quitting = Arc::clone(&bridge);
 
@@ -443,7 +421,6 @@ fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
 /// [`cutting_bridge_configured`] whose effects the test reads. The sink
 /// listens from the start on, which sends nothing.
 fn listening_bridge(
-    tmp: &std::path::Path,
     runtime: Arc<WasmRuntime>,
     configure: impl FnOnce(WasmGadgetBridge) -> WasmGadgetBridge,
 ) -> (
@@ -452,9 +429,8 @@ fn listening_bridge(
     std::sync::mpsc::Receiver<Applied>,
 ) {
     let (effects, applied) = recording_sink();
-    let (bridge, collector, _causes) = cutting_bridge_linked(tmp, runtime, configure, |links| {
-        HostLinks { effects, ..links }
-    });
+    let (bridge, collector, _causes) =
+        cutting_bridge_linked(runtime, configure, |links| HostLinks { effects, ..links });
     assert!(applied.try_recv().is_err(), "the start sends no effect");
     (bridge, collector, applied)
 }
@@ -472,10 +448,8 @@ fn assert_refresh_asked(applied: &std::sync::mpsc::Receiver<Applied>, gadget: &s
 
 #[test]
 fn a_skipped_search_is_asked_again_when_the_call_ends() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (effects, applied) = recording_sink();
     let (bridge, sleeping) = bridge_behind_a_long_direct_search(
-        tmp.path(),
         std::time::Duration::from_millis(50),
         "sleep-300ms",
         |links| HostLinks { effects, ..links },
@@ -497,9 +471,7 @@ fn a_skipped_search_is_asked_again_when_the_call_ends() {
 
 #[test]
 fn a_call_without_a_skipped_search_asks_for_no_refresh() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, applied) =
-        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
+    let (bridge, _collector, applied) = listening_bridge(test_runtime(), |bridge| bridge);
 
     bridge.search("sleep-300ms", None, SearchOrder::of_a_first_search());
 
@@ -511,9 +483,7 @@ fn a_call_without_a_skipped_search_asks_for_no_refresh() {
 /// missed that call's end: the skip asks for the search itself.
 #[test]
 fn a_search_owed_after_the_call_ended_is_asked_at_once_and_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, applied) =
-        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
+    let (bridge, _collector, applied) = listening_bridge(test_runtime(), |bridge| bridge);
 
     bridge.slot.owe_search(|| false);
 
@@ -528,9 +498,7 @@ fn a_search_owed_after_the_call_ended_is_asked_at_once_and_once() {
 
 #[test]
 fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, applied) =
-        listening_bridge(tmp.path(), test_runtime(), |bridge| bridge);
+    let (bridge, _collector, applied) = listening_bridge(test_runtime(), |bridge| bridge);
 
     bridge.slot.owe_search(|| true);
     assert!(applied.try_recv().is_err(), "the call still runs");
@@ -542,10 +510,8 @@ fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
 
 #[test]
 fn a_search_skipped_during_the_start_is_asked_again_once_started() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (effects, applied) = recording_sink();
-    let (bridge, _collector, probe) =
-        catalog_bridge_linked(tmp.path(), |links| HostLinks { effects, ..links });
+    let (bridge, _collector, probe) = catalog_bridge_linked(|links| HostLinks { effects, ..links });
     assert!(
         applied.try_recv().is_err(),
         "the first start sends no effect"
@@ -570,8 +536,7 @@ fn a_search_skipped_during_the_start_is_asked_again_once_started() {
 /// search in that window answers at once instead of waiting for it.
 #[test]
 fn a_search_of_a_starting_gadget_answers_at_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
+    let (bridge, _collector, probe) = catalog_bridge_probed();
     bridge.disable();
     let (entered, building) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
@@ -647,8 +612,7 @@ fn last_update_op(
 
 #[test]
 fn a_search_is_skipped_while_the_lane_call_has_run_too_long() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+    let bridge = bridge_behind_a_busy_lane(std::time::Duration::from_millis(50));
     let searching = Arc::clone(&bridge);
 
     let answer = answers_within_three_seconds(move || {
@@ -661,8 +625,7 @@ fn a_search_is_skipped_while_the_lane_call_has_run_too_long() {
 
 #[test]
 fn the_published_list_answers_while_the_lane_call_runs_long() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+    let bridge = bridge_behind_a_busy_lane(std::time::Duration::from_millis(50));
     let asking = Arc::clone(&bridge);
 
     let listed = answers_within_three_seconds(move || Gadget::entries(&*asking));
@@ -678,8 +641,7 @@ fn the_published_list_answers_while_the_lane_call_runs_long() {
 
 #[test]
 fn a_quit_cuts_a_call_that_ran_too_long_without_waiting_for_it() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+    let bridge = bridge_behind_a_busy_lane(std::time::Duration::from_millis(50));
     let started = std::time::Instant::now();
     let quitting = Arc::clone(&bridge);
 
@@ -702,7 +664,6 @@ fn a_quit_cuts_a_call_that_ran_too_long_without_waiting_for_it() {
 /// and its margin, not the call's limit, which only stops the call.
 #[test]
 fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let limits = crate::runtime::limits::GuestLimits {
         long: std::time::Duration::from_secs(30),
         long_slow: std::time::Duration::from_millis(100),
@@ -712,7 +673,6 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
     // The lane's margin scaled down from its 2 s: the caller then gives up
     // after 200 ms, still far from the call's 30 s limit.
     let (bridge, _collector, _causes) = cutting_bridge_configured(
-        tmp.path(),
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
@@ -739,7 +699,6 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
 /// carried out as a background call's under the action's stamp.
 #[test]
 fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let limits = crate::runtime::limits::GuestLimits {
         long_slow: std::time::Duration::from_millis(10),
         ..Default::default()
@@ -747,7 +706,6 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     // The caller gives up after 110 ms, long before the fixture's `late`
     // answers.
     let (bridge, collector, applied) = listening_bridge(
-        tmp.path(),
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );

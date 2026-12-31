@@ -25,18 +25,13 @@ fn view_names(bridge: &WasmGadgetBridge) -> Vec<(String, Option<String>)> {
 
 #[test]
 fn new_compiles_but_does_not_instantiate() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
     assert!(!bridge.instance_is_some());
-    assert!(matches!(bridge.sql_config_for_tests(), SqlConfig::None));
 }
 
 /// A bridge over the minimal fixture's component whose manifest
 /// declares `api`, and the collector that holds its records.
-fn bridge_declaring_api(
-    api: &str,
-    app_data_dir: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
+fn bridge_declaring_api(api: &str) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
         .expect("fixture manifest is readable");
@@ -60,7 +55,6 @@ fn bridge_declaring_api(
         test_runtime(),
         unheard_links(&source, context),
         source,
-        app_data_dir,
         compile_cache,
         test_caps(),
     )
@@ -70,8 +64,7 @@ fn bridge_declaring_api(
 
 #[test]
 fn enabling_a_gadget_built_for_an_older_api_tells_the_user_to_update_the_gadget() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = bridge_declaring_api("0.2", tmp.path());
+    let (bridge, collector) = bridge_declaring_api("0.2");
 
     let error = Gadget::enable(&bridge).expect_err("0.2 is not the host's API");
 
@@ -95,9 +88,7 @@ fn enabling_a_gadget_built_for_an_older_api_tells_the_user_to_update_the_gadget(
 
 #[test]
 fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) =
-        bridge_declaring_api(&api::GADGET_PACKAGE_API.newer_track(), tmp.path());
+    let (bridge, collector) = bridge_declaring_api(&api::GADGET_PACKAGE_API.newer_track());
 
     let error = Gadget::enable(&bridge).expect_err("the next minor is not the host's API");
 
@@ -117,8 +108,7 @@ fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() 
 
 #[test]
 fn a_gadget_built_for_the_hosts_api_enables() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = bridge_declaring_api(&api::GADGET_PACKAGE_API.track(), tmp.path());
+    let (bridge, collector) = bridge_declaring_api(&api::GADGET_PACKAGE_API.track());
 
     Gadget::enable(&bridge).expect("the API matches");
 
@@ -146,8 +136,7 @@ fn the_effects_held_from_start_arrive_with_the_first_update() {
 
 #[test]
 fn a_describe_that_traps_fails_the_enable_and_undoes_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("describe-trap-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("describe-trap-gadget");
 
     let error = Gadget::enable(&bridge).expect_err("the describe traps");
     assert_eq!(
@@ -165,8 +154,7 @@ fn a_describe_that_traps_fails_the_enable_and_undoes_the_start() {
 
 #[test]
 fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("first-update-fails-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("first-update-fails-gadget");
 
     let error = Gadget::enable(&bridge).expect_err("the first update answers an error");
     assert_eq!(
@@ -188,8 +176,7 @@ fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
 
 #[test]
 fn a_start_that_fails_after_the_guest_began_a_request_cancels_it() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("bad-prefix-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("bad-prefix-gadget").expect("bridge");
     let (bridge, probe) = probed(bridge);
 
     let error = Gadget::enable(&bridge).expect_err("the prefix is refused");
@@ -230,8 +217,7 @@ fn a_failed_start_ends_what_the_gadget_started() {
 
 #[test]
 fn describe_is_read_once_after_enable_and_forgotten_on_disable() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("views-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("views-gadget").expect("bridge");
     assert!(view_names(&bridge).is_empty(), "nothing before the start");
 
     Gadget::enable(&bridge).expect("enables");
@@ -268,8 +254,7 @@ fn a_gadget_without_views_describes_none() {
 
 #[test]
 fn a_gadget_whose_describe_names_a_view_twice_fails_the_enable_with_the_reason() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("bad-views-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("bad-views-gadget").expect("bridge");
 
     let error = Gadget::enable(&bridge).expect_err("the name is used twice");
 
@@ -288,8 +273,7 @@ fn a_gadget_whose_describe_names_a_view_twice_fails_the_enable_with_the_reason()
 
 #[test]
 fn a_failure_to_instantiate_that_names_no_gadget_api_keeps_its_own_message() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("failing-enable-gadget").expect("bridge");
 
     let error = Gadget::enable(&bridge).expect_err("the guest enable fails");
 
@@ -304,8 +288,7 @@ fn guest_enable_failure_reports_err() {
     // The fixture's guest `enable()` returns `Err`, which is
     // the signal `Gadget::enable` uses to tear the slot back
     // down.
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("failing-enable-gadget").expect("bridge construction");
 
     let instance = bridge.start_instance().expect("instantiate");
     assert!(instance.enable().is_err());
@@ -317,8 +300,7 @@ fn guest_enable_failure_reports_err() {
 
 #[test]
 fn guest_enable_failure_carries_the_gadgets_message() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("failing-enable-gadget").expect("bridge construction");
 
     let error = bridge
         .start_instance()
@@ -383,7 +365,6 @@ api = "0.19"
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&bad_gadget_dir).expect("open directory"));
     let manifest = source.manifest().clone();
-    let app_data = tempfile::tempdir().expect("tempdir");
 
     let compile_cache = shared_compile_cache(&source);
     let result = WasmGadgetBridge::new(
@@ -391,7 +372,6 @@ api = "0.19"
         test_runtime(),
         unheard_links(&source, quiet_console()),
         source,
-        app_data.path(),
         compile_cache,
         test_caps(),
     );
@@ -403,8 +383,7 @@ api = "0.19"
 
 #[test]
 fn a_second_start_of_an_instance_is_an_error() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
 
     let first = bridge.start_instance().expect("first start");
     assert!(bridge.instance_is_some());
@@ -423,8 +402,7 @@ fn a_second_start_of_an_instance_is_an_error() {
 
 #[test]
 fn take_instance_clears_slot() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
 
     assert!(bridge.take_instance().is_none());
 
@@ -437,8 +415,7 @@ fn take_instance_clears_slot() {
 
 #[test]
 fn re_instantiate_after_take_produces_new_instance() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
 
     // Keep `first` alive across the comparison. Its `ArcInner`
     // slot stays occupied, so the allocator must hand `second`
@@ -459,8 +436,7 @@ fn re_instantiate_after_take_produces_new_instance() {
 
 #[test]
 fn the_trapping_calls_fixture_counts_its_enables_and_answers_normal_calls() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, instance) = enabled_trapping_calls(tmp.path());
+    let (bridge, instance) = enabled_trapping_calls();
 
     let count = instance
         .probe("count", "{}")
@@ -493,8 +469,7 @@ fn instance_drop_releases_memory() {
     // After `take_instance` and every local clone are
     // dropped, the `Weak` must fail to upgrade — proof
     // that nothing is leaking the wasmtime `Store`.
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
 
     let instance = bridge.start_instance().expect("instantiate");
     let weak = bridge.instance_weak().expect("weak snapshot");

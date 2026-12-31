@@ -142,7 +142,6 @@ pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + 
         // A gadget that does not compile fails where it registers.
         drop(cached.acquire());
     });
-    let data = fixture.dir.path().join("data");
     fixture
         .host
         .register_with_caps::<WasmGadgetBridge, _>(
@@ -156,7 +155,6 @@ pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + 
                     Arc::clone(&runtime),
                     links,
                     Arc::clone(&source),
-                    &data,
                     compile_cache,
                     caps,
                 )

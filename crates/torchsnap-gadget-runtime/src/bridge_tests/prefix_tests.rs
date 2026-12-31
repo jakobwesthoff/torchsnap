@@ -14,11 +14,8 @@ fn list(prefixes: &[&str]) -> Vec<String> {
 
 /// The requests fixture, which describes the prefix `rq:`, under
 /// `context`.
-fn bridge_describing_rq(
-    context: Option<PrefixContext>,
-    app_data_dir: &std::path::Path,
-) -> WasmGadgetBridge {
-    let bridge = test_bridge("requests-gadget", app_data_dir).expect("bridge construction");
+fn bridge_describing_rq(context: Option<PrefixContext>) -> WasmGadgetBridge {
+    let bridge = test_bridge("requests-gadget").expect("bridge construction");
     match context {
         Some(context) => bridge.with_prefix_context(context),
         None => bridge,
@@ -84,8 +81,7 @@ fn the_described_prefixes_stop_routing_when_the_gadget_is_turned_off() {
 
 #[test]
 fn enable_refuses_a_prefix_under_a_bundled_one_names_it_and_tears_the_gadget_down() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_describing_rq(Some(bundled(&["rq"])), tmp.path());
+    let bridge = bridge_describing_rq(Some(bundled(&["rq"])));
 
     let error = Gadget::enable(&bridge).expect_err("`rq:` sits under `rq`");
 
@@ -100,8 +96,7 @@ fn enable_refuses_a_prefix_under_a_bundled_one_names_it_and_tears_the_gadget_dow
 
 #[test]
 fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_with_manifest("requests-gadget", tmp.path(), |manifest| {
+    let bridge = bridge_with_manifest("requests-gadget", |manifest| {
         manifest.gadget.api = api::GADGET_PACKAGE_API.newer_track();
     })
     .with_prefix_context(bundled(&["rq"]));
@@ -116,29 +111,25 @@ fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
 
 #[test]
 fn enable_accepts_the_same_prefix_as_a_bundled_gadget_and_unrelated_ones() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_describing_rq(Some(bundled(&["rq:", "x:"])), tmp.path());
+    let bridge = bridge_describing_rq(Some(bundled(&["rq:", "x:"])));
     Gadget::enable(&bridge).expect("equal and unrelated prefixes enable");
     assert_eq!(&*Gadget::search_prefixes(&bridge), ["rq:"]);
 }
 
 #[test]
 fn a_bundled_gadget_is_not_checked_against_the_bundled_prefixes() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_describing_rq(Some(PrefixContext::Bundled), tmp.path());
+    let bridge = bridge_describing_rq(Some(PrefixContext::Bundled));
     Gadget::enable(&bridge).expect("a bundled gadget is the reference");
 }
 
 #[test]
 fn a_bridge_without_a_prefix_context_checks_only_the_shape() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_describing_rq(None, tmp.path());
+    let bridge = bridge_describing_rq(None);
     Gadget::enable(&bridge).expect("`rq:` has a valid shape");
 }
 
 #[test]
 fn a_component_without_gadget_events_claims_no_prefix() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
+    let bridge = enabled_bridge("lifecycle-only-gadget");
     assert!(Gadget::search_prefixes(&bridge).is_empty());
 }

@@ -28,9 +28,8 @@ fn assert_no_more_ticks(receiver: &std::sync::mpsc::Receiver<Applied>) {
 
 #[test]
 fn a_first_update_that_asks_to_be_called_again_gets_that_call() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (effects, receiver) = recording_sink();
-    let bridge = test_bridge_linked("first-update-wakes-gadget", tmp.path(), |links| HostLinks {
+    let bridge = test_bridge_linked("first-update-wakes-gadget", |links| HostLinks {
         effects,
         ..links
     })

@@ -268,7 +268,6 @@ pub fn register(
                 Arc::clone(runtime),
                 links,
                 Arc::clone(&source),
-                workspace,
                 compile_cache,
                 Arc::new(caps),
             )

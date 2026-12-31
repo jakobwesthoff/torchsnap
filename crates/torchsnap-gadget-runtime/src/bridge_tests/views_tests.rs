@@ -10,8 +10,8 @@ use super::support::*;
 /// The key path of the collection fixture's list.
 const LETTERS: &str = "letters";
 
-fn enabled_views_bridge(tmp: &std::path::Path) -> WasmGadgetBridge {
-    let bridge = test_bridge("views-gadget", tmp).expect("bridge");
+fn enabled_views_bridge() -> WasmGadgetBridge {
+    let bridge = test_bridge("views-gadget").expect("bridge");
     Gadget::enable(&bridge).expect("enables");
     bridge
 }
@@ -137,10 +137,8 @@ fn open_view(
 }
 
 /// A bridge whose disable cuts a running call after 200 ms.
-fn cutting_views_bridge(
-    tmp: &std::path::Path,
-) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp);
+fn cutting_views_bridge() -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     let bridge = bridge.with_teardown_times(
         std::time::Duration::from_millis(200),
         std::time::Duration::from_secs(1),
@@ -178,8 +176,7 @@ fn spin_the_list(bridge: &WasmGadgetBridge) -> Views {
 
 #[test]
 fn an_excerpt_ask_reaches_the_guest_and_its_tree_answers_it() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("collection-gadget").expect("bridge");
     Gadget::enable(&bridge).expect("enables");
     let (id, mut received, first) = open_letters(&bridge, None);
     assert_eq!(offset_of(&first), 0);
@@ -210,8 +207,7 @@ fn an_excerpt_ask_reaches_the_guest_and_its_tree_answers_it() {
 
 #[test]
 fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = collecting_bridge("images-gadget", tmp.path());
+    let (bridge, collector) = collecting_bridge("images-gadget");
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     Gadget::view_sessions(&bridge)
         .expect("an enabled gadget has sessions")
@@ -257,8 +253,7 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
 
 #[test]
 fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_text() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = collecting_bridge("images-gadget", tmp.path());
+    let (bridge, collector) = collecting_bridge("images-gadget");
 
     let Some(GadgetResponse::WithInline {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
@@ -305,7 +300,6 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     use torchsnap_gadget_services::host_api::views::LinkRefused;
     const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-    let tmp = tempfile::tempdir().expect("tempdir");
     let host =
         Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
@@ -322,7 +316,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
         )),
         ..test_caps_inner()
     });
-    let (bridge, collector) = collecting_bridge_with("images-gadget", tmp.path(), caps);
+    let (bridge, collector) = collecting_bridge_with("images-gadget", caps);
     let sessions = Gadget::view_sessions(&bridge).expect("an enabled gadget has sessions");
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     let id = sessions
@@ -409,8 +403,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
 
 #[test]
 fn a_view_opens_around_the_key_the_launcher_remembered() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("collection-gadget").expect("bridge");
     Gadget::enable(&bridge).expect("enables");
     let (_, _, first) = open_letters(&bridge, Some("letter 7000"));
     assert!(item_keys(&first).contains(&"letter 7000".to_owned()));
@@ -419,8 +412,7 @@ fn a_view_opens_around_the_key_the_launcher_remembered() {
 
 #[test]
 fn open_then_update_then_close_reach_the_gadget_in_order() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_views_bridge(tmp.path());
+    let bridge = enabled_views_bridge();
     let (id, mut received) = open_list(&bridge);
     let sessions = Gadget::view_sessions(&bridge).expect("sessions");
 
@@ -447,8 +439,7 @@ fn open_then_update_then_close_reach_the_gadget_in_order() {
 
 #[test]
 fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_views_bridge(tmp.path());
+    let bridge = enabled_views_bridge();
     let (id, mut received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
 
@@ -477,8 +468,7 @@ fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
 
 #[test]
 fn session_ids_go_on_counting_after_the_gadget_was_off_and_on() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_views_bridge(tmp.path());
+    let bridge = enabled_views_bridge();
     let (first, _first_views) = open_list(&bridge);
 
     Gadget::disable(&bridge);
@@ -490,8 +480,7 @@ fn session_ids_go_on_counting_after_the_gadget_was_off_and_on() {
 
 #[test]
 fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let (_id, mut received) = open_list(&bridge);
 
@@ -514,8 +503,7 @@ fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
 
 #[test]
 fn quit_after_shutdown_began_still_ends_the_sessions_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_views_bridge(tmp.path());
+    let bridge = enabled_views_bridge();
     let (_id, mut received) = open_list(&bridge);
 
     Gadget::begin_shutdown(&bridge);
@@ -537,8 +525,7 @@ fn quit_after_shutdown_began_still_ends_the_sessions_once() {
 
 #[test]
 fn quit_after_shutdown_began_closes_an_open_session_once() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let (_id, mut received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
@@ -560,8 +547,7 @@ fn quit_after_shutdown_began_closes_an_open_session_once() {
 
 #[test]
 fn a_crash_ends_every_session_as_crashed_without_close() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let (id, mut received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
@@ -594,8 +580,7 @@ fn a_crash_ends_every_session_as_crashed_without_close() {
 
 #[test]
 fn disable_calls_close_once_per_opened_session_when_the_instance_stopped() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let (_id, _received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
@@ -609,8 +594,7 @@ fn disable_calls_close_once_per_opened_session_when_the_instance_stopped() {
 
 #[test]
 fn disable_calls_no_close_for_a_session_whose_open_never_ran() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let lane = bridge.lane().expect("lane");
     // Held, so the open waits in its queue when the disable comes.
@@ -631,16 +615,12 @@ fn disable_calls_no_close_for_a_session_whose_open_never_ran() {
 /// limit, not for a view call's limit.
 #[test]
 fn a_view_close_that_loops_at_a_turn_off_is_cut_at_the_teardown_limit() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = views_bridge_under(
-        tmp.path(),
-        crate::runtime::limits::GuestLimits {
-            quick: std::time::Duration::from_secs(5),
-            teardown: std::time::Duration::from_millis(200),
-            tick: std::time::Duration::from_millis(5),
-            ..Default::default()
-        },
-    );
+    let bridge = views_bridge_under(crate::runtime::limits::GuestLimits {
+        quick: std::time::Duration::from_secs(5),
+        teardown: std::time::Duration::from_millis(200),
+        tick: std::time::Duration::from_millis(5),
+        ..Default::default()
+    });
     let (id, _received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
@@ -663,8 +643,7 @@ fn a_view_close_that_loops_at_a_turn_off_is_cut_at_the_teardown_limit() {
 
 #[test]
 fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = cutting_views_bridge(tmp.path());
+    let (bridge, collector) = cutting_views_bridge();
     let _received = spin_the_list(&bridge);
     let lane = bridge.lane().expect("lane");
 
@@ -689,8 +668,7 @@ fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
 
 #[test]
 fn a_gadget_looping_in_a_view_update_does_not_block_quit() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = cutting_views_bridge(tmp.path());
+    let (bridge, collector) = cutting_views_bridge();
     let _received = spin_the_list(&bridge);
     let lane = bridge.lane().expect("lane");
 
@@ -717,8 +695,7 @@ fn a_gadget_looping_in_a_view_update_does_not_block_quit() {
 
 #[test]
 fn quit_calls_close_once_per_opened_session_before_disable() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("views-gadget");
     Gadget::enable(&bridge).expect("enables");
     let (_id, _received) = open_list(&bridge);
     assert!(
@@ -746,11 +723,8 @@ fn a_stored_blob_comes_as_a_picture_with_a_view_and_with_a_search_inline() {
         Vec::new(),
         std::time::Duration::from_secs(10),
     );
-    let (bridge, collector) = collecting_bridge_with(
-        "blobs-gadget",
-        tmp.path(),
-        test_caps_with_sql(Some(Arc::new(sql))),
-    );
+    let (bridge, collector) =
+        collecting_bridge_with("blobs-gadget", test_caps_with_sql(Some(Arc::new(sql))));
     let stored = ImageSource::Blob("pic".to_owned());
     let picture = std::fs::read(std::path::Path::new(FIXTURE_ROOT).join("images-gadget/pic.png"))
         .expect("the stored picture");

@@ -50,7 +50,6 @@ fn hostile_caps(origin: &str) -> Arc<torchsnap_gadget_services::caps::Provisione
 
 /// The fixture on a runtime under `limits`, enabled.
 fn hostile_bridge(
-    tmp: &std::path::Path,
     limits: crate::runtime::limits::GuestLimits,
     origin: &str,
 ) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
@@ -65,7 +64,6 @@ fn hostile_bridge(
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         unheard_links(&source, context),
         source,
-        tmp,
         compile_cache,
         hostile_caps(origin),
     )
@@ -74,10 +72,8 @@ fn hostile_bridge(
     (Arc::new(bridge), collector)
 }
 
-fn default_hostile_bridge(
-    tmp: &std::path::Path,
-) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
-    hostile_bridge(tmp, Default::default(), "https://granted.test")
+fn default_hostile_bridge() -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
+    hostile_bridge(Default::default(), "https://granted.test")
 }
 
 /// Opens the view `hx` with `argument` and returns its first message.
@@ -99,8 +95,7 @@ fn open_hostile(
 }
 
 fn first_of(argument: &str) -> Opened {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
     let (_, _received, first) = open_hostile(&bridge, argument);
     (first, collector)
 }
@@ -144,8 +139,7 @@ fn gadget_records(collector: &torchsnap_base::console::Collector) -> Vec<String>
 
 #[test]
 fn a_tree_nested_past_the_parsers_limit_is_refused_and_the_session_stays_open() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
     let (id, mut received, first) = open_hostile(&bridge, "deep");
 
     let (accepted, refused) = outcome_of(&first);
@@ -176,8 +170,7 @@ fn a_tree_nested_past_the_parsers_limit_is_refused_and_the_session_stays_open() 
 
 #[test]
 fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
 
     let answer = bridge.search("hx:deep", None, SearchOrder::of_a_first_search());
 
@@ -299,8 +292,7 @@ fn a_tree_with_bidirectional_controls_and_invisible_characters_is_refused() {
 
 #[test]
 fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _) = default_hostile_bridge(tmp.path());
+    let (bridge, _) = default_hostile_bridge();
 
     let answer = bridge.search("hx:bidi", None, SearchOrder::of_a_first_search());
 
@@ -340,8 +332,7 @@ fn two_rows_with_one_key_are_refused_and_the_host_says_why() {
 
 #[test]
 fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
     let kept = || Gadget::entries(&*bridge).len();
@@ -390,8 +381,7 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
 
 #[test]
 fn a_full_catalog_of_ordinary_rows_is_published() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _) = default_hostile_bridge(tmp.path());
+    let (bridge, _) = default_hostile_bridge();
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
 
@@ -410,8 +400,7 @@ fn a_full_catalog_of_ordinary_rows_is_published() {
 
 #[test]
 fn a_full_answer_of_ordinary_rows_is_taken() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
 
     let answer = bridge.search(
         &format!("hx:rows:{MAX_QUERY_ROWS}"),
@@ -442,8 +431,7 @@ fn short_limits() -> crate::runtime::limits::GuestLimits {
 
 #[test]
 fn a_view_update_that_loops_is_cut_and_the_gadget_is_turned_off() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = hostile_bridge(tmp.path(), short_limits(), "https://granted.test");
+    let (bridge, collector) = hostile_bridge(short_limits(), "https://granted.test");
     let (id, _received, _) = open_hostile(&bridge, "nodes:3");
     let lane = bridge.lane().expect("lane");
 
@@ -476,7 +464,6 @@ fn a_view_update_that_loops_is_cut_and_the_gadget_is_turned_off() {
 // grace and the teardown call, not for the loop.
 #[test]
 fn turning_the_gadget_off_while_its_view_loops_returns_near_the_teardown_limit() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     // The call limits stay at their defaults, so only the turn-off ends the
     // loop.
     let teardown = std::time::Duration::from_millis(200);
@@ -485,7 +472,7 @@ fn turning_the_gadget_off_while_its_view_loops_returns_near_the_teardown_limit()
         tick: std::time::Duration::from_millis(5),
         ..Default::default()
     };
-    let (bridge, _) = hostile_bridge(tmp.path(), limits, "https://granted.test");
+    let (bridge, _) = hostile_bridge(limits, "https://granted.test");
     // The idle grace scaled down from the app's 3 s: what the test shows is
     // that the turn-off does not wait for the loop, which holds for any
     // grace far below the loop's call limit.
@@ -522,8 +509,7 @@ fn turning_the_gadget_off_while_its_view_loops_returns_near_the_teardown_limit()
 
 #[test]
 fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told_by_the_log() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (bridge, collector) = default_hostile_bridge();
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
     let dropped = || {
@@ -593,8 +579,7 @@ fn requests_from_a_view_update_start_up_to_the_cap_and_refuse_the_rest() {
         when.any_request();
         then.status(200).delay(std::time::Duration::from_secs(30));
     });
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _) = hostile_bridge(tmp.path(), Default::default(), &server.base_url());
+    let (bridge, _) = hostile_bridge(Default::default(), &server.base_url());
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     let allowed = MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS;
 
@@ -664,8 +649,7 @@ fn requests_from_a_gadget_update_start_up_to_the_cap_and_refuse_the_rest() {
         when.any_request();
         then.status(200).delay(std::time::Duration::from_secs(30));
     });
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _) = hostile_bridge(tmp.path(), Default::default(), &server.base_url());
+    let (bridge, _) = hostile_bridge(Default::default(), &server.base_url());
     let allowed = MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS;
 
     // The gadget's own `update` answers an action by starting the requests,
@@ -690,8 +674,7 @@ fn requests_from_a_gadget_update_start_up_to_the_cap_and_refuse_the_rest() {
 
 #[test]
 fn the_images_a_view_keeps_live_stay_within_the_budget() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _) = default_hostile_bridge(tmp.path());
+    let (bridge, _) = default_hostile_bridge();
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     // One image more than the budget holds, each of the most bytes one may
     // have.

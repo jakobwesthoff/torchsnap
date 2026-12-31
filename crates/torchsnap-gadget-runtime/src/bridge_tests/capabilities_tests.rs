@@ -47,7 +47,6 @@ fn requests_for_manifest(manifest_tail: &str) -> Vec<torchsnap_gadget_services::
 /// the default `test_caps()`.
 fn test_bridge_with_caps(
     fixture: &str,
-    app_data_dir: &std::path::Path,
     caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> anyhow::Result<WasmGadgetBridge> {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
@@ -62,7 +61,6 @@ fn test_bridge_with_caps(
         test_runtime(),
         unheard_links(&source, quiet_console()),
         source,
-        app_data_dir,
         compile_cache,
         caps,
     )
@@ -76,7 +74,7 @@ fn test_bridge_with_caps(
 fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
     let tmp = tempfile::tempdir().expect("tempdir");
 
-    let without_cache = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let without_cache = test_bridge("minimal-gadget").expect("bridge construction");
     assert!(!without_cache.has_app_icon_resolver());
 
     let caps_with_cache = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
@@ -85,8 +83,8 @@ fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
         )),
         ..test_caps_inner()
     });
-    let with_cache = test_bridge_with_caps("minimal-gadget", tmp.path(), caps_with_cache)
-        .expect("bridge construction");
+    let with_cache =
+        test_bridge_with_caps("minimal-gadget", caps_with_cache).expect("bridge construction");
     assert!(with_cache.has_app_icon_resolver());
 }
 
@@ -94,7 +92,7 @@ fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
 fn the_icon_gate_allows_favicons_iff_website_metadata_is_provisioned() {
     let tmp = tempfile::tempdir().expect("tempdir");
 
-    let without = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+    let without = test_bridge("minimal-gadget").expect("bridge construction");
     assert!(!without.slot.icon_grants().favicons);
 
     let service =
@@ -110,8 +108,7 @@ fn the_icon_gate_allows_favicons_iff_website_metadata_is_provisioned() {
         )),
         ..test_caps_inner()
     });
-    let with =
-        test_bridge_with_caps("minimal-gadget", tmp.path(), caps).expect("bridge construction");
+    let with = test_bridge_with_caps("minimal-gadget", caps).expect("bridge construction");
     assert!(with.slot.icon_grants().favicons);
 }
 

@@ -494,7 +494,6 @@ fn enabled_bridge(
             .expect("the runtime builds"),
         links,
         source,
-        data,
         compile_cache,
         caps,
     )
@@ -1604,7 +1603,6 @@ end if";
                 .expect("the runtime builds"),
             links,
             source,
-            data,
             compile_cache,
             caps,
         )

@@ -42,8 +42,7 @@ fn fresh_stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
 
 #[test]
 fn an_update_the_gadget_answers_with_an_error_settles_its_copies() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = collecting_bridge("minimal-gadget", tmp.path());
+    let (bridge, collector) = collecting_bridge("minimal-gadget");
     let host = Arc::new(RecordingHost::default());
     let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("minimal-gadget")));
@@ -62,13 +61,7 @@ fn an_update_the_gadget_answers_with_an_error_settles_its_copies() {
         origin: ContentOrigin::default(),
     });
     let number = told.try_recv().expect("the subscriber is told");
-    let rig = target_rig_over(
-        Arc::new(bridge),
-        collector,
-        tmp,
-        true,
-        Some(Arc::clone(&cap)),
-    );
+    let rig = target_rig_over(Arc::new(bridge), collector, true, Some(Arc::clone(&cap)));
     let queued = |event| Queued { event, stamp: None };
 
     // The fixture declares no shortcut, so it answers this one with an error.
@@ -386,15 +379,11 @@ fn the_effects_of_a_view_reach_the_slot_without_a_stamp_or_a_debug_record_when_i
 
 #[test]
 fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = views_bridge_under(
-        tmp.path(),
-        crate::runtime::limits::GuestLimits {
-            quick: std::time::Duration::from_millis(200),
-            tick: std::time::Duration::from_millis(5),
-            ..Default::default()
-        },
-    );
+    let bridge = views_bridge_under(crate::runtime::limits::GuestLimits {
+        quick: std::time::Duration::from_millis(200),
+        tick: std::time::Duration::from_millis(5),
+        ..Default::default()
+    });
     let (id, _received) = open_list(&bridge);
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
@@ -406,7 +395,6 @@ fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
     let rig = target_rig_over(
         Arc::clone(&bridge),
         torchsnap_base::console::Collector::new(true),
-        tmp,
         true,
         None,
     );
@@ -423,8 +411,7 @@ fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
 
 #[test]
 fn a_tick_ends_its_timer_when_the_lane_is_unbound_or_closed() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = collecting_bridge("minimal-gadget", tmp.path());
+    let (bridge, _collector) = collecting_bridge("minimal-gadget");
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     let link = LaneLink::default();
     assert!(!link.tick("poll"), "no lane is bound yet");
@@ -472,8 +459,7 @@ fn threads_of_records(
 /// session, so two sessions of one view are told apart by their threads.
 #[test]
 fn the_open_the_updates_and_the_close_of_a_session_are_in_its_thread() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = collecting_bridge("views-gadget", tmp.path());
+    let (bridge, collector) = collecting_bridge("views-gadget");
     let lane = bridge.lane().expect("lane");
     let sessions = Gadget::view_sessions(&bridge).expect("sessions");
     let (first, _first_received) = open_list(&bridge);

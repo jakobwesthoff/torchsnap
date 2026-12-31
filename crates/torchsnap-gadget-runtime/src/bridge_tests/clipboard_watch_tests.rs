@@ -34,7 +34,6 @@ struct Rig {
     /// What the fixture reported and no `said` has handed out yet.
     lines: std::cell::RefCell<std::collections::VecDeque<String>>,
     status: Arc<GadgetStatusStore>,
-    _dir: tempfile::TempDir,
 }
 
 /// The fixture, not enabled yet.
@@ -44,7 +43,6 @@ fn rig_with(host: RecordingHost) -> Rig {
 
 /// [`rig_with`] with `change` applied to the bridge's links.
 fn rig_linked(host: RecordingHost, change: impl FnOnce(HostLinks) -> HostLinks) -> Rig {
-    let dir = tempfile::tempdir().expect("tempdir");
     let host = Arc::new(host);
     let services = Arc::clone(&host) as Arc<dyn HostServices>;
     let service = ClipboardWatchService::new(Arc::clone(&services));
@@ -73,16 +71,9 @@ fn rig_linked(host: RecordingHost, change: impl FnOnce(HostLinks) -> HostLinks) 
         effects,
         ..unheard_links(&source, quiet_console())
     });
-    let bridge = WasmGadgetBridge::new(
-        manifest,
-        test_runtime(),
-        links,
-        source,
-        dir.path(),
-        compile_cache,
-        caps,
-    )
-    .expect("bridge construction");
+    let bridge =
+        WasmGadgetBridge::new(manifest, test_runtime(), links, source, compile_cache, caps)
+            .expect("bridge construction");
     Rig {
         bridge: Arc::new(bridge),
         host,
@@ -90,7 +81,6 @@ fn rig_linked(host: RecordingHost, change: impl FnOnce(HostLinks) -> HostLinks) 
         applied,
         lines: std::cell::RefCell::default(),
         status,
-        _dir: dir,
     }
 }
 

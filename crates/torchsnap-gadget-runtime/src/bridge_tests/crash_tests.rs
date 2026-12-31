@@ -24,8 +24,7 @@ fn bridge_records(collector: &torchsnap_base::console::Collector) -> Vec<(Level,
 fn records_of_a_start_that_runs(
     during_start: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
 ) -> Vec<(Level, String)> {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
     *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(during_start));
     Gadget::enable(&bridge).expect("enables");
@@ -35,8 +34,7 @@ fn records_of_a_start_that_runs(
 
 /// A gadget whose `enable()` failed, and its records.
 fn failed_start() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("failing-enable-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("failing-enable-gadget");
     Gadget::enable(&bridge).expect_err("the fixture's enable fails");
     (bridge, collector)
 }
@@ -46,9 +44,9 @@ fn failed_start() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
 // =========================================================
 
 /// The fixture, enabled, with a crash hook that records its causes.
-fn crashing_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, Causes) {
+fn crashing_bridge() -> (WasmGadgetBridge, Causes) {
     let (crash_hook, causes) = recording_hook();
-    let (bridge, _instance) = enabled_trapping_calls_linked(tmp, |links| HostLinks {
+    let (bridge, _instance) = enabled_trapping_calls_linked(|links| HostLinks {
         crash_hook,
         ..links
     });
@@ -60,9 +58,8 @@ fn crashing_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, Causes) {
 /// so the operation chip finds both.
 #[test]
 fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) =
-        test_bridge_collecting_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+        test_bridge_collecting_linked("trapping-calls-gadget", |links| HostLinks {
             crash_hook: Arc::new(|_cause| true),
             ..links
         });
@@ -100,8 +97,7 @@ fn assert_turned_off(bridge: &WasmGadgetBridge, causes: &Causes) {
 }
 
 fn a_trap_turns_the_gadget_off(call: impl FnOnce(&WasmGadgetBridge)) {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
+    let (bridge, causes) = crashing_bridge();
 
     call(&bridge);
 
@@ -147,8 +143,7 @@ fn a_trap_in_a_setting_change_turns_the_gadget_off() {
 
 #[test]
 fn an_error_the_gadget_returns_is_no_crash() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
+    let (bridge, causes) = crashing_bridge();
 
     bridge
         .handle_shortcut("anything", None)
@@ -160,8 +155,7 @@ fn an_error_the_gadget_returns_is_no_crash() {
 
 #[test]
 fn a_call_after_the_crash_neither_runs_nor_reports_again() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
+    let (bridge, causes) = crashing_bridge();
     assert!(
         bridge
             .search("trap", None, SearchOrder::of_a_first_search())
@@ -182,8 +176,7 @@ fn a_call_after_the_crash_neither_runs_nor_reports_again() {
 
 #[test]
 fn a_gadget_enables_again_with_a_fresh_instance_after_a_crash() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
+    let (bridge, causes) = crashing_bridge();
     assert!(
         bridge
             .search("trap", None, SearchOrder::of_a_first_search())
@@ -203,9 +196,8 @@ fn a_gadget_enables_again_with_a_fresh_instance_after_a_crash() {
 
 #[test]
 fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (crash_hook, causes) = recording_hook();
-    let bridge = test_bridge_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+    let bridge = test_bridge_linked("trapping-calls-gadget", |links| HostLinks {
         crash_hook,
         ..links
     })
@@ -236,11 +228,10 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
 
 #[test]
 fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     // The hook calls back into the bridge it is built into.
     let bridge = Arc::new_cyclic(|in_hook: &std::sync::Weak<WasmGadgetBridge>| {
         let in_hook = in_hook.clone();
-        test_bridge_linked("trapping-calls-gadget", tmp.path(), |links| HostLinks {
+        test_bridge_linked("trapping-calls-gadget", |links| HostLinks {
             crash_hook: Arc::new(move |_cause| {
                 if let Some(bridge) = in_hook.upgrade() {
                     bridge.enable().expect("the gadget enables again");
@@ -265,7 +256,6 @@ fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
 
 #[test]
 fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-calls-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -281,7 +271,6 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
         test_runtime(),
         links,
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -304,7 +293,6 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
 
 #[test]
 fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-calls-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -320,7 +308,6 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
         test_runtime(),
         links,
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -367,8 +354,7 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
 
 #[test]
 fn a_crash_releases_what_the_host_gave_the_instance() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _causes) = crashing_bridge(tmp.path());
+    let (bridge, _causes) = crashing_bridge();
     let instance = bridge.current_instance().expect("enabled");
     assert!(instance.with_state_mut(|state| state.gadget_source.is_some()));
 
@@ -386,8 +372,7 @@ fn a_crash_releases_what_the_host_gave_the_instance() {
 
 #[test]
 fn a_stale_instance_cannot_tear_down_its_successor() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
+    let (bridge, causes) = crashing_bridge();
     let old = bridge.current_instance().expect("enabled");
     assert!(
         bridge
@@ -413,8 +398,7 @@ fn a_stale_instance_cannot_tear_down_its_successor() {
 #[test]
 fn a_crash_and_a_disable_at_once_tear_down_at_most_once() {
     for _ in 0..50 {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, causes) = crashing_bridge(tmp.path());
+        let (bridge, causes) = crashing_bridge();
 
         std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -435,7 +419,6 @@ fn a_crash_and_a_disable_at_once_tear_down_at_most_once() {
 
 #[test]
 fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-calls-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -447,7 +430,6 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -521,8 +503,7 @@ fn a_stats_call_after_a_failed_start_writes_a_debug_record() {
 
 #[test]
 fn a_call_after_a_crash_writes_a_debug_record() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget");
     Gadget::enable(&bridge).expect("the fixture enables");
     assert!(Gadget::search(&bridge, "trap", None, SearchOrder::of_a_first_search()).is_none());
 
@@ -539,8 +520,7 @@ fn a_call_after_a_crash_writes_a_debug_record() {
 
 #[test]
 fn a_search_of_a_gadget_that_was_never_started_writes_the_bug_record() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
 
     assert!(Gadget::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
 

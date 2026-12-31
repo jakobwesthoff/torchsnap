@@ -14,13 +14,11 @@ use super::support::*;
 /// The start-looping fixture, its `enable()` running on its own thread
 /// once the guest computes. Returns the bridge and what `enable()`
 /// answers when it ends.
-fn bridge_whose_start_loops(
-    tmp: &std::path::Path,
-) -> (
+fn bridge_whose_start_loops() -> (
     Arc<WasmGadgetBridge>,
     std::sync::mpsc::Receiver<anyhow::Result<()>>,
 ) {
-    let bridge = Arc::new(test_bridge("loop-at-enable", tmp).expect("bridge"));
+    let bridge = Arc::new(test_bridge("loop-at-enable").expect("bridge"));
     let (sender, answer) = std::sync::mpsc::channel();
     let starting = Arc::clone(&bridge);
     std::thread::spawn(move || {
@@ -62,10 +60,9 @@ fn assert_start_was_cut(
 /// A minimal gadget whose start runs `at_the_end` after its last guest
 /// call, and its records.
 fn bridge_whose_start_ends_with(
-    tmp: &std::path::Path,
     at_the_end: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
 ) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp);
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
     *probe.after_start.lock().expect("not poisoned") = Some(Box::new(at_the_end));
     (bridge, collector)
@@ -77,8 +74,7 @@ fn bridge_whose_start_ends_with(
 
 #[test]
 fn abort_calls_cuts_a_call_that_runs_and_leaves_the_instance_in_place() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+    let bridge = bridge_behind_a_busy_lane(std::time::Duration::from_millis(50));
     let instance = bridge.current_instance().expect("an instance");
 
     Gadget::abort_calls(&*bridge);
@@ -93,8 +89,7 @@ fn abort_calls_cuts_a_call_that_runs_and_leaves_the_instance_in_place() {
 
 #[test]
 fn abort_calls_leaves_an_idle_gadget_alone_so_its_disable_still_runs() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+    let (bridge, _collector, _causes) = cutting_bridge();
     let instance = bridge.current_instance().expect("an instance");
 
     Gadget::abort_calls(&*bridge);
@@ -107,8 +102,7 @@ fn abort_calls_leaves_an_idle_gadget_alone_so_its_disable_still_runs() {
 
 #[test]
 fn abort_calls_on_a_disabled_gadget_does_nothing() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+    let (bridge, _collector, _causes) = cutting_bridge();
     bridge.disable();
 
     Gadget::abort_calls(&*bridge);
@@ -118,8 +112,7 @@ fn abort_calls_on_a_disabled_gadget_does_nothing() {
 
 #[test]
 fn a_switch_that_goes_off_while_the_gadget_starts_cuts_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+    let (bridge, answer) = bridge_whose_start_loops();
 
     Gadget::abort_start(&*bridge);
 
@@ -128,8 +121,7 @@ fn a_switch_that_goes_off_while_the_gadget_starts_cuts_the_start() {
 
 #[test]
 fn a_quit_cuts_a_start_that_still_runs() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+    let (bridge, answer) = bridge_whose_start_loops();
 
     Gadget::begin_shutdown(&*bridge);
 
@@ -138,8 +130,7 @@ fn a_quit_cuts_a_start_that_still_runs() {
 
 #[test]
 fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("minimal-gadget").expect("bridge");
     let (bridge, probe) = probed(bridge);
     *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
 
@@ -154,8 +145,7 @@ fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
 
 #[test]
 fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = bridge_whose_start_ends_with(tmp.path(), Gadget::abort_start);
+    let (bridge, collector) = bridge_whose_start_ends_with(Gadget::abort_start);
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
@@ -175,8 +165,7 @@ fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
 /// the start before the gadget describes itself.
 #[test]
 fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
     *probe.after_guest_start.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
 
@@ -198,11 +187,10 @@ fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
 
 #[test]
 fn a_gadget_whose_start_was_cut_late_starts_on_a_new_instance() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let cut: Arc<Mutex<Option<Arc<WasmGadgetInstance>>>> = Arc::default();
     let kept = Arc::clone(&cut);
     let cuts_the_first_start = AtomicBool::new(true);
-    let (bridge, _collector) = bridge_whose_start_ends_with(tmp.path(), move |bridge| {
+    let (bridge, _collector) = bridge_whose_start_ends_with(move |bridge| {
         if cuts_the_first_start.swap(false, Ordering::SeqCst) {
             *kept.lock().expect("not poisoned") = bridge.current_instance();
             Gadget::abort_start(bridge);
@@ -231,8 +219,7 @@ fn a_gadget_whose_start_was_cut_late_starts_on_a_new_instance() {
 
 #[test]
 fn a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = bridge_whose_start_ends_with(tmp.path(), |bridge| {
+    let (bridge, collector) = bridge_whose_start_ends_with(|bridge| {
         // A crash or a disable took the instance first.
         drop(bridge.take_instance());
         Gadget::abort_start(bridge);
@@ -250,8 +237,7 @@ fn a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo(
 
 #[test]
 fn a_gadget_that_is_not_starting_ignores_an_abort() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("minimal-gadget", tmp.path());
+    let bridge = enabled_bridge("minimal-gadget");
 
     Gadget::abort_start(&bridge);
     Gadget::disable(&bridge);
@@ -262,8 +248,7 @@ fn a_gadget_that_is_not_starting_ignores_an_abort() {
 
 #[test]
 fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
     let cut = Arc::clone(&bridge.slot.abort_requested);
     *probe.instantiating.lock().expect("not poisoned") =
@@ -285,8 +270,7 @@ fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
 
 #[test]
 fn a_start_whose_instance_left_the_slot_meanwhile_opens_no_lane() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, _collector) = test_bridge_collecting("minimal-gadget");
     let (bridge, probe) = probed(bridge);
     *probe.after_guest_start.lock().expect("not poisoned") = Some(Box::new(|bridge| {
         drop(bridge.take_instance());

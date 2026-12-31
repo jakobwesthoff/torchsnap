@@ -16,7 +16,6 @@
 // A VACUUM has bounds of its own (`vacuum_bounds`).
 // =========================================================
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -35,22 +34,6 @@ use torchsnap_storage::{
 use super::super::GadgetState;
 use super::blobs::BlobEntry;
 use crate::runtime::call_clock::Held;
-
-/// Whether and how the gadget's SQL storage is configured.
-/// Lives on the bridge across disable/re-enable cycles.
-#[derive(Clone)]
-pub enum SqlConfig {
-    None,
-    Configured {
-        // Read back only by `WasmGadgetBridge` tests via
-        // `sql_config_for_tests()`; the live connection is opened from
-        // `SqlStorageCap` by each instance.
-        #[allow(dead_code)]
-        db_path: PathBuf,
-        #[allow(dead_code)]
-        migrations: Arc<Vec<String>>,
-    },
-}
 
 /// A blob writer of the gadget in the wasmtime `ResourceTable`. It stands
 /// for the writer in [`GadgetState`], which has at most one.

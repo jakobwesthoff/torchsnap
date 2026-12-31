@@ -77,7 +77,6 @@ fn migrating_bridge(
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp,
         compile_cache,
         test_caps_with_sql(Some(Arc::clone(&storage))),
     )
@@ -375,7 +374,6 @@ fn migrations_past_their_limit_close_with_a_warning() {
 /// The bounds fixture under `limits`, enabled, whose host notes go to
 /// the returned notes.
 fn noted_bridge(
-    tmp: &std::path::Path,
     limits: crate::runtime::limits::GuestLimits,
 ) -> (
     Arc<WasmGadgetBridge>,
@@ -385,7 +383,6 @@ fn noted_bridge(
         Arc::new(torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore::default());
     let status = Arc::clone(&notes);
     let (bridge, _collector, _causes) = cutting_bridge_linked(
-        tmp,
         WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge,
         |links| HostLinks {
@@ -416,16 +413,12 @@ fn slow_note_of(
 
 #[test]
 fn a_slow_call_of_a_running_gadget_shows_on_its_card_until_it_ends() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, notes) = noted_bridge(
-        tmp.path(),
-        crate::runtime::limits::GuestLimits {
-            quick: std::time::Duration::from_secs(5),
-            quick_slow: std::time::Duration::from_millis(20),
-            tick: std::time::Duration::from_millis(5),
-            ..Default::default()
-        },
-    );
+    let (bridge, notes) = noted_bridge(crate::runtime::limits::GuestLimits {
+        quick: std::time::Duration::from_secs(5),
+        quick_slow: std::time::Duration::from_millis(20),
+        tick: std::time::Duration::from_millis(5),
+        ..Default::default()
+    });
     let searching = Arc::clone(&bridge);
     let search = std::thread::spawn(move || {
         searching.search("sleep-300ms", None, SearchOrder::of_a_first_search())
@@ -455,16 +448,12 @@ fn a_slow_call_of_a_running_gadget_shows_on_its_card_until_it_ends() {
 
 #[test]
 fn a_crash_at_the_backstop_leaves_no_slow_note() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, notes) = noted_bridge(
-        tmp.path(),
-        crate::runtime::limits::GuestLimits {
-            quick: std::time::Duration::from_millis(300),
-            quick_slow: std::time::Duration::from_millis(20),
-            tick: std::time::Duration::from_millis(5),
-            ..Default::default()
-        },
-    );
+    let (bridge, notes) = noted_bridge(crate::runtime::limits::GuestLimits {
+        quick: std::time::Duration::from_millis(300),
+        quick_slow: std::time::Duration::from_millis(20),
+        tick: std::time::Duration::from_millis(5),
+        ..Default::default()
+    });
 
     assert!(
         bridge

@@ -532,7 +532,6 @@ fn measure_a_full_import_of_the_real_word_list() {
             .expect("the runtime builds"),
         links,
         source,
-        data.path(),
         compile_cache,
         caps,
     )

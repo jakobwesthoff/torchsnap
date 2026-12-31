@@ -85,7 +85,7 @@ pub use engine::WasmRuntime;
 pub use host::blobs::BlobEntry;
 pub use host::fs::FileReaderEntry;
 pub use host::sql::BlobWriterEntry;
-pub use host::sql::{SqlConfig, SqlHandleEntry, TransactionEntry};
+pub use host::sql::{SqlHandleEntry, TransactionEntry};
 pub use instance::WasmGadgetInstance;
 pub use state::GadgetState;
 

@@ -45,7 +45,7 @@ use crate::runtime::instance::{GuestCallFailed, Traced, is_guest_call_failure};
 use crate::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use crate::runtime::requests::RequestTable;
 use crate::runtime::wiring::InstanceWiring;
-use crate::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
+use crate::runtime::{CachedComponent, WasmGadgetInstance, WasmRuntime};
 use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 use torchsnap_gadget_services::host_api::views::{EndReason, ViewSessions};
 use torchsnap_storage::GuestDatabase;
@@ -66,22 +66,13 @@ use teardown::TeardownTimes;
 // =========================================================
 
 /// Host-side representation of a WASM gadget. Owns the
-/// manifest, a handle to the shared `WasmRuntime`, the
-/// materialized `SqlConfig`, and the currently live
-/// instance slot.
+/// manifest, a handle to the shared `WasmRuntime`, and the
+/// currently live instance slot.
 pub struct WasmGadgetBridge {
     manifest: Manifest,
     /// How the gadget's prefixes relate to the bundled gadgets'; without
     /// it only the shape rules apply to the prefixes it describes.
     prefix_context: Option<PrefixContext>,
-    /// Materialized from the manifest's `[storage.sql]` section at
-    /// construction, mirroring the `SqlStorageConfig` cap request built
-    /// in `cap_requests_from_manifest`. Each instance opens its own
-    /// connection from `caps.sql_storage` (`SqlStorageCap`); this field is
-    /// exposed via `sql_config_for_tests()` so tests can assert on it
-    /// without reaching into `caps`.
-    #[allow(dead_code)]
-    sql_config: SqlConfig,
     /// The live guest instance and what tears it down.
     slot: Arc<InstanceSlot>,
     /// How long a disable waits for a running call before it cuts it.
@@ -297,22 +288,11 @@ impl WasmGadgetBridge {
         runtime: Arc<WasmRuntime>,
         host_links: HostLinks,
         source: Arc<dyn GadgetSource + Send + Sync>,
-        app_data_dir: &std::path::Path,
         compile_cache: std::path::PathBuf,
         caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     ) -> anyhow::Result<Self> {
         let gadget_id = manifest.gadget.id.clone();
         let console = host_links.notes.console().clone();
-
-        // SqlConfig tracks whether SQL storage was configured,
-        // used by test helpers that verify SQL lifecycle.
-        let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
-            None => SqlConfig::None,
-            Some(_) => SqlConfig::Configured {
-                db_path: torchsnap_base::app_dirs::gadget_database_path(app_data_dir, &gadget_id),
-                migrations: Arc::new(vec![]),
-            },
-        };
 
         let cached =
             CachedComponent::new(runtime, console.clone(), Arc::clone(&source), compile_cache);
@@ -349,7 +329,6 @@ impl WasmGadgetBridge {
             manifest,
             prefix_context: None,
             slot,
-            sql_config,
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             migration_notices: MigrationNotices::default(),
@@ -836,11 +815,6 @@ impl WasmGadgetBridge {
     /// returns `None`.
     pub(crate) fn instance_weak(&self) -> Option<std::sync::Weak<WasmGadgetInstance>> {
         self.slot.current_instance().as_ref().map(Arc::downgrade)
-    }
-
-    /// Expose the cached `SqlConfig` for test assertions.
-    pub(crate) fn sql_config_for_tests(&self) -> &SqlConfig {
-        &self.sql_config
     }
 
     /// Whether the constructor built an `AppIconResolver` — present

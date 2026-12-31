@@ -16,10 +16,8 @@ fn two_searches_in_order(
     first: SearchOrder,
     second: SearchOrder,
 ) -> (Option<GadgetResponse>, Option<GadgetResponse>) {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, probe) = probed(bridge_with_manifest_extra(
         "[permissions]\ninline-view = true\n",
-        tmp.path(),
     ));
     let bridge = Arc::new(bridge);
     Gadget::enable(&*bridge).expect("enables");
@@ -89,8 +87,8 @@ fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
         .collect()
 }
 
-fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
-    let (bridge, collector, _probe) = catalog_bridge_probed(tmp);
+fn catalog_bridge() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
+    let (bridge, collector, _probe) = catalog_bridge_probed();
     (bridge, collector)
 }
 
@@ -105,8 +103,7 @@ fn catalog_records(collector: &torchsnap_base::console::Collector, level: Level)
 
 #[test]
 fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     let entries = Gadget::entries(&bridge);
 
@@ -129,8 +126,7 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
 
 #[test]
 fn every_catalog_search_reads_the_one_list_the_gadget_published() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     let first = Gadget::entries(&bridge);
 
@@ -160,11 +156,10 @@ impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for 
 /// before the guest publishes.
 #[test]
 fn the_catalog_published_at_enable_is_announced_to_the_host() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let listener = Arc::new(CatalogListener::default());
     let effects = Arc::clone(&listener);
     let (bridge, _collector, _probe) =
-        catalog_bridge_linked(tmp.path(), |links| HostLinks { effects, ..links });
+        catalog_bridge_linked(|links| HostLinks { effects, ..links });
 
     let announced = || listener.0.load(std::sync::atomic::Ordering::SeqCst);
     assert_eq!(announced(), 1);
@@ -177,8 +172,7 @@ fn the_catalog_published_at_enable_is_announced_to_the_host() {
 
 #[test]
 fn a_gadget_that_does_not_run_has_no_catalog() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     bridge.disable();
 
@@ -187,8 +181,7 @@ fn a_gadget_that_does_not_run_has_no_catalog() {
 
 #[test]
 fn the_catalog_answers_while_a_start_builds_its_instance() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
+    let (bridge, _collector, probe) = catalog_bridge_probed();
     bridge.disable();
     let (entered, building) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
@@ -225,8 +218,7 @@ fn the_catalog_answers_while_a_start_builds_its_instance() {
 
 #[test]
 fn a_publish_from_search_replaces_the_list() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     assert!(
         bridge
@@ -240,8 +232,7 @@ fn a_publish_from_search_replaces_the_list() {
 
 #[test]
 fn a_publish_from_an_update_replaces_the_list() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
     let lane = bridge.lane().expect("an enabled gadget has a lane");
 
     bridge.setting_changed("publish_key", serde_json::json!("b"));
@@ -253,8 +244,7 @@ fn a_publish_from_an_update_replaces_the_list() {
 
 #[test]
 fn an_empty_publish_clears_the_list() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     bridge.search("clear", None, SearchOrder::of_a_first_search());
 
@@ -264,8 +254,7 @@ fn an_empty_publish_clears_the_list() {
 
 #[test]
 fn a_refused_publish_keeps_the_list_and_the_gadget_running() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = catalog_bridge(tmp.path());
+    let (bridge, collector) = catalog_bridge();
 
     bridge.search("refuse", None, SearchOrder::of_a_first_search());
 
@@ -281,8 +270,7 @@ fn a_refused_publish_keeps_the_list_and_the_gadget_running() {
 /// keeps.
 #[test]
 fn a_flood_of_publishes_ends_with_the_last_list() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
 
     bridge.search("flood", None, SearchOrder::of_a_first_search());
 
@@ -293,8 +281,7 @@ fn a_flood_of_publishes_ends_with_the_last_list() {
 
 #[test]
 fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
     bridge.search("replace", None, SearchOrder::of_a_first_search());
 
     bridge.disable();
@@ -314,8 +301,7 @@ fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
 
 #[test]
 fn a_crash_drops_the_list() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector, _probe) = catalog_bridge_linked(tmp.path(), |links| HostLinks {
+    let (bridge, _collector, _probe) = catalog_bridge_linked(|links| HostLinks {
         crash_hook: Arc::new(|_cause| true),
         ..links
     });
@@ -333,8 +319,7 @@ fn a_crash_drops_the_list() {
 
 #[test]
 fn a_publish_into_a_replaced_instance_does_not_reach_the_new_one() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector) = catalog_bridge();
     let old = bridge.current_instance().expect("an instance");
     bridge.disable();
     Gadget::enable(&bridge).expect("enables again");
@@ -361,8 +346,7 @@ fn a_publish_into_a_replaced_instance_does_not_reach_the_new_one() {
 
 #[test]
 fn a_query_receives_its_request_record() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("query-only-gadget", tmp.path());
+    let bridge = enabled_bridge("query-only-gadget");
 
     let response = Gadget::search(
         &bridge,
@@ -380,9 +364,8 @@ fn a_query_receives_its_request_record() {
 
 #[test]
 fn may_offer_inline_follows_the_inline_view_permission() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let permitted = bridge_with_manifest_extra("[permissions]\ninline-view = true\n", tmp.path());
-    let plain = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+    let permitted = bridge_with_manifest_extra("[permissions]\ninline-view = true\n");
+    let plain = test_bridge("minimal-gadget").expect("bridge");
 
     assert!(Gadget::may_offer_inline(&permitted));
     assert!(!Gadget::may_offer_inline(&plain));
@@ -390,10 +373,9 @@ fn may_offer_inline_follows_the_inline_view_permission() {
 
 #[test]
 fn a_gadget_answers_the_root_query_unless_its_manifest_leaves_it() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let plain = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
-    let leaves = bridge_with_manifest_extra("[query]\nroot = false\n", tmp.path());
-    let stays = bridge_with_manifest_extra("[query]\nroot = true\n", tmp.path());
+    let plain = test_bridge("minimal-gadget").expect("bridge");
+    let leaves = bridge_with_manifest_extra("[query]\nroot = false\n");
+    let stays = bridge_with_manifest_extra("[query]\nroot = true\n");
 
     assert!(Gadget::answers_root_query(&plain), "a missing table asks");
     assert!(Gadget::answers_root_query(&stays));

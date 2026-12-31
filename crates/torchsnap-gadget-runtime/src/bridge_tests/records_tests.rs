@@ -44,7 +44,6 @@ const SEVERAL_EVENTS_TEXT: &str = "action open https://u:pw@h.invalid/p?key=SECR
 /// neither.
 #[test]
 fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -56,7 +55,6 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -100,7 +98,6 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
 /// debug the file takes it, and it names the command as written.
 #[test]
 fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -119,7 +116,6 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -151,7 +147,6 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
 /// the log file, together with the events the call took.
 #[test]
 fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_events() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -169,7 +164,6 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_event
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -208,7 +202,6 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_event
 /// next to the count in the message.
 #[test]
 fn the_update_record_lists_every_event_it_took_unredacted() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -220,7 +213,6 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -255,7 +247,6 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
 /// A call that takes no event has nothing to list.
 #[test]
 fn an_update_without_events_writes_no_events_field() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -267,7 +258,6 @@ fn an_update_without_events_writes_no_events_field() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )
@@ -296,7 +286,6 @@ fn an_update_without_events_writes_no_events_field() {
 /// The file takes the same text, with the URL as written, on one line.
 #[test]
 fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -315,7 +304,6 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
         test_runtime(),
         unheard_links(&source, context),
         source,
-        tmp.path(),
         compile_cache,
         test_caps(),
     )

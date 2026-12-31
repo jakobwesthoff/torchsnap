@@ -393,7 +393,6 @@ fn load_gadget(
         .with_context(|| format!("read the capability requests of `{gadget_id}`"))?;
 
     let runtime = Arc::clone(&ctx.runtime);
-    let app_data_dir = ctx.app_data_dir;
     let compile_cache =
         torchsnap_base::app_dirs::compile_cache_dir(&ctx.prov_ctx.dirs.app_cache_dir, &gadget_id);
 
@@ -411,7 +410,6 @@ fn load_gadget(
                     runtime,
                     links,
                     Arc::clone(&source),
-                    app_data_dir,
                     compile_cache,
                     caps,
                 )

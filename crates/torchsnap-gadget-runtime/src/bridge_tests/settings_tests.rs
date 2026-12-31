@@ -56,8 +56,7 @@ fn a_stats_item_the_gadget_does_not_know_is_an_error_with_its_text() {
 
 #[test]
 fn stats_of_a_gadget_that_is_off_is_an_error() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("async-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("async-gadget").expect("bridge");
 
     let error = Gadget::stats(&bridge, "log").expect_err("nothing runs");
 
@@ -100,8 +99,7 @@ fn a_setting_change_reaches_the_gadget_as_an_event_of_its_lane() {
 
 #[test]
 fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
+    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
 
     let reply = Gadget::settings_action(&bridge, "problem", None).expect("the action runs");
 
@@ -116,8 +114,7 @@ fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
 
 #[test]
 fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
+    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
 
     let reply = Gadget::settings_action(&bridge, "clear-problem", None).expect("the action runs");
 
@@ -132,8 +129,7 @@ fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
 
 #[test]
 fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
+    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
 
     Gadget::settings_action(&bridge, "refresh", None).expect("the action runs");
 
@@ -146,9 +142,8 @@ fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
 
 #[test]
 fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
-    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+    let (bridge, receiver) = requests_bridge("requests-gadget", context);
 
     let reply = Gadget::settings_action(&bridge, "dismiss", None).expect("the action runs");
 
@@ -161,9 +156,8 @@ fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() 
 
 #[test]
 fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
-    let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
-    let (bridge, _receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+    let (bridge, _receiver) = requests_bridge("requests-gadget", context);
 
     let reply = Gadget::settings_action(&bridge, "two-messages", None).expect("the action runs");
 
@@ -175,8 +169,7 @@ fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
 
 #[test]
 fn a_blank_message_of_a_settings_action_is_still_a_failure() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("requests-gadget", tmp.path());
+    let bridge = enabled_bridge("requests-gadget");
 
     let reply = Gadget::settings_action(&bridge, "blank", None).expect("the action runs");
 
@@ -210,8 +203,7 @@ fn stats_wait_behind_the_setting_change_queued_before_them() {
 
 #[test]
 fn a_stats_item_answers_the_facts_of_the_tree() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("query-only-gadget", tmp.path());
+    let bridge = enabled_bridge("query-only-gadget");
 
     let tree = Gadget::stats(&bridge, "facts").expect("a valid tree");
 
@@ -223,8 +215,7 @@ fn a_stats_item_answers_the_facts_of_the_tree() {
 
 #[test]
 fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("minimal-gadget").expect("bridge");
     let read = |error: LaneError| bridge.lane_failure("search", error).to_string();
 
     assert_eq!(
@@ -255,8 +246,7 @@ fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
 
 #[test]
 fn a_settings_action_on_a_gadget_that_is_off_is_an_error() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+    let bridge = test_bridge("minimal-gadget").expect("bridge");
 
     let error = Gadget::settings_action(&bridge, "refresh", None).expect_err("the gadget is off");
 

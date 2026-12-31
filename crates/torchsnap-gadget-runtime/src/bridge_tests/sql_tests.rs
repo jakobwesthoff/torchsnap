@@ -7,20 +7,12 @@
 use super::super::*;
 use super::support::*;
 use crate::runtime::WasmRuntime;
-use torchsnap_base::console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
 // =========================================================
 // Building and enabling a bridge
 // =========================================================
-
-/// Build caps for a bridge for tests that verify SQL storage across
-/// enable cycles. Reads SQL storage from the bridge's provisioned caps.
-fn build_test_caps(
-    bridge: &WasmGadgetBridge,
-) -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
-    test_caps_with_sql(bridge.slot.caps.sql_storage.clone())
-}
 
 // =========================================================
 // A transaction an instance left open
@@ -73,7 +65,6 @@ fn sql_transaction_bridge_on(
         runtime,
         unheard_links(&source, context),
         source,
-        app_data,
         compile_cache,
         caps,
     )
@@ -262,7 +253,6 @@ fn sql_fixture_bridge(
         test_runtime(),
         unheard_links(&source, context),
         source,
-        app_data,
         compile_cache,
         caps,
     )
@@ -879,241 +869,4 @@ fn a_gadget_whose_statement_needs_more_than_its_memory_is_turned_off() {
         !bridge.instance_is_some(),
         "the gadget past its memory is turned off"
     );
-}
-
-/// Construct a WASM bridge with a `[storage.sql]` block
-/// declared in its manifest. `source_root` is where the
-/// gadget files are written (typically a tempdir owned
-/// by the caller so the on-disk layout can be inspected
-/// before cleanup). The single migration creates a
-/// trivial `probe` table; tests do not care about the
-/// contents, only that the path is correct.
-fn bridge_with_sql(
-    gadget_id: &str,
-    source_root: &std::path::Path,
-    app_data_dir: &std::path::Path,
-) -> anyhow::Result<WasmGadgetBridge> {
-    let gadget_dir = source_root.join(gadget_id);
-    std::fs::create_dir_all(gadget_dir.join("migrations")).expect("mkdir");
-
-    let wasm_src = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget/minimal_gadget.wasm");
-    std::fs::copy(&wasm_src, gadget_dir.join("minimal_gadget.wasm")).expect("copy wasm");
-
-    std::fs::write(
-        gadget_dir.join("migrations/001_init.sql"),
-        "CREATE TABLE IF NOT EXISTS probe (id INTEGER PRIMARY KEY);",
-    )
-    .expect("write migration");
-    std::fs::write(
-        gadget_dir.join("manifest.toml"),
-        format!(
-            r#"
-[gadget]
-id = "{gadget_id}"
-name = "SQL Gadget"
-description = "gadget with sql config"
-version = "0.0.0"
-wasm = "minimal_gadget.wasm"
-icon = "heroicons:circle-stack"
-api = "0.19"
-
-[storage.sql]
-migrations = ["migrations/001_init.sql"]
-"#
-        ),
-    )
-    .expect("write manifest");
-
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
-    let manifest = source.manifest().clone();
-    let compile_cache = shared_compile_cache(&source);
-    WasmGadgetBridge::new(
-        manifest,
-        test_runtime(),
-        unheard_links(&source, quiet_console()),
-        source,
-        app_data_dir,
-        compile_cache,
-        test_caps(),
-    )
-}
-
-/// The host-managed storage path must follow the
-/// `gadget-home/<id>/sql/storage.sqlite3` layout.
-/// This is a structural guarantee for both gadget
-/// authors (who reason about where their data lives)
-/// and the uninstall flow (which deletes the
-/// `gadget-home/<id>/` subtree to clean up).
-#[test]
-fn sql_config_uses_gadget_home_layout() {
-    let source_root = tempfile::tempdir().expect("source tempdir");
-    let app_data = tempfile::tempdir().expect("app data tempdir");
-    let bridge =
-        bridge_with_sql("layout-gadget", source_root.path(), app_data.path()).expect("bridge");
-
-    match bridge.sql_config_for_tests() {
-        SqlConfig::Configured { db_path, .. } => {
-            let expected = app_data
-                .path()
-                .join("gadget-home")
-                .join("layout-gadget")
-                .join("sql")
-                .join("storage.sqlite3");
-            assert_eq!(db_path, &expected);
-        }
-        SqlConfig::None => panic!("expected SqlConfig::Configured"),
-    }
-}
-
-/// Gadget IDs that share a textual prefix (e.g. `foo` vs
-/// `foo-bar`) must land in separate directories. A bug
-/// that used the ID as a flat filename prefix instead of
-/// a directory segment would let `foo-bar` stomp on
-/// `foo`'s storage.
-#[test]
-fn sql_config_path_isolated_by_gadget_id() {
-    let short_root = tempfile::tempdir().expect("short source tempdir");
-    let long_root = tempfile::tempdir().expect("long source tempdir");
-    let app_data = tempfile::tempdir().expect("app data tempdir");
-    let short = bridge_with_sql("foo", short_root.path(), app_data.path()).expect("short bridge");
-    let long = bridge_with_sql("foo-bar", long_root.path(), app_data.path()).expect("long bridge");
-
-    let (SqlConfig::Configured { db_path: short, .. }, SqlConfig::Configured { db_path: long, .. }) =
-        (short.sql_config_for_tests(), long.sql_config_for_tests())
-    else {
-        panic!("both bridges must have SqlConfig::Configured");
-    };
-
-    assert_ne!(short, long);
-    // Directory containment also differs — the `foo`
-    // tree must not contain anything from `foo-bar`.
-    let short_root = short.parent().and_then(|p| p.parent()).expect("foo root");
-    let long_root = long
-        .parent()
-        .and_then(|p| p.parent())
-        .expect("foo-bar root");
-    assert_ne!(short_root, long_root);
-}
-
-/// A gadget with no `[storage.sql]` block must not cause
-/// any `gadget-home/` directory to be created: the bridge
-/// constructor is a no-op for storage in that case.
-#[test]
-fn no_sql_config_creates_no_directory() {
-    let app_data = tempfile::tempdir().expect("app data tempdir");
-    let _bridge = test_bridge("minimal-gadget", app_data.path()).expect("bridge construction");
-
-    let gadget_home = app_data.path().join("gadget-home");
-    assert!(
-        !gadget_home.exists(),
-        "gadget-home/ must not be created for a gadget without [storage.sql]"
-    );
-}
-
-// =========================================================
-// The database of an instance
-// =========================================================
-
-#[test]
-fn sql_config_applied_on_each_instance() {
-    // Each fresh instance must be able to open its SQL
-    // storage — proof that `start_instance` re-applied
-    // the cached config onto the new `GadgetState`
-    // (which would otherwise default to `SqlConfig::None`).
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let gadget_dir = tmp.path().join("sql-gadget");
-    std::fs::create_dir_all(gadget_dir.join("migrations")).expect("mkdir");
-
-    let wasm_src = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget/minimal_gadget.wasm");
-    std::fs::copy(&wasm_src, gadget_dir.join("minimal_gadget.wasm")).expect("copy wasm");
-
-    std::fs::write(
-        gadget_dir.join("migrations/001_init.sql"),
-        "CREATE TABLE IF NOT EXISTS probe (id INTEGER PRIMARY KEY);",
-    )
-    .expect("write migration");
-    std::fs::write(
-        gadget_dir.join("manifest.toml"),
-        r#"
-[gadget]
-id = "sql-gadget"
-name = "SQL Gadget"
-description = "gadget with sql config"
-version = "0.0.0"
-wasm = "minimal_gadget.wasm"
-icon = "heroicons:circle-stack"
-api = "0.19"
-
-[storage.sql]
-migrations = ["migrations/001_init.sql"]
-"#,
-    )
-    .expect("write manifest");
-
-    let app_data = tempfile::tempdir().expect("app data tempdir");
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
-    let manifest = source.manifest().clone();
-    let gadget_id = manifest.gadget.id.as_str();
-
-    // Build caps with actual SQL storage from the source.
-    let mut migration_contents = Vec::new();
-    if let Some(sql_def) = manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
-        for path in &sql_def.migrations {
-            let bytes = source.read_file(path).expect("read migration");
-            migration_contents.push(String::from_utf8(bytes).expect("utf8"));
-        }
-    }
-    let db_path = app_data
-        .path()
-        .join("gadget-home")
-        .join(gadget_id)
-        .join("sql")
-        .join("storage.sqlite3");
-    let caps = test_caps_with_sql(Some(Arc::new(
-        torchsnap_gadget_services::caps::SqlStorageCap::new(
-            db_path,
-            migration_contents,
-            std::time::Duration::from_secs(10),
-        ),
-    )));
-
-    let compile_cache = shared_compile_cache(&source);
-    let bridge = WasmGadgetBridge::new(
-        manifest,
-        test_runtime(),
-        unheard_links(&source, quiet_console()),
-        source,
-        app_data.path(),
-        compile_cache,
-        caps,
-    )
-    .expect("bridge construction");
-
-    assert!(matches!(
-        bridge.sql_config_for_tests(),
-        SqlConfig::Configured { .. }
-    ));
-
-    // Two instantiations across an explicit teardown
-    // exercise that the bridge retains the SQL config
-    // and can build working caps for each.
-    let first = bridge.start_instance().expect("first start");
-    assert!(
-        build_test_caps(&bridge).sql_storage.is_some(),
-        "first caps should have SQL storage"
-    );
-    first.clear_caps();
-    drop(first);
-    let _ = bridge.take_instance();
-
-    let second = bridge.start_instance().expect("second start");
-    let caps = build_test_caps(&bridge);
-    assert!(
-        caps.sql_storage.is_some(),
-        "second caps should have SQL storage"
-    );
-    drop(caps);
-    drop(second);
 }

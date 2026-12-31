@@ -8,16 +8,16 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Build the bridges of the runtime tests with one builder instead of forty constructor functions
 
-`bridge_tests/` of the gadget runtime defines 39 functions whose name contains `bridge` (40 on 2026-11-29), and about 28 of them spell out the same seven-argument call of `WasmGadgetBridge::new` after the same four lines that open the fixture. Each exists because one input differs: the fixture, the time limits, the console, the capabilities, a probe, a crash hook, an edited manifest. A builder with those seven knobs would replace them, and a test would say which knob it turns.
+`bridge_tests/` of the gadget runtime defines 39 functions whose name contains `bridge` (40 on 2026-11-29), and about 28 of them spell out the same six-argument call of `WasmGadgetBridge::new` after the same four lines that open the fixture. Each exists because one input differs: the fixture, the time limits, the console, the capabilities, a probe, a crash hook, an edited manifest. A builder with those seven knobs would replace them, and a test would say which knob it turns.
 
 ## Finding
 
 `crates/torchsnap-gadget-runtime/src/bridge_tests/` (7492 lines and 247 tests on 2026-12-05, then in one file):
 
-- `WasmGadgetBridge::new(manifest, runtime, links, source, dir, compile_cache, caps)` appears 29 times, `DirectorySource::open(...)` 32 times (2026-12-05; 28 and 31 on 2026-11-29).
+- `WasmGadgetBridge::new(manifest, runtime, links, source, compile_cache, caps)` appears 29 times, `DirectorySource::open(...)` 32 times (2026-12-05; 28 and 31 on 2026-11-29).
 - The constructors, by what they vary:
   - fixture only: `test_bridge`, `enabled_bridge`, `enabled_views_bridge`, `enabled_trapping_calls`, `catalog_bridge`, `requests_bridge`, `async_bridge`, `async_bridge_in`;
-  - capabilities: `test_bridge_with_caps`, `collecting_bridge_with`, `bridge_with_sql`, `sql_transaction_bridge`, `sql_transaction_bridge_migrating`, `sql_transaction_bridge_on`;
+  - capabilities: `test_bridge_with_caps`, `collecting_bridge_with`, `sql_transaction_bridge`, `sql_transaction_bridge_migrating`, `sql_transaction_bridge_on`;
   - console that collects: `collecting_bridge`, `test_bridge_collecting`, `catalog_bridge_probed`, `migrating_bridge`, `noted_bridge`;
   - limits: `looping_bridge`, `cutting_bridge`, `cutting_bridge_under`, `cutting_bridge_configured`, `cutting_views_bridge`, `views_bridge_under`, `bridge_whose_migrations_are_cut_by`;
   - probe or held lane: `bridge_behind_a_busy_lane`, `bridge_behind_a_long_direct_search`, `bridge_behind_a_direct_search`, `bridge_whose_start_loops`, `bridge_whose_start_ends_with`;
@@ -43,7 +43,7 @@ A test builder in the runtime's test code, for example:
         .crash_hook(...)
         .enabled()
 
-It owns the temporary directory unless the test passes one. The forty functions shrink to the few that add real behaviour after construction (`bridge_behind_a_busy_lane` holds a lane call). Put it behind the crate's `test-support` feature so `torchsnap-gadget-host`'s tests and `bundled_gadget_wasm.rs` use it too.
+The forty functions shrink to the few that add real behaviour after construction (`bridge_behind_a_busy_lane` holds a lane call). Put it behind the crate's `test-support` feature so `torchsnap-gadget-host`'s tests and `bundled_gadget_wasm.rs` use it too.
 
 What would be lost: nothing in coverage. The tests keep their bodies; only the first lines change.
 

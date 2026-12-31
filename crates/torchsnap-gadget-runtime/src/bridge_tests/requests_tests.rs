@@ -13,26 +13,20 @@ use torchsnap_gadget_ui::Effect;
 
 /// The fixture whose finished fetch and whose timer each write to the
 /// clipboard, with the writes the host let through.
-fn writing_bridge(
-    dir: &std::path::Path,
-) -> (
+fn writing_bridge() -> (
     WasmGadgetBridge,
     std::sync::mpsc::Receiver<Applied>,
     std::sync::mpsc::Receiver<Vec<ClipContent>>,
 ) {
     let (sender, writes) = std::sync::mpsc::channel();
     let sender = Mutex::new(sender);
-    let (bridge, receiver) = requests_bridge_with_clipboard(
-        "sdk-requests-gadget",
-        dir,
-        quiet_console(),
-        move |contents| {
+    let (bridge, receiver) =
+        requests_bridge_with_clipboard("sdk-requests-gadget", quiet_console(), move |contents| {
             torchsnap_base::best_effort::discard(
                 sender.lock().expect("not poisoned").send(contents),
                 "the test may be over",
             );
-        },
-    );
+        });
     (bridge, receiver, writes)
 }
 
@@ -127,8 +121,7 @@ fn a_request_started_in_enable_completes_on_the_lane() {
 
 #[test]
 fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
+    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", quiet_console());
     let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 9,
         user_event_at: std::time::Instant::now(),
@@ -146,8 +139,7 @@ fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
 
 #[test]
 fn a_stamped_settings_action_lends_its_stamp_to_the_request_it_starts() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
+    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", quiet_console());
     let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 9,
         user_event_at: std::time::Instant::now(),
@@ -164,8 +156,7 @@ fn a_stamped_settings_action_lends_its_stamp_to_the_request_it_starts() {
 
 #[test]
 fn the_result_of_a_request_may_write_to_the_clipboard_for_the_shortcut_that_started_it() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver, writes) = writing_bridge(tmp.path());
+    let (bridge, receiver, writes) = writing_bridge();
 
     let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
     Gadget::handle_shortcut(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
@@ -181,8 +172,7 @@ fn the_result_of_a_request_may_write_to_the_clipboard_for_the_shortcut_that_star
 
 #[test]
 fn a_timer_a_user_action_started_may_not_write_to_the_clipboard() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver, writes) = writing_bridge(tmp.path());
+    let (bridge, receiver, writes) = writing_bridge();
 
     let stamp = crate::runtime::host::test_support::stamp_aged(std::time::Duration::ZERO);
     Gadget::settings_action(&bridge, "timer", Some(stamp)).expect("the action runs");
@@ -233,8 +223,7 @@ fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
 
 #[test]
 fn a_stats_call_may_not_start_a_request() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("requests-gadget", tmp.path());
+    let bridge = enabled_bridge("requests-gadget");
 
     let tree = Gadget::stats(&bridge, "start").expect("the fixture answers stats");
 
@@ -245,8 +234,7 @@ fn a_stats_call_may_not_start_a_request() {
 
 #[test]
 fn a_describe_call_may_not_start_a_request() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("requests-gadget", tmp.path());
+    let bridge = enabled_bridge("requests-gadget");
 
     let tree = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
 
@@ -260,8 +248,7 @@ fn a_describe_call_may_not_start_a_request() {
 
 #[test]
 fn a_search_may_start_a_request() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("requests-gadget", tmp.path());
+    let bridge = enabled_bridge("requests-gadget");
 
     Gadget::search(&bridge, "go", None, SearchOrder::of_a_first_search());
 
@@ -271,8 +258,7 @@ fn a_search_may_start_a_request() {
 
 #[test]
 fn a_gadget_that_uses_requests_and_no_website_metadata_enables_without_that_grant() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("sdk-requests-gadget", tmp.path());
+    let bridge = enabled_bridge("sdk-requests-gadget");
 
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert_eq!(lane.target().open_requests(), 1, "its start sleeps");
