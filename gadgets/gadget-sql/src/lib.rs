@@ -40,9 +40,10 @@ use rusqlite::limits::Limit;
 /// the functions it may not call, the allowlists and the depth of
 /// triggers. It also sets `secure_delete`, so that SQLite writes zeros over
 /// what is deleted. The zeros reach the database file with the next
-/// checkpoint, and until then the file and the write-ahead log can both hold
-/// the content. A copy SQLite left behind when it reorganised a page can stay
-/// until that page is rewritten or a VACUUM runs.
+/// checkpoint. The write-ahead log can hold the content longer, until SQLite
+/// writes over that part of it, a VACUUM runs or the database closes. A copy
+/// SQLite left behind when it reorganised a page can stay until that page is
+/// rewritten or a VACUUM runs.
 ///
 /// It comes after the pragmas the host sets itself, which the allowlists
 /// refuse.
