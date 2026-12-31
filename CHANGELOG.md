@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While a gadget starts, you can't change its switch in Settings. If the start
+  takes longer than a second, Settings show "Starting `<name>`...". You can
+  change other settings meanwhile.
+- For gadget authors: turning a gadget off no longer cuts its start. A start
+  runs to its end or to its time limit, and only quitting Torchsnap cuts it.
 - The gadget API is 0.19. A gadget built for 0.18 no longer loads until its
   author rebuilds it with the SDK of 0.19.
 - For gadget authors: one SQL query can return up to 64 MiB, before it was

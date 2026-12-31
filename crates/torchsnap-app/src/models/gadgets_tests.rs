@@ -1131,3 +1131,25 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     queued.await.expect("the queued job ends");
     private.wait_idle();
 }
+
+#[gpui::test]
+fn a_start_under_way_when_the_model_is_built_turns_slow_too(cx: &mut TestAppContext) {
+    let rig = rig(&[], cx);
+    let id = gid("app-torchsnap-launcher");
+    rig.gadgets.set_starting(["app-torchsnap-launcher"]);
+    let port: Arc<dyn GadgetsPort> = rig.gadgets.clone();
+    let model = cx.new(|cx| {
+        GadgetsModel::with_pool(port, rig.settings.clone(), BlockingPool::TEST_EXECUTOR, cx)
+    });
+    let starting = |cx: &mut TestAppContext| {
+        model.read_with(cx, |model, _| {
+            (model.is_starting(&id), model.starts_slowly(&id))
+        })
+    };
+    assert_eq!(starting(cx), (true, false));
+
+    cx.executor().advance_clock(SLOW_START);
+    cx.run_until_parked();
+
+    assert_eq!(starting(cx), (true, true));
+}

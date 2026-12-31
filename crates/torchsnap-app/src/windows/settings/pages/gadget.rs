@@ -92,7 +92,9 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
                 &name,
                 enabled,
                 switch_disabled,
+                &models.gadgets,
                 &models.settings,
+                cx,
             ));
         enable_row = enable_row.control(switch);
         // A change that waits for a restart is named under the switch,

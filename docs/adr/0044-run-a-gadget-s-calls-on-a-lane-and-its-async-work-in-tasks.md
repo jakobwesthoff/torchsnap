@@ -22,6 +22,8 @@ Amended by [120. Let a gadget with a permission of its own learn of every clipbo
 
 Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): a view's tasks always run inside its component, and the `send-tasks` feature is gone.
 
+Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gadget-s-switch-while-the-gadget-starts.md): only a quit cuts a start, and a turn-off no longer blocks the thread that delivers settings changes.
+
 Amended by [137. Judge effects in one place and answer the launcher with a type](0137-judge-effects-in-one-place-and-answer-the-launcher-with-a-type.md): the host judges every call by one table, the launcher gets one typed answer to a result action, and a view's drops are `gadget.effect` records too.
 
 ## Context

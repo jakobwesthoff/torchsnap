@@ -286,3 +286,26 @@ fn a_shortcut_item_names_its_recorder_but_draws_no_label() {
     assert!(!spec.show_label, "the row already shows the label");
     assert_eq!(spec.settings_key, SHORTCUT_KEY);
 }
+
+#[gpui::test]
+fn the_page_says_after_one_second_that_its_gadget_starts(cx: &mut TestAppContext) {
+    let (store, fake) = app(&[], cx);
+    fake.set_starting(["calculator"]);
+    let mut cx = open_at(cx, "calculator");
+    let almost = crate::models::gadgets::SLOW_START - std::time::Duration::from_millis(1);
+
+    cx.executor().advance_clock(almost);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("starting-calculator").is_none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("starting-calculator").is_some());
+    let switch = cx
+        .debug_bounds("gadget-enabled-switch")
+        .expect("the switch is drawn");
+    cx.simulate_click(switch.center(), Modifiers::none());
+    settle(&mut cx);
+    assert_eq!(store.stored("enabled.calculator"), None);
+}

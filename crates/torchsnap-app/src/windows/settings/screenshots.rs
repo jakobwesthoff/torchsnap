@@ -16,6 +16,7 @@ use gpui::{px, size};
 use image::RgbaImage;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::test_support::screenshots::check_both;
 use torchsnap_base::settings::page::{ChoiceOption, Item, Section, SettingsPage};
@@ -31,6 +32,7 @@ use super::pages::developer;
 use super::pages::general::{self, GeneralHost};
 use super::{Settings, WINDOW_SIZE, keys};
 use crate::app_state::{AppState, Models};
+use crate::models::gadgets::SLOW_START;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 #[cfg(test)]
@@ -427,17 +429,25 @@ fn settings_with_pointer(
     prepare: fn(&FakeGadgets),
     pointer: Option<(f32, f32)>,
 ) -> RgbaImage {
-    settings_stored(appearance, section, Vec::new(), prepare, pointer)
+    settings_stored(
+        appearance,
+        section,
+        Vec::new(),
+        prepare,
+        pointer,
+        Duration::ZERO,
+    )
 }
 
 /// The window as [`settings_with_pointer`], over the stored settings
-/// `stored`.
+/// `stored`, once `elapsed` has passed.
 fn settings_stored(
     appearance: WindowAppearance,
     section: &'static str,
     stored: Vec<(&'static str, serde_json::Value)>,
     prepare: fn(&FakeGadgets),
     pointer: Option<(f32, f32)>,
+    elapsed: Duration,
 ) -> RgbaImage {
     let store = FakeSettings::new(stored);
     let resources = tempfile::tempdir().expect("tempdir");
@@ -460,6 +470,10 @@ fn settings_stored(
         },
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
             cx.run_until_parked();
+            if !elapsed.is_zero() {
+                cx.advance_clock(elapsed);
+                cx.run_until_parked();
+            }
             let Some((x, y)) = pointer else {
                 return;
             };
@@ -685,6 +699,33 @@ fn settings_gadgets() {
 fn settings_gadgets_crash() {
     check_both("settings-gadgets-crash", |appearance| {
         settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true, false)
+    });
+}
+
+/// The window while the calculator's start has taken long enough to show.
+fn settings_starting(appearance: WindowAppearance, section: &'static str) -> RgbaImage {
+    settings_stored(
+        appearance,
+        section,
+        Vec::new(),
+        |gadgets| gadgets.set_starting(["calculator"]),
+        None,
+        SLOW_START,
+    )
+}
+
+/// The calculator's row while it starts: a disabled switch and a note.
+#[test]
+fn settings_gadgets_starting() {
+    check_both("settings-gadgets-starting", |appearance| {
+        settings_starting(appearance, "gadgets")
+    });
+}
+
+#[test]
+fn settings_gadget_page_starting() {
+    check_both("settings-gadget-page-starting", |appearance| {
+        settings_starting(appearance, "calculator")
     });
 }
 
@@ -1015,6 +1056,7 @@ fn settings_gadgets_always_on_crash() {
                 gadgets.set_crashes([("commands", "wasm trap")]);
             },
             None,
+            Duration::ZERO,
         )
     });
 }

@@ -20,6 +20,8 @@ Amended by [115. Start a crashed gadget again and turn it off at its fourth cras
 
 Amended by [129. Keep the user's switch when a gadget crashes](0129-keep-the-user-s-switch-when-a-gadget-crashes.md): a crash leaves `enabled.<id>` as the user set it, so the gadget is off only until Torchsnap starts again, and Settings show the crash beside a switch that is on.
 
+Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gadget-s-switch-while-the-gadget-starts.md): the switch in Settings is locked while the gadget starts, so the user can't turn the gadget off during a start or a Retry.
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and

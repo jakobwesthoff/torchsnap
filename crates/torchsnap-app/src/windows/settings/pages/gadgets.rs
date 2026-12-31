@@ -476,7 +476,7 @@ fn render_row(
             .flex_none()
             .debug_selector(move || format!("gadget-switch-{id}"))
             .child(enable_switch(
-                &row.id, &row.name, enabled, disabled, settings,
+                &row.id, &row.name, enabled, disabled, gadgets, settings, cx,
             ))
     });
 

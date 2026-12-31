@@ -8,6 +8,8 @@ Accepted
 
 Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md): the app writes a setting 150 ms after its last change, so a rapid series reaches the dispatcher as one value.
 
+Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gadget-s-switch-while-the-gadget-starts.md): the thread that hears of a settings change only queues it, and the blocking pool applies it; only a Retry still applies changes on its own thread.
+
 ## Context
 
 When the host routes settings changes to a gadget, rapid changes such as a

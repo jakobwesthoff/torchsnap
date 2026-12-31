@@ -4,6 +4,7 @@
 
 use crate::test_support::ids::gid;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -12,7 +13,7 @@ use torchsnap_platform::Platform as AppPlatform;
 
 use super::*;
 use crate::app_state::{AppState, Models};
-use crate::models::gadgets::MIN_RETRY_DISPLAY_DURATION;
+use crate::models::gadgets::{MIN_RETRY_DISPLAY_DURATION, SLOW_START};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::PortError;
 use crate::shell::registry;
@@ -1323,4 +1324,130 @@ fn tab_walks_the_rows_controls_and_shift_tab_walks_back(cx: &mut TestAppContext)
     // switch, its permission line and Uninstall.
     assert_eq!(forward.len(), 1 + 1 + 3);
     assert_eq!(forward, backward);
+}
+
+// =========================================================
+// A start under way
+// =========================================================
+
+/// Opens the Gadgets page while the calculator starts.
+fn open_on_a_starting_calculator(cx: &mut TestAppContext) -> (Rig, VisualTestContext) {
+    let rig = app(
+        cx,
+        vec![description(
+            "calculator",
+            "Calculator",
+            GadgetSourceKind::System,
+        )],
+        Vec::new(),
+        Vec::new(),
+    );
+    rig.gadgets.set_starting(["calculator"]);
+    let cx = open_gadgets(cx);
+    (rig, cx)
+}
+
+fn pass(cx: &mut VisualTestContext, time: Duration) {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_press_in_the_first_second_of_a_start_writes_nothing(cx: &mut TestAppContext) {
+    let (rig, mut cx) = open_on_a_starting_calculator(cx);
+
+    click_on(&mut cx, "switch", "calculator");
+
+    assert_eq!(stored(&rig, &mut cx, "enabled.calculator"), None);
+}
+
+#[gpui::test]
+fn a_row_says_after_one_second_that_its_gadget_starts_until_the_start_ends(
+    cx: &mut TestAppContext,
+) {
+    let (rig, mut cx) = open_on_a_starting_calculator(cx);
+
+    pass(&mut cx, SLOW_START - Duration::from_millis(1));
+    assert!(cx.debug_bounds("starting-calculator").is_none());
+    // Another change of the status does not begin the second again.
+    rig.gadgets.set_starting(["calculator"]);
+    cx.run_until_parked();
+    pass(&mut cx, Duration::from_millis(1));
+    assert!(cx.debug_bounds("starting-calculator").is_some());
+    click_on(&mut cx, "switch", "calculator");
+    assert_eq!(stored(&rig, &mut cx, "enabled.calculator"), None);
+
+    rig.gadgets.set_starting([]);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("starting-calculator").is_none());
+    click_on(&mut cx, "switch", "calculator");
+    assert_eq!(
+        stored(&rig, &mut cx, "enabled.calculator"),
+        Some(json!(false))
+    );
+}
+
+#[gpui::test]
+fn a_start_that_ends_early_never_shows_the_text_also_when_another_follows(cx: &mut TestAppContext) {
+    let (rig, mut cx) = open_on_a_starting_calculator(cx);
+    let most_of_it = SLOW_START * 3 / 5;
+    pass(&mut cx, most_of_it);
+    rig.gadgets.set_starting([]);
+    cx.run_until_parked();
+    rig.gadgets.set_starting(["calculator"]);
+    cx.run_until_parked();
+
+    pass(&mut cx, most_of_it);
+    assert!(
+        cx.debug_bounds("starting-calculator").is_none(),
+        "the first start's time does not count for the next"
+    );
+    pass(&mut cx, SLOW_START - most_of_it);
+    assert!(cx.debug_bounds("starting-calculator").is_some());
+}
+
+#[gpui::test]
+fn a_gadget_without_a_switch_or_switched_off_says_that_it_starts(cx: &mut TestAppContext) {
+    let rig = app(
+        cx,
+        vec![
+            description("calculator", "Calculator", GadgetSourceKind::System),
+            always_on("commands", "Torchsnap Commands"),
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let mut cx = open_gadgets(cx);
+    // A press just before the start began reaches the settings during it.
+    click_on(&mut cx, "switch", "calculator");
+    assert_eq!(
+        stored(&rig, &mut cx, "enabled.calculator"),
+        Some(json!(false))
+    );
+
+    rig.gadgets.set_starting(["calculator", "commands"]);
+    cx.run_until_parked();
+    pass(&mut cx, SLOW_START);
+
+    assert!(cx.debug_bounds("starting-calculator").is_some());
+    assert!(cx.debug_bounds("starting-commands").is_some());
+}
+
+#[gpui::test]
+fn a_retry_of_a_slow_start_shows_retrying_alone(cx: &mut TestAppContext) {
+    let (_rig, mut cx) = open_on_a_starting_calculator(cx);
+    pass(&mut cx, SLOW_START);
+
+    cx.update(|_, cx| {
+        let gadgets = crate::app_state::models(cx).gadgets;
+        gadgets.update(cx, |model, cx| model.retry_enable(&gid("calculator"), cx));
+    });
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("start-failure-calculator").is_some(),
+        "Retrying..."
+    );
+    assert!(cx.debug_bounds("starting-calculator").is_none());
 }

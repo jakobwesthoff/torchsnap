@@ -26,7 +26,7 @@ The code works and is well tested. The reason to change it is that every new rul
 | Locks | `lifecycle`, the queue of changes | `instance`, `lane`, `prefixes`, `views`, `published` |
 | Order | `start_order`, `launch_rank` | none |
 
-A third place, `GadgetStatusStore`, keeps why a gadget doesn't run, a failed start or a crash, which Settings shows. `enabled` is the host's own knowledge: whether the gadget is meant to run. Most of the others mirror something: `running` the instance in the runtime's slot, `restart_due` the flag `crashed`, and `start_failed` the failure in the status store.
+A third place, `GadgetStatusStore`, keeps why a gadget doesn't run, a start under way, a failed start or a crash, which Settings shows. `enabled` is the host's own knowledge: whether the gadget is meant to run. Most of the others mirror something: `running` the instance in the runtime's slot, `restart_due` the flag `crashed`, and `start_failed` the failure in the status store.
 
 What that costs:
 

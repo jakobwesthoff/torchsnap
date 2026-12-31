@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `GadgetsModel`: the gadget list over `GadgetsPort`, with each gadget's
-//! enabled flag, why it failed to start, and a running retry.
+//! enabled flag, why it does not run, how long its start has taken, and a
+//! running retry.
 //!
 //! The enabled flag is `enabled.<id>` in `SettingsModel`, unset meaning
 //! on, as the host reads it. The switch writes that key through
@@ -36,6 +37,10 @@ use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteK
 /// still reads as one instead of a flicker.
 pub const MIN_RETRY_DISPLAY_DURATION: Duration = Duration::from_millis(600);
 
+/// How long a start takes before Settings say that the gadget starts and
+/// draw its switch as disabled.
+pub const SLOW_START: Duration = Duration::from_secs(1);
+
 /// How long a settings page message may take. The slowest known one is
 /// a list download in the bangs gadget.
 pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,6 +69,15 @@ enum IconState {
     Failed,
 }
 
+/// A start under way.
+struct Start {
+    /// Whether it has taken [`SLOW_START`].
+    slow: bool,
+    /// Sets `slow`. It goes with the start, so it cannot fire into the next
+    /// one of the gadget.
+    _timer: Task<()>,
+}
+
 pub struct GadgetsModel {
     port: Arc<dyn GadgetsPort>,
     settings: Entity<SettingsModel>,
@@ -72,6 +86,8 @@ pub struct GadgetsModel {
     /// error of a retry that failed before the host had anything to say.
     status: BTreeMap<GadgetId, GadgetStatus>,
     load_failures: Vec<LoadFailure>,
+    /// The gadgets whose status says that they start.
+    starts: HashMap<GadgetId, Start>,
     retrying: HashMap<GadgetId, Task<()>>,
     pool: BlockingPool,
     decode_pool: BlockingPool,
@@ -135,12 +151,14 @@ impl GadgetsModel {
                 cx.notify();
             }
         })];
-        Self {
+        let status = port.status();
+        let mut model = Self {
             gadgets: port.list(),
-            status: port.status(),
+            status: BTreeMap::new(),
             load_failures: port.load_failures(),
             port,
             settings,
+            starts: HashMap::new(),
             retrying: HashMap::new(),
             pool,
             decode_pool,
@@ -151,7 +169,10 @@ impl GadgetsModel {
             icons: HashMap::new(),
             _pump,
             _subscriptions,
-        }
+        };
+        // A gadget may be starting already, as at launch.
+        model.apply(status, cx);
+        model
     }
 
     /// Sets the icon deadline and the wait before a retry.
@@ -388,6 +409,17 @@ impl GadgetsModel {
             .collect()
     }
 
+    /// Whether a start of the gadget `id` is under way.
+    pub fn is_starting(&self, id: &GadgetId) -> bool {
+        self.starts.contains_key(id)
+    }
+
+    /// Whether a start of the gadget `id` has been under way for
+    /// [`SLOW_START`].
+    pub fn starts_slowly(&self, id: &GadgetId) -> bool {
+        self.starts.get(id).is_some_and(|start| start.slow)
+    }
+
     pub fn is_retrying(&self, id: &GadgetId) -> bool {
         self.retrying.contains_key(id)
     }
@@ -424,7 +456,7 @@ impl GadgetsModel {
         cx: &mut Context<Self>,
     ) {
         self.retrying.remove(&id);
-        self.status = self.port.status();
+        self.apply(self.port.status(), cx);
         let error = result.err().map(|error| error.message);
         // The host records why `enable()` failed; an error before that
         // (an unknown gadget, a failed job) is shown in its place.
@@ -438,8 +470,18 @@ impl GadgetsModel {
         cx.notify();
     }
 
+    /// Takes the host's records, and follows the starts they tell of.
     fn apply(&mut self, status: BTreeMap<GadgetId, GadgetStatus>, cx: &mut Context<Self>) {
         self.status = status;
+        let under_way = |status: &GadgetStatus| status.not_running == Some(NotRunning::Starting);
+        self.starts
+            .retain(|id, _| self.status.get(id).is_some_and(under_way));
+        for (id, _) in self.status.iter().filter(|(_, status)| under_way(status)) {
+            self.starts.entry(id.clone()).or_insert_with(|| Start {
+                slow: false,
+                _timer: turn_slow_in_time(id.clone(), cx),
+            });
+        }
         cx.notify();
     }
 
@@ -451,6 +493,20 @@ impl GadgetsModel {
         self.load_failures = self.port.load_failures();
         cx.notify();
     }
+}
+
+/// Marks the start of `id` as slow once [`SLOW_START`] has passed.
+fn turn_slow_in_time(id: GadgetId, cx: &mut Context<GadgetsModel>) -> Task<()> {
+    let time = cx.background_executor().timer(SLOW_START);
+    cx.spawn(async move |this, cx| {
+        time.await;
+        torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+            if let Some(start) = this.starts.get_mut(&id) {
+                start.slow = true;
+                cx.notify();
+            }
+        }));
+    })
 }
 
 fn cannot_watch_the_clipboard(status: &GadgetStatus) -> bool {

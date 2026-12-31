@@ -184,8 +184,9 @@ happens when a gadget can't run: a failed start and a crash.
 The host keeps what it has to say about each gadget in one `GadgetStatus`
 record: why it doesn't run, what it reported itself and the host's own
 notes. A start that is under way counts as a reason not to run until it
-ends. `GadgetHost::status` hands out a receiver of all
-records, which Settings and the launcher notice follow.
+ends, and Settings lock the gadget's switch for that long.
+`GadgetHost::status` hands out a receiver of all records, which Settings and
+the launcher notice follow.
 
 ### When a start fails
 

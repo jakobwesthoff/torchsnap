@@ -278,6 +278,20 @@ impl FakeGadgets {
         self.announce();
     }
 
+    /// Sets the gadgets whose start is under way and announces the change,
+    /// as the host does.
+    pub fn set_starting(&self, ids: impl IntoIterator<Item = &'static str>) {
+        self.set_status(|status| {
+            if status.not_running == Some(NotRunning::Starting) {
+                status.not_running = None;
+            }
+        });
+        for id in ids {
+            self.lock().status.entry(gid(id)).or_default().not_running = Some(NotRunning::Starting);
+        }
+        self.announce();
+    }
+
     /// The gadgets `load_failures` reports. A model that is already
     /// running reads them with `reread_list`.
     pub fn set_load_failures(&self, failures: Vec<LoadFailure>) {

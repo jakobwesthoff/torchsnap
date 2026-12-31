@@ -8,6 +8,8 @@ Accepted
 
 Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gadget-s-switch-while-the-gadget-starts.md): turning the gadget off no longer ends a `VACUUM` in its start, only a quit does, and other settings don't wait for it.
+
 ## Context
 
 A gadget shrinks its database with `db.vacuum()`, for which the host runs
