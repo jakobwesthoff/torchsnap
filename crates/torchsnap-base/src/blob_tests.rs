@@ -104,6 +104,13 @@ fn read_all_joins_the_pieces() {
 }
 
 #[test]
+fn read_all_reserves_the_size_of_the_blob() {
+    let content = read_all(&pieces(3, None), &bounds()).expect("every read answers");
+
+    assert_eq!(content.capacity(), 3);
+}
+
+#[test]
 fn read_all_of_an_empty_blob_is_empty() {
     let content = read_all(&pieces(0, None), &bounds()).expect("nothing to read");
 

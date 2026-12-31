@@ -90,7 +90,9 @@ const PIECE_BYTES: usize = 1024 * 1024;
 /// what it asks this of: the content is in memory afterwards.
 pub fn read_all(blob: &dyn Blob, bounds: &ReadBounds) -> Result<Vec<u8>, BlobError> {
     let size = blob.size_bytes();
-    let mut content = Vec::new();
+    // Reserved at once, so that a large content is not copied each time the
+    // vector grows.
+    let mut content = Vec::with_capacity(size as usize);
     while (content.len() as u64) < size {
         let piece = blob.read_at(content.len() as u64, PIECE_BYTES, bounds)?;
         // Asking again would not end.
