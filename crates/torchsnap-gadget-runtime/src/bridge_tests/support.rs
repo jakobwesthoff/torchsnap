@@ -844,8 +844,6 @@ pub(super) struct RecordedLinks {
             Vec<Effect>,
         )>,
     >,
-    /// The operation each of the `honoured` calls named.
-    pub(super) honoured_ops: Mutex<Vec<Option<torchsnap_base::console::OpId>>>,
     pub(super) failures: Mutex<Vec<String>>,
 }
 
@@ -860,10 +858,8 @@ impl SlotLinks for RecordedLinks {
     fn honour(
         &self,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-        op: Option<torchsnap_base::console::OpId>,
         effects: Vec<Effect>,
     ) {
-        self.honoured_ops.lock().expect("not poisoned").push(op);
         self.honoured
             .lock()
             .expect("not poisoned")

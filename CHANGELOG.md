@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   up to 4 GiB, and when a new copy has no room, the oldest entries go. In
   Settings it shows as a bundled gadget, with its version and its
   permissions.
+- For gadget authors: the devtools console lists the effects Torchsnap drops
+  after a view call under `gadget.effect`, no longer under `gadget.lane`. One
+  record stands for each kind of effect and call, with the fields `effect` and
+  `count`.
 
 ### Removed
 

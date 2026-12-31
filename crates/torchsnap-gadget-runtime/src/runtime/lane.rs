@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
+use crate::judge::Dropped;
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, UiQueued};
 use torchsnap_base::console::OpId;
 use torchsnap_gadget_services::host_api::views::{
@@ -200,7 +201,18 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// Gadget-wide effects a view call asked for (`rerun-query`,
     /// `report-problem`, `clear-problem`), carried out as a background
     /// call's are.
-    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<torchsnap_gadget_ui::Effect>);
+    fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>);
+
+    /// The effects of a view call of `session` that the host does not act
+    /// on. `call` names the call, such as "rebuild", and `op` is its console
+    /// operation. Runs outside the lane's lock.
+    fn view_effects_dropped(
+        &self,
+        session: SessionId,
+        op: Option<OpId>,
+        call: &'static str,
+        dropped: &Dropped,
+    );
 
     fn warn(&self, message: &str);
 
@@ -1240,8 +1252,8 @@ impl<T: LaneTarget> Shared<T> {
             })
         }))
         .map_err(|_panic| ());
-        // The finish consumes the outcome; the gadget-wide effects it
-        // yields are written about under the operation of this call.
+        // The finish consumes the outcome; the effects it drops are written
+        // about under the operation of this call.
         let call_op = outcome
             .as_ref()
             .ok()
@@ -1253,6 +1265,7 @@ impl<T: LaneTarget> Shared<T> {
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         self.tell_target_of_marks(&mut state);
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
+        let (call, dropped) = std::mem::take(&mut finished.dropped_effects);
         // What the session's own call and the lines it held back are about
         // that session. The wakes are about the gadget's calls as a whole.
         let mut warnings: Vec<Warning> = std::mem::take(&mut finished.warnings)
@@ -1297,8 +1310,12 @@ impl<T: LaneTarget> Shared<T> {
         for warning in &warnings {
             warning.tell(&*self.target);
         }
+        if !dropped.is_empty() {
+            self.target
+                .view_effects_dropped(id, call_op, call, &dropped);
+        }
         if !gadget_effects.is_empty() {
-            self.target.honour_view_effects(call_op, gadget_effects);
+            self.target.honour_view_effects(gadget_effects);
         }
     }
 

@@ -26,7 +26,7 @@ use crate::bindings::outcome_of;
 use crate::bindings::torchsnap::gadget::tree::Tree;
 use torchsnap_base::console::{Level, Log, OpId};
 
-use super::judge::{NO_MEANING, judge_background};
+use super::judge::{Dropped, NO_MEANING, judge_background};
 use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
@@ -51,10 +51,9 @@ pub(crate) trait SlotLinks: Send + Sync {
     /// A call into `instance` failed in a way that poisoned its store.
     fn guest_failed(&self, instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error);
 
-    /// Effects of a background call that the host honours. `stamp` is the
-    /// user interaction behind the call, when one is still recent, and `op`
-    /// is the console operation of the call.
-    fn honour(&self, stamp: Option<UserStamp>, op: Option<OpId>, effects: Vec<Effect>);
+    /// Effects of a call that the host honours. `stamp` is the user
+    /// interaction behind the call, when one is still recent.
+    fn honour(&self, stamp: Option<UserStamp>, effects: Vec<Effect>);
 }
 
 /// What a `gadget-events.update` answered, with the console operation of
@@ -550,7 +549,7 @@ impl LaneTarget for GuestTarget {
             return;
         }
         match self.links.upgrade() {
-            Some(links) => links.honour(stamp, op, judged.honoured),
+            Some(links) => links.honour(stamp, judged.honoured),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -615,7 +614,7 @@ impl LaneTarget for GuestTarget {
             return;
         }
         match self.links.upgrade() {
-            Some(links) => links.honour(stamp, op, judged.honoured),
+            Some(links) => links.honour(stamp, judged.honoured),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -652,10 +651,10 @@ impl LaneTarget for GuestTarget {
         self.table.cancel(request);
     }
 
-    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<Effect>) {
+    fn honour_view_effects(&self, effects: Vec<Effect>) {
         // They are gadget-wide, so they carry no stamp.
         match self.links.upgrade() {
-            Some(links) => links.honour(None, op, effects),
+            Some(links) => links.honour(None, effects),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -678,6 +677,20 @@ impl LaneTarget for GuestTarget {
             // A close has no caller to tell; a trap crashed the gadget.
             let _ = self.failure(error);
         }
+    }
+
+    fn view_effects_dropped(
+        &self,
+        session: SessionId,
+        op: Option<OpId>,
+        call: &'static str,
+        dropped: &Dropped,
+    ) {
+        let console = self
+            .console
+            .with_op(op)
+            .with_thread(session_thread(session));
+        dropped.record(&console, &format!("a view's {call}"), NO_MEANING);
     }
 
     fn warn(&self, message: &str) {

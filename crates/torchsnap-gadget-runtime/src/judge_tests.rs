@@ -230,6 +230,11 @@ fn gadget_wide_effects_pass_from_every_call() {
     }
 }
 
+/// The drops of a call that asked for one effect of each of `names`.
+fn one_of_each(names: &[&'static str]) -> Dropped {
+    Dropped(names.iter().map(|name| (*name, 1)).collect())
+}
+
 #[test]
 fn what_a_call_may_not_ask_for_is_dropped_by_name() {
     let judged = judge_view_effects(
@@ -238,14 +243,14 @@ fn what_a_call_may_not_ask_for_is_dropped_by_name() {
     );
     assert_eq!(
         judged.dropped,
-        [
+        one_of_each(&[
             "dismiss",
             "close-view",
             "open-view",
             "open-settings",
             "set-query",
             "select"
-        ]
+        ])
     );
 }
 
@@ -271,7 +276,7 @@ fn an_extension_effect_is_dropped() {
         }],
     );
     assert!(judged.ui.is_empty());
-    assert_eq!(judged.dropped, ["extension"]);
+    assert_eq!(judged.dropped, one_of_each(&["extension"]));
 }
 
 #[test]
@@ -313,14 +318,14 @@ fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else
         );
         assert_eq!(
             judged.dropped,
-            [
+            one_of_each(&[
                 "dismiss",
                 "close-view",
                 "open-view",
                 "open-settings",
                 "set-query",
                 "select"
-            ]
+            ])
         );
     }
 }

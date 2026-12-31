@@ -42,7 +42,7 @@ pub fn judge(standing: Standing, effects: Vec<Effect>) -> Judged {
 
 /// The effects of one call the host does not act on: each kind with its
 /// count, in order of first appearance.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Dropped(Vec<(&'static str, usize)>);
 
 /// Why an effect is dropped that the table does not honour.
@@ -55,6 +55,10 @@ impl Dropped {
             Some((_, count)) => *count += 1,
             None => self.0.push((name, 1)),
         }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// The kinds dropped, in order of first appearance.
@@ -134,8 +138,7 @@ pub(crate) struct JudgedEffects {
     /// Gadget-wide effects a `to_gadget` asked for, which the host carries
     /// out as it does a background call's.
     pub gadget: Vec<Effect>,
-    /// The names of the effects dropped, for the gadget's console.
-    pub dropped: Vec<&'static str>,
+    pub dropped: Dropped,
 }
 
 /// What a view call was, for the effects it may ask for.
@@ -206,7 +209,7 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
         if honoured {
             judged.ui.push(effect);
         } else {
-            judged.dropped.push(effect.name());
+            judged.dropped.add(effect.name());
         }
     }
     judged

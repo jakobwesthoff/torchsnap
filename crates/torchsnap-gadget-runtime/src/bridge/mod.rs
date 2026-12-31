@@ -592,7 +592,7 @@ impl Gadget for WasmGadgetBridge {
             NO_MEANING,
         );
         if !judged.honoured.is_empty() {
-            self.slot.honour(None, update.op, judged.honoured);
+            self.slot.honour(None, judged.honoured);
         }
         // A blank text would read as success on the page, which shows the
         // message as the item's error only when there is one.

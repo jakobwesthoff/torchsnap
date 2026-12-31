@@ -27,7 +27,7 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use crate::judge::{CallKind, judge_view_effects};
+use crate::judge::{CallKind, Dropped, judge_view_effects};
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, TreeReply, UiQueued};
 use crate::subscription_set::{Fire, SubscriptionSet};
 use torchsnap_base::recurring::RecurringWork;
@@ -405,8 +405,11 @@ pub(super) struct Finished {
     pub(super) wake_sessions: Vec<SessionId>,
     /// Gadget-wide effects the call asked for, which the target honours.
     pub(super) gadget_effects: Vec<torchsnap_gadget_ui::Effect>,
-    /// What the host did not take of the call's effects and subscriptions,
-    /// one console line each.
+    /// The effects of the call the host does not act on, after the call's
+    /// name for the record, such as "rebuild".
+    pub(super) dropped_effects: (&'static str, Dropped),
+    /// What the host did not take of the call's subscriptions, one console
+    /// line each.
     pub(super) warnings: Vec<String>,
 }
 
@@ -1014,13 +1017,13 @@ impl Sessions {
                                 gadget_initiated: false,
                             },
                         );
-                        warnings.extend(judged.dropped);
                         warnings.extend(note_own_wake(slot, named_itself));
                         Finished {
                             message: Some((slot.sink.clone(), message)),
                             wake,
                             wake_sessions,
                             gadget_effects: judged.gadget,
+                            dropped_effects: judged.dropped,
                             warnings,
                         }
                     }
@@ -1115,19 +1118,16 @@ impl Sessions {
                             gadget_initiated,
                             images: slot.images.snapshot(),
                         },
-                        Judged {
-                            gadget: Vec::new(),
-                            dropped: Vec::new(),
-                        },
+                        ViewEffects::default(),
                     ),
                 };
-                warnings.extend(judged.dropped);
                 warnings.extend(note_own_wake(slot, named_itself));
                 Finished {
                     message: Some((slot.sink.clone(), message)),
                     wake,
                     wake_sessions,
                     gadget_effects: judged.gadget,
+                    dropped_effects: judged.dropped,
                     warnings,
                 }
             }
@@ -1505,7 +1505,7 @@ fn publish(
     reply: crate::session_types::SessionReply,
     entry: UpdateEntry,
     answered: Answered,
-) -> (ViewMessage, Judged) {
+) -> (ViewMessage, ViewEffects) {
     let Answered {
         stamp,
         covered,
@@ -1558,21 +1558,11 @@ fn publish(
         gadget_initiated,
         images: slot.images.snapshot(),
     };
-    let dropped = judged
-        .dropped
-        .iter()
-        .map(|effect| {
-            format!(
-                "Dropped the {effect} effect of a view's {}: it has no meaning there",
-                kind.name()
-            )
-        })
-        .collect();
     (
         message,
-        Judged {
+        ViewEffects {
             gadget: judged.gadget,
-            dropped,
+            dropped: (kind.name(), judged.dropped),
         },
     )
 }
@@ -1586,9 +1576,10 @@ fn keep_excerpts_of(state: &mut ExcerptState, tree: &ViewTree) {
 }
 
 /// What a published call leaves for the target beside its message.
-pub(super) struct Judged {
+#[derive(Default)]
+pub(super) struct ViewEffects {
     gadget: Vec<torchsnap_gadget_ui::Effect>,
-    dropped: Vec<String>,
+    dropped: (&'static str, Dropped),
 }
 
 #[cfg(test)]

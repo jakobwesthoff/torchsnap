@@ -6,7 +6,7 @@
 
 use super::super::*;
 use super::support::*;
-use crate::runtime::lane::{Event, Queued};
+use crate::runtime::lane::{Event, LaneTarget, Queued};
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::ClipboardWatchCap;
@@ -359,15 +359,14 @@ fn a_dropped_completion_cancels_its_request() {
 fn the_effects_of_a_view_reach_the_slot_without_a_stamp_or_a_debug_record_when_it_is_gone() {
     let rig = target_rig("minimal-gadget", true);
     rig.target
-        .honour_view_effects(None, vec![Effect::RerunQuery, Effect::Dismiss]);
+        .honour_view_effects(vec![Effect::RerunQuery, Effect::Dismiss]);
     assert_eq!(
         rig.honoured(),
         vec![(None, vec![Effect::RerunQuery, Effect::Dismiss])]
     );
 
     let gone = target_rig("minimal-gadget", false);
-    gone.target
-        .honour_view_effects(None, vec![Effect::RerunQuery]);
+    gone.target.honour_view_effects(vec![Effect::RerunQuery]);
     assert_eq!(
         gone.records("gadget.lane"),
         [(
@@ -557,11 +556,7 @@ fn the_drops_of_the_effects_of_a_tick_join_the_call() {
     let dropped = collected(&rig, "gadget.effect");
     assert_eq!(dropped.len(), 1, "{dropped:?}");
     assert_eq!(dropped[0].op, Some(op));
-    let links = rig.links.as_ref().expect("the links are alive");
-    assert_eq!(
-        *links.honoured_ops.lock().expect("not poisoned"),
-        [Some(op)]
-    );
+    assert_eq!(rig.honoured(), vec![(None, vec![Effect::RerunQuery])]);
 }
 
 #[test]
@@ -588,11 +583,12 @@ fn the_records_of_a_late_answer_join_the_call() {
     let lane = collected(&rig, "gadget.lane");
     assert_eq!(lane.len(), 2, "{lane:?}");
     assert!(lane.iter().all(|record| record.op == Some(op)), "{lane:?}");
-    let links = rig.links.as_ref().expect("the links are alive");
-    assert_eq!(
-        *links.honoured_ops.lock().expect("not poisoned"),
-        [Some(op)]
-    );
+    let honoured: Vec<_> = rig
+        .honoured()
+        .into_iter()
+        .flat_map(|(_, effects)| effects)
+        .collect();
+    assert_eq!(honoured, [Effect::Dismiss]);
 }
 
 #[test]
@@ -626,7 +622,7 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
         wake_gadget: false,
     };
 
-    rig.target.session_outcome(
+    let outcome = rig.target.session_outcome(
         torchsnap_gadget_services::host_api::views::SessionId(1),
         crate::runtime::instance::Traced {
             result: Ok(Ok(update)),
@@ -635,9 +631,38 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
     );
     call.finish("done");
 
+    assert_eq!(
+        outcome.op,
+        Some(op),
+        "what the lane writes about this answer joins its operation"
+    );
     let dropped = collected(&rig, "gadget.effect");
     assert_eq!(dropped.len(), 1, "{dropped:?}");
     assert_eq!(dropped[0].op, Some(op));
+}
+
+#[test]
+fn the_dropped_effects_of_a_view_call_are_one_record_per_kind() {
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+    let session = torchsnap_gadget_services::host_api::views::SessionId(1);
+    let mut dropped = crate::judge::Dropped::default();
+    dropped.add("dismiss");
+    dropped.add("dismiss");
+
+    rig.target
+        .view_effects_dropped(session, Some(op), "rebuild", &dropped);
+    call.finish("done");
+
+    assert!(collected(&rig, "gadget.lane").is_empty());
+    let records = collected(&rig, "gadget.effect");
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].message,
+        "Dropped 2 dismiss effect(s) of a view's rebuild: they have no meaning there"
+    );
+    assert_eq!(records[0].op, Some(op));
+    assert_eq!(records[0].threads, [session_thread(session.0)]);
 }
 
 #[test]
@@ -748,21 +773,5 @@ fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
             ),
             ("about the gadget".to_owned(), vec![]),
         ]
-    );
-}
-
-#[test]
-fn the_gadget_wide_effects_of_a_view_call_reach_the_slot_under_its_operation() {
-    let rig = target_rig("minimal-gadget", true);
-    let (call, op) = some_call(&rig);
-
-    rig.target
-        .honour_view_effects(Some(op), vec![Effect::RerunQuery]);
-    call.finish("done");
-
-    let links = rig.links.as_ref().expect("the links are alive");
-    assert_eq!(
-        *links.honoured_ops.lock().expect("not poisoned"),
-        [Some(op)]
     );
 }

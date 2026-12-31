@@ -53,6 +53,9 @@ struct Fake {
     warns: Mutex<Vec<String>>,
     /// The warnings of `warns` that were about a session, with its id.
     session_warns: Mutex<Vec<(SessionId, String)>>,
+    /// Each `view_effects_dropped` call: its session, operation, call name
+    /// and drops.
+    view_drops: Mutex<Vec<ViewDrop>>,
     debugs: Mutex<Vec<String>>,
     /// Runs in each `debug`, as a target that writes its record
     /// through the lane would.
@@ -69,8 +72,6 @@ struct Fake {
     panic_on_session: AtomicBool,
     /// The gadget-wide effects of view calls.
     honoured_view: Mutex<Vec<torchsnap_gadget_ui::Effect>>,
-    /// The operation each `honour_view_effects` call named.
-    honoured_view_ops: Mutex<Vec<Option<OpId>>>,
     /// The answers that came after their caller gave up, with their
     /// events.
     late: Mutex<Vec<LateAnswer>>,
@@ -88,6 +89,16 @@ struct Fake {
     /// something while it looks at a completion would.
     on_deliver: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
+
+/// The drops of a call that asked for one `dismiss`.
+fn one_dismiss() -> Dropped {
+    let mut dropped = Dropped::default();
+    dropped.add("dismiss");
+    dropped
+}
+
+/// What one `view_effects_dropped` call said.
+type ViewDrop = (SessionId, Option<OpId>, &'static str, Dropped);
 
 /// The events of a call whose caller gave up, and its answer.
 type LateAnswer = (Vec<Event>, Result<Echo, String>);
@@ -280,8 +291,7 @@ impl LaneTarget for Fake {
         Ok(())
     }
 
-    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<torchsnap_gadget_ui::Effect>) {
-        self.honoured_view_ops.lock().unwrap().push(op);
+    fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>) {
         self.honoured_view.lock().unwrap().extend(effects);
     }
 
@@ -352,6 +362,19 @@ impl LaneTarget for Fake {
 
     fn warn(&self, message: &str) {
         self.warns.lock().unwrap().push(message.to_owned());
+    }
+
+    fn view_effects_dropped(
+        &self,
+        session: SessionId,
+        op: Option<OpId>,
+        call: &'static str,
+        dropped: &Dropped,
+    ) {
+        self.view_drops
+            .lock()
+            .unwrap()
+            .push((session, op, call, dropped.clone()));
     }
 
     fn warn_session(&self, session: SessionId, message: &str) {
@@ -2479,20 +2502,11 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
         [Effect::RerunQuery]
     );
     assert_eq!(
-        *rig.fake.honoured_view_ops.lock().unwrap(),
-        [op],
-        "the gadget-wide effects name the operation of the view call"
+        *rig.fake.view_drops.lock().unwrap(),
+        [(SessionId(1), op, "rebuild", one_dismiss())]
     );
-    let warns = rig.fake.warns.lock().unwrap().clone();
-    assert_eq!(
-        warns,
-        ["Dropped the dismiss effect of a view's rebuild: it has no meaning there"]
-    );
-    assert_eq!(
-        rig.fake.session_warns.lock().unwrap().len(),
-        1,
-        "the drop is about the session that asked for the rebuild"
-    );
+    assert!(rig.fake.warns.lock().unwrap().is_empty());
+    assert!(rig.fake.session_warns.lock().unwrap().is_empty());
 }
 
 /// A view that sends a second footer line inside the note window has
@@ -2638,13 +2652,17 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
         panic!("an update");
     };
     assert_eq!(effects, [Effect::ShowMessage("hi".into())]);
-    let warns = rig.fake.warns.lock().unwrap().clone();
     assert_eq!(
-        warns,
-        [
-            "Dropped the dismiss effect of a view's open without a user event: it has no meaning there"
-        ]
+        *rig.fake.view_drops.lock().unwrap(),
+        [(
+            SessionId(1),
+            None,
+            "open without a user event",
+            one_dismiss()
+        )]
     );
+    assert!(rig.fake.warns.lock().unwrap().is_empty());
+    assert!(rig.fake.session_warns.lock().unwrap().is_empty());
 }
 
 #[test]

@@ -399,7 +399,7 @@ impl InstanceSlot {
     /// owed, once per skip run.
     pub(super) fn pay_owed_search(&self) {
         if self.search_owed.swap(false, Ordering::SeqCst) {
-            self.honour(None, None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
+            self.honour(None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
         }
     }
 }
@@ -412,7 +412,6 @@ impl SlotLinks for InstanceSlot {
     fn honour(
         &self,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-        _op: Option<torchsnap_base::console::OpId>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         self.host_links

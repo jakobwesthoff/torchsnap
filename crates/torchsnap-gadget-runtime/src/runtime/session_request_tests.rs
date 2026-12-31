@@ -65,12 +65,7 @@ impl SlotLinks for TestLinks {
             .push(format!("{error:#}"));
     }
 
-    fn honour(
-        &self,
-        _stamp: Option<UserStamp>,
-        _op: Option<torchsnap_base::console::OpId>,
-        effects: Vec<Effect>,
-    ) {
+    fn honour(&self, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
         self.honoured
             .lock()
             .expect("never poisoned")
@@ -470,7 +465,7 @@ fn a_sleep_then_dismiss_in_a_call_without_user_events_is_dropped_with_a_record()
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.records().iter().any(|line| line
-            .contains("Dropped the dismiss effect of a view's update without a user event")),
+            .contains("Dropped 1 dismiss effect(s) of a view's update without a user event")),
         "{:?}",
         rig.records()
     );
@@ -536,7 +531,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
             && rig
                 .records()
                 .iter()
-                .any(|line| line.contains("Dropped the select effect"))
+                .any(|line| line.contains("Dropped 1 select effect(s)"))
     });
     let ViewMessage::Update { effects, .. } = answered else {
         unreachable!("matched above");
