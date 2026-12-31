@@ -27,7 +27,7 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use crate::timer_set::{Fire, TimerSet};
+use crate::subscription_set::{Fire, SubscriptionSet};
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{
@@ -110,7 +110,7 @@ impl ActionTables {
 #[derive(Default)]
 struct Subscribed {
     /// Made with the session's first list.
-    timers: Option<TimerSet>,
+    timers: Option<SubscriptionSet>,
     selection: bool,
     settings: BTreeSet<String>,
 }
@@ -1365,7 +1365,7 @@ fn subscribe(
     let set = slot
         .subscribed
         .timers
-        .get_or_insert_with(|| TimerSet::new(timers.work.clone()));
+        .get_or_insert_with(|| SubscriptionSet::new(timers.work.clone()));
     let fire = Arc::clone(&timers.fire);
     let fire: Fire = Arc::new(move |key| fire(id, key));
     let interest = set.apply_session(&reply.subscriptions, &fire);

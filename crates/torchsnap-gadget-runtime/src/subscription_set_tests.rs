@@ -99,7 +99,7 @@ fn placed_every(key: &str, milliseconds: u32, placement: WireTimerPlacement) -> 
 }
 
 struct Rig {
-    set: TimerSet,
+    set: SubscriptionSet,
     timers: Arc<ManualTime>,
     fired: Arc<Mutex<Vec<String>>>,
     alive: Arc<AtomicBool>,
@@ -122,7 +122,7 @@ fn rig() -> Rig {
         })
     };
     Rig {
-        set: TimerSet::new(RecurringWork::new(Arc::clone(&timers) as Arc<dyn Timers>)),
+        set: SubscriptionSet::new(RecurringWork::new(Arc::clone(&timers) as Arc<dyn Timers>)),
         timers,
         fired,
         alive,
@@ -426,7 +426,7 @@ fn the_same_timer_of_two_gadgets_ticks_at_different_slots() {
     let work = RecurringWork::new(Arc::clone(&timers) as Arc<dyn Timers>);
     let ticks = |owner: &str| {
         let fired = Arc::new(Mutex::new(Vec::new()));
-        let set = TimerSet::new(work.owned_by(owner));
+        let set = SubscriptionSet::new(work.owned_by(owner));
         let record = Arc::clone(&fired);
         let fire: Fire = Arc::new(move |key| {
             record

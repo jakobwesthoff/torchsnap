@@ -29,7 +29,7 @@ pub mod native_ui;
 pub mod published_catalog;
 pub mod runtime;
 pub(crate) mod start_probe;
-pub(crate) mod timer_set;
+pub(crate) mod subscription_set;
 pub(crate) mod ui_tree;
 pub(crate) mod view_images;
 pub(crate) mod view_markdown;

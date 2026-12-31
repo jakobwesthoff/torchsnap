@@ -32,7 +32,7 @@ use super::runtime::lane::{
     Called, Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp, timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
-use super::timer_set::{Fire, TimerSet};
+use super::subscription_set::{Fire, SubscriptionSet};
 use super::ui_tree::convert_view;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -149,7 +149,7 @@ pub(crate) struct GuestTarget {
     console: Log,
     /// The timers the gadget's subscriptions ask for. A fire becomes a
     /// `Tick` on the lane that the link points to.
-    timers: TimerSet,
+    subscriptions: SubscriptionSet,
     tick: Fire,
 }
 
@@ -164,7 +164,8 @@ impl GuestTarget {
         views: ViewTrees,
     ) -> Self {
         let TickSource { timers, link } = ticks;
-        let timers = TimerSet::new(RecurringWork::new(timers).owned_by(views.gadget_id.as_str()));
+        let subscriptions =
+            SubscriptionSet::new(RecurringWork::new(timers).owned_by(views.gadget_id.as_str()));
         Self {
             instance,
             views,
@@ -172,7 +173,7 @@ impl GuestTarget {
             links,
             clock,
             console,
-            timers,
+            subscriptions,
             tick: Arc::new(move |key| link.tick(key)),
         }
     }
@@ -190,13 +191,13 @@ impl GuestTarget {
     /// How many timers run.
     #[cfg(test)]
     pub(crate) fn running_timers(&self) -> usize {
-        self.timers.keys().len()
+        self.subscriptions.keys().len()
     }
 
     /// Ends what the gadget started: its timers stop and its requests are
     /// cancelled. The lane is closed separately.
     pub(crate) fn shutdown(&self) {
-        self.timers.stop_all();
+        self.subscriptions.stop_all();
         self.table.cancel_all();
     }
 
@@ -204,7 +205,7 @@ impl GuestTarget {
     /// complete, so every call that answers one replaces the last list.
     fn apply_subscriptions(&self, update: &GadgetUpdate, op: Option<OpId>) {
         let console = self.console.with_op(op);
-        for warning in self.timers.apply(&update.subscriptions, &self.tick) {
+        for warning in self.subscriptions.apply(&update.subscriptions, &self.tick) {
             console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);
         }
     }

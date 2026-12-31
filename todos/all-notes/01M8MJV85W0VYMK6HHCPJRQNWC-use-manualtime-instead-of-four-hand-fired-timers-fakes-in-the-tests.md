@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 ---
 # Use ManualTime instead of four hand-fired timers fakes in the tests
 
-Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. The shared fake the first version of this todo asked for now exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. The fifth copy, in `timer_set_tests.rs`, already uses it (commit `6f7705cd`, which moved the `Timers` trait and `TimerCancel` into `crates/torchsnap-base/src/recurring.rs`).
+Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. The shared fake the first version of this todo asked for now exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. The fifth copy, in `subscription_set_tests.rs`, already uses it (commit `6f7705cd`, which moved the `Timers` trait and `TimerCancel` into `crates/torchsnap-base/src/recurring.rs`).
 
 ## Finding
 

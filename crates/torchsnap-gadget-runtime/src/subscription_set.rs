@@ -105,23 +105,23 @@ impl Shape {
     }
 }
 
-struct Running {
+struct RunningTimer {
     shape: Shape,
     /// Dropping it ends the timer and its armed fire.
     _run: RecurringRun,
 }
 
-pub(crate) struct TimerSet {
+pub(crate) struct SubscriptionSet {
     work: RecurringWork,
     /// Set by `stop_all`: a list that arrives afterwards (a call that ended
     /// after the gadget was turned off) arms nothing.
     closed: AtomicBool,
-    running: Mutex<BTreeMap<String, Running>>,
+    running: Mutex<BTreeMap<String, RunningTimer>>,
     /// Keys and cases that were warned about while they stayed in the list.
     warned: Mutex<BTreeSet<String>>,
 }
 
-impl TimerSet {
+impl SubscriptionSet {
     pub(crate) fn new(work: RecurringWork) -> Self {
         Self {
             work,
@@ -250,7 +250,7 @@ impl TimerSet {
                         AfterRun::Stop
                     }
                 });
-            running.insert(key, Running { shape, _run: run });
+            running.insert(key, RunningTimer { shape, _run: run });
         }
         interest
     }
@@ -278,5 +278,5 @@ impl TimerSet {
 }
 
 #[cfg(test)]
-#[path = "timer_set_tests.rs"]
+#[path = "subscription_set_tests.rs"]
 mod tests;
