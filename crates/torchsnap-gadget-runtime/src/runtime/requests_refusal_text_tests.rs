@@ -22,4 +22,8 @@ fn each_refusal_says_what_the_gadget_may_read() {
             .to_string()
             .contains("too many requests")
     );
+    assert_eq!(
+        StartRefusal::TooManyTransforms.to_string(),
+        "too many transformations: at most 8 at once, taken ones aside"
+    );
 }

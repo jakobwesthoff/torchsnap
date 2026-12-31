@@ -14,6 +14,8 @@ mod crash_tests;
 #[cfg(test)]
 mod exports_tests;
 #[cfg(test)]
+mod images_tests;
+#[cfg(test)]
 mod lane_target_tests;
 #[cfg(test)]
 mod lifecycle_tests;

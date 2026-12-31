@@ -28,7 +28,7 @@
 //! faked, never a panic.
 //!
 //! A task that awaits `http::fetch`, `command::run(..).output()`,
-//! `website_metadata::lookup`, `system_actions::run`, `dark_mode::set`, `launchables::list` or `time::sleep`
+//! `website_metadata::lookup`, `system_actions::run`, `dark_mode::set`, `launchables::list`, `images::transform` or `time::sleep`
 //! leaves a request pending. [`pending`] lists them, and the `answer_*`
 //! functions, such as [`answer_command`], and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the
@@ -410,6 +410,34 @@ impl Fakes {
         outcome: Result<Vec<crate::launchables::Launchable>, crate::launchables::LaunchablesError>,
     ) {
         self.hold(id, Held::Launchables(outcome));
+    }
+
+    /// The host wrote the picture of request `id`, or reported a failure.
+    pub fn finish_transform(
+        &self,
+        id: u64,
+        outcome: Result<crate::images::TransformedImage, crate::images::ImageError>,
+    ) {
+        let outcome = outcome.map(|transformed| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut transformed.content.reader(), &mut bytes)
+                .expect("the content of the test's blob can be read");
+            (bytes, transformed.size)
+        });
+        self.hold(id, Held::Transform(outcome));
+    }
+
+    /// What [`images::info`](crate::images::info) answers for a picture with
+    /// these bytes. The fake decodes nothing, so without this the answer is
+    /// [`ImageError::UnsupportedFormat`](crate::images::ImageError), which is
+    /// what Torchsnap says about bytes that are no picture.
+    pub fn set_image_info(
+        &self,
+        picture: impl Into<Vec<u8>>,
+        info: Result<crate::images::ImageInfo, crate::images::ImageError>,
+    ) {
+        let picture = picture.into();
+        state::with(|s| s.image_infos.insert(picture, info));
     }
 
     /// The system made the dark mode change of request `id`, or reported a

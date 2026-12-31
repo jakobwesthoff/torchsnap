@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also write one as a JPEG, a WebP or another picture type your system knows,
   not only as a PNG. In the Rust SDK, `ClipItem::image` takes an
   `images::ImageFormat` beside the bytes, and `ClipFormat::Image` carries it.
+- For gadget authors: your gadget can read what a picture's file says, such as
+  its size, and write the picture in another format or a smaller size, for
+  example as a preview. It works on a blob, so the picture need not fit the
+  gadget's memory, and it needs no permission. In the Rust SDK it is the
+  `images` module. In a test, `testing::answer_transform` answers a
+  transformation, and `Fakes::set_image_info` says what `info` returns.
 - The search of the clipboard history finds parts of words. It also finds
   copied files by their folders, and copies of HTML or RTF by the text inside.
 

@@ -35,6 +35,7 @@ use crate::command::{CommandError, CommandResult};
 use crate::dark_mode::DarkModeError;
 use crate::executor;
 use crate::http::{HttpError, HttpResponse};
+use crate::images::{ImageError, TransformedImage};
 use crate::launchables::{Launchable, LaunchablesError};
 use crate::runtime::{self, Entry};
 use crate::system_actions::SystemActionError;
@@ -355,6 +356,16 @@ where
         outcome: Result<Vec<Launchable>, LaunchablesError>,
     ) -> Cmd<V::Msg> {
         Driven::answer_launchables(self, pick, outcome)
+    }
+
+    /// The host wrote the picture `pick` names among the session's pending
+    /// transformations, or reported a failure.
+    pub fn answer_transform(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<TransformedImage, ImageError>,
+    ) -> Cmd<V::Msg> {
+        Driven::answer_transform(self, pick, outcome)
     }
 
     /// Let `duration` pass on the test's clock: every sleep of the view or

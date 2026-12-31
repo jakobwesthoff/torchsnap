@@ -79,7 +79,8 @@ share. With them, both sides read a copy the same way, and a gadget's test
 refuses the same writes as the app:
 
 - `ClipFormat` names what a copy can hold, such as text or an image. The
-  module `images` names the formats of such an image.
+  module `images` names the formats of such an image. It also holds the types
+  of a picture's transformation and the check of its arguments.
 - `encode_paths` and `decode_paths` turn a list of copied files into bytes and
   back.
 - `check` and `check_list` say whether content may go on the clipboard.

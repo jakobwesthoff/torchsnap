@@ -89,6 +89,26 @@ pub enum OutputFormat {
     Jpeg(JpegOptions),
 }
 
+/// Why the host does not start a transformation with these arguments,
+/// whatever the picture holds. The text is what the gadget reads.
+pub fn check_transform(
+    output: OutputFormat,
+    fit_within: Option<ImageSize>,
+) -> Result<(), &'static str> {
+    let quality = match output {
+        OutputFormat::WebpLossy(quality) => Some(quality),
+        OutputFormat::Jpeg(options) => Some(options.quality),
+        OutputFormat::Png | OutputFormat::Tiff | OutputFormat::WebpLossless => None,
+    };
+    if quality.is_some_and(|quality| !(1..=100).contains(&quality)) {
+        return Err("the quality must be 1 to 100");
+    }
+    if fit_within.is_some_and(|bounds| bounds.width == 0 || bounds.height == 0) {
+        return Err("a side of fit-within must not be 0");
+    }
+    Ok(())
+}
+
 /// Why a picture could not be read or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageError {
@@ -109,3 +129,7 @@ impl fmt::Display for ImageError {
 }
 
 impl std::error::Error for ImageError {}
+
+#[cfg(test)]
+#[path = "images_tests.rs"]
+mod tests;

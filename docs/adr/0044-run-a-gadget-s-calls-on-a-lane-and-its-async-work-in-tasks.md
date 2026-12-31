@@ -26,6 +26,8 @@ Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gad
 
 Amended by [137. Judge effects in one place and answer the launcher with a type](0137-judge-effects-in-one-place-and-answer-the-launcher-with-a-type.md): the host judges every call by one table, the launcher gets one typed answer to a result action, and a view's drops are `gadget.effect` records too.
 
+Amended by [133. Let every gadget read and transform pictures in the host](0133-let-every-gadget-read-and-transform-pictures-in-the-host.md): a transformation of a picture is one more kind of request, on the pool that decodes pictures.
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

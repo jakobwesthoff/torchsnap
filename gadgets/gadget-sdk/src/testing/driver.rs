@@ -35,6 +35,7 @@ use crate::command::{CommandError, CommandResult};
 use crate::dark_mode::DarkModeError;
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse};
+use crate::images::{ImageError, OutputFormat, TransformedImage};
 use crate::launchables::{Launchable, LaunchablesError};
 use crate::runtime::{self, Dropped, Entry};
 use crate::system_actions::SystemActionError;
@@ -428,6 +429,8 @@ pub enum RequestKind {
     DarkMode,
     /// A list of launchables.
     Launchables,
+    /// A transformation of a picture.
+    Transform,
 }
 
 impl fmt::Display for RequestKind {
@@ -441,6 +444,7 @@ impl fmt::Display for RequestKind {
             RequestKind::SystemAction => "system-action",
             RequestKind::DarkMode => "dark-mode",
             RequestKind::Launchables => "launchables",
+            RequestKind::Transform => "transform",
         })
     }
 }
@@ -450,8 +454,9 @@ impl fmt::Display for RequestKind {
 pub struct PendingRequest {
     pub id: u64,
     pub kind: RequestKind,
-    /// The URL, the binary, the domain, the time of a sleep, or `on` or
-    /// `off` for dark mode.
+    /// The URL, the binary, the domain, the time of a sleep, `on` or `off`
+    /// for dark mode, or the output of a transformation such as
+    /// `webp-lossy`.
     pub target: String,
     /// The session whose task started it, `None` for the gadget scope.
     pub session: Option<u64>,
@@ -509,6 +514,9 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
                     StartedRequest::ListLaunchables(kind) => {
                         (RequestKind::Launchables, kind.name().to_owned())
                     }
+                    StartedRequest::Transform { output, .. } => {
+                        (RequestKind::Transform, output_name(*output).to_owned())
+                    }
                 };
                 PendingRequest {
                     id: *id,
@@ -519,6 +527,17 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
             })
             .collect()
     })
+}
+
+/// The name of an output in the WIT, by which a test picks a transformation.
+fn output_name(output: OutputFormat) -> &'static str {
+    match output {
+        OutputFormat::Png => "png",
+        OutputFormat::Tiff => "tiff",
+        OutputFormat::WebpLossless => "webp-lossless",
+        OutputFormat::WebpLossy(_) => "webp-lossy",
+        OutputFormat::Jpeg(_) => "jpeg",
+    }
 }
 
 /// Which pending request of one kind a test means: its position among
@@ -682,6 +701,17 @@ pub(super) trait Driven {
         self.woken(id)
     }
 
+    /// The host wrote the picture `pick` names, or reported a failure.
+    fn answer_transform(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<TransformedImage, ImageError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Transform, &pick);
+        Fakes::current().finish_transform(id, outcome);
+        self.answered(id)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep that runs out
     /// within it finishes, earliest first, and its task runs.
     fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
@@ -784,6 +814,16 @@ pub fn answer_launchables<G: Gadget>(
     outcome: Result<Vec<Launchable>, LaunchablesError>,
 ) -> Cmd<G::Msg> {
     Driven::answer_launchables(gadget, pick, outcome)
+}
+
+/// The host wrote the picture `pick` (the output, such as `"webp-lossy"`,
+/// or its position) names, or reported a failure.
+pub fn answer_transform<G: Gadget>(
+    gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<TransformedImage, ImageError>,
+) -> Cmd<G::Msg> {
+    Driven::answer_transform(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out

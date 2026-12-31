@@ -764,6 +764,68 @@ pub mod launchables {
     }
 }
 
+pub mod images {
+    pub use crate::torchsnap::host::images::*;
+
+    use crate::images::{ImageError as SdkError, ImageSize, OutputFormat as SdkOutput};
+    use crate::torchsnap::host::image_types::ImageSize as WitSize;
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+    use torchsnap_gadget_ui::images::check_transform;
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{RequestKind, blobs, requests, state};
+
+    /// The generated record with the fake's blob in place of the host's.
+    pub struct TransformedImage {
+        pub content: blobs::Blob,
+        pub size: WitSize,
+    }
+
+    /// Decodes nothing: the answer is what the test set for these bytes.
+    pub fn info(image: &blobs::Blob) -> Result<ImageInfo, ImageError> {
+        let bytes = image
+            .read_at(0, u32::try_from(image.size_bytes()).unwrap_or(u32::MAX))
+            .map_err(|error| ImageError::Other(format!("{error:?}")))?;
+        state::with(|s| s.image_infos.get(&bytes).cloned())
+            .unwrap_or(Err(SdkError::UnsupportedFormat))
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+
+    pub fn start_transform(
+        _image: &blobs::Blob,
+        output: OutputFormat,
+        fit_within: Option<WitSize>,
+    ) -> Result<RequestId, StartError> {
+        let output = SdkOutput::from(output);
+        check_transform(output, fit_within.map(ImageSize::from))
+            .map_err(|why| StartError::InvalidArgument(why.to_owned()))?;
+        super::injected_refusal(RequestKind::Transform)?;
+        let fit_within = fit_within.map(ImageSize::from);
+        Ok(requests::mint(StartedRequest::Transform {
+            output,
+            fit_within,
+        }))
+    }
+
+    pub fn take_transform(request: RequestId) -> Option<Result<TransformedImage, ImageError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Transform(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Transform(outcome)) => Some(
+                    outcome
+                        .map(|(bytes, size)| TransformedImage {
+                            content: blobs::Blob::new(&bytes),
+                            size: size.into(),
+                        })
+                        .map_err(SdkError::into),
+                ),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
 pub mod command {
     pub use crate::torchsnap::host::command::*;
 

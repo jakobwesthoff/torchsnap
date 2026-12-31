@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use super::*;
 use crate::runtime::clock::FakeClock;
+use torchsnap_gadget_services::images::transform::Transformed;
+use torchsnap_gadget_ui::images::{ImageError, ImageSize};
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -1420,4 +1422,108 @@ async fn cancelling_a_waiting_pick_ends_its_work_and_frees_the_entry() {
 
     pick.wait_ended();
     assert_eq!(h.table.open_requests(), 0);
+}
+
+// ─── transformations ─────────────────────────────────
+
+fn picture_of(bytes: usize) -> Outcome {
+    Outcome::Transform(Ok(Transformed {
+        // Zeroed memory that nothing writes to costs no pages, however long.
+        bytes: vec![0; bytes],
+        size: ImageSize {
+            width: 1,
+            height: 1,
+        },
+    }))
+}
+
+/// Starts a transformation whose result is `outcome` and waits until the
+/// table holds it.
+fn transformed(h: &Harness, outcome: Outcome, owner: RequestOwner) -> RequestId {
+    let id = h
+        .table
+        .start(immediate(Kind::Transform, outcome), None, owner)
+        .expect("starts");
+    next(&h.completions);
+    id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gadget_has_at_most_eight_transformations_taken_ones_aside() {
+    let h = harness();
+    let first = transformed(&h, picture_of(1), RequestOwner::Gadget);
+    for _ in 0..7 {
+        transformed(&h, picture_of(1), SESSION_ONE);
+    }
+
+    let refused = h
+        .table
+        .start(immediate(Kind::Transform, picture_of(1)), None, SESSION_TWO);
+    assert_eq!(
+        refused.expect_err("8 is the limit"),
+        StartRefusal::TooManyTransforms
+    );
+
+    h.table.take(first, Kind::Transform).expect("taken");
+    transformed(&h, picture_of(1), SESSION_TWO);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn untaken_pictures_have_a_bound_of_their_own() {
+    const BOUND: usize = 512 * 1024 * 1024;
+    let h = harness();
+    let other = h
+        .table
+        .start(
+            immediate(Kind::Http, body_of(20 * 1024 * 1024)),
+            None,
+            RequestOwner::Gadget,
+        )
+        .expect("starts");
+    next(&h.completions);
+    let fits = transformed(&h, picture_of(BOUND), RequestOwner::Gadget);
+    let past = transformed(&h, picture_of(1), RequestOwner::Gadget);
+
+    assert!(matches!(
+        h.table.take(other, Kind::Http),
+        Some(Outcome::Http(Ok(_)))
+    ));
+    assert!(matches!(
+        h.table.take(fits, Kind::Transform),
+        Some(Outcome::Transform(Ok(_)))
+    ));
+    match h.table.take(past, Kind::Transform) {
+        Some(Outcome::Transform(Err(ImageError::Other(message)))) => {
+            assert!(message.contains("512 MiB"), "{message}");
+        }
+        other => panic!("expected the over-cap error, got {other:?}"),
+    }
+    let next = transformed(&h, picture_of(BOUND), RequestOwner::Gadget);
+    assert!(matches!(
+        h.table.take(next, Kind::Transform),
+        Some(Outcome::Transform(Ok(_)))
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_completed_transformation_lends_its_stamp() {
+    let h = harness();
+    let stamp = stamp_at(&h.clock, 7);
+    let id = h
+        .table
+        .start(
+            immediate(Kind::Transform, picture_of(1)),
+            Some(stamp),
+            RequestOwner::Gadget,
+        )
+        .expect("starts");
+
+    assert_eq!(
+        next(&h.completions),
+        Completion {
+            id,
+            owner: RequestOwner::Gadget,
+            stamp: Some(stamp)
+        }
+    );
 }

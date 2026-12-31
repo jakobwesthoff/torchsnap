@@ -75,6 +75,11 @@ wasmtime::component::bindgen!({
         // An open that reaches the call's deadline or is cut traps the call,
         // as one of the opener does.
         "torchsnap:host/launchables.open": trappable,
+        // A blob is looked up in the resource table, a read of one can be
+        // stopped by the call's limit, and a result hands out a blob.
+        "torchsnap:host/images.info": trappable,
+        "torchsnap:host/images.start-transform": trappable,
+        "torchsnap:host/images.take-transform": trappable,
     },
 });
 

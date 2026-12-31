@@ -27,12 +27,15 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use torchsnap_gadget_ui::{TaskSpec, TaskWork};
 
+use crate::blobs::Blob;
 use crate::command::{CommandError, CommandResult};
 use crate::dark_mode::DarkModeError;
 use crate::filesystem::{PickError, PickedFile};
 use crate::http::{HttpError, HttpResponse};
+use crate::images::{ImageError, TransformedImage};
 use crate::imports::{
-    command, dark_mode, filesystem, http, launchables, requests, system_actions, website_metadata,
+    command, dark_mode, filesystem, http, images, launchables, requests, system_actions,
+    website_metadata,
 };
 use crate::launchables::{Launchable, LaunchablesError};
 use crate::system_actions::SystemActionError;
@@ -530,6 +533,23 @@ impl Outcome for Result<Vec<Launchable>, LaunchablesError> {
         launchables::take_list(request).map(|outcome| {
             outcome
                 .map(|found| found.into_iter().map(Into::into).collect())
+                .map_err(Into::into)
+        })
+    }
+}
+
+impl Outcome for Result<TransformedImage, ImageError> {
+    fn take(request: RequestId) -> Option<Self> {
+        images::take_transform(request).map(|outcome| {
+            outcome
+                .map(|transformed| {
+                    TransformedImage::new(
+                        Blob {
+                            inner: transformed.content,
+                        },
+                        transformed.size.into(),
+                    )
+                })
                 .map_err(Into::into)
         })
     }

@@ -10,6 +10,8 @@ Amends [26. Version the gadget API in lockstep, declare it in the manifest and e
 
 Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [133. Let every gadget read and transform pictures in the host](0133-let-every-gadget-read-and-transform-pictures-in-the-host.md): the interface `images` takes and gives blobs too.
+
 ## Context
 
 Some content is too large to pass through a gadget. A gadget has 256 MiB of

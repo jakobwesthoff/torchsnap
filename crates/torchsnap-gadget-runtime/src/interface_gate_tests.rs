@@ -787,3 +787,9 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
     }
     assert!(!require || loaded >= 8, "only {loaded} gadgets were built");
 }
+
+/// It works only on content the gadget already holds.
+#[test]
+fn images_needs_no_permission() {
+    assert_eq!(classify("torchsnap:host/images@0.19.0"), Import::Ungated);
+}

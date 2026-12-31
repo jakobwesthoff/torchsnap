@@ -26,6 +26,7 @@ use crate::command::CommandOptions;
 use crate::dark_mode::DarkModeError;
 use crate::http::Request as HttpRequest;
 use crate::images::ImageFormat;
+use crate::images::{ImageError, ImageInfo, ImageSize, OutputFormat};
 use crate::launchables::{Launchable, LaunchableKind, LaunchablesError};
 use crate::logging::{Field, Level};
 use crate::system_actions::{SystemAction, SystemActionError};
@@ -168,6 +169,11 @@ pub enum StartedRequest {
     SetDarkMode(bool),
     /// A list of one kind of launchable.
     ListLaunchables(LaunchableKind),
+    /// A picture written as `output`, within `fit_within`.
+    Transform {
+        output: OutputFormat,
+        fit_within: Option<ImageSize>,
+    },
 }
 
 /// The outcome the host holds for a finished request.
@@ -181,7 +187,12 @@ pub(crate) enum Held {
     SystemAction(Result<(), SystemActionError>),
     SetDarkMode(Result<(), DarkModeError>),
     Launchables(Result<Vec<Launchable>, LaunchablesError>),
+    /// The bytes and the size of the new picture.
+    Transform(Result<(Vec<u8>, ImageSize), ImageError>),
 }
+
+/// What a test set `images::info` to answer, by the bytes of the picture.
+pub(crate) type ImageInfos = HashMap<Vec<u8>, Result<ImageInfo, ImageError>>;
 
 /// A file the test lets the user choose in the file panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +314,7 @@ pub(crate) struct State {
     /// The starts the test made fail, oldest first: each refuses the next
     /// start of its kind.
     pub refusals: Vec<(super::RequestKind, StartError)>,
+    pub image_infos: ImageInfos,
     /// What the next statements do, oldest first: `Some` fails the
     /// statement, `None` lets it pass.
     pub sql_failures: Vec<Option<crate::torchsnap::host::sql_storage::SqlError>>,
@@ -382,6 +394,7 @@ impl Default for State {
             dark_mode: Some(false),
             views: Vec::new(),
             refusals: Vec::new(),
+            image_infos: ImageInfos::new(),
             sql_failures: Vec::new(),
             connection_failure: None,
             sql_transaction: 0,

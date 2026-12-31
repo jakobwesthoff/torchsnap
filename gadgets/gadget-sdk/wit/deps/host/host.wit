@@ -7,7 +7,8 @@
 /// `website-metadata`, `app-commands`, `system-actions`, `dark-mode` and
 /// `launchables` are gated by the gadget's manifest: a gadget that imports one
 /// without its grant is refused at load. `logging`, `platform`, `assets`,
-/// `requests`, `settings`, `frecency` and `blobs` are open to every gadget.
+/// `requests`, `settings`, `frecency`, `blobs` and `images` are open to every
+/// gadget.
 package torchsnap:host@0.19.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
@@ -357,7 +358,8 @@ interface path-resolver {
 ///
 /// Ungated: `start-sleep` needs no grant. The interfaces that start work on
 /// a capability, such as `http` or `launchables`, are gated, and a gadget
-/// that imports one without its grant is refused at load.
+/// that imports one without its grant is refused at load. `images` starts
+/// work on content the gadget holds and needs no grant either.
 interface requests {
   /// Minted by the host per gadget when a request starts, never reused
   /// while the process runs. Every function that takes an id looks it up by
@@ -1010,8 +1012,8 @@ interface blobs {
   }
 }
 
-/// The formats of a picture's bytes. Used by the clipboard. It holds types
-/// only, so using it needs no permission.
+/// The formats of a picture's bytes. Used by the clipboard and by `images`.
+/// It holds types only, so using it needs no permission.
 interface image-types {
   variant image-format {
     png,
@@ -1024,6 +1026,113 @@ interface image-types {
     /// names it, such as `image/heic` on Linux or `public.heic` on macOS.
     other(string),
   }
+
+  /// The size of a picture in pixels.
+  record image-size {
+    width: u32,
+    height: u32,
+  }
+}
+
+/// Read what a picture's file says about it, and write the picture as a new
+/// file in another format or a smaller size. The picture comes and goes as a
+/// `blob`, so its bytes need not pass through the gadget's memory.
+///
+/// Ungated: it works only on content the gadget already holds.
+interface images {
+  use blobs.{blob};
+  use requests.{request-id, start-error};
+  use image-types.{image-format, image-size};
+
+  /// What a picture's file says about it.
+  record image-info {
+    format: image-format,
+    /// As the picture is shown, after the turn its camera noted.
+    size: image-size,
+    /// The format stores transparency for this picture. Its pixels may
+    /// still all be opaque.
+    has-alpha: bool,
+    /// Bits of each colour channel, 8 for most pictures.
+    bits-per-channel: u8,
+    /// More than one frame. A transformation takes the first.
+    animated: bool,
+  }
+
+  /// A colour without transparency.
+  record rgb {
+    red: u8,
+    green: u8,
+    blue: u8,
+  }
+
+  /// How a picture is written as a JPEG.
+  record jpeg-options {
+    /// 1 to 100.
+    quality: u8,
+    /// Shows where the source is transparent.
+    background: rgb,
+  }
+
+  /// The format a transformation writes. The new file holds the pixels, 8
+  /// bits a channel, and neither the camera's data nor a colour profile.
+  variant output-format {
+    png,
+    tiff,
+    webp-lossless,
+    /// With a quality from 1 to 100. Keeps transparency.
+    webp-lossy(u8),
+    jpeg(jpeg-options),
+  }
+
+  /// The new picture of a transformation.
+  record transformed-image {
+    content: blob,
+    /// The size of the new picture.
+    size: image-size,
+  }
+
+  /// Why a picture could not be read or written.
+  variant image-error {
+    /// The bytes are no picture of a format Torchsnap reads. It reads PNG,
+    /// JPEG, WebP, GIF, TIFF and BMP.
+    unsupported-format,
+    /// The picture is past a limit of `start-transform`, or its file makes
+    /// the decoder hold more than it may.
+    too-large,
+    /// A failure no case above names, such as a damaged file.
+    other(string),
+  }
+
+  /// Read what the file says about the picture, without decoding it. A read
+  /// that reaches the call's time limit ends the call.
+  info: func(image: borrow<blob>) -> result<image-info, image-error>;
+
+  /// Start writing the picture as `output`. The `completed` event names the
+  /// id, and `take-transform` gives the result.
+  ///
+  /// With `fit-within`, the new picture is scaled to fit inside that size,
+  /// keeping its proportions. It is never larger than the source. A picture
+  /// the camera noted as turned comes out upright. An animation gives its
+  /// first frame.
+  ///
+  /// A source may have at most 16384 pixels a side, 64 megapixels and 256 MiB
+  /// of decoded pixels, and a JPEG file at most 128 MiB. A result written as
+  /// WebP may have at most 16383 pixels a side; a larger one is `too-large`.
+  ///
+  /// A gadget has at most 8 transformations, running and not yet taken. A
+  /// ninth is refused as `busy`. The results it has not taken may hold
+  /// 512 MiB; a result past that is an `other` error. A transformation that
+  /// takes over 60 seconds, waiting included, ends with an `other` error. So
+  /// does one that finds too many pictures of the gadget waiting to be
+  /// decoded.
+  ///
+  /// `invalid-argument` for a quality outside 1 to 100 and for a side of
+  /// `fit-within` that is 0.
+  start-transform: func(image: borrow<blob>, output: output-format, fit-within: option<image-size>) -> result<request-id, start-error>;
+
+  /// The result of a finished transformation, once. `none` while it runs,
+  /// after it was taken and for an id that is no transformation's.
+  take-transform: func(request: request-id) -> option<result<transformed-image, image-error>>;
 }
 
 /// The formats of a clipboard copy and their content. It holds types only, so

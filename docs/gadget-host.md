@@ -593,6 +593,21 @@ same gadget with `busy`.
 > permission but no user action, so a gadget can switch by the time of day
 > (ADR 103).
 
+### Pictures
+
+A gadget can read what a picture's file says and write the picture in another
+format or a smaller size. It holds the picture as a blob and needs no
+permission for this, and the interface is called `images`.
+
+`info` answers within the call, as it reads the header of the file and decodes
+no pixels. A transformation can take seconds, so it is a request. It runs on
+the image pool that also decodes the pictures of views, which keeps it off the
+gadget's lane.
+
+A turn-off of the gadget ends the wait for a transformation. A job that no
+thread has taken never runs. A running one stops before its next step, but a
+decode or an encode that has begun runs to its end (ADR 133).
+
 ### Applications and settings panes
 
 A gadget can list the applications and the pages of the system settings, the

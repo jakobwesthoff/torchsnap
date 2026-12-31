@@ -1,0 +1,8 @@
+[gadget]
+id = "transform-gadget"
+name = "Transform Test Gadget"
+description = "Test-only fixture that reads and transforms a picture"
+version = "0.0.0"
+wasm = "transform_gadget.wasm"
+icon = "heroicons:photo"
+api = "0.19"

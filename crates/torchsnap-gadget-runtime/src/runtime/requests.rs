@@ -36,6 +36,8 @@ use crate::bindings::torchsnap::host::website_metadata::{LookupResult, WebsiteMe
 use super::clock::Clock;
 use super::limits::GuestExport;
 use torchsnap_gadget_services::host_api::views::SessionId;
+use torchsnap_gadget_services::images::transform::Transformed;
+use torchsnap_gadget_ui::images::ImageError;
 
 pub(crate) type RequestId = u64;
 
@@ -59,8 +61,14 @@ pub(crate) const MAX_RUNNING_NETWORK_REQUESTS: usize = 4;
 pub(crate) const MAX_WAITING_NETWORK_REQUESTS: usize = 32;
 /// How many sleeps the gadget scope, and each session, may have.
 const MAX_SLEEPS: usize = 16;
+/// How many transformations of pictures the gadget may have, running and
+/// not yet taken.
+const MAX_TRANSFORMS: usize = 8;
 /// How many bytes of outcomes the gadget may leave untaken.
 const MAX_HELD_BYTES: usize = 32 * 1024 * 1024;
+/// The same for transformed pictures, which are larger than other outcomes
+/// and would otherwise leave no room for them.
+const MAX_HELD_PICTURE_BYTES: usize = 512 * 1024 * 1024;
 pub(crate) use torchsnap_gadget_services::host_api::user_stamp::UserStamp as Stamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +87,8 @@ pub(crate) enum Kind {
     DarkMode,
     /// A list of the applications or the settings panes.
     Launchables,
+    /// A picture written in another format or size.
+    Transform,
 }
 
 impl Kind {
@@ -91,7 +101,12 @@ impl Kind {
     fn is_network(self) -> bool {
         !matches!(
             self,
-            Self::Sleep | Self::Pick | Self::SystemAction | Self::DarkMode | Self::Launchables
+            Self::Sleep
+                | Self::Pick
+                | Self::SystemAction
+                | Self::DarkMode
+                | Self::Launchables
+                | Self::Transform
         )
     }
 
@@ -99,7 +114,7 @@ impl Kind {
     /// the request, so that what follows may show a message or dismiss the
     /// launcher.
     fn lends_stamp(self) -> bool {
-        self.is_network() || matches!(self, Self::SystemAction | Self::DarkMode)
+        self.is_network() || matches!(self, Self::SystemAction | Self::DarkMode | Self::Transform)
     }
 }
 
@@ -120,6 +135,7 @@ pub(crate) enum Outcome {
     SystemAction(Result<(), SystemActionError>),
     DarkMode(Result<(), DarkModeError>),
     Launchables(Result<Vec<Launchable>, LaunchablesError>),
+    Transform(Result<Transformed, ImageError>),
 }
 
 /// How the table ends a request the gadget cancels.
@@ -259,6 +275,8 @@ struct State {
     /// Sessions that ended and may still have a call inside the guest.
     closed_owners: HashSet<SessionId>,
     held_bytes: usize,
+    /// Counted apart from `held_bytes`, against a bound of its own.
+    held_picture_bytes: usize,
     closed: bool,
 }
 
@@ -297,6 +315,8 @@ pub(crate) enum StartRefusal {
     TooManySleeps,
     /// The gadget already has the most network requests it may have.
     TooManyRequests,
+    /// The gadget already has the most transformations it may have.
+    TooManyTransforms,
 }
 
 impl std::fmt::Display for StartRefusal {
@@ -305,6 +325,10 @@ impl std::fmt::Display for StartRefusal {
             Self::TurningOff => f.write_str("the gadget is being turned off"),
             Self::ViewClosed => f.write_str("the view is closed"),
             Self::TooManySleeps => write!(f, "too many sleeps: at most {MAX_SLEEPS} at once"),
+            Self::TooManyTransforms => write!(
+                f,
+                "too many transformations: at most {MAX_TRANSFORMS} at once, taken ones aside"
+            ),
             Self::TooManyRequests => write!(
                 f,
                 "too many requests: at most {MAX_RUNNING_NETWORK_REQUESTS} run and \
@@ -543,7 +567,13 @@ impl State {
             .values()
             .filter(|entry| entry.kind.is_network())
             .count();
+        let transforms = self
+            .entries
+            .values()
+            .filter(|entry| entry.kind == Kind::Transform)
+            .count();
         match kind {
+            Kind::Transform if transforms >= MAX_TRANSFORMS => Err(StartRefusal::TooManyTransforms),
             Kind::Sleep if sleeps >= MAX_SLEEPS => Err(StartRefusal::TooManySleeps),
             Kind::Http | Kind::Command | Kind::Metadata
                 if network >= MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS =>
@@ -557,9 +587,18 @@ impl State {
     fn remove(&mut self, id: RequestId) -> Option<Entry> {
         let entry = self.entries.remove(&id)?;
         if let Stage::Done { bytes, .. } = entry.stage {
-            self.held_bytes -= bytes;
+            *self.held(entry.kind).0 -= bytes;
         }
         Some(entry)
+    }
+
+    /// The count of untaken bytes an outcome of `kind` goes into, and the
+    /// bound on it.
+    fn held(&mut self, kind: Kind) -> (&mut usize, usize) {
+        match kind {
+            Kind::Transform => (&mut self.held_picture_bytes, MAX_HELD_PICTURE_BYTES),
+            _ => (&mut self.held_bytes, MAX_HELD_BYTES),
+        }
     }
 
     /// Ends one request, or turns it into a tombstone when its work runs
@@ -662,11 +701,12 @@ impl Shared {
 
             let mut outcome = outcome;
             let mut bytes = outcome.held_bytes();
-            if state.held_bytes + bytes > MAX_HELD_BYTES {
+            let (held, bound) = state.held(kind);
+            if *held + bytes > bound {
                 outcome = outcome.replaced_by_over_cap_error();
                 bytes = outcome.held_bytes();
             }
-            state.held_bytes += bytes;
+            *held += bytes;
             if let Some(entry) = state.entries.get_mut(&id) {
                 entry.stage = Stage::Done {
                     outcome,
@@ -698,7 +738,9 @@ impl Outcome {
             | Self::Pick(_)
             | Self::SystemAction(_)
             | Self::DarkMode(_)
-            | Self::Launchables(Err(_)) => 0,
+            | Self::Launchables(Err(_))
+            | Self::Transform(Err(_)) => 0,
+            Self::Transform(Ok(transformed)) => transformed.bytes.len(),
         }
     }
 
@@ -712,6 +754,10 @@ impl Outcome {
             Self::Http(_) => Self::Http(Err(HttpError::Other(message))),
             Self::Command(_) => Self::Command(Err(CommandError::SpawnFailed(message))),
             Self::Launchables(_) => Self::Launchables(Err(LaunchablesError::Other(message))),
+            Self::Transform(_) => Self::Transform(Err(ImageError::Other(
+                "the picture was dropped: the gadget holds more than 512 MiB of untaken pictures"
+                    .to_owned(),
+            ))),
             other @ (Self::Metadata(_)
             | Self::Slept
             | Self::Pick(_)

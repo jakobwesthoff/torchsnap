@@ -28,6 +28,8 @@ Amended by [130. Lock a gadget's switch while the gadget starts](0130-lock-a-gad
 
 Amended by [132. Let a query return 64 MiB while a value stays at 16 MiB](0132-let-a-query-return-64-mib-while-a-value-stays-at-16-mib.md): a query's result may take 64 MiB, and only a single value stays at 16 MiB.
 
+Amended by [133. Let every gadget read and transform pictures in the host](0133-let-every-gadget-read-and-transform-pictures-in-the-host.md): a picture to transform has limits of its own, and a gadget has at most 8 transformations with 512 MiB of untaken results.
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

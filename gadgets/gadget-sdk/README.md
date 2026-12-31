@@ -45,6 +45,10 @@ Content that is too large for a gadget to hold has a type of its own,
 which it reads in pieces, or like a file through `reader()`. A gadget can also put a
 blob on the clipboard without reading it first.
 
+When the blob is a picture, the `images` module tells what its file says, such
+as its size, and writes it in another format or a smaller size, for example as
+a preview. The host does the decoding, so the gadget needs no decoder.
+
 To keep such content, a gadget stores it in its database under a key, with
 `put_blob` on a transaction. Content that arrives in pieces goes through the
 writer that `create_blob` gives. `open_blob` returns the stored content as a
