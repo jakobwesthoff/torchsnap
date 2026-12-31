@@ -190,8 +190,8 @@ const CRATE_RULES: &[CrateRule] = &[
         may_use: UI_HOST_MAY_USE,
         direct_bans: &[],
     },
-    // The SQL rules of a gadget's connection, which the SDK's fake takes
-    // as well, so of the product it may use only the model crate, whose
+    // The SQL rules of a gadget's connection and the tables of its blobs,
+    // which the SDK's fake takes as well, so of the product it may use only the model crate, whose
     // limits it shares, and the crates below it.
     CrateRule {
         name: "torchsnap-gadget-sql",

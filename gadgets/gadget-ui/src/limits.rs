@@ -29,6 +29,9 @@ pub const MAX_CHANGE_BYTES: u64 = 512 * 1024 * 1024;
 /// of 100 bytes. Decoded, a list takes many times its size in memory.
 pub const MAX_FILE_LIST_BYTES: u64 = 8 * 1024 * 1024;
 
+/// The longest key a gadget stores a blob under.
+pub const MAX_BLOB_KEY_BYTES: usize = 128;
+
 /// The most nodes one tree may hold.
 pub const MAX_TREE_NODES: usize = 2_000;
 

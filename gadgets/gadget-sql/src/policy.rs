@@ -25,8 +25,11 @@
 // function that is in neither list.
 // =========================================================
 
-use rusqlite::Connection;
+use anyhow::Context as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::{Connection, ffi};
+
+use crate::blob::RESERVED_PREFIX;
 
 /// Settings a gadget may read and change. Each changes only the gadget's
 /// own connection or database file, and none of them takes memory or time.
@@ -363,9 +366,123 @@ fn changes_the_schema(action: &AuthAction<'_>) -> bool {
     )
 }
 
-/// The authorizer of a gadget's connection: the host's confinement first,
-/// then the allowlists.
+// =========================================================
+// The host's blob tables
+//
+// `blob.rs` keeps a gadget's blobs in tables of the gadget's own database,
+// so that they commit with the gadget's rows. Names that start with their
+// prefix are reserved: the gadget's SQL may read them in `sqlite_schema`
+// and nothing else. `ANALYZE` and `REINDEX` stay allowed, as refusing them
+// for these tables would break both for the whole database.
+// =========================================================
+
+fn is_reserved(name: &str) -> bool {
+    name.as_bytes()
+        .get(..RESERVED_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(RESERVED_PREFIX.as_bytes()))
+}
+
+/// Whether an action names a reserved table, index, view or trigger.
+fn names_reserved(action: &AuthAction<'_>) -> bool {
+    match *action {
+        AuthAction::CreateTable { table_name }
+        | AuthAction::CreateTempTable { table_name }
+        | AuthAction::DropTable { table_name }
+        | AuthAction::DropTempTable { table_name }
+        | AuthAction::CreateVtable { table_name, .. }
+        | AuthAction::DropVtable { table_name, .. }
+        | AuthAction::AlterTable { table_name, .. }
+        | AuthAction::Read { table_name, .. }
+        | AuthAction::Insert { table_name }
+        | AuthAction::Update { table_name, .. }
+        | AuthAction::Delete { table_name } => is_reserved(table_name),
+        AuthAction::CreateIndex {
+            index_name: name,
+            table_name,
+        }
+        | AuthAction::CreateTempIndex {
+            index_name: name,
+            table_name,
+        }
+        | AuthAction::DropIndex {
+            index_name: name,
+            table_name,
+        }
+        | AuthAction::DropTempIndex {
+            index_name: name,
+            table_name,
+        }
+        | AuthAction::CreateTrigger {
+            trigger_name: name,
+            table_name,
+        }
+        | AuthAction::CreateTempTrigger {
+            trigger_name: name,
+            table_name,
+        }
+        | AuthAction::DropTrigger {
+            trigger_name: name,
+            table_name,
+        }
+        | AuthAction::DropTempTrigger {
+            trigger_name: name,
+            table_name,
+        } => is_reserved(name) || is_reserved(table_name),
+        AuthAction::CreateView { view_name }
+        | AuthAction::CreateTempView { view_name }
+        | AuthAction::DropView { view_name }
+        | AuthAction::DropTempView { view_name } => is_reserved(view_name),
+        _ => false,
+    }
+}
+
+/// The authorizer of a gadget's connection: the reserved names are refused,
+/// and everything else follows the gadget's rules.
 pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
+    if names_reserved(&ctx.action) {
+        return Authorization::Deny;
+    }
+    authorize_by_rules(ctx)
+}
+
+/// The authorizer of the host's blob SQL on a gadget's connection: the
+/// gadget's rules, with the reserved names open to the statement itself and
+/// to the host's own trigger. A gadget can point a foreign key at a blob
+/// table and put a trigger of its own behind it, which then runs as part of
+/// the host's statement and may do no more than in a call of the gadget,
+/// with one difference: SQLite names no trigger for some reads, so it can
+/// read the gadget's own blobs. It cannot write them.
+pub fn authorize_private(ctx: AuthContext<'_>) -> Authorization {
+    let hosts_own = matches!(ctx.accessor, None | Some(crate::blob::DELETE_TRIGGER));
+    if names_reserved(&ctx.action) && !hosts_own {
+        return Authorization::Deny;
+    }
+    authorize_by_rules(ctx)
+}
+
+/// Runs `work`, the host's blob SQL, under [`authorize_private`] and puts
+/// the gadget's authorizer back afterwards, also when `work` failed. A
+/// gadget reads `last_insert_rowid` after its own insert, so that goes back
+/// as well.
+pub fn with_private_tables<T>(
+    conn: &mut Connection,
+    work: impl FnOnce(&Connection) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let last_insert_rowid = conn.last_insert_rowid();
+    // Replaced, never removed, for the reason `size::as_host` gives.
+    conn.authorizer(Some(authorize_private))
+        .context("open the blob tables to the host")?;
+    let worked = work(conn);
+    // SAFETY: the handle is `conn`'s, which is borrowed here, so no other
+    // thread uses the connection.
+    unsafe { ffi::sqlite3_set_last_insert_rowid(conn.handle(), last_insert_rowid) };
+    conn.authorizer(Some(authorize_guest))
+        .context("install the gadget's SQL allowlists again")?;
+    worked
+}
+
+/// The host's confinement first, then the allowlists.
+fn authorize_by_rules(ctx: AuthContext<'_>) -> Authorization {
     if crate::confine::authorize(ctx) == Authorization::Deny {
         return Authorization::Deny;
     }
@@ -413,13 +530,14 @@ pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
 }
 
 /// The authorizer of the host's VACUUM of a gadget's database (`vacuum.rs`):
-/// the gadget's, with an attach of the empty name allowed, which is the
-/// transient database SQLite copies the database into.
+/// the gadget's rules, with an attach of the empty name allowed, which is
+/// the transient database SQLite copies the database into, and with the
+/// reserved names, as the copy takes the blob tables along.
 pub fn authorize_vacuum(ctx: AuthContext<'_>) -> Authorization {
     if matches!(ctx.action, AuthAction::Attach { filename } if filename.is_empty()) {
         return Authorization::Allow;
     }
-    authorize_guest(ctx)
+    authorize_by_rules(ctx)
 }
 
 /// The authorizer of a gadget's migration files: the gadget's, without

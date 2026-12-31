@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for example a large image. In the Rust SDK, `clipboard::write` now takes a
   list of `ClipItem`s. Each one is a format of the copy, such as text or an
   image, with its content.
+- Gadget authors can no longer use names that start with `torchsnap_blob` in
+  their database. Torchsnap reserves them for its own tables, `torchsnap_blob`
+  and `torchsnap_blob_chunk`, and a gadget's SQL that creates or uses one fails.
 
 ### Removed
 

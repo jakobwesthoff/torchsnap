@@ -8,15 +8,17 @@
 //! connection, the replacements of the functions it may not call, the
 //! overwriting of what it deletes, the limits of its statements, the size
 //! bound of its database, the loop that runs its migrations, the VACUUM the
-//! host runs for it and the batch of one statement over many rows with its
-//! transaction rules. Both sides call these functions on their own
-//! connection, so a gadget's tests meet the rules the host keeps.
+//! host runs for it, the batch of one statement over many rows with its
+//! transaction rules, and the tables of its blobs. Both sides call these
+//! functions on their own connection, so a gadget's tests meet the rules
+//! the host keeps.
 //!
 //! The crate is empty on WebAssembly: no gadget links SQLite, and its
 //! dependencies are for native targets only (`Cargo.toml`).
 #![cfg(not(target_family = "wasm"))]
 
 pub mod batch;
+pub mod blob;
 pub mod confine;
 pub mod failure;
 pub mod internal_index;

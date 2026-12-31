@@ -2,10 +2,11 @@
 
 This crate holds the rules for a gadget's SQL: which pragmas and functions
 a gadget may use, how much one statement may do, and how large its
-database may grow. The host and the SDK's test harness both apply these
-rules to their own SQLite connections, so a gadget's tests meet the same
-rules the app keeps. You'll end up here when you change what a gadget may
-do with its database.
+database may grow. It also has the code that stores a gadget's blobs,
+content too large for the gadget's memory, in that database. The host and
+the SDK's test harness both apply these rules to their own SQLite
+connections, so a gadget's tests meet the same rules the app keeps. You'll
+end up here when you change what a gadget may do with its database.
 
 ## How it fits together
 
@@ -30,6 +31,11 @@ prepares the one statement of a call, `batch` runs a statement over many
 rows and keeps the rules for a transaction the gadget holds, and `vacuum`
 runs the VACUUM the host does on the gadget's behalf. `failure::classify`
 decides how a failed statement reads to the gadget.
+
+The `blob` module stores each blob under a key in the gadget's own
+database, so it commits together with the gadget's rows. Its tables belong
+to the host. A gadget's SQL can't use them, and `policy` refuses every name
+that starts with `torchsnap_blob`.
 
 The crate is empty on WebAssembly. Its dependencies are for native
 targets only, so a check of the whole gadgets workspace for
