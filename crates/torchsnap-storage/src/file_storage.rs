@@ -53,14 +53,6 @@ impl StorageKey {
             text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         is_hash.then(|| Self(text.to_string()))
     }
-
-    /// Reconstruct a key from a raw hex string read from the
-    /// application's own database. The caller is responsible for ensuring
-    /// the hex string is a valid blake3 hash; text from anywhere else
-    /// goes through [`StorageKey::parse`].
-    pub fn from_raw(hex: String) -> Self {
-        Self(hex)
-    }
 }
 
 impl Deref for StorageKey {
@@ -153,17 +145,6 @@ impl FileStorage {
             .persist(&path)
             .with_context(|| format!("move the temporary file to {}", path.display()))?;
         Ok(())
-    }
-
-    /// Read the stored data for `key`, returning `Ok(None)` if
-    /// no file exists at the expected path.
-    pub fn load(&self, key: &StorageKey, ext: &str) -> Result<Option<Vec<u8>>> {
-        let path = self.resolve(key, ext);
-        match fs::read(&path) {
-            Ok(data) => Ok(Some(data)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
-        }
     }
 
     /// Delete the stored file for `key`. No-op if the file

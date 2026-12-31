@@ -293,13 +293,7 @@ fn transaction_returns_value() {
     let storage = items_storage(&dir);
 
     let count = storage
-        .transaction(|tx| {
-            insert(tx, "a")?;
-            insert(tx, "b")?;
-            let rows: Vec<String> =
-                tx.query_map("SELECT name FROM items", &[], |row| row.get(0))?;
-            Ok(rows.len())
-        })
+        .transaction(|tx| Ok(insert(tx, "a")? + insert(tx, "b")?))
         .expect("transaction with return value");
 
     assert_eq!(count, 2);

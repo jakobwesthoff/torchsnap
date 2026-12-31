@@ -455,16 +455,6 @@ impl SqlTransaction<'_> {
     pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize> {
         execute_on(&self.tx, sql, params)
     }
-
-    /// Same as [`SqlStorage::query_map`], inside the transaction.
-    pub fn query_map<T>(
-        &self,
-        sql: &str,
-        params: &[SqlValue],
-        f: impl FnMut(&SqlRow) -> Result<T>,
-    ) -> Result<Vec<T>> {
-        query_map_on(&self.tx, sql, params, f)
-    }
 }
 
 // =========================================================

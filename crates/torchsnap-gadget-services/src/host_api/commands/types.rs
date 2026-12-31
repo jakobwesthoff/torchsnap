@@ -63,14 +63,6 @@ impl ActionOutcome {
             op: None,
         }
     }
-
-    /// Open the gadget's view `view`.
-    pub fn open_view(view: &str) -> Self {
-        Self {
-            effects: vec![Effect::OpenView(ViewRequest::named(view))],
-            op: None,
-        }
-    }
 }
 
 // =========================================================

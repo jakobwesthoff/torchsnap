@@ -10,10 +10,6 @@ fn action_outcome_constructors_set_their_effects() {
         (ActionOutcome::none(), vec![]),
         (ActionOutcome::dismiss(), vec![Effect::Dismiss]),
         (ActionOutcome::open_settings(), vec![Effect::OpenSettings]),
-        (
-            ActionOutcome::open_view("history"),
-            vec![Effect::OpenView(ViewRequest::named("history"))],
-        ),
     ];
     for (outcome, effects) in cases {
         assert_eq!(outcome.effects, effects);

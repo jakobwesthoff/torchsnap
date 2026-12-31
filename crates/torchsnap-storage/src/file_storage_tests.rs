@@ -94,8 +94,8 @@ fn a_store_that_cannot_write_its_temporary_file_keeps_the_old_blob() {
 
     assert!(result.is_err(), "the store reports the failed write");
     assert_eq!(
-        storage.load(&key, "bin").expect("load"),
-        Some(b"old".to_vec())
+        std::fs::read(storage.resolve(&key, "bin")).expect("read"),
+        b"old"
     );
 }
 
@@ -117,7 +117,7 @@ fn a_failed_store_of_a_new_key_leaves_nothing_to_load() {
     drop(locked);
 
     assert!(result.is_err());
-    assert_eq!(storage.load(&key, "bin").expect("load"), None);
+    assert!(!storage.resolve(&key, "bin").exists());
 }
 
 #[test]
@@ -130,8 +130,8 @@ fn a_store_replaces_the_blob_and_leaves_no_temporary_file() {
     storage.store(&key, b"newer", "bin").expect("second store");
 
     assert_eq!(
-        storage.load(&key, "bin").expect("load"),
-        Some(b"newer".to_vec())
+        std::fs::read(storage.resolve(&key, "bin")).expect("read"),
+        b"newer"
     );
     let shard = storage
         .resolve(&key, "bin")
@@ -175,7 +175,7 @@ fn a_store_creates_the_shard_directory() {
     storage.store(&key, b"data", "png").expect("store");
 
     assert_eq!(
-        storage.load(&key, "png").expect("load"),
-        Some(b"data".to_vec())
+        std::fs::read(storage.resolve(&key, "png")).expect("read"),
+        b"data"
     );
 }
