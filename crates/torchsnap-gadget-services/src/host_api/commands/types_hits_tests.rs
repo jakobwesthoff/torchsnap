@@ -22,7 +22,7 @@ fn matched(query: &str) -> Hits {
         (gid("first"), Arc::from([listed("a", "Alpha")])),
         (
             gid("second"),
-            Arc::from([listed("b", "Beta"), listed("g", "Gamma\n\u{202e}ray")]),
+            Arc::from([listed("b", "Beta"), listed("g", "Gamma ray")]),
         ),
     ];
     let hit = |list, entry, score| CatalogHit { list, entry, score };
@@ -47,24 +47,15 @@ fn a_matched_row_reads_the_entry_its_hit_points_at() {
     assert_eq!(row.subtitle, Some("from the list"));
     assert_eq!(row.icon, Some(&EntryIcon::Hero("star".into())));
     assert_eq!(row.score, 20);
-    assert!(
-        matches!(row.title, Cow::Borrowed(_)),
-        "a plain title is lent"
-    );
 }
 
 #[test]
-fn a_matched_title_that_is_not_a_clean_line_is_cleaned_and_marked_as_drawn() {
+fn a_matched_row_marks_the_letters_the_query_matched() {
     let hits = matched("ray");
 
-    let title = hits.row(0).title;
-    assert_eq!(
-        title,
-        torchsnap_ui_kit::text::clean_line("Gamma\n\u{202e}ray")
-    );
     assert_eq!(
         hits.title_marks(0).as_ref(),
-        Matcher::new("ray").highlights(&title)
+        Matcher::new("ray").highlights("Gamma ray")
     );
     assert!(!hits.title_marks(0).is_empty());
     assert!(hits.subtitle_marks(0).is_empty());

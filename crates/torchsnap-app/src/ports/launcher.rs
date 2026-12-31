@@ -104,7 +104,7 @@ impl SourcedEntry {
             id: row.id.clone(),
             title_positions: hits.title_marks(at).into_owned(),
             subtitle_positions: hits.subtitle_marks(at).to_vec(),
-            title: row.title.into_owned(),
+            title: row.title.to_owned(),
             subtitle: row.subtitle.map(str::to_owned),
             icon: row.icon.cloned(),
             score: row.score,

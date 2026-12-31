@@ -205,6 +205,9 @@ pub trait Gadget: Send + Sync {
     /// It is asked once per keystroke, so it answers from what the gadget
     /// holds and never waits on the gadget. A shared slice, so a gadget
     /// that keeps its catalog hands it out without copying it.
+    ///
+    /// Every title is one clean line, as a `torchsnap_ui_kit::text::Line`
+    /// is: the row draws it as it stands, and highlights count in it.
     fn entries(&self) -> Arc<[CatalogEntry]> {
         Arc::from([])
     }

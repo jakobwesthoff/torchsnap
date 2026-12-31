@@ -24,7 +24,6 @@
 // interior mutability (AtomicBool, watch channels).
 // =========================================================
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -2555,16 +2554,12 @@ impl GadgetHost {
                 continue;
             };
             let list = index_u32(lists.len());
-            let mut texts: Vec<Cow<'_, str>> = Vec::new();
+            let mut texts: Vec<&str> = Vec::new();
 
             for (at, entry) in entries.iter().enumerate() {
-                // The row draws the title cleaned, and its marks are
-                // counted in that text, so the match runs on it too. A
-                // plain title, as nearly all are, is borrowed as it is;
-                // titles of published catalogs are cleaned already.
                 texts.clear();
-                texts.push(torchsnap_ui_kit::text::clean_line_cow(&entry.title));
-                texts.extend(entry.keywords.iter().map(|keyword| keyword.as_str().into()));
+                texts.push(&entry.title);
+                texts.extend(entry.keywords.iter().map(String::as_str));
                 let Some(score) = matcher.score(&texts) else {
                     continue;
                 };

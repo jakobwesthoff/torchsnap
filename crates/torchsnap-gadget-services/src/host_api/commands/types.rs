@@ -211,9 +211,9 @@ pub struct CatalogHit {
 pub struct Row<'a> {
     pub source: &'a GadgetId,
     pub id: &'a ItemId,
-    /// As the row draws it. Borrowed unless the entry's title is not a
-    /// clean line.
-    pub title: Cow<'a, str>,
+    /// As the row draws it: a clean line, since the host refuses a
+    /// published or answered tree that holds any other title.
+    pub title: &'a str,
     pub subtitle: Option<&'a str>,
     pub icon: Option<&'a EntryIcon>,
     pub actions: &'a Actions<String>,
@@ -256,7 +256,7 @@ impl Hits {
     }
 
     /// The score and gadget of the row at `at`, what a list of several
-    /// sources sorts by. Unlike [`Self::row`] it never cleans a title.
+    /// sources sorts by.
     ///
     /// Panics when `at` is not below [`Self::len`], as every reader of a
     /// row does.
@@ -279,7 +279,7 @@ impl Hits {
                 Row {
                     source,
                     id: &entry.id,
-                    title: torchsnap_ui_kit::text::clean_line_cow(&entry.title),
+                    title: &entry.title,
                     subtitle: entry.subtitle.as_deref(),
                     icon: entry.icon.as_ref(),
                     actions: &entry.actions,
@@ -291,7 +291,7 @@ impl Hits {
                 Row {
                     source,
                     id: &inner.id,
-                    title: Cow::Borrowed(&inner.title),
+                    title: &inner.title,
                     subtitle: inner.subtitle.as_deref(),
                     icon: inner.icon.as_ref(),
                     actions: &inner.actions,
@@ -307,7 +307,7 @@ impl Hits {
     /// drawn.
     pub fn title_marks(&self, at: usize) -> Cow<'_, [u32]> {
         match &self.kind {
-            Kind::Matched { matcher, .. } => Cow::Owned(matcher.highlights(&self.row(at).title)),
+            Kind::Matched { matcher, .. } => Cow::Owned(matcher.highlights(self.row(at).title)),
             Kind::Answered(rows) => Cow::Borrowed(&rows[at].inner.title_positions.0),
         }
     }

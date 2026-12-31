@@ -204,6 +204,19 @@ fn score_and_highlights_of_an_item_are_dropped() {
     assert_eq!(from_scored, rig.entries());
 }
 
+// ---- text ---------------------------------------------------
+
+/// The row builder a gadget publishes with cleans its texts, so a title
+/// from data passes the check the host makes of a sent tree.
+#[test]
+fn a_title_with_control_characters_or_line_breaks_arrives_clean() {
+    let rig = Rig::new();
+
+    rig.publish(&tree(&[ui::item("a", "one\ntwo\u{0}three")]));
+
+    assert_eq!(rig.entries()[0].title, "onetwothree");
+}
+
 // ---- refusals -----------------------------------------------
 
 /// Publish a good list, then `refused`: the good list stays and one warn
@@ -235,6 +248,14 @@ fn assert_refused_keeps_the_list_of(rig: &Rig, refused: &TreeJson, rule: &str) {
         warn[0].message.contains(rule),
         "{rule}: {}",
         warn[0].message
+    );
+}
+
+#[test]
+fn a_sent_title_that_is_no_clean_line_is_refused_and_the_list_stays() {
+    assert_refused_keeps_the_list(
+        TreeJson::from_json(r#"{"items":[{"item":{"key":"a","title":"one\ntwo"}}]}"#),
+        "catalog.items[0].item.title",
     );
 }
 

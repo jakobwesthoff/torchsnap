@@ -474,30 +474,6 @@ fn a_published_wasm_catalog_matches_like_the_same_mock_catalog() {
 }
 
 #[test]
-fn a_catalog_title_is_cleaned_before_its_highlight_is_matched() {
-    // A zero-width space and a bidi override ahead of the match: the row
-    // draws the cleaned title, so the highlight counts its characters.
-    let mut mock = MockGadget::new("apps");
-    mock.catalog_entries = vec![CatalogEntry {
-        title: "\u{200b}\u{202e}Safari".to_owned(),
-        ..greeting_entry()
-    }];
-    let mock: Arc<dyn Gadget> = Arc::new(mock);
-    let (frecency, _dir) = FrecencyStore::for_tests();
-
-    let hits = catalog_rows(
-        &torchsnap_base::console::testing::quiet_console(),
-        &[mock],
-        &frecency,
-        "saf",
-    );
-
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].inner.title, "Safari");
-    assert_eq!(hits[0].inner.title_positions.0, vec![0, 1, 2]);
-}
-
-#[test]
 fn a_decomposed_title_lights_the_letters_the_query_matched() {
     // Every grapheme of this title starts with an ASCII char, so nucleo
     // reads it byte by byte. The combining acute after `e` is one UTF-16
@@ -3239,7 +3215,7 @@ pub(super) fn rows_of(hits: &Hits) -> Vec<SourcedEntry> {
                     title_positions: Utf16Positions(hits.title_marks(at).into_owned()),
                     subtitle_positions: Utf16Positions(hits.subtitle_marks(at).to_vec()),
                     actions: row.actions.clone(),
-                    title: row.title.into_owned(),
+                    title: row.title.to_owned(),
                 },
             )
         })

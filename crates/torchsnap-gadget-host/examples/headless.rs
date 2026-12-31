@@ -243,7 +243,7 @@ impl HeadlessControl {
                     SnapshotEntry {
                         source: row.source.clone(),
                         id: row.id.clone(),
-                        title: row.title.into_owned(),
+                        title: row.title.to_owned(),
                         subtitle: row.subtitle.map(str::to_owned),
                         icon: None,
                         actions: Vec::new(),
