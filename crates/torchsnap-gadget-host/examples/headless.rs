@@ -410,7 +410,7 @@ fn main() -> anyhow::Result<()> {
     host.start_shortcut_reactor();
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     eprintln!(
-        "{loaded} WASM gadgets loaded, data directory {}",
+        "{loaded} gadgets loaded, data directory {}",
         data_dir.display()
     );
 

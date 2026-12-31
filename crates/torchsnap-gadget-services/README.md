@@ -79,8 +79,9 @@ To add a capability, write its type in `src/caps/`, add a field to
 reaches it through a host import in `torchsnap-gadget-runtime`.
 
 To change the contract with the gadgets, start in `src/host_api/`.
-Every gadget and the WASM bridge implement it, so expect a change there
-to reach several crates.
+The bridge of `torchsnap-gadget-runtime` implements it for every gadget,
+and tests implement it for their fakes, so expect a change there to
+reach several crates.
 
 ## Tests
 

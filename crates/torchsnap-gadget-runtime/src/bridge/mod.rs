@@ -120,11 +120,6 @@ impl WasmGadgetBridge {
     /// Build a `Vec<CapRequest>` from a parsed manifest and its
     /// gadget source. Reads migration SQL files from the source
     /// when `[storage.sql]` is declared.
-    ///
-    /// This is an inherent associated function (not on the
-    /// `Gadget` trait) because WASM cap requests are
-    /// instance-dependent (derived from the manifest), not
-    /// statically known from the type.
     pub fn cap_requests_from_manifest(
         manifest: &Manifest,
         source: &dyn GadgetSource,

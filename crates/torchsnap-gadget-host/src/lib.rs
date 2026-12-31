@@ -2547,9 +2547,8 @@ impl GadgetHost {
     /// Catalog search as a static method so it can run on
     /// `spawn_blocking` without borrowing `&self`.
     ///
-    /// Calls `entries()` on every gadget. A WASM gadget returns the list
-    /// it published last, without a call into the guest; query-only
-    /// gadgets return the default empty list.
+    /// Calls `entries()` on every gadget, which answers with the list it
+    /// published last, without a call into the guest.
     ///
     /// The entries are matched with `ui::Matcher`, the matcher a gadget
     /// ranks its own rows with, so the scores of both sort together. An

@@ -521,9 +521,9 @@ fn already_qualified_url_drops_icon_and_warns() {
 }
 
 #[test]
-fn a_template_icon_of_a_wasm_gadget_drops_the_icon_and_warns() {
-    // Template icons are the host's own gadgets': a WASM gadget must not
-    // name an arbitrary host file through them.
+fn a_template_icon_of_a_gadget_drops_the_icon_and_warns() {
+    // Only a launchable makes a template icon: a gadget must not name an
+    // arbitrary host file through one.
     refusal("torchsnap-template-icon:///etc/secret.svg");
 }
 

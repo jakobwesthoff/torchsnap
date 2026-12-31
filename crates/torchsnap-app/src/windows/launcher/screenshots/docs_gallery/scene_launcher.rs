@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The rows the gadgets answer a query with.
+//! The launcher a scene runs over a real gadget host.
 //!
 //! The picture of a gadget's result row runs the app's launcher over a
 //! real gadget host: the gadgets that a [`Setup`] names, over the made-up

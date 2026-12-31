@@ -373,7 +373,7 @@ pub fn start(
         &context,
         torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     ) {
-        log::error!("WASM gadgets failed to load: {error:#}");
+        log::error!("gadgets failed to load: {error:#}");
     }
     host.initialize_and_start();
     let host = Arc::new(host);

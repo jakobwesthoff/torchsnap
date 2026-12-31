@@ -16,7 +16,7 @@ The types are listed by `rg 'impl .*Gadget for' crates/torchsnap-gadget-host cra
 
 `ScriptedGadget` (`inline_tests.rs`) shows where this wants to go: it already holds an id, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `CrashingGadget` and `FailingStart` its hook, `OrderRecorder` and `StampGadget` its record.
 
-## Why it is worth less than it costs
+## What the many types cost
 
 Each type was the shortest way to the next test at the time. The price is that a test reader meets a new gadget type every few hundred lines and has to read its impl to see which defaults it changes, and that a change to `Gadget` is an edit in every one of them.
 

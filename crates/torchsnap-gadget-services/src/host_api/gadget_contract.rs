@@ -5,26 +5,27 @@
 // =========================================================
 // Gadget contract
 //
-// The trait a gadget implements and the types around it. The
-// WASM bridge implements it for every gadget that ships.
+// The trait the host drives a gadget through, and the types
+// around it. The bridge of `torchsnap-gadget-runtime`
+// implements it for every gadget, and tests implement it for
+// their fakes (ADR 123).
 //
-// Search covers both modes (ADR 0008):
+// Search asks a gadget for two things (ADR 8). `entries()` is
+// a finite list that the host matches with `ui::Matcher`.
+// `search()` gets the query and returns results that carry
+// their scores, for a gadget that makes its answer from what
+// the user types. A query that starts with one of the
+// gadget's `search_prefixes()` goes to that gadget alone.
 //
-// - Catalog gadgets override `entries()` to provide a finite
-//   entry list that the host matches with `ui::Matcher`.
-// - Query gadgets override `search()` (and optionally
-//   `Gadget::search_prefixes()`) to receive the raw query and
-//   return pre-scored results.
-// - Hybrid gadgets override both — the host calls both paths
-//   unconditionally.
+// Every action's command is an opaque string (ADR 6). The
+// bridge passes the component's command strings through, and
+// its `entries()` is the catalog the component published.
+// `Gadget` is object-safe, so the host holds each gadget as an
+// `Arc<dyn Gadget>`.
 //
-// Every action's command is an opaque string (ADR 6). The WASM bridge
-// passes the component's command strings through, and its `entries()` is
-// the catalog the component published. `Gadget` is object-safe, so the
-// host holds each gadget as an `Arc<dyn Gadget>`.
-//
-// Gadgets receive `Arc<ProvisionedCaps>` at construction
-// via the factory-based registration API.
+// `GadgetHost::register_with_caps` builds a gadget's
+// capabilities and hands them to a factory, which constructs
+// the gadget with them.
 // =========================================================
 
 use crate::host_api::search_order::SearchOrder;
@@ -66,8 +67,8 @@ pub trait GadgetEffectSink: Send + Sync {
 
 /// A global keyboard shortcut that a gadget wants to register.
 ///
-/// Fields are owned because a WASM gadget declares its shortcuts in
-/// a manifest read at run time.
+/// Fields are owned because a gadget declares its shortcuts in a
+/// manifest read at run time.
 pub struct GadgetShortcut {
     pub id: String,
     /// Human-readable shortcut name. Settings shows it when another
@@ -83,7 +84,7 @@ pub struct GadgetShortcut {
 // =========================================================
 
 /// The text Settings show for a gadget's failure, carried in an
-/// error chain: what a WASM gadget's `enable()` returned, or the root
+/// error chain: what a gadget's `enable()` returned, or the root
 /// cause of a guest trap. The chain around it keeps the host's
 /// context for the log.
 #[derive(Debug, thiserror::Error)]
@@ -94,13 +95,7 @@ pub struct GadgetMessage(pub String);
 // Gadget Trait
 // =========================================================
 
-/// Unified gadget trait for both catalog and query gadgets.
-///
-/// ## Capability provisioning
-///
-/// Gadgets receive `Arc<ProvisionedCaps>` at construction via
-/// the factory-based registration API. Capabilities are plain
-/// fields on the gadget struct — no `OnceLock`, no `Option`.
+/// A gadget as the host drives it.
 ///
 /// ## Lifecycle
 ///
@@ -110,7 +105,7 @@ pub struct GadgetMessage(pub String);
 /// 3. `initialize_settings()` is called synchronously at startup
 /// 4. `enable()` is called on a background thread if `enabled.<id>`
 ///    is `true` in the settings store
-/// 5. `entries()` / `search()` are called on every search keystroke
+/// 5. `entries()` and `search()` answer the user's searches
 /// 6. `execute()` is called with the triggered action's command
 /// 7. `setting_changed()` is called whenever a key in
 ///    `gadgets.<id>.*` changes at runtime
@@ -125,8 +120,7 @@ pub trait Gadget: Send + Sync {
 
     /// Activate the gadget. Runs on a `spawn_blocking` thread at
     /// startup, and on the thread that delivers the settings change
-    /// when the user turns the gadget on later. Caps are available as
-    /// plain fields on `self`.
+    /// when the user turns the gadget on later.
     ///
     /// Returning `Err` deactivates the gadget: no further calls are
     /// dispatched and its shortcuts are not registered. The host keeps
@@ -236,14 +230,14 @@ pub trait Gadget: Send + Sync {
     }
 
     /// The prefixes the host routes to this gadget while it runs. A shared
-    /// slice, because a WASM gadget reports its own list when it starts and
-    /// the list changes with its runs.
+    /// slice, because a gadget reports its own list when it starts and the
+    /// list changes with its runs.
     fn search_prefixes(&self) -> std::sync::Arc<[String]> {
         std::sync::Arc::from([])
     }
 
     /// The views the gadget runs while it runs, each with the prefix that
-    /// opens it. A WASM gadget describes them when it starts.
+    /// opens it. A gadget describes them when it starts.
     fn views(&self) -> std::sync::Arc<[torchsnap_gadget_ui::ViewInfo]> {
         std::sync::Arc::from([])
     }
