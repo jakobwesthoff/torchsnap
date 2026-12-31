@@ -6,7 +6,7 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [67. Draw one title bar for the auxiliary windows](0067-draw-one-title-bar-for-the-auxiliary-windows.md)
+Amended by [67. Draw one title bar for the auxiliary windows](0067-draw-one-title-bar-for-the-auxiliary-windows.md): the drawn window buttons of the title bar are no tab stops.
 
 ## Context
 

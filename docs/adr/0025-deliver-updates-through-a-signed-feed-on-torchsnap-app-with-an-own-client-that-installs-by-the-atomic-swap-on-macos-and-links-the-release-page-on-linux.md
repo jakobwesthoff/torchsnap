@@ -8,11 +8,11 @@ Accepted
 
 Amends [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
-Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
+Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md): the feed has a signed `linux-x86_64` entry for the AppImage.
 
-Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release-the-linux-files-for-aarch64-next-to-x86-64.md)
+Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release-the-linux-files-for-aarch64-next-to-x86-64.md): the feed also has an entry `linux-aarch64`.
 
-Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md)
+Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md): the Check for Updates entry comes from a WASM gadget that calls `check-for-updates`, and `HostEffect` is gone.
 
 ## Context
 

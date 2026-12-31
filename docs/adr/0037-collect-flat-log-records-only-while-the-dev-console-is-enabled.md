@@ -6,13 +6,13 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [40. Write records at the chosen level to a log file in release builds](0040-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
+Amended by [40. Write records at the chosen level to a log file in release builds](0040-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md): release builds also write records to a log file, whether the console is on or off.
 
-Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md): a schedule has no console thread of its own any more, and a timer's tick stays in the thread `timer:<key>`.
 
-Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md): what a gadget prints to stdout or stderr becomes its console records.
 
-Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md)
+Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md): the call `open-developer-tools` replaces the host effect that opened the console, and the app ignores it while the console is off.
 
 ## Context
 

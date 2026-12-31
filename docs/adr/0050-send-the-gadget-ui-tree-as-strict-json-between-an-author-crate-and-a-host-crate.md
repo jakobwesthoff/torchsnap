@@ -8,11 +8,13 @@ Accepted
 
 Amends [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
 
-Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
+Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md): the tree is made of layout primitives, and components in `torchsnap-ui-kit` build everything above them.
 
-Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md): a catalog may hold 20,000 entries and a search answer 1,024 rows, each with caps of its own.
 
-Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md)
+Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md): an unknown field of a row is ignored, while primitives and actions still refuse one.
+
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md): the crate of the built-in gadgets is gone, so its tests no longer depend on `torchsnap-gadget-ui-host`.
 
 ## Context
 

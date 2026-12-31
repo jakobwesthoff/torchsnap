@@ -6,11 +6,11 @@ Date: 2026-04-19
 
 Accepted
 
-Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md): `http` has a `start` and a `take` call with records of its own, and a relative path is an `invalid-path`.
 
-Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
+Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md): a gadget that imports `opener` or `http` without its permission is refused at load.
 
-Amended by [112. Name each URL scheme a gadget opens and refuse the file scheme](0112-name-each-url-scheme-a-gadget-opens-and-refuse-the-file-scheme.md)
+Amended by [112. Name each URL scheme a gadget opens and refuse the file scheme](0112-name-each-url-scheme-a-gadget-opens-and-refuse-the-file-scheme.md): a gadget names every URL scheme it opens, as `"*"` and `file` are refused.
 
 ## Context
 

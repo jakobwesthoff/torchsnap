@@ -6,9 +6,9 @@ Date: 2026-03-28
 
 Accepted
 
-Amended by [2. Open windows through a registry that presents, fades and closes them by kind](0002-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md)
+Amended by [2. Open windows through a registry that presents, fades and closes them by kind](0002-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md): the launcher window is closed when it hides, after a fade-out, and not shrunk.
 
-Amended by [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md)
+Amended by [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md): the window has 16 points more room above the mascot, so that snow fits on it.
 
 ## Context
 

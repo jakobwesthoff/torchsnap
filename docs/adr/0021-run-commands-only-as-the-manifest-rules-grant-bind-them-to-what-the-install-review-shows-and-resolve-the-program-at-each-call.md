@@ -10,11 +10,11 @@ Amends [18. Distribute gadgets as archives, bundled or installed through a revie
 
 Amends [19. Bound a gadget by its component imports and manifest permissions, guard its paths and defer signing](0019-bound-a-gadget-by-its-component-imports-and-manifest-permissions-guard-its-paths-and-defer-signing.md)
 
-Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md): `command` is an interface of its own with `start` and `take`, and a result has `output-incomplete` and no `timed-out`.
 
-Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
+Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md): a command's time, output and input have limits from the host and from its rule.
 
-Amended by [90. Hand the gadget host its directories as a value and its services once](0090-hand-the-gadget-host-its-directories-as-a-value-and-its-services-once.md)
+Amended by [90. Hand the gadget host its directories as a value and its services once](0090-hand-the-gadget-host-its-directories-as-a-value-and-its-services-once.md): the command capability gets Torchsnap's own directories from `AppDirs::own_dirs`, as `HostServices::own_dirs` is gone.
 
 ## Context
 

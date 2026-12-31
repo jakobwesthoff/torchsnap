@@ -6,7 +6,7 @@ Date: 2026-10-02
 
 Accepted
 
-Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
+Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md): `tools/build-dmg` puts the committed TIFF into the image with dmgbuild, which is pinned and scripts no Finder.
 
 ## Context
 

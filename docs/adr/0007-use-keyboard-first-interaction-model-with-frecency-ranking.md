@@ -6,9 +6,9 @@ Date: 2026-03-25
 
 Accepted
 
-Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md): the frecency store deletes events older than 90 days every 30 minutes, not only at start.
 
-Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md): keys stand in tables with a column for macOS and one for Linux, and the pointer selects a row only when it moved to another one.
 
 ## Context
 

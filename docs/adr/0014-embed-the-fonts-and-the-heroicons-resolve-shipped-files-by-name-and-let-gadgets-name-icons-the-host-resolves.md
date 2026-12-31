@@ -6,15 +6,15 @@ Date: 2026-04-05
 
 Accepted
 
-Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md): the permission to show application icons is named `app-icons`.
 
-Amended by [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-from-torchsnap-mascot-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
+Amended by [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-from-torchsnap-mascot-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md): the mascot set lies in `assets/mascot/` and ships as one file, `mascots.pack`.
 
-Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
+Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md): Linux finds the shipped files in `share/torchsnap` next to `bin`, an emoji font among them.
 
-Amended by [94. Keep the list of the macOS bundle's resources in the packaging file alone](0094-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md)
+Amended by [94. Keep the list of the macOS bundle's resources in the packaging file alone](0094-keep-the-list-of-the-macos-bundle-s-resources-in-the-packaging-file-alone.md): `REQUIRED_RESOURCES` is gone, and `required-resources.txt` alone lists the files of the macOS bundle.
 
-Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
+Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md): each origin of an icon has a type of its own, and the `torchsnap-favicon://` form is gone.
 
 ## Context
 

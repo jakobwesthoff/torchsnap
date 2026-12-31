@@ -12,9 +12,9 @@ Amends [4. Keep the app Accessory by default and offer Show in Dock](0004-keep-t
 
 Amends [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
 
-Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md)
+Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md): the `Features` flags of the system commands differ from one session to the next.
 
-Amended by [109. Put a desktop's own way first where the general way does the wrong thing](0109-put-a-desktop-s-own-way-first-where-the-general-way-does-the-wrong-thing.md)
+Amended by [109. Put a desktop's own way first where the general way does the wrong thing](0109-put-a-desktop-s-own-way-first-where-the-general-way-does-the-wrong-thing.md): a desktop's own way goes before the general one where the general one does the wrong thing.
 
 ## Context
 

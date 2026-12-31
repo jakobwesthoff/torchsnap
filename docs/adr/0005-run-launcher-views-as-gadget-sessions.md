@@ -12,13 +12,13 @@ Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run
 
 Amends [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
-Amended by [15. Settings pages are data, gadget settings are declared in the manifest and a gadget's view can stand on its page](0015-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest-and-a-gadget-s-view-can-stand-on-its-page.md)
+Amended by [15. Settings pages are data, gadget settings are declared in the manifest and a gadget's view can stand on its page](0015-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest-and-a-gadget-s-view-can-stand-on-its-page.md): a view can also stand on a gadget's settings page.
 
-Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md): keys come from tables with a column for macOS and one for Linux, and a held Return no longer confirms a dialog.
 
-Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md): a view can send lists of any length as excerpts, and draw grids, images, markdown and a detail pane.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): no gadget is native any more, so every view comes from a WASM gadget.
 
 ## Context
 

@@ -10,6 +10,8 @@ Amends [12. Let the host own a gadget's enable state, show a failed start and tu
 
 Amends [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md)
 
+Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
+
 ## Context
 
 A gadget crashes when a call into it traps or runs past one of its limits.

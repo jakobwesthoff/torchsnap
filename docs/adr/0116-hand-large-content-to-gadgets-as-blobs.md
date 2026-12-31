@@ -52,6 +52,7 @@ The SDK wraps the resource in `blobs::Blob`, with `Read` and `Seek` through
 
 ## Consequences
 
+- The gadget API is 0.19. A gadget built for 0.18 no longer loads.
 - A gadget can hold content far larger than its memory and read any part of
   it.
 - A blob over 48 MiB cannot come from the constructor, so large content

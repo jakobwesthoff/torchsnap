@@ -6,15 +6,17 @@ Date: 2026-03-27
 
 Accepted
 
-Amended by [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amended by [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md): a gadget starts from fresh state each time it is turned on, so what has to outlive that belongs in its database.
 
-Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
+Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md): a gadget's SQL has limits on time, memory, result size and file size, and only listed pragmas and functions run.
 
-Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md): `sql-storage` gets `execute-batch` and a `transaction` that the host rolls back when the gadget drops it.
 
-Amended by [117. Overwrite deleted content in gadget databases](0117-overwrite-deleted-content-in-gadget-databases.md)
+Amended by [117. Overwrite deleted content in gadget databases](0117-overwrite-deleted-content-in-gadget-databases.md): deleted content in a gadget's database is overwritten with zeros.
 
-Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md): a gadget can store large binary content in its database, as blobs in tables of the host.
+
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md): the clipboard history is a gadget with a database of its own, and the host keeps no store for it.
 
 ## Context
 

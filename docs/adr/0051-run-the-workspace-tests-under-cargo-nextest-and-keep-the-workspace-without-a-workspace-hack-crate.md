@@ -6,7 +6,7 @@ Date: 2026-11-25
 
 Accepted
 
-Amended by [55. Run the screenshot tests with the other tests in nextest groups and leave them out of CI by a profile](0055-run-the-screenshot-tests-with-the-other-tests-in-nextest-groups-and-leave-them-out-of-ci-by-a-profile.md)
+Amended by [55. Run the screenshot tests with the other tests in nextest groups and leave them out of CI by a profile](0055-run-the-screenshot-tests-with-the-other-tests-in-nextest-groups-and-leave-them-out-of-ci-by-a-profile.md): the screenshot tests run with all others, two at a time, and a nextest profile can leave them out.
 
 ## Tests under cargo-nextest
 

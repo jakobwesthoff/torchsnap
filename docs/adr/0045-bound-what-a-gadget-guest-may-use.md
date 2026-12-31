@@ -12,15 +12,17 @@ Amends [18. Distribute gadgets as archives, bundled or installed through a revie
 
 Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
-Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md): the rows of a batch count against the hostcall fuel, and a file of any length can be read in parts of 16 MiB.
 
-Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md): a gadget's stdout and stderr go to its console records and never block the call.
 
-Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md)
+Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md): a gadget whose call ran past its limit starts again by itself, and only the fourth crash within an hour turns it off.
 
-Amended by [118. Let a vacuum run without a time limit](0118-let-a-vacuum-run-without-a-time-limit.md)
+Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md): blobs let a gadget use content larger than its memory, with at most 1 GiB handed to one instance.
 
-Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+Amended by [118. Let a vacuum run without a time limit](0118-let-a-vacuum-run-without-a-time-limit.md): the time of a `VACUUM` no longer counts against the call's limit, except in a call that a turn-off waits for.
+
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md): the database also holds the host's blob tables, and a blob read past its deadline does not make the database unusable.
 
 ## Context
 

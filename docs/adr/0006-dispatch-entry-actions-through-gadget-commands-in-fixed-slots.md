@@ -10,11 +10,11 @@ Amends [8. Route a search to the catalog and to every gadget, and stream the ans
 
 Amends [22. Manage ZeroTier networks from a query-driven gadget](0022-manage-zerotier-networks-from-a-query-driven-gadget.md)
 
-Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
+Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md): the answer to an action is a list of effects, such as `dismiss` or `open-settings`.
 
-Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md): the slot keys come from one table for both systems, and a key held down runs its slot once.
 
-Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md): an action reaches the gadget only as an event of `gadget-events.update`, as the older interfaces are gone.
 
 ## Context
 

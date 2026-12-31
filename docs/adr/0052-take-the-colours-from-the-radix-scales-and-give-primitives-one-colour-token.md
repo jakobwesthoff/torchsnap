@@ -6,7 +6,7 @@ Date: 2026-11-27
 
 Accepted
 
-Amended by [110. Paint the selected row in dark mode in a warm grey](0110-paint-the-selected-row-in-dark-mode-in-a-warm-grey.md)
+Amended by [110. Paint the selected row in dark mode in a warm grey](0110-paint-the-selected-row-in-dark-mode-in-a-warm-grey.md): the selected row in dark mode is neutral 6 with a fifth of accent 6 over it.
 
 ## Context
 

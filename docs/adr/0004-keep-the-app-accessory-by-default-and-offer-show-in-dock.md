@@ -6,7 +6,7 @@ Date: 2026-03-24
 
 Accepted
 
-Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
+Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md): the app's activation and Dock policy are calls of the trait `AppActivation`, one of the four traits that replace `NativeWindow`.
 
 ## Context
 

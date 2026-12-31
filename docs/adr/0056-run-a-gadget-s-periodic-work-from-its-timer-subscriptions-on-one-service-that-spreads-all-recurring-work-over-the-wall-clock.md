@@ -18,6 +18,8 @@ Amends [37. Collect flat log records only while the dev console is enabled](0037
 
 Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md): the clipboard history deletes expired copies from a gadget timer, and the host has no job for it.
+
 ## Context
 
 A gadget had two ways to get called periodically. A timer in its code,

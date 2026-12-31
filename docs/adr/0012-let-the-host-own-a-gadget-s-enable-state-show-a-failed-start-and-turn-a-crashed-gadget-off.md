@@ -8,15 +8,15 @@ Accepted
 
 Amends [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
 
-Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md): a crash stops the gadget's timers with its lane, as there is no scheduler to stop.
 
-Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md)
+Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md): `GadgetHost::status` offers one status record per gadget as a watch channel, in place of `enable_failures`.
 
-Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md)
+Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md): the Torchsnap Commands gadget cannot be turned off, and the host sets its `enabled.<id>` to true at every start.
 
-Amended by [108. Wait for the disable of every running gadget at exit](0108-wait-for-the-disable-of-every-running-gadget-at-exit.md)
+Amended by [108. Wait for the disable of every running gadget at exit](0108-wait-for-the-disable-of-every-running-gadget-at-exit.md): the exit waits for the `disable()` of every running gadget, and `Gadget::has_disable` is gone.
 
-Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md)
+Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md): a crashed gadget starts again by itself, and only its fourth crash within an hour turns it off.
 
 ## Context
 

@@ -18,13 +18,15 @@ Amends [48. Draw large collections, grids, details and images in launcher views]
 
 Amends [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
 
-Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
+Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md): a view runs as a session with `open`, `update`, `view`, `subscriptions` and `close`, and Escape follows the mode the user picks.
 
-Amended by [49. Let the layout engine size everything drawn inside the window](0049-let-the-layout-engine-size-everything-drawn-inside-the-window.md)
+Amended by [49. Let the layout engine size everything drawn inside the window](0049-let-the-layout-engine-size-everything-drawn-inside-the-window.md): the host computes no size that the layout engine can produce, and a view gets the whole area when its root asks for it.
 
-Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md): a search answer may hold 1,024 rows, not 512, and has caps of its own.
 
-Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md)
+Amended by [111. Ignore a field of a row the host does not know](0111-ignore-a-field-of-a-row-the-host-does-not-know.md): the host ignores an unknown field of a row, while primitives and actions still refuse one.
+
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): no gadget is native any more, so a display name is compared only with "Torchsnap" and the bundled and installed gadgets.
 
 ## Context
 

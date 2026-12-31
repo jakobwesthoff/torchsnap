@@ -10,19 +10,19 @@ Amends [6. Dispatch entry actions through gadget commands in fixed slots](0006-d
 
 Amends [20. Gate opener and HTTP calls by manifest allowlists and leave a gadget's own assets ungated](0020-gate-opener-and-http-calls-by-manifest-allowlists-and-leave-a-gadget-s-own-assets-ungated.md)
 
-Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
+Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md): a search answers with two trees, the rows and an inline view, and gadget UI is made of layout primitives.
 
-Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md): the old interfaces of the gadget package are gone, and a gadget's prefixes come from `query.describe`.
 
-Amended by [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
+Amended by [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md): the UI tree is JSON text with one serde type per primitive, and the check against the released copy leaves it out.
 
-Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md): `http` and `command` are interfaces of their own, effects are one flat list, and no record ends in a property list before 1.0.
 
-Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md): the gadget API moves from 0.16 to 0.17, as `clipboard.write` replaces `write-text`.
 
-Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
+Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md): the gadget API moves from 0.17 to 0.18, as an icon names its origin by type.
 
-Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md)
+Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md): the interface `blobs` hands large content to gadgets and needs no permission, and the gadget API moves from 0.18 to 0.19.
 
 ## Context
 

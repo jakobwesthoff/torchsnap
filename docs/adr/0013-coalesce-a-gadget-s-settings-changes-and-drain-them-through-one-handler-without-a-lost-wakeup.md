@@ -6,7 +6,7 @@ Date: 2026-04-05
 
 Accepted
 
-Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
+Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md): the app writes a setting 150 ms after its last change, so a rapid series reaches the dispatcher as one value.
 
 ## Context
 

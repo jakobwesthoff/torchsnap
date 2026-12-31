@@ -12,7 +12,7 @@ Amends [16. Give the gadget API its shape and name the manifest ids and permissi
 
 Amends [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
 
-Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
+Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md): a view has a prefix of its own, which also comes from code and stands in the table of bundled prefixes.
 
 ## Context
 

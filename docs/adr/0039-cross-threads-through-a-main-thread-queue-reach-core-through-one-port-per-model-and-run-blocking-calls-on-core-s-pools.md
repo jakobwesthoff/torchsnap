@@ -10,17 +10,17 @@ Amends [3. Keep settings in one store that announces every change, and migrate o
 
 Amends [13. Coalesce a gadget's settings changes and drain them through one handler without a lost wakeup](0013-coalesce-a-gadget-s-settings-changes-and-drain-them-through-one-handler-without-a-lost-wakeup.md)
 
-Amended by [12. Let the host own a gadget's enable state, show a failed start and turn a crashed gadget off](0012-let-the-host-own-a-gadget-s-enable-state-show-a-failed-start-and-turn-a-crashed-gadget-off.md)
+Amended by [12. Let the host own a gadget's enable state, show a failed start and turn a crashed gadget off](0012-let-the-host-own-a-gadget-s-enable-state-show-a-failed-start-and-turn-a-crashed-gadget-off.md): core also writes `enabled.<id>`, when it turns a crashed gadget off.
 
-Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md): a gadget gets two of the image pool's three threads, and a picture that decodes for 15 seconds counts as hung.
 
-Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md)
+Amended by [91. Keep one status record per gadget in the host and offer it as a watch channel](0091-keep-one-status-record-per-gadget-in-the-host-and-offer-it-as-a-watch-channel.md): the adapters read one status record per gadget from a watch channel, and `HostServices::emit` is gone.
 
-Amended by [95. Return a handle from a port call that opens something with a lifetime](0095-return-a-handle-from-a-port-call-that-opens-something-with-a-lifetime.md)
+Amended by [95. Return a handle from a port call that opens something with a lifetime](0095-return-a-handle-from-a-port-call-that-opens-something-with-a-lifetime.md): a port call that opens a search or a view returns a handle, which ends it when dropped.
 
-Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
+Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md): an icon's type says whether it came from the host's icon cache, and `LauncherPort::is_host_icon` is gone.
 
-Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md): applications and settings panes open through the interface `launchables`, within the deadline of the gadget's call.
 
 ## Context
 

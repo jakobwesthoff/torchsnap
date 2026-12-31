@@ -8,11 +8,11 @@ Accepted
 
 Builds on [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
-Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
+Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md): a new catalog is matched against the query on screen, not only from the next key press on.
 
-Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
+Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md): a catalog holds at most 20,000 entries, not 512, and has caps of its own.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): `entries()` answers from the published catalog for every gadget, as there are no native ones.
 
 ## Context
 

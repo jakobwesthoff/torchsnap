@@ -6,7 +6,7 @@ Date: 2026-03-24
 
 Accepted
 
-Amended by [71. Consolidate and renumber accepted ADRs only by exception and by explicit decision](0071-consolidate-and-renumber-accepted-adrs-only-by-exception-and-by-explicit-decision.md)
+Amended by [71. Consolidate and renumber accepted ADRs only by exception and by explicit decision](0071-consolidate-and-renumber-accepted-adrs-only-by-exception-and-by-explicit-decision.md): accepted ADRs were merged and renumbered in four rounds, and a further round needs a decision of its own.
 
 ## Context
 

@@ -6,9 +6,9 @@ Date: 2026-11-16
 
 Accepted
 
-Amended by [87. Add an error context where it tells something the callee does not](0087-add-an-error-context-where-it-tells-something-the-callee-does-not.md)
+Amended by [87. Add an error context where it tells something the callee does not](0087-add-an-error-context-where-it-tells-something-the-callee-does-not.md): a context is added only where it tells something the called function does not.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): no gadget is registered from code, so there is no failed registration to record.
 
 ## Context
 

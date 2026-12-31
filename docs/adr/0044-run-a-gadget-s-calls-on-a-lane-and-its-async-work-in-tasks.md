@@ -8,19 +8,19 @@ Accepted
 
 Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
-Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
+Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md): an open view is a session with events of its own on the lane, at most 8 for a gadget.
 
-Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md): one service spreads the gadgets' timers over the wall clock, and the `scheduled` event is gone.
 
-Amended by [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
+Amended by [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md): a settings action carries a stamp, and opening or copying needs a user action in the last 30 seconds.
 
-Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md)
+Amended by [99. Ship the system commands as a gadget over a system-actions interface](0099-ship-the-system-commands-as-a-gadget-over-a-system-actions-interface.md): the actions of the computer are requests in the same table as HTTP requests and commands.
 
-Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
+Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md): a newly published catalog is matched against the query on screen, at most once in 250 ms.
 
-Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md): a gadget can subscribe to the clipboard and gets the event `clipboard-changed` for each copy.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): a view's tasks always run inside its component, and the `send-tasks` feature is gone.
 
 ## Context
 

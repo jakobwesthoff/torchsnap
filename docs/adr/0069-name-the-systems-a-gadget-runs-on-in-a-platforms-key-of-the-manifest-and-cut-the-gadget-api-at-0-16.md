@@ -6,9 +6,9 @@ Date: 2026-12-11
 
 Accepted
 
-Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md): the clipboard history runs on Linux too, and no built-in gadget names its systems.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): a gadget names its systems only in its manifest, as none is registered from code.
 
 ## Context
 

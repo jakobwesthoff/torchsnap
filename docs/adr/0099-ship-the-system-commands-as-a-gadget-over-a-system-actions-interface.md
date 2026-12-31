@@ -10,9 +10,9 @@ Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run
 
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
-Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md)
+Amended by [101. Offer each system command on Linux where the session has a way for it](0101-offer-each-system-command-on-linux-where-the-session-has-a-way-for-it.md): Linux offers the actions too, each where the session has a way for it.
 
-Amended by [103. Let gadgets read and set dark mode through an interface of its own](0103-let-gadgets-read-and-set-dark-mode-through-an-interface-of-its-own.md)
+Amended by [103. Let gadgets read and set dark mode through an interface of its own](0103-let-gadgets-read-and-set-dark-mode-through-an-interface-of-its-own.md): `toggle-dark-mode` is no longer an action of `system-actions`, as dark mode has an interface of its own, which needs no recent user action.
 
 ## Context
 

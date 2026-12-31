@@ -8,11 +8,11 @@ Accepted
 
 Amends [11. Size the launcher window to its card and place the card in the work area of the screen under the cursor](0011-size-the-launcher-window-to-its-card-and-place-the-card-in-the-work-area-of-the-screen-under-the-cursor.md)
 
-Amended by [80. Let the falling snow end below the card](0080-let-the-falling-snow-end-below-the-card.md)
+Amended by [80. Let the falling snow end below the card](0080-let-the-falling-snow-end-below-the-card.md): the flakes end 120 points below the card, not at the window's lower side.
 
-Amended by [82. Let a window show something before it fades out](0082-let-a-window-show-something-before-it-fades-out.md)
+Amended by [82. Let a window show something before it fades out](0082-let-a-window-show-something-before-it-fades-out.md): full snow slides off when the launcher closes, if its switch in Settings is on, and no longer at the next opening.
 
-Amended by [83. Let it snow for two months](0083-let-it-snow-for-two-months.md)
+Amended by [83. Let it snow for two months](0083-let-it-snow-for-two-months.md): it snows for two months, in December and January, or in June and July in the south.
 
 ## Context
 

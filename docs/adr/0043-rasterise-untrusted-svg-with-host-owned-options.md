@@ -6,7 +6,7 @@ Date: 2026-11-17
 
 Accepted
 
-Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md): pictures decode on a shared pool of three threads, of which a gadget gets two.
 
 ## Context
 

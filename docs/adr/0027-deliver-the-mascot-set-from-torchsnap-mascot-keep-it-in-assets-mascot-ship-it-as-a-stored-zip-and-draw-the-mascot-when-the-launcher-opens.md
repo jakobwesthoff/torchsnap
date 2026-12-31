@@ -8,9 +8,9 @@ Accepted
 
 Amends [14. Embed the fonts and the Heroicons, resolve shipped files by name and let gadgets name icons the host resolves](0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md)
 
-Amended by [28. Describe mascot groups and occasions in the mascot data and pick the mascot by character in two layers](0028-describe-mascot-groups-and-occasions-in-the-mascot-data-and-pick-the-mascot-by-character-in-two-layers.md)
+Amended by [28. Describe mascot groups and occasions in the mascot data and pick the mascot by character in two layers](0028-describe-mascot-groups-and-occasions-in-the-mascot-data-and-pick-the-mascot-by-character-in-two-layers.md): a draw picks an occasion or the all-year pool first, then a character, then one of its variants.
 
-Amended by [29. Ship the app icon as an Icon Composer asset catalog](0029-ship-the-app-icon-as-an-icon-composer-asset-catalog.md)
+Amended by [29. Ship the app icon as an Icon Composer asset catalog](0029-ship-the-app-icon-as-an-icon-composer-asset-catalog.md): the bundle also gets the app icon, an asset catalog compiled from a candidate in `assets/app-icon/`.
 
 ## Context
 

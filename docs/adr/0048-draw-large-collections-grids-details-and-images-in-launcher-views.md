@@ -12,11 +12,11 @@ Amends [39. Cross threads through a main-thread queue, reach core through one po
 
 Amends [43. Rasterise untrusted SVG with host-owned options](0043-rasterise-untrusted-svg-with-host-owned-options.md)
 
-Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
+Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md): a view is a tree of layout primitives, such as `virtual_list` and `virtual_grid`, and shared components build on them.
 
-Amended by [121. Show a stored blob as a picture](0121-show-a-stored-blob-as-a-picture.md)
+Amended by [121. Show a stored blob as a picture](0121-show-a-stored-blob-as-a-picture.md): a view can show a picture that is stored as a blob in the gadget's database.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): only the SDK logs the node count of a tree the host refuses, as there are no native views.
 
 ## Context
 

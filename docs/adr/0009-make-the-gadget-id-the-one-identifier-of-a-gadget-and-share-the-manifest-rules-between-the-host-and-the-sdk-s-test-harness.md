@@ -6,11 +6,11 @@ Date: 2026-03-27
 
 Accepted
 
-Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md): a manifest with a `[schedules]` table is refused, as periodic work runs from `Sub::every`.
 
-Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md): a gadget's compiled code lies in the app's cache directory, not in `gadget-home/<id>/`.
 
-Amended by [89. Import the manifest crate by its own name in the host logic](0089-import-the-manifest-crate-by-its-own-name-in-the-host-logic.md)
+Amended by [89. Import the manifest crate by its own name in the host logic](0089-import-the-manifest-crate-by-its-own-name-in-the-host-logic.md): the host logic imports `torchsnap-gadget-manifest` by its own name, and only `torchsnap-base` re-exports parts of it.
 
 ## Context
 

@@ -16,11 +16,11 @@ Amends [30. Commit the outputs of unpinned asset tools with their sources](0030-
 
 Amends [31. Rebuild the app only when its inputs changed](0031-rebuild-the-app-only-when-its-inputs-changed.md)
 
-Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap-on-macos-and-links-the-release-page-on-linux.md)
+Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap-on-macos-and-links-the-release-page-on-linux.md): an installed app updates through Torchsnap's own client, which checks the signed archive and swaps the bundle.
 
-Amended by [63. Run helper work in helper processes of one generic kind and compile gadget components in one](0063-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
+Amended by [63. Run helper work in helper processes of one generic kind and compile gadget components in one](0063-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md): the bundle also holds the helper programs, each signed on its own without entitlements.
 
-Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
+Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md): a release also carries the Linux files, an AppImage and a tarball built in a container.
 
 ## Context
 

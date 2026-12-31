@@ -6,7 +6,7 @@ Date: 2026-10-23
 
 Accepted
 
-Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
+Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md): a release build compiles into a target directory in `/private/tmp`, so it compiles everything again when the system empties that folder.
 
 ## Context
 

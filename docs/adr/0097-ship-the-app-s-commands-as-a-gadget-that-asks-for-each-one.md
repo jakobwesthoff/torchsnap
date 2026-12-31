@@ -12,7 +12,7 @@ Amends [37. Collect flat log records only while the dev console is enabled](0037
 
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
-Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md)
+Amended by [100. Keep the gadget with the app's commands always on](0100-keep-the-gadget-with-the-app-s-commands-always-on.md): the user can't turn the gadget off.
 
 ## Context
 

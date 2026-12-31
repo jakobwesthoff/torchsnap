@@ -6,7 +6,7 @@ Date: 2026-04-30
 
 Accepted
 
-Amended by [6. Dispatch entry actions through gadget commands in fixed slots](0006-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md)
+Amended by [6. Dispatch entry actions through gadget commands in fixed slots](0006-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md): the actions of a network are commands in fixed slots, and a missing token leads to the settings through the effect `open-settings`.
 
 ## Context
 

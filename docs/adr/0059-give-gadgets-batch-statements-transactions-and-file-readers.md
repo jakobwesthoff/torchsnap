@@ -10,11 +10,11 @@ Amends [10. Give every gadget its own SQL database and file storage, confined to
 
 Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
-Amended by [62. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it](0062-refuse-a-gadget-s-calls-after-sqlite-rolled-back-its-transaction-until-the-gadget-ends-it.md)
+Amended by [62. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it](0062-refuse-a-gadget-s-calls-after-sqlite-rolled-back-its-transaction-until-the-gadget-ends-it.md): after SQLite rolled a transaction back by itself, every call fails until the gadget ends the transaction.
 
-Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md)
+Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md): a `Transaction` lends its `SqlHandle`, so one function runs on a connection and in a transaction.
 
-Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md)
+Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md): a transaction can also store and delete blobs.
 
 ## Context
 

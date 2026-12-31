@@ -6,11 +6,11 @@ Date: 2026-10-23
 
 Accepted
 
-Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
+Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md): the launcher's state comes from the GPUI window instead of the React frontend.
 
-Amended by [66. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0066-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
+Amended by [66. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0066-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md): the sockets lie in one run directory, and a lock held for the app's lifetime decides which process is the primary.
 
-Amended by [93. Report no target monitor in the control status](0093-report-no-target-monitor-in-the-control-status.md)
+Amended by [93. Report no target monitor in the control status](0093-report-no-target-monitor-in-the-control-status.md): the reply of `status` has no `target_monitor`.
 
 ## Context
 

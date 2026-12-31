@@ -6,11 +6,11 @@ Date: 2026-03-24
 
 Accepted
 
-Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
+Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md): the TypeScript settings layer and its events between windows are gone, and the Rust store stays.
 
-Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
+Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md): only `SettingsModel` writes the user's changes, 150 ms after the last one, through one ordered writer.
 
-Amended by [72. Give the gadgets of Torchsnap ids under its domain and move their state to the new ids once at start](0072-give-the-gadgets-of-torchsnap-ids-under-its-domain-and-move-their-state-to-the-new-ids-once-at-start.md)
+Amended by [72. Give the gadgets of Torchsnap ids under its domain and move their state to the new ids once at start](0072-give-the-gadgets-of-torchsnap-ids-under-its-domain-and-move-their-state-to-the-new-ids-once-at-start.md): the settings of renamed gadgets move to the new ids at start, outside `migrations/`.
 
 ## Context
 

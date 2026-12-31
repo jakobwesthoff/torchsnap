@@ -8,7 +8,7 @@ Accepted
 
 Amends [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
-Amended by [84. Drop the geometry rule that bans the word room](0084-drop-the-geometry-rule-that-bans-the-word-room.md)
+Amended by [84. Drop the geometry rule that bans the word room](0084-drop-the-geometry-rule-that-bans-the-word-room.md): rule G2, which refused the word `room`, is gone.
 
 ## Context
 

@@ -6,13 +6,19 @@ Date: 2026-12-31
 
 Accepted
 
+Amends [10. Give every gadget its own SQL database and file storage, confined to its own state directory](0010-give-every-gadget-its-own-sql-database-and-file-storage-confined-to-its-own-state-directory.md)
+
+Amends [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
+
+Amends [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+
 Amends [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
 
 Amends [86. Keep the crate and dependency tables in the architecture test](0086-keep-the-crate-and-dependency-tables-in-the-architecture-test.md)
 
 Amends [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
 
-Amended by [124. Leave out a copy that is a part of the newest entry](0124-leave-out-a-copy-that-is-a-part-of-the-newest-entry.md)
+Amended by [124. Leave out a copy that is a part of the newest entry](0124-leave-out-a-copy-that-is-a-part-of-the-newest-entry.md): a copy that is only a part of the newest entry adds no entry.
 
 ## Context
 

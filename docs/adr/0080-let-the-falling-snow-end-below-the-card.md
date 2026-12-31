@@ -8,7 +8,7 @@ Accepted
 
 Amends [78. Let it snow in the launcher as an ornament of its own](0078-let-it-snow-in-the-launcher-as-an-ornament-of-its-own.md)
 
-Amended by [81. Fade the flakes below a shrunk card where they are](0081-fade-the-flakes-below-a-shrunk-card-where-they-are.md)
+Amended by [81. Fade the flakes below a shrunk card where they are](0081-fade-the-flakes-below-a-shrunk-card-where-they-are.md): the edge no longer glides when the card changes its height, and the flakes below it fade where they are.
 
 ## Context
 

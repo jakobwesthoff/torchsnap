@@ -6,15 +6,15 @@ Date: 2026-04-17
 
 Accepted
 
-Amended by [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md)
+Amended by [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md): the install review shows every permission of an archive before it is installed.
 
-Amended by [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
+Amended by [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md): a gadget can run programs, but only as the command rules of its manifest allow.
 
-Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
+Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md): a gadget describes its UI as a tree that the host checks and draws, and the paths of a `[frontend]` table are not read.
 
-Amended by [114. Keep Torchsnap's own files out of the filesystem permission](0114-keep-torchsnap-s-own-files-out-of-the-filesystem-permission.md)
+Amended by [114. Keep Torchsnap's own files out of the filesystem permission](0114-keep-torchsnap-s-own-files-out-of-the-filesystem-permission.md): the filesystem permission does not reach Torchsnap's own directories, except the gadget's own state and package.
 
-Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md): a gadget with the permission `clipboard-watch` can read what the user copies.
 
 ## Context
 

@@ -12,7 +12,7 @@ Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest
 
 Builds on [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
-Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md)
+Amended by [92. Lend the SqlHandle from a SQL transaction and give a job's step the Transaction](0092-lend-the-sqlhandle-from-a-sql-transaction-and-give-a-job-s-step-the-transaction.md): `Tx` is gone, and a job's steps get the `Transaction`, which they cannot commit.
 
 ## Context
 

@@ -12,17 +12,17 @@ Amends [8. Route a search to the catalog and to every gadget, and stream the ans
 
 Amends [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
 
-Amended by [74. Keep the clipboard implementations of macOS and Linux in a crate of their own](0074-keep-the-clipboard-implementations-of-macos-and-linux-in-a-crate-of-their-own.md)
+Amended by [74. Keep the clipboard implementations of macOS and Linux in a crate of their own](0074-keep-the-clipboard-implementations-of-macos-and-linux-in-a-crate-of-their-own.md): the clipboard code of macOS and Linux is the crate `torchsnap-clipboard`, which depends on no other crate of the family.
 
-Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md): one platform service watches and writes the clipboard, and the port `ClipboardOrigin` is gone.
 
-Amended by [76. Let the core crates use the shortcut type of global-hotkey for now](0076-let-the-core-crates-use-the-shortcut-type-of-global-hotkey-for-now.md)
+Amended by [76. Let the core crates use the shortcut type of global-hotkey for now](0076-let-the-core-crates-use-the-shortcut-type-of-global-hotkey-for-now.md): the core crates may use the shortcut type of `global-hotkey`, although it brings system libraries with it.
 
-Amended by [85. Drop the list of allowed size constants and the ceiling on raw spacing](0085-drop-the-list-of-allowed-size-constants-and-the-ceiling-on-raw-spacing.md)
+Amended by [85. Drop the list of allowed size constants and the ceiling on raw spacing](0085-drop-the-list-of-allowed-size-constants-and-the-ceiling-on-raw-spacing.md): the list of allowed size constants and the ceiling on raw spacing are gone.
 
-Amended by [86. Keep the crate and dependency tables in the architecture test](0086-keep-the-crate-and-dependency-tables-in-the-architecture-test.md)
+Amended by [86. Keep the crate and dependency tables in the architecture test](0086-keep-the-crate-and-dependency-tables-in-the-architecture-test.md): the architecture test alone holds the table of the crates and their dependencies.
 
-Amended by [126. Keep plain data types described on both sides of the platform border](0126-keep-plain-data-types-described-on-both-sides-of-the-platform-border.md)
+Amended by [126. Keep plain data types described on both sides of the platform border](0126-keep-plain-data-types-described-on-both-sides-of-the-platform-border.md): plain data types that cross the border to the platform are declared on both sides, and no shared crate holds them.
 
 ## Context
 

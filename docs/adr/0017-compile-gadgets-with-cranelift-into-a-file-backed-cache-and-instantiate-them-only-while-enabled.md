@@ -10,13 +10,13 @@ Amends [10. Give every gadget its own SQL database and file storage, confined to
 
 Amends [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
 
-Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
+Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md): the two entitlements are part of the signed bundle, and `tools/verify-bundle` checks them.
 
-Amended by [63. Run helper work in helper processes of one generic kind and compile gadget components in one](0063-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
+Amended by [63. Run helper work in helper processes of one generic kind and compile gadget components in one](0063-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md): a helper process compiles the gadgets, and the app never compiles by itself.
 
-Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md): the compiled files lie in the app's cache directory, not in `gadget-home/<id>/`.
 
-Amended by [113. Load the compile cache without checking who wrote it](0113-load-the-compile-cache-without-checking-who-wrote-it.md)
+Amended by [113. Load the compile cache without checking who wrote it](0113-load-the-compile-cache-without-checking-who-wrote-it.md): the app loads the compile cache without checking who wrote it.
 
 ## Context
 

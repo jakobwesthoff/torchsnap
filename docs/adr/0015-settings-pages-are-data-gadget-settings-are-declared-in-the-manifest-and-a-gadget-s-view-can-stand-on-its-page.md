@@ -8,13 +8,13 @@ Accepted
 
 Amends [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
 
-Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
+Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md): the `stats` item shows a tree of layout primitives, for display only.
 
-Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
+Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md): a WASM gadget can list and open applications and settings panes, through the interface `launchables`.
 
-Amended by [107. A settings action reports only a failure](0107-a-settings-action-reports-only-a-failure.md)
+Amended by [107. A settings action reports only a failure](0107-a-settings-action-reports-only-a-failure.md): a settings action reports only a failure, and the `notice` of a reply is gone.
 
-Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): every gadget's page comes from its manifest, and no gadget answers a settings action from code of the app.
 
 ## Context
 

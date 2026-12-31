@@ -8,9 +8,9 @@ Accepted
 
 Amends [51. Run the workspace tests under cargo-nextest and keep the workspace without a workspace-hack crate](0051-run-the-workspace-tests-under-cargo-nextest-and-keep-the-workspace-without-a-workspace-hack-crate.md)
 
-Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
+Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md): the screenshot tests on Linux register the emoji font from the checkout.
 
-Amended by [73. Draw the Linux screenshot references with lavapipe and compare them in CI](0073-draw-the-linux-screenshot-references-with-lavapipe-and-compare-them-in-ci.md)
+Amended by [73. Draw the Linux screenshot references with lavapipe and compare them in CI](0073-draw-the-linux-screenshot-references-with-lavapipe-and-compare-them-in-ci.md): CI compares the Linux pictures, drawn with lavapipe, and only its macOS job leaves the screenshot tests out.
 
 ## Context
 
