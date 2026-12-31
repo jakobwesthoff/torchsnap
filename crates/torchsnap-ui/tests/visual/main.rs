@@ -20,6 +20,12 @@ fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
 }
 
+/// Renders every story in both appearances, one after the other, which makes
+/// it the longest test of the workspace. The time is the renderings
+/// themselves (starting the graphics driver is about a tenth of a second of
+/// it), so splitting the test would not lower the CPU time.
+/// `.config/nextest.toml` starts it first, so that no run ends waiting for
+/// it.
 #[test]
 fn every_story_matches_its_references() {
     check_stories(&references(), &stories::stories(), Tolerance::EXACT);

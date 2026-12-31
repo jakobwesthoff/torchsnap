@@ -3,16 +3,23 @@
 # The screenshot tests: every story of `torchsnap-ui`'s `visual` test
 # executable and the window scenes of `torchsnap-app`
 # (`windows/*/screenshots.rs`, the scenes of `search_row_tests.rs`). Each
-# test is a process of its own that builds a headless renderer. A story run
-# peaks at about 2.9 GB, so the group lets two run at once where the
-# other tests of the machine take every core. Without it a four-core
-# machine would hold four renderers and the test processes beside them.
+# test is a process of its own that builds a headless renderer, which on
+# Linux draws on the processor. A process peaks at about 300 MB, so memory
+# is not the bound: the group lets two run at once because the other tests
+# of the machine take every core. Without it a four-core machine would hold
+# four renderers and the test processes beside them.
 [test-groups.screenshots]
 max-threads = 2
 
 [[profile.default.overrides]]
 filter = 'binary(visual) | test(screenshots) | test(under_a_parent)'
 test-group = 'screenshots'
+
+# The story run is the longest test. Started late, it keeps the whole run
+# waiting for it alone.
+[[profile.default.overrides]]
+filter = 'binary(visual) & test(every_story_matches_its_references)'
+priority = 100
 
 # The profile for a machine that cannot hold the references: it leaves
 # the screenshot tests out. CI uses it on macOS, where the runner draws

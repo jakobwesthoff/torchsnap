@@ -10,6 +10,7 @@
     reason = "builds core's stores, whose start needs a `SettingsNotifier`, for the maintenance model's tests"
 )]
 
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -110,11 +111,19 @@ impl MaintenanceStores {
         }
     }
 
-    /// A favicon file of `bytes` bytes.
-    pub fn add_favicon(&self, bytes: usize) {
-        FileStorage::new(self.metadata_dir().join("favicons"))
-            .store(&StorageKey::new("a-favicon"), &vec![0; bytes], "png")
+    /// A favicon file that reports `bytes` bytes. It is sparse, so a large
+    /// one writes nothing.
+    pub fn add_favicon(&self, bytes: u64) {
+        let favicons = FileStorage::new(self.metadata_dir().join("favicons"));
+        let key = StorageKey::new("a-favicon");
+        favicons
+            .store(&key, &[], "png")
             .expect("the favicon is stored");
+        File::options()
+            .write(true)
+            .open(favicons.resolve(&key, "png"))
+            .and_then(|file| file.set_len(bytes))
+            .expect("the favicon takes its size");
     }
 
     /// The frecency database loses its table, so every call on it fails.

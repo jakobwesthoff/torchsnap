@@ -47,11 +47,7 @@ enum Variant {
 fn resource_dir(variant: Variant) -> tempfile::TempDir {
     let resources = tempfile::tempdir().expect("tempdir");
     if variant == Variant::WithMascot {
-        std::fs::copy(
-            crate::test_support::mascot_set::pack_path(),
-            resources.path().join("mascots.pack"),
-        )
-        .expect("copy the mascot pack");
+        crate::test_support::mascot_set::link_pack_into(resources.path());
     }
     resources
 }

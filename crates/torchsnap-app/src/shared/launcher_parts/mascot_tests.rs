@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_support::mascot_set::{dir_store, pack_path, pack_store};
+use crate::test_support::mascot_set::{dir_store, link_pack_into, pack_store};
 
 fn info(character: &str, group: &str, nsfw: bool) -> MascotInfo {
     MascotInfo {
@@ -190,7 +190,7 @@ fn the_store_comes_from_the_resolver_by_name() {
     assert!(open_store(&fake).is_none());
     fake.state().resource_dir = Some(tmp.path().to_owned());
     assert!(open_store(&fake).is_none(), "no pack in the directory yet");
-    std::fs::copy(pack_path(), tmp.path().join("mascots.pack")).expect("copy the pack");
+    link_pack_into(tmp.path());
     let store = open_store(&fake).expect("the pack opens");
     assert!(store.read("mascots.json").is_ok());
 }

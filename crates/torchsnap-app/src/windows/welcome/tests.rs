@@ -1212,11 +1212,7 @@ fn reduce_motion_shows_a_page_in_place_at_once(cx: &mut TestAppContext) {
 fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);
     let resources = tempfile::tempdir().expect("tempdir");
-    std::fs::copy(
-        crate::test_support::mascot_set::pack_path(),
-        resources.path().join("mascots.pack"),
-    )
-    .expect("copy the pack");
+    crate::test_support::mascot_set::link_pack_into(resources.path());
     rig.platform.state().resource_dir = Some(resources.path().to_path_buf());
 
     let (handle, mut visual) = open(cx);
