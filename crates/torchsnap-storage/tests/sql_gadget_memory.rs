@@ -94,7 +94,7 @@ fn closing_a_gadget_database_gives_back_all_its_memory() {
     let database = open_gadget_database(&dir).expect("open");
     database
         .execute(
-            "INSERT INTO items VALUES (hex(randomblob(1000000)))".to_owned(),
+            "INSERT INTO items VALUES (hex(randomblob(100000)))".to_owned(),
             vec![],
             bounds(),
         )

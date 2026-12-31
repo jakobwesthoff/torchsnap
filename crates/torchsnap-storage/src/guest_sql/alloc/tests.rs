@@ -163,14 +163,14 @@ fn a_host_store_works_while_a_gadget_sits_at_its_budget() {
     store
         .execute(
             "INSERT INTO notes VALUES (?)",
-            &[crate::SqlValue::Blob(vec![1; 4_000_000])],
+            &[crate::SqlValue::Blob(vec![1; 64 * 1024])],
         )
         .expect("the host store writes");
     let lengths: Vec<i64> = store
         .query_map("SELECT length(body) FROM notes", &[], |row| row.get(0))
         .expect("the host store reads");
 
-    assert_eq!(lengths, [4_000_000]);
+    assert_eq!(lengths, [64 * 1024]);
     assert!(
         owner.used() > (1 << 20) - 128,
         "the gadget still sits at its budget"

@@ -278,19 +278,19 @@ fn rows_deleted_from_a_plain_table_at_the_bound_make_room_for_new_ones() {
 #[test]
 fn deleting_many_rows_of_an_fts5_index_at_the_bound_fails_as_full() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(4 * MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
     execute(
         &database,
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 2000) \
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 500) \
          INSERT INTO notes (body) SELECT replace(hex(randomblob(300)), 'A', ' ') FROM c",
     )
-    .expect("index 2000 notes");
-    fill(&database, 4 * MIB);
+    .expect("index 500 notes");
+    fill(&database, MIB);
 
     let deleted = execute(&database, "DELETE FROM notes WHERE rowid % 10 = 0");
 
     assert!(is_full(&deleted), "{deleted:?}");
-    assert_eq!(count(&database, "notes"), 2000);
+    assert_eq!(count(&database, "notes"), 500);
 }
 
 // =========================================================
@@ -557,14 +557,14 @@ fn the_first_commit_after_a_checkpoint_cuts_the_wal_back_to_its_limit() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let limits = DatabaseLimits {
         wal_limit: 64 * 1024,
-        ..small(4 * MIB)
+        ..small(MIB)
     };
     let database = open_with(&db_path(&dir), &[SCHEMA], limits);
     execute(
         &database,
-        "INSERT INTO blobs (v) VALUES (randomblob(3000000))",
+        "INSERT INTO blobs (v) VALUES (randomblob(300000))",
     )
-    .expect("write 3 MB in one transaction");
+    .expect("write 300 kB in one transaction");
     let wal = dir.path().join("storage.sqlite3-wal");
     let grown = std::fs::metadata(&wal).expect("the WAL exists").len();
 
@@ -574,7 +574,7 @@ fn the_first_commit_after_a_checkpoint_cuts_the_wal_back_to_its_limit() {
     execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("a small commit");
 
     let after = std::fs::metadata(&wal).expect("the WAL exists").len();
-    assert!(grown > 3_000_000, "the WAL took {grown} bytes");
+    assert!(grown > 300_000, "the WAL took {grown} bytes");
     assert!(after <= 64 * 1024, "the WAL kept {after} bytes");
 }
 

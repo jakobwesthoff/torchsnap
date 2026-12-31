@@ -359,10 +359,9 @@ impl Grant {
 // HttpCap
 // =========================================================
 
-/// The body limit of a request: the guest's own, clamped to the wire's
-/// [`MAX_HTTP_BODY_BYTES`].
-fn effective_max_body(guest: Option<u64>) -> u64 {
-    guest.map_or(MAX_HTTP_BODY_BYTES, |limit| limit.min(MAX_HTTP_BODY_BYTES))
+/// The body limit of a request: the guest's own, clamped to `cap`.
+fn effective_max_body(guest: Option<u64>, cap: u64) -> u64 {
+    guest.map_or(cap, |limit| limit.min(cap))
 }
 
 /// The timeout of an awaited request when the guest names none.
@@ -387,6 +386,8 @@ pub struct HttpCap {
     client: Arc<Http>,
     /// The timeout of an awaited request without a guest value.
     awaited_default_timeout: Duration,
+    /// The most bytes a response's body may hold, whatever the guest asks.
+    max_body: u64,
     insecure_client: Arc<OnceLock<Arc<Http>>>,
     /// Builds the client for `insecure_tls` requests on first use. A
     /// field so that a test can make the build fail.
@@ -462,6 +463,7 @@ impl HttpCap {
             settings,
             client: Arc::new(client),
             awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
+            max_body: MAX_HTTP_BODY_BYTES,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
             #[cfg(any(test, feature = "test-support"))]
@@ -552,6 +554,14 @@ impl HttpCap {
         self
     }
 
+    /// Replaces the cap of a response's body, so a test does not transfer
+    /// the real 16 MiB.
+    #[cfg(test)]
+    fn with_max_body(mut self, bytes: u64) -> Self {
+        self.max_body = bytes;
+        self
+    }
+
     /// Starts an awaited request. Every refusal that needs no network
     /// (origin, URL, method, client) is a start error, so a gadget learns
     /// of it before a request id exists. The returned future owns the
@@ -615,7 +625,7 @@ impl HttpCap {
         if let Some(timeout) = timeout_of(request.timeout_ms) {
             builder = builder.timeout(timeout);
         }
-        builder = builder.max_size(effective_max_body(request.max_body_bytes));
+        builder = builder.max_size(effective_max_body(request.max_body_bytes, self.max_body));
         Ok(builder)
     }
 }

@@ -37,9 +37,9 @@ mod supervisor;
 mod wire;
 
 pub use program::{Program, executable_name};
-#[cfg(any(test, feature = "test-support"))]
-pub use serve::serve_test_entry;
 pub use serve::{Serve, serve};
+#[cfg(any(test, feature = "test-support"))]
+pub use serve::{serve_test_entry, without_core_dumps};
 pub use supervisor::{
     CallError, Ended, HELLO_LIMIT, Killer, Limits, STDERR_TAIL, StartError, Supervisor,
 };

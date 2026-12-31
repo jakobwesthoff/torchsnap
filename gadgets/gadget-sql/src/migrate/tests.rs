@@ -6,7 +6,9 @@ use rusqlite::Connection;
 use rusqlite::limits::Limit;
 
 use super::{Migrated, run as run_stoppable};
-use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
+use crate::limits::{
+    MAX_MIGRATION_INSTRUCTIONS, MAX_MIGRATION_SQL_BYTES, MIGRATION_TOO_LARGE, MigrationTooLarge,
+};
 
 /// [`run_stoppable`] with nothing that stops it, as the SDK's fake runs.
 fn run(conn: &mut Connection, migrations: &[(&str, &str)]) -> anyhow::Result<Option<Migrated>> {
@@ -367,6 +369,34 @@ fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
     );
     assert!(
         format!("{error:#}").starts_with(MIGRATION_TOO_LARGE),
+        "{error:#}"
+    );
+    assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));
+}
+
+/// SQLite counts the SQL length of a migration per statement, up to the
+/// largest file the host reads; text after a statement up to the next one,
+/// comments and whitespace, counts with the next.
+#[test]
+fn a_migration_statement_longer_than_the_largest_file_the_host_reads_is_refused() {
+    let largest = usize::try_from(MAX_MIGRATION_SQL_BYTES).expect("positive");
+    let comment = "-- padding\n";
+    let at_the_limit = format!(
+        "CREATE TABLE fits (x);\n{}",
+        comment.repeat((largest - 23) / comment.len())
+    );
+    assert!(at_the_limit.len() <= largest);
+    let mut conn = gadget_connection();
+    run(&mut conn, &[("at.sql", &at_the_limit)]).expect("a file at the limit runs");
+    assert_eq!(tables(&conn), ["fits"]);
+
+    let past_the_limit = format!("CREATE TABLE early (x);\n{}", " ".repeat(largest));
+    let mut conn = gadget_connection();
+    let error =
+        run(&mut conn, &[("past.sql", &past_the_limit)]).expect_err("the statement is too long");
+
+    assert!(
+        format!("{error:#}").contains("string or blob too big"),
         "{error:#}"
     );
     assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));

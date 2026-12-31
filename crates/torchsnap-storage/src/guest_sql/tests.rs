@@ -19,12 +19,11 @@ const BLOB_OBJECTS: [&str; 5] = [
 
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
-/// The terms of a [`loop_free_statement`] that a short deadline gives up:
-/// the call is given up at most about 450 ms in (a 200 ms deadline plus
-/// the grace), and 80 terms run about 800 ms on the faster of the two
-/// machines above, so the statement still runs then, and the tests that
-/// wait for its end wait about 1.6 s on the slower one.
-const GIVEN_UP_TERMS: usize = 80;
+/// The terms of a [`loop_free_statement`] whose deadline has passed when it
+/// starts: the call is given up after the grace of 250 ms, and 60 terms run
+/// about 600 ms on the faster of the two machines named there. The 350 ms
+/// between them are for a caller that a loaded machine wakes late.
+const GIVEN_UP_TERMS: usize = 60;
 
 /// Repeated in loops that never end; the progress handler stops them.
 const ENDLESS_COUNT: &str =
@@ -91,6 +90,19 @@ impl LockWait for SignalingWait {
     }
 }
 
+/// Holds the worker in its first wait for a lock until the test drops the
+/// sender, as a step of an open that SQLite cannot interrupt would.
+struct HeldWait(Mutex<mpsc::Receiver<()>>);
+
+impl LockWait for HeldWait {
+    fn pause(&self) {
+        torchsnap_base::best_effort::discard(
+            self.0.lock().expect("not poisoned").recv(),
+            "the dropped sender is the release",
+        );
+    }
+}
+
 /// A look at the schema that runs the real one, which clears the schema
 /// change it noted, and then fails.
 fn failing_look(
@@ -136,7 +148,7 @@ fn a_loop_free_statement_ends_the_call_at_its_deadline_and_then_ends_itself() {
     let result = database.query(
         loop_free_statement(GIVEN_UP_TERMS),
         vec![],
-        bounds_in(Duration::from_millis(200)),
+        bounds_in(Duration::ZERO),
     );
 
     let elapsed = started.elapsed();
@@ -717,7 +729,7 @@ fn pragma(database: &GuestDatabase, name: &str) -> i64 {
 fn a_gadgets_vacuum_shrinks_its_file() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    items_with_free_pages(&database, 4_000, 10);
+    items_with_free_pages(&database, 200, 10);
     let pages_before = pragma(&database, "page_count");
 
     database
@@ -739,14 +751,16 @@ fn a_gadgets_vacuum_shrinks_its_file() {
 }
 
 /// The progress handler stops the VACUUM while it copies the rows, and
-/// the database stays as it was.
+/// the database stays as it was. SQLite looks at the handler every 1000
+/// instructions, which the copy of 500 rows reaches and that of 150 does
+/// not.
 #[test]
 fn a_vacuum_past_its_deadline_stops_and_keeps_the_data() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    items_with_free_pages(&database, 8_000, 4_000);
+    items_with_free_pages(&database, 600, 500);
 
-    let stopped = database.vacuum(bounds_in(Duration::from_millis(1)));
+    let stopped = database.vacuum(bounds_in(Duration::ZERO));
 
     match stopped {
         Err(GuestSqlError::Failed(error)) => assert!(
@@ -755,7 +769,7 @@ fn a_vacuum_past_its_deadline_stops_and_keeps_the_data() {
         ),
         other => panic!("not stopped by its deadline: {other:?}"),
     }
-    assert_eq!(count(&database), [[SqlValue::Integer(4_000)]]);
+    assert_eq!(count(&database), [[SqlValue::Integer(500)]]);
     assert!(pragma(&database, "freelist_count") > 0);
 }
 
@@ -822,19 +836,23 @@ fn a_migration_sqlite_stops_fails_the_open_with_the_time_limit() {
 }
 
 #[test]
-fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
+fn a_held_migration_is_given_up_and_counted_until_it_ends() {
     let dir = tempfile::tempdir().expect("create temp dir");
+    drop(open_in(&dir));
+    let _lock = hold_the_write_lock(&dir);
     let (given_up, changes) = listened();
+    let (release, held) = mpsc::channel();
 
-    let opened = GuestDatabase::open(
+    let opened = GuestDatabase::open_with(
         &dir.path().join("storage.sqlite3"),
-        vec![format!(
-            "CREATE TABLE heavy AS {};",
-            loop_free_statement(GIVEN_UP_TERMS)
-        )],
-        bounds_in(Duration::from_millis(100)),
+        vec![ITEMS.to_owned(), "CREATE TABLE later (x);".to_owned()],
+        bounds_in(Duration::from_millis(200)),
         Arc::clone(&given_up),
         DatabaseLimits::GADGET,
+        WorkerSeams {
+            wait: Arc::new(HeldWait(Mutex::new(held))),
+            ..WorkerSeams::default()
+        },
     );
 
     assert!(
@@ -844,9 +862,10 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
     );
     assert_eq!(given_up.running(), 1);
     assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
+    drop(release);
     assert!(
         matches!(
-            changes.recv_timeout(Duration::from_secs(60)),
+            changes.recv_timeout(Duration::from_secs(10)),
             Ok(GivenUpChange::Ended { .. })
         ),
         "the given-up migration did not report its end"
@@ -1264,7 +1283,10 @@ fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
 // uses.
 // =========================================================
 
-/// About 4 MB in `pages`, twice the page cache of a connection.
+/// About 4 MB in `pages`, twice the page cache of a connection. The test
+/// writes it into two databases, about 16 MB with their logs: a smaller
+/// table might leave the caches without pressure, and then no page would
+/// change hands even in a SQLite that shares them.
 const FOUR_MB_OF_ROWS: &str = "INSERT INTO pages (body) \
      WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) \
      SELECT randomblob(4000) FROM c";
@@ -2786,12 +2808,12 @@ fn a_stored_value_over_the_cap_cannot_be_read() {
     database
         .execute(
             "INSERT INTO items (name) VALUES (?)".to_owned(),
-            vec![SqlValue::Text("n".repeat(2_000_000))],
-            capped_at(4 << 20),
+            vec![SqlValue::Text("n".repeat(200_000))],
+            capped_at(256 << 10),
         )
-        .expect("store a 2 MB value");
+        .expect("store a 200 kB value");
 
-    let result = query_capped(&database, "SELECT name FROM items", 1 << 20);
+    let result = query_capped(&database, "SELECT name FROM items", 128 << 10);
 
     assert_failed_with(result, "too big");
 }

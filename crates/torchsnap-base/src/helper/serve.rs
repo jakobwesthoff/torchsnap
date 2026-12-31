@@ -214,5 +214,28 @@ pub fn serve_test_entry<H: Helper, S: Serve<H>>(make: impl FnOnce() -> S) {
     if std::env::var_os(TEST_ENTRY_VARIABLE).is_none() {
         return;
     }
+    without_core_dumps();
     std::process::exit(i32::from(run::<H>(make())));
+}
+
+/// Lets this process leave no core dump, for the child of a test that
+/// aborts on purpose. The dump of a debug binary takes many megabytes and
+/// up to a second where the system keeps dumps (systemd-coredump on Linux),
+/// and no test reads one.
+#[cfg(any(test, feature = "test-support"))]
+pub fn without_core_dumps() {
+    #[cfg(unix)]
+    {
+        let none = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: `none` is a valid `rlimit` that `setrlimit` only reads,
+        // and the limit is this process's own.
+        assert_eq!(
+            unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) },
+            0,
+            "the core limit"
+        );
+    }
 }

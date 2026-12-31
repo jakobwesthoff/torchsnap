@@ -29,7 +29,8 @@ fn panics_when_asked() {
         return;
     };
     let mode = std::env::var(MODE_VAR).unwrap_or_default();
-    without_core_dumps();
+    // The modes with a panic in a destructor abort the process.
+    torchsnap_base::helper::without_core_dumps();
     // A panic during another panic's unwinding makes std's default hook
     // print a resolved backtrace of its own, and these modes' tests read
     // the report, not stderr. A silent hook takes its place, and the crash
@@ -130,28 +131,6 @@ fn panics_when_asked() {
                 panic!("the main thread panics too");
             }
         }
-    }
-}
-
-/// The modes with a panic in a destructor abort the process, and an
-/// aborted debug binary of this size leaves a core dump of about 26 MB
-/// where the system keeps them (systemd-coredump on Linux), which took
-/// over a second per child. The tests read the crash report, never a
-/// core, so the child allows none.
-fn without_core_dumps() {
-    #[cfg(unix)]
-    {
-        let none = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
-        // SAFETY: `none` is a valid `rlimit` that `setrlimit` only reads,
-        // and the limit is this process's own.
-        assert_eq!(
-            unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) },
-            0,
-            "the core limit"
-        );
     }
 }
 

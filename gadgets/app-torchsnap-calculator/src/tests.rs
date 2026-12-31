@@ -861,15 +861,20 @@ const SEEDED_AT: i64 = 1_704_067_200;
 /// Writes history rows keyed `id0000` and on, each `(expression, result)`
 /// a second after the one before, so the last is the newest.
 fn seed_rows(rows: &[(&str, &str)]) {
+    seed_rows_of_kind(rows, "number");
+}
+
+fn seed_rows_of_kind(rows: &[(&str, &str)], kind: &str) {
     let db = sql_storage::connection();
     for (index, (expression, result)) in rows.iter().enumerate() {
         db.execute(
             "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
-                 VALUES (?, ?, ?, 'number', strftime('%Y-%m-%dT%H:%M:%fZ', '2024-01-01', ?), ?)",
+                 VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', '2024-01-01', ?), ?)",
             &[
                 SqlValue::Text(format!("id{index:04}")),
                 SqlValue::Text((*expression).to_owned()),
                 SqlValue::Text((*result).to_owned()),
+                SqlValue::Text(kind.to_owned()),
                 SqlValue::Text(format!("+{index} seconds")),
                 SqlValue::Text(format!("hash{index}")),
             ],
@@ -880,6 +885,10 @@ fn seed_rows(rows: &[(&str, &str)]) {
 
 /// Writes `count` history rows `0+0`, `1+0` and on, the newest last.
 fn seed_history(count: usize) {
+    seed_history_of_kind(count, "number");
+}
+
+fn seed_history_of_kind(count: usize, kind: &str) {
     let rows: Vec<(String, String)> = (0..count)
         .map(|index| (format!("{index}+0"), index.to_string()))
         .collect();
@@ -887,7 +896,7 @@ fn seed_history(count: usize) {
         .iter()
         .map(|(expression, result)| (expression.as_str(), result.as_str()))
         .collect();
-    seed_rows(&rows);
+    seed_rows_of_kind(&rows, kind);
 }
 
 #[test]
@@ -1122,14 +1131,21 @@ fn the_whole_history_is_listed_newest_first() {
     assert_eq!(session.item_keys()[0], "id0149", "the newest first");
 }
 
-/// More rows than one SQL result may hold: the host caps a result at
-/// 16 MiB, which these rows pass at about 85,000 of them.
-const PAST_THE_RESULT_CAP: u32 = 100_000;
+/// Rows of [`seed_history_past_the_result_cap`].
+const PAST_THE_RESULT_CAP: u32 = 5_000;
+
+/// More history than one SQL result may hold: the host caps a result at
+/// 16 MiB, and these rows take about 20 MB. The length is in the stored
+/// kind, which counts in the result and reaches neither the list nor the
+/// search. One page of the history, 2,000 rows, stays below the cap.
+fn seed_history_past_the_result_cap() {
+    seed_history_of_kind(PAST_THE_RESULT_CAP as usize, &"n".repeat(4_000));
+}
 
 #[test]
 fn a_history_past_the_size_of_one_sql_result_loads_with_its_newest_rows_first() {
     let gadget = started();
-    seed_history(PAST_THE_RESULT_CAP as usize);
+    seed_history_past_the_result_cap();
     assert!(
         sql_storage::connection()
             .query(&format!("SELECT {HISTORY_COLUMNS} FROM calc_history"), &[])
@@ -1141,7 +1157,7 @@ fn a_history_past_the_size_of_one_sql_result_loads_with_its_newest_rows_first() 
 
     let history = session.collection("history").expect("the history list");
     assert_eq!(history.total, PAST_THE_RESULT_CAP);
-    assert_eq!(session.item_keys()[0], "id99999", "the newest first");
+    assert_eq!(session.item_keys()[0], "id4999", "the newest first");
     let _ = session.scroll_to("history", PAST_THE_RESULT_CAP - 50, 50);
     assert_eq!(
         session.item_keys().last().map(String::as_str),
@@ -1153,7 +1169,7 @@ fn a_history_past_the_size_of_one_sql_result_loads_with_its_newest_rows_first() 
 #[test]
 fn a_history_past_the_size_of_one_sql_result_is_searched_to_its_oldest_row() {
     let gadget = started();
-    seed_history(PAST_THE_RESULT_CAP as usize);
+    seed_history_past_the_result_cap();
 
     // `0+0` is the oldest row and the only one with its expression.
     let session = calc_view(&gadget, "0+0");

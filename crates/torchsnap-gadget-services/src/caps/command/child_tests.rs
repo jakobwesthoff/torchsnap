@@ -49,17 +49,18 @@ fn raw_call(
     }
 }
 
+/// 1 MiB is more than the two pipes and `cat` hold together.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn stdin_larger_than_the_pipe_buffer_reaches_a_child_that_echoes_it() {
-    let stdin = vec![b'x'; 16 << 20];
+    let stdin = vec![b'x'; 1 << 20];
 
-    let result = run_raw("/bin/cat", &[], Some(stdin), 10_000, 32 << 20)
+    let result = run_raw("/bin/cat", &[], Some(stdin), 10_000, 2 << 20)
         .await
         .expect("cat echoes the input");
 
     assert_eq!(result.exit_code, Some(0));
-    assert_eq!(result.stdout.len(), 16 << 20);
+    assert_eq!(result.stdout.len(), 1 << 20);
 }
 
 #[cfg(unix)]

@@ -116,8 +116,8 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
     items_cap(&tmp)
         .open()
         .expect("open with the default bound")
-        .execute(fill(2048), vec![], roomy())
-        .expect("2 MiB fit 256 MiB");
+        .execute(fill(1100), vec![], roomy())
+        .expect("1.4 MiB fit 256 MiB");
     let cap = items_cap(&tmp).with_database_bound(MIB);
     let collector = Collector::new(true);
     cap.set_host_notes(HostNotes::new(
@@ -132,7 +132,7 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
         database
             .query("SELECT count(*) FROM items".into(), vec![], roomy())
             .expect("reads work"),
-        [[torchsnap_storage::SqlValue::Integer(2048)]]
+        [[torchsnap_storage::SqlValue::Integer(1100)]]
     );
     let refused = database
         .execute(fill(1024), vec![], roomy())

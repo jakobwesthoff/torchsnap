@@ -161,22 +161,29 @@ fn a_batch_stops_at_its_deadline_between_two_rows() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
     execute(&database, "INSERT INTO items (name) VALUES ('seed')").expect("seed");
-    // Each row hex-encodes a megabyte, a few milliseconds that SQLite does
-    // not look at its progress handler during.
-    let rows = vec![vec![SqlValue::Integer(1_000_000)]; 5_000];
+    // SQLite looks at its progress handler every 1000 instructions, counted
+    // across the rows of a prepared statement: here for the first time after
+    // more than 50 rows. The deadline has to pass well before that, so that
+    // only the look between two rows sees it. Hex-encoding four megabytes
+    // takes about 15 ms a row on a four-core x86 machine, and an M4 Pro is
+    // about twice as fast, so 100 ms are about 7 and 14 rows. Shorter rows
+    // need a shorter deadline. No row matches, so nothing is written.
+    let rows = vec![vec![SqlValue::Integer(4_000_000)]; 200];
 
     let failure = database
         .execute_batch(
-            "UPDATE items SET name = hex(randomblob(?)) WHERE id = 1".to_owned(),
+            "UPDATE items SET name = 'x' WHERE id = 1 AND length(hex(randomblob(?))) < 0"
+                .to_owned(),
             rows,
-            bounds_in(Duration::from_millis(300)),
+            bounds_in(Duration::from_millis(100)),
         )
         .expect_err("the deadline stops the batch");
 
     assert!(matches!(failure.row, Some(row) if row > 0), "{failure:?}");
     assert!(
         matches!(&failure.error, GuestSqlError::Failed(error)
-            if format!("{error:#}").contains("past the call's time limit")),
+            if format!("{error:#}").contains("past the call's time limit")
+                && format!("{error:#}").contains("interrupted between two statements")),
         "{failure:?}"
     );
 }

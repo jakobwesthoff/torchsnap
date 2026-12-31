@@ -1292,26 +1292,20 @@ fn a_migration_statement_past_the_migration_instruction_limit_is_refused() {
     assert_eq!(table_names(), BLOB_TABLES);
 }
 
-/// SQLite counts the SQL length of a migration per statement, up to the
-/// largest file the host reads; text after a statement up to the next one,
-/// comments and whitespace, counts with the next.
+/// The limit of a migration's statement itself is tested in
+/// `torchsnap-gadget-sql`, whose code runs the fake's migrations.
 #[test]
-fn a_migration_statement_longer_than_the_largest_file_the_host_reads_is_refused() {
-    let largest = 32 * 1024 * 1024;
-    let comment = "-- padding\n";
-    let at_the_limit = format!(
-        "CREATE TABLE fits (x);\n{}",
-        comment.repeat((largest - 23) / comment.len())
-    );
-    assert!(at_the_limit.len() <= largest);
-    load_migrations("at-the-sql-limit", &[&at_the_limit]).expect("a file at the limit runs");
+fn a_migration_statement_may_be_longer_than_a_call_s_statement() {
+    let padding = " ".repeat(torchsnap_gadget_sql::limits::MAX_GUEST_SQL_BYTES as usize);
 
-    let past_the_limit = format!("CREATE TABLE early (x);\n{}", " ".repeat(largest));
-    let error = load_migrations("past-the-sql-limit", &[&past_the_limit])
-        .expect_err("the statement is too long");
+    load_migrations(
+        "long-statement",
+        &[&format!("{padding}CREATE TABLE fits (x);")],
+    )
+    .expect("a migration has a limit of its own");
 
-    assert!(error.contains("string or blob too big"), "{error}");
-    assert_eq!(table_names(), BLOB_TABLES);
+    let [blob, chunk] = BLOB_TABLES;
+    assert_eq!(table_names(), ["fits", blob, chunk]);
 }
 
 /// SQLite ends a text at a NUL byte; the host refuses such a text rather

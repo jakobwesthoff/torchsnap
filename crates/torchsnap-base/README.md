@@ -121,6 +121,9 @@ here. Only dev-dependencies turn it on.
 - `settings::memory::MemorySettings` is a settings store in memory.
 - `Program::test_binary` and `serve_test_entry` run a test binary as a
   helper.
+- `helper::without_core_dumps` keeps a child process that a test lets
+  abort from leaving a core dump, the copy of its memory that some systems
+  save for a debugger. `serve_test_entry` calls it for you.
 
 ## Further reading
 

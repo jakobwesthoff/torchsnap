@@ -10,8 +10,9 @@ description = "Torchsnap's foundation: error chains, best-effort helpers, panic 
 # For the tests of crates that depend on this one: `recurring::ManualTime`,
 # the console handles of `console::testing` (`quiet_console`,
 # `collecting_console`), the in-memory settings store
-# `settings::memory::MemorySettings`, and `helper::Program::test_binary`
-# with `helper::serve_test_entry`, which run a test binary as a helper.
+# `settings::memory::MemorySettings`, `helper::Program::test_binary` with
+# `helper::serve_test_entry`, which run a test binary as a helper, and
+# `helper::without_core_dumps` for a test's child that aborts.
 # Only dev-dependencies may enable it.
 test-support = []
 

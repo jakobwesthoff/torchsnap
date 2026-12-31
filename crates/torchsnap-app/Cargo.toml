@@ -80,6 +80,7 @@ torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
 tempfile = "3"
 minisign = "0.11.0"
 tar = { version = "0.4.46", default-features = false }
+torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 # The integration tests use the crate's own test-support items, such as
 # `crash::install_without_frames`. Written by hand: `cargo add` refuses a

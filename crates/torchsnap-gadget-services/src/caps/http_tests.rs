@@ -323,16 +323,26 @@ fn a_guest_limit_only_lowers_the_response_cap() {
         (Some(u64::MAX), MAX_HTTP_BODY_BYTES),
     ];
     for (guest, expected) in cases {
-        assert_eq!(effective_max_body(guest), expected, "guest limit {guest:?}");
+        assert_eq!(
+            effective_max_body(guest, MAX_HTTP_BODY_BYTES),
+            expected,
+            "guest limit {guest:?}"
+        );
     }
 }
 
 #[test]
 fn the_response_cap_is_16_mib() {
     assert_eq!(MAX_HTTP_BODY_BYTES, 16 * 1024 * 1024);
+    assert_eq!(HttpCap::new(vec![]).max_body, MAX_HTTP_BODY_BYTES);
 }
 
-/// Fetches a body of `len` bytes with the guest's `max_body_bytes`.
+/// The cap that stands in for [`MAX_HTTP_BODY_BYTES`] where a body is
+/// transferred.
+const SMALL_CAP: u64 = 64 * 1024;
+
+/// Fetches a body of `len` bytes with the guest's `max_body_bytes` through
+/// a cap of [`SMALL_CAP`].
 fn fetch_body_of(len: usize, max_body_bytes: Option<u64>) -> Result<HttpResponse, HttpCapError> {
     use httpmock::prelude::*;
     let server = MockServer::start();
@@ -340,7 +350,7 @@ fn fetch_body_of(len: usize, max_body_bytes: Option<u64>) -> Result<HttpResponse
         when.method(GET).path("/body");
         then.status(200).body(vec![b'x'; len]);
     });
-    let cap = HttpCap::new(vec![server.base_url()]);
+    let cap = HttpCap::new(vec![server.base_url()]).with_max_body(SMALL_CAP);
     cap.fetch(HttpRequest {
         url: server.url("/body"),
         method: HttpMethod::Get,
@@ -354,20 +364,20 @@ fn fetch_body_of(len: usize, max_body_bytes: Option<u64>) -> Result<HttpResponse
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_body_over_the_cap_is_refused_without_a_guest_limit() {
-    let result = fetch_body_of(MAX_HTTP_BODY_BYTES as usize + 1, None);
+    let result = fetch_body_of(SMALL_CAP as usize + 1, None);
     assert!(result.is_err(), "a body over the cap must be refused");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_guest_limit_above_the_cap_does_not_raise_it() {
-    let result = fetch_body_of(MAX_HTTP_BODY_BYTES as usize + 1, Some(u64::MAX));
+    let result = fetch_body_of(SMALL_CAP as usize + 1, Some(u64::MAX));
     assert!(result.is_err(), "the guest cannot raise the cap");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_body_at_the_cap_is_delivered() {
-    let response = fetch_body_of(MAX_HTTP_BODY_BYTES as usize, None).expect("at the cap");
-    assert_eq!(response.body.len(), MAX_HTTP_BODY_BYTES as usize);
+    let response = fetch_body_of(SMALL_CAP as usize, None).expect("at the cap");
+    assert_eq!(response.body.len(), SMALL_CAP as usize);
 }
 
 // ─── What a gadget sees, and what the host keeps ─────────
@@ -643,6 +653,7 @@ async fn awaited_body_of(
     let mut request = get(server.url("/body"), max_body_bytes);
     request.timeout_ms = Some(20_000);
     awaiting_cap(&[&server.base_url()])
+        .with_max_body(SMALL_CAP)
         .start(request)
         .expect("the request starts")
         .await
@@ -650,7 +661,7 @@ async fn awaited_body_of(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_awaited_body_over_the_cap_is_an_error() {
-    let error = awaited_body_of(MAX_HTTP_BODY_BYTES as usize + 1, None)
+    let error = awaited_body_of(SMALL_CAP as usize + 1, None)
         .await
         .expect_err("a body over the cap must be refused");
     assert!(matches!(error, HttpCapError::Other(_)), "{error:?}");
@@ -661,13 +672,13 @@ async fn a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it() {
     awaited_body_of(1_000, Some(100))
         .await
         .expect_err("the guest lowered the limit");
-    awaited_body_of(MAX_HTTP_BODY_BYTES as usize + 1, Some(u64::MAX))
+    awaited_body_of(SMALL_CAP as usize + 1, Some(u64::MAX))
         .await
         .expect_err("the guest cannot raise the cap");
-    let ok = awaited_body_of(MAX_HTTP_BODY_BYTES as usize, None)
+    let ok = awaited_body_of(SMALL_CAP as usize, None)
         .await
         .expect("a body at the cap is delivered");
-    assert_eq!(ok.body.len(), MAX_HTTP_BODY_BYTES as usize);
+    assert_eq!(ok.body.len(), SMALL_CAP as usize);
 }
 
 #[tokio::test(flavor = "multi_thread")]
