@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gadget API is 0.19. Gadgets built for 0.18 no longer load until they are
+  rebuilt with this SDK.
 - A gadget's view shows a PNG of up to 16,384 pixels a side, such as a
   screenshot of several screens, where a PNG wider or taller than 4,096 pixels
   showed a placeholder. The pixels of such a PNG may take up to 256 MiB. Other

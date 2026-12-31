@@ -136,7 +136,7 @@ description = "missing migration"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.18"
+api = "0.19"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -181,7 +181,7 @@ description = "a bound"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.18"
+api = "0.19"
 
 [storage.sql]
 migrations = []

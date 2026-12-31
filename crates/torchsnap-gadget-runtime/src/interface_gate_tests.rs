@@ -101,7 +101,7 @@ fn versioned(name: &str) -> String {
 #[test]
 fn split_a_versioned_name() {
     assert_eq!(
-        split_import("torchsnap:host/sql-storage@0.18.0"),
+        split_import("torchsnap:host/sql-storage@0.19.0"),
         Some(("torchsnap:host", "sql-storage")),
     );
 }

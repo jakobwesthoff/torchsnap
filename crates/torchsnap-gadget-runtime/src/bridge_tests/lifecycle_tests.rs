@@ -404,7 +404,7 @@ description = "broken wasm"
 version = "0.0.0"
 wasm = "bad.wasm"
 icon = "heroicons:x-mark"
-api = "0.18"
+api = "0.19"
 "#,
     )
     .expect("write manifest");

@@ -8,7 +8,7 @@
 /// `launchables` are gated by the gadget's manifest: a gadget that imports one
 /// without its grant is refused at load. `logging`, `platform`, `assets`,
 /// `requests`, `settings` and `frecency` are open to every gadget.
-package torchsnap:host@0.18.0;
+package torchsnap:host@0.19.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {

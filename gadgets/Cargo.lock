@@ -1042,7 +1042,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "torchsnap-gadget-manifest"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-sdk"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "globset",
  "rusqlite",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-sql"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "nucleo-matcher",
  "serde",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui-host"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1111,11 +1111,11 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-link"
-version = "0.18.0"
+version = "0.19.0"
 
 [[package]]
 name = "torchsnap-ui-kit"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "serde",
  "serde_json",
