@@ -110,6 +110,16 @@ fn one_captioned() -> (SqlHandle, String) {
     (db, id)
 }
 
+/// The whole storage time, part by part, as the gadget runs it.
+fn delete_expired_in_parts(db: &SqlHandle, days: u64, now: i64, part: i64) -> Result<(), String> {
+    while delete_expired_part(db, days, now, part)? == part.unsigned_abs() {}
+    Ok(())
+}
+
+fn delete_expired(db: &SqlHandle, days: u64, now: i64) -> Result<(), String> {
+    delete_expired_in_parts(db, days, now, ENTRIES_PER_PART)
+}
+
 // =========================================================
 // The search
 // =========================================================

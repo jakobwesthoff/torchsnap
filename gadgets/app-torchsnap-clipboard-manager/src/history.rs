@@ -32,7 +32,7 @@ const MAX_KEYS: i64 = 200_000;
 /// The most entries one call of [`delete_oldest`] deletes for the storage
 /// time and for "Clear history", which keeps their blob keys within the
 /// largest result a statement may have.
-const ENTRIES_PER_PART: i64 = 1_000;
+pub const ENTRIES_PER_PART: i64 = 1_000;
 
 /// The search for long and short terms together.
 ///
@@ -265,26 +265,20 @@ pub fn remove(db: &SqlHandle, id: &str) -> Result<(), String> {
     .map_err(failed("delete the clipboard entry"))
 }
 
-/// Deletes the entries copied more than `days` before `now`. Zero days count
-/// as one, as they would delete the whole history.
-pub fn delete_expired(db: &SqlHandle, days: u64, now: i64) -> Result<(), String> {
-    delete_expired_in_parts(db, days, now, ENTRIES_PER_PART)
-}
-
-fn delete_expired_in_parts(db: &SqlHandle, days: u64, now: i64, part: i64) -> Result<(), String> {
+/// Deletes at most `part` of the entries copied more than `days` before
+/// `now`, the oldest first, and returns how many it deleted. As many as
+/// `part` means that more may be left. Zero days count as one, as they would
+/// delete the whole history.
+///
+/// The part has its own transaction, so it stays deleted when a later call
+/// runs out of time.
+pub fn delete_expired_part(db: &SqlHandle, days: u64, now: i64, part: i64) -> Result<u64, String> {
     const SECONDS_PER_DAY: u64 = 86_400;
     let kept = integer(days.max(1).saturating_mul(SECONDS_PER_DAY));
     let before = now.saturating_sub(kept);
 
-    // Each part has its own transaction, so a call that runs out of time
-    // keeps the deletes it has finished.
-    loop {
-        let deleted = in_transaction(db, |transaction| delete_oldest(transaction, before, part))
-            .map_err(failed("delete the expired entries"))?;
-        if deleted < part.unsigned_abs() {
-            return Ok(());
-        }
-    }
+    in_transaction(db, |transaction| delete_oldest(transaction, before, part))
+        .map_err(failed("delete the expired entries"))
 }
 
 /// Deletes every entry.

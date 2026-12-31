@@ -10,8 +10,9 @@ api = "0.19"
 [permissions]
 clipboard = true
 
-# What you type in the launcher does not go to this gadget. Its history has a
-# search field of its own once it is open.
+# What you type in the launcher does not go to this gadget. The launcher finds
+# its catalog entry, and its history has a search field of its own once it is
+# open.
 [query]
 root = false
 
@@ -30,3 +31,42 @@ default = "CmdOrCtrl+Shift+V"
 [storage.sql]
 max-size = "4 GiB"
 migrations = ["migrations/001_init.sql"]
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "shortcut"
+shortcut = "open-clipboard"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "toggle"
+key = "bring_to_front_on_paste"
+label = "Bring to front on paste"
+description = "Move pasted entries to the top of the history list"
+
+[[settings-page.section]]
+title = "Retention"
+[[settings-page.section.item]]
+type = "slider"
+key = "retention_days"
+label = "Keep entries for"
+min = 1
+max = 365
+step = 1
+format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
+
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "view"
+view = "statistics"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+id = "clear-history"
+label = "Clear history"
+description = "Permanently delete all clipboard entries"
+button = "Clear"
+style = "destructive"
+confirm = "Delete all clipboard entries?"

@@ -3,11 +3,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::path::Path;
+use std::time::Duration;
 
 use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
-use torchsnap_gadget_sdk::testing;
+use torchsnap_gadget_sdk::clipboard::ClipFormat;
+use torchsnap_gadget_sdk::logging::Level;
+use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
+use torchsnap_gadget_sdk::testing::{self, Fakes, TestGadget, TestSession};
+use torchsnap_gadget_sdk::time;
+use torchsnap_gadget_ui::ui::Primitive;
 
 use super::*;
+use crate::statistics::{self, StatisticsView};
+use crate::test_support::{DAY, blob_of, column, copy_text, found, number};
+use crate::view::HistoryView;
 
 #[test]
 fn strings_are_the_ones_settings_lists() {
@@ -42,4 +51,512 @@ fn the_history_may_grow_to_4_gib() {
 
     let sql = storage.and_then(|storage| storage.sql).expect("a database");
     assert_eq!(sql.database_bytes(), 4 * 1024 * 1024 * 1024);
+}
+
+// =========================================================
+// Helpers
+// =========================================================
+
+fn started() -> (TestGadget<ClipboardGadget>, SqlHandle) {
+    let gadget = testing::start::<ClipboardGadget>().expect("the gadget starts");
+    (gadget, sql_storage::connection())
+}
+
+/// Stores a text entry that was copied `days` days ago and returns its id.
+fn copied_days_ago(db: &SqlHandle, days: i64, body: &str) -> String {
+    copy_text(db, time::now_unix_seconds() - days * DAY, body)
+}
+
+fn more_old_entries_than_one_part(db: &SqlHandle) {
+    db.execute(
+        "WITH RECURSIVE n (at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n LIMIT 1001)
+         INSERT INTO clipboard_entries (id, copied_at, primary_format, title, index_text)
+         SELECT 'e' || at, at, 'text', 'old', 'old' FROM n",
+        &[],
+    )
+    .expect("fill the history");
+}
+
+fn entries(db: &SqlHandle) -> i64 {
+    number(db, "SELECT count(*) FROM clipboard_entries")
+}
+
+fn change_setting(gadget: &mut TestGadget<ClipboardGadget>, json: &str) -> Cmd<Msg> {
+    Fakes::current().set_setting("retention_days", json);
+    testing::update(
+        gadget,
+        GadgetEvent::SettingChanged {
+            key: "retention_days".to_owned(),
+            value: serde_json::from_str(json).expect("a value"),
+        },
+    )
+}
+
+fn clear_history(gadget: &mut TestGadget<ClipboardGadget>) -> Cmd<Msg> {
+    testing::update(
+        gadget,
+        GadgetEvent::SettingsAction("clear-history".to_owned()),
+    )
+}
+
+/// Lets the wait before a clean-up pass.
+fn let_the_clean_up_run(gadget: &mut TestGadget<ClipboardGadget>) {
+    drop(testing::elapse(gadget, Duration::from_secs(1)));
+}
+
+fn settings_view(gadget: &TestGadget<ClipboardGadget>) -> TestSession<StatisticsView> {
+    testing::open::<StatisticsView>(gadget, OpenRequest::new("")).expect("the view opens")
+}
+
+/// The texts of the settings view, and `<spinner>` where one turns.
+fn shown(session: &TestSession<StatisticsView>) -> Vec<String> {
+    let mut shown = Vec::new();
+    session.tree().walk(&mut |node| match node {
+        Primitive::Text(text) => shown.push(text.text.as_str().to_owned()),
+        Primitive::Animate(_) => shown.push("<spinner>".to_owned()),
+        _ => {}
+    });
+    shown
+}
+
+const CLEANING: [&str; 2] = ["<spinner>", "Cleaning up the database"];
+
+/// The statistics of a history without entries: the labels, then the values.
+const EMPTY_HISTORY: [&str; 4] = ["Total entries", "Storage used", "0", "0 B"];
+
+/// The views the gadget told of a change since the last call.
+fn notified_since(start: usize) -> Vec<String> {
+    Fakes::current().notified()[start..]
+        .iter()
+        .map(|(_, message)| {
+            let message: serde_json::Value = serde_json::from_str(message).expect("JSON");
+            message["view"].as_str().expect("a view").to_owned()
+        })
+        .collect()
+}
+
+/// Whether the term stands in an index, deleted or not.
+fn indexed(db: &SqlHandle, term: &str) -> bool {
+    ["clipboard_words", "clipboard_fragments"]
+        .iter()
+        .any(|index| {
+            db.query(
+                &format!("SELECT block FROM {index}_data WHERE id > 10"),
+                &[],
+            )
+            .expect("read the index")
+            .iter()
+            .filter_map(|row| row.blob(0))
+            .any(|block| {
+                block
+                    .windows(term.len())
+                    .any(|part| part == term.as_bytes())
+            })
+        })
+}
+
+fn warnings() -> Vec<String> {
+    Fakes::current().take_messages(Level::Warn)
+}
+
+fn injected() -> SqlError {
+    SqlError::Other("injected".to_owned())
+}
+
+// =========================================================
+// Opening the history
+// =========================================================
+
+fn open_history() -> Vec<torchsnap_gadget_sdk::Effect> {
+    Cmd::<Msg>::open_view(ViewRequest::new::<HistoryView>()).effects()
+}
+
+#[test]
+fn the_catalog_entry_opens_the_history_view() {
+    let (mut gadget, _db) = started();
+
+    let catalog = testing::catalog(&gadget);
+
+    let [entry] = &catalog[..] else {
+        panic!("one entry, got {}", catalog.len());
+    };
+    assert_eq!(entry.key(), "clipboard-history");
+    assert_eq!(entry.title_text(), "Clipboard History");
+    assert_eq!(
+        entry.subtitle_text(),
+        Some("Browse and paste from clipboard history")
+    );
+    assert_eq!(
+        entry.icon_ref(),
+        Some(&Icon::Hero("clipboard-document-list".into()))
+    );
+    let keywords: Vec<&str> = entry
+        .keyword_list()
+        .iter()
+        .map(|word| word.as_str())
+        .collect();
+    assert_eq!(keywords, ["clipboard", "paste", "history", "copy"]);
+    assert_eq!(
+        entry.actions(),
+        &Actions::new().primary("Open", Msg::OpenHistory)
+    );
+
+    let opened = testing::update(&mut gadget, GadgetEvent::Msg(Msg::OpenHistory));
+    assert_eq!(opened.effects(), open_history());
+}
+
+#[test]
+fn the_shortcut_opens_the_history_view() {
+    let (mut gadget, _db) = started();
+
+    let opened = testing::update(
+        &mut gadget,
+        GadgetEvent::Shortcut("open-clipboard".to_owned()),
+    );
+
+    assert_eq!(opened.effects(), open_history());
+}
+
+// =========================================================
+// The storage time
+// =========================================================
+
+#[test]
+fn the_gadget_subscribes_a_retention_timer_every_thirty_minutes() {
+    let (gadget, _db) = started();
+
+    assert_eq!(
+        testing::subscriptions(&gadget),
+        [Sub::every("retention", Duration::from_secs(30 * 60), Msg::Expire).soon_after_start()]
+    );
+}
+
+#[test]
+fn the_retention_timer_deletes_the_expired_entries_and_tells_the_views() {
+    let (mut gadget, db) = started();
+    let old = copied_days_ago(&db, 40, "жщю");
+    copied_days_ago(&db, 1, "fresh");
+    let before = Fakes::current().notified().len();
+
+    drop(testing::tick(&mut gadget, "retention"));
+
+    assert_eq!(found(&db, ""), ["fresh"]);
+    assert_eq!(blob_of(&db, &old, ClipFormat::Text), None);
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+
+    let_the_clean_up_run(&mut gadget);
+    assert!(indexed(&db, "жщю"), "the timer starts no clean-up");
+}
+
+#[test]
+fn the_retention_cleanup_reads_the_days_anew_on_every_run() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 10, "ten days old");
+    let before = Fakes::current().notified().len();
+    drop(testing::tick(&mut gadget, "retention"));
+    assert_eq!(entries(&db), 1, "inside the storage time");
+    assert!(notified_since(before).is_empty(), "nothing was deleted");
+
+    Fakes::current().set_setting("retention_days", "5");
+    drop(testing::tick(&mut gadget, "retention"));
+
+    assert_eq!(entries(&db), 0, "outside the shortened storage time");
+}
+
+#[test]
+fn a_change_of_the_storage_time_deletes_what_it_expires_at_once() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 10, "ten days old");
+
+    drop(change_setting(&mut gadget, "5"));
+
+    assert_eq!(entries(&db), 0);
+}
+
+#[test]
+fn the_storage_time_is_the_setting_in_whole_days_of_at_least_one() {
+    // The values the gadget is told one after the other, the ages of the
+    // entries in days and the ages that are left.
+    let cases: [(&[&str], &[i64], &[i64]); 6] = [
+        (&["0"], &[0, 2], &[0]),
+        (&["4294967296"], &[40], &[40]),
+        (&["90"], &[40, 100], &[40]),
+        (&["90", "-5"], &[20, 40], &[20]),
+        (&["90", "\"7\""], &[20, 40], &[20]),
+        (&["90", "1.5"], &[20, 40], &[20]),
+    ];
+    for (values, ages, left) in cases {
+        let (mut gadget, db) = started();
+        let ids: Vec<(i64, String)> = ages
+            .iter()
+            .map(|&age| (age, copied_days_ago(&db, age, &format!("{age} days"))))
+            .collect();
+
+        // The last value is the one that counts, so the earlier ones are
+        // set before the entries could expire under them.
+        for value in values {
+            drop(change_setting(&mut gadget, value));
+        }
+
+        let kept = column(&db, "SELECT id FROM clipboard_entries ORDER BY seq");
+        let expected: Vec<String> = ids
+            .iter()
+            .filter(|(age, _)| left.contains(age))
+            .map(|(_, id)| id.clone())
+            .collect();
+        assert_eq!(kept, expected, "{values:?}");
+    }
+}
+
+#[test]
+fn each_thousand_expired_entries_go_in_a_call_of_its_own() {
+    let (mut gadget, db) = started();
+    more_old_entries_than_one_part(&db);
+
+    let before = Fakes::current().notified().len();
+    drop(change_setting(&mut gadget, "30"));
+    assert_eq!(entries(&db), 1, "the rest waits");
+    assert!(notified_since(before).contains(&"history".to_owned()));
+
+    drop(testing::elapse(&mut gadget, Duration::from_millis(50)));
+    assert_eq!(entries(&db), 0);
+}
+
+// =========================================================
+// Cleaning up the database
+// =========================================================
+
+#[test]
+fn a_change_of_the_storage_time_cleans_up_and_says_so_meanwhile() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 40, "жщю");
+    drop(testing::tick(&mut gadget, "retention"));
+    let before = Fakes::current().notified().len();
+
+    drop(change_setting(&mut gadget, "30"));
+
+    let mut view = settings_view(&gadget);
+    assert_eq!(shown(&view), CLEANING);
+    assert!(notified_since(before).contains(&"statistics".to_owned()));
+    assert!(indexed(&db, "жщю"), "no clean-up statement ran yet");
+
+    let before = Fakes::current().notified().len();
+    let_the_clean_up_run(&mut gadget);
+
+    assert!(!indexed(&db, "жщю"), "both indexes were optimized");
+    assert!(notified_since(before).contains(&"statistics".to_owned()));
+    drop(view.notify(&statistics::Changed));
+    assert_eq!(shown(&view)[0], "Total entries");
+}
+
+#[test]
+fn two_changes_within_the_wait_clean_up_once() {
+    let (mut gadget, _db) = started();
+    drop(change_setting(&mut gadget, "30"));
+    drop(change_setting(&mut gadget, "31"));
+    // The third statement of a clean-up is its vacuum.
+    Fakes::current().fail_sql_after(2, injected());
+    Fakes::current().fail_sql_after(2, injected());
+
+    let_the_clean_up_run(&mut gadget);
+
+    let warnings = warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("vacuum the database: "),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_clean_up_while_entries_still_expire_is_followed_by_another() {
+    let (mut gadget, db) = started();
+    more_old_entries_than_one_part(&db);
+    drop(change_setting(&mut gadget, "30"));
+
+    // The clean-up an earlier change started falls due before the last part.
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::CleanUp)));
+    assert_eq!(entries(&db), 1);
+    assert_eq!(shown(&settings_view(&gadget)), CLEANING);
+
+    drop(testing::elapse(&mut gadget, Duration::from_millis(50)));
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
+}
+
+#[test]
+fn a_clean_up_leaves_the_database_alone_while_entries_still_expire() {
+    let (mut gadget, db) = started();
+    more_old_entries_than_one_part(&db);
+    drop(change_setting(&mut gadget, "30"));
+
+    Fakes::current().fail_sql_after(0, injected());
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::CleanUp)));
+
+    db.query("SELECT 1", &[])
+        .expect_err("the clean-up ran no statement");
+    assert!(warnings().is_empty());
+}
+
+#[test]
+fn a_failed_optimize_is_a_warning_and_the_vacuum_still_runs() {
+    let (mut gadget, _db) = started();
+    drop(change_setting(&mut gadget, "30"));
+    Fakes::current().fail_sql_after(0, injected());
+    Fakes::current().fail_sql_after(0, injected());
+
+    let_the_clean_up_run(&mut gadget);
+
+    let warnings = warnings();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("optimize the search index: "),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[1].starts_with("vacuum the database: "),
+        "{warnings:?}"
+    );
+    assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
+}
+
+// =========================================================
+// Clear history
+// =========================================================
+
+#[test]
+fn clear_history_answers_at_once_and_deletes_after_the_wait() {
+    let (mut gadget, db) = started();
+    let id = copied_days_ago(&db, 1, "apple");
+
+    let before = Fakes::current().notified().len();
+
+    let answer = clear_history(&mut gadget);
+
+    assert!(answer.effects().is_empty(), "{:?}", answer.effects());
+    assert_eq!(notified_since(before), ["statistics"]);
+    assert_eq!(entries(&db), 1);
+    assert_eq!(shown(&settings_view(&gadget)), CLEANING);
+
+    let before = Fakes::current().notified().len();
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(entries(&db), 0);
+    assert_eq!(blob_of(&db, &id, ClipFormat::Text), None);
+    assert!(notified_since(before).contains(&"history".to_owned()));
+    assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
+}
+
+#[test]
+fn a_change_of_the_storage_time_during_the_wait_does_not_lose_the_clear() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+
+    drop(clear_history(&mut gadget));
+    drop(change_setting(&mut gadget, "60"));
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(entries(&db), 0);
+}
+
+#[test]
+fn a_failed_clear_says_why_in_place_of_the_statistics() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    Fakes::current().fail_sql_after(0, injected());
+
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(entries(&db), 1);
+    let failed = shown(&settings_view(&gadget));
+    let [why] = &failed[..] else {
+        panic!("one line, got {failed:?}");
+    };
+    assert!(
+        why.starts_with("Clearing the history failed: clear the clipboard history: "),
+        "{why}"
+    );
+
+    drop(clear_history(&mut gadget));
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(shown(&settings_view(&gadget)), EMPTY_HISTORY);
+}
+
+#[test]
+fn turning_the_gadget_off_during_the_wait_does_not_lose_the_clear() {
+    let (mut gadget, db) = started();
+    let id = copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+
+    testing::restart(&mut gadget).expect("restarts");
+
+    assert_eq!(entries(&db), 0);
+    assert_eq!(blob_of(&db, &id, ClipFormat::Text), None);
+}
+
+#[test]
+fn turning_the_gadget_off_without_a_clear_keeps_the_history() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+
+    testing::restart(&mut gadget).expect("restarts");
+
+    assert_eq!(entries(&db), 1);
+}
+
+#[test]
+fn a_clear_that_fails_while_the_gadget_is_turned_off_is_a_warning() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    Fakes::current().fail_sql_after(0, injected());
+
+    testing::restart(&mut gadget).expect("restarts");
+
+    assert_eq!(entries(&db), 1);
+    let warnings = warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("clear the clipboard history: "),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_change_of_the_storage_time_shows_the_statistics_again_after_a_failed_clear() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+    drop(clear_history(&mut gadget));
+    Fakes::current().fail_sql_after(0, injected());
+    let_the_clean_up_run(&mut gadget);
+
+    drop(change_setting(&mut gadget, "60"));
+    let_the_clean_up_run(&mut gadget);
+
+    assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
+}
+
+#[test]
+fn an_unknown_settings_action_changes_nothing() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 1, "apple");
+
+    let answer = testing::update(
+        &mut gadget,
+        GadgetEvent::SettingsAction("clear_history".to_owned()),
+    );
+    let_the_clean_up_run(&mut gadget);
+
+    assert!(answer.effects().is_empty());
+    assert_eq!(entries(&db), 1);
+}
+
+#[test]
+fn the_statistics_of_a_stats_item_are_an_error() {
+    let (gadget, _db) = started();
+
+    testing::stats(&gadget, "stats").expect_err("the page has no stats item");
 }

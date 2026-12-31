@@ -4,11 +4,11 @@ The clipboard history as a gadget: it keeps what you copy, so you can
 search it and paste it again.
 
 > [!NOTE]
-> The gadget is being built. Its list and its search work, but it does not
-> record, paste, remove or expire anything yet. The clipboard history you use
-> in the app is the one in `crates/torchsnap-builtin-gadgets`. Both are named
-> "Clipboard", and the app refuses a second gadget of that name, so a debug
-> build lists this one as failed.
+> The gadget is being built, and it does not record, paste or remove single
+> entries yet. The clipboard history you use in the app is the one in
+> `crates/torchsnap-builtin-gadgets`. Both are named "Clipboard", and the app
+> refuses a second gadget of that name, so a debug build lists this one as
+> failed.
 
 ## What it does
 
@@ -23,6 +23,10 @@ entries that hold it.
 - A search word of three or more characters matches any part of a word. A
   shorter one matches only the start of a word.
 
+On the gadget's settings page you choose how long entries are kept. The page
+also shows how many entries the history holds and the storage they take, and
+"Clear history" deletes all of them.
+
 ## How the history is kept
 
 The history lives in the gadget's own database. An entry is a row with its
@@ -31,12 +35,16 @@ for each format of the copy. A blob is binary content that the database
 keeps under a key.
 
 - When you copy something the history already holds, its entry moves to the
-  front.
+  top of the list.
 - When a new copy has no room within the `max-size` of `manifest.toml`, the
   oldest entries go.
 - When you remove an entry, its words leave the search index at once.
-  Entries older than `retention_days` are deleted a faster way, and their
-  words can stay in the database file for a while.
+  Entries that are past their storage time or that make room for a new copy
+  are deleted a faster way, and their words can stay in the database file
+  for a while.
+- After "Clear history" or a new storage time, the gadget cleans up its
+  database: it drops deleted words from the search index and gives free space
+  back to the disk. The statistics say so until it is done.
 
 ## Where to change what
 
@@ -45,6 +53,9 @@ change is about.
 
 - To change the list, its rows or what it says when it is empty, look at
   `src/view.rs`.
+- To change when entries expire or the database is cleaned up, look at
+  `src/lib.rs`. The settings page is declared in `manifest.toml`.
+- To change the statistics on that page, look at `src/statistics.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.
 - To change how a copy becomes an entry, look at `src/record.rs`.
