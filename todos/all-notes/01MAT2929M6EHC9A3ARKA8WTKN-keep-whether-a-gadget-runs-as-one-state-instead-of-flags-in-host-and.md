@@ -243,4 +243,4 @@ Some set `crashed` and `abort_requested` or call `fail_start` directly and have 
 
 ## Revisit when
 
-The work on the switch in Settings (locked while a gadget starts, left alone after crashes) is on `main`, or another rule for starting, stopping or crashing is about to change.
+Jakob takes up the design round (on 2026-12-31: "Noch nicht"), or another rule for starting, stopping or crashing is about to change.
