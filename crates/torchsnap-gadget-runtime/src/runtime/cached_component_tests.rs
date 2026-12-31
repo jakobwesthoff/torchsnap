@@ -36,14 +36,9 @@ impl GadgetSource for SmallSource {
         self.0.read_file(path)
     }
 
-    fn read_wasm_with(
-        &self,
-        read: &mut dyn FnMut(&mut dyn std::io::Read, u64) -> anyhow::Result<()>,
-    ) -> anyhow::Result<()> {
-        read(
-            &mut ANSWER_COMPONENT.as_slice(),
-            ANSWER_COMPONENT.len() as u64,
-        )
+    // The trait's `read_wasm_with` streams these bytes too.
+    fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
+        Ok(ANSWER_COMPONENT.to_vec())
     }
 
     fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
