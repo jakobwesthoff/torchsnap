@@ -552,3 +552,23 @@ fn the_blobs_of_a_call_are_opened_under_one_deadline_of_a_second() {
     assert_eq!(deadlines[0], deadlines[1]);
     assert!(deadlines[0] >= before + second && deadlines[0] <= after + second);
 }
+
+/// A `Weak` keeps the allocation of its bytes, so what the intake notes
+/// about a picture goes once nothing holds the picture.
+#[test]
+fn a_session_forgets_the_pictures_nothing_holds_any_more() {
+    let intake = ImageIntake::default();
+    let mut warnings = Vec::new();
+    let mut take = |key: &str, content: &[u8]| {
+        intake.take(ONE, vec![(key.into(), bytes(content))], None, &mut warnings)
+    };
+    // Dropped at once, as the lane drops what a newer tree names no more.
+    take("a", b"first");
+    take("b", b"second");
+
+    let _held = take("c", b"third");
+
+    let state = intake.state();
+    assert_eq!(state.sent[&ONE].keys().collect::<Vec<_>>(), ["c"]);
+    assert_eq!(state.content[&ONE].len(), 1);
+}

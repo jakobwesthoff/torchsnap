@@ -224,6 +224,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For contributors: `tools/memsnap`, the script that measures how much memory
   Torchsnap uses, lost every sample when you ended it with Ctrl-C. It now writes
   them to the output file.
+- A gadget's view that showed one picture after another kept the memory of
+  every picture until it closed. Torchsnap now frees a picture once the view
+  no longer shows it.
 
 ## [0.18.0] - 2026-12-27
 

@@ -105,6 +105,23 @@ struct IntakeState {
     refused_blobs: HashSet<String>,
 }
 
+impl IntakeState {
+    /// Forget the pictures of `session` that nothing holds any more. A
+    /// `Weak` keeps the allocation of its bytes, so a view that shows one
+    /// picture after another would otherwise keep all of them.
+    fn forget_dropped(&mut self, session: SessionId) {
+        if let Some(sent) = self.sent.get_mut(&session) {
+            sent.retain(|_, held| held.strong_count() > 0);
+        }
+        if let Some(content) = self.content.get_mut(&session) {
+            content.retain(|_, bucket| {
+                bucket.retain(|held| held.strong_count() > 0);
+                !bucket.is_empty()
+            });
+        }
+    }
+}
+
 impl Default for ImageIntake {
     fn default() -> Self {
         Self::new(None, None)
@@ -147,6 +164,7 @@ impl ImageIntake {
         // Opened first, as an open can wait for the database.
         let opened = named.map(|named| self.open_blobs(named, warnings));
         let mut state = self.state();
+        state.forget_dropped(session);
         let mut images = Vec::new();
         for (key, bytes) in sent {
             if bytes.len() as u64 > MAX_IMAGE_BYTES {
@@ -292,7 +310,6 @@ impl ImageIntake {
         let index = state.content.entry(session).or_default();
         let hash = (self.hash)(&bytes);
         let bucket = index.entry(hash).or_default();
-        bucket.retain(|held| held.strong_count() > 0);
         // A matching hash is checked byte for byte, so even a hash that
         // collides never swaps one image for another.
         if let Some(held) = bucket
