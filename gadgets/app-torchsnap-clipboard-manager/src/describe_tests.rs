@@ -50,7 +50,7 @@ fn files_are_shown_by_name_and_before_their_paths_as_text() {
     let description = describe(&excerpt);
 
     assert_eq!(description.title, "report.pdf");
-    assert_eq!(description.index_text, "report.pdf\n/a/report.pdf");
+    assert_eq!(description.index_text, "report pdf a report pdf");
 }
 
 #[test]
@@ -60,13 +60,14 @@ fn several_files_show_their_count_and_names() {
     assert_eq!(description.title, "2 files: a.txt, b.txt");
     assert_eq!(
         description.index_text,
-        "2 files: a.txt, b.txt\n/a/a.txt\n/b/b.txt"
+        "2 files a txt b txt a a txt b b txt"
     );
 }
 
 #[test]
 fn long_file_names_are_cut_in_the_title_and_whole_in_the_index_text() {
     let path = "/a/a-file-name-that-is-longer-than-forty-characters.txt";
+    let words = "a file name that is longer than forty characters txt";
 
     let description = describe(&files(&[path]));
 
@@ -74,10 +75,7 @@ fn long_file_names_are_cut_in_the_title_and_whole_in_the_index_text() {
         description.title,
         "a-file-name-that-is-longer-than-forty-ch…"
     );
-    assert_eq!(
-        description.index_text,
-        format!("a-file-name-that-is-longer-than-forty-characters.txt\n{path}")
-    );
+    assert_eq!(description.index_text, format!("{words} a {words}"));
 }
 
 // ----- images -----------------------------------------------------------
@@ -86,7 +84,7 @@ fn long_file_names_are_cut_in_the_title_and_whole_in_the_index_text() {
 fn an_image_shows_its_size_unless_it_has_a_text() {
     let alone = describe(&image(3, 2));
     assert_eq!(alone.title, "Image (3×2)");
-    assert_eq!(alone.index_text, "Image (3×2)");
+    assert_eq!(alone.index_text, "Image 3 2 ");
 
     let captioned = Excerpt {
         text: Some("caption".to_owned()),
@@ -100,7 +98,7 @@ fn an_image_shows_its_size_unless_it_has_a_text() {
         ..image(3, 2)
     });
     assert_eq!(with_markup.title, "Image (3×2)");
-    assert_eq!(with_markup.index_text, "Image (3×2)");
+    assert_eq!(with_markup.index_text, "Image 3 2 ");
 }
 
 #[test]
@@ -296,6 +294,23 @@ fn a_text_beside_markup_is_what_is_indexed() {
 
     assert_eq!(description.title, "plain");
     assert_eq!(description.index_text, "plain");
+}
+
+// ----- separators -------------------------------------------------------
+
+#[test]
+fn the_index_text_holds_one_space_for_each_run_of_separators() {
+    let code = describe(&text("    fn main() {\n\t\tlet a = b::c;\n    }"));
+
+    assert_eq!(code.index_text, " fn main let a b c ");
+    assert_eq!(code.title, "fn main() { let a = b::c; }");
+}
+
+#[test]
+fn separators_do_not_count_against_the_cut_of_the_index_text() {
+    let spread = format!("early{}late", " ".repeat(MAX_INDEX_CHARS));
+
+    assert_eq!(describe(&text(&spread)).index_text, "early late");
 }
 
 // ----- the cut ----------------------------------------------------------

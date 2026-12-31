@@ -135,6 +135,12 @@ fn the_length_of_a_term_counts_characters_and_not_bytes() {
 // ----- Unicode ----------------------------------------------------------
 
 #[test]
+fn accents_as_marks_of_their_own_are_left_out_and_count_for_nothing() {
+    assert_terms("Cafe\u{301}s", Some(r#""Cafes""#), None);
+    assert_terms("e\u{301}t", None, Some(r#""et"*"#));
+}
+
+#[test]
 fn diacritics_are_kept_in_the_token() {
     // Both indexes fold diacritics themselves, so the term is passed on
     // as typed.

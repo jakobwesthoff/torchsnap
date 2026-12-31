@@ -952,6 +952,37 @@ fn multiple_terms_are_anded() {
     assert_eq!(found(&db, "alpha be"), ["alpha beta"]);
 }
 
+/// An accent can be a mark of its own behind its letter, as in the paths of
+/// copied files on macOS.
+#[test]
+fn text_with_accents_as_marks_of_their_own_is_found() {
+    let db = database();
+    let body = "Die Cafe\u{301}s in Zu\u{308}rich:\n    let lage = 1;";
+    copy_text(&db, NOW, body);
+
+    for term in ["Cafés", "Zürich", "üri", "let lage"] {
+        assert_eq!(found(&db, term).len(), 1, "{term:?}");
+    }
+}
+
+/// A file name pasted from macOS has its accents as marks of their own.
+#[test]
+fn a_query_with_accents_as_marks_of_their_own_finds_both_forms() {
+    let db = database();
+    copy_text(&db, NOW, "the Cafés of Ångström");
+    copy_text(&db, NOW + 1, "the Cafe\u{301}s of A\u{30a}ngstro\u{308}m");
+
+    // Long terms and short ones, which the two indexes look up.
+    for query in [
+        "Cafe\u{301}s",
+        "fe\u{301}s",
+        "A\u{30a}ngstro\u{308}m",
+        "A\u{30a}",
+    ] {
+        assert_eq!(found(&db, query).len(), 2, "{query:?}");
+    }
+}
+
 #[test]
 fn search_is_case_insensitive() {
     assert_each_finds(

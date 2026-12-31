@@ -66,7 +66,7 @@ fn the_entry_holds_what_the_description_makes_of_the_copy() {
         ["org.example.Editor"]
     );
     assert_eq!(entry.formats, [(ClipFormat::Text, 10)]);
-    assert_eq!(index_text(&db), "an  apple\n");
+    assert_eq!(index_text(&db), "an apple ");
 }
 
 #[test]
@@ -101,7 +101,8 @@ fn a_character_cut_by_the_read_limit_does_not_reach_the_index() {
 
     let indexed = index_text(&db);
     assert_eq!(indexed.chars().count(), MAX_INDEX_CHARS);
-    assert!(!indexed.contains('\u{fffd}'));
+    // A cut character would end the text, as itself or as a separator.
+    assert!(indexed.ends_with('𝔘'));
 }
 
 #[test]
@@ -116,12 +117,12 @@ fn only_the_start_of_long_markup_is_indexed() {
 }
 
 #[test]
-fn bytes_that_are_no_utf8_are_indexed_with_a_replacement_and_kept() {
+fn bytes_that_are_no_utf8_separate_words_in_the_index_and_are_kept() {
     let db = database();
 
     let id = copy(&db, NOW, &[content(ClipFormat::Text, b"ap\xffle")]);
 
-    assert_eq!(index_text(&db), "ap\u{fffd}le");
+    assert_eq!(index_text(&db), "ap le");
     assert_eq!(
         blob_of(&db, &id, ClipFormat::Text).as_deref(),
         Some(&b"ap\xffle"[..])

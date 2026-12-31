@@ -13,9 +13,10 @@ use crate::describe::{Excerpt, MAX_INDEX_CHARS, describe};
 use crate::history::{self, NewEntry, format_name};
 
 /// The most bytes of a text or of markup that are read to describe it. A
-/// character has at most four bytes, so this is enough for all the text the
-/// index takes. Tags count too, so the search can miss the end of long
-/// markup.
+/// character has at most four bytes, so this holds as many characters as the
+/// index takes. Tags and runs of separators count here though the index text
+/// drops them, so the search can miss the end of long markup or of deeply
+/// indented text.
 const MAX_DESCRIBED_BYTES: u64 = 4 * MAX_INDEX_CHARS as u64;
 
 /// The bytes a PNG's size is read from.

@@ -14,6 +14,19 @@
 /// The shortest term the trigram index can look up.
 const MIN_FRAGMENT_CHARS: usize = 3;
 
+/// Whether `c` separates two terms. A query is split at such characters.
+pub fn is_separator(c: char) -> bool {
+    !c.is_alphanumeric()
+}
+
+/// Whether `c` is in the range of the combining accents. Both indexes drop
+/// the accents among them, so the index text keeps them and a query leaves
+/// them out. An accent is then found alike as a mark of its own and as part of
+/// its letter.
+pub fn is_accent_mark(c: char) -> bool {
+    ('\u{300}'..='\u{331}').contains(&c)
+}
+
 /// The terms of a query, ANDed within each expression. A query without a
 /// letter or digit has neither and filters nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +41,8 @@ pub struct MatchTerms {
 pub fn match_terms(query: &str) -> MatchTerms {
     let mut fragments = Vec::new();
     let mut words = Vec::new();
-    for term in query.split(|c: char| !c.is_alphanumeric()) {
+    let query: String = query.chars().filter(|&c| !is_accent_mark(c)).collect();
+    for term in query.split(is_separator) {
         match term.chars().count() {
             0 => {}
             length if length < MIN_FRAGMENT_CHARS => words.push(format!("\"{term}\"*")),

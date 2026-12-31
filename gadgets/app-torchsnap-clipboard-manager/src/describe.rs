@@ -11,9 +11,10 @@ use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::ui::text::{clean_block_text, is_blank};
 
 use crate::markup::{html_to_text, rtf_to_text};
+use crate::search::{is_accent_mark, is_separator};
 
-/// The most characters of a copy that are indexed. Titles are made of the
-/// same cut text.
+/// The most characters of a copy that are indexed. Titles are made of at most
+/// as many from the start of the copy.
 pub const MAX_INDEX_CHARS: usize = 128_000;
 
 /// The most characters of a text a title shows.
@@ -72,10 +73,9 @@ pub fn describe(excerpt: &Excerpt) -> Description {
             index_text.push('\n');
             index_text.push_str(path);
         }
-        (title_of_text(&names), cut_to_index(&index_text))
+        (title_of_text(&names), index_text)
     } else if let Some(text) = &excerpt.text {
-        let text = cut_to_index(text);
-        (title_of_text(&text), text)
+        (title_of_text(&cut_to_index(text)), text.clone())
     } else if let Some(png) = &excerpt.image {
         let title = match png_dimensions(png) {
             Some((width, height)) => format!("Image ({width}×{height})"),
@@ -89,7 +89,7 @@ pub fn describe(excerpt: &Excerpt) -> Description {
             .map(html_to_text)
             .or_else(|| excerpt.rtf.as_deref().map(rtf_to_text))
             .unwrap_or_default();
-        (String::new(), cut_to_index(&markup))
+        (String::new(), markup)
     };
 
     // An empty text, and markup alone, have no title of their own.
@@ -102,7 +102,7 @@ pub fn describe(excerpt: &Excerpt) -> Description {
     Description {
         primary_format,
         title,
-        index_text,
+        index_text: cut_to_index(&collapse_separators(&index_text)),
     }
 }
 
@@ -126,6 +126,24 @@ pub fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
     let side = |at: usize| u32::from_be_bytes(std::array::from_fn(|i| header[at + i]));
     let (width, height) = (side(16), side(20));
     (width > 0 && height > 0).then_some((width, height))
+}
+
+/// `text` with one space for each run of separators. A query is split at them,
+/// so no term matches one, and the indexes need not hold them. Accent marks
+/// stay, as [`is_accent_mark`] explains.
+fn collapse_separators(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut separated = false;
+    for c in text.chars() {
+        let separates = is_separator(c) && !is_accent_mark(c);
+        if !separates {
+            collapsed.push(c);
+        } else if !separated {
+            collapsed.push(' ');
+        }
+        separated = separates;
+    }
+    collapsed
 }
 
 fn cut_to_index(text: &str) -> String {
