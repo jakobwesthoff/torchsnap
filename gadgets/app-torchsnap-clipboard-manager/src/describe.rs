@@ -24,6 +24,7 @@ const MAX_TITLE_CHARS: usize = 40;
 
 /// The most bytes of a text or of markup that are read. A character has at
 /// most four bytes, so this holds as many characters as the index takes.
+/// The detail shows at most as many characters, so it reads the same start.
 /// Tags and runs of separators count here though the index text drops them,
 /// so the search can miss the end of long markup or of deeply indented text.
 const MAX_TEXT_BYTES: u32 = 4 * MAX_INDEX_CHARS as u32;

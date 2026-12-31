@@ -6,16 +6,18 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use torchsnap_gadget_sdk::logging::Level;
-use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
-use torchsnap_gadget_sdk::testing::{self, TestGadget, TestSession};
+use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle};
+use torchsnap_gadget_sdk::testing::{self, Fakes, TestGadget, TestSession};
+use torchsnap_gadget_sdk::time;
+use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
 use torchsnap_gadget_ui::ui::primitives::VirtualListProps;
 use torchsnap_gadget_ui::ui::tokens::{Color, TextSize, TimeStyle};
 use torchsnap_gadget_ui::ui::{Primitive, Size};
 
 use super::*;
-use crate::history;
-use crate::test_support::{content, copy, copy_text};
+use crate::test_support::{content, copy, copy_text, drop_blob, found, number};
+use crate::{Msg, history};
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 
 /// A time the rows show. The copies of a test move on from it.
@@ -486,6 +488,7 @@ fn the_history_builds_rows_only_for_the_excerpt_the_host_is_sent() {
     let view = HistoryView {
         query: String::new(),
         found: Ok(seqs.into()),
+        detail: None,
     };
     let mut tree = view.view();
 
@@ -542,4 +545,238 @@ fn history_rows(
         ui::Primitive::Div(div) => div.children.iter_mut().find_map(history_rows),
         _ => None,
     }
+}
+
+// =========================================================
+// Paste and remove
+// =========================================================
+
+/// The views the gadget told of a change since `start`.
+fn notified_since(start: usize) -> Vec<String> {
+    Fakes::current().notified()[start..]
+        .iter()
+        .map(|(_, message)| {
+            let message: serde_json::Value = serde_json::from_str(message).expect("JSON");
+            message["view"].as_str().expect("a view").to_owned()
+        })
+        .collect()
+}
+
+fn dismiss() -> Vec<Effect> {
+    Cmd::<Msg>::dismiss().effects()
+}
+
+/// An entry of two formats, copied before "banana".
+fn old_and_new(db: &SqlHandle) -> String {
+    let old = copy(
+        db,
+        COPIED,
+        &[
+            content(ClipFormat::Html, b"<b>apple</b>"),
+            content(ClipFormat::Text, b"apple"),
+        ],
+    );
+    copy_text(db, COPIED + 1, "banana");
+    old
+}
+
+fn message(cmd: &Cmd<HistoryMsg>) -> String {
+    match &cmd.effects()[..] {
+        [Effect::ShowMessage(text)] => text.clone(),
+        other => panic!("one message, got {other:?}"),
+    }
+}
+
+#[test]
+fn paste_writes_every_format_back_dismisses_and_moves_the_entry_to_the_front() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    let before = Fakes::current().notified().len();
+    let pasted_after = time::now_unix_seconds();
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(cmd.effects(), dismiss());
+    let [write] = &Fakes::current().clipboard_writes()[..] else {
+        panic!("one write");
+    };
+    let mut written: Vec<_> = write
+        .contents
+        .iter()
+        .map(|(format, bytes)| (format!("{format:?}"), bytes.clone()))
+        .collect();
+    written.sort();
+    assert_eq!(
+        written,
+        [
+            ("Html".to_owned(), b"<b>apple</b>".to_vec()),
+            ("Text".to_owned(), b"apple".to_vec()),
+        ]
+    );
+    assert!(write.marks.own_write && !write.marks.concealed);
+    // The session has made the gadget's call for the task by now.
+    assert_eq!(found(&db, ""), ["apple", "banana"]);
+    let moved_at = number(
+        &db,
+        "SELECT copied_at FROM clipboard_entries ORDER BY seq DESC LIMIT 1",
+    );
+    assert!(
+        (pasted_after..=time::now_unix_seconds()).contains(&moved_at),
+        "{moved_at}"
+    );
+    assert_eq!(notified_since(before), ["history"]);
+}
+
+#[test]
+fn paste_without_bring_to_front_keeps_the_order_and_notifies_nobody() {
+    let (gadget, db) = started();
+    Fakes::current().set_setting("bring_to_front_on_paste", "false");
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    let before = Fakes::current().notified().len();
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(cmd.effects(), dismiss());
+    assert_eq!(Fakes::current().clipboard_writes().len(), 1);
+    assert_eq!(found(&db, ""), ["banana", "apple"]);
+    assert!(notified_since(before).is_empty());
+}
+
+#[test]
+fn a_paste_whose_entry_cannot_move_still_closes_the_launcher() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    db.execute(
+        "CREATE TRIGGER fail_move BEFORE UPDATE OF seq ON clipboard_entries
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+        &[],
+    )
+    .expect("create the trigger");
+    let before = Fakes::current().notified().len();
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(cmd.effects(), dismiss());
+    assert_eq!(found(&db, ""), ["banana", "apple"]);
+    assert!(notified_since(before).is_empty());
+    let warnings = Fakes::current().take_messages(Level::Warn);
+    let [warning] = &warnings[..] else {
+        panic!("one warning, got {warnings:?}");
+    };
+    // The task's name in front shows that the move runs after the view's
+    // call and not inside it, where it would hold up the closing.
+    assert_eq!(
+        warning,
+        "The task `bring-to-front` failed: bump the timestamp of the entry: \
+         execute: execute SQL statement: injected"
+    );
+}
+
+#[test]
+fn a_failed_paste_says_so_and_keeps_the_launcher() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    Fakes::current().fail_sql_after(0, SqlError::Other("injected".to_owned()));
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(
+        message(&cmd),
+        "Copying the entry failed: load the clipboard entry: injected"
+    );
+    assert!(Fakes::current().clipboard_writes().is_empty());
+}
+
+#[test]
+fn a_paste_of_an_entry_that_is_gone_says_so() {
+    let (gadget, _db) = started();
+    let mut session = open(&gadget, "");
+
+    let cmd = session.send(HistoryMsg::Paste("nope".to_owned()));
+
+    assert_eq!(
+        message(&cmd),
+        "Copying the entry failed: the history no longer holds it"
+    );
+    assert!(Fakes::current().clipboard_writes().is_empty());
+}
+
+#[test]
+fn a_paste_of_an_entry_without_a_content_writes_nothing() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    drop_blob(&db, &history::blob_key(&old, ClipFormat::Html));
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(
+        message(&cmd),
+        "Copying the entry failed: its HTML content is gone"
+    );
+    assert!(Fakes::current().clipboard_writes().is_empty());
+}
+
+#[test]
+fn a_paste_the_clipboard_refuses_says_so_and_moves_nothing() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    Fakes::current().fail_clipboard(true);
+    let before = Fakes::current().notified().len();
+
+    let cmd = session.run_slot(&old, Slot::Primary);
+
+    assert_eq!(
+        message(&cmd),
+        "Copying the entry failed: not faked in this test: \
+         clipboard.write (the test switched it to fail)"
+    );
+    assert_eq!(found(&db, ""), ["banana", "apple"]);
+    assert!(notified_since(before).is_empty());
+}
+
+#[test]
+fn remove_deletes_the_entry_and_tells_the_views() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    let before = Fakes::current().notified().len();
+
+    let cmd = session.run_slot(&old, Slot::Delete);
+
+    assert!(cmd.effects().is_empty(), "{:?}", cmd.effects());
+    assert_eq!(titles(session.tree()), ["banana"]);
+    assert_eq!(notified_since(before), ["history", "statistics"]);
+    assert_eq!(history::entry(&db, &old).expect("loads"), None);
+}
+
+#[test]
+fn a_failed_remove_says_so() {
+    let (gadget, db) = started();
+    let old = old_and_new(&db);
+    let mut session = open(&gadget, "");
+    let before = Fakes::current().notified().len();
+    Fakes::current().fail_sql_after(0, SqlError::Other("injected".to_owned()));
+
+    let cmd = session.run_slot(&old, Slot::Delete);
+
+    assert_eq!(
+        message(&cmd),
+        "Removing the entry failed: delete the clipboard entry: injected"
+    );
+    assert!(notified_since(before).is_empty());
+}
+
+#[test]
+fn the_view_listens_to_the_selection() {
+    let (gadget, _db) = started();
+
+    let session = open(&gadget, "");
+
+    assert_eq!(session.subscriptions(), [Sub::selection()]);
 }

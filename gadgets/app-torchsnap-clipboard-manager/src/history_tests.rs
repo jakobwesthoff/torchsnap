@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::collections::HashMap;
+use std::io::Read;
 
 use torchsnap_gadget_sdk::sql_storage::{SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::Fakes;
@@ -62,6 +63,31 @@ fn assert_whole(db: &SqlHandle, id: &str, label: &str) {
     );
     assert_eq!(found(db, label), [label]);
     assert_in_step(db);
+}
+
+/// What a paste of the entry gets: each format with its bytes.
+fn pasted(db: &SqlHandle, id: &str) -> Vec<(ClipFormat, Vec<u8>)> {
+    stored_contents(db, id)
+        .expect("the entry can be pasted")
+        .iter()
+        .map(|item| {
+            let mut bytes = Vec::new();
+            item.content()
+                .reader()
+                .read_to_end(&mut bytes)
+                .expect("read the content");
+            (item.format(), bytes)
+        })
+        .collect()
+}
+
+/// Asserts [`assert_whole`] and that a paste gets every format of the entry.
+fn assert_pastable(db: &SqlHandle, id: &str, label: &str) {
+    assert_whole(db, id, label);
+    let pasted = pasted(db, id);
+    assert_eq!(pasted.len(), 2);
+    assert!(pasted.contains(&(ClipFormat::Image, format!("png {label}").into_bytes())));
+    assert!(pasted.contains(&(ClipFormat::Text, label.as_bytes().to_vec())));
 }
 
 fn assert_gone(db: &SqlHandle, id: &str) {
@@ -324,7 +350,7 @@ fn a_failed_delete_keeps_the_entry_pastable() {
     fail_each_statement(
         one_captioned,
         |db, id| remove(db, id),
-        |db, id| assert_whole(db, id, "apple"),
+        |db, id| assert_pastable(db, id, "apple"),
     );
 }
 
@@ -334,7 +360,7 @@ fn a_failed_clear_keeps_the_entries_pastable() {
         one_captioned,
         |db, _| clear(db),
         |db, id| {
-            assert_whole(db, id, "apple");
+            assert_pastable(db, id, "apple");
             // The delete trigger is there again.
             remove(db, id).expect("removes");
             assert_in_step(db);
@@ -347,7 +373,7 @@ fn a_failed_retention_cleanup_keeps_the_entries_pastable() {
     fail_each_statement(
         one_captioned,
         |db, _| delete_expired(db, 30, NOW),
-        |db, id| assert_whole(db, id, "apple"),
+        |db, id| assert_pastable(db, id, "apple"),
     );
 }
 
@@ -1281,6 +1307,20 @@ fn every_format_comes_back_as_it_was_stored() {
             "{format:?}"
         );
     }
+    let mut pasted_formats = pasted(&db, &id);
+    pasted_formats.sort_by_key(|(format, _)| format_name(*format));
+    let mut wanted = contents.map(|(format, bytes)| (format, bytes.to_vec()));
+    wanted.sort_by_key(|(format, _)| format_name(*format));
+    assert_eq!(pasted_formats, wanted);
+    let files = stored_contents(&db, &id)
+        .expect("the entry can be pasted")
+        .into_iter()
+        .find(|item| item.format() == ClipFormat::Files)
+        .expect("the files are pasted");
+    assert_eq!(
+        files.read_paths().expect("a list of paths"),
+        ["/tmp/a.txt", "/tmp/line\nbreak"]
+    );
 }
 
 #[test]

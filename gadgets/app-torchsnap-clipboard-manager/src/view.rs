@@ -13,12 +13,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::clipboard::ClipFormat;
+use torchsnap_gadget_sdk::clipboard::{self, ClipFormat, WriteMarks};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage;
 
-use crate::ClipboardGadget;
+use crate::detail::{self, Detail};
 use crate::history::{self, ListedEntry};
+use crate::{ClipboardGadget, Msg, history_changed};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HistoryMsg {
@@ -36,6 +37,8 @@ pub struct HistoryView {
     /// the list's row source. Or why the history could not be read, which
     /// shows in place of the list.
     found: Result<Arc<[i64]>, String>,
+    /// The selected entry, loaded when the selection rests on it.
+    detail: Option<Detail>,
 }
 
 impl View for HistoryView {
@@ -47,6 +50,7 @@ impl View for HistoryView {
         let mut view = HistoryView {
             query: request.query,
             found: Ok(Arc::default()),
+            detail: None,
         };
         view.reload();
         Ok((view, Cmd::none()))
@@ -63,7 +67,28 @@ impl View for HistoryView {
                 self.reload();
                 Cmd::none()
             }
-            // TODO: paste and remove the entry.
+            // Sent once the selection rests, so holding an arrow key loads one
+            // entry, not one per row passed.
+            Event::Selected { key, .. } => self.select(key.as_deref()),
+            Event::Msg(HistoryMsg::Paste(id)) => match paste(&id) {
+                Ok(()) => Cmd::batch([
+                    Cmd::dismiss(),
+                    to_gadget::<ClipboardGadget, _>(Msg::Pasted(id)),
+                ]),
+                Err(error) => Cmd::show_message(format!("Copying the entry failed: {error}")),
+            },
+            // The removed row is gone from the next tree; the host moves the
+            // selection and reports it as `Selected`.
+            Event::Msg(HistoryMsg::Remove(id)) => {
+                match history::remove(&sql_storage::connection(), &id) {
+                    Ok(()) => {
+                        self.reload();
+                        history_changed();
+                        Cmd::none()
+                    }
+                    Err(error) => Cmd::show_message(format!("Removing the entry failed: {error}")),
+                }
+            }
             _ => Cmd::none(),
         }
     }
@@ -81,7 +106,8 @@ impl View for HistoryView {
                 ui::RowSource::new(seqs.len(), move |range| rows(&seqs[range])),
             )
         };
-        let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, None));
+        let detail = self.detail.as_ref().map(Detail::tree);
+        let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));
         // The history takes the launcher's whole view area, however few
         // entries it lists (ADR 49).
         if let ui::Primitive::Div(root) = &mut view {
@@ -89,9 +115,27 @@ impl View for HistoryView {
         }
         view
     }
+
+    fn subscriptions(&self) -> Vec<Sub<HistoryMsg>> {
+        vec![Sub::selection()]
+    }
 }
 
 impl HistoryView {
+    fn select(&mut self, key: Option<&str>) -> Cmd<HistoryMsg> {
+        self.detail = None;
+        let Some(id) = key else {
+            return Cmd::none();
+        };
+        match detail::load(&sql_storage::connection(), id) {
+            Ok(detail) => {
+                self.detail = detail;
+                Cmd::none()
+            }
+            Err(error) => Cmd::show_message(format!("Loading the entry failed: {error}")),
+        }
+    }
+
     fn reload(&mut self) {
         self.found = history::matching_seqs(&sql_storage::connection(), &self.query).map(Arc::from);
     }
@@ -117,6 +161,17 @@ impl HistoryView {
             ..ui::EmptyState::new(title)
         })
     }
+}
+
+/// Copies the entry `id` to the clipboard again, with every format it was
+/// copied with. The mark keeps the copy out of the history.
+fn paste(id: &str) -> Result<(), String> {
+    let contents = history::stored_contents(&sql_storage::connection(), id)?;
+    let own_write = WriteMarks {
+        own_write: true,
+        ..WriteMarks::default()
+    };
+    clipboard::write(&contents, own_write).map_err(|error| error.to_string())
 }
 
 /// The row of each entry of `seqs`, in their order.

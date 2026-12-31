@@ -10,7 +10,7 @@ use std::path::Path;
 
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
-use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing;
 
 use crate::{history, record};
@@ -109,6 +109,13 @@ pub fn number(db: &SqlHandle, sql: &str) -> i64 {
         .expect("the query runs")
         .and_then(|row| row.integer(0))
         .expect("one number")
+}
+
+/// Removes a blob and leaves its rows, as no statement of the gadget does.
+pub fn drop_blob(db: &SqlHandle, key: &str) {
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    transaction.delete_blob(key).expect("delete the blob");
+    transaction.commit().expect("commit");
 }
 
 /// The content of one format of an entry, `None` without its blob.

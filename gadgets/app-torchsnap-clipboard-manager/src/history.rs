@@ -14,13 +14,14 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
+use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{
     BeginMode, Row, SqlError, SqlHandle, SqlValue, Transaction,
 };
 use torchsnap_gadget_sdk::warn;
 
-use crate::describe::Description;
+use crate::describe::{Description, format_label};
 use crate::search::{MatchTerms, match_terms};
 
 const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
@@ -272,6 +273,32 @@ pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result
     }
 
     transaction.commit().map_err(failed(ENTRY))
+}
+
+/// The content of one format of the entry `id`, `None` without it.
+pub fn stored_content(
+    db: &SqlHandle,
+    id: &str,
+    format: ClipFormat,
+) -> Result<Option<Blob>, String> {
+    db.open_blob(&blob_key(id, format)).map_err(failed(format!(
+        "open the content of the {} format",
+        format_name(format)
+    )))
+}
+
+/// Every stored format of the entry `id`, as it goes to the clipboard again.
+pub fn stored_contents(db: &SqlHandle, id: &str) -> Result<Vec<ClipItem>, String> {
+    let entry = entry(db, id)?.ok_or("the history no longer holds it")?;
+    entry
+        .formats
+        .into_iter()
+        .map(|(format, _)| {
+            let content = stored_content(db, id, format)?
+                .ok_or_else(|| format!("its {} content is gone", format_label(format)))?;
+            Ok(ClipItem::new(format, content))
+        })
+        .collect()
 }
 
 // =========================================================

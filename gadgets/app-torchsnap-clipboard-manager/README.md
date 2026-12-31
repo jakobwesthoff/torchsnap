@@ -4,8 +4,8 @@ The clipboard history as a gadget: it keeps what you copy, so you can
 search it and paste it again.
 
 > [!NOTE]
-> The gadget is being built, and it does not record, paste or remove single
-> entries yet. The clipboard history you use in the app is the one in
+> The gadget is being built, and it does not record your copies yet. The
+> clipboard history you use in the app is the one in
 > `crates/torchsnap-builtin-gadgets`. Both are named "Clipboard", and the app
 > refuses a second gadget of that name, so a debug build lists this one as
 > failed.
@@ -23,9 +23,15 @@ entries that hold it.
 - A search word of three or more characters matches any part of a word. A
   shorter one matches only the start of a word.
 
-On the gadget's settings page you choose how long entries are kept. The page
-also shows how many entries the history holds and the storage they take, and
-"Clear history" deletes all of them.
+The entry you select shows beside the list: its text, its files or its
+picture, with its type and the time you copied it. "Copy to Clipboard" puts
+it back on the clipboard in every format it had and closes the launcher.
+The entry then moves to the top of the list. "Remove" deletes it.
+
+On the gadget's settings page you choose how long entries are kept, and
+with "Bring to front on paste" whether a pasted entry moves to the top. The
+page also shows how many entries the history holds and the storage they
+take, and "Clear history" deletes all of them.
 
 ## How the history is kept
 
@@ -51,10 +57,13 @@ keeps under a key.
 Each part of the gadget has a file of its own. Start with the one your
 change is about.
 
-- To change the list, its rows or what it says when it is empty, look at
-  `src/view.rs`.
-- To change when entries expire or the database is cleaned up, look at
-  `src/lib.rs`. The settings page is declared in `manifest.toml`.
+- To change the list, its rows, what their actions do or what it says when
+  it is empty, look at `src/view.rs`.
+- To change what shows beside the list for the selected entry, look at
+  `src/detail.rs`.
+- To change when entries expire, when the database is cleaned up or when a
+  pasted entry moves to the front, look at `src/lib.rs`. The settings page
+  is declared in `manifest.toml`.
 - To change the statistics on that page, look at `src/statistics.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.

@@ -5,6 +5,7 @@
 //! The clipboard history, as a gadget.
 
 mod describe;
+mod detail;
 mod history;
 mod markup;
 mod record;
@@ -29,6 +30,8 @@ const CLEAR_ACTION: &str = "clear-history";
 
 const RETENTION_KEY: &str = "retention_days";
 
+const BRING_TO_FRONT_KEY: &str = "bring_to_front_on_paste";
+
 /// The storage time of a setting that is no whole number.
 const DEFAULT_RETENTION_DAYS: u64 = 30;
 
@@ -46,6 +49,8 @@ pub enum Msg {
     /// Delete what "Clear history" asked for and clean up the database.
     CleanUp,
     OpenHistory,
+    /// The history view copied the entry with this id to the clipboard again.
+    Pasted(String),
 }
 
 #[derive(Default)]
@@ -79,6 +84,7 @@ impl Gadget for ClipboardGadget {
             GadgetEvent::Msg(Msg::OpenHistory) | GadgetEvent::Shortcut(_) => {
                 Cmd::open_view(ViewRequest::new::<HistoryView>())
             }
+            GadgetEvent::Msg(Msg::Pasted(id)) => entry_pasted(id),
             GadgetEvent::SettingChanged { key, .. } if key == RETENTION_KEY => {
                 self.cleaning = true;
                 // An earlier "Clear history" that failed would hide the
@@ -185,6 +191,21 @@ fn start_clean_up() -> Cmd<Msg> {
         // A wait that fails only starts the clean-up early.
         let _ = time::sleep(CLEANUP_DELAY).await;
         Msg::CleanUp
+    })
+}
+
+/// Lets a pasted entry come to the front, unless the user turned that off.
+fn entry_pasted(id: String) -> Cmd<Msg> {
+    if !settings::get(BRING_TO_FRONT_KEY).unwrap_or(true) {
+        return Cmd::none();
+    }
+    // The move overwrites the entry's old place in the indexes, which takes a
+    // while. The host polls a task of a `to_gadget` message in a call after the
+    // one of the view, so the launcher closes first.
+    Cmd::run("bring-to-front", async move {
+        history::bring_to_front(&sql_storage::connection(), &id, time::now_unix_seconds())?;
+        notify::<HistoryView>(&HistoryMsg::Changed);
+        Ok(())
     })
 }
 
