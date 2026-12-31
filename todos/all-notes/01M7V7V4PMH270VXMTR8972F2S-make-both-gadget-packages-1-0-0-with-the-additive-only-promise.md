@@ -36,6 +36,7 @@ All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published
 
 ## Open questions
 
+- `clip-format` in `host.wit` is a closed enum of five formats: text, HTML, RTF, files and image. From 1.0 a new case breaks every built gadget. Does it get an open case such as `other(string)`? With one, a clipboard history could also keep a format it does not know and paste it back.
 - Values the architecture marks as first values and to be tuned against the bundled gadgets before the promise: the caps of the tree validator, the 48 MiB hostcall fuel, the 16 MiB `filesystem` read cap, the 2 s search skip, the 4 view levels, the inline score range.
 - The licences of `unicode-segmentation`, a confusables crate and `comrak` were not verified for the promise.
 
