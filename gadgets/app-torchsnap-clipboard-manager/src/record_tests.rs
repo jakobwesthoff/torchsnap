@@ -64,6 +64,16 @@ fn the_entry_holds_what_the_description_makes_of_the_copy() {
 }
 
 #[test]
+fn an_id_is_128_bits_of_the_hash_in_hex() {
+    let db = database();
+
+    let id = copy_text(&db, NOW, "apple");
+
+    assert_eq!(id.len(), 32, "{id}");
+    assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()), "{id}");
+}
+
+#[test]
 fn long_text_is_cut_to_the_display_maximum_and_kept_whole() {
     let db = database();
     let long = "abcdefghij".repeat(13_000);

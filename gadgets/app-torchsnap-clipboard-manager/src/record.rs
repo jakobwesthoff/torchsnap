@@ -21,6 +21,9 @@ const MAX_DESCRIBED_BYTES: u64 = 4 * MAX_INDEX_CHARS as u64;
 /// The bytes a PNG's size is read from.
 const PNG_HEADER_BYTES: u64 = 24;
 
+/// The hex digits of an id.
+const ID_CHARS: usize = 32;
+
 /// Records the copy that holds `contents`. One that the history holds
 /// already moves to the front.
 pub fn record(
@@ -49,7 +52,8 @@ pub fn record(
     )
 }
 
-/// The blake3 hash in hex of the formats, sorted by name so that their order
+/// The first 128 bits of the blake3 hash of the formats in hex, which no two
+/// copies share by chance. The formats are sorted by name so that their order
 /// does not count. The length goes before each name and each content, so that
 /// two different copies never hash the same bytes.
 fn content_id(contents: &[ClipItem]) -> io::Result<String> {
@@ -65,7 +69,7 @@ fn content_id(contents: &[ClipItem]) -> io::Result<String> {
         hasher.update(&content.size_bytes().to_le_bytes());
         io::copy(&mut content.reader(), &mut hasher)?;
     }
-    Ok(hasher.finalize().to_hex().to_string())
+    Ok(hasher.finalize().to_hex()[..ID_CHARS].to_owned())
 }
 
 /// Reads of each format what its description needs.

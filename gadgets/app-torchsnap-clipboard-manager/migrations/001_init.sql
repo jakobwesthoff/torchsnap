@@ -10,7 +10,8 @@
 -- the newest hits come first without sorting.
 CREATE TABLE clipboard_entries (
   seq INTEGER PRIMARY KEY,
-  -- blake3 of the contents in hex: equal copies have equal ids.
+  -- Part of the blake3 hash of the contents in hex: equal copies have equal
+  -- ids.
   id TEXT NOT NULL UNIQUE,
   copied_at INTEGER NOT NULL,            -- Unix seconds
   primary_format TEXT NOT NULL
