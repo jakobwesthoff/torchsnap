@@ -19,7 +19,7 @@ digraph crates {
   "title_host" [shape=point, style=invis, width=0.01, height=0.5];
   "torchsnap-gadget-host" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-host</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">every gadget: search, actions, loader</font></td></tr></table>>, color="#ef5f00"];
   "title_host" -> "torchsnap-gadget-host" [style=invis];
-  "torchsnap-gadget-runtime" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-runtime</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">WASM gadgets on wasmtime</font></td></tr></table>>, color="#ef5f00"];
+  "torchsnap-gadget-runtime" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-runtime</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">gadgets on wasmtime</font></td></tr></table>>, color="#ef5f00"];
   "title_host" -> "torchsnap-gadget-runtime" [style=invis];
   "torchsnap-gadget-services" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-services</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">host API, caps, images, network</font></td></tr></table>>, color="#ef5f00"];
   "title_host" -> "torchsnap-gadget-services" [style=invis];

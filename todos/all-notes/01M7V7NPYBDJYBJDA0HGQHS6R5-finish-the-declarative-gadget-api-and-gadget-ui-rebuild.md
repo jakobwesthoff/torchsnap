@@ -19,7 +19,7 @@ The target picture (architecture sections 1, 2 and 14.3):
 - A search result is always a row. A gadget may return one inline view beside its rows (needs the `inline-view` permission). Views are sessions in the Elm shape (`open`, `update`, `view`, `subscriptions`, `close`) on a small view stack of at most 4 levels.
 - Everything that reaches a view is an event; everything a view wants leaves in the result as a tree, effects and subscriptions. Capabilities keep their manifest grants; effects only touch the host's own UI and are bounded by a user-stamp rule.
 - Application-level async: waiting code runs in a task (`Cmd::run`, `Cmd::task`) on a small SDK executor; no export is async, local capabilities including SQL stay synchronous. The blocking `http.fetch` and `command.run` go.
-- Gadget-wide state is a value the SDK holds: one `Gadget` trait replaces `Lifecycle`, `Search`, `Tasks` and `Messaging`. The catalog is published data. Settings pages stay data. One effect type everywhere. Every gadget, native or WASM, uses the same Rust traits.
+- Gadget-wide state is a value the SDK holds: one `Gadget` trait replaces `Lifecycle`, `Search`, `Tasks` and `Messaging`. The catalog is published data. Settings pages stay data. One effect type everywhere. Every gadget uses the same Rust traits.
 - Two packages, `torchsnap:host` (services) and `torchsnap:gadget` (model and exports), at 0.x minors rebuilt in lockstep with the bundled gadgets until the third-party readiness step, then 1.0.0 and additive only.
 - Guest bounds (time, memory, data) are in place before any gadget draws UI.
 

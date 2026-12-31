@@ -48,7 +48,7 @@ pub trait AppLookup: Send + Sync {
 }
 
 /// Resolves application identifiers to cached icons on
-/// behalf of WASM gadgets holding the `app-icons` permission.
+/// behalf of gadgets holding the `app-icons` permission.
 ///
 /// Without an [`AppLookup`] on the cache no identifier resolves.
 #[derive(Clone)]

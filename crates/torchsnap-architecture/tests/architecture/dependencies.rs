@@ -422,8 +422,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-gadget-runtime",
             "torchsnap-gadget-services",
             "torchsnap-gadget-ui",
-            // The gadget host checks every gadget's stats tree, WASM or
-            // native, at one point.
+            // The gadget host checks every gadget's stats tree at one
+            // point.
             "torchsnap-gadget-ui-host",
             "torchsnap-storage",
             "torchsnap-ui-kit",

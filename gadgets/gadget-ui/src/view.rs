@@ -88,7 +88,7 @@ pub trait View: Sized + 'static {
 /// One view as the gadget reports it to the host: its name, what people
 /// call it, the prefix that opens it and whether the host records
 /// frecency for its items. Owned text, because the host also builds it
-/// from what a WASM gadget sends.
+/// from what a gadget sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ViewInfo {

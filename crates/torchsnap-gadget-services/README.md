@@ -75,7 +75,7 @@ permission rules come from the manifest, whose schema lives in
 
 To add a capability, write its type in `src/caps/`, add a field to
 `ProvisionedCaps` and a variant to `CapRequest`. The host builds it in
-`build_provisioned_caps` of `torchsnap-gadget-host`, and a WASM gadget
+`build_provisioned_caps` of `torchsnap-gadget-host`, and a gadget
 reaches it through a host import in `torchsnap-gadget-runtime`.
 
 To change the contract with the gadgets, start in `src/host_api/`.
@@ -99,7 +99,7 @@ archives. The feature's comment in `Cargo.toml` lists the rest.
 
 ## Further reading
 
-- `src/host_api/gadget_contract.rs` describes the kinds of search a
-  gadget can offer.
+- `src/host_api/gadget_contract.rs` describes the trait the host
+  drives a gadget through, and how a search asks it for results.
 - `src/network/destination.rs` explains how the address check holds
   when a name resolves differently from one lookup to the next.

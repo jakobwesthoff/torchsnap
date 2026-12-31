@@ -85,9 +85,8 @@ pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
 
 /// A pre-scored result returned by a gadget's `search()` method.
 ///
-/// Intentionally omits `source` — gadget authors should not set or
-/// even think about this field. The host attaches it when wrapping
-/// into `SourcedEntry` via `SourcedEntry::new`.
+/// It names no source. The host attaches the gadget's id when it wraps
+/// the result with `SourcedEntry::new`.
 #[derive(Debug, Clone)]
 pub struct ScoredEntry {
     pub id: ItemId,
@@ -338,11 +337,10 @@ impl Hits {
 }
 
 // =========================================================
-// Gadget-to-Host Channel
+// Search answers
 //
-// Gadgets push results into a `ResultChannel` during search.
-// The host reads `GadgetResponse` values from the receiving end
-// and translates them into `SearchMessage`s for the launcher.
+// A gadget's `search()` returns a `GadgetResponse`. The host
+// translates it into `SearchMessage`s for the launcher.
 // =========================================================
 
 /// Return type of a gadget's `search()`. It only passes between gadget
@@ -428,7 +426,7 @@ pub enum InlineAnswer {
 /// Messages streamed to the launcher during a search.
 ///
 /// The launcher receives these progressively: catalog results
-/// arrive first (sub-millisecond for static catalogs), then
+/// arrive first, since the host matches catalogs itself, then
 /// query gadget results stream in as each gadget completes, and
 /// `Done` signals that all gadgets have finished.
 ///

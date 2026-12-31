@@ -2,7 +2,7 @@
 
 This crate is the host's side of gadget UI. A gadget sends its trees and
 rows as JSON text, and this crate reads that text, checks it against the
-host's limits and hands the host values it can trust. A WASM gadget is
+host's limits and hands the host values it can trust. A gadget is
 untrusted, so the host checks every tree and row it sends before using
 it. It lives in `gadgets/`, next to the SDK, whose `testing` feature
 takes it. You'll end up here when you change a rule the host holds a

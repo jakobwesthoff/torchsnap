@@ -5,7 +5,7 @@
 // =========================================================
 // A gadget's published catalog
 //
-// A WASM gadget publishes its always-on entries through the `catalog`
+// A gadget publishes its always-on entries through the `catalog`
 // import whenever they change, and the host matches them against every
 // query without calling the gadget. Each instance has a store of its own,
 // so the list dies with the instance, and a late publish from an

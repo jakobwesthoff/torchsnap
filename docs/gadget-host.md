@@ -98,9 +98,6 @@ to the gadget's id.
 `inline-view` is a permission without a capability. The bridge reads it
 from the manifest and drops an inline view the gadget may not show.
 
-You might expect `cap_requests` on the `Gadget` trait. It isn't there
-because a gadget's list depends on its manifest and not on its type.
-
 ### When it happens
 
 The host builds the capabilities of every gadget while the app starts,
@@ -112,7 +109,7 @@ When this fails, for example because a migration file is missing or a
 command rule doesn't compile, the gadget gets no slot. Settings lists it
 with the error.
 
-A second check follows when a WASM gadget starts, before any of its code
+A second check follows when a gadget starts, before any of its code
 runs. The interface gate (`interface_gate.rs` in the runtime) compares
 the component's imports with its capabilities. A gadget that imports
 `clipboard` without the permission for it doesn't start, and the error
@@ -340,7 +337,7 @@ on the title. When none of them holds every word of the query, all of them
 joined score once more. A keyword that matches is scored but not
 highlighted.
 
-No gadget code runs for this. A WASM gadget publishes its catalog again
+No gadget code runs for this. A gadget publishes its catalog again
 whenever the list changes, and the bridge keeps the last list it
 accepted.
 
@@ -444,7 +441,7 @@ the row that was there before.
 
 ### A gadget that is busy
 
-A WASM gadget answers one call at a time. A search that waits behind a
+A gadget answers one call at a time. A search that waits behind a
 long call holds a thread of the blocking pool for as long as it waits. So
 the bridge skips the search in two cases:
 
@@ -505,7 +502,7 @@ share, such as opening Settings, and hands the rest to the launcher.
 
 ### Opening, copying, app commands and system actions
 
-Some calls of a WASM gadget act on the user's desktop: it opens a URL or a
+Some calls of a gadget act on the user's desktop: it opens a URL or a
 path, reveals a path, writes to the clipboard, runs an app command, starts
 a system action or opens an application or a settings pane. An app
 command is something Torchsnap does when a gadget asks, such as `quit` or

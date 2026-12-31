@@ -76,7 +76,3 @@ the deserialized `T` in the channel instead of raw
 `serde_json::Value`, validating at `notify()` time and dropping
 invalid updates with a warning log). Validating at one place on the
 way into the notifier is cheaper than trusting every subscriber.
-Related: `GadgetSettings::get`
-(`crates/torchsnap-base/src/settings/mod.rs`) takes the opposite
-approach and silently returns `None` on the same condition. The two
-read paths should agree on a failure philosophy.

@@ -70,10 +70,6 @@ impl Deref for StorageKey {
 /// Filesystem metadata for a stored entry.
 pub struct EntryMetadata {
     pub modified: SystemTime,
-    /// Not currently read by any consumer, but essentially free to
-    /// collect alongside `modified` and useful for future diagnostics
-    /// or cache-eviction strategies.
-    #[allow(dead_code)]
     pub size: u64,
 }
 

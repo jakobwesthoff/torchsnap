@@ -2591,7 +2591,7 @@ impl GadgetHost {
                 // The row draws the title cleaned, and its marks are
                 // counted in that text, so the match runs on it too. A
                 // plain title, as nearly all are, is borrowed as it is;
-                // titles of WASM catalogs are cleaned already.
+                // titles of published catalogs are cleaned already.
                 texts.clear();
                 texts.push(torchsnap_ui_kit::text::clean_line_cow(&entry.title));
                 texts.extend(entry.keywords.iter().map(|keyword| keyword.as_str().into()));

@@ -5,9 +5,10 @@
 //! Template icons: one-colour SVG files the launcher fills with its text
 //! colour, such as the `-symbolic` icons of GNOME's settings panes.
 //!
-//! Only the host's own gadgets name one: the gate every gadget icon passes
-//! has no way to make it. The icon is never drawn into the icon cache: GPUI
-//! reads the file and draws it as a mask.
+//! Only the host makes one, for the entries of its list of launchables:
+//! the gate every gadget icon passes has no way to make it. The icon is
+//! never drawn into the icon cache: GPUI reads the file and draws it as a
+//! mask.
 
 use std::path::{Path, PathBuf};
 

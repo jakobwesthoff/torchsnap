@@ -167,7 +167,7 @@ pub fn gadget_home_dir(app_data_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
     app_data_dir.join("gadget-home").join(gadget_id.as_str())
 }
 
-/// The database of a WASM gadget's SQL storage,
+/// The database of a gadget's SQL storage,
 /// `sql/storage.sqlite3` in its [`gadget_home_dir`].
 pub fn gadget_database_path(app_data_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
     gadget_home_dir(app_data_dir, gadget_id)

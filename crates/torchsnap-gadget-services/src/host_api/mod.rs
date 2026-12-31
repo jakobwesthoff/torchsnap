@@ -4,8 +4,8 @@
 
 //! The contract between Torchsnap's host and its gadgets: the commands and
 //! entries a search returns, the views a gadget shows, the services the
-//! embedding program provides (`host`), the `Gadget` trait with its erased
-//! search and settings page (`gadget_contract`), the frecency store that
+//! embedding program provides (`host`), the `Gadget` trait that the host
+//! drives a gadget through (`gadget_contract`), the frecency store that
 //! ranks entries and the notes about gadget problems that the settings UI
 //! shows (`gadget_status`).
 

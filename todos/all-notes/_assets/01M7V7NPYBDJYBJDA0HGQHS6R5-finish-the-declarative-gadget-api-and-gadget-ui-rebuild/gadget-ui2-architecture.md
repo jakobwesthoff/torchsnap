@@ -1,5 +1,8 @@
 # Gadget UI architecture
 
+What this document says about native gadgets, gadgets compiled into the app,
+no longer applies: Torchsnap ships none (ADR 128).
+
 Design round 2: the merged architecture (phase 2, 2026-11-19), with the
 fixes of the phase 3 adversarial review (2026-11-20; findings in
 `architecture-ledger.md`, changes in `merge-notes.md`, "Phase 3") and

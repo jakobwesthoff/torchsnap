@@ -29,7 +29,7 @@ callers never see `rusqlite` types.
 let db = SqlStorage::open(db_path, schema::MIGRATIONS)?;
 ```
 
-`GuestDatabase` is the database of a WASM gadget. A gadget sends whatever
+`GuestDatabase` is the database of a gadget. A gadget sends whatever
 SQL it likes, so its database needs guards the host's stores don't:
 
 - The connection lives on a worker thread of its own. SQLite checks a

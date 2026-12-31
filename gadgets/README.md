@@ -1,6 +1,6 @@
 # gadgets
 
-This folder holds Torchsnap's WASM gadgets and the libraries they're
+This folder holds Torchsnap's gadgets and the libraries they're
 built with. It's a Cargo workspace of its own, with its own lockfile, and
 its `.cargo/config.toml` makes `wasm32-wasip2` the default target. A
 plain `cargo build --release` in here builds every gadget as a

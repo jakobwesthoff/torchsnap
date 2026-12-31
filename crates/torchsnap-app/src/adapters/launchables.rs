@@ -33,8 +33,10 @@ use torchsnap_ui_kit::text::is_blank;
 
 use super::system::{ICON_SIZE, decode_icon};
 
-/// The folders of the icon cache, one per kind: those of the gadgets that
-/// list the applications and the settings pages.
+/// The folders of the icon cache, one per kind. They carry the ids of the
+/// gadgets that list the applications and the settings pages, though the
+/// host draws these icons for every gadget with the `launchables`
+/// permission. The icons of existing profiles sit under these names.
 static APPLICATION_ICONS: LazyLock<GadgetId> = LazyLock::new(|| {
     GadgetId::new("app-torchsnap-launcher").expect("a literal that follows the id rule")
 });

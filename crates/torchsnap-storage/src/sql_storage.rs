@@ -334,7 +334,8 @@ impl<T: FromSqlValue> FromSqlValue for Option<T> {
 // SqlStorage
 // =========================================================
 
-/// Per-gadget SQLite database with WAL mode and migrations.
+/// A SQLite database of one of the host's own stores, with WAL mode and
+/// migrations.
 ///
 /// The connection is protected by a `Mutex` so the struct can
 /// be shared across threads via `Arc`. All methods lock the

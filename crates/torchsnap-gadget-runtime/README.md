@@ -1,6 +1,6 @@
 # torchsnap-gadget-runtime
 
-This crate runs WASM gadgets. It compiles a gadget's component, runs it on
+This crate runs gadgets. It compiles a gadget's component, runs it on
 wasmtime, implements the host API the gadget calls and keeps the gadget
 inside its permissions. A gadget is a WASM component. It describes its UI
 as data, and the app draws it. It comes from a `.torchsnap` archive or,
@@ -10,7 +10,7 @@ component is compiled and cached.
 
 ## How it fits together
 
-To the host, a WASM gadget is a `bridge::WasmGadgetBridge`. The bridge
+To the host, a gadget is a `bridge::WasmGadgetBridge`. The bridge
 implements the `Gadget` trait of `torchsnap_gadget_services::host_api`,
 and the host knows a gadget only through that trait. The bridge compiles
 the component when the gadget is first turned on, creates an instance when

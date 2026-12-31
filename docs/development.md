@@ -359,7 +359,7 @@ too, such as [`tools/cargo-torchsnap/`](../tools/cargo-torchsnap/README.md).
 ### One search through the crates
 
 The crates are easiest to see at work. Here is one keystroke in the
-launcher, answered by a WASM gadget that reads its database. Solid
+launcher, answered by a gadget that reads its database. Solid
 arrows are calls, dashed ones answers.
 
 ```mermaid
@@ -368,7 +368,7 @@ sequenceDiagram
     participant App as app
     participant Host as gadget-host
     participant Runtime as gadget-runtime
-    participant Gadget as WASM gadget
+    participant Gadget as gadget
     participant UiHost as gadget-ui-host
     participant Services as gadget-services
     participant Storage as storage
