@@ -29,8 +29,7 @@ screen.
 
 ## Decision
 
-Control methods. The list of the architecture (section 9.1) is the
-contract: the launcher methods keep their names and reply shapes,
+Control methods. The launcher methods keep their names and reply shapes,
 `status` gains `shown_count` (how often the launcher was shown since start),
 and `window.open {id, params?}`, `window.close {id}`, `window.snapshot
 {id}` and `window.screenshot {id, path}` address any window of the

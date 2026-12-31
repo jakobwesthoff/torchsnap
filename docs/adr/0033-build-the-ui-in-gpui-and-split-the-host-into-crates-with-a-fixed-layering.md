@@ -77,7 +77,8 @@ The crates, what each may depend on and where the table of both is kept:
   facade crate re-exports them. The gadget loader is in
   `torchsnap-gadget-host`, the mascot draw in `torchsnap-app`.
 
-The architecture test has no rules between the modules of one crate.
+The architecture test has no rules between the modules of `torchsnap-base`
+or of `torchsnap-gadget-services`.
 
 ### Layering and bans
 
@@ -85,7 +86,7 @@ The layers and the bans between the crates: [ADR 86](0086-keep-the-crate-and-dep
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
-cache need from the system, such as `SystemClipboard` and `AppLookup`, are
+cache need from the system, such as `HostServices` and `AppLookup`, are
 defined next to their users, and `torchsnap-app` implements them over the
 services of `torchsnap-platform`, such as `Clipboard`, `ApplicationLookup`
 and `Icons`.
