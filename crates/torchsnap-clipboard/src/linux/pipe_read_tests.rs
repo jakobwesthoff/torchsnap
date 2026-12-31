@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use std::cell::{Cell, RefCell};
 use std::io::{ErrorKind, PipeReader, Write};
+use std::rc::Rc;
 use std::time::Duration;
 
 /// Short waits, so a test that times out ends quickly.
@@ -194,13 +196,39 @@ fn no_pipes_give_no_results() {
     assert!(read_all(Vec::<PipeReader>::new(), &SHORT_LIMITS).is_empty());
 }
 
-/// Holds a test's writer back, so the reader is waiting when it goes on.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test writer's own thread spaces its chunks in time"
-)]
-fn pause(milliseconds: u64) {
-    std::thread::sleep(Duration::from_millis(milliseconds));
+/// A pipe that lets a test act on each read of it, so what a writer does
+/// follows the reader instead of the time.
+struct Watched {
+    pipe: PipeReader,
+    /// The most one read takes.
+    chunk: usize,
+    /// Gets the number of bytes of each read.
+    on_read: Box<dyn FnMut(usize)>,
+}
+
+impl Watched {
+    fn new(pipe: PipeReader, on_read: impl FnMut(usize) + 'static) -> Self {
+        Self {
+            pipe,
+            chunk: usize::MAX,
+            on_read: Box::new(on_read),
+        }
+    }
+}
+
+impl Read for Watched {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let end = buffer.len().min(self.chunk);
+        let count = self.pipe.read(&mut buffer[..end])?;
+        (self.on_read)(count);
+        Ok(count)
+    }
+}
+
+impl std::os::fd::AsFd for Watched {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.pipe.as_fd()
+    }
 }
 
 /// The bound is one for all pipes. The last pipe in order gives way, also
@@ -212,25 +240,36 @@ fn pipes_over_the_bound_together_lose_the_last_and_keep_the_others() {
         total: Duration::from_secs(10),
         max_bytes: 8,
     };
-    let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
-    let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (first, first_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (second, second_writer) = std::io::pipe().expect("the test makes a pipe");
     let (third, mut third_writer) = std::io::pipe().expect("the test makes a pipe");
     third_writer
         .write_all(b"cccc")
         .expect("the pipe takes four bytes");
     drop(third_writer);
-    let writer = std::thread::spawn(move || {
-        pause(100);
-        first_writer
-            .write_all(b"aaa")
-            .expect("the pipe takes three bytes");
-        second_writer
-            .write_all(b"bbb")
-            .expect("the pipe takes three bytes");
+    // The others are written once the third has ended.
+    let mut writers = Some((first_writer, second_writer));
+    let third = Watched::new(third, move |count| {
+        if count == 0
+            && let Some((mut first_writer, mut second_writer)) = writers.take()
+        {
+            first_writer
+                .write_all(b"aaa")
+                .expect("the pipe takes three bytes");
+            second_writer
+                .write_all(b"bbb")
+                .expect("the pipe takes three bytes");
+        }
     });
 
-    let reads = read_all(vec![first, second, third], &LIMITS);
-    writer.join().expect("the writer returns");
+    let reads = read_all(
+        vec![
+            Watched::new(first, |_| {}),
+            Watched::new(second, |_| {}),
+            third,
+        ],
+        &LIMITS,
+    );
 
     assert!(
         matches!(
@@ -249,23 +288,35 @@ fn a_pipe_that_gives_way_while_open_closes_for_its_writer() {
         total: Duration::from_secs(10),
         max_bytes: 8,
     };
-    let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (first, first_writer) = std::io::pipe().expect("the test makes a pipe");
     let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
     second_writer
         .write_all(b"bbbbbb")
         .expect("the pipe takes six bytes");
-    let writer = std::thread::spawn(move || {
-        pause(100);
-        first_writer
-            .write_all(b"aaaaaa")
-            .expect("the pipe takes six bytes");
-        drop(first_writer);
-        pause(100);
-        second_writer.write_all(b"b")
+    let second_writer = Rc::new(RefCell::new(second_writer));
+    let after_giving_way = Rc::new(Cell::new(None));
+
+    // Once the second pipe's bytes are read, the first gets its own, which
+    // take both over the bound.
+    let mut first_writer = Some(first_writer);
+    let second = Watched::new(second, move |_| {
+        if let Some(mut writer) = first_writer.take() {
+            writer
+                .write_all(b"aaaaaa")
+                .expect("the pipe takes six bytes");
+        }
+    });
+    // The first pipe's end is read while the reads still go on.
+    let writer = Rc::clone(&second_writer);
+    let seen = Rc::clone(&after_giving_way);
+    let first = Watched::new(first, move |count| {
+        if count == 0 {
+            let written = writer.borrow_mut().write_all(b"b");
+            seen.set(Some(written.map_err(|error| error.kind())));
+        }
     });
 
     let reads = read_all(vec![first, second], &LIMITS);
-    let after_the_end = writer.join().expect("the writer returns");
 
     assert!(
         matches!(
@@ -274,10 +325,7 @@ fn a_pipe_that_gives_way_while_open_closes_for_its_writer() {
         ),
         "{reads:?}"
     );
-    assert_eq!(
-        after_the_end.map_err(|error| error.kind()),
-        Err(ErrorKind::BrokenPipe)
-    );
+    assert_eq!(after_giving_way.get(), Some(Err(ErrorKind::BrokenPipe)));
 }
 
 /// A source may serve its pipes one after another, so the later one stays
@@ -290,25 +338,32 @@ fn a_chunk_on_any_pipe_restarts_the_idle_wait_of_all() {
         max_bytes: 64,
     };
     let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
-    let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
-    let writer = std::thread::spawn(move || {
-        for _ in 0..8 {
-            pause(100);
-            first_writer
-                .write_all(b"a")
-                .expect("the first pipe is read");
-        }
-        drop(first_writer);
-        // A failed write means the reader gave up, which the assertion
-        // below reports.
-        second_writer.write_all(b"b")
-    });
+    let (second, second_writer) = std::io::pipe().expect("the test makes a pipe");
+    first_writer
+        .write_all(b"aaaaaaaa")
+        .expect("the pipe takes eight bytes");
+    drop(first_writer);
 
-    let reads = read_all(vec![first, second], &LIMITS);
-    let second_written = writer.join().expect("the writer returns");
+    // Each read of the first pipe takes one byte and 300 ms of the clock the
+    // limits are measured in. The second is written when the first has ended.
+    let clock = Rc::new(Cell::new(Instant::now()));
+    let ticking = Rc::clone(&clock);
+    let mut second_writer = Some(second_writer);
+    let mut first = Watched::new(first, move |count| {
+        if count > 0 {
+            ticking.set(ticking.get() + Duration::from_millis(300));
+        } else if let Some(mut writer) = second_writer.take() {
+            writer.write_all(b"b").expect("the pipe takes one byte");
+        }
+    });
+    first.chunk = 1;
+
+    let reads = read_all_timed(vec![first, Watched::new(second, |_| {})], &LIMITS, &|| {
+        clock.get()
+    });
 
     assert!(
         matches!(&reads[..], [Ok(first), Ok(second)] if first == b"aaaaaaaa" && second == b"b"),
-        "{reads:?}, the second write gave {second_written:?}"
+        "{reads:?}"
     );
 }

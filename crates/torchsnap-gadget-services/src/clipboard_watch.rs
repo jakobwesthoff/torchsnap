@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use torchsnap_base::blob::{Blob, MemoryBlob};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::clipboard::{CopyQueue, encode_paths};
-use torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+use torchsnap_gadget_ui::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 use crate::host_api::clipboard::{ClipContent, ClipFormat, ClipboardChange, WatchHandle};
 use crate::host_api::gadget_status::{HostNoteKind, HostNotes};
@@ -28,6 +28,8 @@ pub struct ClipboardWatchService {
     services: Arc<dyn HostServices>,
     state: Mutex<State>,
     watch: Mutex<Option<WatchHandle>>,
+    /// The longest list of files a copy keeps.
+    file_list_bound: u64,
 }
 
 #[derive(Default)]
@@ -74,10 +76,24 @@ pub struct ClipboardSubscription {
 
 impl ClipboardWatchService {
     pub fn new(services: Arc<dyn HostServices>) -> Arc<Self> {
+        Self::with_bounds(services, MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES)
+    }
+
+    /// The service with its bounds on what waits together and on one list
+    /// of files.
+    fn with_bounds(
+        services: Arc<dyn HostServices>,
+        waiting_bound: u64,
+        file_list_bound: u64,
+    ) -> Arc<Self> {
         Arc::new(Self {
             services,
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                waiting: CopyQueue::with_bound(waiting_bound),
+                ..State::default()
+            }),
             watch: Mutex::default(),
+            file_list_bound,
         })
     }
 
@@ -135,7 +151,7 @@ impl ClipboardWatchService {
         if change.origin.own_write || change.origin.concealed {
             return;
         }
-        let Some(copy) = SharedChange::of(change) else {
+        let Some(copy) = SharedChange::of(change, self.file_list_bound) else {
             log::warn!("a clipboard copy without a format a gadget can take is not reported");
             return;
         };
@@ -236,11 +252,11 @@ impl ClipboardWatchService {
 
 impl SharedChange {
     /// `None` when no format of `change` can be handed to a gadget.
-    fn of(change: ClipboardChange) -> Option<Self> {
+    fn of(change: ClipboardChange, file_list_bound: u64) -> Option<Self> {
         let contents: Vec<SharedItem> = change
             .contents
             .into_iter()
-            .filter_map(SharedItem::of)
+            .filter_map(|content| SharedItem::of(content, file_list_bound))
             .collect();
         (!contents.is_empty()).then_some(Self {
             contents,
@@ -252,7 +268,7 @@ impl SharedChange {
 }
 
 impl SharedItem {
-    fn of(content: ClipContent) -> Option<Self> {
+    fn of(content: ClipContent, file_list_bound: u64) -> Option<Self> {
         let format = content.format();
         let bytes = match content {
             ClipContent::Text(text) | ClipContent::Html(text) | ClipContent::Rtf(text) => {
@@ -268,10 +284,10 @@ impl SharedItem {
                     return None;
                 };
                 let list = encode_paths(&paths);
-                if list.len() as u64 > MAX_FILE_LIST_BYTES {
+                if list.len() as u64 > file_list_bound {
                     log::warn!(
                         "copied files are left out, as their list is over {} MiB",
-                        MAX_FILE_LIST_BYTES / (1024 * 1024)
+                        file_list_bound / (1024 * 1024)
                     );
                     return None;
                 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use torchsnap_base::blob::{ReadBounds, read_all};
 use torchsnap_base::console::Collector;
-use torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+use torchsnap_gadget_ui::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 use super::*;
 use crate::host_api::clipboard::ContentOrigin;
@@ -29,8 +29,17 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with_bounds(MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES)
+}
+
+/// The service with bounds small enough for a test to reach.
+fn rig_with_bounds(waiting_bound: u64, file_list_bound: u64) -> Rig {
     let host = Arc::new(RecordingHost::default());
-    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let service = ClipboardWatchService::with_bounds(
+        Arc::clone(&host) as Arc<dyn HostServices>,
+        waiting_bound,
+        file_list_bound,
+    );
     Rig {
         host,
         service,
@@ -236,7 +245,8 @@ fn each_of_the_two_marks_arrives_as_its_own() {
 
 #[test]
 fn a_list_of_files_past_its_bound_is_left_out() {
-    let rig = rig();
+    const BOUND: u64 = 8;
+    let rig = rig_with_bounds(MAX_CHANGE_BYTES, BOUND);
     let _listener = rig.listen("first");
     // One path, whose bytes are the whole list.
     let list = |bytes: u64| {
@@ -248,9 +258,9 @@ fn a_list_of_files_past_its_bound_is_left_out() {
     };
 
     let records = torchsnap_test_support::log_capture::capture(|| {
-        rig.host.copy(list(MAX_FILE_LIST_BYTES + 1));
+        rig.host.copy(list(BOUND + 1));
     });
-    rig.host.copy(list(MAX_FILE_LIST_BYTES));
+    rig.host.copy(list(BOUND));
 
     let formats = |copy: Arc<SharedChange>| -> Vec<ClipFormat> {
         copy.contents.iter().map(|item| item.format).collect()
@@ -264,9 +274,14 @@ fn a_list_of_files_past_its_bound_is_left_out() {
         .filter(|record| record.level == log::Level::Warn)
         .map(|record| record.message.as_str())
         .collect();
+    // The line names the bound it was given, in whole MiB, so the test's
+    // small one reads as 0.
+    let named = BOUND / (1024 * 1024);
     assert_eq!(
         warnings,
-        ["copied files are left out, as their list is over 8 MiB"]
+        [format!(
+            "copied files are left out, as their list is over {named} MiB"
+        )]
     );
 }
 
@@ -350,11 +365,11 @@ fn a_settled_gadget_holds_no_copy_back() {
 
 #[test]
 fn the_log_line_of_a_dropped_copy_names_the_gadget_that_misses_it() {
-    let rig = rig();
+    // Room for one of the two copies.
+    let rig = rig_with_bounds(8, MAX_FILE_LIST_BYTES);
     let _taker = rig.listen("has-taken");
     let _idle = rig.listen("still-waits");
-    // Zeroed and never read, so the pages are never written.
-    let large = || change(vec![ClipContent::Image(vec![0; 300 * 1024 * 1024])]);
+    let large = || change(vec![ClipContent::Image(vec![0; 5])]);
     rig.host.copy(large());
     assert!(rig.take("has-taken").is_some());
 

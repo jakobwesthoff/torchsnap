@@ -186,14 +186,14 @@ fn a_png_of_11_000_square_pixels_never_reaches_a_large_allocation() {
 }
 
 /// A grey picture is scaled as grey and only the small result becomes RGBA,
-/// which for the whole 6000 by 6000 pixels would take 137 MiB.
+/// so nothing takes four bytes for each of its pixels.
 #[test]
 fn a_large_grey_png_is_scaled_before_it_becomes_rgba() {
     let _turn = SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut bytes = Vec::new();
-    image::DynamicImage::new_luma8(6000, 6000)
+    image::DynamicImage::new_luma8(1000, 1000)
         .write_to(
             &mut std::io::Cursor::new(&mut bytes),
             image::ImageFormat::Png,
@@ -207,7 +207,7 @@ fn a_large_grey_png_is_scaled_before_it_becomes_rgba() {
 
     assert_eq!(image.size(0).width.0, 256);
     assert!(
-        (largest as u64) <= MAX_DECODE_BYTES,
+        largest < 1000 * 1000 * 4,
         "the largest allocation was {largest} bytes"
     );
 }

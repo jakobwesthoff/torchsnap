@@ -148,6 +148,8 @@ pub struct CopyQueue<S, T> {
     /// Oldest first.
     waiting: VecDeque<Waiting<S, T>>,
     last_number: u64,
+    /// The bytes all waiting copies may have together.
+    bound: u64,
 }
 
 struct Waiting<S, T> {
@@ -167,16 +169,25 @@ pub struct Pushed<S> {
 
 impl<S, T> Default for CopyQueue<S, T> {
     fn default() -> Self {
+        Self::with_bound(MAX_CHANGE_BYTES)
+    }
+}
+
+impl<S, T> CopyQueue<S, T> {
+    /// A queue whose waiting copies take `bound` bytes together, for a test
+    /// that fills one. [`CopyQueue::default`] takes [`MAX_CHANGE_BYTES`].
+    pub fn with_bound(bound: u64) -> Self {
         Self {
             waiting: VecDeque::new(),
             last_number: 0,
+            bound,
         }
     }
 }
 
 impl<S: Ord, T: Clone> CopyQueue<S, T> {
     /// Adds a copy of `bytes` bytes. While all waiting copies together are
-    /// over [`MAX_CHANGE_BYTES`], the oldest goes, never the new one. A copy
+    /// over the queue's bound, the oldest goes, never the new one. A copy
     /// that nobody needs is not kept.
     pub fn push(&mut self, copy: T, bytes: u64, needed_by: BTreeSet<S>) -> Pushed<S> {
         self.last_number += 1;
@@ -184,7 +195,7 @@ impl<S: Ord, T: Clone> CopyQueue<S, T> {
         let mut missed_by = Vec::new();
         if !needed_by.is_empty() {
             let mut total = bytes + self.waiting.iter().map(|one| one.bytes).sum::<u64>();
-            while total > MAX_CHANGE_BYTES
+            while total > self.bound
                 && let Some(oldest) = self.waiting.pop_front()
             {
                 total -= oldest.bytes;

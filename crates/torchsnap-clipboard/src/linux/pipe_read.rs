@@ -43,14 +43,14 @@ impl<P: Read> PipeRead<P> {
 
     /// Reads what the writer has written so far into an open pipe. True
     /// when a chunk arrived.
-    fn read_some(&mut self, chunk: &mut [u8]) -> bool {
+    fn read_some(&mut self, chunk: &mut [u8], now: &dyn Fn() -> Instant) -> bool {
         let PipeRead::Open { pipe, budget, data } = self else {
             return false;
         };
         let mut arrived = false;
         let ended = match pipe.read(chunk) {
             Ok(0) => Some(Ok(std::mem::take(data))),
-            Ok(count) => match budget.on_chunk(count, Instant::now()) {
+            Ok(count) => match budget.on_chunk(count, now()) {
                 Ok(()) => {
                     data.extend_from_slice(&chunk[..count]);
                     arrived = true;
@@ -99,7 +99,16 @@ pub(crate) fn read_all<P: Read + AsFd>(
     pipes: Vec<P>,
     limits: &ReadLimits,
 ) -> Vec<Result<Vec<u8>, ReadFailure>> {
-    let started = Instant::now();
+    read_all_timed(pipes, limits, &Instant::now)
+}
+
+/// [`read_all`] with the time its limits are measured in.
+fn read_all_timed<P: Read + AsFd>(
+    pipes: Vec<P>,
+    limits: &ReadLimits,
+    now: &dyn Fn() -> Instant,
+) -> Vec<Result<Vec<u8>, ReadFailure>> {
+    let started = now();
     let mut reads: Vec<PipeRead<P>> = pipes
         .into_iter()
         .map(|pipe| PipeRead::Open {
@@ -112,13 +121,13 @@ pub(crate) fn read_all<P: Read + AsFd>(
     loop {
         // The poll waits until the earliest deadline of the open pipes; a
         // pipe whose budget ran out ends.
-        let now = Instant::now();
+        let polled_at = now();
         let mut wait: Option<Duration> = None;
         for read in &mut reads {
             let PipeRead::Open { budget, .. } = read else {
                 continue;
             };
-            match budget.next_wait(now) {
+            match budget.next_wait(polled_at) {
                 Ok(left) => wait = Some(wait.map_or(left, |shortest| shortest.min(left))),
                 Err(failure) => *read = PipeRead::Ended(Err(failure)),
             }
@@ -163,13 +172,13 @@ pub(crate) fn read_all<P: Read + AsFd>(
 
         let mut arrived = false;
         for (&index, _) in open.iter().zip(readable).filter(|(_, readable)| *readable) {
-            arrived |= reads[index].read_some(&mut chunk);
+            arrived |= reads[index].read_some(&mut chunk, now);
         }
         if arrived {
-            let now = Instant::now();
+            let arrived_at = now();
             for read in &mut reads {
                 if let PipeRead::Open { budget, .. } = read {
-                    budget.restart_idle(now);
+                    budget.restart_idle(arrived_at);
                 }
             }
             keep_within(&mut reads, limits.max_bytes);

@@ -6,6 +6,7 @@ use super::*;
 use crate::blobs::{Blob, BlobError};
 use crate::testing::host::blobs::{Blob as FakeBlob, BlobError as WitBlobError, Content};
 use crate::torchsnap::host::clipboard::ClipboardError as Wit;
+use std::rc::Rc;
 
 #[test]
 fn each_case_of_the_host_error_arrives_as_its_own() {
@@ -185,16 +186,33 @@ fn a_blob_that_cannot_be_read_is_not_written() {
 fn a_list_of_files_longer_than_its_bound_is_not_read() {
     let _fakes = crate::testing::fakes();
     let bound = torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+    // A blob that says how long it is and fails when it is read, so no list
+    // of that length is built.
     let list = |bytes: u64| {
-        let path = format!("/{}", "a".repeat(bytes as usize - 1));
-        ClipItem::files(&[path])
+        let content = FakeBlob::shared(Rc::new(Unreadable(bytes)));
+        ClipItem::new(ClipFormat::Files, Blob { inner: content })
     };
 
-    assert_eq!(list(bound).read_paths().map(|paths| paths.len()), Ok(1));
+    assert_eq!(
+        list(bound).read_paths(),
+        Err(BlobError::Other("read".to_owned()))
+    );
     assert_eq!(
         list(bound + 1).read_paths(),
         Err(BlobError::TooLarge(bound))
     );
+}
+
+struct Unreadable(u64);
+
+impl Content for Unreadable {
+    fn size_bytes(&self) -> u64 {
+        self.0
+    }
+
+    fn read_at(&self, _offset: u64, _max_bytes: usize) -> Result<Vec<u8>, WitBlobError> {
+        Err(WitBlobError::Other("read".to_owned()))
+    }
 }
 
 #[test]

@@ -1577,20 +1577,21 @@ fn every_png_colour_type_scales_to_the_colours_of_its_rgba_copy() {
 }
 
 /// The scaling sums each block of source pixels in 32 bits, which a block
-/// of 16-bit channels larger than 256 by 256 pixels overflows.
+/// of 16-bit channels larger than 256 by 256 pixels overflows. A box of one
+/// pixel makes the whole picture one block.
 #[test]
 fn a_large_downscale_of_a_16_bit_picture_keeps_its_colour() {
     use image::{DynamicImage, ImageBuffer, Luma, LumaA, Rgb, Rgba};
 
     let white = [
-        DynamicImage::ImageLuma16(ImageBuffer::from_pixel(1024, 1024, Luma([u16::MAX]))),
-        DynamicImage::ImageLumaA16(ImageBuffer::from_pixel(1024, 1024, LumaA([u16::MAX; 2]))),
-        DynamicImage::ImageRgb16(ImageBuffer::from_pixel(1024, 1024, Rgb([u16::MAX; 3]))),
-        DynamicImage::ImageRgba16(ImageBuffer::from_pixel(1024, 1024, Rgba([u16::MAX; 4]))),
+        DynamicImage::ImageLuma16(ImageBuffer::from_pixel(300, 300, Luma([u16::MAX]))),
+        DynamicImage::ImageLumaA16(ImageBuffer::from_pixel(300, 300, LumaA([u16::MAX; 2]))),
+        DynamicImage::ImageRgb16(ImageBuffer::from_pixel(300, 300, Rgb([u16::MAX; 3]))),
+        DynamicImage::ImageRgba16(ImageBuffer::from_pixel(300, 300, Rgba([u16::MAX; 4]))),
     ];
 
     for picture in white {
-        let drawn = decode_box(ImageFormat::Png, &png_of(&picture), (2, 2), Fit::Contain)
+        let drawn = decode_box(ImageFormat::Png, &png_of(&picture), (1, 1), Fit::Contain)
             .expect("the picture decodes");
         let drawn = rgba_from_render_image(&drawn).expect("a frame");
 
