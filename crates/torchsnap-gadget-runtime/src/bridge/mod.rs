@@ -471,6 +471,9 @@ impl WasmGadgetBridge {
             LaneError::Failed(message) => {
                 anyhow::anyhow!("gadget {call}() returned error: {message}")
             }
+            LaneError::Closed if self.slot.crashed.load(Ordering::Relaxed) => {
+                anyhow::anyhow!("the gadget stopped")
+            }
             LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
             LaneError::NotStarted => anyhow::anyhow!("the gadget did not answer in time"),
             // The call goes on, and its answer still reaches the launcher as

@@ -10,6 +10,8 @@ Amends [97. Ship the app's commands as a gadget that asks for each one](0097-shi
 
 Amends [12. Let the host own a gadget's enable state, show a failed start and turn a crashed gadget off](0012-let-the-host-own-a-gadget-s-enable-state-show-a-failed-start-and-turn-a-crashed-gadget-off.md)
 
+Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md)
+
 ## Context
 
 The Torchsnap Commands gadget puts Quit Torchsnap, Settings, Check for

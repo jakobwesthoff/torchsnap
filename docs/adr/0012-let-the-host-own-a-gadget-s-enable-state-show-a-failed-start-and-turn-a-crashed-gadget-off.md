@@ -16,6 +16,8 @@ Amended by [100. Keep the gadget with the app's commands always on](0100-keep-th
 
 Amended by [108. Wait for the disable of every running gadget at exit](0108-wait-for-the-disable-of-every-running-gadget-at-exit.md)
 
+Amended by [115. Start a crashed gadget again and turn it off at its fourth crash within an hour](0115-start-a-crashed-gadget-again-and-turn-it-off-at-its-fourth-crash-within-an-hour.md)
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and

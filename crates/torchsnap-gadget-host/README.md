@@ -26,7 +26,8 @@ The app builds one `GadgetHost` at start and shares it as
 `initialize_and_start` writes the settings defaults of every gadget, and
 `start_gadgets` starts the enabled ones in parallel on the blocking pool.
 A gadget that fails to start is kept with its error, so Settings can show
-it. The `enabled.<id>` setting turns a gadget on and off.
+it. The `enabled.<id>` setting turns a gadget on and off. A gadget that
+crashes is started again, and repeated crashes turn it off.
 
 `GadgetHost::search` answers one query. Behind a prefix that a gadget
 claims, that gadget answers alone or shows its view. Without a prefix,
@@ -44,7 +45,8 @@ affects one.
 
 To change how gadgets are found or registered, start in
 `src/gadget_loader.rs`. To change how a gadget starts, stops or retries
-a failed start, look at `src/lifecycle.rs`. Search, actions and views
+a failed start, look at `src/lifecycle.rs`. How often a crashed gadget is
+started again is set in `src/restart.rs`. Search, actions and views
 live on `GadgetHost` in `src/lib.rs`.
 
 To add a built-in gadget, write it in `torchsnap-builtin-gadgets` and

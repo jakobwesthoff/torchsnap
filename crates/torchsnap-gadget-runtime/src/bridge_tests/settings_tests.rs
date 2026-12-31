@@ -232,6 +232,9 @@ fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
         "gadget search() returned error: the index is gone"
     );
     assert_eq!(read(LaneError::Closed), "the gadget was turned off");
+    // A call that waited behind the one that crashed the instance.
+    bridge.slot.crashed.store(true, Ordering::Relaxed);
+    assert_eq!(read(LaneError::Closed), "the gadget stopped");
     assert_eq!(
         read(LaneError::NotStarted),
         "the gadget did not answer in time"

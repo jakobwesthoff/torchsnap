@@ -49,6 +49,7 @@ fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() 
         .store
         .set("enabled.crasher", serde_json::json!(true));
 
+    probe.use_up_restarts();
     assert!(probe.crash("wasm trap: unreachable"));
 
     assert_eq!(
@@ -220,10 +221,30 @@ fn the_profile_of_a_test_host_lives_as_long_as_the_host() {
 }
 
 #[test]
+fn a_crashed_gadget_is_started_again_by_the_host() {
+    let mut fixture = fixture();
+    let probe = register_crasher(&mut fixture);
+    fixture
+        .store
+        .set("enabled.crasher", serde_json::json!(true));
+    let _host = started(fixture);
+    let wait = std::time::Duration::from_secs(10);
+    probe
+        .enabled
+        .recv_timeout(wait)
+        .expect("the launch starts it");
+
+    assert!(!probe.crash("wasm trap: unreachable"));
+
+    probe.enabled.recv_timeout(wait).expect("it starts again");
+}
+
+#[test]
 fn a_gadget_that_crashed_stays_off_when_the_host_starts_again() {
     let mut first = fixture();
     let crashed = register_crasher(&mut first);
     first.store.set("enabled.crasher", serde_json::json!(true));
+    crashed.use_up_restarts();
     assert!(crashed.crash("wasm trap: unreachable"));
 
     // The next run reads the settings file the crash saved.

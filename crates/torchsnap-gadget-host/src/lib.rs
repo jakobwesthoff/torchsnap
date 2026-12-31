@@ -12,6 +12,7 @@
 // - Settings initialization (Phase 1: synchronous defaults)
 // - Parallel gadget enable (Phase 2: tokio spawn_blocking)
 // - Host-managed enable/disable via `enabled.<id>` keys
+// - Restart of a crashed gadget
 // - Settings change dispatch via CoalescingDispatcher
 // - Global shortcut registration and reactive re-registration
 // - Search routing (catalog matching + prefix matching)
@@ -45,6 +46,7 @@ use torchsnap_base::settings::{
 };
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
+use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogHit, Effect, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView, ResultSource,
@@ -63,7 +65,8 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
+use lifecycle::{apply_enabled_setting, retry_with, start_anew, start_gadget};
+use restart::{AfterCrash, CrashLimit};
 use search_refresh::{RefreshHub, Searched};
 
 /// Registers the built-in gadgets and loads the WASM gadgets into a
@@ -73,6 +76,7 @@ mod entry_store;
 pub mod gadget_loader;
 mod inline_pool;
 mod lifecycle;
+mod restart;
 mod search_refresh;
 pub mod settings_dispatch;
 mod shortcuts;
@@ -458,10 +462,15 @@ struct SlotLinks {
     /// What is wrong with each gadget, and the announcement that a gadget
     /// started or stopped.
     status: Arc<GadgetStatusStore>,
-    /// The settings a crash writes the gadget's switch to.
+    /// The settings the switch of a gadget is written to after repeated
+    /// crashes.
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
+    /// Where a crash asks the host to start the gadget again.
+    restarts: mpsc::UnboundedSender<GadgetId>,
+    /// What the crashes of a gadget are counted by.
+    clock: Arc<dyn Clock>,
     /// The ids of `gadgets/bundled.toml`, shared with the host.
     bundled_dev_ids: BundledDevIds,
     /// The search on screen, where a gadget that stops takes its inline
@@ -516,6 +525,15 @@ struct GadgetSlot {
     /// or a `disable()` is due.
     running: Arc<AtomicBool>,
 
+    /// Set by a crash that asks for a restart: the instance is gone, whatever
+    /// `running` says, since a start the crash hit may set it afterwards. A
+    /// change of the switch that finds the gadget not running clears it, as
+    /// the switch then decides what runs.
+    restart_due: Arc<AtomicBool>,
+
+    /// The crashes that count towards turning the gadget off.
+    crashes: Arc<CrashLimit>,
+
     /// Where this gadget stands in the order the running gadgets started
     /// in, 0 while it does not run. Two gadgets that claim the same
     /// prefix: the one that started first keeps it.
@@ -566,12 +584,16 @@ impl GadgetSlot {
             status,
             store,
             shortcut_signal,
+            restarts,
+            clock,
             bundled_dev_ids,
             refresh,
         } = links;
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
         let shutting_down = Arc::new(AtomicBool::new(false));
+        let restart_due = Arc::new(AtomicBool::new(false));
+        let crashes = Arc::new(CrashLimit::new(clock));
         let host_notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             gadget.id(),
             Arc::clone(&status),
@@ -586,6 +608,9 @@ impl GadgetSlot {
                 enabled: Arc::clone(&enabled),
                 running: Arc::clone(&running),
                 shutting_down: Arc::clone(&shutting_down),
+                restart_due: Arc::clone(&restart_due),
+                crashes: Arc::clone(&crashes),
+                restarts,
             },
             Arc::clone(&status),
             store,
@@ -608,6 +633,8 @@ impl GadgetSlot {
             status,
             shortcut_signal,
             running,
+            restart_due,
+            crashes,
             start_order: AtomicU64::new(0),
             launch_rank: AtomicU64::new(0),
             lifecycle: std::sync::Mutex::new(()),
@@ -641,8 +668,7 @@ impl GadgetSlot {
     /// when it started relative to the others. A gadget that keeps running
     /// keeps its place. A gadget that does not run gives up the place a
     /// launch reserved for it, and its inline view leaves the screen: it
-    /// was turned off, crashed (the crash's switch write comes back here
-    /// as a change), or a start that a search reached failed.
+    /// was turned off, crashed, or a start that a search reached failed.
     fn note_start(&self) {
         if !self.running.load(Ordering::SeqCst) {
             self.refresh.withdraw(self.gadget.id());
@@ -712,6 +738,17 @@ impl GadgetSlot {
         self.submit(SlotChange::Start, serde_json::Value::Null);
     }
 
+    /// After a start that failed, ask for the shortcuts to be registered
+    /// without the gadget.
+    fn drop_shortcuts_of_failed_start(&self, failed: bool) {
+        if failed {
+            torchsnap_base::best_effort::discard(
+                self.shortcut_signal.try_send(()),
+                "a full or closed channel means the signal is pending or moot",
+            );
+        }
+    }
+
     /// Cuts the start that runs, unless the queue already holds a newer
     /// switch back on. An off the drain already took is left alone: the
     /// drain applies it itself, and what runs by now may be a start the
@@ -756,6 +793,16 @@ impl GadgetSlot {
                 torchsnap_base::panics::recovering(|| match change {
                     SlotChange::Enabled => {
                         let new_enabled = value.as_bool().unwrap_or(true);
+                        // A user who turns the gadget on again decided to
+                        // give it another try.
+                        if new_enabled && !self.enabled.load(Ordering::SeqCst) {
+                            self.crashes.reset();
+                        }
+                        // The switch decides what a gadget that does not
+                        // run does next.
+                        if !self.running.load(Ordering::SeqCst) {
+                            self.restart_due.store(false, Ordering::SeqCst);
+                        }
                         let deadline = std::time::Instant::now() + self.native_views_wait;
                         if !new_enabled && !self.stop_native_views(deadline) {
                             // A view's call still runs on the gadget: it is
@@ -789,12 +836,26 @@ impl GadgetSlot {
                                 &self.running,
                                 &self.status,
                             );
-                            if failed {
-                                torchsnap_base::best_effort::discard(
-                                    self.shortcut_signal.try_send(()),
-                                    "a full or closed channel means the signal is pending or moot",
-                                );
-                            }
+                            self.drop_shortcuts_of_failed_start(failed);
+                        }
+                    }
+                    SlotChange::Restart => {
+                        if self.restart_due.swap(false, Ordering::SeqCst)
+                            && self.enabled.load(Ordering::SeqCst)
+                        {
+                            // The inline view and the place in the start
+                            // order go first, as for a gadget switched off
+                            // and on.
+                            self.running.store(false, Ordering::SeqCst);
+                            self.note_start();
+                            let failed = start_anew(
+                                &*self.gadget,
+                                &self.enabled,
+                                &self.running,
+                                &self.status,
+                                torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
+                            );
+                            self.drop_shortcuts_of_failed_start(failed);
                         }
                     }
                     SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
@@ -815,18 +876,24 @@ impl GadgetSlot {
     }
 }
 
-/// The flags of a slot the crash hook reads and sets.
+/// What of a slot the crash hook reads and sets.
 struct CrashHookState {
     enabled: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     shutting_down: Arc<AtomicBool>,
+    restart_due: Arc<AtomicBool>,
+    crashes: Arc<CrashLimit>,
+    restarts: mpsc::UnboundedSender<GadgetId>,
 }
 
 /// What the host does when the gadget `id` reports that it crashed and
-/// tore itself down. The gadget is switched off in the stored settings,
-/// so it stays off after a restart, and the cause is kept for the
-/// launcher notice and Settings. The stored switch is the user's choice;
-/// a crash is the one case where the host writes it.
+/// tore itself down. The host asks for the gadget to be started again,
+/// as often as [`CrashLimit`] allows, and the gadget stays active
+/// meanwhile, so its shortcuts stay registered. After that the gadget is
+/// switched off in the stored settings, so it stays off when the app
+/// starts again, and the cause is kept for the launcher notice and
+/// Settings. The stored switch is the user's choice; this is the one case
+/// where the host writes it. Returns whether the gadget was turned off.
 ///
 /// A gadget the user turned off meanwhile is already off: it crashed
 /// while being switched off, and nothing is recorded. The echo of the
@@ -845,6 +912,24 @@ fn crash_hook(
         if state.shutting_down.load(Ordering::SeqCst) {
             return false;
         }
+        if !state.enabled.load(Ordering::SeqCst) {
+            return false;
+        }
+        if state.crashes.record_crash() == AfterCrash::Restart {
+            state.restart_due.store(true, Ordering::SeqCst);
+            state.running.store(false, Ordering::SeqCst);
+            // The new instance starts without the problem the old one
+            // reported.
+            status.set_problem(&id, None);
+            // This thread is inside the gadget's call, and a start may
+            // wait for the slot's lock, so the host starts it elsewhere.
+            torchsnap_base::best_effort::discard(
+                state.restarts.send(id.clone()),
+                "the receiver goes only with the host",
+            );
+            return false;
+        }
+
         if state
             .enabled
             .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
@@ -887,6 +972,8 @@ fn crash_hook(
 enum SlotChange {
     /// The first start of a gadget whose switch was on at launch.
     Start,
+    /// The start of a gadget after a crash, which the crash hook asks for.
+    Restart,
     /// The host-managed switch, [`enabled_key`].
     Enabled,
     /// One of the gadget's own settings, by its key relative to
@@ -964,6 +1051,10 @@ pub struct GadgetHost {
     watched_keys: HashSet<String>,
     shortcut_signal_tx: mpsc::Sender<()>,
     shortcut_signal_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
+    /// Where the crash hooks ask for a restart, taken by
+    /// [`Self::start_gadgets`].
+    restart_tx: mpsc::UnboundedSender<GadgetId>,
+    restart_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<GadgetId>>>,
     shortcut_problems: ShortcutProblems,
     /// The shortcuts of the last registration the host answered, by
     /// settings key. After a registration the host did not answer, it is
@@ -1059,7 +1150,10 @@ impl GadgetHost {
         services: Arc<dyn HostServices>,
     ) -> Self {
         let (tx, rx) = mpsc::channel(1);
+        let (restart_tx, restart_rx) = mpsc::unbounded_channel();
         Self {
+            restart_tx,
+            restart_rx: std::sync::Mutex::new(Some(restart_rx)),
             slots: Vec::new(),
             store,
             frecency,
@@ -1124,7 +1218,7 @@ impl GadgetHost {
 
     /// Name the gadgets the user can't turn off.
     /// [`Self::initialize_and_start`] switches each one on, also when the
-    /// stored switch is off. A crash still writes the switch off.
+    /// stored switch is off. Repeated crashes still write the switch off.
     pub fn set_always_on(&mut self, ids: Vec<GadgetId>) {
         self.always_on = ids;
     }
@@ -1755,6 +1849,7 @@ impl GadgetHost {
     /// again without it.
     pub fn start_gadgets(self: &Arc<Self>) {
         self.refresh.bind(Arc::downgrade(self));
+        self.listen_for_restarts();
         let runtime = torchsnap_base::runtime::handle();
         // The starts run in parallel and end in any order, so the places
         // are handed out here, in the order the loader listed the gadgets:
@@ -1771,6 +1866,30 @@ impl GadgetHost {
             let host = Arc::clone(self);
             runtime.spawn_blocking(move || host.slots[index].start());
         }
+    }
+
+    /// Starts each gadget a crash hook asks for, on a blocking thread as
+    /// at launch. A crash before this call waits in the channel.
+    fn listen_for_restarts(self: &Arc<Self>) {
+        let mut restarts = self
+            .restart_rx
+            .lock()
+            .expect("restart_rx not poisoned")
+            .take()
+            .expect("start_gadgets called exactly once");
+        let host = Arc::downgrade(self);
+        torchsnap_base::runtime::spawn(async move {
+            while let Some(id) = restarts.recv().await {
+                let Some(host) = host.upgrade() else {
+                    break;
+                };
+                torchsnap_base::runtime::spawn_blocking(move || {
+                    if let Some(slot) = host.slots.iter().find(|slot| *slot.gadget.id() == id) {
+                        slot.submit(SlotChange::Restart, serde_json::Value::Null);
+                    }
+                });
+            }
+        });
     }
 
     /// Spawn the shortcut reactor task. Called once after the host
@@ -1835,6 +1954,8 @@ impl GadgetHost {
             status: Arc::clone(&self.status),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
+            restarts: self.restart_tx.clone(),
+            clock: Arc::new(SystemClock),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
         }

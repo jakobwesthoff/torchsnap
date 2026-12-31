@@ -715,6 +715,8 @@ fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSl
             status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
+            restarts: mpsc::unbounded_channel().0,
+            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
             bundled_dev_ids: BundledDevIds::default(),
             refresh: RefreshHub::new(),
         },
@@ -1278,6 +1280,8 @@ fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
             status: Arc::default(),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
+            restarts: mpsc::unbounded_channel().0,
+            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
             bundled_dev_ids: BundledDevIds::default(),
             refresh: RefreshHub::new(),
         },
@@ -1304,6 +1308,8 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
             status: Arc::clone(&status),
             store: Arc::new(MemorySettings::with_keys(&[])),
             shortcut_signal,
+            restarts: mpsc::unbounded_channel().0,
+            clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
             bundled_dev_ids: BundledDevIds::default(),
             refresh: RefreshHub::new(),
         },
@@ -1470,6 +1476,8 @@ pub(crate) mod setting_dispatch {
     use serde_json::json;
 
     use super::*;
+    use torchsnap_gadget_runtime::runtime::clock::{Clock, FakeClock};
+    use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, notes_of};
 
     // ---------------------------------------------------
     // Recording gadget with one-shot gates
@@ -1799,6 +1807,9 @@ pub(crate) mod setting_dispatch {
         status: Arc<GadgetStatusStore>,
         store: Arc<MemorySettings>,
         shortcut_signals: mpsc::Receiver<()>,
+        /// The clock the slot counts crashes by.
+        clock: Arc<FakeClock>,
+        restarts: mpsc::UnboundedReceiver<GadgetId>,
     }
 
     /// A slot for `gadget`, running when `active`.
@@ -1831,6 +1842,8 @@ pub(crate) mod setting_dispatch {
         let status = Arc::new(GadgetStatusStore::default());
         let store = Arc::new(store);
         let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
+        let (restart_tx, restarts) = mpsc::unbounded_channel();
+        let clock = FakeClock::new();
         let slot = GadgetSlot::new(
             Arc::clone(&gadget) as Arc<dyn Gadget>,
             GadgetSourceKind::Builtin,
@@ -1838,6 +1851,8 @@ pub(crate) mod setting_dispatch {
                 status: Arc::clone(&status),
                 store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                 shortcut_signal,
+                restarts: restart_tx,
+                clock: Arc::clone(&clock) as Arc<dyn Clock>,
                 bundled_dev_ids: BundledDevIds::default(),
                 refresh: RefreshHub::new(),
             },
@@ -1850,6 +1865,8 @@ pub(crate) mod setting_dispatch {
             status,
             store,
             shortcut_signals,
+            clock,
+            restarts,
         }
     }
 
@@ -1934,6 +1951,23 @@ pub(crate) mod setting_dispatch {
                 .clone()
                 .expect("the host installed a crash hook");
             hook(cause.to_string(), None)
+        }
+
+        /// Crash as often as a gadget may before the next crash turns it
+        /// off.
+        fn use_up_restarts(&mut self) {
+            for _ in 0..3 {
+                self.crash("an earlier crash");
+            }
+            while self.restarts.try_recv().is_ok() {}
+        }
+
+        /// Deliver the restart a crash asked for, as the host does.
+        fn restart(&mut self) {
+            let id = self.restarts.try_recv().expect("a restart was asked for");
+            assert_eq!(&id, self.gadget.id());
+            self.slot
+                .submit(SlotChange::Restart, serde_json::Value::Null);
         }
 
         /// How many shortcut signals arrived since the last call.
@@ -3128,12 +3162,167 @@ pub(crate) mod setting_dispatch {
     }
 
     // ---------------------------------------------------
-    // A crashed gadget is turned off
+    // A crashed gadget is started again
     // ---------------------------------------------------
 
     #[test]
-    fn a_crash_turns_the_gadget_off_and_stores_the_switch() {
+    fn the_first_three_crashes_ask_for_a_restart_and_leave_the_switch() {
+        let mut f = fixture(RecordingGadget::default(), true).already_running();
+        f.status.set_problem(&gid("recorder"), Some("stale".into()));
+
+        for _ in 0..3 {
+            f.crash("unreachable");
+            f.restart();
+        }
+
+        assert!(f.slot.is_active());
+        assert_eq!(f.enables(), 3);
+        assert_eq!(f.disables(), 0, "a crashed instance is already gone");
+        assert_eq!(f.store.save_count(), 0);
+        assert!(f.store.notified().is_empty());
+        assert!(f.status.crashes().is_empty(), "no notice");
+        assert!(f.status.problems().is_empty());
+        assert_eq!(f.take_shortcut_signals(), 0, "the shortcuts stay");
+    }
+
+    #[test]
+    fn crashes_older_than_an_hour_do_not_count() {
         let mut f = fixture(RecordingGadget::default(), true);
+        f.use_up_restarts();
+        f.clock.advance(std::time::Duration::from_secs(60 * 60));
+
+        assert!(!f.crash_answer("unreachable"));
+
+        f.restart();
+        assert!(f.slot.is_active());
+    }
+
+    #[test]
+    fn crashes_just_under_an_hour_old_count() {
+        let mut f = fixture(RecordingGadget::default(), true);
+        f.use_up_restarts();
+        f.clock.advance(std::time::Duration::from_secs(60 * 60 - 1));
+
+        assert!(f.crash_answer("unreachable"));
+
+        assert!(f.restarts.try_recv().is_err(), "no restart");
+    }
+
+    #[test]
+    fn turning_the_gadget_on_again_starts_the_count_of_crashes_at_zero() {
+        let mut f = fixture(RecordingGadget::default(), true);
+        f.use_up_restarts();
+        f.crash("unreachable");
+        f.slot.submit(SlotChange::Enabled, json!(true));
+
+        assert!(!f.crash_answer("unreachable"), "it is started again");
+
+        f.restart();
+        assert!(f.slot.is_active());
+    }
+
+    #[test]
+    fn a_restart_takes_a_new_place_in_the_start_order_and_ends_the_start_notes() {
+        let mut f = fixture(RecordingGadget::default(), true);
+        f.slot.start();
+        let first_place = f.slot.start_order.load(Ordering::SeqCst);
+        let console = Collector::new(false).log();
+        for kind in [HostNoteKind::Pictures, HostNoteKind::SqlWorker] {
+            f.status
+                .set_host_note(&gid("recorder"), kind, "note".into(), &console);
+        }
+
+        f.crash("unreachable");
+        f.restart();
+
+        assert!(f.slot.start_order.load(Ordering::SeqCst) > first_place);
+        assert_eq!(
+            notes_of(&f.status, &gid("recorder")),
+            [(HostNoteKind::SqlWorker, "note".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_gadget_turned_off_before_its_restart_stays_off() {
+        let mut f = fixture(RecordingGadget::default(), true).already_running();
+        f.crash("unreachable");
+        f.slot.submit(SlotChange::Enabled, json!(false));
+
+        f.restart();
+
+        assert_eq!(f.enables(), 0);
+        assert_eq!(f.disables(), 0);
+        assert!(!f.slot.is_active());
+    }
+
+    #[test]
+    fn a_gadget_turned_off_and_on_before_its_restart_starts_once() {
+        let mut f = fixture(RecordingGadget::default(), true).already_running();
+        f.crash("unreachable");
+        f.slot.submit(SlotChange::Enabled, json!(false));
+        f.slot.submit(SlotChange::Enabled, json!(true));
+
+        f.restart();
+
+        assert_eq!(f.enables(), 1);
+    }
+
+    #[test]
+    fn a_restart_that_arrives_during_the_quit_starts_nothing() {
+        let mut f = fixture(RecordingGadget::default(), true).already_running();
+        f.crash("unreachable");
+        disable_slots(std::slice::from_ref(&*f.slot));
+
+        f.restart();
+
+        assert_eq!(f.enables(), 0);
+    }
+
+    #[test]
+    fn a_restart_that_fails_shows_as_a_failed_start() {
+        let mut f = fixture(
+            RecordingGadget {
+                fail_enable: true,
+                ..RecordingGadget::default()
+            },
+            true,
+        )
+        .already_running();
+        f.crash("unreachable");
+
+        f.restart();
+
+        assert!(!f.slot.is_active());
+        assert_eq!(f.status.enable_failures().len(), 1);
+        assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
+        assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
+    }
+
+    #[test]
+    fn a_crash_while_the_gadget_still_starts_is_followed_by_a_restart() {
+        let (gadget, gate) = RecordingGadget::default().with_enable_gate();
+        let mut f = fixture(gadget, true);
+        let start = f.start_on_thread();
+        gate.wait_until_started();
+        f.crash("unreachable");
+        gate.release();
+        start.join().expect("the start ends");
+
+        f.restart();
+
+        assert_eq!(f.enables(), 2);
+        assert!(f.slot.running.load(Ordering::SeqCst));
+    }
+
+    // ---------------------------------------------------
+    // A crashed gadget is turned off after its restarts
+    // ---------------------------------------------------
+
+    #[test]
+    fn a_fourth_crash_within_the_hour_turns_the_gadget_off_and_stores_the_switch() {
+        let mut f = fixture(RecordingGadget::default(), true);
+
+        f.use_up_restarts();
 
         f.crash("call the gadget's search(): wasm trap: unreachable");
 
@@ -3152,9 +3341,12 @@ pub(crate) mod setting_dispatch {
     fn the_hook_answers_whether_it_turned_the_gadget_off() {
         let f = fixture(RecordingGadget::default(), true);
 
+        for _ in 0..3 {
+            assert!(!f.crash_answer("unreachable"), "it is started again");
+        }
         assert!(
             f.crash_answer("unreachable"),
-            "the first crash turns it off"
+            "the fourth crash turns it off"
         );
         assert!(!f.crash_answer("unreachable"), "it is already off");
         let quitting = fixture(RecordingGadget::default(), true);
@@ -3167,7 +3359,8 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn the_echo_of_the_crash_write_keeps_the_note_and_calls_no_disable() {
-        let f = fixture(RecordingGadget::default(), true);
+        let mut f = fixture(RecordingGadget::default(), true);
+        f.use_up_restarts();
         f.crash("unreachable");
 
         f.slot.submit(SlotChange::Enabled, json!(false));
@@ -3189,7 +3382,8 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn switching_a_crashed_gadget_on_clears_the_note_and_starts_it_again() {
-        let f = fixture(RecordingGadget::default(), true);
+        let mut f = fixture(RecordingGadget::default(), true);
+        f.use_up_restarts();
         f.crash("unreachable");
 
         f.slot.submit(SlotChange::Enabled, json!(true));
@@ -3202,13 +3396,14 @@ pub(crate) mod setting_dispatch {
     #[test]
     fn a_failed_save_at_a_crash_is_written_to_the_console() {
         let collector = Collector::new(true);
-        let f = fixture_with(
+        let mut f = fixture_with(
             RecordingGadget::default(),
             true,
             collector.log(),
             MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
         );
 
+        f.use_up_restarts();
         f.crash("unreachable");
 
         let warning = collector
@@ -3224,13 +3419,14 @@ pub(crate) mod setting_dispatch {
     #[test]
     fn the_warning_of_a_failed_save_carries_the_operation_of_the_crashed_call() {
         let collector = Collector::new(true);
-        let f = fixture_with(
+        let mut f = fixture_with(
             RecordingGadget::default(),
             true,
             collector.log(),
             MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
         );
 
+        f.use_up_restarts();
         f.crash_in_op("unreachable", 41);
 
         let warning = collector
@@ -3244,13 +3440,14 @@ pub(crate) mod setting_dispatch {
     #[test]
     fn the_warning_of_a_failed_save_has_no_operation_when_the_call_had_none() {
         let collector = Collector::new(true);
-        let f = fixture_with(
+        let mut f = fixture_with(
             RecordingGadget::default(),
             true,
             collector.log(),
             MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
         );
 
+        f.use_up_restarts();
         f.crash("unreachable");
 
         let warning = collector
@@ -3263,12 +3460,13 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn a_failed_save_still_turns_the_gadget_off() {
-        let f = fixture_on_store(
+        let mut f = fixture_on_store(
             RecordingGadget::default(),
             true,
             MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
         );
 
+        f.use_up_restarts();
         f.crash("unreachable");
 
         assert!(!f.slot.is_active());

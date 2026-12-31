@@ -404,8 +404,11 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
 }
 
 #[test]
-fn an_ended_session_says_what_happened_unless_the_user_did_it_or_a_notice_says_it() {
-    assert_eq!(end_line(EndReason::Crashed, "Calculator"), None);
+fn an_ended_session_says_what_happened_unless_the_user_did_it() {
+    assert_eq!(
+        end_line(EndReason::Crashed, "Calculator").as_deref(),
+        Some("Calculator stopped working")
+    );
     assert_eq!(end_line(EndReason::Disabled, "Calculator"), None);
     assert_eq!(
         end_line(EndReason::Failed, "Calculator").as_deref(),

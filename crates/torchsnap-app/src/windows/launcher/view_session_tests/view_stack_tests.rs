@@ -595,9 +595,10 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
     launcher.read_with(cx, |launcher, _| {
         assert!(launcher.view.is_none());
         assert!(launcher.stack.is_empty());
-        // The crash's record arrives after the end of its view, and the
-        // notice made from it names the gadget.
-        assert_eq!(launcher.footer_text(), None);
+        assert_eq!(
+            launcher.footer_text().as_deref(),
+            Some("calculator stopped working")
+        );
     });
     assert_eq!(field(&launcher, cx), "a");
     assert_eq!(port.searches(), ["a"]);

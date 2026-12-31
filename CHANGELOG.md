@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log or the data of another gadget, even when its file permission covers the
   folder they are in, as `${home}/**` does. Its own data and its own package
   stay readable, and so does a file you pick yourself.
+- A gadget that crashes is started again by itself. Torchsnap turns it off only
+  at its fourth crash within an hour. A launcher view of the gadget that is open
+  closes, and the footer says that the gadget stopped working.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

@@ -658,9 +658,24 @@ fn a_crashed_gadgets_inline_leaves_the_screen() {
     let (host, _) = started_inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
 
-    assert!(gadget.crash(), "the crash turns the gadget off");
+    for _ in 0..3 {
+        gadget.crash();
+    }
+    assert!(gadget.crash(), "the fourth crash turns the gadget off");
     // The crash hook's write of the switch comes back from the store.
     host.handle_setting_changed("enabled.a", serde_json::json!(false));
+
+    assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
+}
+
+#[test]
+fn a_restart_takes_the_crashed_gadgets_inline_off_the_screen() {
+    let gadget = ScriptedGadget::new("a", vec![offering("a", "k", 900)]);
+    let (host, _) = started_inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+    let (received, _) = search_messages(&host, "q");
+
+    assert!(!gadget.crash(), "the gadget is started again");
+    host.slots[0].submit(SlotChange::Restart, serde_json::Value::Null);
 
     assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
 }

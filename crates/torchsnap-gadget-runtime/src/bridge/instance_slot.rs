@@ -322,8 +322,10 @@ impl InstanceSlot {
                 return false;
             }
             *stored = None;
-            self.drop_lane(EndReason::Crashed);
+            // Before the lane closes: a caller whose job the close drops
+            // reads the flag to say why.
             self.crashed.store(true, Ordering::Relaxed);
+            self.drop_lane(EndReason::Crashed);
         }
 
         failed.retire_slow_report(CRASHED_RESOLVED);

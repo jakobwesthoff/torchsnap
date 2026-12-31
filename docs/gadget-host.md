@@ -169,10 +169,24 @@ switch on does. When the user turns the gadget off instead, the error goes.
 ### When a gadget crashes
 
 A gadget crashes when one of its calls traps or runs past one of its
-limits. The host then writes the switch off itself, so the gadget stays off
-after a restart. The host keeps the cause in the gadget's `GadgetStatus`.
-The launcher and the gadget's page in Settings say that the gadget crashed
-until the user turns it on again or restarts the app.
+limits, and the instance that ran it is gone. The host then starts the
+gadget again, so a fault that happens once costs the user little. It does
+so at most three times within an hour, counted by `CrashLimit` in
+`restart.rs`. The launcher notice and the gadget's status don't report such
+a crash, and the gadget stays active, so its shortcuts stay registered.
+
+The crash reaches the host through a hook, which may run on a thread that
+is still inside the gadget's call. The hook therefore only asks for the
+restart. The restart goes through the slot's queue as a
+`SlotChange::Restart`, and a gadget the user turned off meanwhile stays
+off.
+
+The fourth crash within the hour ends the restarts. The host then writes
+the switch off itself, so the gadget stays off when the app starts again,
+and keeps the cause in the gadget's `GadgetStatus`. The launcher and the
+gadget's page in Settings say that the gadget crashed until the user turns
+it on again or restarts the app. Turning it on also starts the count of
+crashes at zero, and so does a Retry after a failed restart.
 
 ### Gadgets that are always on
 
@@ -185,8 +199,8 @@ The loader hands the list to the host, and `initialize_and_start` switches
 these gadgets on, also when the settings hold them as off. Settings shows
 **Always on** where the switch and the source badge of other gadgets are.
 
-A crash still writes the switch off. The card that reports it has a
-**Restart** button, which writes the switch on again.
+Repeated crashes still write the switch off. The card that reports them has
+a **Restart** button, which writes the switch on again.
 
 The gadget, its manifest and the gadget API know nothing about the list.
 
@@ -573,7 +587,7 @@ it. Writing a value alone tells nobody, which keeps the defaults written
 at startup quiet. Most changes come from the app's settings model. It
 collects the user's changes, writes them in batches and has the store
 announce each key. The host itself writes and announces one kind of key,
-the switch of a crashed gadget.
+the switch of a gadget it turns off after repeated crashes.
 
 ### From the store to the slot
 
@@ -601,17 +615,17 @@ contain dots. Every other key belongs to no gadget.
 
 ### The slot's queue
 
-The queue of a slot is a `CoalescingDispatcher`. It holds three kinds of
-change: the start at launch, the switch and a gadget's own setting.
-Changes that pile up while the slot applies an earlier one collapse to
-the latest value per key, and different keys keep their order. A burst of
-writes to one key then reaches the gadget once, with the final value.
+The queue of a slot is a `CoalescingDispatcher`. It holds changes such as
+the start at launch, the switch or a gadget's own setting. Changes that pile
+up while the slot applies an earlier one collapse to the latest value per
+key, and different keys keep their order. A burst of writes to one key then
+reaches the gadget once, with the final value.
 
-Three callers submit changes to a slot: the start at launch, the dispatch
-thread and a Retry from Settings. Whichever caller starts draining the
-queue applies every change in it, the others' too. The others return at
-once. One drain applies one change at a time, so a gadget never sees a
-setting change while its start or stop still runs.
+Several callers submit changes to a slot, such as the start at launch or
+the dispatch thread. Whichever caller starts draining the queue applies
+every change in it, the others' too. The others return at once. One drain
+applies one change at a time, so a gadget never sees a setting change while
+its start or stop still runs.
 
 The slot catches a panic per change and logs it. Without that, the
 queue's drain flag would stay set, and the gadget would never hear of a
@@ -630,9 +644,10 @@ which is why the shortcut reactor listens to the settings dispatch.
 The reactor (`run_shortcut_reactor`) waits for a signal and then registers
 every shortcut again. The dispatch signals it when a watched key changes:
 the launcher's own shortcut, a gadget's switch or one of a gadget's
-shortcut keys. A slot signals it too, after it applied a switch, a failed
-start or a crash, since only an active gadget's shortcuts count. Signals
-that arrive during a round fold into one more round.
+shortcut keys. The slot signals it too, after it applied a switch or a
+failed start, and so does a crash that turns a gadget off, since only an
+active gadget's shortcuts count. Signals that arrive during a round fold
+into one more round.
 
 A round (`register_all_shortcuts`) plans before it touches anything:
 

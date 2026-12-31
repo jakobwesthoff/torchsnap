@@ -58,8 +58,11 @@ fn shown_reason(error: &anyhow::Error) -> String {
 /// Start `gadget` and remember that it runs. `running` says that
 /// `enable()` returned and no `disable()` or crash followed; `active`
 /// only says the gadget is meant to run, and is already set before the
-/// first start. A gadget switched off or crashed while `enable()` ran is
-/// not running. Returns whether `enable()` failed.
+/// first start. A gadget switched off, or turned off by a crash, while
+/// `enable()` ran is not running. A crash the host restarts after leaves
+/// `active` set, so `running` may come out set for an instance that is
+/// gone; the slot's `restart_due` says so. Returns whether `enable()`
+/// failed.
 pub(super) fn start_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,
@@ -83,16 +86,36 @@ fn start_with(
         return true;
     }
 
-    // `running` is set before `active` is read. A crash clears both, so a
-    // crash after the store is seen by the read, and a crash before it has
-    // cleared `active` already. Reading first would leave a window in
-    // which the store puts `running` back after the crash cleared it.
+    // `running` is set before `active` is read. A crash that turns the
+    // gadget off clears both, so a crash after the store is seen by the
+    // read, and a crash before it has cleared `active` already. Reading
+    // first would leave a window in which the store puts `running` back
+    // after the crash cleared it. A crash the host restarts after is left
+    // to `GadgetSlot::restart_due`.
     running.store(true, Ordering::SeqCst);
     after_enable();
     if !active.load(Ordering::SeqCst) {
         running.store(false, Ordering::SeqCst);
     }
     false
+}
+
+/// [`start_gadget`] for a gadget that did not run: it starts without what
+/// an earlier run left to say and with its places in the image pool free.
+pub(super) fn start_anew(
+    gadget: &dyn Gadget,
+    active: &AtomicBool,
+    running: &AtomicBool,
+    status: &GadgetStatusStore,
+    // Where a start frees the places the gadget's hung decodes held.
+    pool: &ImagePool,
+) -> bool {
+    status.turned_on(gadget.id());
+    // The pool first, so a note it brings up to date after the start finds
+    // no hung decode in the gadget's places.
+    pool.gadget_started(gadget.id());
+    status.clear_host_notes_on_start(gadget.id());
+    start_gadget(gadget, active, running, status)
 }
 
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
@@ -113,12 +136,7 @@ pub(super) fn apply_enabled_setting(
     active.store(new_enabled, Ordering::SeqCst);
     if new_enabled {
         if !running.load(Ordering::SeqCst) {
-            status.turned_on(gadget.id());
-            // The pool first, so a note it brings up to date after the
-            // start finds no hung decode in the gadget's places.
-            pool.gadget_started(gadget.id());
-            status.clear_host_notes_on_start(gadget.id());
-            start_gadget(gadget, active, running, status);
+            start_anew(gadget, active, running, status, pool);
         }
     } else {
         if running.swap(false, Ordering::SeqCst) {

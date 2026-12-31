@@ -32,10 +32,11 @@ const HOST_NOTE_TARGET: &str = "gadget.host";
 pub struct GadgetStatus {
     /// Why the gadget, turned on, failed to start.
     pub enable_failure: Option<String>,
-    /// Why the gadget crashed and was turned off. A crash switches the
-    /// gadget off in the stored settings, so Settings show the cause
+    /// Why the gadget crashed and was turned off. Repeated crashes switch
+    /// the gadget off in the stored settings, so Settings show the cause
     /// beside the off switch until the user turns it on again. It is not
-    /// stored: after a restart the gadget is still off, without a cause.
+    /// stored: after a restart of the app the gadget is still off, without a
+    /// cause.
     pub crash: Option<String>,
     /// What the running gadget reported with `report-problem`, such as a
     /// token that stopped working.
@@ -151,8 +152,8 @@ impl GadgetStatusStore {
         self.current.subscribe()
     }
 
-    /// The user turns a gadget on that does not run: what an earlier run
-    /// left to say about it goes.
+    /// A gadget that does not run is turned on or started again after a
+    /// crash: what an earlier run left to say about it goes.
     pub fn turned_on(&self, gadget_id: &GadgetId) {
         self.change(gadget_id, |status| {
             status.crash = None;

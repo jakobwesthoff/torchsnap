@@ -624,11 +624,12 @@ pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t P
 }
 
 /// The footer line for a session that ended without the launcher closing
-/// it. A gadget turned off by the user says nothing, and a crash has its
-/// own notice.
+/// it. A gadget turned off by the user says nothing. A crash says it here,
+/// as the launcher notice reports only the one that turns the gadget off.
 pub(super) fn end_line(reason: EndReason, name: &str) -> Option<String> {
     match reason {
-        EndReason::Crashed | EndReason::Disabled => None,
+        EndReason::Disabled => None,
+        EndReason::Crashed => Some(format!("{name} stopped working")),
         EndReason::Failed => Some(format!("{name}: could not continue")),
     }
 }

@@ -205,7 +205,10 @@ fn a_crash_drops_the_problem_note_of_the_gadget() {
         .status
         .set_problem(&gid("crasher"), Some("lost".into()));
 
-    assert!(probe.crash("wasm trap: unreachable"));
+    assert!(
+        !probe.crash("wasm trap: unreachable"),
+        "it is started again"
+    );
 
     assert!(fixture.host.status.problems().is_empty());
 }

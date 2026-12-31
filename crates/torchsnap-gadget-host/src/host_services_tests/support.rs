@@ -144,6 +144,8 @@ impl Fixture {
                 status: Arc::default(),
                 store: Arc::clone(&self.store),
                 shortcut_signal,
+                restarts: self.host.restart_tx.clone(),
+                clock: Arc::new(torchsnap_gadget_runtime::runtime::clock::SystemClock),
                 bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
                 refresh: Arc::clone(&self.host.refresh),
             },
@@ -232,6 +234,13 @@ impl CrashingProbe {
             .clone()
             .expect("the host installed a crash hook");
         hook(cause.to_string(), None)
+    }
+
+    /// Crash as often as a gadget may before the next crash turns it off.
+    pub(super) fn use_up_restarts(&self) {
+        for _ in 0..3 {
+            self.crash("an earlier crash");
+        }
     }
 
     pub(super) fn enables(&self) -> usize {
