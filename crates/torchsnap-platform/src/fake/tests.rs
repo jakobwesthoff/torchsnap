@@ -260,3 +260,36 @@ fn a_window_with_a_handle_keeps_it_on_the_fake_and_on_the_default() {
         Some(handle)
     );
 }
+
+#[test]
+fn a_clipboard_watch_stopped_during_a_copy_is_not_called_again() {
+    use crate::{ClipboardChange, WatchHandle};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let fake = Fake::new();
+    let clipboard = fake.platform().clipboard;
+    let second: Arc<Mutex<Option<WatchHandle>>> = Arc::default();
+    let stops = Arc::clone(&second);
+    // The first watch's callback stops the second one.
+    let _first = clipboard
+        .watch(Box::new(move |_| {
+            drop(stops.lock().expect("not poisoned").take());
+        }))
+        .expect("the fake watches");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let watch = clipboard
+        .watch(Box::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }))
+        .expect("the fake watches");
+    *second.lock().expect("not poisoned") = Some(watch);
+
+    fake.copy(ClipboardChange {
+        contents: Vec::new(),
+        origin: Default::default(),
+    });
+
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(fake.state().clipboard_watchers.len(), 1);
+}

@@ -51,6 +51,11 @@ writer that `create_blob` gives. `open_blob` returns the stored content as a
 `Blob` again. A view shows a stored picture by its key, with
 `ImageSource::Blob`.
 
+A gadget such as a clipboard history needs to know what the user copies. With
+the permission `clipboard-watch` it lists `Sub::clipboard()` among its
+subscriptions. Its `update` then gets an event for each copy, and
+`clipboard_watch::waiting_changes` gives it the content.
+
 The `testing` feature replaces the host with fakes. A gadget turns it on
 in its `[dev-dependencies]`, and its tests then run on your own machine.
 The fakes read the gadget's manifest with the host's own parser and

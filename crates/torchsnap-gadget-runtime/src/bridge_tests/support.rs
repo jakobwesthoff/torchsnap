@@ -881,7 +881,7 @@ impl TargetRig {
 pub(super) fn target_rig(fixture: &str, links_alive: bool) -> TargetRig {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = collecting_bridge(fixture, tmp.path());
-    target_rig_over(Arc::new(bridge), collector, tmp, links_alive)
+    target_rig_over(Arc::new(bridge), collector, tmp, links_alive, None)
 }
 
 pub(super) fn target_rig_over(
@@ -889,6 +889,7 @@ pub(super) fn target_rig_over(
     collector: torchsnap_base::console::Collector,
     tmp: tempfile::TempDir,
     links_alive: bool,
+    clipboard: Option<Arc<torchsnap_gadget_services::caps::ClipboardWatchCap>>,
 ) -> TargetRig {
     let instance = bridge
         .current_instance()
@@ -909,9 +910,10 @@ pub(super) fn target_rig_over(
         weak,
         clock,
         bridge.slot.console.clone(),
-        TickSource {
+        SubscriptionSources {
             timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
             link: Arc::new(LaneLink::default()),
+            clipboard: clipboard.map(|cap| (cap, None)),
         },
         ViewTrees::new(bridge.slot.gadget_id.clone()),
     );

@@ -1332,6 +1332,7 @@ fn wit_event(event: &Event) -> wit_events::GadgetEvent {
         Event::Shortcut(id) => wit_events::GadgetEvent::Shortcut(id.clone()),
         Event::Completed(id) => wit_events::GadgetEvent::Completed(*id),
         Event::Tick(key) => wit_events::GadgetEvent::Tick(key.clone()),
+        Event::ClipboardChanged(_) => wit_events::GadgetEvent::ClipboardChanged,
     }
 }
 

@@ -35,7 +35,7 @@ use torchsnap_base::console::{Level, Log, ThreadKey, ThreadKind};
 use torchsnap_gadget_manifest::{Manifest, api};
 
 use super::guest_lane::{
-    GuestLane, GuestTarget, GuestUpdate, LaneLink, SlotLinks, TickSource, ViewTrees,
+    GuestLane, GuestTarget, GuestUpdate, LaneLink, SlotLinks, SubscriptionSources, ViewTrees,
 };
 use super::judge::judge_settings_action;
 use super::published_catalog::PublishedCatalog;

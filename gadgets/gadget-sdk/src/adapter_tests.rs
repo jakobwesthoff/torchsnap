@@ -131,6 +131,10 @@ impl Gadget for Probe {
                 note("tock");
                 Cmd::none()
             }
+            GadgetEvent::ClipboardChanged => {
+                note("copy");
+                Cmd::none()
+            }
             GadgetEvent::Msg(Msg::Nap) => Cmd::task("nap", async {
                 let _ = time::sleep(Duration::from_millis(10)).await;
                 Msg::Woke
@@ -252,6 +256,15 @@ fn a_task_started_by_an_action_delivers_its_message_when_its_request_completes()
     update(vec![Wit::Completed(id)]);
 
     assert_eq!(log(), ["fetched 200"]);
+}
+
+#[test]
+fn the_event_of_a_copy_reaches_update() {
+    let _gadget = fresh();
+
+    update(vec![Wit::ClipboardChanged]);
+
+    assert_eq!(log(), ["copy"]);
 }
 
 #[test]

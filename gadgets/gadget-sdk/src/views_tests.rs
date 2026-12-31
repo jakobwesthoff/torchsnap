@@ -473,6 +473,7 @@ fn selection_and_setting_subscriptions_leave_the_view_in_list_order() {
             Subscription::Selection => "selection".to_owned(),
             Subscription::Setting(key) => format!("setting:{key}"),
             Subscription::Extension(extension) => format!("extension:{}", extension.kind),
+            Subscription::Clipboard => "clipboard".to_owned(),
         })
         .collect();
     assert_eq!(

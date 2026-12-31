@@ -7,7 +7,8 @@
 //
 // Thin bridge layer converting between WIT types and the
 // native `ClipboardCap`. Read access is intentionally not
-// exposed, see the `clipboard` interface doc in the WIT.
+// exposed, see the `clipboard` interface doc in the WIT. Hearing of the
+// user's copies is `clipboard_watch.rs`.
 // =========================================================
 
 use crate::bindings::torchsnap::host::clipboard as wit;

@@ -100,9 +100,13 @@ pub struct FakeState {
     pub dialog_work_area: Option<Rect>,
     /// What `Clipboard::write` got last.
     pub clipboard: Option<ClipboardWrite>,
-    /// The callback of the running `Clipboard::watch`, called by
-    /// [`Fake::copy`].
-    pub clipboard_watcher: Option<ClipboardWatcher>,
+    /// The callbacks of the running `Clipboard::watch` calls, each with the
+    /// number of its watch, called by [`Fake::copy`].
+    pub clipboard_watchers: Vec<(u64, ClipboardWatcher)>,
+    /// How many watches there have been.
+    pub clipboard_watches: u64,
+    /// The numbers of the watches whose handle was dropped.
+    pub stopped_clipboard_watches: BTreeSet<u64>,
     pub login_enabled: bool,
     /// What `DarkMode::is_enabled` answers; `DarkMode::set_enabled`
     /// changes it.
@@ -177,7 +181,9 @@ impl Default for FakeState {
             overlay_creation: OverlayCreation::Popup,
             dialog_work_area: None,
             clipboard: None,
-            clipboard_watcher: None,
+            clipboard_watchers: Vec::new(),
+            clipboard_watches: 0,
+            stopped_clipboard_watches: BTreeSet::new(),
             login_enabled: false,
             dark_mode: false,
             reduce_motion: false,

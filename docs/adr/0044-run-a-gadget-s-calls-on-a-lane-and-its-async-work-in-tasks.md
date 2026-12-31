@@ -18,6 +18,8 @@ Amended by [99. Ship the system commands as a gadget over a system-actions inter
 
 Amended by [104. Match the catalogs again when a gadget publishes a new one](0104-match-the-catalogs-again-when-a-gadget-publishes-a-new-one.md)
 
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

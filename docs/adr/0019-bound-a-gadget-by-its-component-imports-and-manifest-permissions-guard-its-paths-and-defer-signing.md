@@ -14,6 +14,8 @@ Amended by [35. Build gadget UI from layout primitives shared by host and SDK an
 
 Amended by [114. Keep Torchsnap's own files out of the filesystem permission](0114-keep-torchsnap-s-own-files-out-of-the-filesystem-permission.md)
 
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+
 ## Context
 
 A user installs a `.torchsnap` archive downloaded from the internet (ADR 18).

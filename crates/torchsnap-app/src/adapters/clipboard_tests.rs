@@ -139,11 +139,11 @@ fn every_mark_of_a_change_reaches_core() {
 fn dropping_the_handle_ends_the_platforms_watch() {
     let fake = Fake::new();
     let (watch, _changes) = watched(&fake);
-    assert!(fake.state().clipboard_watcher.is_some());
+    assert!(!fake.state().clipboard_watchers.is_empty());
 
     drop(watch);
 
-    assert!(fake.state().clipboard_watcher.is_none());
+    assert!(fake.state().clipboard_watchers.is_empty());
 }
 
 #[test]

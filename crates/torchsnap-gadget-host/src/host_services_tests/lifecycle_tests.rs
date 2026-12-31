@@ -6,8 +6,11 @@
 
 use super::super::tests::MockGadget;
 use super::super::*;
+use super::built_gadget::registered_from;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
 use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -301,4 +304,67 @@ fn the_start_switches_on_the_gadgets_the_user_cannot_turn_off_and_no_other() {
         .map(|slot| slot.gadget.id().to_string())
         .collect();
     assert_eq!(active, ["fixed"]);
+}
+
+// ---- a gadget that hears of copies ----------------------
+
+/// The committed fixture that reports what it hears of the clipboard.
+const CLIPBOARD_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../torchsnap-gadget-runtime/tests/fixtures/clipboard-watch-gadget"
+);
+
+/// Ends a test that hangs; never reached otherwise.
+const HANGING: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[test]
+fn a_crashed_gadget_that_was_started_again_hears_the_next_copy() {
+    let source = DirectorySource::open(CLIPBOARD_FIXTURE).expect("the fixture opens");
+    let (mut fixture, _collector) = registered_from(Arc::new(source));
+    // Wires the sink that takes what the gadget reports.
+    fixture.host.initialize_and_start();
+    let services = Arc::clone(&fixture.services);
+    let host = TestHost {
+        host: Arc::new(fixture.host),
+        dir: fixture.dir,
+    };
+    host.start_gadgets();
+    assert!(services.wait_until_watching(true, HANGING));
+
+    let copy = |text: &str| {
+        services.copy(ClipboardChange {
+            contents: vec![ClipContent::Text(text.to_owned())],
+            origin: ContentOrigin::default(),
+        });
+    };
+    let id = gid("clipboard-watch-gadget");
+    let mut statuses = host.status.subscribe();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime");
+
+    host.settings_action(&id, "trap", None)
+        .expect("the action runs");
+    copy("fatal");
+    // The gadget reports each copy it takes. Until it was started again,
+    // nobody subscribes, so the copy is made until one is heard of.
+    let give_up = std::time::Instant::now() + HANGING;
+    loop {
+        copy("after");
+        let heard = runtime.block_on(async {
+            let reported = statuses.wait_for(|statuses| {
+                statuses
+                    .get(&id)
+                    .is_some_and(|status| status.problem.as_deref() == Some("Text=after;"))
+            });
+            tokio::time::timeout(std::time::Duration::from_millis(50), reported)
+                .await
+                .is_ok()
+        });
+        if heard {
+            break;
+        }
+        assert!(std::time::Instant::now() < give_up, "no copy was heard of");
+    }
 }

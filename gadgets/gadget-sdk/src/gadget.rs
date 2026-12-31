@@ -214,6 +214,10 @@ pub enum GadgetEvent<M> {
     },
     /// A global shortcut from the manifest's `[shortcuts]` was pressed.
     Shortcut(String),
+    /// The user copied something, with [`Sub::clipboard`] among the
+    /// subscriptions. Take the copy in this `update` with
+    /// [`waiting_changes`](crate::clipboard_watch::waiting_changes).
+    ClipboardChanged,
 }
 
 /// What the host tells a gadget when it starts it. Empty so far; a

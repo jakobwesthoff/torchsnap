@@ -176,9 +176,14 @@ impl InstanceSlot {
             Arc::downgrade(&links),
             Arc::clone(&clock),
             self.console.clone(),
-            TickSource {
+            SubscriptionSources {
                 timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
                 link: Arc::clone(&link),
+                clipboard: self
+                    .caps
+                    .clipboard_watch
+                    .as_ref()
+                    .map(|cap| (Arc::clone(cap), self.host_notes.get().cloned())),
             },
             ViewTrees {
                 gadget_id: self.gadget_id.clone(),

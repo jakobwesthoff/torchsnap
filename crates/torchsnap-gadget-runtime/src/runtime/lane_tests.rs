@@ -527,6 +527,22 @@ fn ticks_of_one_key_coalesce_in_place() {
 }
 
 #[test]
+fn every_copy_keeps_its_own_event() {
+    let rig = rig();
+    let release = hold_lane(&rig);
+
+    rig.lane.enqueue(queued(Event::ClipboardChanged(1)));
+    rig.lane.enqueue(queued(Event::ClipboardChanged(2)));
+    release.send(()).unwrap();
+
+    let calls = after_hold(rig.fake.wait_for_calls(2));
+    assert_eq!(
+        calls,
+        vec![vec![Event::ClipboardChanged(1), Event::ClipboardChanged(2)]]
+    );
+}
+
+#[test]
 fn a_tick_before_a_barrier_is_not_replaced_by_one_after() {
     let rig = rig();
     let release = hold_lane(&rig);

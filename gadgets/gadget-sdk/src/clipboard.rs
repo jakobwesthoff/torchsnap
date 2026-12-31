@@ -4,8 +4,9 @@
 
 //! The system clipboard, write only.
 //!
-//! Reading it is not offered: a gadget that could read the clipboard could
-//! read what the user copied in other apps.
+//! A gadget cannot read what the clipboard holds. To get each new copy the
+//! user makes, use [`crate::clipboard_watch`], which has a permission of its
+//! own.
 //!
 //! The manifest needs `clipboard = true` under `[permissions]`. Without it
 //! the host does not start the gadget.
@@ -123,10 +124,12 @@ impl ClipItem {
 /// sets no mark.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WriteMarks {
-    /// Torchsnap's clipboard history leaves this write out.
+    /// Torchsnap's clipboard history leaves this write out, and no gadget
+    /// with `clipboard-watch` hears of it.
     pub own_write: bool,
     /// The content is secret, such as a password. Torchsnap's clipboard
-    /// history and other managers that respect the mark leave it out.
+    /// history and other managers that respect the mark leave it out, and no
+    /// gadget with `clipboard-watch` hears of it.
     pub concealed: bool,
 }
 

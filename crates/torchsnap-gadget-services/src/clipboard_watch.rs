@@ -34,9 +34,13 @@ pub struct ClipboardWatchService {
 struct State {
     subscribers: BTreeMap<GadgetId, Subscriber>,
     waiting: CopyQueue<GadgetId, Arc<SharedChange>>,
+    /// How many subscriptions there have been.
+    subscriptions: u64,
 }
 
 struct Subscriber {
+    /// Which subscription of the gadget this is.
+    serial: u64,
     notes: Option<HostNotes>,
     changed: Changed,
 }
@@ -65,6 +69,7 @@ pub struct SharedItem {
 pub struct ClipboardSubscription {
     service: Arc<ClipboardWatchService>,
     gadget: GadgetId,
+    serial: u64,
 }
 
 impl ClipboardWatchService {
@@ -76,7 +81,8 @@ impl ClipboardWatchService {
         })
     }
 
-    /// Subscribes `gadget`, which has no subscription at this moment.
+    /// Subscribes `gadget`. A subscription it still has ends here, and the
+    /// later drop of that one does nothing.
     /// `changed` gets the number of the copy its event stands for.
     pub fn subscribe(
         self: &Arc<Self>,
@@ -84,13 +90,27 @@ impl ClipboardWatchService {
         notes: Option<HostNotes>,
         changed: Arc<dyn Fn(u64) + Send + Sync>,
     ) -> ClipboardSubscription {
-        self.state()
-            .subscribers
-            .insert(gadget.clone(), Subscriber { notes, changed });
+        let (serial, replaced) = {
+            let mut state = self.state();
+            state.subscriptions += 1;
+            let serial = state.subscriptions;
+            // Copies that waited for an earlier subscription are not for
+            // this one.
+            state.waiting.leave(&gadget);
+            let subscriber = Subscriber {
+                serial,
+                notes,
+                changed,
+            };
+            (serial, state.subscribers.insert(gadget.clone(), subscriber))
+        };
+        // Dropped after the lock, as its `changed` belongs to the caller.
+        drop(replaced);
         self.update_watch_soon();
         ClipboardSubscription {
             service: Arc::clone(self),
             gadget,
+            serial,
         }
     }
 
@@ -177,7 +197,10 @@ impl ClipboardWatchService {
             return;
         }
         // The callback holds the service weakly, so the service and the
-        // handle it keeps do not keep each other alive.
+        // handle it keeps do not keep each other alive. At quit, with a
+        // copy arriving in that moment, the upgraded `Arc` can be the last:
+        // the service then drops inside its own callback, and the watch's
+        // thread hangs until the process ends.
         let service = Arc::downgrade(self);
         let opened = self.services.watch_clipboard(Box::new(move |change| {
             if let Some(service) = service.upgrade() {
@@ -269,6 +292,14 @@ impl Drop for ClipboardSubscription {
         let subscriber;
         {
             let mut state = self.service.state();
+            // A later subscription of the gadget may have taken its place.
+            if state
+                .subscribers
+                .get(&self.gadget)
+                .is_none_or(|current| current.serial != self.serial)
+            {
+                return;
+            }
             subscriber = state.subscribers.remove(&self.gadget);
             state.waiting.leave(&self.gadget);
             if let Some(notes) = subscriber.as_ref().and_then(|one| one.notes.as_ref()) {

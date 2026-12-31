@@ -11,6 +11,7 @@ use super::*;
 use crate::runtime::WasmRuntime;
 use torchsnap_gadget_manifest::api;
 use torchsnap_gadget_services::caps::*;
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 const MINIMAL_GADGET_WASM: &[u8] =
@@ -299,6 +300,10 @@ fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
         Arc::new(RecordingHost::default()),
         BTreeSet::new(),
     )));
+    caps.clipboard_watch = Some(Arc::new(ClipboardWatchCap::new(
+        ClipboardWatchService::new(Arc::new(RecordingHost::default())),
+        gid("async"),
+    )));
     (caps, dir)
 }
 
@@ -354,9 +359,10 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
 #[test]
 fn each_gated_interface_is_refused_without_its_own_capability() {
     type Withdraw = fn(&mut ProvisionedCaps);
-    let withdrawals: [(&str, Withdraw); 12] = [
+    let withdrawals: [(&str, Withdraw); 13] = [
         ("app-commands", |caps| caps.app_commands = None),
         ("clipboard", |caps| caps.clipboard = None),
+        ("clipboard-watch", |caps| caps.clipboard_watch = None),
         ("command", |caps| caps.command = None),
         ("filesystem", |caps| caps.filesystem = None),
         ("http", |caps| caps.http = None),

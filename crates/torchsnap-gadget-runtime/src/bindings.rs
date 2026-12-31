@@ -66,6 +66,8 @@ wasmtime::component::bindgen!({
         "torchsnap:host/blobs.[method]blob.read-at": trappable,
         // A write reads its blobs, which the call's limit can stop.
         "torchsnap:host/clipboard.write": trappable,
+        // A change hands out blobs, which the resource table can refuse.
+        "torchsnap:host/clipboard-watch.take-change": trappable,
         "torchsnap:host/filesystem.open-read": trappable,
         // Taking a pick puts its reader in the same table.
         "torchsnap:host/filesystem.take-pick-file": trappable,

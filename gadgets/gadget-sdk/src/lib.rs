@@ -69,6 +69,7 @@ pub mod blobs;
 pub mod cache;
 mod catalog;
 pub mod clipboard;
+pub mod clipboard_watch;
 pub mod command;
 pub mod dark_mode;
 mod data;
@@ -151,8 +152,8 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 // Host imports
 //
 // Every host service has an SDK module of its own with the types it shows
-// (`app_commands`, `assets`, `blobs`, `clipboard`, `command`, `dark_mode`, `filesystem`,
-// `frecency`, `http`, `launchables`, `logging`, `opener`, `path_resolver`,
+// (`app_commands`, `assets`, `blobs`, `clipboard`, `clipboard_watch`, `command`, `dark_mode`,
+// `filesystem`, `frecency`, `http`, `launchables`, `logging`, `opener`, `path_resolver`,
 // `platform`, `settings`, `sql_storage`, `system_actions`, `time`,
 // `website_metadata`). The modules call the generated imports through the
 // alias below, and no generated item is public API.
@@ -185,7 +186,7 @@ pub mod prelude {
     //! (`ui`, [`QueryResponse`], [`Scored`], [`Slot`]), the
     //! `define_gadget!` macro that wires a gadget up, the SDK's
     //! modules of the host services (`app_commands`, `assets`, `blobs`, `cache`,
-    //! `clipboard`, `command`, `dark_mode`, `filesystem`, `frecency`, `http`,
+    //! `clipboard`, `clipboard_watch`, `command`, `dark_mode`, `filesystem`, `frecency`, `http`,
     //! `launchables`, `logging`, `opener`, `path_resolver`, `platform`,
     //! `settings`, `sql_storage`, `system_actions`, `time`, `website_metadata`) and the
     //! logging macros.
@@ -198,8 +199,8 @@ pub mod prelude {
         StatsRequest, ThenReply, ViewExt, notify, to_gadget,
     };
     pub use super::{
-        app_commands, assets, blobs, clipboard, filesystem, frecency, opener, path_resolver,
-        platform,
+        app_commands, assets, blobs, clipboard, clipboard_watch, filesystem, frecency, opener,
+        path_resolver, platform,
     };
     pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
     pub use super::{dark_mode, launchables, system_actions};

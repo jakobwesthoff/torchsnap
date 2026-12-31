@@ -90,6 +90,7 @@ fn seed_permissions(manifest: &Manifest) {
             dark_mode: declared.dark_mode,
             launchables: declared.launchables.clone(),
             clipboard: declared.clipboard,
+            clipboard_watch: declared.clipboard_watch,
             sql_storage,
             website_metadata: declared.website_metadata,
             path_resolver: declared.path_resolver,

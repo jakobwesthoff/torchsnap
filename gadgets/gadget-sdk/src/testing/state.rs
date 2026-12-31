@@ -18,6 +18,9 @@ use torchsnap_gadget_manifest::permissions::{
 };
 use torchsnap_gadget_ui::wire::TreeJson;
 
+use torchsnap_gadget_ui::clipboard::CopyQueue;
+use torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+
 use crate::clipboard::{ClipFormat, WriteMarks};
 use crate::command::CommandOptions;
 use crate::dark_mode::DarkModeError;
@@ -50,6 +53,36 @@ pub struct ClipboardWrite {
     /// Each format with its bytes, as they were at the write.
     pub contents: Vec<(ClipFormat, Vec<u8>)>,
     pub marks: WriteMarks,
+}
+
+/// What the user copies, for [`copy`](super::copy): the content in each
+/// format the app offers, and the marks of the copy.
+#[derive(Debug, Clone, Default)]
+pub struct ClipboardCopy {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub rtf: Option<String>,
+    /// Absolute paths.
+    pub files: Vec<String>,
+    /// A PNG.
+    pub image: Option<Vec<u8>>,
+    /// Written by Torchsnap or a gadget with the mark of that name.
+    pub own_write: bool,
+    /// An app marked it as secret.
+    pub concealed: bool,
+    pub transient: bool,
+    pub auto_generated: bool,
+    pub source_app: Option<String>,
+}
+
+/// A copy that waits for the gadget: its formats with their bytes, and its
+/// marks.
+#[derive(Debug)]
+pub(crate) struct WaitingCopy {
+    pub contents: Vec<(ClipFormat, Vec<u8>)>,
+    pub transient: bool,
+    pub auto_generated: bool,
+    pub source_app: Option<String>,
 }
 
 /// One command the app commands fake ran.
@@ -98,6 +131,7 @@ pub(crate) struct Permissions {
     /// Whether any `[[permissions.command]]` rule exists.
     pub command: bool,
     pub clipboard: bool,
+    pub clipboard_watch: bool,
     /// Whether the manifest declares `[storage.sql]`, the grant of the
     /// database.
     pub sql_storage: bool,
@@ -207,6 +241,11 @@ pub(crate) struct State {
     pub permissions: Option<Permissions>,
     pub clipboard: Vec<ClipboardWrite>,
     pub clipboard_fails: bool,
+    /// The host's own queue, with the gadget as its one subscriber.
+    pub copies: CopyQueue<(), Rc<WaitingCopy>>,
+    pub clipboard_watch_fails: bool,
+    /// The host's bound on a list of files, which a test of the SDK lowers.
+    pub file_list_bound: u64,
     pub opened: Vec<Opened>,
     pub opener_fails: bool,
     pub app_commands: Vec<AppCommandCall>,
@@ -292,6 +331,9 @@ impl Default for State {
             permissions: None,
             clipboard: Vec::new(),
             clipboard_fails: false,
+            copies: CopyQueue::default(),
+            clipboard_watch_fails: false,
+            file_list_bound: MAX_FILE_LIST_BYTES,
             opened: Vec::new(),
             opener_fails: false,
             app_commands: Vec::new(),

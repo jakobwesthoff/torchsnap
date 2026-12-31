@@ -85,6 +85,15 @@ pub(super) fn registered(
     tempfile::TempDir,
 )> {
     let (source, files) = source_of(gadget)?;
+    let (fixture, collector) = registered_from(source);
+    Some((fixture, collector, files))
+}
+
+/// A fixture whose host holds the WASM gadget of `source` and nothing else,
+/// with its collector.
+pub(super) fn registered_from(
+    source: Arc<dyn GadgetSource + Send + Sync>,
+) -> (Fixture, torchsnap_base::console::Collector) {
     let mut fixture = fixture();
     // The app stores a global shortcut at its first start, and a host
     // without one warns that it is missing.
@@ -114,7 +123,7 @@ pub(super) fn registered(
     fixture
         .host
         .register_with_caps::<WasmGadgetBridge, _>(
-            &gid(gadget.id),
+            &manifest.gadget.id.clone(),
             requests,
             &context,
             Some(source.root_path()),
@@ -133,7 +142,7 @@ pub(super) fn registered(
         )
         .expect("the gadget registers");
 
-    Some((fixture, collector, files))
+    (fixture, collector)
 }
 
 /// A started host that holds `gadget`.

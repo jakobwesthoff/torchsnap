@@ -224,8 +224,9 @@ running a call when the switch goes off, so the bridge stops it in steps
 First the bridge lets go of the gadget's instance, and the instance's
 lane closes. The lane is the queue that feeds events to the gadget one
 call at a time, such as actions, setting changes and timer ticks. Closing
-it drops the queued events, stops the timers and cancels the requests the
-gadget started. The gadget's prefixes stop routing at the same moment.
+it drops the queued events, stops the timers, ends the clipboard subscription
+and cancels the requests the gadget started. The gadget's prefixes stop routing
+at the same moment.
 
 A call that already runs then gets time to end:
 
@@ -541,8 +542,8 @@ only while that stamp is at most 30 seconds old
 checks in the host imports.
 
 Without a recent stamp the call fails with `denied`, and the gadget's console
-gets a warning. A timer, a sleep and a setting change have no stamp, so a
-gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
+gets a warning. A timer, a sleep, a setting change and a copy have no
+stamp, so a gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
 
 ### Dark mode
 
@@ -697,10 +698,15 @@ calls in its own `Gadget::stats` and `Gadget::settings_action`.
 The host can tell gadgets of each copy the user makes. This section follows one
 copy from the system's clipboard to the gadgets that want it.
 
+A gadget with `clipboard-watch = true` under `[permissions]` asks for copies
+by listing `clipboard` among its subscriptions, next to its timers. The host
+keeps what runs for that list in a `SubscriptionSet`. It subscribes when the
+entry appears, and ends the subscription when the entry leaves the list or
+the gadget is turned off.
+
 > [!NOTE]
-> No gadget uses this path yet, as the gadget API has no way to subscribe. The
-> built-in clipboard history watches the clipboard on its own, through the port
-> `SystemClipboard`.
+> The built-in clipboard history is not a subscriber. It watches the clipboard on
+> its own, through the port `SystemClipboard`.
 
 `ClipboardWatchService` in `torchsnap-gadget-services` keeps one watch of the
 system's clipboard for all its subscribers, the gadgets that asked to hear of
@@ -712,16 +718,26 @@ Both can block, so they run on the blocking pool. If the watch can't start, each
 subscriber gets a note in Settings that says why, and the next subscription
 tries again.
 
-Each copy goes into one queue, so the host holds it once, however many gadgets
-need it. Two kinds of copy stay out: those an app marked as secret, and those
-Torchsnap or a gadget wrote with the mark `own_write`. A copy waits until every
-gadget that was subscribed when it arrived is done with it. That is the case
-when:
+For each copy, the service tells every subscriber, and the gadget's lane
+queues a `clipboard-changed` event. The event itself is empty. While the
+gadget handles it, it takes the copy with `take-change` and gets each format
+as a blob. The blobs share their bytes with the queue, so nothing is copied.
 
-- the gadget has taken the copy with `take`,
-- the host has called `settle`, which drops the copy for a gadget that did not
-  take it, or
+Each copy goes into one queue, so the host holds it once, however many
+gadgets need it. Two kinds of copy stay out: those an app marked as secret,
+and those Torchsnap or a gadget wrote with the mark `own_write`. A copy waits
+until every gadget that was subscribed when it arrived is done with it. That
+is the case when:
+
+- the gadget has taken the copy,
+- the call that got its event has returned, or
 - the gadget's subscription has ended.
+
+The second case is why a gadget that ignores its event leaves nothing behind.
+After the call, `GuestTarget::update` tells the service the number of the
+newest copy the call had an event for, and the service drops the gadget's
+claim on all copies up to it (`settle`). A copy that arrived during the call
+has a higher number, so it waits for its own event.
 
 A busy gadget must not let waiting copies fill the memory, so together they hold
 at most 512 MiB. Past that the oldest one goes, and the log names the gadgets

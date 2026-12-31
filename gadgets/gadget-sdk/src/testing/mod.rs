@@ -80,7 +80,9 @@ pub use driver::*;
 pub use jobs::run_job;
 pub use session::{TestSession, open};
 use state::Held;
-pub use state::{AppCommandCall, ChosenFile, ClipboardWrite, LogRecord, Opened, StartedRequest};
+pub use state::{
+    AppCommandCall, ChosenFile, ClipboardCopy, ClipboardWrite, LogRecord, Opened, StartedRequest,
+};
 pub use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 pub use torchsnap_gadget_ui_host::{FromWire, Root, index};
 
@@ -141,6 +143,17 @@ impl Fakes {
     /// Make clipboard writes fail (or work again).
     pub fn fail_clipboard(&self, fails: bool) {
         state::with(|s| s.clipboard_fails = fails);
+    }
+
+    /// Make the watch of the clipboard fail to start (or work again): the
+    /// gadget runs on and hears of no copy.
+    pub fn fail_clipboard_watch(&self, fails: bool) {
+        state::with(|s| s.clipboard_watch_fails = fails);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_file_list_bound(&self, bytes: u64) {
+        state::with(|s| s.file_list_bound = bytes);
     }
 
     // ---- app commands -------------------------------------

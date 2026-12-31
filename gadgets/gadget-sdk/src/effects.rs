@@ -77,6 +77,7 @@ pub(crate) fn encode_subscriptions<M>(subscriptions: Vec<Sub<M>>) -> Vec<wit::Su
             }),
             Sub::Selection => wit::Subscription::Selection,
             Sub::Setting(key) => wit::Subscription::Setting(key),
+            Sub::Clipboard => wit::Subscription::Clipboard,
         })
         .collect()
 }

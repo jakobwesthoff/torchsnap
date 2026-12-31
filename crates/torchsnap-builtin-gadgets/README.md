@@ -8,8 +8,7 @@ gadgets.
 
 In the long run we want no native gadgets at all. A gadget is here
 because the WASM API can't yet give it what it needs, or can't yet give it
-safely, as with watching the clipboard. Once the API can, the gadget is to
-move to WASM.
+safely. Once the API can, the gadget is to move to WASM.
 
 ## How it fits together
 

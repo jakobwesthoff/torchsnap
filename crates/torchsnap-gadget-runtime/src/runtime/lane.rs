@@ -15,7 +15,7 @@
 // Direct events (an action, a settings action, a shortcut) run alone in their own call. The host judges
 // the effects of a call by one entry class and one stamp, and a
 // guest cannot be trusted to judge a merged call for it. Ticks,
-// setting changes and completions between them batch.
+// setting changes, completions and clipboard changes between them batch.
 //
 // The lane also runs the gadget's view sessions (`lane_sessions.rs`),
 // taking turns with the gadget scope. Locks are taken in one order:
@@ -69,6 +69,9 @@ pub enum Event {
     Completed(RequestId),
     /// A timer of the gadget fired.
     Tick(String),
+    /// The user copied something. The number names the copy, so that the
+    /// host can settle it after the call; the gadget does not see it.
+    ClipboardChanged(u64),
 }
 
 /// The text of an event in the console's `events` field: its kind word and
@@ -83,6 +86,7 @@ impl std::fmt::Display for Event {
             Event::Shortcut(id) => write!(f, "shortcut {id}"),
             Event::Completed(_) => f.write_str("completed"),
             Event::Tick(id) => write!(f, "tick {id}"),
+            Event::ClipboardChanged(_) => f.write_str("clipboard-changed"),
         }
     }
 }
@@ -472,7 +476,10 @@ impl<T: LaneTarget> GadgetLane<T> {
             Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => {
                 state.pending.push_back(Job::Direct(queued, None));
             }
-            Event::Setting { .. } | Event::Tick(_) | Event::Completed(_) => {
+            Event::Setting { .. }
+            | Event::Tick(_)
+            | Event::Completed(_)
+            | Event::ClipboardChanged(_) => {
                 state.merge(queued);
             }
         });

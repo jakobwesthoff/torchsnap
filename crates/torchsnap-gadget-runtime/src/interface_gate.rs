@@ -73,6 +73,7 @@ type Provisioned = fn(&ProvisionedCaps) -> bool;
 const GATED: &[(&str, Provisioned)] = &[
     ("app-commands", |caps| caps.app_commands.is_some()),
     ("clipboard", |caps| caps.clipboard.is_some()),
+    ("clipboard-watch", |caps| caps.clipboard_watch.is_some()),
     ("command", |caps| caps.command.is_some()),
     ("filesystem", |caps| caps.filesystem.is_some()),
     ("http", |caps| caps.http.is_some()),

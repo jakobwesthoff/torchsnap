@@ -16,6 +16,8 @@
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::caps::ClipboardWatchCap;
+use torchsnap_gadget_services::host_api::gadget_status::HostNotes;
 
 use torchsnap_gadget_ui::Effect;
 
@@ -32,7 +34,7 @@ use super::runtime::lane::{
     Called, Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp, timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
-use super::subscription_set::{Fire, SubscriptionSet};
+use super::subscription_set::{ClipboardSource, Fire, SubscriptionSet};
 use super::ui_tree::convert_view;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -132,12 +134,15 @@ impl ViewTrees {
     }
 }
 
-/// Where the gadget's timer subscriptions come from and go to: the timers
-/// that count the time, and the link of the lane that a fire becomes a
-/// `Tick` on.
-pub(crate) struct TickSource {
+/// Where the gadget's subscriptions get their events from and send them to:
+/// the timers that count the time, the clipboard watch, and the link of the
+/// lane that an event is queued on.
+pub(crate) struct SubscriptionSources {
     pub(crate) timers: Arc<dyn Timers>,
     pub(crate) link: Arc<LaneLink>,
+    /// With the permission `clipboard-watch`: the gadget's end of the watch,
+    /// and the notes of its slot.
+    pub(crate) clipboard: Option<(Arc<ClipboardWatchCap>, Option<HostNotes>)>,
 }
 
 pub(crate) struct GuestTarget {
@@ -147,10 +152,12 @@ pub(crate) struct GuestTarget {
     links: Weak<dyn SlotLinks>,
     clock: Arc<dyn Clock>,
     console: Log,
-    /// The timers the gadget's subscriptions ask for. A fire becomes a
-    /// `Tick` on the lane that the link points to.
+    /// What the gadget's subscriptions ask for: timers, whose fires become a
+    /// `Tick` on the lane that the link points to, and the clipboard.
     subscriptions: SubscriptionSet,
     tick: Fire,
+    /// Settles the copies whose events a call has delivered.
+    clipboard: Option<Arc<ClipboardWatchCap>>,
 }
 
 impl GuestTarget {
@@ -160,12 +167,26 @@ impl GuestTarget {
         links: Weak<dyn SlotLinks>,
         clock: Arc<dyn Clock>,
         console: Log,
-        ticks: TickSource,
+        sources: SubscriptionSources,
         views: ViewTrees,
     ) -> Self {
-        let TickSource { timers, link } = ticks;
+        let SubscriptionSources {
+            timers,
+            link,
+            clipboard,
+        } = sources;
+        let cap = clipboard.as_ref().map(|(cap, _)| Arc::clone(cap));
+        let source = clipboard.map(|(cap, notes)| {
+            let link = Arc::clone(&link);
+            ClipboardSource {
+                cap,
+                notes,
+                changed: Arc::new(move |number| link.clipboard_changed(number)),
+            }
+        });
         let subscriptions =
-            SubscriptionSet::new(RecurringWork::new(timers).owned_by(views.gadget_id.as_str()));
+            SubscriptionSet::new(RecurringWork::new(timers).owned_by(views.gadget_id.as_str()))
+                .with_clipboard(source);
         Self {
             instance,
             views,
@@ -175,6 +196,7 @@ impl GuestTarget {
             console,
             subscriptions,
             tick: Arc::new(move |key| link.tick(key)),
+            clipboard: cap,
         }
     }
 
@@ -442,6 +464,7 @@ fn background_label(event: &Event) -> Option<String> {
         Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
         Event::Completed(_) => Some("completion of a request".to_owned()),
         Event::Tick(key) => Some(format!("timer \"{key}\"")),
+        Event::ClipboardChanged(_) => Some("clipboard change".to_owned()),
     }
 }
 
@@ -455,6 +478,21 @@ impl LaneTarget for GuestTarget {
 
     fn update(&self, events: &[Queued]) -> Called<GuestUpdate> {
         let Traced { result, op } = self.instance.update_traced(events);
+        // The call was the gadget's chance at the copies whose events it got,
+        // whether it answered, failed or trapped. A copy that arrived meanwhile
+        // has a higher number and waits for its own event. A panic in the
+        // host's code skips this: the copies then wait until the gadget is
+        // turned off or the bound on waiting copies drops them.
+        let delivered = events
+            .iter()
+            .filter_map(|queued| match queued.event {
+                Event::ClipboardChanged(number) => Some(number),
+                _ => None,
+            })
+            .max();
+        if let Some((cap, through)) = self.clipboard.as_ref().zip(delivered) {
+            cap.settle(through);
+        }
         let result = match result {
             Ok(answer) => answer.map(|update| GuestUpdate { update, op }),
             Err(error) => Err(self.failure(error)),
@@ -712,6 +750,17 @@ impl LaneLink {
             stamp: None,
         });
         true
+    }
+
+    /// The user copied something: tell the gadget.
+    pub(crate) fn clipboard_changed(&self, number: u64) {
+        // A lane that closed ends the subscription, which settles the copy.
+        if let Some(lane) = self.lane.get().and_then(Weak::upgrade) {
+            lane.enqueue(Queued {
+                event: Event::ClipboardChanged(number),
+                stamp: None,
+            });
+        }
     }
 
     /// The gadget notified its views.

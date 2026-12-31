@@ -458,6 +458,8 @@ pub enum ViewSubscription {
     /// A setting of the gadget, as `setting-changed` once the gadget scope
     /// took the change.
     Setting(String),
+    /// The user's copies, which only the gadget scope hears of.
+    Clipboard,
     /// A source of another host version.
     Extension(String),
 }

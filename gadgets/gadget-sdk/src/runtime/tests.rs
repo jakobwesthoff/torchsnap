@@ -90,6 +90,7 @@ impl Gadget for Counter {
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
         match event {
+            GadgetEvent::ClipboardChanged => Cmd::none(),
             GadgetEvent::Msg(Msg::Bump) => {
                 self.count += 1;
                 self.seen.push("msg:Bump".into());
@@ -1386,3 +1387,8 @@ without_views!(
     Prefixed,
     Quiet
 );
+
+#[test]
+fn a_clipboard_change_has_the_standing_of_a_timer() {
+    assert_eq!(Entry::ClipboardChange.standing(), Entry::Tick.standing());
+}

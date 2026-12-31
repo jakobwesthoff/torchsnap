@@ -293,6 +293,19 @@ fn subscribing_opens_the_watch_and_dropping_the_subscription_closes_it() {
 }
 
 #[test]
+fn a_subscription_that_was_replaced_ends_nothing_when_it_is_dropped() {
+    let rig = rig();
+    let earlier = rig.listen("first");
+    let later = rig.listen("first");
+
+    drop(earlier);
+    rig.host.copy(text("after"));
+
+    assert!(rig.take("first").is_some(), "the later one still hears");
+    drop(later);
+}
+
+#[test]
 fn own_writes_and_concealed_copies_reach_nobody() {
     let rig = rig();
     let listener = rig.listen("first");

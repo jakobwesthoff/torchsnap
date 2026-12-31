@@ -1034,8 +1034,9 @@ interface clipboard-types {
 
 /// Write access to the system clipboard, such as for a row's copy action.
 ///
-/// It offers no read: a gadget that could read the clipboard could read what
-/// the user copied in other apps.
+/// It cannot read what the clipboard holds. A gadget that needs the user's
+/// copies gets each new one through `clipboard-watch`, which has a permission
+/// of its own.
 ///
 /// A gadget that imports it declares `clipboard = true` under
 /// `[permissions]`; without it the gadget is refused at load.
@@ -1062,10 +1063,12 @@ interface clipboard {
 
   /// What a write tells clipboard managers about its content.
   record write-marks {
-    /// Torchsnap's clipboard history leaves this write out.
+    /// Torchsnap's clipboard history leaves this write out, and no gadget
+    /// with `clipboard-watch` hears of it.
     own-write: bool,
     /// The content is secret, such as a password. Torchsnap's clipboard
-    /// history and other managers that respect the mark leave it out.
+    /// history and other managers that respect the mark leave it out, and no
+    /// gadget with `clipboard-watch` hears of it.
     concealed: bool,
   }
 
@@ -1074,6 +1077,38 @@ interface clipboard {
   /// format, a list of files of more than 8 MiB and more than 512 MiB
   /// together.
   write: func(contents: list<write-item>, marks: write-marks) -> result<_, clipboard-error>;
+}
+
+/// Hearing of what the user copies, in any app.
+///
+/// A gadget subscribes by listing `clipboard` among its subscriptions. It then
+/// gets the event `clipboard-changed` for each copy, and takes the copy here.
+/// Copies an app marked as secret never arrive, and neither do those written
+/// with `own-write`.
+///
+/// A gadget that imports it declares `clipboard-watch = true` under
+/// `[permissions]`; without it the gadget is refused at load.
+interface clipboard-watch {
+  use clipboard-types.{clip-item};
+
+  /// One copy.
+  record clipboard-change {
+    /// Its formats with their content, never empty and each at most once.
+    contents: list<clip-item>,
+    /// The app that made the copy marked it as short-lived, not meant for a
+    /// history. Always false on Linux.
+    transient: bool,
+    /// The app that made the copy marked it as made without the user
+    /// copying. Always false on Linux.
+    auto-generated: bool,
+    /// The app that made the copy, if it names itself: its bundle identifier
+    /// on macOS. Always none on Linux.
+    source-app: option<string>,
+  }
+
+  /// The oldest waiting copy, or none. Take the copies in the call that
+  /// delivers their event: they are gone when it returns.
+  take-change: func() -> option<clipboard-change>;
 }
 
 /// Per-gadget SQLite storage.

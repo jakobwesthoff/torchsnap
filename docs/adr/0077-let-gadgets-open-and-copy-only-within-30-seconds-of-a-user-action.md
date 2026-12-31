@@ -14,6 +14,8 @@ Amended by [99. Ship the system commands as a gadget over a system-actions inter
 
 Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md)
 
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+
 ## Context
 
 A gadget with `schemes = ["https"]` under `[permissions.opener]` and a 50 ms

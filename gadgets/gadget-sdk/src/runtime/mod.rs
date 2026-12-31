@@ -44,6 +44,8 @@ pub enum Entry {
     Setting,
     /// A timer of `Gadget::subscriptions` fired.
     Tick,
+    /// The user copied something.
+    ClipboardChange,
     /// A task started by a `Cmd` finished, and its message reached
     /// `update`. The host may have tied it to a user event, so it honours
     /// more than a tick does.
@@ -64,6 +66,7 @@ impl Entry {
             Entry::SettingsAction => "settings action",
             Entry::Setting => "setting change",
             Entry::Tick => "timer tick",
+            Entry::ClipboardChange => "clipboard change",
             Entry::Task => "task message",
             Entry::Unstamped => "task message without a stamp",
         }
@@ -82,7 +85,11 @@ impl Entry {
             Entry::Shortcut => Standing::Shortcut,
             Entry::SettingsAction => Standing::SettingsAction,
             Entry::Task => Standing::StampedTask,
-            Entry::Start | Entry::Setting | Entry::Tick | Entry::Unstamped => Standing::Background,
+            Entry::Start
+            | Entry::Setting
+            | Entry::Tick
+            | Entry::ClipboardChange
+            | Entry::Unstamped => Standing::Background,
             Entry::Search => Standing::Search,
         }
     }

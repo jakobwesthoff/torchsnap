@@ -9,8 +9,10 @@
 // what the gadget or the view listens to. This module turns the list
 // into running timers: a key that stays with the same interval keeps
 // its phase, a new or changed one starts, a missing one stops. A
-// view's selection and setting subscriptions go back to the caller,
-// which delivers them; the gadget scope has neither.
+// gadget's clipboard entry is a subscription to the watch, held and
+// dropped like a timer. A view's selection and setting subscriptions
+// go back to the caller, which delivers them; the gadget scope has
+// neither.
 // =========================================================
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +24,9 @@ use super::bindings::torchsnap::gadget::ui_types::{
     Subscription, TimerPlacement as WireTimerPlacement,
 };
 use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
+use torchsnap_gadget_services::caps::ClipboardWatchCap;
+use torchsnap_gadget_services::clipboard_watch::ClipboardSubscription;
+use torchsnap_gadget_services::host_api::gadget_status::HostNotes;
 use torchsnap_gadget_services::host_api::views::ViewSubscription;
 use torchsnap_gadget_ui::TimerPlacement;
 
@@ -41,6 +46,7 @@ impl From<&Subscription> for ViewSubscription {
             },
             Subscription::Selection => Self::Selection,
             Subscription::Setting(key) => Self::Setting(key.clone()),
+            Subscription::Clipboard => Self::Clipboard,
             Subscription::Extension(extension) => Self::Extension(extension.kind.clone()),
         }
     }
@@ -111,14 +117,33 @@ struct RunningTimer {
     _run: RecurringRun,
 }
 
+/// What a gadget's clipboard entry subscribes with.
+pub(crate) struct ClipboardSource {
+    pub(crate) cap: Arc<ClipboardWatchCap>,
+    /// Where a watch that cannot start is noted.
+    pub(crate) notes: Option<HostNotes>,
+    /// Gets the number of the copy each event stands for.
+    pub(crate) changed: Arc<dyn Fn(u64) + Send + Sync>,
+}
+
+/// What runs for the last list.
+#[derive(Default)]
+struct Running {
+    timers: BTreeMap<String, RunningTimer>,
+    /// Dropping it ends the subscription to the clipboard.
+    clipboard: Option<ClipboardSubscription>,
+}
+
 pub(crate) struct SubscriptionSet {
     work: RecurringWork,
     /// Set by `stop_all`: a list that arrives afterwards (a call that ended
     /// after the gadget was turned off) arms nothing.
     closed: AtomicBool,
-    running: Mutex<BTreeMap<String, RunningTimer>>,
+    running: Mutex<Running>,
     /// Keys and cases that were warned about while they stayed in the list.
     warned: Mutex<BTreeSet<String>>,
+    /// `None` for a view session and for a gadget without the permission.
+    clipboard: Option<ClipboardSource>,
 }
 
 impl SubscriptionSet {
@@ -126,9 +151,16 @@ impl SubscriptionSet {
         Self {
             work,
             closed: AtomicBool::new(false),
-            running: Mutex::new(BTreeMap::new()),
+            running: Mutex::default(),
             warned: Mutex::new(BTreeSet::new()),
+            clipboard: None,
         }
+    }
+
+    /// The set of a gadget that may hear of the user's copies.
+    pub(crate) fn with_clipboard(mut self, source: Option<ClipboardSource>) -> Self {
+        self.clipboard = source;
+        self
     }
 
     /// Makes the gadget's `list` the running set. Returns the warnings the
@@ -153,12 +185,13 @@ impl SubscriptionSet {
     ) -> SessionInterest {
         let mut interest = SessionInterest::default();
         let mut wanted: BTreeMap<String, Shape> = BTreeMap::new();
+        let mut wants_clipboard = false;
         let mut in_list: BTreeSet<String> = BTreeSet::new();
         let mut warnings = Vec::new();
         let mut warned = self
             .warned
             .lock()
-            .expect("the timer lock is never poisoned");
+            .expect("the subscription lock is never poisoned");
         let mut note = |name: String, text: String| {
             if warned.insert(name.clone()) {
                 warnings.push(text);
@@ -198,6 +231,17 @@ impl SubscriptionSet {
                         },
                     );
                 }
+                ViewSubscription::Clipboard if scope == Scope::Session => note(
+                    "clipboard".to_owned(),
+                    "The subscription to the clipboard is dropped: a view hears of no copies, the gadget does"
+                        .to_owned(),
+                ),
+                ViewSubscription::Clipboard if self.clipboard.is_none() => note(
+                    "clipboard".to_owned(),
+                    "The subscription to the clipboard is dropped: the manifest lacks `clipboard-watch = true` under [permissions]"
+                        .to_owned(),
+                ),
+                ViewSubscription::Clipboard => wants_clipboard = true,
                 ViewSubscription::Selection if scope == Scope::Session => {
                     interest.selection = true;
                 }
@@ -229,14 +273,27 @@ impl SubscriptionSet {
         let mut running = self
             .running
             .lock()
-            .expect("the timer lock is never poisoned");
+            .expect("the subscription lock is never poisoned");
         interest.warnings = warnings;
         if self.closed.load(Ordering::SeqCst) {
             return interest;
         }
-        running.retain(|key, timer| wanted.get(key) == Some(&timer.shape));
+        match &self.clipboard {
+            Some(source) if wants_clipboard => {
+                if running.clipboard.is_none() {
+                    running.clipboard = Some(
+                        source
+                            .cap
+                            .subscribe(source.notes.clone(), Arc::clone(&source.changed)),
+                    );
+                }
+            }
+            _ => running.clipboard = None,
+        }
+        let timers = &mut running.timers;
+        timers.retain(|key, timer| wanted.get(key) == Some(&timer.shape));
         for (key, shape) in wanted {
-            if running.contains_key(&key) {
+            if timers.contains_key(&key) {
                 continue;
             }
             let fire = Arc::clone(fire);
@@ -250,19 +307,19 @@ impl SubscriptionSet {
                         AfterRun::Stop
                     }
                 });
-            running.insert(key, RunningTimer { shape, _run: run });
+            timers.insert(key, RunningTimer { shape, _run: run });
         }
         interest
     }
 
-    /// Stops every timer.
+    /// Stops every timer and ends the subscription to the clipboard.
     pub(crate) fn stop_all(&self) {
         let mut running = self
             .running
             .lock()
-            .expect("the timer lock is never poisoned");
+            .expect("the subscription lock is never poisoned");
         self.closed.store(true, Ordering::SeqCst);
-        running.clear();
+        *running = Running::default();
     }
 
     /// The keys of the running timers, for tests.
@@ -270,7 +327,8 @@ impl SubscriptionSet {
     pub(crate) fn keys(&self) -> Vec<String> {
         self.running
             .lock()
-            .expect("the timer lock is never poisoned")
+            .expect("the subscription lock is never poisoned")
+            .timers
             .keys()
             .cloned()
             .collect()

@@ -28,6 +28,7 @@ use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
 use torchsnap_gadget_ui_host::model::Caps;
 
+use super::state::ClipboardCopy;
 use super::state::{self, ChosenFile, StartedRequest};
 use super::{Fakes, answer, manifest};
 use crate::command::{CommandError, CommandResult};
@@ -149,6 +150,7 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
     runtime::end_of_call::<G>();
+    check_subscriptions::<G>();
     let effects = runtime::take_held_effects();
     fail_on_unknown_views(&effects);
     Ok(effects)
@@ -297,6 +299,7 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         GadgetEvent::Shortcut(_) => Entry::Shortcut,
         GadgetEvent::SettingChanged { .. } => Entry::Setting,
         GadgetEvent::SettingsAction(_) => Entry::SettingsAction,
+        GadgetEvent::ClipboardChanged => Entry::ClipboardChange,
     };
     let done = runtime::dispatch::<G>(entry, event)
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
@@ -326,13 +329,60 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
     checked(Cmd::batch([value, driven]))
 }
 
+/// The user copies something: `update` runs if the gadget hears of it.
+///
+/// In the app, a write of the gadget without the mark `own_write` comes back
+/// to it as a copy. The fakes do not play that: play it with this function.
+pub fn copy<G: Gadget>(gadget: &mut TestGadget<G>, copy: ClipboardCopy) -> Cmd<G::Msg> {
+    copies(gadget, vec![copy])
+}
+
+/// Several copies made while the gadget was busy: all wait when the first
+/// event arrives, and the host settles them together after the last.
+///
+/// The gadget hears of a copy with [`Sub::clipboard`] among its
+/// subscriptions.
+pub fn copies<G: Gadget>(gadget: &mut TestGadget<G>, copies: Vec<ClipboardCopy>) -> Cmd<G::Msg> {
+    if !subscriptions(gadget).contains(&Sub::Clipboard) {
+        return Cmd::none();
+    }
+    if state::with(|s| s.clipboard_watch_fails) {
+        return Cmd::none();
+    }
+    let arrived: Vec<u64> = copies
+        .into_iter()
+        .filter_map(super::host::clipboard_watch::arrive)
+        .collect();
+    let answers: Vec<_> = arrived
+        .iter()
+        .map(|_| update(gadget, GadgetEvent::ClipboardChanged))
+        .collect();
+    if let Some(&through) = arrived.last() {
+        state::with(|s| s.copies.settle(&(), through));
+    }
+    Cmd::batch(answers)
+}
+
 /// Run the tasks that are ready and return the effects their messages
 /// asked for, judged as `entry`. Ends the call the way the host's does.
 fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
+    check_subscriptions::<G>();
     checked(Cmd::from_effects(driven.effects))
+}
+
+/// The host reads the gadget's subscriptions with each answer, and drops the
+/// one to the clipboard of a gadget without the permission.
+fn check_subscriptions<G: Gadget>() {
+    let listens = runtime::subscriptions::<G>().is_ok_and(|list| list.contains(&Sub::Clipboard));
+    let granted = state::with(|s| s.permissions.as_ref().is_none_or(|p| p.clipboard_watch));
+    assert!(
+        !listens || granted,
+        "the host drops the subscription to the clipboard: the manifest lacks \
+         `clipboard-watch = true` under [permissions]"
+    );
 }
 
 /// How many calls the host would make for one wake before a test calls the

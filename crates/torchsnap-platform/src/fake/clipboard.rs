@@ -20,13 +20,30 @@ pub struct ClipboardWrite {
 impl Clipboard for Fake {
     fn watch(&self, on_change: OnChange) -> PlatformResult<WatchHandle> {
         self.record("Clipboard::watch", "")?;
-        self.state().clipboard_watcher = Some(ClipboardWatcher(on_change));
+        let number = {
+            let mut state = self.state();
+            state.clipboard_watches += 1;
+            let number = state.clipboard_watches;
+            state
+                .clipboard_watchers
+                .push((number, ClipboardWatcher(on_change)));
+            number
+        };
         let fake = self.clone();
         Ok(WatchHandle::new(move || {
             // Taken out first: the callback may hold the last handle to
             // something that uses the fake when it goes.
-            let watcher = fake.state().clipboard_watcher.take();
-            drop(watcher);
+            let ended = {
+                let mut state = fake.state();
+                let at = state
+                    .clipboard_watchers
+                    .iter()
+                    .position(|(held, _)| *held == number);
+                // A `copy` that runs holds the callbacks and reads this.
+                state.stopped_clipboard_watches.insert(number);
+                at.map(|at| state.clipboard_watchers.remove(at))
+            };
+            drop(ended);
         }))
     }
 
@@ -45,15 +62,23 @@ impl Clipboard for Fake {
 }
 
 impl Fake {
-    /// Another app's copy, as the running watch reports it.
+    /// Another app's copy, as each running watch reports it.
     pub fn copy(&self, change: ClipboardChange) {
-        // The callback runs without the state's lock, so it may call the
+        // The callbacks run without the state's lock, so they may call the
         // fake.
-        let watcher = self.state().clipboard_watcher.take();
-        if let Some(mut watcher) = watcher {
-            (watcher.0)(change);
-            self.state().clipboard_watcher = Some(watcher);
+        let mut watchers = std::mem::take(&mut self.state().clipboard_watchers);
+        // As with the platform's watch, a stopped one is not called again,
+        // also when it was stopped during this copy.
+        for (number, watcher) in &mut watchers {
+            if !self.state().stopped_clipboard_watches.contains(number) {
+                (watcher.0)(change.clone());
+            }
         }
+        let stopped = self.state().stopped_clipboard_watches.clone();
+        watchers.retain(|(number, _)| !stopped.contains(number));
+        let mut state = self.state();
+        watchers.append(&mut state.clipboard_watchers);
+        state.clipboard_watchers = watchers;
     }
 
     /// The text of the last write, if it had one.

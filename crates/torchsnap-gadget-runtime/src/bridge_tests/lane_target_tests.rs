@@ -8,6 +8,12 @@ use super::super::*;
 use super::support::*;
 use crate::runtime::lane::{Event, Queued};
 use torchsnap_base::console::testing::collecting_console;
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::caps::ClipboardWatchCap;
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
+use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_ui::Effect;
 
 // =========================================================
@@ -32,6 +38,43 @@ fn fresh_stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     }
+}
+
+#[test]
+fn an_update_the_gadget_answers_with_an_error_settles_its_copies() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = collecting_bridge("minimal-gadget", tmp.path());
+    let host = Arc::new(RecordingHost::default());
+    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let cap = Arc::new(ClipboardWatchCap::new(service, gid("minimal-gadget")));
+    let (tell, told) = std::sync::mpsc::channel();
+    let _subscription = cap.subscribe(
+        None,
+        Arc::new(move |number| tell.send(number).expect("the test listens")),
+    );
+    assert!(host.wait_until_watching(true, std::time::Duration::from_secs(10)));
+    host.copy(ClipboardChange {
+        contents: vec![ClipContent::Text("x".to_owned())],
+        origin: ContentOrigin::default(),
+    });
+    let number = told.try_recv().expect("the subscriber is told");
+    let rig = target_rig_over(
+        Arc::new(bridge),
+        collector,
+        tmp,
+        true,
+        Some(Arc::clone(&cap)),
+    );
+    let queued = |event| Queued { event, stamp: None };
+
+    // The fixture declares no shortcut, so it answers this one with an error.
+    let called = rig.target.update(&[
+        queued(Event::ClipboardChanged(number)),
+        queued(Event::Shortcut("x".to_owned())),
+    ]);
+
+    assert!(called.result.is_err(), "the gadget answers with an error");
+    assert!(cap.take().is_none(), "the copy is settled");
 }
 
 #[test]
@@ -361,6 +404,7 @@ fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
         torchsnap_base::console::Collector::new(true),
         tmp,
         true,
+        None,
     );
 
     rig.target.close_session(id);

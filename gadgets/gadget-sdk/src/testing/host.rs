@@ -578,6 +578,93 @@ pub mod system_actions {
     }
 }
 
+pub mod clipboard_watch {
+    use std::rc::Rc;
+
+    use super::state::{self, ClipboardCopy, WaitingCopy};
+    use crate::torchsnap::host::clipboard_types::ClipFormat as WireFormat;
+    use torchsnap_gadget_ui::clipboard::{ClipFormat, check, encode_paths};
+
+    /// The fake's side of a change's item, which holds the fake's blob.
+    pub struct ClipItem {
+        pub format: WireFormat,
+        pub content: super::blobs::Blob,
+    }
+
+    pub struct ClipboardChange {
+        pub contents: Vec<ClipItem>,
+        pub transient: bool,
+        pub auto_generated: bool,
+        pub source_app: Option<String>,
+    }
+
+    pub fn take_change() -> Option<ClipboardChange> {
+        if super::limited(|p| !p.clipboard_watch) == Some(true) {
+            super::refused_at_load("clipboard-watch", "`clipboard-watch = true` permission");
+        }
+        let copy = state::with(|s| s.copies.take(&()))?;
+        Some(ClipboardChange {
+            contents: copy
+                .contents
+                .iter()
+                .map(|(format, bytes)| ClipItem {
+                    format: (*format).into(),
+                    content: super::blobs::Blob::new(bytes),
+                })
+                .collect(),
+            transient: copy.transient,
+            auto_generated: copy.auto_generated,
+            source_app: copy.source_app.clone(),
+        })
+    }
+
+    /// Queues what the user copied, by the host's rules, and answers with the
+    /// number of the copy. `None` when the gadget is not told of it.
+    pub(in crate::testing) fn arrive(copy: ClipboardCopy) -> Option<u64> {
+        if copy.own_write || copy.concealed {
+            return None;
+        }
+        // The order the system's clipboard is read in.
+        let text = |format, text: Option<String>| text.map(|text| (format, text.into_bytes()));
+        let files = (!copy.files.is_empty()).then(|| {
+            let paths: Vec<&str> = copy.files.iter().map(String::as_str).collect();
+            (ClipFormat::Files, encode_paths(&paths))
+        });
+        let mut contents: Vec<(ClipFormat, Vec<u8>)> = [
+            text(ClipFormat::Text, copy.text),
+            files,
+            text(ClipFormat::Html, copy.html),
+            text(ClipFormat::Rtf, copy.rtf),
+            copy.image.map(|png| (ClipFormat::Image, png)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for (format, bytes) in &contents {
+            if let Err(error) = check(*format, bytes) {
+                panic!("the test copies what the clipboard cannot hold: {error}");
+            }
+        }
+        let list_bound = state::with(|s| s.file_list_bound);
+        contents.retain(|(format, bytes)| {
+            *format != ClipFormat::Files || bytes.len() as u64 <= list_bound
+        });
+        if contents.is_empty() {
+            return None;
+        }
+        let bytes = contents.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+        let waiting = Rc::new(WaitingCopy {
+            contents,
+            transient: copy.transient,
+            auto_generated: copy.auto_generated,
+            source_app: copy.source_app,
+        });
+        Some(state::with(|s| {
+            s.copies.push(waiting, bytes, [()].into()).number
+        }))
+    }
+}
+
 pub mod dark_mode {
     pub use crate::torchsnap::host::dark_mode::*;
 

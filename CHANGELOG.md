@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadgets can work with content that is too large for their memory. Torchsnap
   keeps the content, called a blob, and the gadget reads it piece by piece. This
   needs no permission. In the Rust SDK it is the `blobs` module.
-- Gadgets can keep large content in their own database, for example a big file
-  they read in parts. A gadget stores the content as a blob under a key, in the
+- Gadgets can keep large content in their own database, for example a copied
+  image or a big file they read in parts. A gadget stores the content as a blob under a key, in the
   same transaction as its own rows, and reads it back piece by piece. In the Rust
   SDK, start with `put_blob` and `create_blob` on a transaction and `open_blob`
   on the database handle.
@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   view. A gadget does not load such a picture into its memory, and one picture
   may have up to 64 MiB. In the Rust SDK, use `ImageSource::Blob` with the key
   the picture is stored under.
+- Gadgets can work with what you copy, for example to keep a clipboard
+  history. Such a gadget gets everything you copy, in any app, also while the
+  launcher is closed. It needs a permission of its own, and the install review
+  warns you about it. Content that an app marks as secret never reaches a
+  gadget. A password without that mark does.
+- For gadget authors: to get the user's copies, declare
+  `clipboard-watch = true` under `[permissions]` and list `Sub::clipboard()`
+  among your subscriptions. Each copy then arrives as
+  `GadgetEvent::ClipboardChanged`, and `clipboard_watch::waiting_changes`
+  gives you its content. In a test, `testing::copy` plays a copy. Without the
+  Rust SDK, use the subscription `clipboard`, the event `clipboard-changed`
+  and the interface `clipboard-watch`.
 
 ### Changed
 

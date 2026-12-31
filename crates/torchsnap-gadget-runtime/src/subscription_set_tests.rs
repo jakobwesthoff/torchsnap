@@ -5,6 +5,11 @@
 use super::*;
 use crate::bindings::torchsnap::gadget::ui_types::{Extension, Timer};
 use torchsnap_base::recurring::{ManualTime, Timers};
+use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
+use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 #[test]
 fn a_list_applied_after_stop_all_arms_nothing() {
@@ -82,6 +87,136 @@ fn a_fire_that_arms_the_next_leaves_that_one_to_cancel() {
     rig.set.stop_all();
 
     assert_eq!(rig.timers.cancelled(), vec![false, true], "the next fire");
+}
+
+/// A gadget's set with a watch of its own, and what the set was told.
+struct Watching {
+    set: SubscriptionSet,
+    host: Arc<RecordingHost>,
+    cap: Arc<ClipboardWatchCap>,
+    told: std::sync::mpsc::Receiver<u64>,
+    fire: Fire,
+}
+
+fn watching() -> Watching {
+    let host = Arc::new(RecordingHost::default());
+    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let cap = Arc::new(ClipboardWatchCap::new(service, gid("listener")));
+    let (tell, told) = std::sync::mpsc::channel();
+    let rig = rig();
+    let set = rig.set.with_clipboard(Some(ClipboardSource {
+        cap: Arc::clone(&cap),
+        notes: None,
+        changed: Arc::new(move |number| {
+            tell.send(number).expect("the test listens");
+        }),
+    }));
+    Watching {
+        set,
+        host,
+        cap,
+        told,
+        fire: rig.fire,
+    }
+}
+
+impl Watching {
+    fn wait_until_watching(&self, watching: bool) {
+        assert!(
+            self.host.wait_until_watching(watching, HANGING),
+            "watching should be {watching}"
+        );
+    }
+
+    fn copy(&self) {
+        self.host.copy(ClipboardChange {
+            contents: vec![ClipContent::Text("x".to_owned())],
+            origin: ContentOrigin::default(),
+        });
+    }
+}
+
+/// Ends a test that hangs; never reached otherwise.
+const HANGING: Duration = Duration::from_secs(10);
+
+#[test]
+fn a_clipboard_entry_that_stays_in_the_list_keeps_its_subscription() {
+    let rig = watching();
+    rig.set.apply(&[Subscription::Clipboard], &rig.fire);
+    rig.wait_until_watching(true);
+    rig.copy();
+
+    let warnings = rig.set.apply(&[Subscription::Clipboard], &rig.fire);
+
+    assert!(warnings.is_empty());
+    assert!(rig.told.try_recv().is_ok(), "the gadget is told");
+    // A second subscription would not be given the copy that waited.
+    assert!(rig.cap.take().is_some());
+}
+
+#[test]
+fn a_clipboard_entry_that_leaves_the_list_ends_the_subscription() {
+    let rig = watching();
+    rig.set.apply(&[Subscription::Clipboard], &rig.fire);
+    rig.wait_until_watching(true);
+
+    rig.set.apply(&[], &rig.fire);
+
+    rig.wait_until_watching(false);
+}
+
+#[test]
+fn stop_all_ends_the_clipboard_subscription_and_no_list_starts_it_again() {
+    let rig = watching();
+    rig.set.apply(&[Subscription::Clipboard], &rig.fire);
+    rig.wait_until_watching(true);
+
+    rig.set.stop_all();
+    rig.wait_until_watching(false);
+    rig.set.apply(&[Subscription::Clipboard], &rig.fire);
+
+    assert!(!subscribed(&rig.set), "a stopped set subscribes nothing");
+}
+
+#[test]
+fn a_clipboard_entry_without_the_permission_or_in_a_view_is_dropped_with_one_warning() {
+    let gadget = rig();
+    let first = gadget.set.apply(&[Subscription::Clipboard], &gadget.fire);
+    let again = gadget.set.apply(&[Subscription::Clipboard], &gadget.fire);
+    assert_eq!(
+        first,
+        [
+            "The subscription to the clipboard is dropped: the manifest lacks \
+          `clipboard-watch = true` under [permissions]"
+        ]
+    );
+    assert!(again.is_empty());
+
+    let view = watching();
+    let first = view
+        .set
+        .apply_session(&[ViewSubscription::Clipboard], &view.fire);
+    let again = view
+        .set
+        .apply_session(&[ViewSubscription::Clipboard], &view.fire);
+    assert_eq!(
+        first.warnings,
+        [
+            "The subscription to the clipboard is dropped: a view hears of no copies, the gadget \
+          does"
+        ]
+    );
+    assert!(again.warnings.is_empty());
+    assert!(!subscribed(&view.set), "a view subscribes nothing");
+}
+
+/// Whether the set holds a subscription to the clipboard.
+fn subscribed(set: &SubscriptionSet) -> bool {
+    set.running
+        .lock()
+        .expect("not poisoned")
+        .clipboard
+        .is_some()
 }
 
 /// A timer that counts its interval from now: the delays of its fires are

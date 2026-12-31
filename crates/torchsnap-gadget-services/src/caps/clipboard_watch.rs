@@ -29,8 +29,7 @@ impl ClipboardWatchCap {
         Self { service, gadget }
     }
 
-    /// Subscribes the gadget, which has no subscription at this moment.
-    /// `changed` gets the number of the copy its event stands for.
+    /// Subscribes the gadget. `changed` gets the number of the copy its event stands for.
     pub fn subscribe(
         &self,
         notes: Option<HostNotes>,

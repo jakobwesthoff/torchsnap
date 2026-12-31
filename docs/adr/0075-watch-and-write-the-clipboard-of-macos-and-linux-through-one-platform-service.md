@@ -16,6 +16,8 @@ Amends [66. Decide the single instance by a lifetime lock and keep its sockets i
 
 Amends [69. Name the systems a gadget runs on in a platforms key of the manifest and cut the gadget API at 0.16](0069-name-the-systems-a-gadget-runs-on-in-a-platforms-key-of-the-manifest-and-cut-the-gadget-api-at-0-16.md)
 
+Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
+
 ## Context
 
 The app had three pieces of clipboard code. The clipboard history watched

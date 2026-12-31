@@ -94,6 +94,8 @@ pub enum Sub<M> {
     Selection,
     /// The change of one of the gadget's own settings.
     Setting(String),
+    /// Each copy the user makes.
+    Clipboard,
 }
 
 impl<M> Sub<M> {
@@ -150,6 +152,13 @@ impl<M> Sub<M> {
         Sub::Selection
     }
 
+    /// Each copy the user makes, in any app, as
+    /// `GadgetEvent::ClipboardChanged`. Needs `clipboard-watch = true` under
+    /// `[permissions]`. Has no effect in a view.
+    pub fn clipboard() -> Self {
+        Sub::Clipboard
+    }
+
     /// The change of one key of the gadget's own settings. Has no effect
     /// at gadget scope.
     pub fn setting(key: impl Into<String>) -> Self {
@@ -163,6 +172,7 @@ impl<M> Clone for Sub<M> {
             Sub::Every(timer) => Sub::Every(timer.clone()),
             Sub::Selection => Sub::Selection,
             Sub::Setting(key) => Sub::Setting(key.clone()),
+            Sub::Clipboard => Sub::Clipboard,
         }
     }
 }
@@ -173,6 +183,7 @@ impl<M> fmt::Debug for Sub<M> {
             Sub::Every(timer) => f.debug_tuple("Every").field(timer).finish(),
             Sub::Selection => f.write_str("Selection"),
             Sub::Setting(key) => f.debug_tuple("Setting").field(key).finish(),
+            Sub::Clipboard => f.write_str("Clipboard"),
         }
     }
 }
@@ -183,6 +194,7 @@ impl<M> PartialEq for Sub<M> {
             (Sub::Every(a), Sub::Every(b)) => a == b,
             (Sub::Selection, Sub::Selection) => true,
             (Sub::Setting(a), Sub::Setting(b)) => a == b,
+            (Sub::Clipboard, Sub::Clipboard) => true,
             _ => false,
         }
     }

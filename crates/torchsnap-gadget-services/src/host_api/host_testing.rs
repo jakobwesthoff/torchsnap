@@ -59,6 +59,9 @@ pub struct RecordingHost {
     /// Runs inside `quit`, after the call is recorded and before it
     /// returns, for a test of what happens to the caller meanwhile.
     pub on_quit: Mutex<Option<QuitHook>>,
+    /// Runs inside `dark_mode` before it answers, for a test that holds
+    /// the gadget's call there.
+    pub on_dark_mode_read: Mutex<Option<QuitHook>>,
     /// What the next `pick_file` calls do, first to last. An empty script
     /// answers with a cancel.
     pub pick_script: Mutex<VecDeque<PickBehaviour>>,
@@ -116,6 +119,7 @@ impl Default for RecordingHost {
             register_calls: std::sync::atomic::AtomicUsize::new(0),
             stamp: Mutex::default(),
             on_quit: Mutex::default(),
+            on_dark_mode_read: Mutex::default(),
             pick_script: Mutex::default(),
             held_panels: Mutex::default(),
             dark_mode: Mutex::new(Some(false)),
@@ -321,6 +325,14 @@ impl HostServices for RecordingHost {
         self.answer_change(HostError::SystemAction)
     }
     fn dark_mode(&self) -> Option<bool> {
+        if let Some(hook) = self
+            .on_dark_mode_read
+            .lock()
+            .expect("not poisoned")
+            .as_mut()
+        {
+            hook();
+        }
         *self.dark_mode.lock().expect("not poisoned")
     }
     fn start_set_dark_mode(

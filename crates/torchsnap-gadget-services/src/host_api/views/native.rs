@@ -638,6 +638,7 @@ fn render<V: View>(
             },
             Sub::Selection => ViewSubscription::Selection,
             Sub::Setting(key) => ViewSubscription::Setting(key),
+            Sub::Clipboard => ViewSubscription::Clipboard,
         })
         .collect();
     let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());

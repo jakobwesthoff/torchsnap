@@ -1,0 +1,12 @@
+[gadget]
+id = "clipboard-watch-gadget"
+name = "Clipboard Watch Test Gadget"
+description = "Test-only fixture that watches the clipboard and writes down what it hears"
+version = "0.0.0"
+wasm = "clipboard_watch_gadget.wasm"
+icon = "heroicons:clipboard"
+api = "0.19"
+
+[permissions]
+dark-mode = true
+clipboard-watch = true

@@ -552,6 +552,15 @@ where
     /// Returns the effects the host acts on and whether the call asks to
     /// be called again for its own tasks.
     fn check(&mut self, cause: Cause, answer: Answer) -> (Cmd<V::Msg>, bool) {
+        assert!(
+            !answer
+                .subscriptions
+                .iter()
+                .any(|entry| matches!(entry, wit::Subscription::Clipboard)),
+            "the host drops the subscription of the view {} to the clipboard: a view hears of \
+             no copies, the gadget does",
+            V::NAME
+        );
         self.images = answer
             .images
             .iter()

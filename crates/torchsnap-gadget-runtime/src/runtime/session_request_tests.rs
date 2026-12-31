@@ -23,7 +23,9 @@ use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use torchsnap_gadget_ui::Effect;
 
-use crate::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, TickSource, ViewTrees};
+use crate::guest_lane::{
+    GuestLane, GuestTarget, LaneLink, SlotLinks, SubscriptionSources, ViewTrees,
+};
 use torchsnap_base::console::Collector;
 use torchsnap_base::console::testing::quiet_console;
 use torchsnap_gadget_services::caps::HttpCap;
@@ -169,9 +171,10 @@ fn rig() -> Rig {
         Arc::downgrade(&as_links),
         clock.clone(),
         collector.log(),
-        TickSource {
+        SubscriptionSources {
             timers: Arc::clone(&timers),
             link: Arc::clone(&link),
+            clipboard: None,
         },
         ViewTrees::new(gid("async-view-gadget")),
     );
@@ -734,9 +737,10 @@ fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<d
         Arc::downgrade(&links),
         clock,
         Collector::new(true).log(),
-        TickSource {
+        SubscriptionSources {
             timers: Arc::new(HandTimers::default()),
             link,
+            clipboard: None,
         },
         ViewTrees::new(gid(name)),
     );

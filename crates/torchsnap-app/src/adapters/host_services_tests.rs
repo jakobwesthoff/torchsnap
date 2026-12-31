@@ -12,7 +12,10 @@ use torchsnap_platform::HotKey;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
+use crate::adapters::clipboard::PlatformClipboard;
 use crate::bridge::main_thread::{BridgeError, Recorder};
+use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard as _;
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 
 /// The adapter over a fake platform and a recording `MainThread`.
 fn services(fake: &Fake, main_thread: MainThread) -> Arc<GpuiHostServices> {
@@ -369,8 +372,51 @@ fn a_clipboard_watch_reports_each_copy_until_its_handle_is_dropped() {
         *heard.lock().expect("not poisoned"),
         [Some("com.example".to_owned())]
     );
-    assert!(fake.state().clipboard_watcher.is_none());
+    assert!(fake.state().clipboard_watchers.is_empty());
 }
+
+#[test]
+fn the_history_and_a_gadget_both_hear_of_a_copy() {
+    let fake = Fake::new();
+    let (main_thread, _recorder) = MainThread::recording();
+    // The native history watches through its own port.
+    let history = PlatformClipboard(fake.platform().clipboard);
+    let (recorded, to_history) = std::sync::mpsc::channel();
+    let _history_watch = history
+        .watch(Box::new(move |change| {
+            recorded.send(change).expect("the test listens");
+        }))
+        .expect("the fake watches");
+    // A gadget subscribes to the service, which watches through the host.
+    let service = ClipboardWatchService::new(services(&fake, main_thread));
+    let (told, to_gadget) = std::sync::mpsc::channel();
+    let subscription = service.subscribe(
+        gid("listener"),
+        None,
+        Arc::new(move |number| {
+            told.send(number).expect("the test listens");
+        }),
+    );
+    // The service opens its watch on a thread of its own.
+    let opened = std::time::Instant::now();
+    while fake.state().clipboard_watchers.len() < 2 {
+        assert!(opened.elapsed() < HANGING, "the watch opens");
+        std::thread::yield_now();
+    }
+
+    fake.copy(torchsnap_platform::ClipboardChange {
+        contents: vec![torchsnap_platform::ClipContent::Text("x".to_owned())],
+        origin: torchsnap_platform::ContentOrigin::default(),
+    });
+
+    // The fake calls its watches before `copy` returns.
+    assert!(to_history.try_recv().is_ok());
+    assert!(to_gadget.try_recv().is_ok());
+    drop(subscription);
+}
+
+/// Ends a test that hangs; never reached otherwise.
+const HANGING: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[test]
 fn a_clipboard_that_cannot_be_watched_keeps_the_platforms_error() {

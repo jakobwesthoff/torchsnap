@@ -295,6 +295,7 @@ mod tests {
                 "R3 torchsnap:gadget/ui-types/host-state",
                 "R3 torchsnap:gadget/ui-types/open-request",
                 "R3 torchsnap:gadget/ui-types/prop",
+                "R3 torchsnap:gadget/ui-types/subscription",
                 "R3 torchsnap:gadget/ui-types/timer",
                 "R3 torchsnap:gadget/ui-types/view-info",
                 "R3 torchsnap:gadget/ui-types/view-request",

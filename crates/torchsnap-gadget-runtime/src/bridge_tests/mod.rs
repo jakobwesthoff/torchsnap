@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod capabilities_tests;
 #[cfg(test)]
+mod clipboard_watch_tests;
+#[cfg(test)]
 mod crash_tests;
 #[cfg(test)]
 mod exports_tests;
