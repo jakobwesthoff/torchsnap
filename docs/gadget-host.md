@@ -155,7 +155,7 @@ For that its constructor receives, beside the capabilities, the gadget's
 ### What a new part needs
 
 The parts inside a gadget get what they need the same way, when they are
-built. A WASM gadget's instance, the one running copy of its component,
+built. A gadget's instance, the one running copy of its component,
 receives in one value what it works with, such as its database connection,
 the gadget's files and the places it reports to. When a new part needs
 something from outside, we recommend you pass it to the constructor too.

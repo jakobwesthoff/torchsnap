@@ -42,8 +42,11 @@ running until the app quits, so its data, compiled code, settings and usage
 history go at the next start. `process_uninstall_markers` does that before
 any gadget loads.
 
-The start also deletes what releases up to 0.19.0-beta.1 left of the clipboard
-history that was part of the app. `native_clipboard_history.rs` does that.
+> [!IMPORTANT]
+> Profiles of releases up to 0.19.0-beta.1 can still hold the files of an older
+> clipboard history, with copies that nothing shows any more. The start deletes
+> them in `native_clipboard_history.rs`, so keep that step while such profiles
+> can still be updated.
 
 This crate draws nothing and doesn't know the platform. The app wires it up
 in `crates/torchsnap-app/src/adapters/install.rs`: it starts the queue,

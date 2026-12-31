@@ -117,9 +117,9 @@ config.
 
 ## Gadgets
 
-- Every gadget we release is a WASM component, never a native gadget, whose
-  code is compiled into the app. When a gadget needs something the gadget API
-  cannot do yet, extend the API (ADR 0128).
+- Every gadget we release is a WASM component. We ship no native gadget, which
+  is one whose code is compiled into the app. When a gadget needs something the
+  gadget API cannot do yet, extend the API (ADR 0128).
 - Build with plain `cargo build --release` in `gadgets/`;
   `gadgets/.cargo/config.toml` sets the default target `wasm32-wasip2`.
   `cargo-component` is not used; do not add it or recipes that need it.
@@ -172,7 +172,7 @@ Record decisions in `docs/adr/`:
 - Link changed ADRs both ways, below the status: `Amends [N. Title](file)`
   in the new one, `Amended by [N. Title](file): <what changed>.` in the old
   one. The text after the link is half a sentence in the same line. It says
-  what of the old ADR no longer holds, or what the new one adds (ADR 127).
+  what of the old ADR no longer holds, or what the new one adds (ADR 0127).
 - An ADR of which nothing is left gets the status `Superseded` and the link
   `Superseded by [N. Title](file)`. The new one links it with `Supersedes`.
 - Write these links by hand. `adrs link`, `adrs new --link` and

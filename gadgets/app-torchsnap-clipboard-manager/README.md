@@ -23,7 +23,8 @@ among them, type more of its text, so that fewer entries match.
 The entry you select shows beside the list: its text, its files or its
 picture, with its type and the time you copied it. "Copy to Clipboard" puts
 it back on the clipboard in every format it had and closes the launcher.
-The entry then moves to the top of the list. "Remove" deletes it.
+Unless you turn that off in the settings, the entry then moves to the top of
+the list. "Remove" deletes it.
 
 On the gadget's settings page you choose how long entries are kept, and
 with "Bring to front on paste" whether a pasted entry moves to the top. The

@@ -20,9 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under a key, in the same transaction as its own rows, and reads it back piece
   by piece. It can also list its keys, for example to find content it no longer
   needs. In the Rust SDK, start with `put_blob` and `create_blob` on a
-  transaction, and `open_blob` and `blob_keys` on the database handle. The
-  writer of `create_blob` collects small writes, so an error of the database can
-  show at a later `write`, at `flush` or at `finish`.
+  transaction, and `open_blob` and `blob_keys` on the database handle.
 - Gadgets can show pictures from their own database, in a view and in an inline
   view. A gadget does not load such a picture into its memory, and one picture
   may have up to 64 MiB. In the Rust SDK, use `ImageSource::Blob` with the key
@@ -96,12 +94,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   full-text index keeps deleted words longer, unless the gadget turns on FTS5's
   `secure-delete` for it.
 - A gadget can shrink its database however large it is, as `db.vacuum()` has no
-  time limit any more. The limit of the call still applies while the gadget is
-  turned off or Torchsnap quits, for example in `stop`.
+  time limit any more. The exception is a call that Torchsnap waits for when you
+  turn the gadget off or quit, such as `stop`. There the limit of the call still
+  applies.
 - A gadget can put a blob on the clipboard without reading it into its memory,
   for example a large image. In the Rust SDK, `clipboard::write` now takes a
   list of `ClipItem`s. Each one is a format of the copy, such as text or an
   image, with its content.
+- When Torchsnap cannot watch the clipboard, the clipboard history still starts,
+  so you can use the entries it has. The launcher says "Clipboard cannot watch
+  the clipboard", and the gadget's page in Settings gives the reason. Before, the
+  gadget failed to start.
 - The clipboard history starts empty after the update. **What it held before
   is gone:** Torchsnap deletes the old files at the first start. It now keeps
   up to 4 GiB, and when a new copy has no room, the oldest entries go. In
@@ -136,6 +139,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for copied files, whose paths GNOME offered again as text. The plain text also
   adds none when you copy formatted text and then the same words as plain text
   yourself.
+- A gadget's view that showed one picture after another kept the memory of
+  every picture until it closed. Torchsnap now frees a picture once the view
+  no longer shows it.
 
 ## [0.19.0-beta.1] - 2026-12-30
 
@@ -251,8 +257,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A settings button that asks before it runs, such as one that deletes data,
   was drawn like any other button even when the gadget marked it destructive.
 - An app's icon could stay the old one after an update.
-- An error in Torchsnap's own code while one gadget answers no longer stops
-  the search. The other gadgets' results arrive, and the log names the gadget.
+- A gadget that panics while you type no longer stops the search. The other
+  gadgets' results arrive, and the log names the gadget that failed.
 - The launcher didn't tell you that a gadget had crashed while it showed a
   notice about your settings, such as a damaged settings file. It now shows
   both.
@@ -270,9 +276,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For contributors: `tools/memsnap`, the script that measures how much memory
   Torchsnap uses, lost every sample when you ended it with Ctrl-C. It now writes
   them to the output file.
-- A gadget's view that showed one picture after another kept the memory of
-  every picture until it closed. Torchsnap now frees a picture once the view
-  no longer shows it.
 
 ## [0.18.0] - 2026-12-27
 
