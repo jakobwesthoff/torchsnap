@@ -419,7 +419,7 @@ fn the_start_deletes_the_history_it_has_just_moved_from_the_old_id() {
     std::fs::create_dir_all(old.join("files")).expect("files");
     std::fs::write(old.join("sql/clipboard.sqlite3"), b"x").expect("history");
 
-    let records = torchsnap_test_support::log_capture::capture(|| {
+    let records = crate::test_support::log_capture::logged_during(|| {
         run_startup(&left.data, &left.cache, left.store.as_ref());
     });
 
@@ -449,7 +449,7 @@ fn a_start_that_cannot_delete_the_old_history_warns_and_goes_on() {
     std::fs::write(&paths.reopen_settings_marker, b"").expect("marker");
 
     let mut reopen_settings = false;
-    let records = torchsnap_test_support::log_capture::capture(|| {
+    let records = crate::test_support::log_capture::logged_during(|| {
         reopen_settings = run_startup(&left.data, &left.cache, left.store.as_ref()).reopen_settings;
     });
 

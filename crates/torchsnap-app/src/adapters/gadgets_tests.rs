@@ -591,7 +591,7 @@ fn a_gadget_without_a_description_is_logged() {
         GadgetSourceKind::System,
     )]);
 
-    let records = torchsnap_test_support::log_capture::capture(|| {
+    let records = crate::test_support::log_capture::logged_during(|| {
         let described = describe(sources, &Default::default(), |_| false);
         assert!(described.is_empty(), "it cannot be listed");
     });
