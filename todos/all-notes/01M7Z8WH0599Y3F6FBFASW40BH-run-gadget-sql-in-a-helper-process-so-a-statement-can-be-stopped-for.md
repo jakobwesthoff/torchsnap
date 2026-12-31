@@ -20,6 +20,16 @@ While a given-up worker runs it holds one core, up to the 128 MiB of its connect
 
 Everything outside `crates/torchsnap-storage/src/guest_sql` reaches a gadget's database through `GuestDatabase` and its methods (`crates/torchsnap-storage/src/guest_sql`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`crates/torchsnap-gadget-runtime/src/bridge/start.rs`); `execute`, `execute_batch`, `query`, `begin`, `commit`, `rollback`, `end_dropped` and `vacuum` from the WIT `sql-handle` and its transactions (ADR 0059) (`crates/torchsnap-gadget-runtime/src/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`crates/torchsnap-storage/src/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
 
+## Blobs came after this design
+
+A gadget's blobs lie in its database since ADR 0119, and Torchsnap shows a stored blob as a picture (ADR 0121). The design below does not cover them yet:
+
+- `Request` needs the operations of `crates/torchsnap-storage/src/guest_sql/blob.rs`: write, read, copy and delete. They work on chunks of 1 MiB, which fit into the planned frame.
+- A picture is read while a call of the gadget may be running (`GuestDatabase::read`), so "never more than one request in flight" no longer holds. The reads of a picture must not wait behind a long statement for good, and giving one up must not end the helper.
+- The estimate of the size was made without them.
+
+The transfer itself is no obstacle by the numbers below: 16 MiB out and back took 20.7 ms.
+
 ## Designs
 
 All three keep `GuestDatabase` as the seam and kill to stop a statement.
