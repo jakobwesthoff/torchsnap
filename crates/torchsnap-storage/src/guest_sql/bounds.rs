@@ -30,6 +30,17 @@ pub struct StatementBounds {
     pub abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
+impl StatementBounds {
+    /// Whether the deadline has passed or the abort is set.
+    pub(super) fn ran_out(&self) -> bool {
+        std::time::Instant::now() >= self.deadline
+            || self
+                .abort
+                .as_ref()
+                .is_some_and(|abort| abort.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
 /// What a gadget's connection adds to a statement's bounds: `cut`, set
 /// when the statement's caller gave it up, and the slot where the
 /// connection's busy handler finds the bounds of the statement that runs.

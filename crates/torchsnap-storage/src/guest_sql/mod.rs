@@ -16,6 +16,10 @@
 //
 // A statement that SQLite stops within the grace (a loop past its
 // deadline) answers with its own error, and the connection stays usable.
+//
+// A picture that waits behind a long statement must not cost the gadget its
+// database. So a read of a blob waits with `GuestDatabase::read`: at its
+// deadline or a turn-off it cuts its own job and gives no worker up.
 // =========================================================
 
 use std::path::Path;
@@ -25,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rusqlite::Connection;
+use torchsnap_base::blob::ReadBounds;
 use torchsnap_gadget_sql::batch::{AfterRollback, RolledBack, RolledBackBySqlite};
 use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 pub use torchsnap_gadget_sql::migrate::Migrated;
@@ -86,6 +91,10 @@ const ABORT_GRACE: Duration = Duration::from_millis(250);
 /// How often a waiting caller looks at the abort flag.
 const ABORT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+/// The most one value of a read may hold: room for a row with a full chunk
+/// of a blob.
+const MAX_READ_VALUE_BYTES: usize = 2 * 1024 * 1024;
+
 /// How long a statement the host itself sends (the rollback of a
 /// transaction the gadget left open) may run.
 const HOST_STATEMENT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -113,6 +122,18 @@ pub enum GuestSqlError {
     /// The statement needed more of SQLite's memory than the gadget's
     /// connection may hold.
     OutOfMemory { budget: usize },
+}
+
+/// Why a read of a gadget's database gave no answer.
+#[derive(Debug)]
+pub enum ReadError {
+    /// The database was given up or its worker ended: it answers no more.
+    Gone,
+    /// The read did not end within its bounds. Trying again can help.
+    Stopped,
+    /// The read failed, with [`GuestSqlError::Failed`] or
+    /// [`GuestSqlError::OutOfMemory`].
+    Failed(GuestSqlError),
 }
 
 /// Marks a statement whose allocation the gadget's memory budget refused.
@@ -824,11 +845,27 @@ impl GuestDatabase {
         if Instant::now() >= bounds.deadline + ABORT_GRACE {
             return Err(GuestSqlError::Abandoned { turned_off: false });
         }
+        let cut = Arc::new(AtomicBool::new(false));
+        let answer = self.send(bounds.clone(), ends_transaction, &cut, work)?;
+        self.await_answer(&answer, &bounds, &cut)
+    }
+
+    /// Queues `work` for the worker as a job that `cut` belongs to, and
+    /// returns where its answer arrives. Every job that runs for a gadget
+    /// goes through here, so a rollback by SQLite is recorded whoever meets
+    /// it.
+    fn send<T: Send + 'static>(
+        &self,
+        job_bounds: StatementBounds,
+        ends_transaction: bool,
+        cut: &Arc<AtomicBool>,
+        work: impl FnOnce(&mut Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<mpsc::Receiver<anyhow::Result<T>>, GuestSqlError> {
         let jobs = self.jobs.as_ref().ok_or(GuestSqlError::Unusable)?;
         let (reply, answer) = mpsc::channel();
-        let cut = Arc::new(AtomicBool::new(false));
-        let job_cut = Arc::clone(&cut);
-        let job_bounds = bounds.clone();
+        let job_cut = Arc::clone(cut);
         let owner = Arc::clone(&self.owner);
         let shared = Arc::clone(&self.shared);
         let job: Job = Box::new(move |conn: &mut Connection, clock: &Arc<ClockSlot>| {
@@ -860,7 +897,71 @@ impl GuestDatabase {
             self.shared.unusable.store(true, Ordering::SeqCst);
             return Err(GuestSqlError::Unusable);
         }
-        self.await_answer(&answer, &bounds, &cut)
+        Ok(answer)
+    }
+
+    /// Sends `work`, which only reads, to the worker and waits for its
+    /// answer within `bounds`. A caller that stops waiting cuts its own job
+    /// and leaves the database usable, unlike a given-up statement: a picture
+    /// that waits behind a vacuum must not cost the gadget its database.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reads of blobs are its callers")
+    )]
+    fn read<T: Send + 'static>(
+        &self,
+        bounds: &ReadBounds,
+        work: impl FnOnce(&mut Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<T, ReadError> {
+        if self.shared.given_up() {
+            return Err(ReadError::Gone);
+        }
+        let bounds = StatementBounds {
+            deadline: bounds.deadline,
+            max_result_bytes: MAX_READ_VALUE_BYTES,
+            abort: bounds.abort.clone(),
+        };
+        if bounds.ran_out() {
+            return Err(ReadError::Stopped);
+        }
+        let cut = Arc::new(AtomicBool::new(false));
+        let answer = self
+            .send(bounds.clone(), false, &cut, move |conn, bounds, guest| {
+                // The progress handler looks at the cut only every few
+                // instructions, so a job that was still queued asks first.
+                anyhow::ensure!(
+                    !guest.cut.load(Ordering::SeqCst),
+                    "the caller stopped waiting before the read began"
+                );
+                work(conn, bounds, guest)
+            })
+            .map_err(|_unusable| ReadError::Gone)?;
+        loop {
+            let left = bounds.deadline.saturating_duration_since(Instant::now());
+            match answer.recv_timeout(ABORT_POLL_INTERVAL.min(left)) {
+                Ok(Ok(value)) => return Ok(value),
+                // Another caller gave the database up, so this job never
+                // answers usefully, and waiting longer would not help.
+                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Timeout) if self.shared.given_up() => {
+                    return Err(ReadError::Gone);
+                }
+                // The bounds that end the wait also stop the job, so its
+                // failure can arrive first.
+                Ok(Err(_)) if bounds.ran_out() => return Err(ReadError::Stopped),
+                Ok(Err(error)) => return Err(ReadError::Failed(self.failed(error))),
+                Err(mpsc::RecvTimeoutError::Timeout) if bounds.ran_out() => {
+                    cut.store(true, Ordering::SeqCst);
+                    return Err(ReadError::Stopped);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.shared.unusable.store(true, Ordering::SeqCst);
+                    return Err(ReadError::Gone);
+                }
+            }
+        }
     }
 
     /// Waits for the answer of the job that `cut` belongs to, until the
@@ -1234,6 +1335,10 @@ fn serve(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "read_tests.rs"]
+mod read;
 
 #[cfg(test)]
 #[path = "batch_tests.rs"]
