@@ -185,8 +185,11 @@ fn startup_processing_deletes_the_usage_history_of_the_gadget() {
 
     let reopened = FrecencyStore::open(root.path(), &SettingsNotifier::new(), &settings)
         .expect("reopens the store");
-    assert_eq!(reopened.score(&address("weather", "item-1")), 0);
-    assert!(reopened.score(&address("calc", "item-2")) > 0);
+    let item = |id| torchsnap_gadget_manifest::ItemId::new(id);
+    let weather = reopened.scores(&gid("weather"), &[&item("item-1")]);
+    assert!(weather.is_empty(), "{weather:?}");
+    let calc = reopened.scores(&gid("calc"), &[&item("item-2")]);
+    assert!(calc.contains_key("item-2"), "{calc:?}");
 }
 
 /// Uninstall followed by reinstall before restart: the new archive

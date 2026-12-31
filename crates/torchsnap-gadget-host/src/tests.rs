@@ -684,6 +684,12 @@ fn store_with_settings_entry() -> EntryStore {
     )
 }
 
+/// The score of one row of a result list, 0 when it has none.
+fn score_of(frecency: &FrecencyStore, row: &EntryRef) -> u32 {
+    let scores = frecency.scores(&row.gadget, &[&row.item]);
+    scores.get(&row.item).copied().unwrap_or(0)
+}
+
 #[test]
 fn running_an_action_records_a_use() {
     let (frecency, _dir) = FrecencyStore::for_tests();
@@ -693,7 +699,7 @@ fn running_an_action_records_a_use() {
         resolve_and_record_use(&store, &frecency, &address("gadget-a", "e1"), Slot::Primary);
 
     assert_eq!(command, Ok("join".to_string()));
-    assert!(frecency.score(&address("gadget-a", "e1")) > 0);
+    assert!(score_of(&frecency, &address("gadget-a", "e1")) > 0);
 }
 
 // The prefix `view:` belongs to the items of views, which the host
@@ -716,7 +722,11 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     );
 
     assert_eq!(command, Ok("join".to_string()), "the action still runs");
-    assert_eq!(frecency.score(&address("gadget-a", "view:picker:a")), 0);
+    assert!(
+        frecency
+            .top_items(&gid("gadget-a"), Some("picker"), 1)
+            .is_empty()
+    );
     assert!(!records_use(&ItemId::new("view:picker:a")));
     assert!(records_use(&ItemId::new("picker:a")));
     assert!(
@@ -742,8 +752,8 @@ fn an_unresolved_action_records_nothing() {
 
     assert_eq!(unknown, Err(Unresolved::UnknownEntry));
     assert_eq!(empty, Err(Unresolved::EmptySlot));
-    assert_eq!(frecency.score(&address("gadget-a", "ghost")), 0);
-    assert_eq!(frecency.score(&address("gadget-a", "e1")), 0);
+    assert_eq!(score_of(&frecency, &address("gadget-a", "ghost")), 0);
+    assert_eq!(score_of(&frecency, &address("gadget-a", "e1")), 0);
 }
 
 // Opening an entry's settings inspects it rather than using it.
@@ -760,7 +770,7 @@ fn opening_settings_records_nothing() {
     );
 
     assert_eq!(command, Ok("settings".to_string()));
-    assert_eq!(frecency.score(&address("gadget-a", "e1")), 0);
+    assert_eq!(score_of(&frecency, &address("gadget-a", "e1")), 0);
 }
 
 #[test]

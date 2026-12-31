@@ -9,7 +9,7 @@ use super::super::tests::MockGadget;
 use super::super::*;
 use super::built_gadget::{collecting_fixture, fixture_source, register_on};
 use super::support::*;
-use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -349,8 +349,9 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
     // The write goes to the blocking pool, so it lands after the call.
     super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
         host.frecency
-            .score(&address("views-gadget", "view:list:milk"))
-            > 0
+            .top_items(&gid("views-gadget"), Some("list"), 10)
+            .iter()
+            .any(|item| item.item_id.as_str() == "milk")
     });
 }
 
@@ -384,14 +385,14 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
     // landed, the one that is not due had its chance to as well.
     super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
         host.frecency
-            .score(&address("views-gadget", "view:list:milk"))
-            > 0
+            .top_items(&gid("views-gadget"), Some("list"), 10)
+            .iter()
+            .any(|item| item.item_id.as_str() == "milk")
     });
-    assert_eq!(
-        host.frecency
-            .score(&address("collection-gadget", "view:letters:letter 0")),
-        0
-    );
+    let letters = host
+        .frecency
+        .top_items(&gid("collection-gadget"), Some("letters"), 1);
+    assert!(letters.is_empty(), "{letters:?}");
 }
 
 #[test]

@@ -250,36 +250,6 @@ impl FrecencyStore {
         }
     }
 
-    /// Compute the frecency score for a single item.
-    /// Returns 0 when disabled or when no events exist.
-    // Single-item counterpart to `scores`. Only tests read one item's
-    // score.
-    #[allow(dead_code)]
-    pub fn score(&self, entry: &EntryRef) -> u32 {
-        if !self.is_enabled() {
-            return 0;
-        }
-
-        let now = now_unix_ms();
-        let timestamps = self
-            .db
-            .query_map(
-                "SELECT timestamp FROM frecency_events \
-                 WHERE gadget_id = ? AND item_id = ?",
-                &[
-                    SqlValue::from(entry.gadget.as_str()),
-                    SqlValue::from(entry.item.as_str()),
-                ],
-                |row| row.get::<i64>(0),
-            )
-            .unwrap_or_else(|error| {
-                log::warn!("frecency: read the events of an item: {error:#}");
-                Vec::new()
-            });
-
-        compute_score(&timestamps, now)
-    }
-
     /// Batch-compute frecency scores for multiple items.
     ///
     /// Returns a map from item_id to score. Items with no events

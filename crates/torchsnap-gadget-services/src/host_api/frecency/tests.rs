@@ -11,6 +11,12 @@ fn test_store() -> (FrecencyStore, tempfile::TempDir) {
     FrecencyStore::for_tests()
 }
 
+/// The score of one row of a result list, 0 when it has none.
+fn score_of(store: &FrecencyStore, row: &EntryRef) -> u32 {
+    let scores = store.scores(&row.gadget, &[&row.item]);
+    scores.get(&row.item).copied().unwrap_or(0)
+}
+
 #[test]
 fn forgetting_a_gadget_deletes_its_events_and_only_those() {
     let (store, dir) = test_store();
@@ -143,7 +149,7 @@ fn renaming_gadgets_without_a_database_does_nothing() {
 fn record_and_score() {
     let (store, _dir) = test_store();
     store.record(&address("test-gadget", "item-1"));
-    let score = store.score(&address("test-gadget", "item-1"));
+    let score = score_of(&store, &address("test-gadget", "item-1"));
     // Single recent event: weight 100
     assert_eq!(score, 100);
 }
@@ -151,7 +157,7 @@ fn record_and_score() {
 #[test]
 fn score_missing_item_is_zero() {
     let (store, _dir) = test_store();
-    assert_eq!(store.score(&address("test-gadget", "nonexistent")), 0);
+    assert_eq!(score_of(&store, &address("test-gadget", "nonexistent")), 0);
 }
 
 #[test]
@@ -164,7 +170,7 @@ fn multiple_events_accumulate() {
     // All events are within 4 hours, so each gets weight 100.
     // Due to INSERT OR IGNORE and millisecond precision, some
     // events might collide — but at least one should succeed.
-    let score = store.score(&address("test-gadget", "item-1"));
+    let score = score_of(&store, &address("test-gadget", "item-1"));
     assert!(score >= 100);
 }
 
@@ -468,7 +474,7 @@ fn disabled_store_is_noop() {
     };
 
     store.record(&address("p", "a"));
-    assert_eq!(store.score(&address("p", "a")), 0);
+    assert_eq!(score_of(&store, &address("p", "a")), 0);
     assert!(store.top_items(&gid("p"), None, 10).is_empty());
 }
 
@@ -580,21 +586,17 @@ fn a_usage_event_that_cannot_be_written_logs_both_statements() {
 fn scores_that_cannot_be_read_log_the_failed_query_and_read_as_zero() {
     let (store, _dir) = store_without_events_table();
 
-    let mut single = 1;
     let mut batch = HashMap::new();
     let mut for_gadget = Vec::new();
     let warnings = warnings_of(|| {
-        single = store.score(&address("gadget", "item"));
         batch = store.scores(&gid("gadget"), &[&ItemId::new("a"), &ItemId::new("b")]);
         for_gadget = store.top_items(&gid("gadget"), None, 5);
     });
 
-    assert_eq!(single, 0);
     assert!(batch.is_empty());
     assert!(for_gadget.is_empty());
-    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
     for (warning, what) in warnings.iter().zip([
-        "read the events of an item",
         "read the events of the items",
         "read the events of a gadget",
     ]) {
@@ -763,7 +765,7 @@ fn assert_the_usage_moves_to_the_hashed_ids(gadget: &str, old_gadget: &str, item
     for item in items {
         let row = address(gadget, &torchsnap_storage::StorageKey::new(item));
         assert_eq!(
-            store.score(&row),
+            score_of(&store, &row),
             compute_score(&[recent, recent - day], now_unix_ms()),
             "{item}"
         );
