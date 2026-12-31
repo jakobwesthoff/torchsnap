@@ -9,10 +9,10 @@ use std::io::Read;
 use std::path::Path;
 
 use torchsnap_gadget_sdk::blobs::Blob;
+use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing;
 
-use crate::describe::ClipFormat;
 use crate::{history, record};
 
 /// A time the tests copy at. Each test moves on from it itself.
@@ -49,12 +49,12 @@ pub fn small_database(max_size: &str) -> SqlHandle {
     sql_storage::connection()
 }
 
-pub fn text(text: &str) -> (ClipFormat, Blob) {
-    (ClipFormat::Text, Blob::from_bytes(text.as_bytes()))
+pub fn text(text: &str) -> ClipItem {
+    ClipItem::text(text)
 }
 
-pub fn content(format: ClipFormat, bytes: &[u8]) -> (ClipFormat, Blob) {
-    (format, Blob::from_bytes(bytes))
+pub fn content(format: ClipFormat, bytes: &[u8]) -> ClipItem {
+    ClipItem::new(format, Blob::from_bytes(bytes))
 }
 
 /// The id of the entry at the front.
@@ -67,7 +67,7 @@ pub fn newest(db: &SqlHandle) -> String {
 }
 
 /// Records a copy and returns the id of its entry.
-pub fn copy(db: &SqlHandle, now: i64, contents: &[(ClipFormat, Blob)]) -> String {
+pub fn copy(db: &SqlHandle, now: i64, contents: &[ClipItem]) -> String {
     record::record(db, contents, None, now).expect("the copy is recorded");
     newest(db)
 }

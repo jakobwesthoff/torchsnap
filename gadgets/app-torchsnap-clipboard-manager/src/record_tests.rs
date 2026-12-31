@@ -149,8 +149,8 @@ fn a_copy_that_cannot_be_read_stores_nothing() {
     transaction.delete_blob("source").expect("delete");
     transaction.commit().expect("commit");
 
-    let error =
-        record(&db, &[(ClipFormat::Text, source)], None, NOW).expect_err("the content is gone");
+    let error = record(&db, &[ClipItem::new(ClipFormat::Text, source)], None, NOW)
+        .expect_err("the content is gone");
 
     assert!(error.starts_with("read the copy: "), "{error}");
     assert_eq!(entries(&db), 0);

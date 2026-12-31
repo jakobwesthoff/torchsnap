@@ -13,11 +13,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage;
 
 use crate::ClipboardGadget;
-use crate::describe::ClipFormat;
 use crate::history::{self, ListedEntry};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

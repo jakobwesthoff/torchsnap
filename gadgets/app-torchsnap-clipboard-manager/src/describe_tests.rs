@@ -150,6 +150,16 @@ fn bytes_that_are_no_png_header_have_no_size() {
 // ----- formats ----------------------------------------------------------
 
 #[test]
+fn a_file_list_without_a_path_is_titled_by_its_format() {
+    let excerpt = Excerpt {
+        files: Some(Vec::new()),
+        ..Excerpt::default()
+    };
+
+    assert_eq!(describe(&excerpt).title, "Files");
+}
+
+#[test]
 fn the_primary_format_is_files_then_image_then_markup_then_text() {
     let base = || text("text");
     let html = || Some("<b>text</b>".to_owned());

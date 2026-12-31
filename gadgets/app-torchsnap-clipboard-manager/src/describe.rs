@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::ui::text::{clean_block_text, is_blank};
 
 use crate::markup::{html_to_text, rtf_to_text};
@@ -17,41 +18,6 @@ pub const MAX_INDEX_CHARS: usize = 128_000;
 
 /// The most characters of a text a title shows.
 const MAX_TITLE_CHARS: usize = 40;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ClipFormat {
-    Text,
-    Files,
-    Html,
-    Rtf,
-    Image,
-}
-
-impl ClipFormat {
-    /// The name the database has for the format, in its rows and in the
-    /// keys of its blobs.
-    pub fn name(self) -> &'static str {
-        match self {
-            ClipFormat::Text => "text",
-            ClipFormat::Files => "files",
-            ClipFormat::Html => "html",
-            ClipFormat::Rtf => "rtf",
-            ClipFormat::Image => "image",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        [
-            ClipFormat::Text,
-            ClipFormat::Files,
-            ClipFormat::Html,
-            ClipFormat::Rtf,
-            ClipFormat::Image,
-        ]
-        .into_iter()
-        .find(|format| format.name() == name)
-    }
-}
 
 /// The part of a copy its description is made of. A format the
 /// copy does not have is `None`.
@@ -180,6 +146,8 @@ fn file_names(paths: &[String]) -> String {
         .collect();
 
     match names[..] {
+        // A list without a path leaves the title to the format's label.
+        [] => String::new(),
         [name] => name.to_owned(),
         _ => format!("{} files: {}", names.len(), names.join(", ")),
     }

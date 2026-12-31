@@ -14,9 +14,9 @@ use torchsnap_gadget_ui::ui::tokens::{Color, TextSize, TimeStyle};
 use torchsnap_gadget_ui::ui::{Primitive, Size};
 
 use super::*;
-use crate::describe::ClipFormat;
 use crate::history;
 use crate::test_support::{content, copy, copy_text};
+use torchsnap_gadget_sdk::clipboard::ClipFormat;
 
 /// A time the rows show. The copies of a test move on from it.
 const COPIED: i64 = 1_793_527_200;

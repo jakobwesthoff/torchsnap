@@ -6,11 +6,11 @@
 
 use std::io::{self, Read};
 
-use torchsnap_gadget_sdk::blobs::Blob;
+use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::describe::{ClipFormat, Excerpt, MAX_INDEX_CHARS, describe};
-use crate::history::{self, NewEntry};
+use crate::describe::{Excerpt, MAX_INDEX_CHARS, describe};
+use crate::history::{self, NewEntry, format_name};
 
 /// The most bytes of a text or of markup that are read to describe it. A
 /// character has at most four bytes, so this is enough for all the text the
@@ -25,7 +25,7 @@ const PNG_HEADER_BYTES: u64 = 24;
 /// already moves to the front.
 pub fn record(
     db: &SqlHandle,
-    contents: &[(ClipFormat, Blob)],
+    contents: &[ClipItem],
     source_app: Option<&str>,
     now: i64,
 ) -> Result<(), String> {
@@ -52,13 +52,14 @@ pub fn record(
 /// The blake3 hash in hex of the formats, sorted by name so that their order
 /// does not count. The length goes before each name and each content, so that
 /// two different copies never hash the same bytes.
-fn content_id(contents: &[(ClipFormat, Blob)]) -> io::Result<String> {
-    let mut sorted: Vec<&(ClipFormat, Blob)> = contents.iter().collect();
-    sorted.sort_by_key(|(format, _)| format.name());
+fn content_id(contents: &[ClipItem]) -> io::Result<String> {
+    let mut sorted: Vec<&ClipItem> = contents.iter().collect();
+    sorted.sort_by_key(|item| format_name(item.format()));
 
     let mut hasher = blake3::Hasher::new();
-    for (format, content) in sorted {
-        let name = format.name().as_bytes();
+    for item in sorted {
+        let content = item.content();
+        let name = format_name(item.format()).as_bytes();
         hasher.update(&(name.len() as u32).to_le_bytes());
         hasher.update(name);
         hasher.update(&content.size_bytes().to_le_bytes());
@@ -68,28 +69,32 @@ fn content_id(contents: &[(ClipFormat, Blob)]) -> io::Result<String> {
 }
 
 /// Reads of each format what its description needs.
-fn excerpt(contents: &[(ClipFormat, Blob)]) -> io::Result<Excerpt> {
+fn excerpt(contents: &[ClipItem]) -> io::Result<Excerpt> {
     let mut excerpt = Excerpt::default();
-    for (format, content) in contents {
-        let limit = match format {
-            ClipFormat::Text | ClipFormat::Html | ClipFormat::Rtf => MAX_DESCRIBED_BYTES,
-            // A list cut in the middle would end in a wrong path.
-            ClipFormat::Files => content.size_bytes(),
+    for item in contents {
+        // A list cut in the middle would end in a wrong path, so it is read
+        // as a whole.
+        if item.format() == ClipFormat::Files {
+            excerpt.files = Some(item.read_paths().map_err(io::Error::other)?);
+            continue;
+        }
+        let limit = match item.format() {
             ClipFormat::Image => PNG_HEADER_BYTES,
+            _ => MAX_DESCRIBED_BYTES,
         };
         let mut start = Vec::new();
-        content.reader().take(limit).read_to_end(&mut start)?;
+        item.content()
+            .reader()
+            .take(limit)
+            .read_to_end(&mut start)?;
         let text = || String::from_utf8_lossy(&start).into_owned();
 
-        match format {
+        match item.format() {
             ClipFormat::Text => excerpt.text = Some(text()),
             ClipFormat::Html => excerpt.html = Some(text()),
             ClipFormat::Rtf => excerpt.rtf = Some(text()),
-            // The paths of a list are separated by NUL bytes.
-            ClipFormat::Files => {
-                excerpt.files = Some(text().split('\0').map(str::to_owned).collect())
-            }
             ClipFormat::Image => excerpt.image = Some(start),
+            ClipFormat::Files => unreachable!("read above"),
         }
     }
     Ok(excerpt)

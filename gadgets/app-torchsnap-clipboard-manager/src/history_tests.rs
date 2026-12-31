@@ -40,7 +40,7 @@ fn entries(db: &SqlHandle) -> i64 {
 }
 
 /// A copy of two formats.
-fn captioned(label: &str) -> Vec<(ClipFormat, Blob)> {
+fn captioned(label: &str) -> Vec<ClipItem> {
     vec![
         content(ClipFormat::Image, format!("png {label}").as_bytes()),
         text(label),
@@ -113,6 +113,22 @@ fn one_captioned() -> (SqlHandle, String) {
 // =========================================================
 // The search
 // =========================================================
+
+/// Rows and blob keys of a written database hold these names.
+#[test]
+fn every_format_keeps_the_name_the_database_has_for_it() {
+    for (format, name) in [
+        (ClipFormat::Text, "text"),
+        (ClipFormat::Files, "files"),
+        (ClipFormat::Html, "html"),
+        (ClipFormat::Rtf, "rtf"),
+        (ClipFormat::Image, "image"),
+    ] {
+        assert_eq!(format_name(format), name);
+        assert_eq!(format_from_name(name), Some(format));
+    }
+    assert_eq!(format_from_name("pdf"), None);
+}
 
 #[test]
 fn an_entry_without_a_copy_time_is_refused() {
@@ -467,7 +483,7 @@ fn an_entry_names_the_app_of_its_last_copy() {
 const SMALL: &str = "1536 KiB";
 
 /// A picture of 100 KiB, which no index holds.
-fn picture(number: u8) -> Vec<(ClipFormat, Blob)> {
+fn picture(number: u8) -> Vec<ClipItem> {
     vec![content(ClipFormat::Image, &vec![number; 100 * 1024])]
 }
 
@@ -540,6 +556,35 @@ fn a_copy_that_never_fits_brings_the_dropped_entries_back() {
     assert_eq!(entries(&db), 2);
     assert_whole(&db, &apple, "apple");
     assert_whole(&db, &banana, "banana");
+}
+
+/// A full disk ends the transaction, and the host then refuses the delete
+/// that should make room. The warning has to name the first cause.
+#[test]
+fn a_delete_that_cannot_make_room_is_reported_after_the_full_database() {
+    let db = small_database(SMALL);
+    copy(&db, NOW, &captioned("apple"));
+    db.execute(
+        "CREATE TRIGGER keep BEFORE DELETE ON clipboard_entries
+         BEGIN SELECT RAISE(ABORT, 'injected'); END",
+        &[],
+    )
+    .expect("create the trigger");
+
+    let error = record(
+        &db,
+        &[content(ClipFormat::Image, &vec![7; 700 * 1024])],
+        None,
+        NOW,
+    )
+    .expect_err("no entry can make room");
+
+    assert!(
+        error.starts_with("insert the content of the image format: ")
+            && error.contains("; delete the oldest entry: ")
+            && error.ends_with("injected"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -1077,9 +1122,9 @@ fn every_format_comes_back_as_it_was_stored() {
     );
 
     let mut stored = entry(&db, &id).expect("loads").expect("exists").formats;
-    stored.sort_by_key(|(format, _)| format.name());
+    stored.sort_by_key(|(format, _)| format_name(*format));
     let mut expected = contents.map(|(format, bytes)| (format, bytes.len() as u64));
-    expected.sort_by_key(|(format, _)| format.name());
+    expected.sort_by_key(|(format, _)| format_name(*format));
     assert_eq!(stored, expected);
     for (format, bytes) in contents {
         assert_eq!(

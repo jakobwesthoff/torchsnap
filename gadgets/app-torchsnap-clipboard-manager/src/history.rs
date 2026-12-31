@@ -14,13 +14,13 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
-use torchsnap_gadget_sdk::blobs::Blob;
+use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{
     BeginMode, Row, SqlError, SqlHandle, SqlValue, Transaction,
 };
 use torchsnap_gadget_sdk::warn;
 
-use crate::describe::{ClipFormat, Description};
+use crate::describe::Description;
 use crate::search::{MatchTerms, match_terms};
 
 const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
@@ -93,8 +93,33 @@ pub struct Statistics {
     pub total_size_bytes: u64,
 }
 
+/// The name the database has for a format, in its rows and in the keys of
+/// its blobs.
+pub fn format_name(format: ClipFormat) -> &'static str {
+    match format {
+        ClipFormat::Text => "text",
+        ClipFormat::Files => "files",
+        ClipFormat::Html => "html",
+        ClipFormat::Rtf => "rtf",
+        ClipFormat::Image => "image",
+    }
+}
+
+/// The format with this name in the database, the reverse of [`format_name`].
+pub fn format_from_name(name: &str) -> Option<ClipFormat> {
+    [
+        ClipFormat::Text,
+        ClipFormat::Files,
+        ClipFormat::Html,
+        ClipFormat::Rtf,
+        ClipFormat::Image,
+    ]
+    .into_iter()
+    .find(|&format| format_name(format) == name)
+}
+
 pub fn blob_key(id: &str, format: ClipFormat) -> String {
-    format!("{id}/{}", format.name())
+    format!("{id}/{}", format_name(format))
 }
 
 // =========================================================
@@ -148,16 +173,12 @@ pub fn bring_to_front(db: &SqlHandle, id: &str, now: i64) -> Result<(), String> 
 
 /// Stores `entry` with its contents. In a full database the oldest entries
 /// make room, and they stay when the new one does not fit after all.
-pub fn insert(
-    db: &SqlHandle,
-    entry: &NewEntry,
-    contents: &[(ClipFormat, Blob)],
-) -> Result<(), String> {
+pub fn insert(db: &SqlHandle, entry: &NewEntry, contents: &[ClipItem]) -> Result<(), String> {
     const ENTRY: &str = "insert the entry";
     let content_of = |format: ClipFormat| {
         failed(format!(
             "insert the content of the {} format",
-            format.name()
+            format_name(format)
         ))
     };
 
@@ -167,15 +188,25 @@ pub fn insert(
     // free part of the database, so the rows and the index still fit after.
     // That holds at the 4 GiB of the manifest. A much smaller bound would
     // need more room for the index than is kept free.
-    for (format, content) in contents {
-        let key = blob_key(entry.id, *format);
-        while let Err(error) = transaction.put_blob(&key, content) {
-            let made_room = matches!(error, SqlError::Full(_))
-                && delete_oldest(&transaction, i64::MAX, 1)
-                    .map_err(failed("delete the oldest entry"))?
-                    > 0;
-            if !made_room {
-                return Err(content_of(*format)(error));
+    for item in contents {
+        let key = blob_key(entry.id, item.format());
+        while let Err(error) = transaction.put_blob(&key, item.content()) {
+            if !matches!(error, SqlError::Full(_)) {
+                return Err(content_of(item.format())(error));
+            }
+            match delete_oldest(&transaction, i64::MAX, 1) {
+                Ok(0) => return Err(content_of(item.format())(error)),
+                Ok(_) => {}
+                // On a full disk SQLite has rolled the transaction back, and
+                // the host then refuses the delete. The first error names the
+                // cause.
+                Err(refused) => {
+                    return Err(format!(
+                        "{}; {}",
+                        content_of(item.format())(error),
+                        failed("delete the oldest entry")(refused)
+                    ));
+                }
             }
         }
     }
@@ -188,7 +219,7 @@ pub fn insert(
             &[
                 SqlValue::from(entry.id),
                 SqlValue::from(entry.copied_at),
-                SqlValue::from(entry.description.primary_format.name()),
+                SqlValue::from(format_name(entry.description.primary_format)),
                 SqlValue::from(entry.description.title.as_str()),
                 SqlValue::from(entry.description.index_text.as_str()),
                 optional(entry.source_app),
@@ -196,18 +227,18 @@ pub fn insert(
         )
         .map_err(failed(ENTRY))?;
 
-    for (format, content) in contents {
+    for item in contents {
         transaction
             .execute(
                 "INSERT INTO clipboard_content (entry_id, format, size_bytes)
                  VALUES (?1, ?2, ?3)",
                 &[
                     SqlValue::from(entry.id),
-                    SqlValue::from(format.name()),
-                    SqlValue::from(integer(content.size_bytes())),
+                    SqlValue::from(format_name(item.format())),
+                    SqlValue::from(integer(item.content().size_bytes())),
                 ],
             )
-            .map_err(content_of(*format))?;
+            .map_err(content_of(item.format()))?;
     }
 
     transaction.commit().map_err(failed(ENTRY))
@@ -547,8 +578,7 @@ fn column_count(row: &Row, column: usize) -> u64 {
 }
 
 fn column_format(row: &Row, column: usize) -> ClipFormat {
-    ClipFormat::from_name(&column_text(row, column))
-        .expect("the schema's CHECK allows known names only")
+    format_from_name(&column_text(row, column)).expect("the schema's CHECK allows known names only")
 }
 
 #[cfg(test)]
