@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: `transaction` on the database handle of the Rust SDK runs
   your closure in a database transaction. An `Ok` commits it, and an error rolls
   it back.
+- For gadget authors: `SqlValue::list` of the Rust SDK passes a list to a query
+  as one parameter, for example the ids of an `IN`. The statement reads it with
+  `json_each`.
 - The search of the clipboard history finds parts of words. It also finds
   copied files by their folders, and copies of HTML or RTF by the text inside.
 

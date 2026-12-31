@@ -1121,10 +1121,11 @@ interface clipboard-watch {
 /// connection handles via `connection()` and use them to
 /// issue queries.
 ///
-/// Gadgets are responsible for scoring, ordering, and
-/// `IN (...)` expansion on their side — the WIT `sql-value`
-/// variant intentionally omits the host's internal `List`
-/// variant. Use `serde_json` (or any other serialization)
+/// Gadgets are responsible for scoring and ordering on their side.
+/// A `sql-value` holds no list: to look for any number of values, pass
+/// them as one JSON `text` and read it with `json_each`, as in
+/// `IN (SELECT value FROM json_each(?1))`.
+/// Use `serde_json` (or any other serialization)
 /// to marshal complex types in and out of `text` /
 /// `blob` columns.
 ///

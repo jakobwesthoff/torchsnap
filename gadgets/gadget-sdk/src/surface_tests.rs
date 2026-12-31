@@ -286,8 +286,8 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
         let associated = line.starts_with("type ");
         if public || associated {
             let mut statement = line.to_owned();
-            // An item ends at its `;` or the `{` of its body, a field at its
-            // `,`.
+            // An item ends at its `;`, at the `{` of its body or with an
+            // empty body, a field at its `,`.
             let is_field = public
                 && ![
                     "use ", "fn ", "async ", "type ", "const ", "static ", "struct ", "enum ",
@@ -297,6 +297,7 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
                 .any(|keyword| line["pub ".len()..].starts_with(keyword));
             while !statement.ends_with(';')
                 && !statement.ends_with('{')
+                && !statement.ends_with("{}")
                 && !(is_field && (statement.ends_with(',') || statement.ends_with('}')))
             {
                 let Some(next) = lines.next() else { break };
@@ -416,6 +417,15 @@ fn a_field_of_a_struct_that_is_not_public_is_left_alone() {
     let found = exposed(source);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("pub error"), "{found:?}");
+}
+
+#[test]
+fn an_item_with_an_empty_body_ends_on_its_own_line() {
+    let imports = "use crate::torchsnap::host::http::HttpError;\n";
+    let private = format!("{imports}pub trait Marker {{}}\nfn f() -> HttpError {{\n}}\n");
+    assert_eq!(exposed(&private), Vec::<String>::new());
+    let public = format!("{imports}pub struct Empty {{}}\npub fn f() -> HttpError {{\n}}\n");
+    assert_eq!(exposed(&public), ["pub fn f() -> HttpError {"]);
 }
 
 #[test]

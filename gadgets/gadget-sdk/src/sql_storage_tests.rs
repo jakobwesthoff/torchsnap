@@ -864,3 +864,106 @@ fn a_transaction_that_cannot_begin_does_not_run_the_closure() {
     );
     assert!(!ran);
 }
+
+// =========================================================
+// A list as one parameter
+// =========================================================
+
+/// The first column of each row that `sql` finds with `list` as `?1`.
+fn found(db: &SqlHandle, sql: &str, list: SqlValue) -> Vec<SqlValue> {
+    db.query(sql, &[list])
+        .expect("queries")
+        .into_iter()
+        .map(|row| row.0[0].clone())
+        .collect()
+}
+
+#[test]
+fn a_list_is_a_json_array_in_one_text() {
+    assert_eq!(SqlValue::list([3_i64, -4]), SqlValue::Text("[3,-4]".into()));
+    assert_eq!(
+        SqlValue::list(["plain", "a \"quote\""]),
+        SqlValue::Text(r#"["plain","a \"quote\""]"#.into())
+    );
+    assert_eq!(
+        SqlValue::list(vec!["owned".to_owned()]),
+        SqlValue::Text(r#"["owned"]"#.into())
+    );
+}
+
+#[test]
+fn a_borrowed_list_is_passed_as_its_items_are() {
+    let ids = vec![3_i64, -4];
+    let names = vec!["a".to_owned()];
+
+    assert_eq!(SqlValue::list(&ids), SqlValue::Text("[3,-4]".into()));
+    assert_eq!(SqlValue::list(&names), SqlValue::Text(r#"["a"]"#.into()));
+}
+
+#[test]
+fn a_list_of_integers_is_matched_exactly_up_to_the_ends_of_their_range() {
+    crate::testing::fakes();
+    let db = connection();
+    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)", &[])
+        .expect("creates");
+    // 2^53 + 1 is the first integer that a JSON reader with doubles loses.
+    let wanted = [i64::MIN, (1 << 53) + 1, i64::MAX];
+    for id in wanted.into_iter().chain([1 << 53, 0]) {
+        db.execute("INSERT INTO t VALUES (?1)", &[id.into()])
+            .expect("inserts");
+    }
+
+    let ids = found(
+        &db,
+        "SELECT id FROM t WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        SqlValue::list(wanted),
+    );
+
+    assert_eq!(ids, wanted.map(SqlValue::Integer));
+}
+
+#[test]
+fn a_list_of_texts_matches_quotes_and_a_nul() {
+    crate::testing::fakes();
+    let db = connection();
+    db.execute("CREATE TABLE t (name TEXT PRIMARY KEY)", &[])
+        .expect("creates");
+    let wanted = ["a \"quote\"", "a\0b"];
+    for name in wanted.into_iter().chain(["a", "other"]) {
+        db.execute("INSERT INTO t VALUES (?1)", &[name.into()])
+            .expect("inserts");
+    }
+
+    let names = found(
+        &db,
+        "SELECT name FROM t WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY name",
+        SqlValue::list(wanted),
+    );
+
+    assert_eq!(names, ["a\0b", "a \"quote\""].map(SqlValue::from));
+}
+
+#[test]
+fn an_empty_list_matches_nothing_and_its_not_in_matches_everything() {
+    crate::testing::fakes();
+    let db = connection();
+    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)", &[])
+        .expect("creates");
+    db.execute("INSERT INTO t VALUES (1), (2)", &[])
+        .expect("inserts");
+    let empty = || SqlValue::list(Vec::<i64>::new());
+
+    let in_list = found(
+        &db,
+        "SELECT id FROM t WHERE id IN (SELECT value FROM json_each(?1))",
+        empty(),
+    );
+    let not_in_list = found(
+        &db,
+        "SELECT id FROM t WHERE id NOT IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        empty(),
+    );
+
+    assert_eq!(in_list, []);
+    assert_eq!(not_in_list, [1_i64, 2].map(SqlValue::from));
+}

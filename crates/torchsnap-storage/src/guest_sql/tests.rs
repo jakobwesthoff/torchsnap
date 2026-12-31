@@ -3276,3 +3276,35 @@ fn the_switch_of_a_rolled_back_change_is_set_off_outside_the_transaction() {
 
     assert!(files_hold_the_marker(&dir));
 }
+
+/// The SDK passes a list to a query as a JSON text that `json_each` reads,
+/// which the rules of a gadget's connection allow.
+#[test]
+fn a_query_reads_a_json_list_as_the_ids_of_an_in() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    database
+        .execute(
+            "INSERT INTO items VALUES (1, 'a'), (2, 'b'), (3, 'c')".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("insert the items");
+
+    let rows = database
+        .query(
+            "SELECT name FROM items WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id"
+                .to_owned(),
+            vec![SqlValue::Text("[1,3]".to_owned())],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("read the items");
+
+    assert_eq!(
+        rows,
+        [
+            [SqlValue::Text("a".to_owned())],
+            [SqlValue::Text("c".to_owned())]
+        ]
+    );
+}

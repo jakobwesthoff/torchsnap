@@ -15,6 +15,8 @@
 //! - `From` conversions for `SqlValue`, so
 //!   `vec![SqlValue::from("x"), SqlValue::from(42_i64)]` works
 //!   without hand-written `Text(..)` / `Integer(..)` calls.
+//! - `SqlValue::list` passes a list as one parameter, such as the ids of an
+//!   `IN`.
 //!
 //! - `SqlHandle::execute_batch` runs one statement for many rows in one
 //!   host call, and `SqlHandle::begin` starts a [`Transaction`] that the
@@ -402,6 +404,61 @@ impl Transaction<'_> {
     pub fn rollback(self) -> Result<(), SqlError> {
         self.inner.rollback().map_err(Into::into)
     }
+}
+
+// =========================================================
+// A list as one parameter
+// =========================================================
+
+impl SqlValue {
+    /// A list as one parameter, for a statement that looks for any number of
+    /// values. The statement reads it with SQLite's `json_each`, which gives
+    /// one row for each item:
+    ///
+    /// ```
+    /// use torchsnap_gadget_sdk::sql_storage::{self, Row, SqlError, SqlValue};
+    ///
+    /// fn titles(ids: &[i64]) -> Result<Vec<Row>, SqlError> {
+    ///     sql_storage::connection().query(
+    ///         "SELECT title FROM notes WHERE id IN (SELECT value FROM json_each(?1))",
+    ///         &[SqlValue::list(ids.iter().copied())],
+    ///     )
+    /// }
+    /// ```
+    ///
+    /// Use it instead of one `?` for each value, as a long list of those makes
+    /// a statement too large to run.
+    ///
+    /// Give the items the type of the column you compare them with: integers
+    /// find nothing in a `TEXT` column. An empty list matches no row, so a
+    /// `NOT IN` then matches every row. The rows come in the database's order,
+    /// not in the list's.
+    pub fn list<T: ListItem>(items: impl IntoIterator<Item = T>) -> SqlValue {
+        let items: Vec<T> = items.into_iter().collect();
+        SqlValue::Text(
+            serde_json::to_string(&items).expect("integers and strings always serialize"),
+        )
+    }
+}
+
+/// What [`SqlValue::list`] takes: `i64`, `str`, `String` and references to
+/// them.
+pub trait ListItem: serde::Serialize + private::Sealed {}
+
+impl ListItem for i64 {}
+impl ListItem for str {}
+impl ListItem for String {}
+impl<T: ListItem + ?Sized> ListItem for &T {}
+
+/// Keeps [`ListItem`] to the types whose JSON `json_each` reads back as the
+/// value they were.
+mod private {
+    pub trait Sealed {}
+
+    impl Sealed for i64 {}
+    impl Sealed for str {}
+    impl Sealed for String {}
+    impl<T: Sealed + ?Sized> Sealed for &T {}
 }
 
 // =========================================================
