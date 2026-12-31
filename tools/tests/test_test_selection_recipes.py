@@ -8,6 +8,7 @@
 
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -89,8 +90,16 @@ class NextestConfigTest(unittest.TestCase):
         self.assertEqual(self.config["test-groups"]["screenshots"], {"max-threads": 2})
 
     def test_the_default_profile_puts_the_screenshot_tests_in_the_group(self):
-        (override,) = self.config["profile"]["default"]["overrides"]
-        self.assertEqual(override, {"filter": SCREENSHOT_TESTS, "test-group": "screenshots"})
+        (group, _first) = self.config["profile"]["default"]["overrides"]
+        self.assertEqual(group, {"filter": SCREENSHOT_TESTS, "test-group": "screenshots"})
+
+    def test_the_test_that_starts_first_exists(self):
+        (_group, first) = self.config["profile"]["default"]["overrides"]
+        self.assertEqual(set(first), {"filter", "priority"})
+        match = re.fullmatch(r"binary\(visual\) & test\((\w+)\)", first["filter"])
+        self.assertIsNotNone(match, first["filter"])
+        source = (REPO / "crates/torchsnap-ui/tests/visual/main.rs").read_text()
+        self.assertIn(match[1], re.findall(r"#\[test\]\nfn (\w+)\(", source))
 
     def test_the_ci_profile_leaves_the_screenshot_tests_out(self):
         profile = self.config["profile"]["without-screenshots"]
