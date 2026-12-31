@@ -1,14 +1,7 @@
 # app-torchsnap-clipboard-manager
 
-The clipboard history as a gadget: it keeps what you copy, so you can
-search it and paste it again.
-
-> [!NOTE]
-> The gadget is being built, and the app does not use it yet. The clipboard
-> history you use in the app is the one in
-> `crates/torchsnap-builtin-gadgets`. Both are named "Clipboard", and the app
-> refuses a second gadget of that name, so a debug build lists this one as
-> failed.
+This gadget is Torchsnap's clipboard history. It keeps what you copy, so
+you can search it and paste it again.
 
 ## What it does
 

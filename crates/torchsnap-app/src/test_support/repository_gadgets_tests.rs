@@ -4,7 +4,6 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_base::settings::SettingsInit;
 
 /// A gadget the user installed.
 const THE_USER: [&str; 1] = ["app-torchsnap-zerotier"];
@@ -49,8 +48,15 @@ fn each_gadget_has_the_source_and_version_of_its_kind() {
     let listed = described_gadgets(&THE_USER);
 
     let clipboard = named(&listed, "Clipboard");
-    assert_eq!(clipboard.source, GadgetSourceKind::Builtin);
-    assert_eq!(clipboard.version, None, "a native gadget has the app's");
+    assert_eq!(clipboard.source, GadgetSourceKind::System);
+    assert_eq!(
+        clipboard.version,
+        Some(
+            manifest_of("app-torchsnap-clipboard-manager")
+                .gadget
+                .version
+        )
+    );
 
     let calculator = named(&listed, "Calculator");
     assert_eq!(calculator.source, GadgetSourceKind::System);
@@ -87,8 +93,7 @@ fn the_pages_are_the_declared_ones() {
     );
     assert_eq!(
         named(&listed, "Clipboard").settings_page,
-        Some(torchsnap_builtin_gadgets::clipboard::declared_settings_page()),
-        "the native gadget hands the host its page"
+        manifest_of("app-torchsnap-clipboard-manager").settings_page
     );
 }
 
@@ -142,6 +147,11 @@ fn the_gadgets_start_with_the_defaults_their_manifests_and_the_clipboard_declare
         defaults.get("gadgets.app-torchsnap-clipboard-manager.bring_to_front_on_paste"),
         Some(&json!(true))
     );
+    assert_eq!(
+        defaults.get("gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard"),
+        Some(&json!("CmdOrCtrl+Shift+V")),
+        "from the clipboard's [shortcuts]"
+    );
     assert!(
         first_start_settings(&[])
             .iter()
@@ -177,23 +187,4 @@ fn the_template_gadget_installs_on_restart_with_its_description() {
         change.description,
         "Starting point for new Torchsnap gadgets"
     );
-}
-
-#[test]
-fn the_clipboard_starts_with_the_defaults_the_gadget_publishes() {
-    let started: HashMap<&str, Value> = first_start_settings(&[]).into_iter().collect();
-    let published = torchsnap_builtin_gadgets::clipboard::default_settings(SettingsInit::empty());
-
-    let clipboard = torchsnap_builtin_gadgets::clipboard::metadata().id;
-    let in_the_store: HashMap<String, Value> = published
-        .entries()
-        .iter()
-        .map(|(key, value)| (format!("gadgets.{clipboard}.{key}"), value.clone()))
-        .collect();
-    let started_by_the_clipboard: HashMap<String, Value> = started
-        .into_iter()
-        .filter(|(key, _)| key.starts_with(&format!("gadgets.{clipboard}.")))
-        .map(|(key, value)| (key.to_owned(), value))
-        .collect();
-    assert_eq!(started_by_the_clipboard, in_the_store);
 }

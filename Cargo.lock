@@ -7878,7 +7878,6 @@ dependencies = [
  "tokio",
  "torchsnap-app",
  "torchsnap-base",
- "torchsnap-builtin-gadgets",
  "torchsnap-control",
  "torchsnap-gadget-host",
  "torchsnap-gadget-manifest",
@@ -7923,32 +7922,6 @@ dependencies = [
  "tokio",
  "torchsnap-gadget-manifest",
  "torchsnap-test-support",
-]
-
-[[package]]
-name = "torchsnap-builtin-gadgets"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "blake3",
- "flate2",
- "image",
- "jiff 1.1.1",
- "log",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "torchsnap-base",
- "torchsnap-gadget-manifest",
- "torchsnap-gadget-runtime",
- "torchsnap-gadget-services",
- "torchsnap-gadget-ui",
- "torchsnap-gadget-ui-host",
- "torchsnap-storage",
- "torchsnap-test-support",
- "torchsnap-ui-kit",
- "ulid",
 ]
 
 [[package]]
@@ -7997,7 +7970,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "torchsnap-base",
- "torchsnap-builtin-gadgets",
  "torchsnap-control",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",

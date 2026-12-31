@@ -6,8 +6,7 @@
 // Gadget contract
 //
 // The traits a gadget implements and the types around them. The
-// built-in gadgets live in `torchsnap-builtin-gadgets`, the WASM
-// bridge implements the same traits.
+// WASM bridge implements them for every gadget that ships.
 //
 // Search covers both modes (ADR 0008):
 //
@@ -314,7 +313,7 @@ pub struct SettingsActionReply {
 ///
 /// A native gadget implements this itself, as a WASM gadget's bridge does.
 /// Native gadgets are on the way out, so no typed layer sits on top, and
-/// none should be added (header of `torchsnap-builtin-gadgets`).
+/// none should be added.
 pub trait Search: Send + Sync {
     /// The entries the host matches against every query without a prefix.
     /// It is asked once per keystroke, so it answers from what the gadget

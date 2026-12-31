@@ -45,7 +45,7 @@ pub fn move_renamed_gadgets(
         })
         .collect();
 
-    // The usage history moves first, for every gadget at once. A native
+    // The usage history moves first, for every gadget at once. A
     // gadget can have a history without a state tree or a saved setting,
     // so the history does not wait for either. A start that stops after
     // this step finds the history moved and does the rest.

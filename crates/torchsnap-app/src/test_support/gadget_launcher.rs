@@ -2,22 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The app's launcher over a running host that holds the built-in
-//! gadgets and, when asked, the gadgets built as WASM, on the services of a
-//! given platform.
+//! The app's launcher over a running host that holds the gadgets a test or
+//! a picture names, on the services of a given platform.
 //!
 //! The docs gallery asks it for the rows and views the gadgets answer a
 //! query with, so the pictures of those come from the gadgets and the
 //! host rather than from text written into a scene. It registers the
-//! gadgets as `core::start` does, over the platform it is given. What a
-//! [`Setup`] adds to that is only what a picture needs from outside the
-//! process: the pages the website metadata service fetches, settings written
-//! before the gadgets start and a history for the clipboard gadget to start
-//! with.
+//! gadgets the way the app's loader does, over the platform it is given.
+//! What a [`Setup`] adds to that is only what a picture needs from outside
+//! the process: the pages the website metadata service fetches and settings
+//! written before the gadgets start. A history for the clipboard gadget is
+//! copied once it runs ([`super::clipboard_history`]).
 
 #![expect(
     clippy::disallowed_types,
-    reason = "builds a core host with the built-in gadgets, which only adapters and test support may name"
+    reason = "builds a core host, which only adapters and test support may name"
 )]
 
 use std::any::Any;
@@ -28,10 +27,8 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_builtin_gadgets::clipboard::{ClipboardGadget, SeededEntry};
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_gadget_services::host_api::host::HostServices;
@@ -41,35 +38,21 @@ use torchsnap_platform::Platform;
 
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};
-use crate::adapters::clipboard::PlatformClipboard;
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launchables::PlatformLaunchables;
 use crate::adapters::launcher::CoreLauncher;
 use crate::adapters::system::PlatformAppLookup;
 use crate::bridge::main_thread::{MainThread, Recorder};
 
-/// How long [`BuiltinLauncher::wait_until`] waits.
+/// How long [`GadgetLauncher::wait_until`] waits.
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How often [`BuiltinLauncher::wait_until`] asks.
+/// How often [`GadgetLauncher::wait_until`] asks.
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Which of the built-in gadgets run.
-pub enum Native {
-    /// All of them, as the app registers them.
-    All,
-    /// Only the clipboard gadget, over a history that was written before it
-    /// starts. It watches the clipboard of the platform it is given.
-    SeededClipboard(Vec<SeededEntry>),
-    /// No built-in gadget, so no row of one shows beside the rows and views
-    /// of the gadgets built as WASM.
-    None,
-}
-
 /// What a launcher runs and what it runs over.
+#[derive(Default)]
 pub struct Setup {
-    pub native: Native,
-    /// Gadgets built as WASM, registered after the built-in ones.
     pub wasm: Vec<WasmGadget>,
     /// The websites the metadata service finds. Without a site it fetches
     /// from the internet, as the app does.
@@ -81,21 +64,8 @@ pub struct Setup {
     pub services: Vec<Box<dyn Any + Send + Sync>>,
 }
 
-impl Setup {
-    /// The built-in gadgets and nothing else.
-    pub fn native() -> Self {
-        Self {
-            native: Native::All,
-            wasm: Vec::new(),
-            site: None,
-            settings: Vec::new(),
-            services: Vec::new(),
-        }
-    }
-}
-
-/// A launcher over the built-in gadgets, and what keeps them running.
-pub struct BuiltinLauncher {
+/// A launcher over the gadgets of a [`Setup`], and what keeps them running.
+pub struct GadgetLauncher {
     launcher: Arc<CoreLauncher>,
     /// The databases of the gadgets and the icon files they wrote, which
     /// the launcher's rows name. They go with the launcher.
@@ -111,7 +81,7 @@ pub struct BuiltinLauncher {
     status: tokio::sync::watch::Receiver<BTreeMap<GadgetId, GadgetStatus>>,
 }
 
-impl BuiltinLauncher {
+impl GadgetLauncher {
     /// The directory the gadgets keep their homes in: `gadget-home/<id>/`
     /// holds a gadget's database.
     pub fn workspace(&self) -> &std::path::Path {
@@ -216,7 +186,6 @@ impl BuiltinLauncher {
     /// their rows are complete only some time after this returns.
     pub fn start_with(platform: Platform, setup: Setup) -> anyhow::Result<Self> {
         let Setup {
-            native,
             wasm,
             site,
             settings,
@@ -237,7 +206,6 @@ impl BuiltinLauncher {
         }
         let metadata = Arc::new(metadata);
         let (main_thread, recorder) = MainThread::recording();
-        let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),
             Arc::clone(&platform.icons),
@@ -276,22 +244,6 @@ impl BuiltinLauncher {
             store.set(key, value);
         }
         let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
-        match native {
-            Native::All => torchsnap_gadget_host::gadget_loader::register_builtin_gadgets(
-                &mut host, &context, clipboard,
-            ),
-            Native::SeededClipboard(entries) => host
-                .register_with_caps::<ClipboardGadget, _>(
-                    torchsnap_builtin_gadgets::clipboard::gadget_id(),
-                    ClipboardGadget::cap_requests(),
-                    &context,
-                    None,
-                    |caps| Ok(ClipboardGadget::seeded(caps, clipboard, entries)),
-                    GadgetSourceKind::Builtin,
-                )
-                .context("register the clipboard gadget over its seeded history")?,
-            Native::None => {}
-        }
         let wasm_builds = wasm
             .iter()
             .map(|gadget| {
@@ -340,5 +292,5 @@ impl BuiltinLauncher {
 }
 
 #[cfg(test)]
-#[path = "builtin_launcher_tests.rs"]
+#[path = "gadget_launcher_tests.rs"]
 mod tests;

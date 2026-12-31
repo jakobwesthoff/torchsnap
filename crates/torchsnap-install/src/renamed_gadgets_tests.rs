@@ -205,8 +205,8 @@ fn a_state_tree_left_under_the_old_id_moves_without_settings() {
     assert_eq!(settings.save_count(), 0);
 }
 
-/// A native gadget keeps no state tree, and its switch need not be in
-/// `settings.json`. Its usage history moves on its own.
+/// A gadget compiled into an earlier release kept no state tree, and its
+/// switch need not be in `settings.json`. Its usage history moves on its own.
 #[test]
 fn a_usage_history_without_other_state_moves() {
     let (_root, paths) = temp_paths();

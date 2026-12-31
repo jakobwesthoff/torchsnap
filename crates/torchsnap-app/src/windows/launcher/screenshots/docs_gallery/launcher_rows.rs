@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The rows the app's own gadgets answer a query with.
+//! The rows the gadgets answer a query with.
 //!
 //! The picture of a gadget's result row runs the app's launcher over a
-//! real gadget host: the built-in gadgets, registered as the app registers
-//! them, and the gadgets built as WASM that a [`Setup`] names, over the
-//! made-up system of a [`SystemFixture`]. Ranking, match highlights,
+//! real gadget host: the gadgets that a [`Setup`] names, over the made-up
+//! system of a [`SystemFixture`]. Ranking, match highlights,
 //! titles, subtitles and icons are what the gadgets and the host produce, so
 //! a change to a gadget shows in the next gallery run.
 
@@ -18,16 +17,20 @@ use std::time::Duration;
 
 use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
 use crate::ports::launcher::{LauncherPort, SearchMessage, SourcedEntry};
-use crate::test_support::builtin_launcher::{BuiltinLauncher, Setup};
+use crate::test_support::clipboard_history::{SeededCopy, copy_history};
+use crate::test_support::gadget_launcher::{GadgetLauncher, Setup};
+use torchsnap_platform::fake::Fake;
 
 /// How long a search gets for its next message.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The app's launcher over gadgets that run over a [`SystemFixture`], and
 /// the log of the icons it draws for them.
-pub(super) struct NativeLauncher {
+pub(super) struct SceneLauncher {
     pub launcher: Arc<dyn LauncherPort>,
-    _gadgets: BuiltinLauncher,
+    /// The system the gadgets run over, for what a scene does on it.
+    fake: Fake,
+    _gadgets: GadgetLauncher,
     icon_log: Arc<IconLog>,
 }
 
@@ -37,9 +40,9 @@ pub(super) fn start(
     fixture: &SystemFixture,
     source: &SystemSource,
     setup: Setup,
-) -> Result<NativeLauncher, String> {
+) -> Result<SceneLauncher, String> {
     let (apps, panes) = source.resolve(fixture)?;
-    let fake = torchsnap_platform::fake::Fake::new();
+    let fake = Fake::new();
     {
         let mut state = fake.state();
         state.apps = apps;
@@ -49,16 +52,22 @@ pub(super) fn start(
     let (icons, icon_log) = LoggedIcons::new(Arc::clone(&source.icons));
     platform.icons = Arc::new(icons);
     platform.applications = Arc::clone(&source.applications);
-    let gadgets = BuiltinLauncher::start_with(platform, setup)
-        .map_err(|error| format!("start the built-in gadgets: {error:#}"))?;
-    Ok(NativeLauncher {
+    let gadgets = GadgetLauncher::start_with(platform, setup)
+        .map_err(|error| format!("start the gadgets: {error:#}"))?;
+    Ok(SceneLauncher {
         launcher: gadgets.launcher(),
+        fake,
         _gadgets: gadgets,
         icon_log,
     })
 }
 
-impl NativeLauncher {
+impl SceneLauncher {
+    /// Fills the clipboard gadget's history.
+    pub(super) fn copy_history(&self, history: Vec<SeededCopy>) -> Result<(), String> {
+        copy_history(&self._gadgets, &self.fake, history)
+    }
+
     /// Where the gadgets keep their homes.
     pub(super) fn workspace(&self) -> &std::path::Path {
         self._gadgets.workspace()

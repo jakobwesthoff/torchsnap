@@ -149,7 +149,7 @@ have. `TORCHSNAP_REPO_ROOT` names a copy of those files in the guest.
 
 The bundled gadgets come from the folder `gadgets/` in the directory that
 `TORCHSNAP_RESOURCE_DIR` names. Without that variable the app starts with
-its built-in gadgets only. The compile helper must sit next to the binary,
+no gadgets. The compile helper must sit next to the binary,
 since the app looks for it only there.
 
 Build on the host:

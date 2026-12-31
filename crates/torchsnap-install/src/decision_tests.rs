@@ -232,8 +232,11 @@ fn a_new_version_of_a_gadget_keeps_its_own_name() {
 }
 
 #[test]
-fn a_name_that_looks_like_torchsnap_or_a_native_gadget_is_refused() {
-    let registry = RegisteredGadgets::default();
+fn a_name_that_looks_like_torchsnap_or_a_bundled_gadget_is_refused() {
+    let registry = RegisteredGadgets::default().with_bundled_names(vec![ProtectedName::new(
+        Some(&gid("app-torchsnap-clipboard-manager")),
+        "Clipboard",
+    )]);
     for name in ["Torchsnap", "Clipboard"] {
         let incoming = named("mine", name);
         assert!(

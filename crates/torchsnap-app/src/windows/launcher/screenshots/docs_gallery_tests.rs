@@ -180,7 +180,7 @@ fn row_of(title: &str) -> SourcedEntry {
 }
 
 // =========================================================
-// The made-up system of the native gadgets' pictures
+// The made-up system of the gadgets' pictures
 // =========================================================
 
 use super::system_fixture::{
@@ -579,7 +579,7 @@ fn found(rows: Vec<SourcedEntry>) -> Vec<SearchMessage> {
 
 #[test]
 fn an_answer_without_a_row_is_not_settled() {
-    assert!(!super::native_rows::is_settled(&found(Vec::new())));
+    assert!(!super::launcher_rows::is_settled(&found(Vec::new())));
 }
 
 #[test]
@@ -589,7 +589,7 @@ fn an_answer_with_a_row_is_settled() {
         EntryIcon::Hero("x-circle".into()),
     )]);
 
-    assert!(super::native_rows::is_settled(&answer));
+    assert!(super::launcher_rows::is_settled(&answer));
 }
 
 /// The two "is done" functions of the gadgets whose rows carry icon files,
@@ -612,6 +612,24 @@ fn apps_and_panes_are_not_done_without_a_row_of_their_gadget() {
     for (is_done, _) in DRAWN_ROWS {
         assert!(!is_done(std::slice::from_ref(&other)));
     }
+}
+
+#[test]
+fn apps_and_panes_are_done_only_with_the_clipboard_row() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let drawn = |source| row_with(source, crate::test_support::icons::cached_icon(dir.path()));
+    let mut rows = vec![
+        drawn("app-torchsnap-launcher"),
+        drawn("app-torchsnap-system-preferences"),
+    ];
+
+    assert!(!super::gadget_rows::apps_and_panes_are_done(&rows));
+
+    rows.push(row_with(
+        "app-torchsnap-clipboard-manager",
+        EntryIcon::Hero("clipboard-document-list".into()),
+    ));
+    assert!(super::gadget_rows::apps_and_panes_are_done(&rows));
 }
 
 #[test]
@@ -642,7 +660,7 @@ fn docs_gallery_stand_in_system_rows() {
 // The rows of the gadgets built as WASM
 // =========================================================
 
-fn without_a_build() -> Result<crate::test_support::builtin_launcher::Setup, String> {
+fn without_a_build() -> Result<crate::test_support::gadget_launcher::Setup, String> {
     Err(
         "bangs has no build: target/bundled-gadgets/app-torchsnap-bangs.torchsnap does not exist"
             .into(),
@@ -697,7 +715,7 @@ fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
         SearchMessage::Done,
     ];
 
-    let titles: Vec<String> = super::native_rows::rows_of(&answer)
+    let titles: Vec<String> = super::launcher_rows::rows_of(&answer)
         .into_iter()
         .map(|row| row.title)
         .collect();
@@ -1063,7 +1081,7 @@ fn an_answer_with_only_an_inline_view_is_settled() {
         SearchMessage::Done,
     ];
 
-    assert!(super::native_rows::is_settled(&answer));
+    assert!(super::launcher_rows::is_settled(&answer));
 }
 
 #[test]

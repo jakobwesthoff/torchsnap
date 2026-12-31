@@ -14,7 +14,8 @@ use std::sync::Arc;
 use serde_json::json;
 
 use crate::ports::launcher::{SearchMessage, SourcedEntry};
-use crate::test_support::builtin_launcher::Setup;
+use crate::test_support::clipboard_history::CLIPBOARD;
+use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::local_services::{
     Network, Page, Site, TORCHSNAP_FAVICON, ZeroTierService,
 };
@@ -47,7 +48,7 @@ pub(super) fn awake() -> Result<Setup, String> {
             "app-torchsnap-awake",
             Edge::Amphetamine,
         )?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -58,7 +59,7 @@ pub(super) fn commands() -> Result<Setup, String> {
             "app-torchsnap-builtin-commands",
             Edge::Host,
         )?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -70,7 +71,7 @@ pub(super) fn system_commands() -> Result<Setup, String> {
             "app-torchsnap-system-commands",
             Edge::Host,
         )?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -78,15 +79,17 @@ pub(super) fn system_commands() -> Result<Setup, String> {
 pub(super) fn app_launcher() -> Result<Setup, String> {
     Ok(Setup {
         wasm: vec![WasmGadget::bundled("app-torchsnap-launcher", Edge::Host)?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
 /// App Launcher and System Settings, so the apps and the panes of the scene's
-/// made-up system stand in one list.
+/// made-up system stand in one list, and the clipboard gadget, whose catalog
+/// row a user finds among them.
 pub(super) fn apps_and_panes() -> Result<Setup, String> {
     let mut setup = app_launcher()?;
     setup.wasm.extend(system_preferences()?.wasm);
+    setup.wasm.push(WasmGadget::bundled(CLIPBOARD, Edge::Host)?);
     Ok(setup)
 }
 
@@ -97,7 +100,7 @@ pub(super) fn system_preferences() -> Result<Setup, String> {
             "app-torchsnap-system-preferences",
             Edge::Host,
         )?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -109,7 +112,7 @@ pub(super) fn bangs() -> Result<Setup, String> {
         site: Some(Arc::new(
             Site::serve(Vec::new()).map_err(|error| format!("{error:#}"))?,
         )),
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -132,7 +135,7 @@ pub(super) fn open_url() -> Result<Setup, String> {
     Ok(Setup {
         wasm: vec![WasmGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
         site: Some(Arc::new(site)),
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -150,7 +153,7 @@ pub(super) fn zerotier() -> Result<Setup, String> {
             json!(ZEROTIER_TOKEN),
         )],
         services: vec![Box::new(daemon)],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
@@ -202,10 +205,12 @@ pub(super) fn apps_are_done(rows: &[SourcedEntry]) -> bool {
     has_drawn_rows(rows, "app-torchsnap-launcher")
 }
 
-/// The app search for "app" finds apps and settings panes, which two gadgets
-/// list at their own pace.
+/// The app search for "app" finds apps, settings panes and the clipboard
+/// gadget's catalog row, which three gadgets list at their own pace.
 pub(super) fn apps_and_panes_are_done(rows: &[SourcedEntry]) -> bool {
-    apps_are_done(rows) && system_preferences_is_done(rows)
+    apps_are_done(rows)
+        && system_preferences_is_done(rows)
+        && rows.iter().any(|row| row.source.as_str() == CLIPBOARD)
 }
 
 pub(super) fn bangs_is_done(rows: &[SourcedEntry]) -> bool {

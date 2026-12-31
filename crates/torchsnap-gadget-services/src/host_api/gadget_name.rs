@@ -49,23 +49,10 @@ pub enum DisplayNameError {
     Collides { with: String },
 }
 
-/// The labels of the native gadgets. A WASM gadget may not take one as its
-/// display name.
-///
-/// The list lives here, not with the gadgets, so that the name check and
-/// everything that installs gadgets need no knowledge of the native ones.
-/// A test in `gadget_loader` compares it with the labels the gadgets report.
-/// It holds one label, as native gadgets are on the way out (header of
-/// `torchsnap-builtin-gadgets`).
-pub const NATIVE_GADGET_LABELS: [&str; 1] = ["Clipboard"];
-
-/// The names no gadget may take before any gadget has loaded: the app's
-/// and the native gadgets'.
+/// The names no gadget may take before any gadget has loaded: the app's.
+/// The names of the bundled gadgets are protected as each of them opens.
 pub fn fixed_protected_names() -> Vec<ProtectedName> {
-    std::iter::once("Torchsnap")
-        .chain(NATIVE_GADGET_LABELS)
-        .map(|name| ProtectedName::new(None, name))
-        .collect()
+    vec![ProtectedName::new(None, "Torchsnap")]
 }
 
 /// What two names look like to a reader: confusable characters mapped to

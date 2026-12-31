@@ -5,26 +5,10 @@
 //! The clipboard in core's types, over the service of
 //! `torchsnap-platform`, which has types of its own.
 
-use std::sync::Arc;
-
-use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
 };
 use torchsnap_platform as platform;
-
-/// The system clipboard of the clipboard gadget.
-pub struct PlatformClipboard(pub Arc<dyn platform::Clipboard>);
-
-impl SystemClipboard for PlatformClipboard {
-    fn watch(&self, on_change: OnChange) -> anyhow::Result<WatchHandle> {
-        Ok(watch(self.0.as_ref(), on_change)?)
-    }
-
-    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> anyhow::Result<()> {
-        Ok(write(self.0.as_ref(), contents, marks)?)
-    }
-}
 
 /// Watches the platform's clipboard and calls `on_change` with each change
 /// in core's types.

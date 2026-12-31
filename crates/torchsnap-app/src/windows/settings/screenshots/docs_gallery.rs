@@ -7,11 +7,10 @@
 //!
 //! The gadgets are the ones of the repository. Their names, versions,
 //! permissions and settings pages come from the manifests under
-//! `gadgets/` and from the native gadgets' own metadata, through the same
-//! `describe` the app lists its gadgets with, so a picture follows the
-//! gadgets when they change. What a machine would add (the usage
-//! statistics, the cache of website metadata, the numbers a gadget counts)
-//! is invented here and carries no data of one.
+//! `gadgets/`, through the same `describe` the app lists its gadgets with,
+//! so a picture follows the gadgets when they change. What a machine would
+//! add (the usage statistics, the cache of website metadata, the numbers a
+//! gadget counts) is invented here and carries no data of one.
 //!
 //! The window is as tall as its page needs: a picture that cut the page
 //! off at the bottom would show a window that scrolls.
@@ -28,7 +27,6 @@ use image::RgbaImage;
 use serde_json::{Value, json};
 use torchsnap_control::host::BuildInfo;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 use torchsnap_install::InstallRequestView;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
@@ -89,22 +87,21 @@ pub(super) fn bangs_stats(gadgets: &FakeGadgets) {
     );
 }
 
-/// The statistics block the clipboard gadget answers with for a history
-/// of mostly text.
-pub(super) fn clipboard_stats(fake: &FakeGadgets) {
-    fake.script_stats(
-        torchsnap_builtin_gadgets::clipboard::metadata().id,
-        "stats",
-        Ok(torchsnap_builtin_gadgets::clipboard::statistics_block(
-            312,
-            &[
-                (ClipFormat::Text, 241),
-                (ClipFormat::Image, 43),
-                (ClipFormat::Files, 21),
-                (ClipFormat::Html, 7),
-            ],
-            58 * 1024 * 1024 + 614 * 1024,
-        )),
+/// The clipboard gadget's statistics view for a history of mostly text. The
+/// rows follow `facts` in
+/// `gadgets/app-torchsnap-clipboard-manager/src/statistics.rs`.
+pub(super) fn clipboard_statistics(gadgets: &FakeGadgets) {
+    super::show_settings_view(
+        gadgets,
+        "statistics",
+        stats_tree([
+            ("Total entries", "312"),
+            ("Text", "241"),
+            ("Images", "43"),
+            ("Files", "21"),
+            ("HTML", "7"),
+            ("Storage used", "58.6 MB"),
+        ]),
     );
 }
 

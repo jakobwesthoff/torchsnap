@@ -53,7 +53,7 @@ FONT_STACK = "Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 BANDS = [
     ("app", "The app", "windows and the services only the app uses",
      ORANGE[2], ORANGE[9], ORANGE[11]),
-    ("host", "Gadget host", "runs every gadget, built in or WASM",
+    ("host", "Gadget host", "loads and runs the gadgets",
      ORANGE[3], ORANGE[10], ORANGE[11]),
     ("base", "Foundation", "storage, Markdown and what every crate needs",
      ORANGE[2], ORANGE[8], ORANGE[11]),
@@ -76,7 +76,6 @@ CRATES = {
     "torchsnap-control": ("app", "control server (socket)"),
     "torchsnap-gadget-host": ("host", "every gadget: search, actions, loader"),
     "torchsnap-gadget-runtime": ("host", "WASM gadgets on wasmtime"),
-    "torchsnap-builtin-gadgets": ("host", "the gadgets compiled in"),
     "torchsnap-gadget-services": ("host", "host API, caps, images, network"),
     "torchsnap-helper-compile": ("host", "compiles gadgets in a helper process"),
     "torchsnap-install": ("host", "gadget installation"),

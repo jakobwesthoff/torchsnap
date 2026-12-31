@@ -5,13 +5,9 @@
 use crate::test_support::hits;
 use std::time::Duration;
 
-use torchsnap_builtin_gadgets::clipboard::SeededEntry;
-use torchsnap_gadget_services::host_api::clipboard::ClipContent;
-
 use super::*;
-use crate::ports::launcher::{
-    LauncherPort, OpenView, Route, SearchMessage, SourcedEntry, ViewMessage,
-};
+use crate::ports::launcher::{LauncherPort, Route, SearchMessage, SourcedEntry};
+use crate::test_support::clipboard_history::CLIPBOARD;
 use crate::test_support::local_services::{Page, Site};
 use crate::test_support::wasm_gadgets::{Edge, build_for_test};
 
@@ -26,7 +22,7 @@ fn fake_platform() -> Platform {
 /// Asks the search of `gadgets` for `query` again, until `found` takes the
 /// rows of the answer.
 fn rows_until(
-    gadgets: &BuiltinLauncher,
+    gadgets: &GadgetLauncher,
     query: &str,
     found: impl Fn(&[SourcedEntry]) -> bool,
 ) -> Vec<SourcedEntry> {
@@ -67,109 +63,27 @@ fn rows_of_one_search(launcher: &dyn LauncherPort, query: &str) -> Vec<SourcedEn
     rows
 }
 
-fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
-    SeededEntry {
-        display_text: text.to_owned(),
-        contents: vec![ClipContent::Text(text.to_owned())],
-        minutes_ago,
-    }
-}
-
 // =========================================================
-// The built-in gadgets
+// The clipboard gadget
 // =========================================================
 
-/// The control of the test below it: the word it searches for does answer a
-/// row where the clipboard gadget runs.
 #[test]
-fn a_launcher_with_every_native_gadget_answers_its_row() {
-    let gadgets =
-        BuiltinLauncher::start_with(fake_platform(), Setup::native()).expect("the launcher starts");
-
-    rows_until(&gadgets, "clipboard", |rows| {
-        rows.iter()
-            .any(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
-    });
-}
-
-#[test]
-fn a_launcher_without_native_gadgets_answers_no_built_in_row() {
-    let gadgets = BuiltinLauncher::start_with(
+fn a_launcher_with_the_clipboard_gadget_answers_its_row() {
+    let Some(clipboard) = build_for_test(CLIPBOARD, Edge::Host) else {
+        return;
+    };
+    let gadgets = GadgetLauncher::start_with(
         fake_platform(),
         Setup {
-            native: Native::None,
-            ..Setup::native()
+            wasm: vec![clipboard],
+            ..Setup::default()
         },
     )
     .expect("the launcher starts");
 
-    let rows = rows_until(&gadgets, "clipboard", |_| true);
-
-    assert!(rows.is_empty(), "{rows:?}");
-}
-
-#[test]
-fn a_copy_joins_the_seeded_history_in_the_clipboard_view() {
-    let fake = torchsnap_platform::fake::Fake::new();
-    let gadgets = BuiltinLauncher::start_with(
-        fake.platform(),
-        Setup {
-            native: Native::SeededClipboard(vec![text_entry("older", 5), text_entry("newer", 1)]),
-            ..Setup::native()
-        },
-    )
-    .expect("the launcher starts");
-    gadgets
-        .wait_until_view_opens("app-torchsnap-clipboard-manager", "history")
-        .expect("the gadget starts");
-    assert_eq!(listed_in_the_history(&gadgets), [2]);
-
-    fake.copy(torchsnap_platform::ClipboardChange {
-        contents: vec![torchsnap_platform::ClipContent::Text("copied".to_owned())],
-        origin: torchsnap_platform::ContentOrigin::default(),
+    rows_until(&gadgets, "clipboard", |rows| {
+        rows.iter().any(|row| row.source.as_str() == CLIPBOARD)
     });
-
-    assert_eq!(listed_in_the_history(&gadgets), [3]);
-}
-
-/// The entries each list of a newly opened history counts.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test waits for the first tree of a view a gadget sends from a thread of its own, bounded by TIMEOUT"
-)]
-fn listed_in_the_history(gadgets: &BuiltinLauncher) -> Vec<u32> {
-    let launcher = gadgets.launcher();
-    let (sender, receiver) = std::sync::mpsc::channel();
-
-    let session = launcher
-        .open_view(
-            &crate::test_support::ids::gid("app-torchsnap-clipboard-manager"),
-            OpenView {
-                view: "history".to_owned(),
-                surface: torchsnap_gadget_ui::Surface::Launcher,
-                argument: None,
-                query: String::new(),
-                stamp: None,
-                rebuild: false,
-                remembered: None,
-            },
-            Box::new(move |message| drop(sender.send(message))),
-        )
-        .expect("the history view opens");
-
-    let tree = loop {
-        match receiver
-            .recv_timeout(TIMEOUT)
-            .expect("the view sends a tree")
-        {
-            ViewMessage::Update {
-                tree: Some(tree), ..
-            } => break tree,
-            _ => continue,
-        }
-    };
-    drop(session);
-    tree.collections.iter().map(|list| list.total).collect()
 }
 
 // =========================================================
@@ -181,12 +95,11 @@ fn a_wasm_gadget_registers_on_the_host_and_claims_its_prefix() {
     let Some(calculator) = build_for_test("app-torchsnap-calculator", Edge::Host) else {
         return;
     };
-    let gadgets = BuiltinLauncher::start_with(
+    let gadgets = GadgetLauncher::start_with(
         fake_platform(),
         Setup {
-            native: Native::None,
             wasm: vec![calculator],
-            ..Setup::native()
+            ..Setup::default()
         },
     )
     .expect("the launcher starts");
@@ -211,13 +124,12 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
         favicon_png: crate::test_support::local_services::TORCHSNAP_FAVICON,
     }])
     .expect("the site starts");
-    let gadgets = BuiltinLauncher::start_with(
+    let gadgets = GadgetLauncher::start_with(
         fake_platform(),
         Setup {
-            native: Native::None,
             wasm: vec![open_url],
             site: Some(std::sync::Arc::new(site)),
-            ..Setup::native()
+            ..Setup::default()
         },
     )
     .expect("the launcher starts");
@@ -274,12 +186,11 @@ fn a_wasm_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to
         "just build-it-again",
     )
     .expect("the version of its API is the host's");
-    let gadgets = BuiltinLauncher::start_with(
+    let gadgets = GadgetLauncher::start_with(
         fake_platform(),
         Setup {
-            native: Native::None,
             wasm: vec![stale],
-            ..Setup::native()
+            ..Setup::default()
         },
     )
     .expect("the launcher starts");

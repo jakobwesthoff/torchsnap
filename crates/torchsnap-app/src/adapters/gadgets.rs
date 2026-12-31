@@ -47,40 +47,23 @@ pub(crate) fn describe(
     mut pages: HashMap<GadgetId, SettingsPage>,
     is_always_on: impl Fn(&GadgetId) -> bool,
 ) -> Vec<GadgetDescription> {
-    let natives = torchsnap_builtin_gadgets::listed_metadata();
     let mut described: Vec<GadgetDescription> = sources
         .into_iter()
         .filter_map(|(id, source)| {
-            let settings_page = pages.remove(&id);
-            let always_on = is_always_on(&id);
-            if let Some(manifest) = manifests.get(&id) {
-                return Some(GadgetDescription {
-                    name: manifest.gadget.name.clone(),
-                    description: manifest.gadget.description.clone(),
-                    icon: GadgetIconRef::Manifest(manifest.gadget.icon.clone()),
-                    version: Some(manifest.gadget.version.clone()),
-                    source,
-                    always_on,
-                    permissions: manifest.permissions.clone(),
-                    database_bytes: torchsnap_install::review::database_bytes(manifest),
-                    settings_page,
-                    id,
-                });
-            }
-            let Some(native) = natives.iter().find(|native| native.id == id.as_str()) else {
+            let Some(manifest) = manifests.get(&id) else {
                 log::warn!("the gadget {id} has no description, so Settings does not list it");
                 return None;
             };
             Some(GadgetDescription {
-                name: native.label.to_owned(),
-                description: native.description.to_owned(),
-                icon: GadgetIconRef::Iconify(native.icon),
-                version: None,
+                name: manifest.gadget.name.clone(),
+                description: manifest.gadget.description.clone(),
+                icon: GadgetIconRef::Manifest(manifest.gadget.icon.clone()),
+                version: Some(manifest.gadget.version.clone()),
                 source,
-                always_on,
-                permissions: None,
-                database_bytes: None,
-                settings_page,
+                always_on: is_always_on(&id),
+                permissions: manifest.permissions.clone(),
+                database_bytes: torchsnap_install::review::database_bytes(manifest),
+                settings_page: pages.remove(&id),
                 id,
             })
         })

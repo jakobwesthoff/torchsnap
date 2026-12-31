@@ -23,7 +23,7 @@ use gpui::{Bounds, Context, IntoElement, ParentElement, Pixels, Render, Styled, 
 use image::Rgba;
 
 use super::gadget_rows;
-use super::native_rows;
+use super::launcher_rows;
 use super::rows::{self, LauncherCapture, Prepared, RowsScene, SYSTEM_ICONS};
 use super::system_fixture::{FixturePane, SystemFixture, system};
 use super::views::{self, Opening, ViewScene};
@@ -119,7 +119,7 @@ pub(super) const WEB_BANGS: WebScene = WebScene {
             "web-bangs",
             "pantine !crates",
             gadget_rows::bangs_and_system_preferences,
-            |answer| gadget_rows::bangs_and_panes_are_done(&native_rows::rows_of(answer)),
+            |answer| gadget_rows::bangs_and_panes_are_done(&launcher_rows::rows_of(answer)),
             Some(SYSTEM_ICONS),
         )
         .over(&WEB_BANGS_SYSTEM)

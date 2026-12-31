@@ -8,6 +8,8 @@ Accepted
 
 Amends [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md)
+
 ## Context
 
 Which crate may depend on which was written in the architecture test, in

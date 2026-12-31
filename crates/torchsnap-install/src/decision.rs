@@ -74,10 +74,10 @@ pub enum UninstallDecision {
 
 /// Why the incoming gadget's display name cannot be used, if it cannot.
 ///
-/// The name may not look like Torchsnap's, a native gadget's or the
-/// name of another gadget: one registered at startup (not uninstalled
-/// since), or one written in this session. The gadget that has the name
-/// keeps it, so the incoming one is refused.
+/// The name may not look like Torchsnap's or the name of another gadget: one
+/// registered at startup (not uninstalled since), or one written in this
+/// session. The gadget that has the name keeps it, so the incoming one is
+/// refused.
 pub fn name_problem(
     registered: &RegisteredGadgets,
     pending: &PendingChanges,

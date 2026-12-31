@@ -3,16 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The gadgets of the repository as the app describes them to Settings:
-//! what the manifests under `gadgets/` and the native gadgets' metadata
-//! say, passed through the function the app lists its gadgets with. The
-//! docs gallery draws Settings from them, so a picture follows the gadgets
-//! when they change.
+//! what the manifests under `gadgets/` say, passed through the function the
+//! app lists its gadgets with. The docs gallery draws Settings from them,
+//! so a picture follows the gadgets when they change.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
-use torchsnap_base::settings::SettingsInit;
+use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
@@ -24,7 +23,7 @@ use crate::test_support::ids::gid;
 
 /// The gadgets that ship inside the app's bundle, as `gadgets/bundled.toml`
 /// lists them.
-pub const BUNDLED: [&str; 11] = [
+pub const BUNDLED: [&str; 12] = [
     "app-torchsnap-calculator",
     "app-torchsnap-emoji-picker",
     "app-torchsnap-bangs",
@@ -36,6 +35,7 @@ pub const BUNDLED: [&str; 11] = [
     "app-torchsnap-system-commands",
     "app-torchsnap-system-preferences",
     "app-torchsnap-launcher",
+    "app-torchsnap-clipboard-manager",
 ];
 
 /// The bundled gadget the user can't turn off, as `always_on` of
@@ -53,19 +53,11 @@ pub fn manifest_of(id: &str) -> Manifest {
     Manifest::parse(&source).unwrap_or_else(|error| panic!("the manifest of {id} parses: {error}"))
 }
 
-/// The gadgets Settings list: the native ones and the bundled ones, then
-/// the gadgets of `user`, each as the app describes it, sorted as the app
-/// sorts them.
+/// The gadgets Settings list: the bundled ones, then the gadgets of `user`,
+/// each as the app describes it, sorted as the app sorts them.
 pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
     let mut sources = HashMap::new();
     let mut pages = HashMap::new();
-    for native in torchsnap_builtin_gadgets::listed_metadata() {
-        sources.insert(gid(native.id), GadgetSourceKind::Builtin);
-    }
-    pages.insert(
-        gid(torchsnap_builtin_gadgets::clipboard::metadata().id),
-        torchsnap_builtin_gadgets::clipboard::declared_settings_page(),
-    );
     let mut manifests = HashMap::new();
     for (ids, source) in [
         (&BUNDLED[..], GadgetSourceKind::System),
@@ -84,24 +76,26 @@ pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
 }
 
 /// The settings the host stores for the gadgets at their first start: the
-/// `[settings]` table of each manifest, and the defaults the native
-/// clipboard gadget publishes. A page that read none would show
-/// every control at the lowest value.
+/// `[settings]` table of each manifest and the default combination of each
+/// of its `[shortcuts]`. A page that read none would show every control at
+/// the lowest value.
 pub fn first_start_settings(user: &[&str]) -> Vec<(&'static str, Value)> {
     // The store takes its keys as `&'static str`; a test process may leak
     // the few it builds.
     let leak = |key: String| -> &'static str { Box::leak(key.into_boxed_str()) };
     let mut defaults = Vec::new();
     for id in BUNDLED.iter().chain(user) {
-        for (key, value) in manifest_of(id).settings {
+        let manifest = manifest_of(id);
+        for (key, value) in manifest.settings {
             let value = serde_json::to_value(&value).expect("a TOML value is JSON");
             defaults.push((leak(format!("gadgets.{id}.{key}")), value));
         }
-    }
-    let clipboard = torchsnap_builtin_gadgets::clipboard::metadata().id;
-    let published = torchsnap_builtin_gadgets::clipboard::default_settings(SettingsInit::empty());
-    for (key, value) in published.entries() {
-        defaults.push((leak(format!("gadgets.{clipboard}.{key}")), value.clone()));
+        for (shortcut, declared) in manifest.shortcuts {
+            defaults.push((
+                leak(format!("gadgets.{id}.{SHORTCUT_KEY_PREFIX}{shortcut}")),
+                declared.default.into(),
+            ));
+        }
     }
     defaults
 }

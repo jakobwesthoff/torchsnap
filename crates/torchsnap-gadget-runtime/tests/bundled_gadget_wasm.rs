@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake,
-//! dictionary, calendar and commands) as built `.wasm`, loaded through the
-//! host's bridge.
+//! dictionary, calendar, clipboard and commands) as built `.wasm`, loaded
+//! through the host's bridge.
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
 //! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
@@ -33,7 +33,8 @@
 //! frecency on a store in the test's temporary directory, a filesystem
 //! and an HTTP cap that permit nothing, an opener that goes nowhere, a
 //! clipboard that writes into a file of the test's temporary directory
-//! ([`clipboard_writes`]) and app commands that reach a recording host.
+//! ([`clipboard_writes`]), a clipboard watch and app commands that reach a
+//! recording host.
 //! Every domain a test searches is seeded into the website metadata cache
 //! first, so no test opens a network connection.
 
@@ -54,10 +55,11 @@ use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_services::caps::{
-    AppCommandsCap, CapRequest, ClipboardCap, CommandCap, CommandProfile, DarkModeCap,
-    FilesystemCap, HttpCap, LaunchablesCap, OpenerCap, PathResolverCap, ProvisionedCaps,
-    SqlStorageCap, SystemActionsCap, WebsiteMetadataCap,
+    AppCommandsCap, CapRequest, ClipboardCap, ClipboardWatchCap, CommandCap, CommandProfile,
+    DarkModeCap, FilesystemCap, HttpCap, LaunchablesCap, OpenerCap, PathResolverCap,
+    ProvisionedCaps, SqlStorageCap, SystemActionsCap, WebsiteMetadataCap,
 };
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
@@ -282,18 +284,25 @@ fn provision(
                 caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
                     move |contents, _marks| {
                         use std::io::Write;
-                        let [ClipContent::Text(text)] = &contents[..] else {
-                            panic!("the bundled gadgets copy one text, got {contents:?}");
-                        };
                         let mut file = std::fs::OpenOptions::new()
                             .create(true)
                             .append(true)
                             .open(&log)
                             .expect("the clipboard log opens");
-                        writeln!(file, "{text}").expect("the clipboard log writes");
+                        for content in contents {
+                            match content {
+                                ClipContent::Text(text) => writeln!(file, "{text}"),
+                                other => writeln!(file, "{other:?}"),
+                            }
+                            .expect("the clipboard log writes");
+                        }
                         Ok(())
                     },
                 ))));
+            }
+            CapRequest::ClipboardWatch => {
+                let service = ClipboardWatchService::new(Arc::new(RecordingHost::default()));
+                caps.clipboard_watch = Some(Arc::new(ClipboardWatchCap::new(service, gid(id))));
             }
             CapRequest::Http { .. } => {
                 caps.http = Some(Arc::new(HttpCap::new(Vec::new())));
@@ -666,6 +675,26 @@ fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
 }
 
 // =========================================================
+// Clipboard
+// =========================================================
+
+#[test]
+fn the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search() {
+    with_enabled_gadget("app-torchsnap-clipboard-manager", |bridge| {
+        let entries = Search::entries(bridge);
+        let rows: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.title.as_str()))
+            .collect();
+        assert_eq!(rows, [("clipboard-history", "Clipboard History")]);
+        assert!(!Gadget::answers_root_query(bridge));
+        assert!(
+            Search::search(bridge, "clipboard", None, SearchOrder::of_a_first_search()).is_none()
+        );
+    });
+}
+
+// =========================================================
 // Calendar
 // =========================================================
 
@@ -770,7 +799,9 @@ use torchsnap_gadget_services::host_api::gadget_contract::Search;
 /// commands gadget has a catalog and no search
 /// ([`each_row_of_the_commands_gadget_runs_its_command`]), and so have the
 /// system commands, System Settings and App Launcher gadgets, whose own
-/// tests pin their rows.
+/// tests pin their rows. The clipboard gadget's catalog and its missing
+/// search are pinned by
+/// [`the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search`].
 const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-calculator",
     "app-torchsnap-emoji-picker",
@@ -783,6 +814,7 @@ const SEARCH_PINNED: &[&str] = &[
     "app-torchsnap-system-commands",
     "app-torchsnap-system-preferences",
     "app-torchsnap-launcher",
+    "app-torchsnap-clipboard-manager",
 ];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search

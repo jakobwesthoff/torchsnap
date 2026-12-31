@@ -7,10 +7,12 @@
 
 pub mod app;
 #[cfg(test)]
-pub mod builtin_launcher;
+pub mod clipboard_history;
 pub mod console;
 #[cfg(test)]
 pub mod docs_window;
+#[cfg(test)]
+pub mod gadget_launcher;
 pub mod gadgets;
 pub mod gate;
 pub mod hits;

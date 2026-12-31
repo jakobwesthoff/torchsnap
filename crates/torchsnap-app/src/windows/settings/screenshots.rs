@@ -24,6 +24,8 @@ use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
+#[cfg(test)]
+use torchsnap_ui_kit::Primitive;
 
 use super::pages::developer;
 use super::pages::general::{self, GeneralHost};
@@ -31,6 +33,8 @@ use super::{Settings, WINDOW_SIZE, keys};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
+#[cfg(test)]
+use crate::ports::launcher::{UpdateEntry, ViewImages, ViewMessage, ViewTree};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{
     FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
@@ -936,6 +940,37 @@ fn settings_install_review_command_limits() {
     check_both(
         "settings-install-review-command-limits",
         settings_install_review,
+    );
+}
+
+/// Sends the view `name` of the open settings page `tree`, as the gadget's
+/// view session would after it started.
+#[cfg(test)]
+fn show_settings_view(gadgets: &FakeGadgets, name: &str, tree: Primitive<String>) {
+    let session = gadgets
+        .settings_view_session(name)
+        .expect("the page opened the view");
+    let tree = Arc::new(ViewTree::from_checked(
+        tree,
+        |_| Default::default(),
+        |_| std::collections::HashMap::new(),
+    ));
+    gadgets.send_to_settings_view(
+        name,
+        ViewMessage::Update {
+            session: session.id,
+            version: 1,
+            tree: Some(tree),
+            refused: None,
+            failed: None,
+            covered: 0,
+            effects: Vec::new(),
+            stamp: None,
+            gadget_initiated: false,
+            entry: UpdateEntry::OpenUser,
+            subscribes_selection: false,
+            images: ViewImages::default(),
+        },
     );
 }
 

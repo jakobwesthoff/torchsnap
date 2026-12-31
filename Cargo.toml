@@ -15,7 +15,6 @@ members = [
     "crates/torchsnap-storage",
     "crates/torchsnap-gadget-services",
     "crates/torchsnap-gadget-runtime",
-    "crates/torchsnap-builtin-gadgets",
     "crates/torchsnap-gadget-host",
     "crates/torchsnap-platform",
     "crates/torchsnap-clipboard",

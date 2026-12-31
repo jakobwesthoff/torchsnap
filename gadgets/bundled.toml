@@ -22,6 +22,7 @@ gadgets = [
     "app-torchsnap-system-commands",
     "app-torchsnap-system-preferences",
     "app-torchsnap-launcher",
+    "app-torchsnap-clipboard-manager",
 ]
 
 # The bundled gadgets the user can't turn off, by id. The host switches each

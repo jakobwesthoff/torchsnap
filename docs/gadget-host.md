@@ -16,11 +16,9 @@ each crate's shape. "One search through the crates" in
 keystroke from the launcher into a gadget's database. This page fills in
 the rules the host follows along that way.
 
-The host knows two kinds of gadget. A WASM gadget is a WebAssembly
-component that the runtime runs, and the host reaches it through a
-`WasmGadgetBridge`. A built-in gadget is compiled into the app. Both
-implement the `Gadget` trait of `torchsnap_gadget_services::host_api`, so
-the host treats them alike.
+A gadget is a WebAssembly component that the runtime runs. The host reaches
+it through a `WasmGadgetBridge`, which implements the `Gadget` trait of
+`torchsnap_gadget_services::host_api`.
 
 The host keeps each gadget in a slot, a `GadgetSlot` in the host's
 `lib.rs`. The slot holds the gadget and a flag that says whether the host
@@ -30,15 +28,14 @@ below come back to the slot, starting with how the slots get filled.
 
 ## Where gadgets come from
 
-At startup, `gadget_loader.rs` fills the slots. It registers the built-in
-gadgets first. Then it looks for WASM gadgets in up to three directories,
-in this order:
+At startup, `gadget_loader.rs` fills the slots. It looks for gadgets in up
+to three directories, in this order:
 
 1. The gadgets that ship with the app, in the app's resource directory.
 2. In debug builds only, the checkout's `gadgets/` directory.
 3. The user's own gadgets, in `<app_data_dir>/gadgets/`.
 
-A WASM gadget comes either as a `.torchsnap` archive or as a plain
+A gadget comes either as a `.torchsnap` archive or as a plain
 directory. When one directory holds both forms under the same name, only
 one of them loads. In the app's and the user's directory the archive wins.
 In the checkout the directory wins, since it's the working copy that
@@ -93,18 +90,16 @@ capabilities that call into the system get the `HostServices` that
 
 ### Where the requests come from
 
-- **WASM gadgets.** `WasmGadgetBridge::cap_requests_from_manifest` reads
-  them from the manifest, from `[permissions]` and `[storage.sql]`. It
-  always adds the gadget's own settings and usage history, which need no
-  permission because both are limited to the gadget's id.
-- **Built-in gadgets.** They have no manifest. Each has a function
-  `cap_requests()` that returns the list, permission rules included.
+`WasmGadgetBridge::cap_requests_from_manifest` reads them from the manifest,
+from `[permissions]` and `[storage.sql]`. It always adds the gadget's own
+settings and usage history, which need no permission because both are limited
+to the gadget's id.
 
 `inline-view` is a permission without a capability. The bridge reads it
 from the manifest and drops an inline view the gadget may not show.
 
 You might expect `cap_requests` on the `Gadget` trait. It isn't there
-because a WASM gadget's list depends on its manifest and not on its type.
+because a gadget's list depends on its manifest and not on its type.
 
 ### When it happens
 
@@ -217,9 +212,8 @@ the running start short, and the off follows once the start has ended.
 
 ### Stopping a WASM gadget
 
-A built-in gadget stops in its own `disable`. A WASM gadget may still be
-running a call when the switch goes off, so the bridge stops it in steps
-(`tear_down_by` in `bridge/teardown.rs`).
+A gadget may still be running a call when the switch goes off, so the bridge
+stops it in steps (`tear_down_by` in `bridge/teardown.rs`).
 
 First the bridge lets go of the gadget's instance, and the instance's
 lane closes. The lane is the queue that feeds events to the gadget one
@@ -686,12 +680,11 @@ answer in time". The host refuses the call when the gadget isn't active.
 
 A WASM gadget answers `stats` from its `stats` export, which the bridge
 calls on the lane. The host checks every stats tree as a display-only tree
-before Settings sees it, from a WASM and a built-in gadget alike.
+before Settings sees it.
 
 A settings action reaches a WASM gadget as a `settings-action` event on
 its lane, in a call of its own that carries the stamp of the click. The bridge takes the gadget's first
-`show-message` effect as the failure text. A built-in gadget answers both
-calls in its own `Gadget::stats` and `Gadget::settings_action`.
+`show-message` effect as the failure text.
 
 ## Watching the clipboard
 
@@ -703,10 +696,6 @@ by listing `clipboard` among its subscriptions, next to its timers. The host
 keeps what runs for that list in a `SubscriptionSet`. It subscribes when the
 entry appears, and ends the subscription when the entry leaves the list or
 the gadget is turned off.
-
-> [!NOTE]
-> The built-in clipboard history is not a subscriber. It watches the clipboard on
-> its own, through the port `SystemClipboard`.
 
 `ClipboardWatchService` in `torchsnap-gadget-services` keeps one watch of the
 system's clipboard for all its subscribers, the gadgets that asked to hear of

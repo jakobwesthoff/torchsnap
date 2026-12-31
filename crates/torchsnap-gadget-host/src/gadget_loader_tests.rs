@@ -10,12 +10,10 @@ use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
-use torchsnap_gadget_services::host_api::clipboard::{
-    ClipContent, OnChange, WatchHandle, WriteMarks,
-};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -25,19 +23,6 @@ const MINIMAL_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../torchsnap-gadget-runtime/tests/fixtures/minimal-gadget"
 );
-
-/// Registration needs a clipboard; these tests never copy.
-struct NoClipboard;
-
-impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoClipboard {
-    fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
-        Ok(WatchHandle::new(|| {}))
-    }
-
-    fn write(&self, contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
-        anyhow::bail!("no paste expected, got {contents:?}")
-    }
-}
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -266,39 +251,13 @@ fn a_bundled_list_with_an_invalid_id_is_refused() {
     assert!(refused.to_string().contains("Not An Id"), "{refused}");
 }
 
-/// Settings lists every built-in gadget, so a new one without a
-/// description is noticed here.
-#[test]
-fn the_native_gadget_registers_as_builtin() {
-    let mut fixture = fixture();
-
-    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
-
-    let sources = fixture.host.gadget_sources();
-    let mut ids: Vec<&str> = sources.keys().map(GadgetId::as_str).collect();
-    ids.sort();
-    assert_eq!(ids, ["app-torchsnap-clipboard-manager"]);
-    let listed = torchsnap_builtin_gadgets::listed_metadata().map(|metadata| metadata.id);
-    assert_eq!(ids, listed);
-    assert!(
-        sources
-            .values()
-            .all(|kind| *kind == GadgetSourceKind::Builtin)
-    );
-}
-
-/// Every gadget that ships with Torchsnap, native or bundled, carries
-/// the new id of the rename, so the start moves its old state to it.
+/// Every gadget that ships with Torchsnap carries the new id of the
+/// rename, so the start moves its old state to it.
 #[test]
 fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     use torchsnap_base::renamed_gadgets::RENAMED_GADGETS;
 
-    let mut fixture = fixture();
-    register_builtin_gadgets(&mut fixture.host, &fixture.context, Arc::new(NoClipboard));
-    let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
-    ids.extend(bundled_gadget_ids());
-
-    for id in ids {
+    for id in bundled_gadget_ids() {
         assert!(
             RENAMED_GADGETS.iter().any(|(_, new)| *new == id.as_str()),
             "{id} is no new id of the rename"
@@ -314,8 +273,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
 
     let error = fixture
         .host
-        .register_with_caps::<clipboard::ClipboardGadget, _>(
-            clipboard::gadget_id(),
+        .register_with_caps::<WasmGadgetBridge, _>(
+            &gid("unbuilt"),
             vec![torchsnap_gadget_services::caps::CapRequest::Filesystem {
                 permissions: torchsnap_gadget_manifest::permissions::FsPermissionsDef {
                     read: vec!["${nope}/x".to_owned()],
@@ -324,66 +283,18 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
             }],
             &fixture.context,
             None,
-            |caps| Ok(clipboard::ClipboardGadget::new(caps, Arc::new(NoClipboard))),
-            GadgetSourceKind::Builtin,
+            |_| anyhow::bail!("no gadget is built without its capabilities"),
+            GadgetSourceKind::User,
         )
         .expect_err("the pattern names no variable");
 
     let chain = format!("{error:#}");
     assert!(
-        chain.starts_with(&format!(
-            "provision the capabilities of `{}`: ",
-            clipboard::gadget_id()
-        )),
+        chain.starts_with("provision the capabilities of `unbuilt`: "),
         "{chain}"
     );
     assert!(chain.contains("unknown variable `${nope}`"), "{chain}");
     assert!(fixture.host.gadget_sources().is_empty());
-}
-
-/// A built-in gadget that does not register has a visible reason in
-/// Settings, under the name Settings lists, and in the console.
-#[test]
-fn a_failed_native_registration_is_recorded_and_logged_with_its_chain() {
-    let mut fixture = fixture();
-    let collector = torchsnap_base::console::Collector::new(true);
-    fixture.host.set_console(collector.log());
-
-    report_builtin(
-        &mut fixture.host,
-        clipboard::gadget_id(),
-        clipboard::metadata().label,
-        Err(anyhow::anyhow!("no such directory").context("provision the capabilities")),
-    );
-
-    let failures = fixture.host.load_failures();
-    assert_eq!(failures.len(), 1, "{}", failures.len());
-    assert_eq!(failures[0].name, "Clipboard");
-    assert_eq!(failures[0].path, None);
-    assert!(
-        failures[0].reason().contains("no such directory"),
-        "{}",
-        failures[0].reason()
-    );
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.load")
-        .collect();
-    assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
-    assert_eq!(
-        records[0].fields,
-        [(
-            "source".to_owned(),
-            torchsnap_base::console::Value::Text("Builtin".to_owned())
-        )]
-    );
-    assert_eq!(
-        records[0].message,
-        "Could not register the built-in gadget app-torchsnap-clipboard-manager: \
-         provision the capabilities: no such directory"
-    );
 }
 
 /// A gadget that is off opens no database, so a migration that would
@@ -1243,7 +1154,7 @@ fn a_version_that_is_no_semantic_version_gives_the_version_as_the_reason() {
 }
 
 #[test]
-fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
+fn a_gadget_named_like_torchsnap_or_a_bundled_gadget_does_not_load() {
     for name in [
         "Torchsnap",
         "TORCHSNAP",
@@ -1571,14 +1482,5 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
         skipped[0]
             .message
             .contains("already loaded from an earlier root")
-    );
-}
-
-#[test]
-fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
-    let reported = [torchsnap_builtin_gadgets::clipboard::metadata().label];
-    assert_eq!(
-        torchsnap_gadget_services::host_api::gadget_name::NATIVE_GADGET_LABELS,
-        reported
     );
 }

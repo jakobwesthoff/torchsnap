@@ -118,7 +118,14 @@ fn a_name_that_reads_as_a_protected_gadget_is_refused_and_names_it() {
 
 #[test]
 fn the_names_of_torchsnap_and_its_own_gadgets_do_not_look_alike() {
-    let bundled = ["Calculator", "Emoji Picker", "Bangs", "Open URL", "Awake"];
+    let bundled = [
+        "Calculator",
+        "Clipboard",
+        "Emoji Picker",
+        "Bangs",
+        "Open URL",
+        "Awake",
+    ];
     let names: Vec<String> = fixed_protected_names()
         .into_iter()
         .map(|protected| protected.name)

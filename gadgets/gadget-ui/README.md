@@ -57,8 +57,7 @@ query again. It can also hold tasks: work that runs in the background
 and hands its result to `update` as a message when it's done.
 
 A WASM gadget gets all of this through the SDK, whose prelude re-exports
-it, so a gadget rarely names this crate itself. The built-in gadgets
-compiled into the app use it directly, and the host crates use it to
+it, so a gadget rarely names this crate itself. The host crates use it to
 read what the gadgets send.
 
 A WASM gadget's values reach the host in two forms. Effects cross the

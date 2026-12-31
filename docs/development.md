@@ -373,7 +373,7 @@ sequenceDiagram
     participant Services as gadget-services
     participant Storage as storage
     Note over App,Storage: When the app starts
-    App->>Host: register built-in gadgets, load WASM gadgets
+    App->>Host: load the gadgets
     Host->>Services: build each gadget's caps
     Host->>Runtime: WasmGadgetBridge::new(caps)
     Note over App,Storage: When a gadget is turned on
@@ -403,7 +403,7 @@ the crate that runs the step.
 
 | Step | Where |
 |------|-------|
-| 1 | `start` in the app's `adapters/core.rs` calls `register_builtin_gadgets` and `load_wasm_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
+| 1 | `start` in the app's `adapters/core.rs` calls `load_wasm_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
 | 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build the gadget's capabilities. |
 | 3 | `gadget_loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
 | 4 | `open_database` in `bridge/start.rs` calls `SqlStorageCap::open_cut_by`. |
@@ -423,9 +423,7 @@ the crate that runs the step.
 The runtime holds the gadget's database itself, so a query goes
 straight to `torchsnap-storage`. The other imports, such as HTTP, the
 filesystem or settings, go through the gadget's capabilities in
-`torchsnap-gadget-services`. A built-in gadget implements `Search` of
-`host_api/gadget_contract.rs` itself, so the host calls it with no runtime
-in between.
+`torchsnap-gadget-services`.
 
 ### The architecture rules
 

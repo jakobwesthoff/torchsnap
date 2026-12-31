@@ -3,9 +3,7 @@
 This crate holds what the host gives a gadget: the contract between host
 and gadgets, the capabilities a manifest can grant, where a gadget's files
 come from, and the image and network services behind the capabilities.
-Both kinds of gadget build on it, the built-in ones in
-`torchsnap-builtin-gadgets` and the WASM gadgets through
-`torchsnap-gadget-runtime`.
+The gadgets build on it through `torchsnap-gadget-runtime`.
 
 The crate isn't only for gadgets, though. The app gives the host what
 it needs from the operating system, through traits defined here, and it

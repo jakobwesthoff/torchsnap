@@ -8,8 +8,6 @@
 //! `gadgets/app-torchsnap-dictionary/src/ui/settings_view.rs` draws it: each function names
 //! the gadget function it follows.
 
-use std::sync::Arc;
-
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
@@ -30,7 +28,6 @@ use super::{
     keys, native,
 };
 use crate::ports::gadgets::GadgetDescription;
-use crate::ports::launcher::{UpdateEntry, ViewImages, ViewMessage, ViewTree};
 use crate::test_support::repository_gadgets::manifest_of;
 
 /// What the page's status view shows.
@@ -159,7 +156,7 @@ fn failure() -> Vec<Primitive<String>> {
 }
 
 /// `view` of the gadget's status view in `state`.
-fn status_tree(state: State) -> Arc<ViewTree> {
+fn status_tree(state: State) -> Primitive<String> {
     let parts = match state {
         State::Empty => vec![text(
             "No dictionary installed",
@@ -180,7 +177,7 @@ fn status_tree(state: State) -> Arc<ViewTree> {
             parts
         }
     };
-    let tree = Primitive::from(DivProps {
+    Primitive::from(DivProps {
         layout: Layout {
             axis: Axis::Vertical,
             gap: Space::Points(10.0),
@@ -188,37 +185,13 @@ fn status_tree(state: State) -> Arc<ViewTree> {
         },
         children: parts,
         ..DivProps::default()
-    });
-    Arc::new(ViewTree::from_checked(
-        tree,
-        |_| Default::default(),
-        |_| std::collections::HashMap::new(),
-    ))
+    })
 }
 
 /// Sends the status view of the open dictionary page its tree for `state`,
 /// as the gadget's view session would after it started.
 pub(super) fn show_status(gadgets: &FakeGadgets, state: State) {
-    let session = gadgets
-        .settings_view_session("status")
-        .expect("the page opened the view");
-    gadgets.send_to_settings_view(
-        "status",
-        ViewMessage::Update {
-            session: session.id,
-            version: 1,
-            tree: Some(status_tree(state)),
-            refused: None,
-            failed: None,
-            covered: 0,
-            effects: Vec::new(),
-            stamp: None,
-            gadget_initiated: false,
-            entry: UpdateEntry::OpenUser,
-            subscribes_selection: false,
-            images: ViewImages::default(),
-        },
-    );
+    super::show_settings_view(gadgets, "status", status_tree(state));
 }
 
 fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage {

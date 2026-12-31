@@ -84,11 +84,6 @@ fn every_icon_of_a_shipped_gadget_is_embedded() {
             &mut files,
         );
     }
-    files_below(
-        &repo().join("crates/torchsnap-builtin-gadgets/src"),
-        &["rs"],
-        &mut files,
-    );
     assert!(files.len() > 5, "the scan found the gadget sources");
 
     let embedded: BTreeSet<&str> = HeroIconAssets::names().collect();

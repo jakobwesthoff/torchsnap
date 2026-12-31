@@ -27,19 +27,25 @@ fn manifest(id: &str, name: &str) -> Manifest {
 }
 
 #[test]
-fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
+fn gadgets_with_a_manifest_are_described_and_others_left_out() {
     let sources = HashMap::from([
         (
             gid("app-torchsnap-clipboard-manager"),
-            GadgetSourceKind::Builtin,
+            GadgetSourceKind::User,
         ),
         (gid("commands"), GadgetSourceKind::Builtin),
         (gid("app-torchsnap-calculator"), GadgetSourceKind::System),
     ]);
-    let manifests = HashMap::from([(
-        gid("app-torchsnap-calculator"),
-        manifest("app-torchsnap-calculator", "Calculator"),
-    )]);
+    let manifests = HashMap::from([
+        (
+            gid("app-torchsnap-calculator"),
+            manifest("app-torchsnap-calculator", "Calculator"),
+        ),
+        (
+            gid("app-torchsnap-clipboard-manager"),
+            manifest("app-torchsnap-clipboard-manager", "Clipboard"),
+        ),
+    ]);
     let page = SettingsPage {
         sections: Vec::new(),
     };
@@ -64,12 +70,8 @@ fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(calculator.settings_page, Some(page));
     let clipboard = &described[1];
-    assert_eq!(
-        clipboard.name,
-        torchsnap_builtin_gadgets::clipboard::metadata().label
-    );
-    assert_eq!(clipboard.version, None);
-    assert!(matches!(clipboard.icon, GadgetIconRef::Iconify(_)));
+    assert_eq!(clipboard.name, "Clipboard");
+    assert!(matches!(clipboard.icon, GadgetIconRef::Manifest(_)));
     assert_eq!(clipboard.settings_page, None);
 }
 

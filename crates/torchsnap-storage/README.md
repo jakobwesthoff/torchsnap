@@ -12,7 +12,7 @@ opened or limited, or how stored files are laid out.
 `<first two hex digits>/<full hash>.<ext>`, so no single directory grows
 large. The key is a `StorageKey`, which wraps a blake3 hash in hex, so a
 raw string can't stand in for one. The icon cache and the favicon store in
-`torchsnap-gadget-services` use it, as does the built-in clipboard manager.
+`torchsnap-gadget-services` use it.
 
 ```rust
 let files = FileStorage::new(base_dir);

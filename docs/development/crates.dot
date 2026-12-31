@@ -17,8 +17,6 @@ digraph crates {
   "torchsnap-updates" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">updates</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">updater, welcome state</font></td></tr></table>>, color="#f76b15"];
   "title_app" -> "torchsnap-updates" [style=invis];
   "title_host" [shape=point, style=invis, width=0.01, height=0.5];
-  "torchsnap-builtin-gadgets" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">builtin-gadgets</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">the gadgets compiled in</font></td></tr></table>>, color="#ef5f00"];
-  "title_host" -> "torchsnap-builtin-gadgets" [style=invis];
   "torchsnap-gadget-host" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-host</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">every gadget: search, actions, loader</font></td></tr></table>>, color="#ef5f00"];
   "title_host" -> "torchsnap-gadget-host" [style=invis];
   "torchsnap-gadget-runtime" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-runtime</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">WASM gadgets on wasmtime</font></td></tr></table>>, color="#ef5f00"];
@@ -42,7 +40,6 @@ digraph crates {
   "title_base" -> "torchsnap-markdown" [style=invis];
   "torchsnap-storage" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">storage</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">file and SQLite storage</font></td></tr></table>>, color="#ec9455"];
   "title_base" -> "torchsnap-storage" [style=invis];
-  "torchsnap-builtin-gadgets" -> "title_base" [style=invis];
   "torchsnap-gadget-host" -> "title_base" [style=invis];
   "torchsnap-gadget-runtime" -> "title_base" [style=invis];
   "torchsnap-gadget-services" -> "title_base" [style=invis];
@@ -87,9 +84,7 @@ digraph crates {
   "torchsnap-app" -> "torchsnap-ui" [color="#ec9455"];
   "torchsnap-app" -> "torchsnap-updates" [color="#ec9455"];
   "torchsnap-base" -> "torchsnap-gadget-manifest" [color="#ec9455"];
-  "torchsnap-builtin-gadgets" -> "torchsnap-gadget-services" [color="#ec9455"];
   "torchsnap-control" -> "torchsnap-base" [color="#ec9455"];
-  "torchsnap-gadget-host" -> "torchsnap-builtin-gadgets" [color="#ec9455"];
   "torchsnap-gadget-host" -> "torchsnap-gadget-runtime" [color="#ec9455"];
   "torchsnap-gadget-runtime" -> "torchsnap-gadget-services" [color="#ec9455"];
   "torchsnap-gadget-runtime" -> "torchsnap-helper-compile" [color="#ec9455"];

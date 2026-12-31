@@ -119,16 +119,14 @@ lint-workspace-colours:
     esac
 
 # The `test-support` features of `torchsnap-gadget-services`,
-# `torchsnap-base`, `torchsnap-gadget-runtime`, `torchsnap-storage` and
-# `torchsnap-builtin-gadgets` build test seams into
-# code that guards the gadget sandbox (a filesystem cap that reads below a
-# test root, a command cap with a test's search path, a plain connection
-# past the guards of a gadget's database, a settings store that never
-# touches the disk, a recording host, a mark for a hung decode job, a
-# metadata service that fetches from a test server, manifest and archive
-# builders, console handles, a clock moved by hand, a compile in the
-# app's own process, a short migration limit, a clipboard gadget over a
-# history a test wrote), so only
+# `torchsnap-base`, `torchsnap-gadget-runtime` and `torchsnap-storage`
+# build test seams into code that guards the gadget sandbox (a filesystem
+# cap that reads below a test root, a command cap with a test's search path,
+# a plain connection past the guards of a gadget's database, a settings
+# store that never touches the disk, a recording host, a mark for a hung
+# decode job, a metadata service that fetches from a test server, manifest
+# and archive builders, console handles, a clock moved by hand, a compile in
+# the app's own process, a short migration limit), so only
 # dev-dependencies may turn them on. `cargo tree` without
 # dev edges resolves features the way a build of the app does, here for
 # every target and with every feature of the other members on, so no
@@ -140,7 +138,7 @@ lint-workspace-colours:
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    for crate in torchsnap-gadget-services torchsnap-gadget-runtime torchsnap-base torchsnap-storage torchsnap-builtin-gadgets; do
+    for crate in torchsnap-gadget-services torchsnap-gadget-runtime torchsnap-base torchsnap-storage; do
         tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
         first="$(sed -n 1p <<<"$tree")"
         case "$first" in

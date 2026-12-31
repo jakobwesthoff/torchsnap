@@ -15,15 +15,15 @@
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-use super::native_rows::{self, NativeLauncher};
+use super::launcher_rows::{self, SceneLauncher};
 use super::rows::{LauncherCapture, card_picture, launcher_capture};
 use super::system_fixture::{SystemFixture, SystemSource};
 use super::*;
-use crate::test_support::builtin_launcher::{Native, Setup};
+use crate::test_support::clipboard_history::{CLIPBOARD, SeededCopy};
+use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::screenshots::write_site;
 use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
-use torchsnap_builtin_gadgets::clipboard::SeededEntry;
-use torchsnap_gadget_services::host_api::clipboard::ClipContent;
+use torchsnap_platform::ClipContent;
 
 /// How the picture's view opens.
 pub(super) enum Opening {
@@ -47,7 +47,7 @@ pub(super) struct ViewScene {
     /// What the launcher runs.
     pub setup: fn() -> Result<Setup, String>,
     /// Takes the gadgets' data to what the picture shows, once they run.
-    pub seed: fn(&NativeLauncher) -> Result<(), String>,
+    pub seed: fn(&SceneLauncher) -> Result<(), String>,
     /// How the selection moves from where the view puts it: a step and how
     /// often to take it.
     pub moves: &'static [(ViewSelectionMove, usize)],
@@ -110,7 +110,7 @@ pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
         view: "history",
     },
     setup: clipboard_setup,
-    seed: |_| Ok(()),
+    seed: |gadgets| gadgets.copy_history(clipboard_history()),
     moves: &[(ViewSelectionMove::Next, 4)],
     figure: FigureSpec::DEFAULT,
 };
@@ -154,51 +154,45 @@ pub(super) const VIEW_HEIGHT_CALCULATOR_FRESH: ViewScene = ViewScene {
 /// whole area.
 pub(super) const VIEW_HEIGHT_CLIPBOARD_SHORT: ViewScene = ViewScene {
     name: "view-height-clipboard-short",
-    setup: short_clipboard_setup,
+    seed: seed_short_clipboard_history,
     moves: &[],
     ..GADGET_CLIPBOARD_MANAGER
 };
 
-fn short_clipboard_setup() -> Result<Setup, String> {
+fn seed_short_clipboard_history(gadgets: &SceneLauncher) -> Result<(), String> {
     let mut history = clipboard_history();
     history.truncate(3);
-    Ok(Setup {
-        native: Native::SeededClipboard(history),
-        ..Setup::native()
-    })
+    gadgets.copy_history(history)
 }
 
 pub(super) fn calculator_setup() -> Result<Setup, String> {
     Ok(Setup {
-        native: Native::None,
         wasm: vec![WasmGadget::bundled("app-torchsnap-calculator", Edge::Host)?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
 pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
     Ok(Setup {
-        native: Native::None,
         wasm: vec![WasmGadget::bundled(
             "app-torchsnap-emoji-picker",
             Edge::Host,
         )?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
 pub(super) fn calendar_setup() -> Result<Setup, String> {
     Ok(Setup {
-        native: Native::None,
         wasm: vec![WasmGadget::bundled("app-torchsnap-calendar", Edge::Host)?],
-        ..Setup::native()
+        ..Setup::default()
     })
 }
 
 fn clipboard_setup() -> Result<Setup, String> {
     Ok(Setup {
-        native: Native::SeededClipboard(clipboard_history()),
-        ..Setup::native()
+        wasm: vec![WasmGadget::bundled(CLIPBOARD, Edge::Host)?],
+        ..Setup::default()
     })
 }
 
@@ -224,7 +218,7 @@ pub(super) const CALCULATOR_HISTORY: [(&str, u32); 5] = [
 /// copies the result and has the gadget record it, as when the user presses
 /// Enter on it. The gadget stamps a record with the moment it makes it, so
 /// each is dated back to the age it has in the list.
-fn seed_calculator_history(gadgets: &NativeLauncher) -> Result<(), String> {
+fn seed_calculator_history(gadgets: &SceneLauncher) -> Result<(), String> {
     let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: Instant::now(),
@@ -280,10 +274,9 @@ fn seed_calculator_history(gadgets: &NativeLauncher) -> Result<(), String> {
 /// half hour that lists as minutes. Everything in it is made up: the texts,
 /// the colour, the link to the project's own site and the picture, which is
 /// drawn here.
-pub(super) fn clipboard_history() -> Vec<SeededEntry> {
+pub(super) fn clipboard_history() -> Vec<SeededCopy> {
     let code = "fn total(prices: &[f64]) -> f64 {\n    prices.iter().sum()\n}";
-    let text_entry = |text: &str, minutes_ago: u32| SeededEntry {
-        display_text: text.to_owned(),
+    let text_entry = |text: &str, minutes_ago: u32| SeededCopy {
         contents: vec![ClipContent::Text(text.to_owned())],
         minutes_ago,
     };
@@ -293,14 +286,12 @@ pub(super) fn clipboard_history() -> Vec<SeededEntry> {
         text_entry("https://torchsnap.app", 3),
         text_entry(code, 6),
         text_entry("#F26B1D", 9),
-        SeededEntry {
-            display_text: String::new(),
+        SeededCopy {
             contents: vec![ClipContent::Image(sunrise_png())],
             minutes_ago: 14,
         },
         // A line copied from a web page carries its markup beside the text.
-        SeededEntry {
-            display_text: headline.to_owned(),
+        SeededCopy {
             contents: vec![
                 ClipContent::Text(headline.to_owned()),
                 ClipContent::Html(format!("<h1>{headline}</h1>")),
@@ -409,9 +400,9 @@ pub(super) fn write_waiting(scene: &ViewScene, name: &str) {
 }
 
 /// The scene's gadgets, running and holding the data the picture shows.
-pub(super) fn start(scene: &ViewScene) -> Result<NativeLauncher, String> {
+pub(super) fn start(scene: &ViewScene) -> Result<SceneLauncher, String> {
     let source = SystemSource::stand_in(&SystemFixture::EMPTY, Vec::new());
-    let gadgets = native_rows::start(&SystemFixture::EMPTY, &source, (scene.setup)()?)?;
+    let gadgets = launcher_rows::start(&SystemFixture::EMPTY, &source, (scene.setup)()?)?;
     match &scene.opening {
         Opening::Prefix => gadgets.wait_for_view(scene.query)?,
         Opening::Shortcut { gadget, view } => gadgets.wait_for_view_to_open(gadget, view)?,

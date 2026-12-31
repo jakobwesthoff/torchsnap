@@ -1,20 +1,17 @@
 # torchsnap-gadget-host
 
-This crate holds the gadget host, the one place that owns every gadget,
-built-in and WASM alike. It registers the gadgets, starts and stops them,
-and routes searches, actions and setting changes to them. It's the top
-layer of the host logic and the only crate of it that depends on both
-kinds of gadget. You'll end up here when you change how gadgets are
-loaded, started, searched or told about their settings.
+This crate holds the gadget host, the one place that owns every gadget. It
+registers the gadgets, starts and stops them, and routes searches, actions
+and setting changes to them. It's the top layer of the host logic. You'll end
+up here when you change how gadgets are loaded, started, searched or told
+about their settings.
 
 ## How it fits together
 
 The host knows a gadget only through the `Gadget` trait of
-`torchsnap_gadget_services::host_api`. A WASM gadget arrives as a
-`WasmGadgetBridge` from `torchsnap-gadget-runtime`, a built-in one as a
-module of `torchsnap-builtin-gadgets`. `gadget_loader` registers both
-kinds: `register_builtin_gadgets` the built-in ones, and
-`load_wasm_gadgets` the WASM gadgets it finds in the gadget directories.
+`torchsnap_gadget_services::host_api`. A gadget arrives as a
+`WasmGadgetBridge` from `torchsnap-gadget-runtime`. `load_wasm_gadgets` in
+`gadget_loader` registers the gadgets it finds in the gadget directories.
 Those are the directory that ships with the app, the checkout's
 `gadgets/` in debug builds and the user's own gadget directory.
 
@@ -49,12 +46,9 @@ a failed start, look at `src/lifecycle.rs`. How often a crashed gadget is
 started again is set in `src/restart.rs`. Search, actions and views
 live on `GadgetHost` in `src/lib.rs`.
 
-To add a built-in gadget, write it in `torchsnap-builtin-gadgets` and
-register it in `register_builtin_gadgets`.
-
 To try the host without a window, run the headless example. It wires the
-same pieces the app does and answers one query on the command line. WASM
-gadgets compile in a helper process, so the example needs the helpers
+same pieces the app does and answers one query on the command line.
+Gadgets compile in a helper process, so the example needs the helpers
 built in the same cargo call:
 
 ```sh

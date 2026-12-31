@@ -232,7 +232,7 @@ site_windows! {
         ..DocsWindow::page("app-torchsnap-bangs")
     };
     docs_gallery_site_settings_clipboard: "settings-clipboard" => DocsWindow {
-        gadget_stats: clipboard_stats,
+        settings_view: clipboard_statistics,
         ..DocsWindow::page("app-torchsnap-clipboard-manager")
     };
     docs_gallery_site_settings_dictionary: "settings-dictionary" => DocsWindow {

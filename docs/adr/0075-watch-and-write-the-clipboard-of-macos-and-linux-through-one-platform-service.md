@@ -18,6 +18,8 @@ Amends [69. Name the systems a gadget runs on in a platforms key of the manifest
 
 Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
 
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md)
+
 ## Context
 
 The app had three pieces of clipboard code. The clipboard history watched

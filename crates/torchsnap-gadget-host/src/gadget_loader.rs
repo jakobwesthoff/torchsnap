@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
-use torchsnap_builtin_gadgets::clipboard;
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource, GadgetSourceKind,
@@ -15,64 +14,6 @@ use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::gadget_name::{
     ProtectedName, check_display_name, fixed_protected_names,
 };
-
-// =========================================================
-// Built-in gadgets
-// =========================================================
-
-/// Register the gadgets compiled into the binary. They are tagged
-/// `Builtin`, which the Gadgets settings panel uses to suppress the
-/// uninstall action.
-///
-/// A registration that fails is logged and recorded as a load failure,
-/// like a WASM gadget that does not load, so the other gadgets still
-/// start.
-///
-/// It registers the clipboard history by name: it is the last native gadget,
-/// so there is no table of them (header of `torchsnap-builtin-gadgets`).
-pub fn register_builtin_gadgets(
-    host: &mut crate::GadgetHost,
-    prov_ctx: &crate::ProvisioningContext,
-    system_clipboard: std::sync::Arc<
-        dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard,
-    >,
-) {
-    let outcome = host.register_with_caps::<clipboard::ClipboardGadget, _>(
-        clipboard::gadget_id(),
-        clipboard::ClipboardGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| Ok(clipboard::ClipboardGadget::new(caps, system_clipboard)),
-        GadgetSourceKind::Builtin,
-    );
-    report_builtin(
-        host,
-        clipboard::gadget_id(),
-        clipboard::metadata().label,
-        outcome,
-    );
-}
-
-/// Log a built-in gadget that did not register and keep it for Settings
-/// under `name`, the name Settings lists where the gadget has one.
-fn report_builtin(
-    host: &mut crate::GadgetHost,
-    id: &GadgetId,
-    name: &str,
-    outcome: anyhow::Result<()>,
-) {
-    let Err(error) = outcome else {
-        return;
-    };
-    torchsnap_base::record!(
-        host.console(),
-        Error,
-        "gadget.load",
-        source = format!("{:?}", GadgetSourceKind::Builtin);
-        "Could not register the built-in gadget {id}: {error:#}"
-    );
-    host.record_load_failure(crate::LoadFailure::new(name.to_owned(), None, error));
-}
 
 // =========================================================
 // WASM Gadget Loader

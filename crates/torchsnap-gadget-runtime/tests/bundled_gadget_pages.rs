@@ -11,14 +11,17 @@ use std::path::Path;
 use torchsnap_base::settings::page::{ActionStyle, Item, SettingsPage};
 use torchsnap_gadget_manifest::Manifest;
 
-fn page_of(gadget: &str) -> SettingsPage {
+fn manifest_of(gadget: &str) -> Manifest {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../gadgets")
         .join(gadget)
         .join("manifest.toml");
     let source = std::fs::read_to_string(&path).expect("the bundled manifest reads");
-    Manifest::parse(&source)
-        .unwrap_or_else(|error| panic!("{gadget}: {error:#}"))
+    Manifest::parse(&source).unwrap_or_else(|error| panic!("{gadget}: {error:#}"))
+}
+
+fn page_of(gadget: &str) -> SettingsPage {
+    manifest_of(gadget)
         .settings_page
         .unwrap_or_else(|| panic!("{gadget} declares a settings page"))
 }
@@ -102,6 +105,8 @@ fn the_clipboard_page_has_the_controls_of_its_react_panel() {
         item,
         Item::Shortcut { key, .. } if key == "shortcut.open-clipboard"
     )));
+    let shortcuts = manifest_of("app-torchsnap-clipboard-manager").shortcuts;
+    assert_eq!(shortcuts["open-clipboard"].default, "CmdOrCtrl+Shift+V");
     assert!(items.iter().any(|item| matches!(
         item,
         Item::Toggle { key, .. } if key == "bring_to_front_on_paste"

@@ -12,10 +12,10 @@ component is compiled and cached.
 
 To the host, a WASM gadget is a `bridge::WasmGadgetBridge`. The bridge
 implements the `Gadget` trait of `torchsnap_gadget_services::host_api`,
-so the host treats it like a built-in gadget. It compiles the component
-when the gadget is first turned on, creates an instance when the gadget
-is turned on and drops it when the gadget is turned off. Dropping the
-instance frees the gadget's memory.
+and the host knows a gadget only through that trait. The bridge compiles
+the component when the gadget is first turned on, creates an instance when
+the gadget is turned on and drops it when the gadget is turned off. Dropping
+the instance frees the gadget's memory.
 
 Compiling runs in a separate process, the compile helper from
 `torchsnap-helper-compile`, so the compiler's memory, a crash or a hang

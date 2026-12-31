@@ -85,6 +85,35 @@ fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
 }
 
 #[test]
+fn setting_defaults_of_the_manifest_are_stored_under_the_gadgets_keys() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bridge = bridge_with_manifest_extra(
+        "[settings]\nretention_days = 30\nbring_to_front = true\n",
+        tmp.path(),
+    );
+
+    let store: Arc<dyn torchsnap_base::settings::SettingsStore> = Arc::new(
+        torchsnap_base::settings::FileSettingsStore::open(
+            tmp.path().join("settings.json"),
+            torchsnap_base::settings::Durability::Unsynced,
+        )
+        .expect("opens settings"),
+    );
+    let prefix = "gadgets.minimal-gadget.";
+    let init = SettingsInit::from_store(&store, prefix);
+    Gadget::initialize_settings(&bridge, init).apply(&store, prefix);
+
+    assert_eq!(
+        store.get("gadgets.minimal-gadget.retention_days"),
+        Some(serde_json::json!(30))
+    );
+    assert_eq!(
+        store.get("gadgets.minimal-gadget.bring_to_front"),
+        Some(serde_json::json!(true))
+    );
+}
+
+#[test]
 fn a_shortcut_press_reaches_the_gadget_and_returns_its_outcome() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");

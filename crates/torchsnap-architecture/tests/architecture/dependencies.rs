@@ -291,12 +291,6 @@ const CRATE_RULES: &[CrateRule] = &[
         direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
-        name: "torchsnap-builtin-gadgets",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
         name: "torchsnap-gadget-host",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
@@ -376,8 +370,8 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 /// directly, which is the layering of ADR 86: `base` (with the console and
 /// the settings) at the bottom, `storage` above it, then
 /// `gadget-services` (the host contract, the gadget sources, the
-/// capabilities, images and network), the runtime and the built-in gadgets
-/// and, on top of all, the gadget host. `updates`, `control` and `install`
+/// capabilities, images and network), the runtime and, on top of all, the
+/// gadget host. `updates`, `control` and `install`
 /// are leaves that nothing in the family depends on. A crate
 /// may not depend on one that sits above it, and a dependency that is not
 /// listed is a new edge that needs a decision.
@@ -421,22 +415,9 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "torchsnap-builtin-gadgets",
-        &[
-            "torchsnap-base",
-            "torchsnap-gadget-manifest",
-            "torchsnap-gadget-services",
-            "torchsnap-gadget-ui",
-            "torchsnap-storage",
-            "torchsnap-ui-kit",
-        ],
-    ),
-    (
         "torchsnap-gadget-host",
         &[
             "torchsnap-base",
-            // The gadget loader registers the built-in gadgets.
-            "torchsnap-builtin-gadgets",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-runtime",
             "torchsnap-gadget-services",

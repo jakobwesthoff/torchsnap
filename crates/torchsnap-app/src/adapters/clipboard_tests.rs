@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use torchsnap_platform::fake::Fake;
 
@@ -34,19 +34,17 @@ fn every_format() -> (Vec<ClipContent>, Vec<platform::ClipContent>) {
     )
 }
 
-fn clipboard_of(fake: &Fake) -> PlatformClipboard {
-    PlatformClipboard(fake.platform().clipboard)
-}
-
 /// Starts a watch on `fake` that keeps every change it reports.
 fn watched(fake: &Fake) -> (WatchHandle, Arc<Mutex<Vec<ClipboardChange>>>) {
     let changes: Arc<Mutex<Vec<ClipboardChange>>> = Arc::default();
     let into = Arc::clone(&changes);
-    let watch = clipboard_of(fake)
-        .watch(Box::new(move |change| {
+    let watch = watch(
+        fake.platform().clipboard.as_ref(),
+        Box::new(move |change| {
             into.lock().expect("not poisoned").push(change);
-        }))
-        .expect("the fake watches");
+        }),
+    )
+    .expect("the fake watches");
     (watch, changes)
 }
 
@@ -152,15 +150,15 @@ fn a_write_hands_the_platform_every_format_and_each_mark() {
     let (core, platform) = every_format();
 
     for (own_write, concealed) in [(true, false), (false, true)] {
-        clipboard_of(&fake)
-            .write(
-                core.clone(),
-                &WriteMarks {
-                    own_write,
-                    concealed,
-                },
-            )
-            .expect("the fake writes");
+        write(
+            fake.platform().clipboard.as_ref(),
+            core.clone(),
+            &WriteMarks {
+                own_write,
+                concealed,
+            },
+        )
+        .expect("the fake writes");
 
         let written = fake.state().clipboard.clone().expect("a write arrived");
         assert_eq!(written.contents, platform);
@@ -179,15 +177,13 @@ fn a_clipboard_that_fails_keeps_the_platforms_error() {
     let fake = Fake::new();
     fake.fail("Clipboard::watch");
     fake.fail("Clipboard::write");
-    let clipboard = clipboard_of(&fake);
+    let clipboard = fake.platform().clipboard;
 
     let errors = [
-        clipboard
-            .watch(Box::new(|_| {}))
+        watch(clipboard.as_ref(), Box::new(|_| {}))
             .map(drop)
             .expect_err("the watch fails"),
-        clipboard
-            .write(every_format().0, &WriteMarks::default())
+        write(clipboard.as_ref(), every_format().0, &WriteMarks::default())
             .expect_err("the write fails"),
     ];
 

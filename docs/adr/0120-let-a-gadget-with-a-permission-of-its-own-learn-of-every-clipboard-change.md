@@ -14,6 +14,8 @@ Amends [75. Watch and write the clipboard of macOS and Linux through one platfor
 
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
+Amended by [122. Write the clipboard history as a WASM gadget that starts empty](0122-write-the-clipboard-history-as-a-wasm-gadget-that-starts-empty.md)
+
 ## Context
 
 A clipboard history keeps what the user copies. As a gadget, it has to hear
@@ -36,8 +38,8 @@ itself. The event carries no user interaction.
 
 **One watch and one queue for all.** For these gadgets the host keeps one
 watch of the system's clipboard, open only while one of them subscribes. The
-built-in clipboard history keeps its own. The host keeps one queue of copies
-for the gadgets, and they share the bytes of a copy.
+host keeps one queue of copies for the gadgets, and they share the bytes of a
+copy.
 
 **What never arrives.** Content that an app marks as secret (`concealed`),
 as password managers can, and copies that Torchsnap or a gadget wrote with

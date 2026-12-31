@@ -5,8 +5,8 @@
 //! A launcher without a window: the smallest embedding of the core.
 //!
 //! It wires the same pieces a native launcher needs (settings store,
-//! frecency, gadget host with the built-in and WASM gadgets, the
-//! control server) and answers one query on the command line.
+//! frecency, gadget host with its gadgets, the control server) and answers
+//! one query on the command line.
 //!
 //! ```text
 //! cargo build -p torchsnap-gadget-host --example headless \
@@ -43,7 +43,6 @@ use torchsnap_base::runtime;
 use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
-use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -66,19 +65,6 @@ use torchsnap_gadget_services::host_api::host::{
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
-
-/// The clipboard of a process without a desktop.
-struct NoDesktop;
-
-impl SystemClipboard for NoDesktop {
-    fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
-        Ok(WatchHandle::new(|| {}))
-    }
-
-    fn write(&self, _contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
-        anyhow::bail!("a process without a desktop has no clipboard")
-    }
-}
 
 /// The host services of a process without windows: everything that needs
 /// a desktop says so.
@@ -408,7 +394,6 @@ fn main() -> anyhow::Result<()> {
             std::env::temp_dir(),
         ),
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context, Arc::new(NoDesktop));
     let mut sources = GadgetSources::new();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,

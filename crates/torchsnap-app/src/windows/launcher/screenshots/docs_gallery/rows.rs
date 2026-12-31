@@ -8,12 +8,12 @@
 //! launcher, the mascot and the gadgets' result rows picture.
 
 use super::gadget_rows;
-use super::native_rows::{self, NativeLauncher};
+use super::launcher_rows::{self, SceneLauncher};
 use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
 use crate::ports::launcher::ResultSource;
 use crate::ports::launcher::{IconBytes, Route};
-use crate::test_support::builtin_launcher::Setup;
+use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::hits;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
@@ -153,7 +153,7 @@ pub(super) const SEARCH: RowsScene = RowsScene::gadgets(
     "search",
     "ghost",
     gadget_rows::app_launcher,
-    |answer| gadget_rows::apps_are_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::apps_are_done(&launcher_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&GHOSTTY_SYSTEM);
@@ -162,7 +162,7 @@ pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::gadgets(
     "gadget-app-launcher",
     "app",
     gadget_rows::apps_and_panes,
-    |answer| gadget_rows::apps_and_panes_are_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::apps_and_panes_are_done(&launcher_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&APPLE_SYSTEM);
@@ -179,7 +179,7 @@ pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::gadgets(
     "gadget-system-preferences",
     "sound",
     gadget_rows::system_preferences,
-    |answer| gadget_rows::system_preferences_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::system_preferences_is_done(&launcher_rows::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&SOUND_SYSTEM);
@@ -240,7 +240,7 @@ pub(super) const GADGET_AWAKE: RowsScene = RowsScene::gadgets(
     "gadget-awake",
     "awake 4h",
     gadget_rows::awake,
-    |answer| gadget_rows::awake_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::awake_is_done(&launcher_rows::rows_of(answer)),
     Some("Awake drives Amphetamine, which runs on a Mac only"),
 );
 
@@ -248,7 +248,7 @@ pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::gadgets(
     "gadget-builtin-commands",
     "quit",
     gadget_rows::commands,
-    |answer| gadget_rows::commands_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::commands_is_done(&launcher_rows::rows_of(answer)),
     None,
 );
 
@@ -256,7 +256,7 @@ pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::gadgets(
     "gadget-system-commands",
     "light",
     gadget_rows::system_commands,
-    |answer| gadget_rows::system_commands_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::system_commands_is_done(&launcher_rows::rows_of(answer)),
     Some("only some Linux desktops have the command the scene shows"),
 );
 
@@ -264,7 +264,7 @@ pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
     "gadget-bangs",
     "torchsnap !gh",
     gadget_rows::bangs,
-    |answer| gadget_rows::bangs_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::bangs_is_done(&launcher_rows::rows_of(answer)),
     None,
 );
 
@@ -272,7 +272,7 @@ pub(super) const GADGET_OPEN_URL: RowsScene = RowsScene::gadgets(
     "gadget-open-url",
     "torchsnap.app",
     gadget_rows::open_url,
-    |answer| gadget_rows::open_url_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::open_url_is_done(&launcher_rows::rows_of(answer)),
     None,
 );
 
@@ -280,7 +280,7 @@ pub(super) const GADGET_ZEROTIER: RowsScene = RowsScene::gadgets(
     "gadget-zerotier",
     "harbor",
     gadget_rows::zerotier,
-    |answer| gadget_rows::zerotier_is_done(&native_rows::rows_of(answer)),
+    |answer| gadget_rows::zerotier_is_done(&launcher_rows::rows_of(answer)),
     None,
 );
 
@@ -296,7 +296,7 @@ pub(super) struct RowsBackend {
     messages: Vec<SearchMessage>,
     icons: HashMap<String, IconBytes>,
     /// The gadgets that wrote the icon files the rows name.
-    gadgets: Option<NativeLauncher>,
+    gadgets: Option<SceneLauncher>,
 }
 
 impl RowsBackend {
@@ -325,7 +325,7 @@ impl RowsBackend {
 
     /// A backend that answers with `messages`, which `gadgets` sent, and
     /// draws the icon files those gadgets wrote.
-    pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: NativeLauncher) -> Self {
+    pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: SceneLauncher) -> Self {
         Self {
             messages,
             gadgets: Some(gadgets),
@@ -423,10 +423,10 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         (Err(_), None) => SystemSource::stand_in(fixture, Vec::new()),
     };
     let found = setup()
-        .and_then(|setup| native_rows::start(fixture, &source, setup))
+        .and_then(|setup| launcher_rows::start(fixture, &source, setup))
         .and_then(|gadgets| {
             let messages = gadgets.search_until(scene.query, |messages| {
-                native_rows::is_settled(messages) && done(messages)
+                launcher_rows::is_settled(messages) && done(messages)
             })?;
             Ok(RowsBackend::found_by(messages, gadgets))
         });
