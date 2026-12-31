@@ -1364,7 +1364,7 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Filesystem requested");
-                    let fs_cap = FilesystemCap::new(&permissions.read, paths)
+                    let fs_cap = FilesystemCap::new(&permissions.read, paths, &ctx.dirs.own_dirs())
                         .context("compile filesystem patterns")?;
                     let fs_cap = if permissions.pick {
                         fs_cap.with_file_picker(Arc::clone(services))

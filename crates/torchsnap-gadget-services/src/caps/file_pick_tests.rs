@@ -31,7 +31,7 @@ fn picking(
         gadget_data: tmp.path().join("gadget-data"),
         gadget_archive: tmp.path().join("gadget-archive"),
     };
-    let cap = FilesystemCap::new(&[], &resolver)
+    let cap = FilesystemCap::new(&[], &resolver, &[])
         .expect("an empty pattern list compiles")
         .with_file_picker(host.clone());
     (Arc::new(cap), host)
@@ -287,7 +287,7 @@ async fn a_cap_without_pick_refuses_to_ask() {
         gadget_data: tmp.path().join("gadget-data"),
         gadget_archive: tmp.path().join("gadget-archive"),
     };
-    let cap = Arc::new(FilesystemCap::new(&[], &resolver).expect("compiles"));
+    let cap = Arc::new(FilesystemCap::new(&[], &resolver, &[]).expect("compiles"));
 
     let refused = cap.start_pick(exts(&["txt"])).expect_err("no pick grant");
 

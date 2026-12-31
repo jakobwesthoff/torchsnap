@@ -129,7 +129,7 @@ fn provision(
                     gadget_data: gadget_data.to_path_buf(),
                     gadget_archive: PathBuf::new(),
                 };
-                let filesystem = FilesystemCap::new(&permissions.read, &paths)
+                let filesystem = FilesystemCap::new(&permissions.read, &paths, &[])
                     .expect("the filesystem patterns compile");
                 caps.filesystem = Some(Arc::new(if permissions.pick {
                     filesystem.with_file_picker(panel.clone())

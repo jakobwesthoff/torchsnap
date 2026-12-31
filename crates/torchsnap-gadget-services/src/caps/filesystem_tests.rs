@@ -479,8 +479,8 @@ fn new_compiles_patterns() {
     let ctx = ctx_for(&tmp);
     std::fs::create_dir_all(&ctx.platform.xdg_config).expect("mkdir xdg-config");
 
-    let cap =
-        FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx).expect("construction succeeds");
+    let cap = FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx, &[])
+        .expect("construction succeeds");
     assert!(!cap.allowlist.canonical_patterns.is_empty());
 }
 
@@ -708,7 +708,7 @@ fn cap_with_an_unreadable_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
     let file = ctx.platform.xdg_config.join("locked.dat");
     std::fs::write(&file, b"secret").expect("write");
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).expect("chmod");
-    let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx).expect("compile");
+    let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx, &[]).expect("compile");
     (cap, file)
 }
 
@@ -758,7 +758,7 @@ async fn an_io_failure_keeps_the_io_error_as_its_source() {
 fn cap_for_dat_files(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
     let ctx = ctx_for(tmp);
     std::fs::create_dir_all(&ctx.platform.xdg_config).expect("mkdir config");
-    let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx).expect("compile");
+    let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx, &[]).expect("compile");
     (cap, ctx.platform.xdg_config.clone())
 }
 
@@ -1119,4 +1119,226 @@ async fn a_refused_open_takes_no_place() {
         .map(|_| open(&cap, &file).expect("every place is still free"))
         .collect();
     assert_eq!(held.len(), MAX_OPEN_READERS);
+}
+
+// ─── Torchsnap's own files ─────────────────────────────
+
+/// A home folder with Torchsnap's own directories in it and a gadget that
+/// may read all of the home folder.
+struct HomeWithTorchsnap {
+    home: PathBuf,
+    own_dirs: Vec<OwnDir>,
+    paths: GadgetPaths,
+}
+
+impl HomeWithTorchsnap {
+    fn below(root: &Path) -> Self {
+        let home = root.join("home");
+        let data = home.join("data/app.torchsnap");
+        let paths = GadgetPaths {
+            platform: std::sync::Arc::new(PlatformPaths {
+                home: home.clone(),
+                xdg_config: home.join("config"),
+                xdg_data: home.join("data"),
+            }),
+            gadget_data: data.join("gadget-home/the-gadget"),
+            gadget_archive: data.join("gadgets/the-gadget.torchsnap"),
+        };
+        let own_dirs = vec![
+            OwnDir::Data(data),
+            OwnDir::Config(home.join("config/app.torchsnap")),
+            OwnDir::Cache(home.join("cache/app.torchsnap")),
+            OwnDir::Logs(home.join("state/app.torchsnap")),
+        ];
+        std::fs::create_dir_all(&home).expect("create the home folder");
+        Self {
+            home,
+            own_dirs,
+            paths,
+        }
+    }
+
+    fn cap(&self) -> FilesystemCap {
+        FilesystemCap::new(&["${home}/**".into()], &self.paths, &self.own_dirs).expect("compile")
+    }
+
+    /// Writes a file at `path` below the home folder.
+    fn put(&self, path: impl AsRef<Path>) -> PathBuf {
+        let file = self.home.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("create the folder");
+        std::fs::write(&file, b"contents").expect("write the file");
+        file
+    }
+}
+
+const HISTORY: &str = "data/app.torchsnap/gadget-home/clipboard/sql/storage.sqlite3";
+
+fn assert_kept_out(cap: &FilesystemCap, file: &Path) {
+    let error = read(cap, file).expect_err("the file belongs to Torchsnap");
+    assert_eq!(
+        error.to_string(),
+        "path not permitted: the path lies in Torchsnap's own files",
+        "{}",
+        file.display()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wide_pattern_reads_no_other_gadgets_database() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let database = torchsnap.put(HISTORY);
+
+    assert_kept_out(&torchsnap.cap(), &database);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_and_asking_about_an_own_file_is_refused_like_reading_it() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let database = torchsnap.put(HISTORY);
+    let cap = torchsnap.cap();
+    let path = database.to_str().expect("UTF-8");
+
+    let opened = open(&cap, &database);
+    let metadata = cap.metadata(path);
+    let exists = cap.file_exists(path);
+
+    assert!(
+        matches!(opened, Err(FilesystemCapError::Denied(_))),
+        "{opened:?}"
+    );
+    assert!(
+        matches!(metadata, Err(FilesystemCapError::Denied(_))),
+        "{metadata:?}"
+    );
+    assert!(!exists);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_cache_and_log_are_kept_out_too() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let cap = torchsnap.cap();
+
+    let read_anyway: Vec<_> = [
+        "config/app.torchsnap/settings.json",
+        "cache/app.torchsnap/icons/a.webp",
+        "state/app.torchsnap/torchsnap.log",
+    ]
+    .into_iter()
+    .filter(|own| read(&cap, &torchsnap.put(own)).is_ok())
+    .collect();
+
+    assert_eq!(read_anyway, Vec::<&str>::new());
+}
+
+/// The cap is built when the gadget loads, and a directory such as the
+/// log's can appear after that.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_directory_created_after_the_cap_is_kept_out() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let cap = torchsnap.cap();
+
+    let log = torchsnap.put("state/app.torchsnap/torchsnap.log");
+
+    assert_kept_out(&cap, &log);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_symlink_leads_to_no_own_file() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let database = torchsnap.put(HISTORY);
+    let link = torchsnap.home.join("notes.txt");
+    symlink(&database, &link).expect("symlink");
+
+    assert_kept_out(&torchsnap.cap(), &link);
+}
+
+/// A data directory that is itself a link, as one moved to another volume.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_directory_behind_a_symlink_is_kept_out_under_both_names() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let moved = torchsnap.put("volume/torchsnap/gadget-home/clipboard/sql/storage.sqlite3");
+    std::fs::create_dir_all(torchsnap.home.join("data")).expect("mkdir");
+    symlink(
+        torchsnap.home.join("volume/torchsnap"),
+        torchsnap.home.join("data/app.torchsnap"),
+    )
+    .expect("symlink");
+    let cap = torchsnap.cap();
+
+    assert_kept_out(&cap, &moved);
+    assert_kept_out(&cap, &torchsnap.home.join(HISTORY));
+}
+
+/// A cache folder linked to a volume that is not mounted: the host cannot
+/// tell which files would lie in it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_own_directory_that_cannot_be_resolved_refuses_the_read() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let file = torchsnap.put("notes.txt");
+    std::fs::create_dir_all(torchsnap.home.join("cache")).expect("mkdir");
+    symlink(
+        torchsnap.home.join("not-mounted"),
+        torchsnap.home.join("cache/app.torchsnap"),
+    )
+    .expect("symlink");
+
+    assert_kept_out(&torchsnap.cap(), &file);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gadget_reads_its_own_state_and_package() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let state = torchsnap.put(torchsnap.paths.gadget_data.join("sql/storage.sqlite3"));
+    let package = torchsnap.put(&torchsnap.paths.gadget_archive);
+    let cap = torchsnap.cap();
+
+    read(&cap, &state).expect("the gadget's own state");
+    read(&cap, &package).expect("the gadget's own package");
+}
+
+/// A gadget without a package on disk has an empty path for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gadget_without_a_package_on_disk_gets_no_further() {
+    let tmp = TempDir::new().expect("tempdir");
+    let mut torchsnap = HomeWithTorchsnap::below(tmp.path());
+    torchsnap.paths.gadget_archive = PathBuf::new();
+    let database = torchsnap.put(HISTORY);
+
+    assert_kept_out(&torchsnap.cap(), &database);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_users_files_beside_the_own_directories_stay_readable() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let cap = torchsnap.cap();
+
+    for file in [
+        "notes.txt",
+        "data/app.torchsnap-notes/a.txt",
+        "data/other/b.txt",
+    ] {
+        read(&cap, &torchsnap.put(file)).unwrap_or_else(|error| panic!("{file}: {error}"));
+    }
+}
+
+/// The user's choice is the grant, for Torchsnap's log as for any file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_own_file_opens() {
+    let tmp = TempDir::new().expect("tempdir");
+    let torchsnap = HomeWithTorchsnap::below(tmp.path());
+    let log = torchsnap.put("state/app.torchsnap/torchsnap.log");
+
+    torchsnap.cap().open_picked(&log).expect("the picked file");
 }

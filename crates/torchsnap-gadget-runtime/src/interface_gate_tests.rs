@@ -67,7 +67,7 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
         ))),
         http: Some(Arc::new(HttpCap::new(vec![]))),
         filesystem: Some(Arc::new(
-            FilesystemCap::new(&[], &*paths).expect("test filesystem cap"),
+            FilesystemCap::new(&[], &*paths, &[]).expect("test filesystem cap"),
         )),
         command: Some(Arc::new(CommandCap::from_compiled_rules(
             vec![],

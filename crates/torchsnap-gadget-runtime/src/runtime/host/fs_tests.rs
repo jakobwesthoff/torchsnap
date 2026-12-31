@@ -15,7 +15,7 @@ fn state_with_an_empty_allowlist(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);
     edit_caps(&mut state, |caps| {
         caps.filesystem = Some(std::sync::Arc::new(
-            FilesystemCap::new(&[], &ParseTimeResolver).expect("no patterns compile"),
+            FilesystemCap::new(&[], &ParseTimeResolver, &[]).expect("no patterns compile"),
         ));
     });
     state
@@ -153,7 +153,7 @@ async fn the_same_file_reads_in_gadget_events_update_and_in_a_view_call() {
     let pattern = file.to_str().expect("utf-8 path").to_owned();
     edit_caps(&mut state, |caps| {
         caps.filesystem = Some(std::sync::Arc::new(
-            FilesystemCap::new(&[pattern], &ParseTimeResolver).expect("compiles"),
+            FilesystemCap::new(&[pattern], &ParseTimeResolver, &[]).expect("compiles"),
         ));
     });
 
@@ -217,7 +217,7 @@ fn state_with_a_file(collector: &Collector) -> (GadgetState, tempfile::TempDir, 
     let pattern = path.clone();
     edit_caps(&mut state, |caps| {
         caps.filesystem = Some(std::sync::Arc::new(
-            FilesystemCap::new(&[pattern], &ParseTimeResolver).expect("compiles"),
+            FilesystemCap::new(&[pattern], &ParseTimeResolver, &[]).expect("compiles"),
         ));
     });
     (state, tmp, path)
@@ -388,7 +388,7 @@ mod pick {
                     .expect("the test listens");
             },
         )));
-        let cap = FilesystemCap::new(&[], &ParseTimeResolver).expect("no patterns compile");
+        let cap = FilesystemCap::new(&[], &ParseTimeResolver, &[]).expect("no patterns compile");
         let cap = if pick {
             cap.with_file_picker(host.clone())
         } else {

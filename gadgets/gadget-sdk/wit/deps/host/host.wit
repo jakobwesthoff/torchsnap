@@ -766,8 +766,10 @@ interface launchables {
 /// 2. Canonicalizes the path via `std::fs::canonicalize`, which
 ///    resolves symlinks all the way to the real target.
 /// 3. Matches the canonicalized real path against the manifest's
-///    canonicalized `GlobSet`. A match means "allowed"; anything
-///    else is `denied`.
+///    canonicalized `GlobSet`. A path that matches none is `denied`.
+/// 4. Refuses a path in Torchsnap's own directories (data, settings,
+///    cache and log) with `denied`, whatever the patterns say. The
+///    gadget's own `${gadget-data}` and `${gadget-archive}` are exempt.
 ///
 /// The canonicalization step is what makes "follow symlinks" safe:
 /// a symlink located inside an allowed pattern that points outside
@@ -785,8 +787,8 @@ interface filesystem {
   /// category names.
   variant fs-error {
     /// The request path validates and exists, but is not covered by
-    /// the gadget's manifest allowlist. Message is the request path
-    /// (post-canonicalization) for diagnostics.
+    /// the gadget's manifest allowlist or lies in Torchsnap's own
+    /// directories. The message says which, without naming the path.
     denied(string),
     /// The request path was syntactically rejected before I/O —
     /// non-absolute, contained `..`/`.`/`//` segments, was empty,
@@ -871,8 +873,7 @@ interface filesystem {
   read: func(path: string) -> result<list<u8>, fs-error>;
 
   /// Probe whether `path` is readable by this gadget. Returns
-  /// `true` when the path exists and is covered by the manifest
-  /// allowlist; `false` for *all* other reasons (path missing,
+  /// `true` when the path exists and `read` would not deny it; `false` for *all* other reasons (path missing,
   /// path denied, syntactically invalid, I/O error). The conflated
   /// `false` is intentional — it lets a gadget walk a list of
   /// candidate paths and pick the first usable one without

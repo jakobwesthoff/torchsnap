@@ -18,7 +18,8 @@
 // both have been resolved through symlinks; this is what
 // makes "follow symlinks" safe, since a symlink inside an
 // allowed location pointing outside the allow set is rejected
-// after canonicalization.
+// after canonicalization. Torchsnap's own directories stay out of
+// reach whatever the patterns say (`OwnFiles`).
 //
 // The file read and `std::fs::canonicalize` block the OS
 // thread, so the public methods wrap the I/O in
@@ -31,10 +32,12 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use crate::caps::file_pick::FilePicker;
+use crate::gadget_source::path_safety::{Containment, lies_within};
 
 use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::fs_read::{self, FileReadError};
 use torchsnap_base::paths::{PathResolver, Platform, is_for_other_system};
 use torchsnap_base::time::unix_ms;
@@ -163,6 +166,8 @@ struct FsAllowlist {
     globset: GlobSet,
     #[allow(dead_code)]
     canonical_patterns: Vec<String>,
+    /// Torchsnap's own files, which no pattern reaches.
+    own_files: OwnFiles,
     /// Where the files of the paths a gadget names are on disk.
     location: Box<dyn DiskLocation>,
 }
@@ -171,6 +176,46 @@ impl FsAllowlist {
     /// The path on disk that a gadget's `path` names.
     fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path> {
         self.location.on_disk(path)
+    }
+}
+
+/// Torchsnap's own directories and the parts of them that belong to the
+/// gadget.
+///
+/// The own directories hold the state of every other gadget, such as the
+/// clipboard history with what the user copied, and the app's settings and
+/// log. A wide pattern such as `${home}/**` covers them, while the install
+/// review shows it as files of the user.
+#[derive(Debug, Default)]
+struct OwnFiles {
+    directories: Vec<PathBuf>,
+    /// The gadget's state directory and its package.
+    of_the_gadget: Vec<PathBuf>,
+}
+
+impl OwnFiles {
+    fn for_gadget(own_dirs: &[OwnDir], resolver: &impl PathResolver) -> Self {
+        Self {
+            directories: own_dirs.iter().map(|own| own.path().into()).collect(),
+            of_the_gadget: ["gadget-data", "gadget-archive"]
+                .into_iter()
+                .filter_map(|name| resolver.resolve(name))
+                .map(Path::to_path_buf)
+                .collect(),
+        }
+    }
+
+    /// Whether `path` belongs to Torchsnap and not to the gadget.
+    /// Where that cannot be established for an own directory, it does.
+    fn keep_out(&self, path: &Path) -> bool {
+        let lies_in = |area: &PathBuf| lies_within(path, area);
+        self.directories
+            .iter()
+            .any(|own| lies_in(own) != Containment::Outside)
+            && !self
+                .of_the_gadget
+                .iter()
+                .any(|area| lies_in(area) == Containment::Inside)
     }
 }
 
@@ -238,8 +283,16 @@ impl FilesystemCap {
     /// patterns into a capability. Each pattern is substituted
     /// via the resolver, canonicalized, and compiled into a
     /// `GlobSet`.
-    pub fn new(patterns: &[String], resolver: &impl PathResolver) -> anyhow::Result<Self> {
-        let allowlist = compile_fs_patterns(patterns, resolver)?;
+    ///
+    /// `own_dirs` are Torchsnap's own directories. No pattern reaches into
+    /// them, except to the gadget's own state and package.
+    pub fn new(
+        patterns: &[String],
+        resolver: &impl PathResolver,
+        own_dirs: &[OwnDir],
+    ) -> anyhow::Result<Self> {
+        let mut allowlist = compile_fs_patterns(patterns, resolver)?;
+        allowlist.own_files = OwnFiles::for_gadget(own_dirs, resolver);
         Ok(Self::with(allowlist))
     }
 
@@ -506,6 +559,7 @@ fn compile_fs_patterns(
     Ok(FsAllowlist {
         globset,
         canonical_patterns,
+        own_files: OwnFiles::default(),
         location: Box::new(AsNamed),
     })
 }
@@ -619,6 +673,12 @@ fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, Files
         // what a person typed, and the text reaches the log file.
         return Err(FilesystemCapError::Denied(
             "the path is outside the paths the gadget may use".into(),
+        ));
+    }
+
+    if allowlist.own_files.keep_out(&canonical) {
+        return Err(FilesystemCapError::Denied(
+            "the path lies in Torchsnap's own files".into(),
         ));
     }
 

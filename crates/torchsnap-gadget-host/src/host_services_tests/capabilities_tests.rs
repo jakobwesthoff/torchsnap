@@ -147,6 +147,46 @@ async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
     assert!(fixture.services.calls().is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_filesystem_cap_keeps_out_of_torchsnaps_own_directories() {
+    let fixture = fixture();
+    let context = fixture.context();
+    let data = context.dirs.app_data_dir.clone();
+    let database = data.join("gadget-home/other/sql/storage.sqlite3");
+    std::fs::create_dir_all(database.parent().expect("a parent")).expect("create the folder");
+    std::fs::write(&database, b"contents").expect("write the database");
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("reader"),
+        &[CapRequest::Filesystem {
+            permissions: FsPermissionsDef {
+                read: vec![format!("{}/**", data.display())],
+                pick: false,
+            },
+        }],
+        &context,
+        &fixture.services(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let refused = caps
+        .filesystem
+        .as_ref()
+        .expect("filesystem cap")
+        .read_file(database.to_str().expect("UTF-8"), false);
+
+    assert!(
+        matches!(
+            refused,
+            Err(torchsnap_gadget_services::caps::FilesystemCapError::Denied(
+                _
+            ))
+        ),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
     let fixture = fixture();

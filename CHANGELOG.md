@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A gadget can no longer read Torchsnap's own files, such as the settings, the
+  log or the data of another gadget, even when its file permission covers the
+  folder they are in, as `${home}/**` does. Its own data and its own package
+  stay readable, and so does a file you pick yourself.
+
 ## [0.19.0-beta.1] - 2026-12-30
 
 ### Added

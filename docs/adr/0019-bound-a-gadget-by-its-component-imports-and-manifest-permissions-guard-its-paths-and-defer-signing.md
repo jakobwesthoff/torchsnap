@@ -12,6 +12,8 @@ Amended by [21. Run commands only as the manifest rules grant, bind them to what
 
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [114. Keep Torchsnap's own files out of the filesystem permission](0114-keep-torchsnap-s-own-files-out-of-the-filesystem-permission.md)
+
 ## Context
 
 A user installs a `.torchsnap` archive downloaded from the internet (ADR 18).

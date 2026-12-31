@@ -48,7 +48,8 @@ wit_error! {
     #[non_exhaustive]
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum FsError {
-        /// The path is not covered by the manifest's allowlist.
+        /// The path is not covered by the manifest's allowlist, or it lies in
+        /// Torchsnap's own folders.
         Denied(path: String) => "path not permitted: {path}",
         /// The path is empty, relative, or has `..`, `.` or `//` segments.
         InvalidPath(why: String) => "invalid path: {why}",

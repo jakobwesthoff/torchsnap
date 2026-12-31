@@ -293,7 +293,7 @@ fn provision(
             // path.
             CapRequest::Filesystem { .. } => {
                 caps.filesystem = Some(Arc::new(
-                    FilesystemCap::new(&[], &ParseTimeResolver)
+                    FilesystemCap::new(&[], &ParseTimeResolver, &[])
                         .expect("an empty allowlist compiles"),
                 ));
             }
