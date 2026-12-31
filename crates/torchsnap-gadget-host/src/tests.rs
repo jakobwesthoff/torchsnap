@@ -1499,7 +1499,7 @@ pub(crate) mod setting_dispatch {
 
     use super::*;
     use torchsnap_gadget_runtime::runtime::clock::{Clock, FakeClock};
-    use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, notes_of};
+    use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, NotRunning, notes_of};
 
     // ---------------------------------------------------
     // Recording gadget with one-shot gates
@@ -1580,6 +1580,8 @@ pub(crate) mod setting_dispatch {
         enables: AtomicUsize,
         disables: AtomicUsize,
         setting_changes: Mutex<Vec<(String, serde_json::Value)>>,
+        /// `enable()` panics after its gate.
+        panic_on_enable: bool,
         /// A `setting_changed` for this key panics after recording it.
         panic_on_setting: Option<&'static str>,
         /// `disable()` panics after recording the call.
@@ -1621,6 +1623,7 @@ pub(crate) mod setting_dispatch {
             Self {
                 id: gid("recorder"),
                 fail_enable: false,
+                panic_on_enable: false,
                 enables: AtomicUsize::new(0),
                 disables: AtomicUsize::new(0),
                 setting_changes: Mutex::new(Vec::new()),
@@ -1714,6 +1717,9 @@ pub(crate) mod setting_dispatch {
             self.begin("enable-start");
             pass(&self.enable_gate);
             self.end("enable-end");
+            if self.panic_on_enable {
+                panic!("gadget bug in enable");
+            }
             if self.fail_enable {
                 anyhow::bail!("no display");
             }
@@ -1958,18 +1964,15 @@ pub(crate) mod setting_dispatch {
     #[test]
     fn a_launch_start_keeps_what_turning_a_gadget_on_clears() {
         let f = fixture(RecordingGadget::default(), true);
-        f.status.crashed(&gid("recorder"), "unreachable".into());
         f.status.set_problem(&gid("recorder"), Some("stale".into()));
 
         f.slot.start();
-        assert_eq!(f.status.crashes().len(), 1);
         assert_eq!(f.status.problems().len(), 1);
 
         f.slot
             .submit(SlotChange::Enabled, serde_json::Value::Bool(false));
         f.slot
             .submit(SlotChange::Enabled, serde_json::Value::Bool(true));
-        assert!(f.status.crashes().is_empty());
         assert!(f.status.problems().is_empty());
     }
 
@@ -2330,6 +2333,58 @@ pub(crate) mod setting_dispatch {
         assert_eq!(f.enables(), 1);
         assert_eq!(f.disables(), 1);
         assert!(!f.slot.is_active());
+    }
+
+    /// Why the gadget of `f` does not run, as its status says it.
+    fn not_running(f: &Fixture) -> Option<NotRunning> {
+        let records = f.status.subscribe();
+        let record = records.borrow().get(f.gadget.id()).cloned();
+        record.and_then(|record| record.not_running)
+    }
+
+    #[test]
+    fn a_gadgets_status_says_that_it_starts_for_as_long_as_enable_runs() {
+        for way in ["launch", "switch", "restart", "retry"] {
+            let (gadget, gate) = RecordingGadget::default().with_enable_gate();
+            let (f, change, value) = match way {
+                "launch" => (fixture(gadget, true), SlotChange::Start, json!(null)),
+                "switch" => (fixture(gadget, false), SlotChange::Enabled, json!(true)),
+                "restart" => {
+                    let f = fixture(gadget, true).already_running();
+                    f.slot.restart_due.store(true, Ordering::SeqCst);
+                    (f, SlotChange::Restart, json!(null))
+                }
+                _ => {
+                    let f = fixture(gadget, true);
+                    f.status
+                        .failed_to_start(f.gadget.id(), "no clipboard".into());
+                    (f, SlotChange::Enabled, json!(true))
+                }
+            };
+
+            let starting = f.submit_on_thread(change, value);
+            gate.wait_until_started();
+            assert_eq!(not_running(&f), Some(NotRunning::Starting), "{way}");
+            gate.release();
+            starting.join().expect("the start thread ends");
+
+            assert_eq!(not_running(&f), None, "{way}");
+        }
+    }
+
+    #[test]
+    fn a_start_that_panics_leaves_no_gadget_starting() {
+        let f = fixture(
+            RecordingGadget {
+                panic_on_enable: true,
+                ..RecordingGadget::default()
+            },
+            true,
+        );
+
+        f.slot.start();
+
+        assert_eq!(not_running(&f), None);
     }
 
     // A switch and a setting change land in one queue; whichever

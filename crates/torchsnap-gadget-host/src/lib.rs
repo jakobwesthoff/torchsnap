@@ -574,6 +574,9 @@ impl GadgetSlot {
                 })
             }));
             self.note_start();
+            // Here and not where `enable()` returns, so a panic in it leaves
+            // no gadget starting.
+            self.status.start_ended(self.gadget.id());
             if let Err(payload) = outcome {
                 torchsnap_base::record!(
                     self.console.for_gadget(self.gadget.id().as_str()),

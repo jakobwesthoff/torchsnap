@@ -5,6 +5,7 @@
 //! Registered gadgets: their start and their crash.
 
 use super::super::tests::MockGadget;
+use super::super::tests::setting_dispatch::wait_until;
 use super::super::*;
 use super::built_gadget::registered_from;
 use super::support::*;
@@ -122,13 +123,9 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
             release: std::sync::Mutex::new(release_rx),
         }));
     }
-    let (started_tx, started) = std::sync::mpsc::channel();
-    let mut records = fixture.host.status();
-    torchsnap_base::runtime::spawn(async move {
-        while records.changed().await.is_ok() {
-            torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
-        }
-    });
+    let records = fixture.host.status();
+    // A record says that its gadget starts and goes with the start.
+    let started = |id: &str| !records.borrow().contains_key(&gid(id));
     fixture.host.initialize_and_start();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
@@ -139,9 +136,9 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
 
     // The second gadget's start ends first.
     releases[1].send(()).expect("the start waits");
-    started.recv_timeout(wait).expect("the second one runs");
+    wait_until("the second one runs", || started("second"));
     releases[0].send(()).expect("the start waits");
-    started.recv_timeout(wait).expect("the first one runs");
+    wait_until("the first one runs", || started("first"));
 
     let (owner, _) = find_prefix_match(&host.slots, "!x").expect("someone owns it");
     assert_eq!(owner.id(), "first");

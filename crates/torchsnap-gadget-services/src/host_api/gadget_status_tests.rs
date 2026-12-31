@@ -22,10 +22,15 @@ fn a_change_wakes_the_subscribers_only_when_a_record_differs() {
     };
     let id = gid("broken");
 
-    status.starting(&id);
     status.turned_off(&id);
     status.set_problem(&id, None);
+    status.start_ended(&id);
     assert!(!woke(), "nothing to clear");
+
+    status.starting(&id);
+    assert!(woke());
+    status.start_ended(&id);
+    assert!(woke());
 
     status.failed_to_start(&id, "no clipboard".into());
     assert!(woke());
@@ -68,6 +73,7 @@ fn full_record(status: &GadgetStatusStore, id: &GadgetId, reason: &NotRunning) {
     match reason {
         NotRunning::FailedToStart(text) => status.failed_to_start(id, text.clone()),
         NotRunning::Crashed(cause) => status.crashed(id, cause.clone()),
+        NotRunning::Starting => status.starting(id),
     }
     status.set_problem(id, Some("token expired".into()));
     status.set_host_note(id, HostNoteKind::SlowCall, "slow".into(), &console);
@@ -88,18 +94,13 @@ fn each_step_clears_its_own_part_of_the_record() {
     let failed = NotRunning::FailedToStart("no clipboard".into());
     let crashed = NotRunning::Crashed("unreachable".into());
 
-    // Each row: a reason, and what turning on, starting and turning off leave of it.
-    for (reason, after_turn_on, after_start, after_turn_off) in [
-        (&failed, Some(failed.clone()), None, None),
-        (&crashed, None, Some(crashed.clone()), None),
-    ] {
+    for reason in [&failed, &crashed] {
         let full = record_after(reason, |_, _| {});
         assert_eq!(full.not_running.as_ref(), Some(reason));
 
         assert_eq!(
             record_after(reason, GadgetStatusStore::turned_on),
             GadgetStatus {
-                not_running: after_turn_on,
                 problem: None,
                 ..full.clone()
             }
@@ -107,14 +108,29 @@ fn each_step_clears_its_own_part_of_the_record() {
         assert_eq!(
             record_after(reason, GadgetStatusStore::starting),
             GadgetStatus {
-                not_running: after_start,
+                not_running: Some(NotRunning::Starting),
+                ..full.clone()
+            }
+        );
+        assert_eq!(
+            record_after(reason, GadgetStatusStore::start_ended),
+            full,
+            "a failure or a crash outlasts the end of the start"
+        );
+        assert_eq!(
+            record_after(reason, |status, id| {
+                status.starting(id);
+                status.start_ended(id);
+            }),
+            GadgetStatus {
+                not_running: None,
                 ..full.clone()
             }
         );
         assert_eq!(
             record_after(reason, GadgetStatusStore::turned_off),
             GadgetStatus {
-                not_running: after_turn_off,
+                not_running: None,
                 problem: None,
                 ..full.clone()
             },

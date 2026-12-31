@@ -5,8 +5,9 @@
 // =========================================================
 // Gadget status
 //
-// What is wrong with each gadget: why it does not run, what it reported
-// itself and what the host says about it.
+// What Settings have to say about each gadget: why it does not run, such
+// as a start that is still under way, what it reported itself and what the
+// host says about it.
 // The host keeps one record per gadget, and Settings and the launcher
 // notice follow it.
 //
@@ -36,10 +37,13 @@ pub enum NotRunning {
     /// on. It is not stored, so the app starts the gadget again after its own
     /// restart.
     Crashed(String),
+    /// `enable()` runs. A failure or a crash replaces this, and otherwise
+    /// it goes when the start has ended.
+    Starting,
 }
 
-/// What is wrong with one gadget. A gadget with nothing to say has no
-/// record.
+/// What there is to say about one gadget. A gadget with nothing to say has
+/// no record.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GadgetStatus {
     pub not_running: Option<NotRunning>,
@@ -67,18 +71,6 @@ impl GadgetStatus {
         match &self.not_running {
             Some(NotRunning::Crashed(cause)) => Some(cause),
             _ => None,
-        }
-    }
-
-    fn clear_start_failure(&mut self) {
-        if self.start_failure().is_some() {
-            self.not_running = None;
-        }
-    }
-
-    fn clear_crash(&mut self) {
-        if self.crash().is_some() {
-            self.not_running = None;
         }
     }
 }
@@ -190,17 +182,26 @@ impl GadgetStatusStore {
     }
 
     /// A gadget that does not run is turned on or started again after a
-    /// crash: what an earlier run left to say about it goes.
+    /// crash: the problem an earlier run reported goes.
     pub fn turned_on(&self, gadget_id: &GadgetId) {
+        self.change(gadget_id, |status| status.problem = None);
+    }
+
+    /// `enable()` is about to run. Why the gadget did not run until now no
+    /// longer holds.
+    pub fn starting(&self, gadget_id: &GadgetId) {
         self.change(gadget_id, |status| {
-            status.clear_crash();
-            status.problem = None;
+            status.not_running = Some(NotRunning::Starting);
         });
     }
 
-    /// `enable()` is about to run. A retry in flight is not a failure.
-    pub fn starting(&self, gadget_id: &GadgetId) {
-        self.change(gadget_id, GadgetStatus::clear_start_failure);
+    /// The start has ended, however it ended.
+    pub fn start_ended(&self, gadget_id: &GadgetId) {
+        self.change(gadget_id, |status| {
+            if status.not_running == Some(NotRunning::Starting) {
+                status.not_running = None;
+            }
+        });
     }
 
     pub fn failed_to_start(&self, gadget_id: &GadgetId, reason: String) {
