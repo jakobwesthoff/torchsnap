@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 
 fn test_gadget_paths() -> GadgetPaths {
@@ -72,23 +72,6 @@ fn substitute_rejects_unterminated_variable() {
     assert!(matches!(err, ResolveError::Unterminated(_)));
 }
 
-// ─── resolve ──────────────────────────────────────────
-
-#[test]
-fn resolve_returns_correct_paths() {
-    let cap = test_cap();
-    assert_eq!(cap.resolve("home"), Some(Path::new("/home/user")));
-    assert_eq!(
-        cap.resolve("gadget-data"),
-        Some(Path::new("/data/my-gadget"))
-    );
-}
-
-#[test]
-fn resolve_returns_none_for_unknown() {
-    assert_eq!(test_cap().resolve("unknown"), None);
-}
-
 // ─── Trait object behavior ────────────────────────────
 
 #[test]
@@ -108,6 +91,8 @@ fn works_with_any_path_resolver_impl() {
     }
 
     let cap = PathResolverCap::new(Arc::new(CustomResolver));
-    assert_eq!(cap.resolve("custom"), Some(Path::new("/custom/path")));
-    assert_eq!(cap.resolve("home"), None);
+    let custom = cap.substitute_variables("${custom}/x").expect("resolve");
+    assert_eq!(custom, "/custom/path/x");
+    let err = cap.substitute_variables("${home}").unwrap_err();
+    assert!(matches!(err, ResolveError::UnknownVariable(_)));
 }

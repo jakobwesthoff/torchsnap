@@ -14,7 +14,6 @@
 // trait object.
 // =========================================================
 
-use std::path::Path;
 use std::sync::Arc;
 
 use torchsnap_base::paths::{PathResolver, ResolveError};
@@ -30,10 +29,6 @@ impl PathResolverCap {
 
     pub fn substitute_variables(&self, template: &str) -> Result<String, ResolveError> {
         self.resolver.substitute_variables(template)
-    }
-
-    pub fn resolve(&self, name: &str) -> Option<&Path> {
-        self.resolver.resolve(name)
     }
 }
 
