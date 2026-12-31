@@ -7,8 +7,14 @@
 //! for whom.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::fmt;
+use std::path::Path;
 
-use crate::limits::MAX_CHANGE_BYTES;
+use crate::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
+
+const MIB: u64 = 1024 * 1024;
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// One format the clipboard holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,6 +30,113 @@ pub enum ClipFormat {
 /// byte, which no path holds.
 pub fn encode_paths(paths: &[&str]) -> Vec<u8> {
     paths.join("\0").into_bytes()
+}
+
+/// The paths of a copy of files, from the content [`encode_paths`] writes.
+pub fn decode_paths(bytes: &[u8]) -> Result<Vec<&str>, ContentError> {
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let paths = std::str::from_utf8(bytes).map_err(|_| ContentError::NotUtf8(ClipFormat::Files))?;
+    Ok(paths.split('\0').collect())
+}
+
+/// Whether `bytes` are what `format` holds: UTF-8 for the texts, absolute
+/// paths for files, a PNG for an image.
+pub fn check(format: ClipFormat, bytes: &[u8]) -> Result<(), ContentError> {
+    match format {
+        ClipFormat::Text | ClipFormat::Html | ClipFormat::Rtf => std::str::from_utf8(bytes)
+            .map(drop)
+            .map_err(|_| ContentError::NotUtf8(format)),
+        ClipFormat::Files => decode_paths(bytes)?.into_iter().try_for_each(check_path),
+        ClipFormat::Image if bytes.starts_with(PNG_SIGNATURE) => Ok(()),
+        ClipFormat::Image => Err(ContentError::NotPng),
+    }
+}
+
+/// Other apps receive a copied path as a file URL, which takes an absolute
+/// one only.
+pub fn check_path(path: &str) -> Result<(), ContentError> {
+    if Path::new(path).is_absolute() {
+        Ok(())
+    } else {
+        Err(ContentError::RelativePath(path.to_owned()))
+    }
+}
+
+/// Whether the formats and sizes in bytes of a copy can go on the clipboard: at
+/// least one format, each once, all together within [`MAX_CHANGE_BYTES`] and a
+/// list of files within [`MAX_FILE_LIST_BYTES`].
+pub fn check_list(items: &[(ClipFormat, u64)]) -> Result<(), ContentError> {
+    if items.is_empty() {
+        return Err(ContentError::NoContent);
+    }
+    let mut total = 0_u64;
+    for (index, (format, bytes)) in items.iter().enumerate() {
+        if items[..index].iter().any(|(earlier, _)| earlier == format) {
+            return Err(ContentError::ListedTwice(*format));
+        }
+        if *format == ClipFormat::Files && *bytes > MAX_FILE_LIST_BYTES {
+            return Err(ContentError::FileListTooLarge);
+        }
+        total = total.saturating_add(*bytes);
+    }
+    if total > MAX_CHANGE_BYTES {
+        return Err(ContentError::TooLarge);
+    }
+    Ok(())
+}
+
+/// Why content cannot go on the clipboard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ContentError {
+    /// The content of a text format or of a list of files is not UTF-8.
+    NotUtf8(ClipFormat),
+    RelativePath(String),
+    NotPng,
+    ListedTwice(ClipFormat),
+    TooLarge,
+    FileListTooLarge,
+    NoContent,
+}
+
+impl fmt::Display for ContentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotUtf8(format) => write!(f, "the {} is not UTF-8", format.name()),
+            Self::RelativePath(path) => write!(f, "the path {path:?} is not absolute"),
+            Self::NotPng => f.write_str("the image is not a PNG"),
+            Self::ListedTwice(format) => {
+                write!(f, "the format {} is listed twice", format.name())
+            }
+            Self::FileListTooLarge => write!(
+                f,
+                "the list of files is larger than {} MiB",
+                MAX_FILE_LIST_BYTES / MIB
+            ),
+            Self::NoContent => f.write_str("the copy has no content"),
+            Self::TooLarge => write!(
+                f,
+                "the content is larger than {} MiB together",
+                MAX_CHANGE_BYTES / MIB
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ContentError {}
+
+impl ClipFormat {
+    /// The name in the WIT interface.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Html => "html",
+            Self::Rtf => "rtf",
+            Self::Files => "files",
+            Self::Image => "image",
+        }
+    }
 }
 
 /// The copies that wait until a subscriber has had its chance at them. One

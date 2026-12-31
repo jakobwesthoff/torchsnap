@@ -56,8 +56,16 @@ fn command_options() -> CommandOptions {
 #[test]
 fn clipboard_writes_are_recorded_in_order() {
     let fakes = fakes();
-    clipboard::write_text("one").expect("the fake takes the write");
-    clipboard::write_text("two").expect("the fake takes the write");
+    clipboard::write(
+        &[clipboard::ClipItem::text("one")],
+        clipboard::WriteMarks::default(),
+    )
+    .expect("the fake takes the write");
+    clipboard::write(
+        &[clipboard::ClipItem::text("two")],
+        clipboard::WriteMarks::default(),
+    )
+    .expect("the fake takes the write");
     assert_eq!(fakes.clipboard_text().as_deref(), Some("two"));
     let written: Vec<_> = fakes
         .clipboard_writes()
@@ -67,8 +75,8 @@ fn clipboard_writes_are_recorded_in_order() {
     assert_eq!(
         written,
         [
-            [clipboard::ClipContent::Text("one".into())],
-            [clipboard::ClipContent::Text("two".into())],
+            [(clipboard::ClipFormat::Text, b"one".to_vec())],
+            [(clipboard::ClipFormat::Text, b"two".to_vec())],
         ]
     );
 }
@@ -77,7 +85,11 @@ fn clipboard_writes_are_recorded_in_order() {
 fn a_failing_clipboard_refuses_the_write_and_keeps_nothing() {
     let fakes = fakes();
     fakes.fail_clipboard(true);
-    let error = clipboard::write_text("x").expect_err("the switch makes the write fail");
+    let error = clipboard::write(
+        &[clipboard::ClipItem::text("x")],
+        clipboard::WriteMarks::default(),
+    )
+    .expect_err("the switch makes the write fail");
     assert!(matches!(error, ClipboardError::Other(_)), "{error:?}");
     assert_eq!(fakes.clipboard_text(), None);
 }
@@ -1455,7 +1467,11 @@ fn a_directory_without_a_manifest_changes_nothing() {
 fn the_state_of_one_thread_is_invisible_to_another() {
     let fakes = fakes();
     fakes.set_setting("k", "1");
-    clipboard::write_text("mine").expect("recorded");
+    clipboard::write(
+        &[clipboard::ClipItem::text("mine")],
+        clipboard::WriteMarks::default(),
+    )
+    .expect("recorded");
     sql_storage::connection()
         .execute("CREATE TABLE t (a INTEGER)", &[])
         .expect("creates");
@@ -1481,7 +1497,11 @@ fn the_state_of_one_thread_is_invisible_to_another() {
 fn a_fresh_state_forgets_everything_the_thread_stored() {
     let fakes = fakes();
     fakes.set_setting("k", "1");
-    clipboard::write_text("mine").expect("recorded");
+    clipboard::write(
+        &[clipboard::ClipItem::text("mine")],
+        clipboard::WriteMarks::default(),
+    )
+    .expect("recorded");
     fakes.put_file("/f", b"x");
     let fakes = super::fakes();
     assert_eq!(fakes.clipboard_text(), None);
@@ -1646,7 +1666,10 @@ fn a_manifest_without_permissions_denies_every_service() {
     fakes.set_frecency(true, vec![frecency_item("a", 1)]);
 
     assert!(matches!(
-        clipboard::write_text("x"),
+        clipboard::write(
+            &[clipboard::ClipItem::text("x")],
+            clipboard::WriteMarks::default()
+        ),
         Err(ClipboardError::Other(_))
     ));
     assert!(matches!(

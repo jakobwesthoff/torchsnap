@@ -210,7 +210,11 @@ fn heuristic_mode_search(query: &str) -> QueryResponse<Command> {
 // =========================================================
 
 fn copy_method(calculation: &Calculation) -> Result<(), String> {
-    clipboard::write_text(&calculation.result).map_err(|e| format!("copy to clipboard: {e}"))?;
+    clipboard::write(
+        &[clipboard::ClipItem::text(&calculation.result)],
+        clipboard::WriteMarks::default(),
+    )
+    .map_err(|e| format!("copy to clipboard: {e}"))?;
 
     // The copy has already happened, so a failing history write
     // is logged instead of reported: the action would otherwise

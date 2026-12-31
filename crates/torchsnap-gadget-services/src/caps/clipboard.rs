@@ -11,7 +11,9 @@
 // WIT file.
 // =========================================================
 
-use crate::host_api::clipboard::{ClipContent, WriteMarks};
+use torchsnap_gadget_ui::clipboard::{ContentError, check, check_path};
+
+use crate::host_api::clipboard::{ClipContent, ClipFormat, WriteMarks};
 use crate::host_api::host::HostError;
 
 #[derive(Debug, thiserror::Error)]
@@ -59,27 +61,24 @@ impl ClipboardCap {
         contents: Vec<ClipContent>,
         marks: &WriteMarks,
     ) -> Result<(), ClipboardCapError> {
-        contents.iter().try_for_each(check)?;
+        contents
+            .iter()
+            .try_for_each(refusal_of)
+            .map_err(|error| ClipboardCapError::Refused(error.to_string()))?;
         (self.writer)(contents, marks).map_err(ClipboardCapError::BackendFailure)
     }
 }
 
 /// Other apps receive the bytes as `image/png` and the paths as file URLs,
 /// so neither may be something else.
-fn check(content: &ClipContent) -> Result<(), ClipboardCapError> {
+fn refusal_of(content: &ClipContent) -> Result<(), ContentError> {
     match content {
-        ClipContent::Image(bytes)
-            if !matches!(image::guess_format(bytes), Ok(image::ImageFormat::Png)) =>
-        {
-            Err(ClipboardCapError::Refused("the image is not a PNG".into()))
-        }
-        ClipContent::Files(paths) => match paths.iter().find(|path| !path.is_absolute()) {
-            Some(relative) => Err(ClipboardCapError::Refused(format!(
-                "the path {relative:?} is not absolute"
-            ))),
-            None => Ok(()),
-        },
-        _ => Ok(()),
+        ClipContent::Image(bytes) => check(ClipFormat::Image, bytes),
+        // A path that is not UTF-8 is as absolute as its lossy form.
+        ClipContent::Files(paths) => paths
+            .iter()
+            .try_for_each(|path| check_path(&path.to_string_lossy())),
+        ClipContent::Text(_) | ClipContent::Html(_) | ClipContent::Rtf(_) => Ok(()),
     }
 }
 

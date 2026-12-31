@@ -1174,7 +1174,11 @@ fn the_harness_lets_a_message_that_survives_pass() {
 fn a_restart_stops_the_gadget_and_starts_a_fresh_one_on_the_same_fakes() {
     fakes_fresh();
     let mut counter = testing::start::<Counter>().expect("starts");
-    crate::clipboard::write_text("kept").expect("recorded");
+    crate::clipboard::write(
+        &[crate::clipboard::ClipItem::text("kept")],
+        crate::clipboard::WriteMarks::default(),
+    )
+    .expect("recorded");
     let _ = testing::update(&mut counter, GadgetEvent::Msg(Msg::Bump));
     testing::restart(&mut counter).expect("restarts");
     assert_eq!(stops(), 1);
@@ -1190,7 +1194,11 @@ fn a_restart_stops_the_gadget_and_starts_a_fresh_one_on_the_same_fakes() {
 fn a_start_resets_the_fakes_and_stops_the_gadget_that_was_held() {
     fakes_fresh();
     let _first = testing::start::<Counter>().expect("starts");
-    crate::clipboard::write_text("old").expect("recorded");
+    crate::clipboard::write(
+        &[crate::clipboard::ClipItem::text("old")],
+        crate::clipboard::WriteMarks::default(),
+    )
+    .expect("recorded");
     let _second = testing::start::<Counter>().expect("starts again");
     assert_eq!(stops(), 1);
     assert_eq!(testing::clipboard_text(), None);

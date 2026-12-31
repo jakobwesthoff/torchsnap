@@ -134,7 +134,10 @@ impl Gadget for BangsGadget {
                 warn!("refresh failed: {e}");
                 Cmd::report_problem(format!("Refreshing the bang database failed: {e}"))
             }
-            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
+            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&url)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
             },

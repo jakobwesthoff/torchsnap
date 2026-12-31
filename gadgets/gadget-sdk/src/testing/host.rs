@@ -198,8 +198,15 @@ pub mod clipboard {
 
     use super::not_faked;
     use super::state::{self, ClipboardWrite};
+    use torchsnap_gadget_ui::clipboard as shared;
 
-    pub fn write(contents: &[ClipContent], marks: WriteMarks) -> Result<(), ClipboardError> {
+    /// The fake's [`WriteItem`], which borrows the fake's blob.
+    pub struct WriteItem<'a> {
+        pub format: ClipFormat,
+        pub content: &'a super::blobs::Blob,
+    }
+
+    pub fn write(contents: &[WriteItem<'_>], marks: WriteMarks) -> Result<(), ClipboardError> {
         state::with(|s| {
             if s.permissions.as_ref().is_some_and(|p| !p.clipboard) {
                 return Err(ClipboardError::Other(super::not_enabled("clipboard")));
@@ -210,11 +217,50 @@ pub mod clipboard {
                 )));
             }
             s.clipboard.push(ClipboardWrite {
-                contents: contents.iter().cloned().map(Into::into).collect(),
+                contents: read_copy(contents)?,
                 marks: marks.into(),
             });
             Ok(())
         })
+    }
+
+    /// The content of a write, unless the host would refuse it.
+    fn read_copy(
+        items: &[WriteItem<'_>],
+    ) -> Result<Vec<(shared::ClipFormat, Vec<u8>)>, ClipboardError> {
+        let refused = |error: shared::ContentError| ClipboardError::Other(error.to_string());
+        let sizes: Vec<_> = items
+            .iter()
+            .map(|item| (item.format.into(), item.content.size_bytes()))
+            .collect();
+        shared::check_list(&sizes).map_err(refused)?;
+        items
+            .iter()
+            .map(|item| {
+                let format = item.format.into();
+                let bytes = whole(item.content)?;
+                shared::check(format, &bytes).map_err(refused)?;
+                Ok((format, bytes))
+            })
+            .collect()
+    }
+
+    fn whole(blob: &super::blobs::Blob) -> Result<Vec<u8>, ClipboardError> {
+        let piece = torchsnap_gadget_ui::limits::MAX_READ_BYTES as u32;
+        let mut bytes = Vec::new();
+        while (bytes.len() as u64) < blob.size_bytes() {
+            let read = blob.read_at(bytes.len() as u64, piece).map_err(|error| {
+                ClipboardError::Other(crate::blobs::BlobError::from(error).to_string())
+            })?;
+            // Asking again would not end. The host's text for it.
+            if read.is_empty() {
+                return Err(ClipboardError::Other(
+                    "the content ends before its size".into(),
+                ));
+            }
+            bytes.extend(read);
+        }
+        Ok(bytes)
     }
 }
 

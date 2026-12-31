@@ -448,7 +448,10 @@ impl View for PickerView {
                 self.selected = key;
                 Cmd::none()
             }
-            Event::Msg(PickerMsg::Copy(emoji)) => match clipboard::write_text(&emoji) {
+            Event::Msg(PickerMsg::Copy(emoji)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&emoji)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("write emoji to clipboard: {error}")),
             },

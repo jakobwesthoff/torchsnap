@@ -67,14 +67,20 @@ impl Gadget for SdkRequests {
             GadgetEvent::SettingsAction(_) => fetch("settings", NOWHERE.to_owned()),
             GadgetEvent::Msg(Msg::Tick) => {
                 self.ticking = false;
-                match clipboard::write_text("ticked") {
+                match clipboard::write(
+                    &[clipboard::ClipItem::text("ticked")],
+                    clipboard::WriteMarks::default(),
+                ) {
                     Ok(()) => Cmd::none(),
                     Err(error) => Cmd::report_problem(error.to_string()),
                 }
             }
             GadgetEvent::Msg(Msg::Done(text)) if text.starts_with("fetched") => {
                 // The tests look at the clipboard for the outcome.
-                let _ = clipboard::write_text("fetched");
+                let _ = clipboard::write(
+                    &[clipboard::ClipItem::text("fetched")],
+                    clipboard::WriteMarks::default(),
+                );
                 Cmd::dismiss()
             }
             _ => Cmd::none(),

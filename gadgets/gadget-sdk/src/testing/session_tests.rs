@@ -124,7 +124,11 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Dismiss) => Cmd::dismiss(),
             Event::Msg(ChecklistMsg::Extend) => Cmd::extension("from-the-future", Vec::new()),
             Event::Msg(ChecklistMsg::Copy(text)) => {
-                crate::clipboard::write_text(&text).ok();
+                crate::clipboard::write(
+                    &[crate::clipboard::ClipItem::text(&text)],
+                    crate::clipboard::WriteMarks::default(),
+                )
+                .ok();
                 Cmd::dismiss()
             }
             Event::Msg(ChecklistMsg::Show(view)) => {
@@ -325,7 +329,11 @@ fn a_task_from_a_view_runs_and_its_message_reaches_the_view() {
 #[test]
 fn testing_open_keeps_the_fakes() {
     let tasks = testing::start::<Tasks>().expect("starts");
-    crate::clipboard::write_text("kept").ok();
+    crate::clipboard::write(
+        &[crate::clipboard::ClipItem::text("kept")],
+        crate::clipboard::WriteMarks::default(),
+    )
+    .ok();
     let _checklist = testing::open::<Checklist>(&tasks, OpenRequest::new("")).expect("opens");
     assert_eq!(testing::clipboard_text().as_deref(), Some("kept"));
 }

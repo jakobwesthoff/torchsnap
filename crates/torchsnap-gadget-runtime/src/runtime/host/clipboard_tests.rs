@@ -7,12 +7,16 @@ use super::super::test_support::{
 };
 use super::*;
 use crate::bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use torchsnap_base::blob::{Blob, BlobError, MemoryBlob, ReadBounds};
 use torchsnap_base::console::Collector;
 use torchsnap_base::console::testing::quiet_console;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::ClipboardCap;
 use torchsnap_gadget_services::host_api::host::HostError;
+use torchsnap_gadget_ui::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 const BOUNDS_GADGET_WASM: &[u8] =
     include_bytes!("../../../tests/fixtures/bounds-gadget/bounds_gadget.wasm");
@@ -22,8 +26,231 @@ const NO_MARKS: wit::WriteMarks = wit::WriteMarks {
     concealed: false,
 };
 
-fn a_text() -> Vec<wit::ClipContent> {
-    vec![wit::ClipContent::Text("text".into())]
+/// One format of a write, with a blob the gadget holds.
+fn item(state: &mut GadgetState, format: wit::ClipFormat, blob: Arc<dyn Blob>) -> wit::WriteItem {
+    wit::WriteItem {
+        format,
+        content: state.hold_blob(blob).expect("within the bound"),
+    }
+}
+
+fn bytes(bytes: &[u8]) -> Arc<dyn Blob> {
+    Arc::new(MemoryBlob::new(bytes.to_vec()))
+}
+
+fn a_text(state: &mut GadgetState) -> Vec<wit::WriteItem> {
+    vec![item(state, wit::ClipFormat::Text, bytes(b"text"))]
+}
+
+fn write(state: &mut GadgetState, contents: Vec<wit::WriteItem>) -> Result<(), Wit> {
+    state.write(contents, NO_MARKS).expect("the call goes on")
+}
+
+/// A blob that must not be read, or whose read gives no bytes.
+struct NoBytes {
+    size: u64,
+    error: Option<fn() -> BlobError>,
+}
+
+impl Blob for NoBytes {
+    fn size_bytes(&self) -> u64 {
+        self.size
+    }
+
+    fn held_bytes(&self) -> u64 {
+        0
+    }
+
+    fn read_at(&self, _: u64, _: usize, _: &ReadBounds) -> Result<Vec<u8>, BlobError> {
+        Err(self.error.expect("the host reads no byte of this blob")())
+    }
+}
+
+fn unread(size: u64) -> Arc<dyn Blob> {
+    Arc::new(NoBytes { size, error: None })
+}
+
+/// A state whose gadget may write to a clipboard that counts the writes.
+fn state_that_writes() -> (GadgetState, Arc<AtomicUsize>) {
+    let mut state = GadgetState::default_for_test();
+    state.call_stamp = Some(stamp_aged(Duration::ZERO));
+    let writes = Arc::new(AtomicUsize::new(0));
+    let written = Arc::clone(&writes);
+    edit_caps(&mut state, |caps| {
+        caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(move |_, _| {
+            written.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }))));
+    });
+    (state, writes)
+}
+
+fn refusal(result: Result<(), Wit>) -> String {
+    match result {
+        Err(Wit::Other(why)) => why,
+        other => panic!("the content is refused as `other`, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_write_the_list_rules_refuse_reads_no_blob() {
+    let (mut state, writes) = state_that_writes();
+
+    let twice = vec![
+        item(&mut state, wit::ClipFormat::Text, unread(1)),
+        item(&mut state, wit::ClipFormat::Text, unread(1)),
+    ];
+    assert_eq!(
+        refusal(write(&mut state, twice)),
+        "the format text is listed twice"
+    );
+    let large = vec![item(
+        &mut state,
+        wit::ClipFormat::Image,
+        unread(MAX_CHANGE_BYTES + 1),
+    )];
+    assert_eq!(
+        refusal(write(&mut state, large)),
+        "the content is larger than 512 MiB together"
+    );
+    let long_list = vec![item(
+        &mut state,
+        wit::ClipFormat::Files,
+        unread(MAX_FILE_LIST_BYTES + 1),
+    )];
+    assert_eq!(
+        refusal(write(&mut state, long_list)),
+        "the list of files is larger than 8 MiB"
+    );
+    assert_eq!(
+        refusal(write(&mut state, Vec::new())),
+        "the copy has no content"
+    );
+
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+/// The SDK's test fake refuses the same write with the same text.
+#[test]
+fn of_two_items_that_do_not_fit_the_first_one_is_named() {
+    let (mut state, writes) = state_that_writes();
+    let contents = vec![
+        item(&mut state, wit::ClipFormat::Image, bytes(b"GIF89a")),
+        item(&mut state, wit::ClipFormat::Text, bytes(b"\xff")),
+    ];
+
+    assert_eq!(
+        refusal(write(&mut state, contents)),
+        "the image is not a PNG"
+    );
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+/// A blob of one byte that keeps the bounds of its read.
+#[derive(Default)]
+struct Bounded {
+    bounds: Mutex<Option<(Instant, Option<Arc<AtomicBool>>)>>,
+}
+
+impl Blob for Bounded {
+    fn size_bytes(&self) -> u64 {
+        1
+    }
+
+    fn held_bytes(&self) -> u64 {
+        0
+    }
+
+    fn read_at(&self, _: u64, _: usize, bounds: &ReadBounds) -> Result<Vec<u8>, BlobError> {
+        *self.bounds.lock().expect("not poisoned") = Some((bounds.deadline, bounds.abort.clone()));
+        Ok(b"x".to_vec())
+    }
+}
+
+#[test]
+fn the_reads_of_a_write_are_bounded_by_the_deadline_and_the_abort_of_the_call() {
+    let (mut state, _writes) = state_that_writes();
+    let started = Instant::now();
+    state.budget.start(started, Duration::from_secs(60));
+    let turn_off = state.budget.abort_handle();
+    let content = Arc::new(Bounded::default());
+    let contents = vec![item(
+        &mut state,
+        wit::ClipFormat::Text,
+        Arc::clone(&content) as Arc<dyn Blob>,
+    )];
+
+    write(&mut state, contents).expect("the write works");
+
+    let (deadline, abort) = content
+        .bounds
+        .lock()
+        .expect("not poisoned")
+        .take()
+        .expect("the blob was read");
+    assert_eq!(deadline, started + Duration::from_secs(60));
+    turn_off.set();
+    assert!(
+        abort.expect("a flag").load(Ordering::Relaxed),
+        "the turn-off reaches the read"
+    );
+}
+
+#[test]
+fn a_write_without_a_user_action_reads_no_blob() {
+    let (mut state, writes) = state_that_writes();
+    state.call_stamp = None;
+    let contents = vec![item(&mut state, wit::ClipFormat::Text, unread(1))];
+
+    let result = write(&mut state, contents);
+
+    assert!(matches!(result, Err(Wit::Denied(_))), "{result:?}");
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_text_that_is_not_utf_8_is_refused() {
+    let (mut state, writes) = state_that_writes();
+    let contents = vec![item(&mut state, wit::ClipFormat::Rtf, bytes(b"\xff"))];
+
+    assert_eq!(refusal(write(&mut state, contents)), "the rtf is not UTF-8");
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_blob_that_is_gone_is_an_other_error() {
+    let (mut state, writes) = state_that_writes();
+    let gone = Arc::new(NoBytes {
+        size: 1,
+        error: Some(|| BlobError::Gone),
+    });
+    let contents = vec![item(&mut state, wit::ClipFormat::Text, gone)];
+
+    assert_eq!(
+        refusal(write(&mut state, contents)),
+        "the content can no longer be read"
+    );
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_read_that_is_stopped_ends_the_call() {
+    let (mut state, writes) = state_that_writes();
+    let stopped = Arc::new(NoBytes {
+        size: 1,
+        error: Some(|| BlobError::Stopped),
+    });
+    let contents = vec![item(&mut state, wit::ClipFormat::Text, stopped)];
+
+    let error = state
+        .write(contents, NO_MARKS)
+        .expect_err("the call ends with a trap");
+
+    assert_eq!(
+        error.downcast_ref::<wasmtime::Trap>(),
+        Some(&wasmtime::Trap::Interrupt)
+    );
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
 }
 
 fn state_whose_clipboard_fails(collector: &Collector) -> GadgetState {
@@ -44,9 +271,8 @@ fn a_failed_write_reaches_the_gadget_as_before_and_the_host_keeps_the_chain() {
     let collector = Collector::new(true);
     let mut state = state_whose_clipboard_fails(&collector);
 
-    let error = state
-        .write(a_text(), NO_MARKS)
-        .expect_err("the backend fails");
+    let contents = a_text(&mut state);
+    let error = write(&mut state, contents).expect_err("the backend fails");
 
     let Wit::Other(message) = error else {
         panic!("a backend failure is `other`, not {error:?}");
@@ -73,7 +299,8 @@ fn a_write_that_succeeds_leaves_no_failure_record() {
         }))));
     });
 
-    state.write(a_text(), NO_MARKS).expect("the write works");
+    let contents = a_text(&mut state);
+    write(&mut state, contents).expect("the write works");
 
     assert!(failures(&collector, "gadget.cap.clipboard").is_empty());
 }
@@ -93,10 +320,13 @@ fn a_write_without_a_recent_user_action_is_denied_and_writes_nothing() {
         ))));
     });
 
-    assert_needs_a_recent_user_action(state, |state| match state.write(a_text(), NO_MARKS) {
-        Ok(()) => false,
-        Err(Wit::Denied(why)) if why == "needs a user action" => true,
-        Err(error) => panic!("{error:?}"),
+    assert_needs_a_recent_user_action(state, |state| {
+        let contents = a_text(state);
+        match write(state, contents) {
+            Ok(()) => false,
+            Err(Wit::Denied(why)) if why == "needs a user action" => true,
+            Err(error) => panic!("{error:?}"),
+        }
     });
 
     assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -113,9 +343,8 @@ fn a_failed_write_with_the_console_off_writes_nothing() {
     let collector = Collector::new(false);
     let mut state = state_whose_clipboard_fails(&collector);
 
-    state
-        .write(a_text(), NO_MARKS)
-        .expect_err("the backend fails");
+    let contents = a_text(&mut state);
+    write(&mut state, contents).expect_err("the backend fails");
 
     assert_eq!(collector.len(), 0);
 }

@@ -60,7 +60,10 @@ impl Gadget for HelloWorld {
                 info!("Hello from the WASM gadget");
                 Cmd::dismiss()
             }
-            GadgetEvent::Msg(Command::CopyName(name)) => match clipboard::write_text(&name) {
+            GadgetEvent::Msg(Command::CopyName(name)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&name)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
             },
@@ -148,7 +151,10 @@ impl View for EchoView {
                 self.query = query;
                 Cmd::none()
             }
-            Event::Msg(EchoMsg::Copy(text)) => match clipboard::write_text(&text) {
+            Event::Msg(EchoMsg::Copy(text)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&text)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
             },

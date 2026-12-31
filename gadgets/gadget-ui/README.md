@@ -66,7 +66,7 @@ WIT interface as generated types: the SDK converts them into the
 bindings, and the runtime's `bindings.rs` turns them back into `Effect`.
 Trees and rows cross as JSON text: the `encode_*` functions here write
 it, and [torchsnap-gadget-ui-host](../gadget-ui-host/README.md) reads
-and checks it on the host's side. This crate holds no checks of its own.
+and checks it on the host's side.
 
 The `model` module exposes the rows and encoders as the host and the
 SDK's test harness read them. Gadgets don't import it, and nothing in it
@@ -75,10 +75,13 @@ is promised to stay as it is.
 ## The clipboard
 
 The module `clipboard` holds the clipboard rules that the host and the SDK
-share, so both sides read a copy the same way:
+share. With them, both sides read a copy the same way, and a gadget's test
+refuses the same writes as the app:
 
 - `ClipFormat` names what a copy can hold, such as text or an image.
-- `encode_paths` turns a list of copied files into bytes.
+- `encode_paths` and `decode_paths` turn a list of copied files into bytes and
+  back.
+- `check` and `check_list` say whether content may go on the clipboard.
 - `CopyQueue` keeps each copy until every gadget that needs it is done with it.
   [docs/gadget-host.md](../../docs/gadget-host.md#watching-the-clipboard)
   explains its rules.

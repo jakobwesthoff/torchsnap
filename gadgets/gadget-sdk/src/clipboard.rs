@@ -10,7 +10,15 @@
 //! The manifest needs `clipboard = true` under `[permissions]`. Without it
 //! the host does not start the gadget.
 
+use std::io::Read as _;
+
+use torchsnap_gadget_ui::clipboard::{decode_paths, encode_paths};
+use torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+
+use crate::blobs::{Blob, BlobError};
 use crate::torchsnap::host::clipboard as wit;
+
+pub use torchsnap_gadget_ui::clipboard::ClipFormat;
 
 wit_error! {
     mirrors wit::ClipboardError;
@@ -28,17 +36,87 @@ wit_error! {
     }
 }
 
-/// One format of a write with its content.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClipContent {
+/// One format of a copy, such as text or an image, with its content. [`write()`]
+/// takes a list of them.
+///
+/// Use [`ClipItem::new`] for a [`Blob`] the gadget already holds. The other
+/// constructors make a blob from what you pass them, with the limits of
+/// [`Blob::from_bytes`].
+pub struct ClipItem {
+    format: ClipFormat,
+    content: Blob,
+}
+
+impl ClipItem {
+    /// `content` as `format`, for a blob the gadget already holds.
+    pub fn new(format: ClipFormat, content: Blob) -> Self {
+        Self { format, content }
+    }
+
     /// Plain text.
-    Text(String),
-    Html(String),
-    Rtf(String),
-    /// Absolute paths. The host refuses a relative one.
-    Files(Vec<String>),
+    pub fn text(text: &str) -> Self {
+        Self::new(ClipFormat::Text, Blob::from_bytes(text.as_bytes()))
+    }
+
+    pub fn html(html: &str) -> Self {
+        Self::new(ClipFormat::Html, Blob::from_bytes(html.as_bytes()))
+    }
+
+    pub fn rtf(rtf: &str) -> Self {
+        Self::new(ClipFormat::Rtf, Blob::from_bytes(rtf.as_bytes()))
+    }
+
+    /// Files by their absolute paths. The host refuses a relative one.
+    pub fn files(paths: &[impl AsRef<str>]) -> Self {
+        let paths: Vec<&str> = paths.iter().map(AsRef::as_ref).collect();
+        Self::new(ClipFormat::Files, Blob::from_bytes(&encode_paths(&paths)))
+    }
+
     /// The bytes of a PNG. The host refuses any other image.
-    Image(Vec<u8>),
+    pub fn image(png: &[u8]) -> Self {
+        Self::new(ClipFormat::Image, Blob::from_bytes(png))
+    }
+
+    pub fn format(&self) -> ClipFormat {
+        self.format
+    }
+
+    pub fn content(&self) -> &Blob {
+        &self.content
+    }
+
+    /// The content as a text. Content of more than `max_bytes` bytes fails
+    /// with [`BlobError::TooLarge`] before any of it is read. A copy can hold
+    /// more than a gadget's memory takes, so pass the most your gadget wants
+    /// to hold.
+    pub fn read_text(&self, max_bytes: u64) -> Result<String, BlobError> {
+        String::from_utf8(self.read_whole(max_bytes)?)
+            .map_err(|_| BlobError::Other("the content is not UTF-8".to_owned()))
+    }
+
+    /// The paths of a copy of files. A list of more than 8 MiB fails with
+    /// [`BlobError::TooLarge`], as no copy holds a longer one.
+    pub fn read_paths(&self) -> Result<Vec<String>, BlobError> {
+        let bytes = self.read_whole(MAX_FILE_LIST_BYTES)?;
+        let paths = decode_paths(&bytes).map_err(|error| BlobError::Other(error.to_string()))?;
+        Ok(paths.into_iter().map(str::to_owned).collect())
+    }
+
+    fn read_whole(&self, max_bytes: u64) -> Result<Vec<u8>, BlobError> {
+        if self.content.size_bytes() > max_bytes {
+            return Err(BlobError::TooLarge(max_bytes));
+        }
+        let mut bytes = Vec::new();
+        self.content
+            .reader()
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                error
+                    .downcast::<BlobError>()
+                    .unwrap_or_else(|error| BlobError::Other(error.to_string()))
+            })?;
+        Ok(bytes)
+    }
 }
 
 /// What a write tells clipboard managers about its content. The default
@@ -52,26 +130,26 @@ pub struct WriteMarks {
     pub concealed: bool,
 }
 
-impl From<ClipContent> for wit::ClipContent {
-    fn from(content: ClipContent) -> Self {
-        match content {
-            ClipContent::Text(text) => Self::Text(text),
-            ClipContent::Html(html) => Self::Html(html),
-            ClipContent::Rtf(rtf) => Self::Rtf(rtf),
-            ClipContent::Files(paths) => Self::Files(paths),
-            ClipContent::Image(png) => Self::Image(png),
+impl From<ClipFormat> for wit::ClipFormat {
+    fn from(format: ClipFormat) -> Self {
+        match format {
+            ClipFormat::Text => Self::Text,
+            ClipFormat::Files => Self::Files,
+            ClipFormat::Html => Self::Html,
+            ClipFormat::Rtf => Self::Rtf,
+            ClipFormat::Image => Self::Image,
         }
     }
 }
 
-impl From<wit::ClipContent> for ClipContent {
-    fn from(content: wit::ClipContent) -> Self {
-        match content {
-            wit::ClipContent::Text(text) => Self::Text(text),
-            wit::ClipContent::Html(html) => Self::Html(html),
-            wit::ClipContent::Rtf(rtf) => Self::Rtf(rtf),
-            wit::ClipContent::Files(paths) => Self::Files(paths),
-            wit::ClipContent::Image(png) => Self::Image(png),
+impl From<wit::ClipFormat> for ClipFormat {
+    fn from(format: wit::ClipFormat) -> Self {
+        match format {
+            wit::ClipFormat::Text => Self::Text,
+            wit::ClipFormat::Files => Self::Files,
+            wit::ClipFormat::Html => Self::Html,
+            wit::ClipFormat::Rtf => Self::Rtf,
+            wit::ClipFormat::Image => Self::Image,
         }
     }
 }
@@ -94,19 +172,19 @@ impl From<wit::WriteMarks> for WriteMarks {
     }
 }
 
-/// Put `contents` on the clipboard as one copy, each format at most once.
-/// The app the user pastes into picks the format it takes.
-pub fn write(contents: Vec<ClipContent>, marks: WriteMarks) -> Result<(), ClipboardError> {
-    let contents: Vec<wit::ClipContent> = contents.into_iter().map(Into::into).collect();
-    crate::imports::clipboard::write(&contents, marks.into()).map_err(Into::into)
-}
-
-/// Put `text` on the clipboard, without a mark.
-pub fn write_text(text: &str) -> Result<(), ClipboardError> {
-    write(
-        vec![ClipContent::Text(text.to_owned())],
-        WriteMarks::default(),
-    )
+/// Put `contents` on the clipboard as one copy. The app the user pastes into
+/// picks the format it takes. The host refuses an empty list, a format listed
+/// twice, content that does not fit its format, a list of files of more than
+/// 8 MiB and more than 512 MiB together.
+pub fn write(contents: &[ClipItem], marks: WriteMarks) -> Result<(), ClipboardError> {
+    let items: Vec<_> = contents
+        .iter()
+        .map(|item| crate::imports::clipboard::WriteItem {
+            format: item.format.into(),
+            content: &item.content.inner,
+        })
+        .collect();
+    crate::imports::clipboard::write(&items, marks.into()).map_err(Into::into)
 }
 
 #[cfg(test)]

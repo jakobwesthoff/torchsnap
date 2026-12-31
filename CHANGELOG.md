@@ -45,6 +45,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget can shrink its database however large it is, as `db.vacuum()` has no
   time limit any more. The limit of the call still applies while the gadget is
   turned off or Torchsnap quits, for example in `stop`.
+- A gadget can put a blob on the clipboard without reading it into its memory,
+  for example a large image. In the Rust SDK, `clipboard::write` now takes a
+  list of `ClipItem`s. Each one is a format of the copy, such as text or an
+  image, with its content.
+
+### Removed
+
+- The Rust SDK's `clipboard::write_text` and `clipboard::ClipContent`. A
+  `ClipItem` replaces both. To copy a plain text, call
+  `clipboard::write(&[ClipItem::text(&text)], WriteMarks::default())`.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

@@ -11,8 +11,10 @@
 // =========================================================
 
 use crate::bindings::torchsnap::host::clipboard as wit;
+use torchsnap_base::blob::{BlobError, read_all};
 use torchsnap_gadget_services::caps::ClipboardCapError;
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipFormat, WriteMarks};
+use torchsnap_gadget_ui::clipboard::{ContentError, check, check_list, decode_paths};
 
 use super::super::GadgetState;
 
@@ -27,16 +29,14 @@ impl From<ClipboardCapError> for wit::ClipboardError {
     }
 }
 
-impl From<wit::ClipContent> for ClipContent {
-    fn from(content: wit::ClipContent) -> Self {
-        match content {
-            wit::ClipContent::Text(text) => Self::Text(text),
-            wit::ClipContent::Html(html) => Self::Html(html),
-            wit::ClipContent::Rtf(rtf) => Self::Rtf(rtf),
-            wit::ClipContent::Files(paths) => {
-                Self::Files(paths.into_iter().map(Into::into).collect())
-            }
-            wit::ClipContent::Image(png) => Self::Image(png),
+impl From<wit::ClipFormat> for ClipFormat {
+    fn from(format: wit::ClipFormat) -> Self {
+        match format {
+            wit::ClipFormat::Text => Self::Text,
+            wit::ClipFormat::Files => Self::Files,
+            wit::ClipFormat::Html => Self::Html,
+            wit::ClipFormat::Rtf => Self::Rtf,
+            wit::ClipFormat::Image => Self::Image,
         }
     }
 }
@@ -53,17 +53,77 @@ impl From<wit::WriteMarks> for WriteMarks {
 impl wit::Host for GadgetState {
     fn write(
         &mut self,
-        contents: Vec<wit::ClipContent>,
+        contents: Vec<wit::WriteItem>,
         marks: wit::WriteMarks,
-    ) -> Result<(), wit::ClipboardError> {
-        let contents = contents.into_iter().map(Into::into).collect();
-        let written = self
-            .require_user_action()
-            .map_err(ClipboardCapError::Denied)
-            .and_then(|()| self.caps().clipboard().write(contents, &marks.into()));
-        self.logged("gadget.cap.clipboard", "write", written)
-            .map_err(Into::into)
+    ) -> wasmtime::Result<Result<(), wit::ClipboardError>> {
+        let written = match self.require_user_action() {
+            Ok(()) => self
+                .read_copy(&contents)?
+                .and_then(|contents| self.caps().clipboard().write(contents, &marks.into())),
+            Err(why) => Err(ClipboardCapError::Denied(why)),
+        };
+        Ok(self
+            .logged("gadget.cap.clipboard", "write", written)
+            .map_err(Into::into))
     }
+}
+
+impl GadgetState {
+    /// The content of a write, read from its blobs. A list the clipboard
+    /// does not take is refused by the sizes alone, before any read. The
+    /// outer error ends the gadget's call.
+    fn read_copy(
+        &self,
+        items: &[wit::WriteItem],
+    ) -> wasmtime::Result<Result<Vec<ClipContent>, ClipboardCapError>> {
+        let blobs = items
+            .iter()
+            .map(|item| Ok((ClipFormat::from(item.format), self.blob(&item.content)?)))
+            .collect::<wasmtime::Result<Vec<_>>>()?;
+        let sizes: Vec<_> = blobs
+            .iter()
+            .map(|(format, blob)| (*format, blob.size_bytes()))
+            .collect();
+        if let Err(error) = check_list(&sizes) {
+            return Ok(Err(refused(&error)));
+        }
+
+        let bounds = self.call_bounds();
+        let mut contents = Vec::with_capacity(blobs.len());
+        for (format, blob) in blobs {
+            let bytes = match read_all(&*blob, &bounds) {
+                Ok(bytes) => bytes,
+                // The call ran out of time or the gadget was turned off.
+                Err(BlobError::Stopped) => return Err(wasmtime::Trap::Interrupt.into()),
+                Err(error) => return Ok(Err(refused(&error))),
+            };
+            match content_of(format, bytes) {
+                Ok(content) => contents.push(content),
+                Err(error) => return Ok(Err(refused(&error))),
+            }
+        }
+        Ok(Ok(contents))
+    }
+}
+
+fn refused(why: &dyn std::fmt::Display) -> ClipboardCapError {
+    ClipboardCapError::Refused(why.to_string())
+}
+
+/// Checks `bytes` against `format` and decodes them. The SDK's test fake runs
+/// the same check item by item, so both name the same fault.
+fn content_of(format: ClipFormat, bytes: Vec<u8>) -> Result<ClipContent, ContentError> {
+    check(format, &bytes)?;
+    let text = |bytes| String::from_utf8(bytes).expect("a checked text is UTF-8");
+    Ok(match format {
+        ClipFormat::Text => ClipContent::Text(text(bytes)),
+        ClipFormat::Html => ClipContent::Html(text(bytes)),
+        ClipFormat::Rtf => ClipContent::Rtf(text(bytes)),
+        ClipFormat::Files => {
+            ClipContent::Files(decode_paths(&bytes)?.into_iter().map(Into::into).collect())
+        }
+        ClipFormat::Image => ClipContent::Image(bytes),
+    })
 }
 
 #[cfg(test)]

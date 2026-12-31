@@ -18,7 +18,7 @@ use torchsnap_gadget_manifest::permissions::{
 };
 use torchsnap_gadget_ui::wire::TreeJson;
 
-use crate::clipboard::{ClipContent, WriteMarks};
+use crate::clipboard::{ClipFormat, WriteMarks};
 use crate::command::CommandOptions;
 use crate::dark_mode::DarkModeError;
 use crate::http::Request as HttpRequest;
@@ -47,7 +47,8 @@ pub struct LogRecord {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClipboardWrite {
-    pub contents: Vec<ClipContent>,
+    /// Each format with its bytes, as they were at the write.
+    pub contents: Vec<(ClipFormat, Vec<u8>)>,
     pub marks: WriteMarks,
 }
 

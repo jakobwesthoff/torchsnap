@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::limits::MAX_FILE_LIST_BYTES;
 
 type Queue = CopyQueue<&'static str, &'static str>;
 
@@ -145,4 +146,119 @@ fn numbers_grow_also_after_the_queue_was_empty() {
     let unheard = queue.push("unheard", 1, BTreeSet::new()).number;
 
     assert!(first < second && second < unheard);
+}
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+#[test]
+fn a_list_of_files_decodes_to_the_paths_it_was_written_from() {
+    for paths in [&[][..], &["/a"], &["/a", "/b c"]] {
+        assert_eq!(decode_paths(&encode_paths(paths)), Ok(paths.to_vec()));
+    }
+    assert_eq!(
+        decode_paths(b"/a\0\xff"),
+        Err(ContentError::NotUtf8(ClipFormat::Files))
+    );
+}
+
+#[test]
+fn a_text_is_utf_8() {
+    for format in [ClipFormat::Text, ClipFormat::Html, ClipFormat::Rtf] {
+        assert_eq!(check(format, "ä".as_bytes()), Ok(()));
+        assert_eq!(check(format, b""), Ok(()));
+        assert_eq!(check(format, b"\xff"), Err(ContentError::NotUtf8(format)));
+    }
+}
+
+#[test]
+fn files_are_absolute_paths_in_utf_8() {
+    let absolute = std::env::temp_dir().join("a");
+    let absolute = absolute.to_str().expect("UTF-8");
+    assert_eq!(check(ClipFormat::Files, absolute.as_bytes()), Ok(()));
+    assert_eq!(check(ClipFormat::Files, b""), Ok(()));
+    assert_eq!(
+        check(ClipFormat::Files, &encode_paths(&[absolute, "notes/b"])),
+        Err(ContentError::RelativePath("notes/b".to_owned()))
+    );
+    assert_eq!(
+        check(ClipFormat::Files, b"/\xff"),
+        Err(ContentError::NotUtf8(ClipFormat::Files))
+    );
+}
+
+#[test]
+fn an_image_starts_with_the_png_signature() {
+    assert_eq!(check(ClipFormat::Image, PNG_SIGNATURE), Ok(()));
+    for other in [&b"GIF89a"[..], b"", &PNG_SIGNATURE[..7]] {
+        assert_eq!(check(ClipFormat::Image, other), Err(ContentError::NotPng));
+    }
+}
+
+#[test]
+fn the_refusals_say_what_is_wrong() {
+    assert_eq!(ContentError::NotPng.to_string(), "the image is not a PNG");
+    assert_eq!(
+        ContentError::RelativePath("a.txt".to_owned()).to_string(),
+        "the path \"a.txt\" is not absolute"
+    );
+    assert_eq!(
+        ContentError::NotUtf8(ClipFormat::Html).to_string(),
+        "the html is not UTF-8"
+    );
+    assert_eq!(
+        ContentError::ListedTwice(ClipFormat::Text).to_string(),
+        "the format text is listed twice"
+    );
+    assert_eq!(
+        ContentError::TooLarge.to_string(),
+        "the content is larger than 512 MiB together"
+    );
+    assert_eq!(
+        ContentError::FileListTooLarge.to_string(),
+        "the list of files is larger than 8 MiB"
+    );
+    assert_eq!(
+        ContentError::NoContent.to_string(),
+        "the copy has no content"
+    );
+}
+
+#[test]
+fn each_format_is_listed_at_most_once() {
+    use ClipFormat::{Files, Html, Image, Rtf, Text};
+    let each = [(Text, 1), (Html, 1), (Rtf, 1), (Files, 1), (Image, 1)];
+    assert_eq!(check_list(&each), Ok(()));
+    assert_eq!(check_list(&[]), Err(ContentError::NoContent));
+    assert_eq!(
+        check_list(&[(Text, 1), (Html, 1), (Text, 2)]),
+        Err(ContentError::ListedTwice(Text))
+    );
+}
+
+#[test]
+fn all_formats_together_stay_within_the_bound() {
+    use ClipFormat::{Html, Text};
+    let half = MAX_CHANGE_BYTES / 2;
+    assert_eq!(check_list(&[(Text, MAX_CHANGE_BYTES)]), Ok(()));
+    assert_eq!(check_list(&[(Text, half), (Html, half)]), Ok(()));
+    assert_eq!(
+        check_list(&[(Text, half), (Html, half + 1)]),
+        Err(ContentError::TooLarge)
+    );
+    // Sizes a sum of would wrap.
+    assert_eq!(
+        check_list(&[(Text, u64::MAX), (Html, 2)]),
+        Err(ContentError::TooLarge)
+    );
+}
+
+#[test]
+fn a_list_of_files_has_a_bound_of_its_own() {
+    use ClipFormat::{Files, Text};
+    assert_eq!(check_list(&[(Files, MAX_FILE_LIST_BYTES)]), Ok(()));
+    assert_eq!(
+        check_list(&[(Files, MAX_FILE_LIST_BYTES + 1)]),
+        Err(ContentError::FileListTooLarge)
+    );
+    assert_eq!(check_list(&[(Text, MAX_FILE_LIST_BYTES + 1)]), Ok(()));
 }

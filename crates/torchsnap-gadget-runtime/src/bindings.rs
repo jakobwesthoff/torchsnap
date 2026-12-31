@@ -57,6 +57,8 @@ wasmtime::component::bindgen!({
         // stops ends it like any call past its limit.
         "torchsnap:host/blobs.[constructor]blob": trappable,
         "torchsnap:host/blobs.[method]blob.read-at": trappable,
+        // A write reads its blobs, which the call's limit can stop.
+        "torchsnap:host/clipboard.write": trappable,
         "torchsnap:host/filesystem.open-read": trappable,
         // Taking a pick puts its reader in the same table.
         "torchsnap:host/filesystem.take-pick-file": trappable,
@@ -80,6 +82,7 @@ use torchsnap_gadget_manifest::GadgetId;
 
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
+impl torchsnap::host::clipboard_types::Host for GadgetState {}
 
 // =========================================================
 // Type Conversions: WIT types → native types

@@ -367,7 +367,10 @@ impl ZeroTierGadget {
             // configured (the user can still copy an id from a
             // synthetic-Join entry, for example).
             Command::CopyId(network_id) => {
-                match torchsnap_gadget_sdk::clipboard::write_text(&network_id) {
+                match torchsnap_gadget_sdk::clipboard::write(
+                    &[torchsnap_gadget_sdk::clipboard::ClipItem::text(&network_id)],
+                    torchsnap_gadget_sdk::clipboard::WriteMarks::default(),
+                ) {
                     Ok(()) => Cmd::dismiss(),
                     Err(e) => Cmd::show_message(format!("clipboard write: {e}")),
                 }

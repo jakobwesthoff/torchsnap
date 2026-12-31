@@ -19,13 +19,18 @@ wit_bindgen::generate!({
     generate_all,
 });
 
+use exports::torchsnap::gadget::gadget_events::{
+    GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest,
+};
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
-use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use exports::torchsnap::gadget::query::{
+    Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse,
+};
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
-use torchsnap::host::clipboard::{self, ClipContent, WriteMarks};
+use torchsnap::host::blobs::Blob;
+use torchsnap::host::clipboard::{self, ClipFormat, WriteItem, WriteMarks};
 
 const MIB: usize = 1024 * 1024;
 
@@ -120,11 +125,11 @@ impl QueryGuest for BoundsGadget {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             },
             "clip-loop" => {
-                // Each write is a host call that returns at once, but the
-                // host copies the text out of the guest first.
-                let text = [ClipContent::Text("c".repeat(8 * MIB))];
+                // Each call returns at once, but the host copies the text
+                // out of the guest first.
+                let text = "c".repeat(8 * MIB);
                 loop {
-                    let _ = black_box(clipboard::write(&text, NO_MARKS));
+                    copy_as_text(text.as_bytes());
                 }
             }
             "grow" => {
@@ -145,14 +150,24 @@ impl QueryGuest for BoundsGadget {
             "bulk" => rows(1_500, 64 * 1024, "b"),
             "fill30" => rows(1, 30 * MIB, "f"),
             "clip2" => {
-                let text = [ClipContent::Text("c".repeat(30 * MIB))];
-                let _ = black_box(clipboard::write(&text, NO_MARKS));
-                let _ = black_box(clipboard::write(&text, NO_MARKS));
+                let text = "c".repeat(30 * MIB);
+                copy_as_text(text.as_bytes());
+                copy_as_text(text.as_bytes());
                 nothing()
             }
             _ => nothing(),
         }
     }
+}
+
+/// Writes `text` to the clipboard and looks at no outcome.
+fn copy_as_text(text: &[u8]) {
+    let content = Blob::new(text);
+    let items = [WriteItem {
+        format: ClipFormat::Text,
+        content: &content,
+    }];
+    let _ = black_box(clipboard::write(&items, NO_MARKS));
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
@@ -165,13 +180,20 @@ fn probe(method: String, payload: String) -> Result<String, String> {
         }
     }
     if method == "clip-write" {
-        let contents = [
-            ClipContent::Text("bold".to_owned()),
-            ClipContent::Html("<b>bold</b>".to_owned()),
-            ClipContent::Rtf(r"{\rtf1 \b bold}".to_owned()),
-            ClipContent::Files(vec![payload]),
-            ClipContent::Image(b"\x89PNG\r\n\x1a\n".to_vec()),
+        let blobs = [
+            (ClipFormat::Text, Blob::new(b"bold")),
+            (ClipFormat::Html, Blob::new(b"<b>bold</b>")),
+            (ClipFormat::Rtf, Blob::new(br"{\rtf1 \b bold}")),
+            (ClipFormat::Files, Blob::new(payload.as_bytes())),
+            (ClipFormat::Image, Blob::new(b"\x89PNG\r\n\x1a\n")),
         ];
+        let contents: Vec<WriteItem<'_>> = blobs
+            .iter()
+            .map(|(format, content)| WriteItem {
+                format: *format,
+                content,
+            })
+            .collect();
         let marks = WriteMarks {
             own_write: true,
             concealed: true,
@@ -228,12 +250,8 @@ impl GadgetEventsGuest for BoundsGadget {
                     )?)),
                     None => effects.extend(execute(command)?),
                 },
-                GadgetEvent::Shortcut(id) => {
-                    effects.extend(shortcut_pressed(id)?)
-                }
-                GadgetEvent::SettingChanged(change) => {
-                    on_setting_changed(change.key, change.value)
-                }
+                GadgetEvent::Shortcut(id) => effects.extend(shortcut_pressed(id)?),
+                GadgetEvent::SettingChanged(change) => on_setting_changed(change.key, change.value),
                 _ => {}
             }
         }

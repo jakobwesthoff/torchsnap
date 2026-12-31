@@ -42,7 +42,8 @@ reports that a request it waits on has finished.
 
 Content that is too large for a gadget to hold has a type of its own,
 `blobs::Blob`. The host keeps the bytes and the gadget holds a handle,
-which it reads in pieces, or like a file through `reader()`.
+which it reads in pieces, or like a file through `reader()`. A gadget can also put a
+blob on the clipboard without reading it first.
 
 The `testing` feature replaces the host with fakes. A gadget turns it on
 in its `[dev-dependencies]`, and its tests then run on your own machine.

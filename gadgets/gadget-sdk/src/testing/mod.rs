@@ -38,7 +38,7 @@ use std::path::Path;
 
 use torchsnap_gadget_ui::wire::TreeJson;
 
-use crate::clipboard::ClipContent;
+use crate::clipboard::ClipFormat;
 use crate::command::{CommandError, CommandResult};
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
@@ -125,10 +125,8 @@ impl Fakes {
                 .last()?
                 .contents
                 .iter()
-                .find_map(|content| match content {
-                    ClipContent::Text(text) => Some(text.clone()),
-                    _ => None,
-                })
+                .find(|(format, _)| *format == ClipFormat::Text)
+                .and_then(|(_, bytes)| String::from_utf8(bytes.clone()).ok())
         })
     }
 

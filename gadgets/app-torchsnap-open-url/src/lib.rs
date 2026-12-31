@@ -277,7 +277,10 @@ impl Gadget for OpenUrlGadget {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("open URL: {error}")),
             },
-            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
+            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&url)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy URL to clipboard: {error}")),
             },

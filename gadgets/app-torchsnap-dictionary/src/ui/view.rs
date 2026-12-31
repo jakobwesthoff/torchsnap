@@ -102,7 +102,10 @@ impl View for DictView {
                 self.show(key.as_deref());
                 Cmd::none()
             }
-            Event::Msg(ViewMsg::Copy(text)) => match clipboard::write_text(&text) {
+            Event::Msg(ViewMsg::Copy(text)) => match clipboard::write(
+                &[clipboard::ClipItem::text(&text)],
+                clipboard::WriteMarks::default(),
+            ) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
             },
