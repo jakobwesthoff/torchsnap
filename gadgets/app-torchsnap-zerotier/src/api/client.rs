@@ -12,8 +12,7 @@
 //! `X-ZT1-Auth` header from the `Client`'s configured token
 //! and waits for the daemon inside a gadget task.
 
-use torchsnap_gadget_sdk::http;
-use torchsnap_gadget_sdk::http::HttpMethod;
+use torchsnap_gadget_sdk::http::{self, HttpResponse, Request};
 
 use super::error::ApiError;
 use super::types::Network;
@@ -43,10 +42,11 @@ impl Client {
 
     /// Fast-path call into the daemon with the short timeout.
     pub async fn list_networks(&self) -> Result<Vec<Network>, ApiError> {
-        let body = self
-            .fetch(HttpMethod::Get, "/network", None, SEARCH_TIMEOUT_MS)
-            .await?;
-        serde_json::from_slice(&body).map_err(|e| ApiError::MalformedResponse(e.to_string()))
+        let request = Request::get(format!("{BASE_URL}/network"));
+        self.fetch(request, SEARCH_TIMEOUT_MS)
+            .await?
+            .json()
+            .map_err(|e| ApiError::MalformedResponse(e.to_string()))
     }
 
     /// Status of the local node. Used at enable-time to
@@ -56,10 +56,10 @@ impl Client {
     /// [`ApiError::AuthRejected`]). An answer that is no JSON comes
     /// from another program on the port.
     pub async fn status(&self) -> Result<(), ApiError> {
-        let body = self
-            .fetch(HttpMethod::Get, "/status", None, ACTION_TIMEOUT_MS)
-            .await?;
-        serde_json::from_slice::<serde::de::IgnoredAny>(&body)
+        let request = Request::get(format!("{BASE_URL}/status"));
+        self.fetch(request, ACTION_TIMEOUT_MS)
+            .await?
+            .json::<serde::de::IgnoredAny>()
             .map(|_| ())
             .map_err(|e| ApiError::MalformedResponse(e.to_string()))
     }
@@ -70,11 +70,11 @@ impl Client {
     /// "first join" and "re-Connect to a previously-known
     /// network".
     pub async fn join_network(&self, id: &str) -> Result<(), ApiError> {
-        let path = format!("/network/{id}");
         // Empty JSON object is the canonical "use defaults" body.
-        let body: Vec<u8> = b"{}".to_vec();
-        self.fetch(HttpMethod::Post, &path, Some(body), ACTION_TIMEOUT_MS)
-            .await?;
+        let request = Request::post(format!("{BASE_URL}/network/{id}"))
+            .json(&serde_json::json!({}))
+            .expect("an empty object is valid JSON");
+        self.fetch(request, ACTION_TIMEOUT_MS).await?;
         Ok(())
     }
 
@@ -82,36 +82,19 @@ impl Client {
     /// removes the network from `GET /network`; the gadget
     /// keeps its history row (downgrades to "Stored").
     pub async fn leave_network(&self, id: &str) -> Result<(), ApiError> {
-        let path = format!("/network/{id}");
-        self.fetch(HttpMethod::Delete, &path, None, ACTION_TIMEOUT_MS)
-            .await?;
+        let request = Request::delete(format!("{BASE_URL}/network/{id}"));
+        self.fetch(request, ACTION_TIMEOUT_MS).await?;
         Ok(())
     }
 
-    async fn fetch(
-        &self,
-        method: HttpMethod,
-        path: &str,
-        body: Option<Vec<u8>>,
-        timeout_ms: u32,
-    ) -> Result<Vec<u8>, ApiError> {
-        let url = format!("{BASE_URL}{path}");
-        let mut headers = vec![("X-ZT1-Auth".to_string(), self.token.clone())];
-        if body.is_some() {
-            headers.push(("Content-Type".to_string(), "application/json".to_string()));
-        }
-        let mut request = http::Request::new(method, url)
+    async fn fetch(&self, request: Request, timeout_ms: u32) -> Result<HttpResponse, ApiError> {
+        let request = request
+            .header("X-ZT1-Auth", self.token.clone())
             .timeout(std::time::Duration::from_millis(u64::from(timeout_ms)));
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        if let Some(body) = body {
-            request = request.body(body);
-        }
         let response = http::fetch(request).await.map_err(ApiError::from_request)?;
 
         match response.status {
-            200..=299 => Ok(response.body),
+            200..=299 => Ok(response),
             401 | 403 => Err(ApiError::AuthRejected),
             status => Err(ApiError::HttpStatus {
                 status,

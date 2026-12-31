@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: the Rust SDK makes HTTP requests shorter to write.
+  `Request::put`, `patch`, `delete` and `head` stand beside `get` and `post`,
+  `Request::json` sends a value as JSON, and `text()` and `json()` read the body
+  of a response.
 - For gadget authors: `ui::whole_view_area` in the Rust SDK makes a view take
   the launcher's whole view area, however little it holds. It is shorthand for
   a `div` with a least height of 100 %.

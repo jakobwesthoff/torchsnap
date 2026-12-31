@@ -444,7 +444,8 @@ async fn refresh_from_network() -> Result<(), String> {
     if response.status < 200 || response.status >= 300 {
         return Err(format!("DuckDuckGo returned HTTP {}", response.status));
     }
-    let body = String::from_utf8(response.body)
+    let body = response
+        .text()
         .map_err(|e| format!("bang.js response is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
     import_bangs(&sql_storage::connection(), entries, "network")

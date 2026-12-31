@@ -4,9 +4,9 @@
 
 //! HTTP requests from a gadget.
 //!
-//! A request is built with [`Request::get`] or [`Request::post`] and its
-//! builder methods, and [`fetch`] starts it on the host and waits for its
-//! outcome inside a task (`Cmd::task`, `Cmd::run`):
+//! A request is built with a constructor such as [`Request::get`] or
+//! [`Request::post`] and its builder methods. [`fetch`] then starts it on the
+//! host and waits for its outcome inside a task (`Cmd::task`, `Cmd::run`):
 //!
 //! ```ignore
 //! use std::time::Duration;
@@ -25,7 +25,11 @@
 //! [`RequestError::Rejected`] holding
 //! [`StartError::Denied`](crate::StartError::Denied).
 
+use std::string::FromUtf8Error;
 use std::time::Duration;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::http;
@@ -92,6 +96,18 @@ impl HttpResponse {
             headers: Vec::new(),
             body: body.into(),
         }
+    }
+
+    /// The body as text. The status plays no part, as `4xx` and `5xx` are
+    /// answers too: check [`HttpResponse::status`] first if it matters.
+    pub fn text(self) -> Result<String, FromUtf8Error> {
+        String::from_utf8(self.body)
+    }
+
+    /// The body read as JSON. The status plays no part, as for
+    /// [`HttpResponse::text`].
+    pub fn json<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
+        serde_json::from_slice(&self.body)
     }
 
     /// The response with one more header.
@@ -179,6 +195,42 @@ impl Request {
     /// A `POST` request to `url`.
     pub fn post(url: impl Into<String>) -> Self {
         Self::new(HttpMethod::Post, url)
+    }
+
+    /// A `PUT` request to `url`.
+    pub fn put(url: impl Into<String>) -> Self {
+        Self::new(HttpMethod::Put, url)
+    }
+
+    /// A `PATCH` request to `url`.
+    pub fn patch(url: impl Into<String>) -> Self {
+        Self::new(HttpMethod::Patch, url)
+    }
+
+    /// A `DELETE` request to `url`.
+    pub fn delete(url: impl Into<String>) -> Self {
+        Self::new(HttpMethod::Delete, url)
+    }
+
+    /// A `HEAD` request to `url`.
+    pub fn head(url: impl Into<String>) -> Self {
+        Self::new(HttpMethod::Head, url)
+    }
+
+    /// Send `value` as a JSON body. The request gets
+    /// `Content-Type: application/json`, unless it already names a
+    /// `Content-Type`. To send another one, add it with [`Request::header`]
+    /// before `json`, as a header given twice is sent twice.
+    pub fn json(mut self, value: &impl Serialize) -> Result<Self, serde_json::Error> {
+        self.body = Some(serde_json::to_vec(value)?);
+        let names_a_type = self
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
+        if !names_a_type {
+            self = self.header("Content-Type", "application/json");
+        }
+        Ok(self)
     }
 
     /// Add a header. Repeated names are all sent.

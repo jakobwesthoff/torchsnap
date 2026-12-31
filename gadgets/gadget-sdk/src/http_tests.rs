@@ -127,3 +127,102 @@ fn a_failure_says_what_went_wrong() {
         "connection refused: down"
     );
 }
+
+#[test]
+fn each_shortcut_sends_its_method() {
+    let url = "https://a.test/";
+    let shortcuts = [
+        (Request::get(url), HttpMethod::Get),
+        (Request::post(url), HttpMethod::Post),
+        (Request::put(url), HttpMethod::Put),
+        (Request::patch(url), HttpMethod::Patch),
+        (Request::delete(url), HttpMethod::Delete),
+        (Request::head(url), HttpMethod::Head),
+    ];
+    for (request, method) in shortcuts {
+        assert_eq!(request, Request::new(method, url));
+    }
+}
+
+fn header(name: &str, value: &str) -> (String, String) {
+    (name.to_owned(), value.to_owned())
+}
+
+#[test]
+fn a_json_request_carries_the_value_and_says_that_it_is_json() {
+    let request = Request::put("https://a.test/")
+        .header("accept", "text/plain")
+        .json(&[1, 2])
+        .expect("numbers encode");
+
+    assert_eq!(request.body.as_deref(), Some(&b"[1,2]"[..]));
+    assert_eq!(
+        request.headers,
+        [
+            header("accept", "text/plain"),
+            header("Content-Type", "application/json")
+        ]
+    );
+}
+
+#[test]
+fn a_content_type_named_before_json_is_the_only_one() {
+    let request = Request::post("https://a.test/")
+        .header("content-TYPE", "application/problem+json")
+        .json(&1)
+        .expect("a number encodes");
+
+    assert_eq!(
+        request.headers,
+        [header("content-TYPE", "application/problem+json")]
+    );
+}
+
+/// The testing fakes record a request as the host read it.
+#[test]
+fn a_json_request_reads_back_from_the_host_record_as_it_was_built() {
+    let request = Request::post("https://a.test/")
+        .json(&1)
+        .expect("a number encodes");
+
+    assert_eq!(Request::from(request.clone().into_wit()), request);
+}
+
+#[test]
+fn a_value_that_has_no_json_form_is_an_error() {
+    // A JSON object takes only text as its keys.
+    let value = std::collections::BTreeMap::from([((1, 2), 3)]);
+
+    let error = Request::post("https://a.test/")
+        .json(&value)
+        .expect_err("a pair is no key");
+
+    assert!(
+        error.to_string().contains("key must be a string"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_response_body_reads_as_text_whatever_the_status() {
+    assert_eq!(
+        HttpResponse::new(500, "caf\u{e9}").text().expect("UTF-8"),
+        "caf\u{e9}"
+    );
+
+    let error = HttpResponse::new(200, vec![b'a', 0xff])
+        .text()
+        .expect_err("no UTF-8");
+    assert_eq!(error.utf8_error().valid_up_to(), 1);
+}
+
+#[test]
+fn a_response_body_reads_as_json_whatever_the_status() {
+    let response = HttpResponse::new(404, "[1,2]");
+    assert_eq!(response.json::<Vec<u8>>().expect("JSON"), [1, 2]);
+
+    let error = HttpResponse::new(200, "<html>")
+        .json::<Vec<u8>>()
+        .expect_err("no JSON");
+    assert!(error.is_syntax(), "{error}");
+}

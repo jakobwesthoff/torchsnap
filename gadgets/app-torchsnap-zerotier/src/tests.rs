@@ -490,6 +490,11 @@ fn toggling_a_network_that_is_not_joined_joins_it_and_records_a_placeholder() {
     assert_eq!(join.body.as_deref(), Some(b"{}".as_slice()));
     assert!(
         join.headers
+            .contains(&("Content-Type".to_owned(), "application/json".to_owned())),
+        "{join:?}"
+    );
+    assert!(
+        join.headers
             .contains(&("X-ZT1-Auth".to_owned(), "secret".to_owned())),
         "{join:?}"
     );

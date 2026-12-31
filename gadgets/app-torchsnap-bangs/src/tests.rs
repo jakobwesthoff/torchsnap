@@ -142,6 +142,25 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
 }
 
 #[test]
+fn an_answer_that_is_no_text_keeps_the_bundled_bangs_and_warns() {
+    let mut gadget = started_offline();
+    let _ = Fakes::current().take_messages(Level::Warn);
+    let _ = testing::answer_http(
+        &mut gadget,
+        NETWORK_URL,
+        Ok(HttpResponse::new(200, vec![0xff])),
+    );
+    assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+    let warned = Fakes::current().take_messages(Level::Warn);
+    assert!(
+        warned
+            .iter()
+            .any(|message| message.contains("bang.js response is not UTF-8")),
+        "{warned:?}"
+    );
+}
+
+#[test]
 fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
     let mut gadget = started_offline();
     let _ = Fakes::current().take_messages(Level::Warn);
