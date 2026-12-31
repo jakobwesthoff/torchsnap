@@ -1,0 +1,23 @@
+[gadget]
+id = "app-torchsnap-clipboard-manager"
+name = "Clipboard"
+description = "Clipboard history with search and paste"
+version = "0.1.0"
+wasm = "clipboard_gadget.wasm"
+icon = "heroicons:clipboard-document-list"
+api = "0.19"
+
+[permissions]
+clipboard = true
+
+# What you type in the launcher does not go to this gadget.
+[query]
+root = false
+
+[settings]
+retention_days = 30
+bring_to_front_on_paste = true
+
+[shortcuts.open-clipboard]
+label = "Open Clipboard History"
+default = "CmdOrCtrl+Shift+V"

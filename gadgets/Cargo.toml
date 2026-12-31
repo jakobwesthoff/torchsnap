@@ -37,6 +37,7 @@ members = [
     "app-torchsnap-open-url",
     "com-example-template",
     "app-torchsnap-zerotier",
+    "app-torchsnap-clipboard-manager",
 ]
 resolver = "3"
 
