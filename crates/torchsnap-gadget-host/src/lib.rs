@@ -70,10 +70,9 @@ use lifecycle::{apply_enabled_setting, retry_with, start_anew, start_gadget};
 use restart::{AfterCrash, CrashLimit};
 use search_refresh::{RefreshHub, Searched};
 
-/// Registers the built-in gadgets and loads the WASM gadgets into a
-/// [`GadgetHost`].
 mod discovery;
 mod entry_store;
+/// Loads the gadgets of the search roots into a [`GadgetHost`].
 pub mod gadget_loader;
 mod inline_pool;
 mod lifecycle;
@@ -555,16 +554,9 @@ struct GadgetSlot {
     /// dropped, and a crash is no longer recorded.
     shutting_down: Arc<AtomicBool>,
 
-    /// Where a panic of the gadget while it handles a setting is
-    /// recorded.
+    /// Where a panic of the host in a call of the gadget that handles a
+    /// setting is recorded.
     console: Log,
-
-    /// The views of a native gadget that has any, with their lane while
-    /// the gadget runs.
-    native: Option<torchsnap_gadget_runtime::native_ui::NativeViews>,
-
-    /// How long a switch-off waits for a call of the native views.
-    native_views_wait: std::time::Duration,
 
     /// The ids of `gadgets/bundled.toml`, for [`GadgetSlot::is_bundled`].
     bundled_dev_ids: BundledDevIds,
@@ -618,15 +610,7 @@ impl GadgetSlot {
             shortcut_signal.clone(),
             console.for_gadget(gadget.id().as_str()),
         ));
-        let native = gadget.ui().map(|ui| {
-            torchsnap_gadget_runtime::native_ui::NativeViews::new(
-                ui,
-                gadget.id(),
-                console.for_gadget(gadget.id().as_str()),
-            )
-        });
         Self {
-            native,
             gadget,
             source_kind,
             enabled,
@@ -641,7 +625,6 @@ impl GadgetSlot {
             lifecycle: std::sync::Mutex::new(()),
             shutting_down,
             console,
-            native_views_wait: NATIVE_VIEWS_TIMEOUT,
             bundled_dev_ids,
             refresh,
         }
@@ -686,44 +669,6 @@ impl GadgetSlot {
             };
             self.start_order.store(rank, Ordering::SeqCst);
             self.status.announce();
-        }
-    }
-
-    /// The views the running gadget runs: a native gadget's from its
-    /// `ErasedUi`, a WASM gadget's as it described them.
-    fn views(&self) -> Arc<[torchsnap_gadget_ui::ViewInfo]> {
-        match &self.native {
-            Some(native) => native.views(),
-            None => self.gadget.views(),
-        }
-    }
-
-    fn view_sessions(
-        &self,
-    ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
-        match &self.native {
-            Some(native) => native.sessions(),
-            None => self.gadget.view_sessions(),
-        }
-    }
-
-    /// A native gadget's views follow whether it runs: their lane is built
-    /// once it started and closed before it stops.
-    fn follow_native_views(&self) {
-        if let Some(native) = &self.native
-            && self.running.load(Ordering::SeqCst)
-        {
-            native.start();
-        }
-    }
-
-    /// End a native gadget's views before its `disable`, waiting for a
-    /// running call until `deadline` at most. `false` when a call of a
-    /// view still runs, so the gadget's `disable` must not run beside it.
-    fn stop_native_views(&self, deadline: std::time::Instant) -> bool {
-        match &self.native {
-            Some(native) => native.stop(deadline),
-            None => true,
         }
     }
 
@@ -780,9 +725,9 @@ impl GadgetSlot {
         // the dispatcher's drain flag set and silence this gadget for
         // good, and it would kill the settings-dispatch thread.
         self.dispatcher.dispatch(|change, value| {
-            // The guard is taken outside the catch below, so a panic of the
-            // gadget does not poison the lock; it guards no data, which
-            // makes a poisoned lock harmless anyway.
+            // The guard is taken outside the catch below, so a panic in the
+            // gadget's call does not poison the lock; it guards no data,
+            // which makes a poisoned lock harmless anyway.
             let _lifecycle = self
                 .lifecycle
                 .lock()
@@ -803,13 +748,6 @@ impl GadgetSlot {
                         // run does next.
                         if !self.running.load(Ordering::SeqCst) {
                             self.restart_due.store(false, Ordering::SeqCst);
-                        }
-                        let deadline = std::time::Instant::now() + self.native_views_wait;
-                        if !new_enabled && !self.stop_native_views(deadline) {
-                            // A view's call still runs on the gadget: it is
-                            // turned off without its `disable`, as a stuck
-                            // WASM gadget is.
-                            self.running.store(false, Ordering::SeqCst);
                         }
                         apply_enabled_setting(
                             &*self.gadget,
@@ -862,14 +800,13 @@ impl GadgetSlot {
                     SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
                 })
             }));
-            self.follow_native_views();
             self.note_start();
             if let Err(payload) = outcome {
                 torchsnap_base::record!(
                     self.console.for_gadget(self.gadget.id().as_str()),
                     Error,
                     "gadget.setting";
-                    "The gadget panicked while handling a settings change ({change:?}): {}",
+                    "The host panicked in a call of the gadget while handling a settings change ({change:?}): {}",
                     torchsnap_base::panics::panic_message(payload.as_ref())
                 );
             }
@@ -1409,10 +1346,8 @@ impl GadgetHost {
     /// constructs each cap from the provisioning context, and
     /// returns the bundle. Gadgets never build their own caps.
     ///
-    /// `source_path` is the gadget's archive/source root —
-    /// provided for WASM gadgets, `None` for native gadgets
-    /// (native gadgets that request `PathResolver` get a
-    /// `gadget_archive` pointing to an empty path).
+    /// `source_path` is the gadget's archive/source root. Without one, a
+    /// `PathResolver` gets a `gadget_archive` pointing to an empty path.
     pub(crate) fn build_provisioned_caps(
         gadget_id: &GadgetId,
         requests: &[torchsnap_gadget_services::caps::CapRequest],
@@ -1565,8 +1500,7 @@ impl GadgetHost {
     /// The gadget receives caps as a plain field at construction.
     /// A failing factory registers nothing and returns its error.
     ///
-    /// `source_path` is the gadget's archive/source root (for WASM
-    /// gadgets); `None` for native gadgets.
+    /// `source_path` is the gadget's archive/source root.
     pub fn register_with_caps<G, F>(
         &mut self,
         gadget_id: &GadgetId,
@@ -1650,10 +1584,6 @@ impl GadgetHost {
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
             });
-            if let Some(native) = &slot.native {
-                native.set_sink(Arc::clone(&sink));
-                native.set_link_opener(Arc::clone(&self.services));
-            }
             slot.gadget.set_effect_sink(sink);
 
             // The host-managed switch is on where no value exists, and
@@ -1763,7 +1693,7 @@ impl GadgetHost {
             Self::search_catalogs_static(&console, &gadgets, &frecency, &query)
         })
         .await
-        .expect("the catalog search task catches each gadget's panic")
+        .expect("the catalog search task catches a panic in each gadget's call")
     }
 
     /// Runs the search of `gadget_id` again.
@@ -1806,7 +1736,7 @@ impl GadgetHost {
             })
         })
         .await
-        .expect("the refresh task catches the gadget's panic")
+        .expect("the refresh task catches a panic in the gadget's call")
         .flatten();
 
         // The gadget took its time: the user may have typed on.
@@ -2242,7 +2172,7 @@ impl GadgetHost {
                 })
             })
             .await
-            .expect("the prefix search task catches the gadget's panic")
+            .expect("the prefix search task catches a panic in the gadget's call")
             .flatten();
 
             let mut inline = InlineAnswer::None;
@@ -2354,7 +2284,7 @@ impl GadgetHost {
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
             let (source, may_offer, response) =
-                result.expect("a query search task catches the gadget's panic");
+                result.expect("a query search task catches a panic in the gadget's call");
             // Recorded whatever it answered: a gadget that skipped the search
             // (busy or starting) answers nothing and asks for this search
             // again once it can answer.
@@ -2460,7 +2390,8 @@ impl GadgetHost {
     /// may hold the same prefix.
     pub fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
         let slot = self.active_slot(gadget)?;
-        slot.views()
+        slot.gadget
+            .views()
             .iter()
             .find(|info| info.name == view)
             .and_then(|info| info.prefix.clone())
@@ -2472,7 +2403,7 @@ impl GadgetHost {
         gadget: &GadgetId,
     ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
         let slot = self.active_slot(gadget)?;
-        slot.view_sessions()
+        slot.gadget.view_sessions()
     }
 
     /// Open the view `request.view` of `gadget`. Its messages go to `sink`.
@@ -2488,10 +2419,15 @@ impl GadgetHost {
     > {
         use torchsnap_gadget_services::host_api::views::OpenRefused;
         let slot = self.active_slot(gadget).ok_or(OpenRefused::Closed)?;
-        if !slot.views().iter().any(|view| view.name == request.view) {
+        if !slot
+            .gadget
+            .views()
+            .iter()
+            .any(|view| view.name == request.view)
+        {
             return Err(OpenRefused::NoSuchView(request.view));
         }
-        let sessions = slot.view_sessions().ok_or(OpenRefused::Closed)?;
+        let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
         sessions.open(request, sink)
     }
 
@@ -2531,7 +2467,7 @@ impl GadgetHost {
             .slots
             .iter()
             .find(|slot| slot.gadget.id() == gadget)
-            .map(GadgetSlot::views);
+            .map(|slot| slot.gadget.views());
         let records = views
             .iter()
             .flat_map(|views| views.iter())
@@ -2620,9 +2556,9 @@ impl GadgetHost {
     /// Catalog search as a static method so it can run on
     /// `spawn_blocking` without borrowing `&self`.
     ///
-    /// Calls `entries()` on every gadget. A native gadget returns its
-    /// list, a WASM gadget the list it published last, without a call
-    /// into the guest; query-only gadgets return the default empty list.
+    /// Calls `entries()` on every gadget. A WASM gadget returns the list
+    /// it published last, without a call into the guest; query-only
+    /// gadgets return the default empty list.
     ///
     /// The entries are matched with `ui::Matcher`, the matcher a gadget
     /// ranks its own rows with, so the scores of both sort together. An
@@ -2832,8 +2768,8 @@ impl GadgetHost {
     }
 
     /// The tree of a stats item of `source`'s settings page. Every gadget's
-    /// tree, WASM or native, is checked here as a display-only tree; one the
-    /// host refuses is the item's error.
+    /// tree is checked here as a display-only tree; one the host refuses is
+    /// the item's error.
     pub fn stats(
         &self,
         source: &GadgetId,
@@ -2887,10 +2823,6 @@ impl GadgetHost {
     }
 }
 
-/// How long switching a native gadget off waits for a running call of its
-/// views.
-const NATIVE_VIEWS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
-
 /// Disable every gadget for the exit of the app.
 ///
 /// Every slot stops taking changes first, so nothing starts while the
@@ -2898,9 +2830,9 @@ const NATIVE_VIEWS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// still in flight holds the slot's lock and finishes before `disable()`
 /// runs. A gadget that is not running has nothing to disable.
 ///
-/// A panic of one gadget is caught and recorded, and the quit goes on with
-/// the rest: left to unwind, it would skip the `disable()` of every gadget
-/// after it.
+/// A panic in a call of one gadget, which only a bug of the host can cause,
+/// is caught and recorded, and the quit goes on with the rest: left to
+/// unwind, it would skip the `disable()` of every gadget after it.
 fn disable_slots(slots: &[GadgetSlot]) {
     disable_slots_within(slots, QUIT_TIMEOUT);
 }
@@ -2915,9 +2847,6 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     // and all of them share one deadline, so a slow gadget does not add its
     // wait to the next one's.
     for slot in slots {
-        if let Some(native) = &slot.native {
-            native.begin_shutdown();
-        }
         quit_call(slot, "begin_shutdown", || slot.gadget.begin_shutdown());
     }
     let deadline = std::time::Instant::now() + quit_wait;
@@ -2952,27 +2881,18 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
         for disable in disables {
             torchsnap_base::best_effort::discard(
                 disable.join(),
-                "a panic of the gadget is recorded by `quit_call`, and the others go on",
+                "a panic in the gadget's calls is recorded by `quit_call`, and the others go on",
             );
         }
         drop(quit_done);
     });
 }
 
-/// Disables the gadget of `slot` for the quit: ends its native views, waits
-/// for the calls that still run, and runs its `disable()` unless it is off
-/// already. `disabling` is set for as long as the `disable()` runs, so the
-/// watchdog of the quit knows a gadget in it is alive.
+/// Disables the gadget of `slot` for the quit: waits for the calls that
+/// still run, and runs its `disable()` unless it is off already.
+/// `disabling` is set for as long as the `disable()` runs, so the watchdog
+/// of the quit knows a gadget in it is alive.
 fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::Instant) {
-    let mut views_idle = true;
-    quit_call(slot, "close the views", || {
-        views_idle = slot.stop_native_views(deadline);
-    });
-    // A view's call that still runs keeps the gadget's `disable`
-    // from running beside it.
-    if !views_idle {
-        return;
-    }
     let _lifecycle = slot
         .lifecycle
         .lock()
@@ -2987,7 +2907,7 @@ fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::
     disabling.store(false, Ordering::SeqCst);
 }
 
-/// Run one call of a search into `gadget`'s code. A panic of it is recorded
+/// Run one call of a search into `gadget`. A panic of it is recorded
 /// on the gadget's console and answers `None`: the gadget has no part in
 /// this search, and the other gadgets' answers reach the launcher.
 fn call_in_search<T>(
@@ -3004,7 +2924,7 @@ fn call_in_search<T>(
             console.for_gadget(gadget.as_str()),
             Error,
             "gadget.search";
-            "The gadget panicked in {call}(): {}",
+            "The host panicked in a call of the gadget, {call}(): {}",
             torchsnap_base::panics::panic_message(payload.as_ref())
         );
     })
@@ -3022,7 +2942,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
             slot.console.for_gadget(slot.gadget.id().as_str()),
             Error,
             "gadget.disable";
-            "The gadget panicked in {call}() while the app quit: {}",
+            "The host panicked in a call of the gadget, {call}(), while the app quit: {}",
             torchsnap_base::panics::panic_message(payload.as_ref())
         );
     }
@@ -3206,7 +3126,7 @@ fn claimed_prefixes(slot: &GadgetSlot) -> Vec<(String, PrefixTarget)> {
         .iter()
         .map(|prefix| (prefix.clone(), PrefixTarget::Search))
         .collect::<Vec<_>>();
-    let views = slot.views();
+    let views = slot.gadget.views();
     let views = views.iter().filter_map(|view| {
         view.prefix
             .clone()
@@ -3264,7 +3184,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
         return Vec::new();
     }
     let owners = prefix_owners(slots);
-    let views = slots[own].views();
+    let views = slots[own].gadget.views();
     let title_of = |name: &str| {
         views
             .iter()

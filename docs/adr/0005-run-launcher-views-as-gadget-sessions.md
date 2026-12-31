@@ -18,6 +18,8 @@ Amended by [34. Bind every key from key tables with a column per system and draw
 
 Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 ADR 35 describes gadget UI as a tree of primitives and shows one such

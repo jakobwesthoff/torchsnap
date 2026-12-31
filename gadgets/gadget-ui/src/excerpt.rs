@@ -6,15 +6,14 @@
 //! collection one tree carries.
 //!
 //! A view returns every row of its collections from `view`, built or as a
-//! [`RowSource`] that builds the rows of a range. The caller of `view` (the
-//! SDK for a WASM gadget, the host for a native one) passes the finished
-//! tree through [`render`], which cuts every collection to the excerpt the
-//! host asked for at its key path, sets its `total` and `offset`, and
-//! writes the tree. A collection no one asked about gets the excerpt from
-//! its first item that the node budget holds, up to [`MAX_EXCERPT_ITEMS`],
-//! which is all of a short one. A source builds only the rows the excerpt
-//! sends, one row more than it sends when the budget ends it, and the rows
-//! before a key the excerpt centres on.
+//! [`RowSource`] that builds the rows of a range. The SDK, which calls
+//! `view`, passes the finished tree through [`render`], which cuts every
+//! collection to the excerpt the host asked for at its key path, sets its
+//! `total` and `offset`, and writes the tree. A collection no one asked
+//! about gets the excerpt from its first item that the node budget holds,
+//! up to [`MAX_EXCERPT_ITEMS`], which is all of a short one. A source
+//! builds only the rows the excerpt sends, one row more than it sends when
+//! the budget ends it, and the rows before a key the excerpt centres on.
 
 use std::ops::Range;
 

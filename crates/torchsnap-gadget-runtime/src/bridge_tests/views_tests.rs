@@ -666,6 +666,7 @@ fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = cutting_views_bridge(tmp.path());
     let _received = spin_the_list(&bridge);
+    let lane = bridge.lane().expect("lane");
 
     let disabling = std::time::Instant::now();
     let turning_off = Arc::clone(&bridge);
@@ -681,6 +682,9 @@ fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
         "the stuck path calls neither close nor disable: {:?}",
         closes_and_disables(&collector)
     );
+    // The turn-off gives up on a call that goes on, so only an idle lane
+    // shows that the loop was cut.
+    assert!(lane.wait_idle(std::time::Duration::from_secs(5)));
 }
 
 #[test]
@@ -688,6 +692,7 @@ fn a_gadget_looping_in_a_view_update_does_not_block_quit() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = cutting_views_bridge(tmp.path());
     let _received = spin_the_list(&bridge);
+    let lane = bridge.lane().expect("lane");
 
     let quitting = std::time::Instant::now();
     let turning_off = Arc::clone(&bridge);
@@ -705,6 +710,9 @@ fn a_gadget_looping_in_a_view_update_does_not_block_quit() {
         quitting.elapsed()
     );
     assert!(closes_and_disables(&collector).is_empty());
+    // The turn-off gives up on a call that goes on, so only an idle lane
+    // shows that the loop was cut.
+    assert!(lane.wait_idle(std::time::Duration::from_secs(5)));
 }
 
 #[test]

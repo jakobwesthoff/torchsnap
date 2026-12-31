@@ -60,43 +60,6 @@ fn package(size: usize) -> (AssetFiles, Arc<AtomicUsize>) {
     (files, read)
 }
 
-static HASHED: AtomicUsize = AtomicUsize::new(0);
-
-/// Hashes as the intake does and counts the calls.
-fn counting_hash(bytes: &[u8]) -> [u8; 32] {
-    HASHED.fetch_add(1, Ordering::SeqCst);
-    blake3_hash(bytes)
-}
-
-#[test]
-fn a_preview_sent_again_unchanged_is_not_hashed_again() {
-    let intake = ImageIntake::default().with_hasher(counting_hash);
-    let mut warnings = Vec::new();
-    let preview: Arc<[u8]> = Arc::from(vec![7u8; MAX_IMAGE_BYTES as usize]);
-    let before = HASHED.load(Ordering::SeqCst);
-
-    let first = intake.take(
-        ONE,
-        vec![("preview".into(), Arc::clone(&preview))],
-        None,
-        &mut warnings,
-    );
-    let second = intake.take(
-        ONE,
-        vec![("preview".into(), Arc::clone(&preview))],
-        None,
-        &mut warnings,
-    );
-
-    assert_eq!(
-        HASHED.load(Ordering::SeqCst) - before,
-        1,
-        "the unchanged preview was hashed again"
-    );
-    assert!(Arc::ptr_eq(held_of(&first[0].1), held_of(&second[0].1)));
-    assert!(warnings.is_empty(), "{warnings:?}");
-}
-
 #[test]
 fn an_image_over_8_mib_is_dropped_with_a_warning() {
     let intake = ImageIntake::default();

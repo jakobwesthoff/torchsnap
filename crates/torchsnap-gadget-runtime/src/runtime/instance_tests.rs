@@ -511,18 +511,23 @@ fn describing_the_views_of_a_trapped_instance_fails_and_names_the_gadget() {
     instance
         .ui_describe()
         .expect_err("a trapped instance answers no call");
+    // A turn-off drops the error of a close, so the record is all that
+    // tells of a view that did not close.
+    instance
+        .ui_close(SessionId(1), CallClass::Teardown)
+        .expect_err("a trapped instance answers no call");
 
     let written = messages(&collector);
-    assert!(
-        written
-            .iter()
-            .any(|line| line.contains("could not describe its views")),
-        "{written:?}"
-    );
+    for text in ["could not describe its views", "could not close a view"] {
+        assert!(
+            written.iter().any(|line| line.contains(text)),
+            "{written:?}"
+        );
+    }
 }
 
 #[test]
-fn a_view_call_without_a_request_table_hears_every_event_but_a_native_tasks() {
+fn a_view_call_without_a_request_table_hears_every_event() {
     let (_runtime, instance, _collector) = enabled(VIEWS);
     instance
         .ui_open(SessionId(1), &open_request("list"))
@@ -537,13 +542,7 @@ fn a_view_call_without_a_request_table_hears_every_event_but_a_native_tasks() {
             },
             2,
         ),
-        UiQueued {
-            event: QueuedEvent::TaskDone(7),
-            stamp: None,
-            seq: 3,
-            gadget: true,
-        },
-        queued_ui(UiEvent::Query("zzz".into()), 4),
+        queued_ui(UiEvent::Query("zzz".into()), 3),
     ];
 
     let update = instance
@@ -551,9 +550,8 @@ fn a_view_call_without_a_request_table_hears_every_event_but_a_native_tasks() {
         .expect("the guest takes every event without a trap")
         .expect("the view answers");
 
-    // The query came after the events the host maps and the one it
-    // keeps from the guest, so it reached the view all the same: the
-    // list is filtered down to nothing.
+    // The query came after the other events and reached the view all the
+    // same: the list is filtered down to nothing.
     let render = update.render.expect("the changed query renders again");
     assert!(format!("{render:?}").contains("No notes"), "{render:?}");
 }

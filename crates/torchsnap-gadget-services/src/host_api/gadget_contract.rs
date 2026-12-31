@@ -61,22 +61,6 @@ pub trait GadgetEffectSink: Send + Sync {
 }
 
 // =========================================================
-// GadgetMetadata: how Settings presents a native gadget
-// =========================================================
-
-/// The label, description and icon Settings show for a native gadget.
-/// Each native gadget module has a `metadata()` function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GadgetMetadata {
-    /// The gadget's `Gadget::id`.
-    pub id: &'static str,
-    pub label: &'static str,
-    pub description: &'static str,
-    /// An Iconify name, such as `heroicons:cog-8-tooth`.
-    pub icon: &'static str,
-}
-
-// =========================================================
 // GadgetShortcut — global shortcut declaration
 // =========================================================
 
@@ -120,17 +104,17 @@ pub struct GadgetMessage(pub String);
 ///
 /// ## Lifecycle
 ///
-/// 1. Host calls `cap_requests()` (inherent method) and builds caps
-/// 2. Host calls the factory closure with caps to construct the gadget
-/// 3. Host calls `register_with_caps()` to register the gadget
-/// 4. `initialize_settings()` is called synchronously at startup
-/// 5. `enable()` is called on a background thread if `enabled.<id>`
+/// 1. The loader reads the gadget's `CapRequest`s from its manifest
+/// 2. `register_with_caps()` builds the caps and calls the factory
+///    closure with them to construct the gadget
+/// 3. `initialize_settings()` is called synchronously at startup
+/// 4. `enable()` is called on a background thread if `enabled.<id>`
 ///    is `true` in the settings store
-/// 6. `entries()` / `search()` are called on every search keystroke
-/// 7. `execute()` is called with the triggered action's command
-/// 8. `setting_changed()` is called whenever a key in
+/// 5. `entries()` / `search()` are called on every search keystroke
+/// 6. `execute()` is called with the triggered action's command
+/// 7. `setting_changed()` is called whenever a key in
 ///    `gadgets.<id>.*` changes at runtime
-/// 9. `disable()` is called when the user toggles the gadget off
+/// 8. `disable()` is called when the user toggles the gadget off
 ///    or the app quits
 pub trait Gadget: Send + Sync {
     fn id(&self) -> &GadgetId;
@@ -190,8 +174,7 @@ pub trait Gadget: Send + Sync {
     }
 
     /// The answer to one query. `order` says where the call stands among the
-    /// host's searches; only a gadget that may skip a call a newer one
-    /// overtook (a WASM gadget) reads it.
+    /// host's searches, so the bridge can skip a call a newer one overtook.
     fn search(
         &self,
         _query: &str,
@@ -202,8 +185,8 @@ pub trait Gadget: Send + Sync {
     }
 
     /// Run the command of the action the user triggered. `stamp` stands for
-    /// the key press; a gadget whose background calls need it (a WASM
-    /// gadget) passes it on.
+    /// the key press, and the gadget's requests that the call starts
+    /// inherit it.
     fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome>;
 
     /// Whether the gadget may answer a search with an inline view. The
@@ -223,18 +206,17 @@ pub trait Gadget: Send + Sync {
     }
 
     /// Receive the hook the host calls, with a one-line cause, when the
-    /// gadget crashes and tears itself down (a WASM component whose call
-    /// trapped). Only a gadget that can crash on its own keeps the hook;
-    /// the default drops it.
+    /// gadget crashes and tears itself down (a component whose call
+    /// trapped). The default drops it, which is enough for a test's fake.
     fn set_crash_hook(&self, _hook: CrashHook) {}
 
     /// Receive the handle for the host's notes about the gadget, which
-    /// host code inside the gadget's runtime sets and clears. Only a gadget
-    /// whose runtime has such notes keeps it; the default drops it.
+    /// host code inside the gadget's runtime sets and clears. The default
+    /// drops it, which is enough for a test's fake.
     fn set_host_notes(&self, _notes: crate::host_api::gadget_status::HostNotes) {}
 
     /// Receive the sink for the effects of the gadget's background calls.
-    /// Only a gadget with background calls keeps it; the default drops it.
+    /// The default drops it, which is enough for a test's fake.
     fn set_effect_sink(&self, _sink: std::sync::Arc<dyn GadgetEffectSink>) {}
 
     fn setting_changed(&self, _key: &str, _value: serde_json::Value) {}
@@ -244,8 +226,7 @@ pub trait Gadget: Send + Sync {
     }
 
     /// The press of the gadget's shortcut `shortcut_id`. `stamp` stands for
-    /// the press; a gadget whose background calls need it (a WASM gadget)
-    /// passes it on.
+    /// the press, and the gadget's requests that the call starts inherit it.
     fn handle_shortcut(
         &self,
         _shortcut_id: &str,
@@ -270,13 +251,6 @@ pub trait Gadget: Send + Sync {
     /// Where the launcher opens and drives the gadget's views while it
     /// runs; `None` for a gadget without views or one that does not run.
     fn view_sessions(&self) -> Option<std::sync::Arc<dyn crate::host_api::views::ViewSessions>> {
-        None
-    }
-
-    /// The views of a native gadget, which the host runs on a lane of
-    /// their own while the gadget runs; `None` for a gadget without native
-    /// views. Read once, when the host takes the gadget.
-    fn ui(&self) -> Option<std::sync::Arc<dyn crate::host_api::views::ErasedUi>> {
         None
     }
 

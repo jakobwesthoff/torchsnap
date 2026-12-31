@@ -7,8 +7,8 @@
 //
 // Thin bridge layer converting between WIT types and the
 // native `OpenerCap` capability, which checks the permissions.
-// The check for a recent user action is here, as native gadgets and
-// the links of a view use the capability without it.
+// The check for a recent user action is here, as the links of a view
+// use the capability without it.
 // Each call blocks until the platform opener exits, at most until
 // the call's deadline or the gadget's turn-off. The wait counts
 // against the call's time like any other.

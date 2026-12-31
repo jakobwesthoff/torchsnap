@@ -67,10 +67,6 @@ fn blake3_hash(bytes: &[u8]) -> [u8; 32] {
     *blake3::hash(bytes).as_bytes()
 }
 
-/// An image a call sent under a key: the allocation it came in, and the one
-/// the intake handed on for it.
-type SentImage = (Weak<[u8]>, Weak<[u8]>);
-
 /// Takes the images of a gadget's view calls.
 pub(crate) struct ImageIntake {
     hash: Hasher,
@@ -85,10 +81,9 @@ struct IntakeState {
     /// under two keys share one allocation. Weak, as the lane decides what
     /// stays.
     content: HashMap<SessionId, ContentIndex>,
-    /// Per session and key: the allocation a call sent last and the one the
-    /// intake handed on for it. A native view sends the same allocation on
-    /// every call while an image is unchanged; it is not hashed again.
-    sent: HashMap<SessionId, HashMap<String, SentImage>>,
+    /// Per session and key: the picture the intake handed on last, so that
+    /// other bytes under the key are noticed.
+    sent: HashMap<SessionId, HashMap<String, Weak<[u8]>>>,
     /// Per session: the keys whose picture a call replaced and that were
     /// reported already.
     conflicts: HashMap<SessionId, HashSet<String>>,
@@ -119,7 +114,7 @@ impl Default for ImageIntake {
 impl ImageIntake {
     /// `assets` reads the package files and `blobs` opens the stored
     /// blobs; without one, a tree's pictures of that kind show the
-    /// placeholder, as for a native gadget.
+    /// placeholder.
     pub(crate) fn new(assets: Option<AssetFiles>, blobs: Option<OpenBlob>) -> Self {
         Self {
             hash: blake3_hash,
@@ -161,44 +156,32 @@ impl ImageIntake {
                 ));
                 continue;
             }
+            // Other bytes under a key replace its picture. The console
+            // hears of the key once, as a gadget that resends its trees
+            // would repeat it with every call. The slice comparison checks
+            // the length before the bytes.
             let held = state
                 .sent
                 .get(&session)
                 .and_then(|sent| sent.get(&key))
-                .and_then(|(incoming, handed)| {
-                    let resent = incoming
-                        .upgrade()
-                        .is_some_and(|incoming| Arc::ptr_eq(&incoming, &bytes));
-                    Some((resent, handed.upgrade()?))
-                });
-            if let Some((resent, handed)) = &held {
-                if *resent {
-                    images.push((ImageSource::Key(key), Picture::Held(Arc::clone(handed))));
-                    continue;
-                }
-                // Other bytes under a key replace its picture. The console
-                // hears of the key once, as a gadget that resends its
-                // trees would repeat it with every call. The slice
-                // comparison checks the length before the bytes.
-                if **handed != *bytes
-                    && state
-                        .conflicts
-                        .entry(session)
-                        .or_default()
-                        .insert(key.clone())
-                {
-                    warnings.push(format!(
-                        "The image {key:?} of a view came with other bytes than the picture it held under that key: the new picture replaces the old one. Use a new key for each picture instead, as a key whose picture changes is decoded again"
-                    ));
-                }
+                .and_then(Weak::upgrade);
+            if held.is_some_and(|held| *held != *bytes)
+                && state
+                    .conflicts
+                    .entry(session)
+                    .or_default()
+                    .insert(key.clone())
+            {
+                warnings.push(format!(
+                    "The image {key:?} of a view came with other bytes than the picture it held under that key: the new picture replaces the old one. Use a new key for each picture instead, as a key whose picture changes is decoded again"
+                ));
             }
-            let incoming = Arc::downgrade(&bytes);
             let shared = self.shared(&mut state, session, bytes);
             state
                 .sent
                 .entry(session)
                 .or_default()
-                .insert(key.clone(), (incoming, Arc::downgrade(&shared)));
+                .insert(key.clone(), Arc::downgrade(&shared));
             images.push((ImageSource::Key(key), Picture::Held(shared)));
         }
 

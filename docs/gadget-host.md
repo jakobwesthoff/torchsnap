@@ -210,7 +210,7 @@ therefore waits behind it instead of racing it.
 A switch to off doesn't wait for the whole start, though. The slot cuts
 the running start short, and the off follows once the start has ended.
 
-### Stopping a WASM gadget
+### Stopping a gadget
 
 A gadget may still be running a call when the switch goes off, so the bridge
 stops it in steps (`tear_down_by` in `bridge/teardown.rs`).
@@ -243,8 +243,7 @@ what happens to the instance and its compiled component.
 At quit, `disable_all` stops every gadget at once. It doesn't go through
 the slots' queues. Instead it marks every slot as shutting down, so no
 queued change runs from then on. Then it asks the gadgets to begin their
-shutdown. For a WASM gadget, that cuts a running start and closes the
-lane.
+shutdown. That cuts a running start and closes the gadget's lane.
 
 Only then does the quit wait. All gadgets share one deadline of 10 seconds
 (`QUIT_TIMEOUT`), and each one stops on a thread of its own. A slow gadget
@@ -356,10 +355,13 @@ it. Each answer goes out as its own batch as soon as it arrives, so a slow
 gadget doesn't hold back the fast ones. An answer that offers only an
 inline view and no list sends no batch. After the last answer the host sends `Done`.
 
-One broken gadget doesn't stop the search of the others. When a gadget
-panics while it answers, the host leaves it out of that search, logs the
-panic on the gadget's console and delivers the other gadgets' answers. The
-gadget stays on.
+A fault in one gadget's call doesn't stop the search of the others. A gadget
+that traps or runs past a limit crashes, as
+[When a gadget crashes](#when-a-gadget-crashes) describes, and answers
+nothing in that search. When the host's own code panics inside a gadget's
+call, the host leaves the gadget out of that search, records the panic on the
+gadget's console and delivers the other gadgets' answers. The gadget stays
+on.
 
 ### The order of the rows
 
@@ -496,7 +498,7 @@ The host records the use for frecency before the command runs, so a use
 counts even when the action fails. Opening a row's settings inspects the
 row rather than using it, so it isn't recorded.
 
-The command then goes to the gadget's `execute`. A WASM gadget
+The command then goes to the gadget's `execute`. The gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget's effects come back to `apply_effects`. It carries out the host's
 share, such as opening Settings, and hands the rest to the launcher.
@@ -626,7 +628,7 @@ The slot catches a panic per change and logs it. Without that, the
 queue's drain flag would stay set, and the gadget would never hear of a
 change again.
 
-A WASM gadget gets a setting change as a `setting-changed` event on its
+The gadget gets a setting change as a `setting-changed` event on its
 lane. The bridge queues the event and returns without waiting for the
 gadget.
 
@@ -678,13 +680,13 @@ blocking pool. It gives the call 10 seconds (`MESSAGE_TIMEOUT` in the
 app's `models/gadgets.rs`). After that the item shows "The gadget did not
 answer in time". The host refuses the call when the gadget isn't active.
 
-A WASM gadget answers `stats` from its `stats` export, which the bridge
+A gadget answers `stats` from its `stats` export, which the bridge
 calls on the lane. The host checks every stats tree as a display-only tree
 before Settings sees it.
 
-A settings action reaches a WASM gadget as a `settings-action` event on
-its lane, in a call of its own that carries the stamp of the click. The bridge takes the gadget's first
-`show-message` effect as the failure text.
+A settings action reaches a gadget as a `settings-action` event on its
+lane, in a call of its own that carries the stamp of the click. The bridge
+takes the gadget's first `show-message` effect as the failure text.
 
 ## Watching the clipboard
 

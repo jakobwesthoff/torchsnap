@@ -5,8 +5,7 @@
 //! Settings pages as data (ADR 15).
 //!
 //! A [`SettingsPage`] describes what a settings page shows; one
-//! renderer draws every page from it. Host pages are built in Rust,
-//! native gadgets return theirs from `Gadget::settings_page`, and WASM
+//! renderer draws every page from it. Host pages are built in Rust, and
 //! gadgets declare theirs in `[settings-page]` of their manifest.
 //!
 //! [`SettingsPage::validate`] checks a page against the keys,
@@ -308,9 +307,9 @@ pub(crate) fn format_number(value: f64) -> String {
 //
 // Validation needs to know which keys exist, what their defaults
 // are, which shortcuts there are and which call names a page may
-// use. Gadget pages answer that from the manifest (or the native
-// gadget's declarations) through `GadgetNamespace`; host pages bring
-// their own implementation over the host's key table.
+// use. Gadget pages answer that from the manifest through
+// `GadgetNamespace`; host pages bring their own implementation over
+// the host's key table.
 // =========================================================
 
 /// Shortcut items store their value under this prefix plus the
@@ -329,7 +328,7 @@ pub trait PageNamespace {
 }
 
 /// The namespace of one gadget: its `[settings]` defaults and its
-/// `[shortcuts]` ids, or a native gadget's equivalents.
+/// `[shortcuts]` ids.
 #[derive(Debug, Clone, Default)]
 pub struct GadgetNamespace {
     defaults: HashMap<String, Value>,

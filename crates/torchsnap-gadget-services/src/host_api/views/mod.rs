@@ -23,14 +23,11 @@ use torchsnap_ui_kit::Slot;
 
 use crate::host_api::user_stamp::UserStamp;
 
-pub mod native;
 pub mod tree;
 
 pub use tree::{
     ActionableEntry, CollectionEntry, OverlayEntry, ParsedMarkdown, ViewActions, ViewTree,
 };
-
-pub use native::{ErasedUi, NativeEvent, NativeReply, TaskSignal, TaskSink, ViewHost};
 
 /// Queues a gadget's `notify` for one of its sessions, or for all of them
 /// with `None`.
@@ -134,9 +131,6 @@ pub enum QueuedEvent {
     Ui(UiEvent),
     /// A request a task of the session started is done.
     Completed(u64),
-    /// A task of a native view finished; its output waits in the view's
-    /// host, under this id.
-    TaskDone(u64),
 }
 
 impl QueuedEvent {
@@ -145,7 +139,7 @@ impl QueuedEvent {
     pub fn into_ui(self) -> Option<UiEvent> {
         match self {
             QueuedEvent::Ui(event) => Some(event),
-            QueuedEvent::Completed(_) | QueuedEvent::TaskDone(_) => None,
+            QueuedEvent::Completed(_) => None,
         }
     }
 }
@@ -169,7 +163,6 @@ impl std::fmt::Display for QueuedEvent {
             }
             QueuedEvent::Ui(UiEvent::Message(text)) => write!(f, "message {text}"),
             QueuedEvent::Completed(_) => f.write_str("completed"),
-            QueuedEvent::TaskDone(id) => write!(f, "task #{id}"),
         }
     }
 }

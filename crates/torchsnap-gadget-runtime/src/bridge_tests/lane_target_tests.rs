@@ -776,3 +776,25 @@ fn the_gadget_wide_effects_of_a_view_call_reach_the_slot_under_its_operation() {
         [Some(op)]
     );
 }
+
+#[test]
+fn an_effect_with_no_launcher_channel_leaves_a_debug_record() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+
+    bridge.slot.honour(None, None, vec![Effect::RerunQuery]);
+
+    let written: Vec<(Level, String)> = collector
+        .records()
+        .iter()
+        .filter(|record| record.target == "gadget.effect")
+        .map(|record| (record.level, record.message.clone()))
+        .collect();
+    assert_eq!(
+        written,
+        [(
+            Level::Debug,
+            "No launcher channel for 1 effect(s) of a background call".to_owned()
+        )]
+    );
+}

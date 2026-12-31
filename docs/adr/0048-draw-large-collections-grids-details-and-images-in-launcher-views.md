@@ -16,6 +16,8 @@ Amended by [35. Build gadget UI from layout primitives shared by host and SDK an
 
 Amended by [121. Show a stored blob as a picture](0121-show-a-stored-blob-as-a-picture.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 ADR 5 runs launcher views as gadget sessions and draws their trees. A

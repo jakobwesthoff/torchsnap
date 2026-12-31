@@ -190,7 +190,7 @@ fn the_same_bytes_in_a_later_update_decode_once(cx: &mut TestAppContext) {
     );
 }
 
-/// A native gadget hands the host the bytes it made for each answer, and
+/// A gadget hands the host the bytes it made for each answer, and
 /// the host hands them on, so an unchanged picture can come in a new
 /// buffer.
 #[gpui::test]

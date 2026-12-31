@@ -17,7 +17,7 @@ use torchsnap_ui_kit::text::{clean_text, is_blank};
 /// The most graphemes a display name may have.
 const MAX_NAME_GRAPHEMES: usize = 40;
 
-/// A name a gadget may not take: Torchsnap's own, a native or bundled
+/// A name a gadget may not take: Torchsnap's own, a bundled
 /// gadget's, or an installed gadget's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtectedName {

@@ -34,8 +34,8 @@ pub use torchsnap_gadget_ui::{Effect, ViewRequest};
 pub struct ActionOutcome {
     pub effects: Vec<Effect>,
     /// The console operation of the call that answered, so the records the
-    /// host writes about these effects join it. `None` for a gadget that
-    /// has no such call and while the console is off.
+    /// host writes about these effects join it. `None` while the console is
+    /// off.
     pub op: Option<torchsnap_base::console::OpId>,
 }
 

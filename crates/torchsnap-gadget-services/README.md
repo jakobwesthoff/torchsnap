@@ -16,14 +16,15 @@ and a gadget say to each other, or how a gadget's files are read.
 
 ## How it fits together
 
-`host_api` is the contract, and it runs both ways. Every gadget implements
-the `Gadget` trait, whether it's built in or a WASM gadget behind the
-runtime's bridge. The host in turn needs a few things from the program it
-runs in, such as opening a URL or using the clipboard. It asks for them
-through the `HostServices` trait, which the app implements over
-`torchsnap-platform`. The module also defines what a search returns, the
-views a gadget shows, the frecency store that ranks entries, and the
-notes about gadget problems that Settings shows.
+`host_api` is the contract, and it runs both ways. The host holds
+every gadget through the `Gadget` trait, which the runtime's bridge
+implements for a WASM component. The host in turn needs a few things
+from the program it runs in, such as opening a URL or using the
+clipboard. It asks for them through the `HostServices` trait, which
+the app implements over `torchsnap-platform`. The module also defines
+what a search returns, the views a gadget shows, the frecency store
+that ranks entries, and the notes about gadget problems that Settings
+shows.
 
 `gadget_source` is where a gadget's files come from. `ArchiveSource`
 reads a `.torchsnap` archive, and `DirectorySource` reads a plain

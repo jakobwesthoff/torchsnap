@@ -8,15 +8,14 @@ description = "What Torchsnap's host gives a gadget: the contract between host a
 
 [features]
 # Test seams for the tests of crates that depend on this one: the test
-# doubles of the host (`host_api::host::testing::RecordingHost`) and the
-# view helpers of `host_api::views::native`; handles to mark a decode job
-# as hung and to list the running ones (`images`); builders that point the
-# website metadata service at a test server and a `Debug` for its lookup
-# result (`network`); a filesystem cap that reads below a test root
-# (`caps::FilesystemCap::below_root`) and a command cap with a test's
-# search path (`caps::CommandCap::with_search_path`); builders for
-# manifests and `.torchsnap` archives (`gadget_source::test_helpers`). Only
-# dev-dependencies may enable it.
+# doubles of the host (`host_api::host::testing::RecordingHost`); handles
+# to mark a decode job as hung and to list the running ones (`images`);
+# builders that point the website metadata service at a test server and a
+# `Debug` for its lookup result (`network`); a filesystem cap that reads
+# below a test root (`caps::FilesystemCap::below_root`) and a command cap
+# with a test's search path (`caps::CommandCap::with_search_path`);
+# builders for manifests and `.torchsnap` archives
+# (`gadget_source::test_helpers`). Only dev-dependencies may enable it.
 test-support = []
 
 [dependencies]

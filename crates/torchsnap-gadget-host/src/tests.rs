@@ -1590,8 +1590,6 @@ pub(crate) mod setting_dispatch {
         /// How long `disable_by` works before it records its `disable()`,
         /// as a gadget does that saves its state.
         disable_takes: std::time::Duration,
-        /// Native views the host runs while the gadget runs.
-        ui: Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>>,
     }
 
     impl Default for RecordingGadget {
@@ -1619,7 +1617,6 @@ pub(crate) mod setting_dispatch {
                 cut_at: Mutex::new(Vec::new()),
                 ended_cut: AtomicBool::new(false),
                 disable_takes: std::time::Duration::ZERO,
-                ui: None,
             }
         }
     }
@@ -1676,14 +1673,6 @@ pub(crate) mod setting_dispatch {
             (self, control)
         }
 
-        fn with_views(
-            mut self,
-            ui: Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>,
-        ) -> Self {
-            self.ui = Some(ui);
-            self
-        }
-
         fn with_setting_gate(mut self) -> (Self, GateControl) {
             let (gate, control) = gate();
             self.setting_gate = gate;
@@ -1714,10 +1703,6 @@ pub(crate) mod setting_dispatch {
             if self.panic_on_disable {
                 panic!("gadget bug in disable");
             }
-        }
-
-        fn ui(&self) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>> {
-            self.ui.clone()
         }
 
         fn begin_shutdown(&self) {
@@ -1867,14 +1852,6 @@ pub(crate) mod setting_dispatch {
     }
 
     impl Fixture {
-        /// A switch-off gives the native views' calls `wait`.
-        fn with_native_views_wait(mut self, wait: std::time::Duration) -> Self {
-            Arc::get_mut(&mut self.slot)
-                .expect("the slot is not shared yet")
-                .native_views_wait = wait;
-            self
-        }
-
         /// The gadget started earlier: its `enable()` returned.
         fn already_running(self) -> Self {
             self.slot.running.store(true, Ordering::SeqCst);
@@ -2520,185 +2497,6 @@ pub(crate) mod setting_dispatch {
         assert!(!f.slot.is_active());
         assert_eq!(f.status.enable_failures().len(), 1);
         assert_eq!(f.take_shortcut_signals(), 1);
-    }
-
-    /// A recorder with the test-only notes view, and the view's notes.
-    fn with_notes_view(
-        gadget: RecordingGadget,
-    ) -> (
-        RecordingGadget,
-        Arc<torchsnap_gadget_services::host_api::views::native::testing::Notes>,
-    ) {
-        let notes =
-            torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
-        let host = torchsnap_gadget_services::host_api::views::ViewHost::<
-            torchsnap_gadget_services::host_api::views::native::testing::NotesView,
-        >::new(Arc::clone(&notes));
-        (gadget.with_views(Arc::new(host)), notes)
-    }
-
-    /// Open the notes view on the slot's lane; its sink's receiver.
-    fn open_notes(
-        slot: &GadgetSlot,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<torchsnap_gadget_services::host_api::views::ViewMessage>
-    {
-        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
-        slot.view_sessions()
-            .expect("a running native gadget has sessions")
-            .open(
-                torchsnap_gadget_services::host_api::views::native::testing::request("notes", ""),
-                sink,
-            )
-            .expect("opens");
-        assert!(matches!(
-            next_view_message(&mut messages),
-            torchsnap_gadget_services::host_api::views::ViewMessage::Update { .. }
-        ));
-        messages
-    }
-
-    fn next_view_message(
-        messages: &mut tokio::sync::mpsc::UnboundedReceiver<
-            torchsnap_gadget_services::host_api::views::ViewMessage,
-        >,
-    ) -> torchsnap_gadget_services::host_api::views::ViewMessage {
-        torchsnap_base::runtime::block_on(async {
-            tokio::time::timeout(GATE_TIMEOUT, messages.recv())
-                .await
-                .expect("a message comes")
-                .expect("the lane keeps the channel open")
-        })
-    }
-
-    #[test]
-    fn a_native_gadgets_views_run_while_it_runs_and_close_before_its_disable() {
-        let (gadget, notes) = with_notes_view(RecordingGadget::default());
-        let f = fixture(gadget, true);
-        assert!(f.slot.views().is_empty(), "no views before the start");
-        assert!(f.slot.view_sessions().is_none());
-
-        f.slot.start();
-        assert_eq!(f.slot.views()[0].name, "notes");
-        assert_eq!(
-            claimed_prefixes(&f.slot).len(),
-            1,
-            "the view's prefix routes"
-        );
-        let mut messages = open_notes(&f.slot);
-        notes.take_log();
-
-        f.slot.submit(SlotChange::Enabled, json!(false));
-
-        assert!(matches!(
-            next_view_message(&mut messages),
-            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
-                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
-                ..
-            }
-        ));
-        assert_eq!(notes.take_log(), ["close"]);
-        assert_eq!(f.disables(), 1);
-        assert!(f.slot.views().is_empty());
-        assert!(f.slot.view_sessions().is_none());
-    }
-
-    /// Opens the notes view and holds its next call: the session's
-    /// receiver, and the sender that releases the call.
-    fn hold_a_notes_call(
-        slot: &GadgetSlot,
-        notes: &torchsnap_gadget_services::host_api::views::native::testing::Notes,
-    ) -> (
-        tokio::sync::mpsc::UnboundedReceiver<
-            torchsnap_gadget_services::host_api::views::ViewMessage,
-        >,
-        std_mpsc::Sender<()>,
-    ) {
-        let sessions = slot
-            .view_sessions()
-            .expect("a running native gadget has sessions");
-        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
-        let id = sessions
-            .open(
-                torchsnap_gadget_services::host_api::views::native::testing::request("notes", ""),
-                sink,
-            )
-            .expect("opens");
-        next_view_message(&mut messages);
-        let (entered, release) = notes.hold_next_update();
-        sessions.send(
-            id,
-            torchsnap_gadget_services::host_api::views::UiEvent::Query("m".into()),
-            None,
-        );
-        entered.recv_timeout(GATE_TIMEOUT).expect("the call runs");
-        (messages, release)
-    }
-
-    #[test]
-    fn a_switch_off_while_a_native_views_call_runs_skips_the_gadgets_disable() {
-        let (gadget, notes) = with_notes_view(RecordingGadget::default());
-        let f = fixture(gadget, true).with_native_views_wait(std::time::Duration::ZERO);
-        f.slot.start();
-        let (_messages, release) = hold_a_notes_call(&f.slot, &notes);
-
-        f.slot.submit(SlotChange::Enabled, json!(false));
-
-        assert_eq!(f.disables(), 0, "no disable beside the view's call");
-        assert!(!f.slot.running.load(Ordering::SeqCst));
-        release.send(()).expect("the call waits");
-    }
-
-    #[test]
-    fn quit_while_a_native_views_call_runs_skips_the_gadgets_disable() {
-        let (gadget, notes) = with_notes_view(RecordingGadget::default());
-        let f = fixture(gadget, true);
-        f.slot.start();
-        let (_messages, release) = hold_a_notes_call(&f.slot, &notes);
-
-        disable_slots_within(std::slice::from_ref(&*f.slot), std::time::Duration::ZERO);
-
-        assert_eq!(
-            f.gadget.teardown_calls().len(),
-            1,
-            "begin_shutdown only: {:?}",
-            f.gadget.teardown_calls()
-        );
-        release.send(()).expect("the call waits");
-    }
-
-    #[test]
-    fn a_native_gadget_that_fails_to_start_gets_no_views() {
-        let (mut gadget, _notes) = with_notes_view(RecordingGadget::default());
-        gadget.fail_enable = true;
-        let f = fixture(gadget, true);
-        f.slot.start();
-        assert!(f.slot.view_sessions().is_none());
-    }
-
-    #[test]
-    fn quit_ends_a_native_gadgets_views_and_closes_them_before_its_disable() {
-        let (gadget, notes) = with_notes_view(RecordingGadget::default());
-        let f = fixture(gadget, true);
-        f.slot.start();
-        let mut messages = open_notes(&f.slot);
-        notes.take_log();
-
-        disable_slots(std::slice::from_ref(&*f.slot));
-
-        assert!(matches!(
-            next_view_message(&mut messages),
-            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
-                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
-                ..
-            }
-        ));
-        assert_eq!(notes.take_log(), ["close"]);
-        assert_eq!(
-            f.gadget.teardown_calls().len(),
-            2,
-            "begin_shutdown, disable_by"
-        );
-        assert!(f.slot.view_sessions().is_none());
     }
 
     #[test]

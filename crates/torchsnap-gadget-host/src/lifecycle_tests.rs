@@ -30,8 +30,8 @@ fn idle_pool() -> torchsnap_gadget_services::images::image_pool::ImagePool {
 }
 
 /// A gadget whose `enable()` fails with `enable_error` when set,
-/// as a native gadget does, or, with `own_message`, as the WASM
-/// bridge reports a guest's `Err`. With a gate, `enable()` first
+/// as a plain error, or, with `own_message`, as the WASM bridge
+/// reports a guest's `Err`. With a gate, `enable()` first
 /// announces that it started and then waits until the test
 /// releases it.
 struct TestGadget {

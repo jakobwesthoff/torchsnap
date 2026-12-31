@@ -25,7 +25,6 @@ pub use torchsnap_base::recurring::RuntimeTimers;
 pub mod interface_gate;
 pub(crate) mod judge;
 pub mod manifest;
-pub mod native_ui;
 pub mod published_catalog;
 pub mod runtime;
 pub(crate) mod start_probe;

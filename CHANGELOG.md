@@ -205,8 +205,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A settings button that asks before it runs, such as one that deletes data,
   was drawn like any other button even when the gadget marked it destructive.
 - An app's icon could stay the old one after an update.
-- A gadget that panics while you type no longer stops the search. The other
-  gadgets' results arrive, and the log names the gadget that failed.
+- An error in Torchsnap's own code while one gadget answers no longer stops
+  the search. The other gadgets' results arrive, and the log names the gadget.
 - The launcher didn't tell you that a gadget had crashed while it showed a
   notice about your settings, such as a damaged settings file. It now shows
   both.

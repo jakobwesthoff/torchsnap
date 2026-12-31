@@ -8,7 +8,7 @@
 // The storage primitives of the host. `FileStorage` keeps blobs
 // in a sharded directory layout, `SqlStorage` is the database of
 // the host's own stores, and `GuestDatabase` is the database of a
-// WASM gadget.
+// gadget.
 // =========================================================
 
 mod file_storage;

@@ -178,9 +178,20 @@ fn same() -> SessionOutcome {
     }
 }
 
+impl<U> From<Result<U, String>> for Called<U> {
+    /// An answer of a call with no console operation.
+    fn from(result: Result<U, String>) -> Self {
+        Self { result, op: None }
+    }
+}
+
 impl LaneTarget for Fake {
     type Update = Echo;
     type Stats = String;
+
+    fn timer_owner(&self) -> String {
+        String::new()
+    }
 
     fn update(&self, events: &[Queued]) -> Called<Echo> {
         let events: Vec<Event> = events.iter().map(|q| q.event.clone()).collect();
@@ -2283,47 +2294,6 @@ fn an_update_without_launcher_events_reports_the_last_covered_as_zero() {
     assert_eq!(received.wait(3)[2], "update 1 v0 c0 Update");
 }
 
-// ----- tasks of a native view -----
-
-#[test]
-fn a_native_task_done_reaches_the_session_in_its_next_call() {
-    let rig = rig();
-    let (id, _received) = open_session(&rig);
-
-    rig.lane.native_task(id, TaskSignal::Done(5));
-
-    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
-    assert_eq!(batches(&rig), [vec![QueuedEvent::TaskDone(5)]]);
-}
-
-#[test]
-fn a_native_task_panic_ends_the_session_failed_and_its_view_hears_its_close() {
-    let rig = rig();
-    let (id, received) = open_session(&rig);
-
-    rig.lane.native_task(id, TaskSignal::Panicked);
-
-    assert_eq!(received.wait(2)[1], "ended 1 Failed");
-    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
-    assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
-    assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
-}
-
-#[test]
-fn a_native_task_warning_goes_to_the_target() {
-    let rig = rig();
-    let (id, _received) = open_session(&rig);
-
-    rig.lane
-        .native_task(id, TaskSignal::Warning("the task `sync` failed".into()));
-
-    assert_eq!(*rig.fake.warns.lock().unwrap(), ["the task `sync` failed"]);
-    assert_eq!(
-        *rig.fake.session_warns.lock().unwrap(),
-        [(id, "the task `sync` failed".to_owned())]
-    );
-}
-
 #[test]
 fn a_valid_tree_raises_the_version() {
     let rig = rig();
@@ -3023,79 +2993,6 @@ fn notify_to_a_foreign_session_does_nothing() {
 
 // ----- a lane after its close, and the paths that end quietly -----
 
-/// A target that overrides only what the trait requires, to reach the
-/// defaults of the others.
-struct Bare;
-
-impl LaneTarget for Bare {
-    type Update = ();
-    type Stats = ();
-
-    fn update(&self, _events: &[Queued]) -> Called<()> {
-        Called::from(Ok(()))
-    }
-
-    fn stats(&self, _item: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn wants_wake(_update: &()) -> bool {
-        false
-    }
-
-    fn settle(&self, _events: &[Queued], _op: Option<OpId>, _result: &Result<(), String>) {}
-
-    fn settle_late(
-        &self,
-        _events: &[Queued],
-        _op: Option<OpId>,
-        _result: Result<(), String>,
-        _took: Duration,
-    ) {
-    }
-
-    fn deliver(&self, _id: RequestId) -> bool {
-        true
-    }
-
-    fn open_session(&self, _id: SessionId, _request: &OpenView) -> SessionOutcome {
-        same()
-    }
-
-    fn update_session(
-        &self,
-        _id: SessionId,
-        _events: &[UiQueued],
-        _host: &HostView,
-    ) -> SessionOutcome {
-        same()
-    }
-
-    fn close_session(&self, _id: SessionId) {}
-
-    fn open_link(&self, _link: &ValidLink) -> Result<(), LinkRefused> {
-        Ok(())
-    }
-
-    fn honour_view_effects(&self, _op: Option<OpId>, _effects: Vec<torchsnap_gadget_ui::Effect>) {}
-
-    fn warn(&self, _message: &str) {}
-
-    fn debug(&self, _message: &str) {}
-}
-
-#[test]
-fn a_target_that_names_no_woken_sessions_wakes_none_and_hears_no_dropped_completion() {
-    assert_eq!(Bare::woken(&()), Vec::<SessionId>::new());
-    // The default of `drop_completion` has no effect to observe; it
-    // must at least be callable.
-    Bare.drop_completion(7);
-    // The default of the session hooks must not need an override.
-    Bare.session_closed(SessionId(1));
-    Bare.session_forgotten(SessionId(1));
-    assert!(!Bare.after_close());
-}
-
 #[test]
 fn a_stats_call_of_a_closed_lane_answers_closed() {
     let rig = rig();
@@ -3137,20 +3034,6 @@ fn a_notify_of_a_closed_lane_is_not_even_recorded_as_unanswered() {
     assert!(rig.fake.debugs.lock().unwrap().is_empty());
     assert!(rig.fake.warns.lock().unwrap().is_empty());
     assert!(rig.timers.delays().is_empty());
-}
-
-#[test]
-fn a_native_task_panic_after_the_lane_closed_ends_nothing_twice() {
-    let rig = rig();
-    let (id, received) = open_session(&rig);
-    rig.lane.close();
-    assert_eq!(received.wait(2)[1], "ended 1 Disabled");
-    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
-
-    rig.lane.native_task(id, TaskSignal::Panicked);
-
-    assert_eq!(received.so_far().len(), 2, "no second end");
-    assert!(marks(&rig).is_empty());
 }
 
 #[test]

@@ -6,8 +6,7 @@
 // SettingsCap
 //
 // Type alias for GadgetSettings, which the gadget bundle hands to
-// native and WASM gadgets. Its tests live next to it in
-// `settings/mod.rs`.
+// gadgets. Its tests live next to it in `settings/mod.rs`.
 // =========================================================
 
 pub type SettingsCap = torchsnap_base::settings::GadgetSettings;

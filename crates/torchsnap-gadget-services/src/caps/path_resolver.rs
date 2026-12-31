@@ -6,10 +6,8 @@
 // PathResolverCap
 //
 // Wraps an `Arc<dyn PathResolver>` to provide runtime
-// `${...}` variable resolution as a capability. WASM gadgets
-// access this through the `paths::resolve` host import;
-// native gadgets can use it directly if they need variable
-// substitution at runtime.
+// `${...}` variable resolution as a capability. Gadgets access
+// this through the `paths::resolve` host import.
 //
 // The cap delegates through the `PathResolver` trait — it
 // does not know or care about the concrete type behind the

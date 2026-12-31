@@ -12,6 +12,8 @@ Amended by [104. Match the catalogs again when a gadget publishes a new one](010
 
 Amended by [105. Give catalogs and query answers row limits of their own](0105-give-catalogs-and-query-answers-row-limits-of-their-own.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 A gadget's catalog is the list of always-on entries the host matches

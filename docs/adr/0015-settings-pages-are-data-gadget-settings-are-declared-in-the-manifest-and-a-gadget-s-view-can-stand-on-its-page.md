@@ -14,6 +14,8 @@ Amended by [106. List and open applications and settings panes through one inter
 
 Amended by [107. A settings action reports only a failure](0107-a-settings-action-reports-only-a-failure.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

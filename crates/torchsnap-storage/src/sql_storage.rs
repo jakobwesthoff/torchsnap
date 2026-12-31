@@ -7,7 +7,7 @@
 //
 // Lightweight wrapper around a single SQLite database with
 // WAL-mode pragmas and schema migration support, for the host's
-// own stores. A WASM gadget's database is a `GuestDatabase`.
+// own stores. A gadget's database is a `GuestDatabase`.
 // This struct manages the connection, configuration, and
 // migration lifecycle.
 //

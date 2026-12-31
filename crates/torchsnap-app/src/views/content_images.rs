@@ -62,7 +62,7 @@ type Digest = [u8; 32];
 
 /// A picture's bytes, known by their content: the same picture in any
 /// buffer. An unchanged picture of an inline view can come in a new
-/// buffer with each answer: a native gadget's as the gadget made them, a
+/// buffer with each answer: a gadget's bytes as each call sends them, a
 /// package file once the host's file cache dropped it. The buffer's
 /// address does not name the picture. The key holds the bytes it was
 /// made of, for the decode.

@@ -1900,8 +1900,8 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
     }
     cx.run_until_parked();
 
-    // The new view brings its bytes in new buffers, as a native gadget's
-    // answer does.
+    // The new view brings its bytes in new buffers, as a gadget's answer
+    // does.
     let swapped = pictures_inline(&["b.png"], &images);
     let drawn = launcher.update_in(cx, |launcher, window, cx| {
         let shown = launcher.inline.as_ref().expect("the view shows");
@@ -1936,7 +1936,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
 }
 
 /// A gadget that answers the next search with the same pictures sends a
-/// new inline view; a native gadget's bytes come in new buffers. Its first
+/// new inline view, whose bytes come in new buffers. Its first
 /// frame draws the pictures the launcher decoded for the view before.
 #[gpui::test]
 fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut TestAppContext) {

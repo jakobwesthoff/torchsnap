@@ -140,8 +140,6 @@ struct SessionSlot {
     woken: bool,
     /// A timer will set `woken`.
     wake_timed: bool,
-    /// A task of a native view panicked while the session's open ran.
-    task_panicked: bool,
     /// How many calls in a row named the session itself in their `wake`.
     own_wake_run: u32,
 }
@@ -502,7 +500,6 @@ impl Sessions {
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
-                task_panicked: false,
                 own_wake_run: 0,
             },
         );
@@ -598,59 +595,6 @@ impl Sessions {
             gadget: stamp.is_none(),
         });
         true
-    }
-
-    /// A task of the native view of session `id` finished, and its output
-    /// waits under `task` in the view's host. The event has no stamp: a
-    /// task of a native view lends none. `false` when the session takes no
-    /// event any more.
-    pub(super) fn task_done(&mut self, id: SessionId, task: u64) -> bool {
-        let Some(slot) = self.slots.get_mut(&id) else {
-            return false;
-        };
-        if !matches!(
-            slot.phase,
-            Phase::Opening(_) | Phase::Running { .. } | Phase::Open
-        ) {
-            return false;
-        }
-        slot.pending.push(UiQueued {
-            event: QueuedEvent::TaskDone(task),
-            stamp: None,
-            seq: 0,
-            // No user stamp: the task's output is the view's own doing.
-            gadget: true,
-        });
-        true
-    }
-
-    /// A task of the native view of session `id` panicked: the session ends
-    /// as it does when host code panics in its call. Returns the end for the
-    /// launcher.
-    pub(super) fn task_failed(&mut self, id: SessionId) -> Option<(ViewSink, ViewMessage)> {
-        let slot = self.slots.get_mut(&id)?;
-        match slot.phase {
-            Phase::Open => {
-                slot.phase = Phase::Closing;
-                slot.pending.clear();
-                slot.unsubscribe();
-                mark_closed(&mut self.marks, id, slot);
-                Some((
-                    slot.sink.clone(),
-                    ViewMessage::Ended {
-                        session: id,
-                        reason: EndReason::Failed,
-                    },
-                ))
-            }
-            // The open is in the guest; its result is turned into the same
-            // end when it returns.
-            Phase::Running { .. } => {
-                slot.task_panicked = true;
-                None
-            }
-            _ => None,
-        }
     }
 
     /// Queue the action in `slot` of the actionable at `path` of tree
@@ -988,13 +932,6 @@ impl Sessions {
             }
             return Finished::default();
         }
-        // A task that panicked while the open ran ends the session as host
-        // code panicking in the call would.
-        let outcome = if self.slots.get(&id).is_some_and(|slot| slot.task_panicked) {
-            Err(())
-        } else {
-            outcome
-        };
         let Ok(Some(outcome)) = outcome else {
             // A panic in host code leaves the session nothing to show. The
             // view still hears its close, so its model goes; the launcher's
@@ -1314,7 +1251,6 @@ impl Sessions {
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
-                task_panicked: false,
                 own_wake_run: 0,
             },
         );

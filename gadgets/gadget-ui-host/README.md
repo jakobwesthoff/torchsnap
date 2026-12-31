@@ -14,8 +14,8 @@ A gadget builds its UI with the types of
 [torchsnap-gadget-ui](../gadget-ui/README.md) and
 [torchsnap-ui-kit](../ui-kit/README.md), and writes them as JSON. On the
 host's side, the WASM runtime reads a gadget's trees and rows through
-this crate, and the gadget host checks every gadget's stats tree, native
-or WASM, the same way.
+this crate, and the gadget host checks every gadget's stats tree the same
+way.
 
 There are two kinds of input. The first is a tree of primitives, read
 with `from_wire`. The root says what the tree is, and each kind of tree

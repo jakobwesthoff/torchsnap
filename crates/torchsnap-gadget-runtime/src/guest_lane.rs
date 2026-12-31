@@ -89,6 +89,7 @@ pub(crate) struct ViewTrees {
 
 impl ViewTrees {
     /// Views of `gadget_id` with no app icons, no favicons, no opener and fresh intakes.
+    #[cfg(test)]
     pub(crate) fn new(gadget_id: GadgetId) -> Self {
         Self {
             gadget_id,
@@ -342,8 +343,7 @@ impl GuestTarget {
 
 /// Check a view's tree as `views`' gadget sent it for session `id`, with
 /// its markdown parsed through the session's intake, and write what the
-/// check noticed to `console`: warnings and a refusal. Native views take
-/// the same path.
+/// check noticed to `console`: warnings and a refusal.
 pub(crate) fn take_view(
     views: &ViewTrees,
     console: &Log,
@@ -392,8 +392,7 @@ pub(crate) fn take_view(
 /// The images of a view call of session `id`, taken by `views`' intake:
 /// the bytes the call sent, and the package files and stored blobs its
 /// checked tree shows.
-/// What the intake refused goes to `console`. Native views take the same
-/// path.
+/// What the intake refused goes to `console`.
 pub(crate) fn take_images(
     views: &ViewTrees,
     console: &Log,
@@ -421,7 +420,7 @@ const LINK_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Open a view's markdown link through `views`' opener, which checks the
 /// schemes the gadget may open. The scheme is checked here, so a refused
 /// link is refused at once; the open runs on the blocking pool, and its
-/// failure goes to `console`. Native views take the same path.
+/// failure goes to `console`.
 pub(crate) fn open_view_link(
     views: &ViewTrees,
     console: &Log,

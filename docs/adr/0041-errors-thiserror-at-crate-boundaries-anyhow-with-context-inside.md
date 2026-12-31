@@ -8,6 +8,8 @@ Accepted
 
 Amended by [87. Add an error context where it tells something the callee does not](0087-add-an-error-context-where-it-tells-something-the-callee-does-not.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 The four crates of the host handled errors in several ways at once.

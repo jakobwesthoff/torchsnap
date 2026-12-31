@@ -38,8 +38,7 @@ use crate::gadget_notes::GadgetNotes;
 use torchsnap_base::console::OpId;
 use torchsnap_gadget_services::host_api::views::{
     Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
-    OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
-    ViewSink,
+    OpenView, QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
 };
 use torchsnap_gadget_ui::link::ValidLink;
 
@@ -120,13 +119,6 @@ pub struct Called<U> {
     pub op: Option<OpId>,
 }
 
-impl<U> From<Result<U, String>> for Called<U> {
-    /// An answer of a target whose calls have no operation.
-    fn from(result: Result<U, String>) -> Self {
-        Self { result, op: None }
-    }
-}
-
 /// What the lane drives. The bridge implements it over the guest.
 pub trait LaneTarget: Send + Sync + 'static {
     type Update: Send + 'static;
@@ -134,9 +126,7 @@ pub trait LaneTarget: Send + Sync + 'static {
 
     /// Whose timers the lane's sessions run: the gadget id that the slots of
     /// their subscriptions hash.
-    fn timer_owner(&self) -> String {
-        String::new()
-    }
+    fn timer_owner(&self) -> String;
 
     /// One guest call with these events, oldest first, or none.
     fn update(&self, events: &[Queued]) -> Called<Self::Update>;
@@ -149,16 +139,12 @@ pub trait LaneTarget: Send + Sync + 'static {
     fn wants_wake(update: &Self::Update) -> bool;
 
     /// The sessions whose tasks the update woke.
-    fn woken(_update: &Self::Update) -> Vec<SessionId> {
-        Vec::new()
-    }
+    fn woken(update: &Self::Update) -> Vec<SessionId>;
 
     /// Whether the gadget is to be called once more after a view's close,
     /// since dropping the view's tasks can have woken a task of another
     /// owner.
-    fn after_close(&self) -> bool {
-        false
-    }
+    fn after_close(&self) -> bool;
 
     /// Applies what every call brings: the subscriptions, the effects of a
     /// background call. Runs before the result goes to a waiting caller.
@@ -196,15 +182,15 @@ pub trait LaneTarget: Send + Sync + 'static {
     /// guest, or before one that is queued for it ran. Runs under the lane's
     /// lock, as does everything the lane tells its target about a session's
     /// phase.
-    fn session_closed(&self, _id: SessionId) {}
+    fn session_closed(&self, id: SessionId);
 
     /// No call of session `id` can run any more.
-    fn session_forgotten(&self, _id: SessionId) {}
+    fn session_forgotten(&self, id: SessionId);
 
     /// A completion the lane did not queue, as its session ended or the lane
     /// closed: the request's outcome is no use to anybody. Runs outside the
     /// lane's lock.
-    fn drop_completion(&self, _request: RequestId) {}
+    fn drop_completion(&self, request: RequestId);
 
     /// Open a markdown link of a view of the gadget, as its permissions
     /// allow, off the caller's thread. Runs outside the lane's lock.
@@ -218,11 +204,8 @@ pub trait LaneTarget: Send + Sync + 'static {
     fn warn(&self, message: &str);
 
     /// A warning about one view session, so the target can write it in the
-    /// session's console thread. A target that has no threads takes it as
-    /// any other warning.
-    fn warn_session(&self, _session: SessionId, message: &str) {
-        self.warn(message);
-    }
+    /// session's console thread.
+    fn warn_session(&self, session: SessionId, message: &str);
 
     fn debug(&self, message: &str);
 }
@@ -566,37 +549,6 @@ impl<T: LaneTarget> GadgetLane<T> {
         };
         if !queued {
             self.shared.target.drop_completion(request);
-        }
-    }
-
-    /// A task of a native view reports. A finished one joins its session's
-    /// next call as an event of the host's; a panic ends the session; a
-    /// warning goes to the target.
-    pub fn native_task(&self, session: SessionId, signal: TaskSignal) {
-        match signal {
-            TaskSignal::Done(task) => {
-                let mut state = self.shared.lock();
-                if !state.closed && state.sessions.task_done(session, task) {
-                    self.shared.changed.notify_all();
-                    self.shared.start_drain(&mut state);
-                }
-            }
-            TaskSignal::Panicked => {
-                let mut state = self.shared.lock();
-                if state.closed {
-                    return;
-                }
-                if let Some((sink, message)) = state.sessions.task_failed(session) {
-                    torchsnap_base::best_effort::discard(
-                        sink.send(message),
-                        "the launcher may have dropped its receiver",
-                    );
-                    self.shared.tell_target_of_marks(&mut state);
-                    self.shared.changed.notify_all();
-                    self.shared.start_drain(&mut state);
-                }
-            }
-            TaskSignal::Warning(text) => self.shared.target.warn_session(session, &text),
         }
     }
 
@@ -1257,7 +1209,7 @@ impl<T: LaneTarget> Shared<T> {
             let before = events.len();
             events.retain(|queued| match queued.event {
                 QueuedEvent::Completed(request) => self.target.deliver(request),
-                QueuedEvent::Ui(_) | QueuedEvent::TaskDone(_) => true,
+                QueuedEvent::Ui(_) => true,
             });
             if before > 0
                 && events.is_empty()

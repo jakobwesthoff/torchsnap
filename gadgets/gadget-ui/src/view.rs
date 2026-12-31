@@ -42,9 +42,8 @@ pub trait View: Sized + 'static {
     const RECORD_FRECENCY: bool = false;
 
     /// What the view shares with the rest of its gadget, given to `open`,
-    /// `update` and `close`: the gadget value for a WASM gadget, a shared
-    /// handle for a native one. `view` does not get it, as a tree is a
-    /// function of the model alone.
+    /// `update` and `close`: the gadget value. `view` does not get it, as
+    /// a tree is a function of the model alone.
     type Context: 'static;
 
     /// The view's messages. They ride in the tree as action payloads and
@@ -71,9 +70,7 @@ pub trait View: Sized + 'static {
 
     /// The bytes of the image the tree shows under `key`
     /// (`ImageSource::Key`); `None` shows the image's placeholder. The SDK
-    /// asks a WASM view only for the keys the host does not hold yet. The
-    /// host asks a native view, whose bytes stay in memory, for every key
-    /// its tree shows, on every call.
+    /// asks only for the keys the host does not hold yet.
     fn image(&self, _key: &str) -> Option<Arc<[u8]>> {
         None
     }

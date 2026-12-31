@@ -1047,7 +1047,7 @@ impl WasmGadgetInstance {
                 .iter()
                 .filter(|queued| match queued.event {
                     QueuedEvent::Completed(request) => requests.deliver(request),
-                    QueuedEvent::Ui(_) | QueuedEvent::TaskDone(_) => true,
+                    QueuedEvent::Ui(_) => true,
                 })
                 .collect(),
             None => events.iter().collect(),
@@ -1071,36 +1071,30 @@ impl WasmGadgetInstance {
             .max_by_key(|stamp| stamp.value);
         let wit: Vec<ui_types::Event> = told
             .iter()
-            .filter_map(|queued| {
-                Some(match &queued.event {
-                    QueuedEvent::Ui(UiEvent::Query(text)) => {
-                        ui_types::Event::QueryChanged(text.clone())
-                    }
-                    QueuedEvent::Ui(UiEvent::Selected(selection)) => {
-                        ui_types::Event::SelectionChanged(selection.as_ref().map(|told| {
-                            ui_types::Selection {
-                                stop_key_path: told.stop_key_path.clone(),
-                                key: told.key.clone(),
-                            }
-                        }))
-                    }
-                    QueuedEvent::Ui(UiEvent::Action(command)) => {
-                        ui_types::Event::Action(command.clone())
-                    }
-                    QueuedEvent::Ui(UiEvent::Tick(key)) => ui_types::Event::Tick(key.clone()),
-                    QueuedEvent::Ui(UiEvent::Setting { key, value }) => {
-                        ui_types::Event::SettingChanged(ui_types::SettingChange {
-                            key: key.clone(),
-                            value: value.clone(),
-                        })
-                    }
-                    QueuedEvent::Ui(UiEvent::Message(text)) => {
-                        ui_types::Event::Message(text.clone())
-                    }
-                    QueuedEvent::Completed(request) => ui_types::Event::Completed(*request),
-                    // A task of a native view: a guest has none.
-                    QueuedEvent::TaskDone(_) => return None,
-                })
+            .map(|queued| match &queued.event {
+                QueuedEvent::Ui(UiEvent::Query(text)) => {
+                    ui_types::Event::QueryChanged(text.clone())
+                }
+                QueuedEvent::Ui(UiEvent::Selected(selection)) => {
+                    ui_types::Event::SelectionChanged(selection.as_ref().map(|told| {
+                        ui_types::Selection {
+                            stop_key_path: told.stop_key_path.clone(),
+                            key: told.key.clone(),
+                        }
+                    }))
+                }
+                QueuedEvent::Ui(UiEvent::Action(command)) => {
+                    ui_types::Event::Action(command.clone())
+                }
+                QueuedEvent::Ui(UiEvent::Tick(key)) => ui_types::Event::Tick(key.clone()),
+                QueuedEvent::Ui(UiEvent::Setting { key, value }) => {
+                    ui_types::Event::SettingChanged(ui_types::SettingChange {
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                }
+                QueuedEvent::Ui(UiEvent::Message(text)) => ui_types::Event::Message(text.clone()),
+                QueuedEvent::Completed(request) => ui_types::Event::Completed(*request),
             })
             .collect();
         let result = guest

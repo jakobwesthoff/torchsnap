@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The systems a gadget runs on, from `[gadget] platforms`. WASM gadgets
-//! declare them in their manifest and built-in gadgets at their
-//! registration, with the same type and the same check.
+//! The systems a gadget runs on, from `[gadget] platforms` in its
+//! manifest.
 
 use serde::{Deserialize, Deserializer};
 

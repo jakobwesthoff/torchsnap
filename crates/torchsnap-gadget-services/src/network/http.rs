@@ -12,8 +12,7 @@
 //
 // reqwest::blocking::Client is deliberately avoided because
 // it panics when used inside a tokio runtime, which is where
-// both `spawn_blocking` (native gadgets) and future WASM host
-// functions execute.
+// the WASM host functions run.
 //
 // The response type wraps a live reqwest stream. Body data is
 // read lazily via `read_chunk()`, allowing callers to process

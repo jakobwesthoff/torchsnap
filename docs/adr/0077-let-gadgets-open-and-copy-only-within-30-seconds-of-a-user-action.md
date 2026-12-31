@@ -16,6 +16,8 @@ Amended by [106. List and open applications and settings panes through one inter
 
 Amended by [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
 
+Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md)
+
 ## Context
 
 A gadget with `schemes = ["https"]` under `[permissions.opener]` and a 50 ms

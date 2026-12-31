@@ -46,8 +46,7 @@ pub(super) fn enable_gadget(
 }
 
 /// What Settings show for a failed `enable()`: the gadget's own
-/// message when the chain carries one, otherwise the whole chain, the
-/// host context a native gadget's error is built from.
+/// message when the chain carries one, otherwise the whole chain.
 fn shown_reason(error: &anyhow::Error) -> String {
     match error.downcast_ref::<GadgetMessage>() {
         Some(message) => message.0.clone(),

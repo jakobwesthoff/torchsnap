@@ -424,9 +424,8 @@ pub struct Style {
   costs grows with the rows in view and the sections, not with `total`. A view's `view`
   returns every row of
   its lists and grids, built or as a `RowSource` that builds the rows of
-  a range, and the caller of `view` (the SDK for a WASM gadget, the host
-  for a native one) cuts the finished tree with
-  `torchsnap_gadget_ui::excerpt` before it is sent. Every list or grid
+  a range, and the SDK, which calls `view`, cuts the finished tree with
+  `torchsnap_gadget_ui::excerpt` before it sends it. Every list or grid
   goes as an excerpt, the one the host asked for at its key path: at most
   512 items and 1 000 nodes. It always carries the count of all its items
   as `total` (the tree is refused without it) and the index of its first
@@ -452,9 +451,9 @@ pub struct Style {
   budget holds, at most 512: all of a short one.
 - Each excerpt takes up to 1 000 nodes. A tree that still holds more than
   the 2 000 nodes the host takes goes as it is; the host refuses it, and
-  the SDK and a native view's host log its node count. An excerpt whose
-  first wanted row alone is over the 1 000 nodes sends no row, and both
-  log the row's node count and the budget: a row stays under the budget.
+  the SDK logs its node count. An excerpt whose first wanted row alone is
+  over the 1 000 nodes sends no row, and the SDK logs the row's node count
+  and the budget: a row stays under the budget.
   A list or grid higher than the host scrolls is logged the same way
   before the host refuses it.
 - A row or cell has one action. A selectable row or cell is an

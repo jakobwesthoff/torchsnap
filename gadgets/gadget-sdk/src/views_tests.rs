@@ -473,9 +473,13 @@ fn notify_reaches_only_sessions_of_its_view() {
         panic!("one notify for every session");
     };
     // The host hands the message to every open session of the gadget.
+    Fakes::current().take_logs();
     update(1, vec![WitEvent::Message(envelope.clone())]);
     update(2, vec![WitEvent::Message(envelope.clone())]);
     assert_eq!(log(), ["update:Msg(Listen)", "view"]);
+    // The session of the other view drops it silently, as such a message
+    // reaches it with every notify.
+    assert!(Fakes::current().take_logs().is_empty());
 }
 
 #[test]
