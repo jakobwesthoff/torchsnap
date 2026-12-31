@@ -391,8 +391,8 @@ fn import_bangs(db: &SqlHandle, entries: Vec<BangEntry>, source: &str) -> Result
 
     // Statements on the handle run inside the open transaction.
     let bang_count =
-        count_rows(db, "SELECT COUNT(*) FROM bangs").map_err(|e| format!("count bangs: {e}"))?;
-    let domain_count = count_rows(db, "SELECT COUNT(DISTINCT domain) FROM bangs")
+        query_integer(db, "SELECT COUNT(*) FROM bangs").map_err(|e| format!("count bangs: {e}"))?;
+    let domain_count = query_integer(db, "SELECT COUNT(DISTINCT domain) FROM bangs")
         .map_err(|e| format!("count domains: {e}"))?;
 
     for (key, value) in [
@@ -413,20 +413,19 @@ fn import_bangs(db: &SqlHandle, entries: Vec<BangEntry>, source: &str) -> Result
         .map_err(|e| format!("commit transaction: {e}"))
 }
 
-/// Run a scalar-count SELECT and return the result. Used
-/// for `SELECT COUNT(*)` / `SELECT COUNT(DISTINCT ...)`.
-fn count_rows(db: &SqlHandle, sql: &str) -> Result<i64, String> {
+/// Run a SELECT whose answer is one integer and return it.
+fn query_integer(db: &SqlHandle, sql: &str) -> Result<i64, String> {
     let row = db
         .query_one(sql, &[])
-        .map_err(|e| format!("scalar count query: {e}"))?
-        .ok_or_else(|| "scalar count returned no rows".to_string())?;
+        .map_err(|e| format!("integer query: {e}"))?
+        .ok_or_else(|| "integer query returned no rows".to_string())?;
     row.integer(0)
-        .ok_or_else(|| "scalar count column is not INTEGER".to_string())
+        .ok_or_else(|| "integer query column is not INTEGER".to_string())
 }
 
 fn check_has_data(db: &SqlHandle) -> Result<bool, String> {
-    let count = count_rows(db, "SELECT COUNT(*) FROM bangs")?;
-    Ok(count > 0)
+    let has_data = query_integer(db, "SELECT EXISTS (SELECT 1 FROM bangs)")?;
+    Ok(has_data != 0)
 }
 
 /// Download DuckDuckGo's bang list and replace the stored bangs with it.
