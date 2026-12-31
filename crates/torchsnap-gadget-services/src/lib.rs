@@ -14,6 +14,7 @@
 //! - `network`: the guarded HTTP client and the website metadata service.
 
 pub mod caps;
+pub mod clipboard_watch;
 pub mod gadget_source;
 pub mod host_api;
 pub mod images;

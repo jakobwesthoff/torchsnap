@@ -56,6 +56,11 @@ it. Only the operating system knows where an application lives and what
 its icon looks like, so the cache asks through the `AppLookup` trait,
 and the app implements it over `torchsnap-platform`.
 
+`clipboard_watch` tells gadgets of each copy the user makes. It watches the
+clipboard once and passes every copy on to the gadgets that subscribed.
+[docs/gadget-host.md](../../docs/gadget-host.md#watching-the-clipboard) explains
+how a copy reaches them.
+
 `network` holds an HTTP client with a synchronous API over `reqwest`. It
 refuses private addresses unless the gadget's grant names them, and the
 check holds for the address the connection really goes to. A gadget with

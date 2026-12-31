@@ -28,7 +28,9 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use gpui::PathPromptOptions;
 use tokio::task::JoinHandle;
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, OnChange, WatchHandle, WriteMarks,
+};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
     HostError, HostLaunchable, HostServices, PickedPath, ShortcutRegistration,
@@ -180,6 +182,11 @@ impl HostServices for GpuiHostServices {
     ) -> Result<(), HostError> {
         clipboard::write(self.platform.clipboard.as_ref(), contents, marks)
             .map_err(|error| HostError::Clipboard(error.into()))
+    }
+
+    fn watch_clipboard(&self, on_change: OnChange) -> Result<WatchHandle, HostError> {
+        clipboard::watch(self.platform.clipboard.as_ref(), on_change)
+            .map_err(|error| HostError::ClipboardWatch(error.into()))
     }
 
     fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {

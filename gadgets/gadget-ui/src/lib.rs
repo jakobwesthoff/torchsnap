@@ -7,11 +7,13 @@
 //! boundary in between: what a gadget asks the host to do ([`Cmd`],
 //! [`Effect`]), the rows a search answers with ([`ui::Item`],
 //! [`Scored`], [`QueryResponse`]) and the cleaning every gadget string
-//! passes ([`torchsnap_ui_kit::text::clean_text`]).
+//! passes ([`torchsnap_ui_kit::text::clean_text`]). The rules of a clipboard
+//! copy that both sides follow are in [`clipboard`].
 //!
 //! The crate has no WIT types. The SDK encodes these values into the
 //! generated bindings, and the host decodes the bindings into them.
 
+pub mod clipboard;
 pub mod limits;
 
 /// The rule a link target passes, from `torchsnap-link`.

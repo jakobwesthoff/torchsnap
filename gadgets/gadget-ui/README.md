@@ -72,6 +72,17 @@ The `model` module exposes the rows and encoders as the host and the
 SDK's test harness read them. Gadgets don't import it, and nothing in it
 is promised to stay as it is.
 
+## The clipboard
+
+The module `clipboard` holds the clipboard rules that the host and the SDK
+share, so both sides read a copy the same way:
+
+- `ClipFormat` names what a copy can hold, such as text or an image.
+- `encode_paths` turns a list of copied files into bytes.
+- `CopyQueue` keeps each copy until every gadget that needs it is done with it.
+  [docs/gadget-host.md](../../docs/gadget-host.md#watching-the-clipboard)
+  explains its rules.
+
 ## Making a change
 
 To add an effect, add it to `Effect` and give `Cmd` a constructor for it in

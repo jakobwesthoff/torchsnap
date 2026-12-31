@@ -341,6 +341,57 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
     assert_eq!(fake.clipboard_text().as_deref(), Some("copied by a gadget"));
 }
 
+#[test]
+fn a_clipboard_watch_reports_each_copy_until_its_handle_is_dropped() {
+    let fake = Fake::new();
+    let (main_thread, _recorder) = MainThread::recording();
+    let services = services(&fake, main_thread);
+    let heard: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let into = Arc::clone(&heard);
+
+    let watch = services
+        .watch_clipboard(Box::new(move |change| {
+            into.lock()
+                .expect("not poisoned")
+                .push(change.origin.source_app);
+        }))
+        .expect("the fake watches");
+    fake.copy(torchsnap_platform::ClipboardChange {
+        contents: Vec::new(),
+        origin: torchsnap_platform::ContentOrigin {
+            source_app: Some("com.example".to_owned()),
+            ..Default::default()
+        },
+    });
+    drop(watch);
+
+    assert_eq!(
+        *heard.lock().expect("not poisoned"),
+        [Some("com.example".to_owned())]
+    );
+    assert!(fake.state().clipboard_watcher.is_none());
+}
+
+#[test]
+fn a_clipboard_that_cannot_be_watched_keeps_the_platforms_error() {
+    let fake = Fake::new();
+    let (main_thread, _recorder) = MainThread::recording();
+    let services = services(&fake, main_thread);
+    fake.fail("Clipboard::watch");
+
+    let error = services
+        .watch_clipboard(Box::new(|_| {}))
+        .map(drop)
+        .expect_err("the watch fails");
+
+    assert!(matches!(error, HostError::ClipboardWatch(_)));
+    assert!(
+        error.reported().contains("Clipboard::watch"),
+        "{}",
+        error.reported()
+    );
+}
+
 /// The text a gadget and a log line carry is the platform's, as it was
 /// before the host services returned `HostError`.
 #[test]

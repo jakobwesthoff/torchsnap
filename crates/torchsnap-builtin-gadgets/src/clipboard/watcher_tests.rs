@@ -113,6 +113,36 @@ fn own_and_concealed_changes_leave_no_entry_and_an_unmarked_one_does() {
     assert_eq!(state.search_history(None).expect("reads").len(), 1);
 }
 
+/// Such a mark speaks of how the copy came to be, and the user may still
+/// want it back.
+#[test]
+fn a_change_marked_as_transient_or_auto_generated_is_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = state(dir.path());
+    let (views, _) = views();
+
+    for (text, origin) in [
+        (
+            "transient",
+            ContentOrigin {
+                transient: true,
+                ..ContentOrigin::default()
+            },
+        ),
+        (
+            "auto-generated",
+            ContentOrigin {
+                auto_generated: true,
+                ..ContentOrigin::default()
+            },
+        ),
+    ] {
+        record_change(change(text, origin), &state, &views);
+    }
+
+    assert_eq!(state.search_history(None).expect("reads").len(), 2);
+}
+
 #[test]
 fn a_change_that_cannot_be_stored_is_logged_and_the_next_one_is_recorded() {
     let dir = tempfile::tempdir().expect("tempdir");

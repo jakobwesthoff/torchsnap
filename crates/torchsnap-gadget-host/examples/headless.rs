@@ -123,6 +123,12 @@ impl HostServices for HeadlessServices {
             "a headless launcher has no clipboard".into(),
         ))
     }
+    fn watch_clipboard(&self, _on_change: OnChange) -> Result<WatchHandle, HostError> {
+        Err(HostError::ClipboardWatch(
+            "a headless launcher has no clipboard".into(),
+        ))
+    }
+
     fn pick_file(&self, _prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
         let (answer, panel) = tokio::sync::oneshot::channel();
         // The receiver is held here, so the send cannot fail.

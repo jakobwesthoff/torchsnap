@@ -7,15 +7,7 @@
 
 use std::path::PathBuf;
 
-/// One format the clipboard holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ClipFormat {
-    Text,
-    Html,
-    Rtf,
-    Files,
-    Image,
-}
+pub use torchsnap_gadget_ui::clipboard::ClipFormat;
 
 /// One format with its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +50,10 @@ pub struct ContentOrigin {
     pub own_write: bool,
     /// The writing app marked it as secret, as a password manager does.
     pub concealed: bool,
+    /// The writing app marked it as meant for this moment only.
+    pub transient: bool,
+    /// The writing app marked it as made without the user copying.
+    pub auto_generated: bool,
     /// The bundle identifier of the app that wrote it, where that app
     /// names itself.
     pub source_app: Option<String>,

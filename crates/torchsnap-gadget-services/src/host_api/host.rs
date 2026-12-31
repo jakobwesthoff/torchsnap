@@ -18,7 +18,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use super::entry_icon::EntryIcon;
-use crate::host_api::clipboard::{ClipContent, WriteMarks};
+use crate::host_api::clipboard::{ClipContent, OnChange, WatchHandle, WriteMarks};
 use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::error::{Cause, Chain, SharedError};
@@ -39,6 +39,8 @@ pub enum HostError {
     RevealPath(#[source] Cause),
     #[error("write to the clipboard")]
     Clipboard(#[source] Cause),
+    #[error("watch the clipboard")]
+    ClipboardWatch(#[source] Cause),
     #[error("ask for a file")]
     PickFile(#[source] Cause),
     #[error("run the system action")]
@@ -63,6 +65,7 @@ impl HostError {
             | Self::OpenPath(source)
             | Self::RevealPath(source)
             | Self::Clipboard(source)
+            | Self::ClipboardWatch(source)
             | Self::PickFile(source)
             | Self::SystemAction(source)
             | Self::DarkMode(source)
@@ -150,6 +153,11 @@ pub trait HostServices: Send + Sync + 'static {
         contents: Vec<ClipContent>,
         marks: &WriteMarks,
     ) -> Result<(), HostError>;
+
+    /// Calls `on_change` for each change of the clipboard until the handle
+    /// is dropped. The drop waits for a callback that runs, see
+    /// [`WatchHandle`].
+    fn watch_clipboard(&self, on_change: OnChange) -> Result<WatchHandle, HostError>;
 
     /// Opens the system's file panel for one file and answers with the
     /// path the user chose, or `None` when the user cancelled. `prompt` is

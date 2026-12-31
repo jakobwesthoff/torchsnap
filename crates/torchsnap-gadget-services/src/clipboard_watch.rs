@@ -1,0 +1,288 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The clipboard watch that all gadgets share: one watch of the system, one
+//! queue of copies and a note on the gadgets when the watch cannot start.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use torchsnap_base::blob::{Blob, MemoryBlob};
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_ui::clipboard::{CopyQueue, encode_paths};
+use torchsnap_gadget_ui::limits::MAX_FILE_LIST_BYTES;
+
+use crate::host_api::clipboard::{ClipContent, ClipFormat, ClipboardChange, WatchHandle};
+use crate::host_api::gadget_status::{HostNoteKind, HostNotes};
+use crate::host_api::host::HostServices;
+
+/// One watch of the clipboard for all gadgets that want to hear of it. It is
+/// open exactly while somebody subscribes.
+///
+/// `watch` is held while the system is asked to open or close the watch,
+/// which can wait for a running callback. `state` is held for moments only,
+/// never while the system or a gadget is called, and the callback takes
+/// nothing else.
+pub struct ClipboardWatchService {
+    services: Arc<dyn HostServices>,
+    state: Mutex<State>,
+    watch: Mutex<Option<WatchHandle>>,
+}
+
+#[derive(Default)]
+struct State {
+    subscribers: BTreeMap<GadgetId, Subscriber>,
+    waiting: CopyQueue<GadgetId, Arc<SharedChange>>,
+}
+
+struct Subscriber {
+    notes: Option<HostNotes>,
+    changed: Changed,
+}
+
+/// Called with the number of each copy a subscriber may take.
+type Changed = Arc<dyn Fn(u64) + Send + Sync>;
+
+/// One copy as every gadget that hears of it gets it.
+pub struct SharedChange {
+    /// Never empty, each format at most once.
+    pub contents: Vec<SharedItem>,
+    pub transient: bool,
+    pub auto_generated: bool,
+    pub source_app: Option<String>,
+}
+
+/// One format of a copy.
+pub struct SharedItem {
+    pub format: ClipFormat,
+    pub content: Arc<dyn Blob>,
+}
+
+/// Dropping it ends the subscription, settles every waiting copy for the
+/// gadget and clears the note. The drop waits for nothing.
+#[must_use = "dropping the subscription ends it"]
+pub struct ClipboardSubscription {
+    service: Arc<ClipboardWatchService>,
+    gadget: GadgetId,
+}
+
+impl ClipboardWatchService {
+    pub fn new(services: Arc<dyn HostServices>) -> Arc<Self> {
+        Arc::new(Self {
+            services,
+            state: Mutex::default(),
+            watch: Mutex::default(),
+        })
+    }
+
+    /// Subscribes `gadget`, which has no subscription at this moment.
+    /// `changed` gets the number of the copy its event stands for.
+    pub fn subscribe(
+        self: &Arc<Self>,
+        gadget: GadgetId,
+        notes: Option<HostNotes>,
+        changed: Arc<dyn Fn(u64) + Send + Sync>,
+    ) -> ClipboardSubscription {
+        self.state()
+            .subscribers
+            .insert(gadget.clone(), Subscriber { notes, changed });
+        self.update_watch_soon();
+        ClipboardSubscription {
+            service: Arc::clone(self),
+            gadget,
+        }
+    }
+
+    /// The oldest copy `gadget` still needs.
+    pub fn take(&self, gadget: &GadgetId) -> Option<Arc<SharedChange>> {
+        self.state().waiting.take(gadget)
+    }
+
+    /// `gadget` has had its chance at every copy up to number `through`.
+    pub fn settle(&self, gadget: &GadgetId, through: u64) {
+        self.state().waiting.settle(gadget, through);
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("the clipboard state not poisoned")
+    }
+
+    /// The watch's callback: queues `change` for every subscriber of this
+    /// moment and tells each.
+    fn deliver(&self, change: ClipboardChange) {
+        // No gadget hears of these, and their contents are empty anyway.
+        if change.origin.own_write || change.origin.concealed {
+            return;
+        }
+        let Some(copy) = SharedChange::of(change) else {
+            log::warn!("a clipboard copy without a format a gadget can take is not reported");
+            return;
+        };
+        let bytes = copy
+            .contents
+            .iter()
+            .map(|item| item.content.size_bytes())
+            .sum();
+
+        let (pushed, listeners) = {
+            let mut state = self.state();
+            let needed_by = state.subscribers.keys().cloned().collect();
+            let listeners: Vec<Changed> = state
+                .subscribers
+                .values()
+                .map(|subscriber| Arc::clone(&subscriber.changed))
+                .collect();
+            (
+                state.waiting.push(Arc::new(copy), bytes, needed_by),
+                listeners,
+            )
+        };
+        for changed in listeners {
+            changed(pushed.number);
+        }
+        for missed_by in pushed.missed_by {
+            let gadgets: Vec<&str> = missed_by.iter().map(GadgetId::as_str).collect();
+            log::warn!(
+                "a waiting clipboard copy was dropped to keep within the bound, missed by: {}",
+                gadgets.join(", ")
+            );
+        }
+    }
+
+    /// Runs [`Self::update_watch`] on the blocking pool, as opening and
+    /// closing the watch can block.
+    fn update_watch_soon(self: &Arc<Self>) {
+        let service = Arc::clone(self);
+        drop(torchsnap_base::runtime::spawn_blocking(move || {
+            service.update_watch();
+        }));
+    }
+
+    /// Opens the watch if somebody subscribes and none runs, closes it if
+    /// nobody does.
+    ///
+    /// Whoever changes who subscribes runs this afterwards, and it looks at
+    /// the subscribers of the moment it runs. So the watch ends up right in
+    /// whatever order these runs happen.
+    fn update_watch(self: &Arc<Self>) {
+        let mut watch = self.watch.lock().expect("the clipboard watch not poisoned");
+        if self.state().subscribers.is_empty() {
+            // The drop waits for a running callback, which takes `state`
+            // only.
+            *watch = None;
+            return;
+        }
+        if watch.is_some() {
+            return;
+        }
+        // The callback holds the service weakly, so the service and the
+        // handle it keeps do not keep each other alive.
+        let service = Arc::downgrade(self);
+        let opened = self.services.watch_clipboard(Box::new(move |change| {
+            if let Some(service) = service.upgrade() {
+                service.deliver(change);
+            }
+        }));
+        // The notes are written under `state`, so a gadget that left gets
+        // none.
+        let state = self.state();
+        let notes = state
+            .subscribers
+            .values()
+            .filter_map(|subscriber| subscriber.notes.as_ref());
+        match opened {
+            Ok(handle) => {
+                *watch = Some(handle);
+                for notes in notes {
+                    notes.clear(
+                        HostNoteKind::ClipboardWatch,
+                        "Torchsnap watches the clipboard",
+                    );
+                }
+            }
+            Err(error) => {
+                let text = format!("Torchsnap cannot watch the clipboard: {}", error.reported());
+                for notes in notes {
+                    notes.set(HostNoteKind::ClipboardWatch, text.clone());
+                }
+            }
+        }
+    }
+}
+
+impl SharedChange {
+    /// `None` when no format of `change` can be handed to a gadget.
+    fn of(change: ClipboardChange) -> Option<Self> {
+        let contents: Vec<SharedItem> = change
+            .contents
+            .into_iter()
+            .filter_map(SharedItem::of)
+            .collect();
+        (!contents.is_empty()).then_some(Self {
+            contents,
+            transient: change.origin.transient,
+            auto_generated: change.origin.auto_generated,
+            source_app: change.origin.source_app,
+        })
+    }
+}
+
+impl SharedItem {
+    fn of(content: ClipContent) -> Option<Self> {
+        let format = content.format();
+        let bytes = match content {
+            ClipContent::Text(text) | ClipContent::Html(text) | ClipContent::Rtf(text) => {
+                text.into_bytes()
+            }
+            ClipContent::Files(paths) => {
+                let Some(paths) = paths
+                    .iter()
+                    .map(|path| path.to_str())
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    log::warn!("copied files are left out, as one path is not UTF-8");
+                    return None;
+                };
+                let list = encode_paths(&paths);
+                if list.len() as u64 > MAX_FILE_LIST_BYTES {
+                    log::warn!(
+                        "copied files are left out, as their list is over {} MiB",
+                        MAX_FILE_LIST_BYTES / (1024 * 1024)
+                    );
+                    return None;
+                }
+                list
+            }
+            ClipContent::Image(png) => png,
+        };
+        Some(Self {
+            format,
+            content: Arc::new(MemoryBlob::new(bytes)),
+        })
+    }
+}
+
+impl Drop for ClipboardSubscription {
+    fn drop(&mut self) {
+        // Dropped after the lock, as its `changed` belongs to the caller.
+        let subscriber;
+        {
+            let mut state = self.service.state();
+            subscriber = state.subscribers.remove(&self.gadget);
+            state.waiting.leave(&self.gadget);
+            if let Some(notes) = subscriber.as_ref().and_then(|one| one.notes.as_ref()) {
+                notes.clear(
+                    HostNoteKind::ClipboardWatch,
+                    "The gadget no longer watches the clipboard",
+                );
+            }
+        }
+        drop(subscriber);
+        self.service.update_watch_soon();
+    }
+}
+
+#[cfg(test)]
+#[path = "clipboard_watch_tests.rs"]
+mod tests;

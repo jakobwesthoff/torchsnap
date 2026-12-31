@@ -17,16 +17,23 @@ use torchsnap_platform as platform;
 pub struct PlatformClipboard(pub Arc<dyn platform::Clipboard>);
 
 impl SystemClipboard for PlatformClipboard {
-    fn watch(&self, mut on_change: OnChange) -> anyhow::Result<WatchHandle> {
-        let watch = self
-            .0
-            .watch(Box::new(move |change| on_change(core_change(change))))?;
-        Ok(WatchHandle::new(move || drop(watch)))
+    fn watch(&self, on_change: OnChange) -> anyhow::Result<WatchHandle> {
+        Ok(watch(self.0.as_ref(), on_change)?)
     }
 
     fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> anyhow::Result<()> {
         Ok(write(self.0.as_ref(), contents, marks)?)
     }
+}
+
+/// Watches the platform's clipboard and calls `on_change` with each change
+/// in core's types.
+pub(super) fn watch(
+    clipboard: &dyn platform::Clipboard,
+    mut on_change: OnChange,
+) -> platform::PlatformResult<WatchHandle> {
+    let watch = clipboard.watch(Box::new(move |change| on_change(core_change(change))))?;
+    Ok(WatchHandle::new(move || drop(watch)))
 }
 
 /// Puts core's `contents` on the platform's clipboard as one copy, with
@@ -44,8 +51,6 @@ pub(super) fn write(
     clipboard.write(contents, &marks)
 }
 
-/// Core hears nothing of the marks `transient` and `auto_generated`: the
-/// history records such copies on purpose, like any other.
 fn core_change(change: platform::ClipboardChange) -> ClipboardChange {
     let platform::ClipboardChange { contents, origin } = change;
     ClipboardChange {
@@ -53,6 +58,8 @@ fn core_change(change: platform::ClipboardChange) -> ClipboardChange {
         origin: ContentOrigin {
             own_write: origin.own_write,
             concealed: origin.concealed,
+            transient: origin.transient,
+            auto_generated: origin.auto_generated,
             source_app: origin.source_app,
         },
     }

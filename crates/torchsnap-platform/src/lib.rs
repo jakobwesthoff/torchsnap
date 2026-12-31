@@ -60,7 +60,8 @@ use std::time::{Duration, Instant};
 pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
 pub use torchsnap_clipboard::{
-    ClipContent, ClipFormat, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
+    ClipContent, ClipFormat, ClipboardChange, ContentOrigin, MAX_CHANGE_BYTES, OnChange,
+    WatchHandle, WriteMarks,
 };
 
 pub use geometry::{Rect, Screen, screen_at};

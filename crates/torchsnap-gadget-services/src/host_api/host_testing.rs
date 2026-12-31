@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use super::*;
+use crate::host_api::clipboard::ClipboardChange;
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::permissions::{LaunchableKind, SystemAction};
@@ -41,6 +42,11 @@ pub struct RecordingHost {
     /// Settings keys `register_shortcuts` refuses, with the reason.
     pub refuse: Mutex<BTreeMap<String, String>>,
     pub clipboard_error: Mutex<Option<String>>,
+    /// The callback of the clipboard watch that is open, held while it
+    /// runs, as the platform holds it.
+    watcher: Arc<Mutex<Option<OnChange>>>,
+    /// Makes every `watch_clipboard` fail with this message.
+    pub watch_error: Mutex<Option<String>>,
     /// Decides how each `register_shortcuts` call behaves, by the
     /// number of the call (from 0). The hook may block, for a test
     /// that holds a registration open.
@@ -102,6 +108,8 @@ impl Default for RecordingHost {
             registrations: Mutex::default(),
             refuse: Mutex::default(),
             clipboard_error: Mutex::default(),
+            watcher: Arc::default(),
+            watch_error: Mutex::default(),
             register_script: Mutex::default(),
             register_calls: std::sync::atomic::AtomicUsize::new(0),
             stamp: Mutex::default(),
@@ -172,6 +180,19 @@ impl RecordingHost {
         !waited.timed_out()
     }
 
+    /// The user copies: `change` reaches the watch, if one is open, on the
+    /// calling thread.
+    pub fn copy(&self, change: ClipboardChange) {
+        if let Some(on_change) = &mut *self.watcher.lock().expect("not poisoned") {
+            on_change(change);
+        }
+    }
+
+    /// Whether a clipboard watch is open.
+    pub fn watching(&self) -> bool {
+        self.watcher.lock().expect("not poisoned").is_some()
+    }
+
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().expect("not poisoned").clone()
     }
@@ -238,6 +259,19 @@ impl HostServices for RecordingHost {
             .expect("not poisoned")
             .push((contents, marks.clone()));
         Ok(())
+    }
+    fn watch_clipboard(&self, on_change: OnChange) -> Result<WatchHandle, HostError> {
+        self.record("watch_clipboard");
+        if let Some(error) = self.watch_error.lock().expect("not poisoned").clone() {
+            return Err(HostError::ClipboardWatch(error.into()));
+        }
+        *self.watcher.lock().expect("not poisoned") = Some(on_change);
+        let watcher = Arc::clone(&self.watcher);
+        // Like the platform's watch, the drop waits for a callback that
+        // runs.
+        Ok(WatchHandle::new(move || {
+            *watcher.lock().expect("not poisoned") = None;
+        }))
     }
     fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
         self.record(format!("pick_file {prompt}"));

@@ -76,10 +76,8 @@ fn a_watched_change_reaches_core_with_every_format_and_its_source() {
     );
 }
 
-/// The history leaves out own and concealed changes only, so a copy marked
-/// as transient or auto-generated reaches it without a mark.
 #[test]
-fn only_the_marks_the_history_acts_on_reach_core() {
+fn every_mark_of_a_change_reaches_core() {
     let fake = Fake::new();
     let (_watch, changes) = watched(&fake);
     let unmarked = platform::ContentOrigin::default;
@@ -95,6 +93,9 @@ fn only_the_marks_the_history_acts_on_reach_core() {
         },
         platform::ContentOrigin {
             transient: true,
+            ..unmarked()
+        },
+        platform::ContentOrigin {
             auto_generated: true,
             ..unmarked()
         },
@@ -122,7 +123,14 @@ fn only_the_marks_the_history_acts_on_reach_core() {
                 concealed: true,
                 ..Default::default()
             },
-            ContentOrigin::default(),
+            ContentOrigin {
+                transient: true,
+                ..Default::default()
+            },
+            ContentOrigin {
+                auto_generated: true,
+                ..Default::default()
+            },
         ]
     );
 }
@@ -185,4 +193,14 @@ fn a_clipboard_that_fails_keeps_the_platforms_error() {
 
     assert!(errors[0].to_string().contains("Clipboard::watch"));
     assert!(errors[1].to_string().contains("Clipboard::write"));
+}
+
+/// The platform crate may not depend on the gadget crates, so it has a
+/// constant of its own for the bound on one copy.
+#[test]
+fn the_platform_and_the_gadgets_bound_a_copy_alike() {
+    assert_eq!(
+        platform::MAX_CHANGE_BYTES as u64,
+        torchsnap_gadget_ui::limits::MAX_CHANGE_BYTES
+    );
 }

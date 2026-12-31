@@ -21,6 +21,14 @@ pub const MAX_SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
 /// default, the most its build allows.
 pub const MAX_SQL_COLUMNS: usize = 2_000;
 
+/// The most one clipboard copy holds over all its formats, and the most all
+/// copies that wait for gadgets hold together.
+pub const MAX_CHANGE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The most a list of files of one clipboard copy holds, about 80,000 paths
+/// of 100 bytes. Decoded, a list takes many times its size in memory.
+pub const MAX_FILE_LIST_BYTES: u64 = 8 * 1024 * 1024;
+
 /// The most nodes one tree may hold.
 pub const MAX_TREE_NODES: usize = 2_000;
 

@@ -3,10 +3,10 @@
 This page explains what Torchsnap's gadget host does with a gadget once it
 has found one. It covers how the host turns gadgets on and off, how a query
 reaches them and how their answers become one list. It also covers how
-setting changes and shortcuts reach a gadget. You'll want it when you work
-on `torchsnap-gadget-host`, `torchsnap-gadget-runtime` or
-`torchsnap-gadget-services`, or when you wonder why the launcher behaves
-the way it does.
+setting changes and shortcuts reach a gadget, and how the host hands out
+clipboard copies. You'll want it when you work on `torchsnap-gadget-host`,
+`torchsnap-gadget-runtime` or `torchsnap-gadget-services`, or when you wonder
+why the launcher behaves the way it does.
 
 The page leaves out what other docs already explain. The gadget API, from
 the manifest to every host service, is documented for gadget authors on
@@ -691,6 +691,46 @@ A settings action reaches a WASM gadget as a `settings-action` event on
 its lane, in a call of its own that carries the stamp of the click. The bridge takes the gadget's first
 `show-message` effect as the failure text. A built-in gadget answers both
 calls in its own `Gadget::stats` and `Gadget::settings_action`.
+
+## Watching the clipboard
+
+The host can tell gadgets of each copy the user makes. This section follows one
+copy from the system's clipboard to the gadgets that want it.
+
+> [!NOTE]
+> No gadget uses this path yet, as the gadget API has no way to subscribe. The
+> built-in clipboard history watches the clipboard on its own, through the port
+> `SystemClipboard`.
+
+`ClipboardWatchService` in `torchsnap-gadget-services` keeps one watch of the
+system's clipboard for all its subscribers, the gadgets that asked to hear of
+copies. It asks for the watch through `HostServices::watch_clipboard`, which the
+app implements over `torchsnap-platform`.
+
+The first subscription opens the watch, and the end of the last one closes it.
+Both can block, so they run on the blocking pool. If the watch can't start, each
+subscriber gets a note in Settings that says why, and the next subscription
+tries again.
+
+Each copy goes into one queue, so the host holds it once, however many gadgets
+need it. Two kinds of copy stay out: those an app marked as secret, and those
+Torchsnap or a gadget wrote with the mark `own_write`. A copy waits until every
+gadget that was subscribed when it arrived is done with it. That is the case
+when:
+
+- the gadget has taken the copy with `take`,
+- the host has called `settle`, which drops the copy for a gadget that did not
+  take it, or
+- the gadget's subscription has ended.
+
+A busy gadget must not let waiting copies fill the memory, so together they hold
+at most 512 MiB. Past that the oldest one goes, and the log names the gadgets
+that miss it.
+
+> [!IMPORTANT]
+> Turning a gadget off must not wait for a copy that is being delivered. Before
+> you change the service, read the comment on `ClipboardWatchService`. It says
+> what may happen under which lock.
 
 ## Further reading
 
