@@ -26,7 +26,7 @@ Amended by [106. List and open applications and settings panes through one inter
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is
 `!Send`, while core runs on tokio threads and calls the host
-synchronously through `HostServices` and `ControlHost`. Core's types are
+synchronously through `ShellServices` and `ControlHost`. Core's types are
 concrete structs, so a window or model built directly on them cannot be
 tested without starting core.
 
@@ -45,7 +45,7 @@ foreground is not the process's main thread in tests, as each
 `#[gpui::test]` has a foreground of its own on the test's thread, and
 `cargo test` runs tests on several threads.
 
-Core's shortcut reactor called `HostServices::register_shortcuts` inside
+Core's shortcut reactor called `ShellServices::register_shortcuts` inside
 an async task. The GPUI adapter answers that call with `ask`, so a tokio
 worker waited up to 2 s while the foreground was busy. On a timeout the
 adapter reported every shortcut as refused, although the registrations of
@@ -175,7 +175,7 @@ Core's shortcut reactor runs each registration on the blocking pool and
 awaits it, so registrations stay serial and signals that arrive meanwhile
 coalesce into one more.
 
-`HostServices::register_shortcuts` returns `Result`. `Err` means the host
+`ShellServices::register_shortcuts` returns `Result`. `Err` means the host
 could not carry the request out. The outcome is unknown, because a
 closure that had started when the `ask` timeout fired still runs to its
 end. Core then treats each key by what it knows:

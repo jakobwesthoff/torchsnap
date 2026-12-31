@@ -333,14 +333,13 @@ fn host_fixture() -> HostFixture {
     );
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
-    let services: Arc<dyn torchsnap_gadget_services::host_api::host::HostServices> =
-        Arc::new(crate::adapters::host_services::GpuiHostServices::new(
-            main_thread,
-            fake.platform(),
-            Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-            crate::interaction::InteractionCounter::default(),
-            crate::adapters::launchables::unused(&fake.platform()),
-        ));
+    let services = Arc::new(crate::adapters::host_services::GpuiHostServices::new(
+        main_thread,
+        fake.platform(),
+        Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
+        crate::interaction::InteractionCounter::default(),
+        crate::adapters::launchables::unused(&fake.platform()),
+    ));
     let dirs = AppDirs {
         home_dir: dir.path().into(),
         config_dir: dir.path().into(),
@@ -365,7 +364,7 @@ fn host_fixture() -> HostFixture {
     // What the host gives the gadget for reporting problems and notes.
     let sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>> = Arc::default();
     let notes: Arc<Mutex<Option<HostNotes>>> = Arc::default();
-    let mut host = GadgetHost::new(store, frecency, services);
+    let mut host = GadgetHost::new(store, frecency, services.clone(), services);
     host.register_with_caps::<ProbeGadget, _>(
         &gid("probe"),
         vec![],

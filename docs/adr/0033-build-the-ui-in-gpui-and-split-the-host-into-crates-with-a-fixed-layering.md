@@ -86,7 +86,7 @@ The layers and the bans between the crates: [ADR 86](0086-keep-the-crate-and-dep
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
-cache need from the system, such as `HostServices` and `AppLookup`, are
+cache need from the system, such as `SystemServices` and `AppLookup`, are
 defined next to their users, and `torchsnap-app` implements them over the
 services of `torchsnap-platform`, such as `Clipboard`, `ApplicationLookup`
 and `Icons`.

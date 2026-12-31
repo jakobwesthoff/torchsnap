@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What the host asks of `HostServices`.
+//! What the host asks of its system and shell services.
 
 #[cfg(test)]
 mod app_launcher_gadget_tests;

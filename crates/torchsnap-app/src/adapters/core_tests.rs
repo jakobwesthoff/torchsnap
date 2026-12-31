@@ -338,12 +338,10 @@ fn the_core_shutdown_removes_the_control_socket() {
         panic!("the control server did not open its socket");
     });
 
+    let services =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     CoreShutdown {
-        host: Arc::new(GadgetHost::new(
-            store,
-            frecency,
-            Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default()),
-        )),
+        host: Arc::new(GadgetHost::new(store, frecency, services.clone(), services)),
         metadata,
         control,
     }

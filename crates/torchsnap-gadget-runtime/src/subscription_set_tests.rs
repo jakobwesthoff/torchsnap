@@ -8,7 +8,7 @@ use torchsnap_base::recurring::{ManualTime, Timers};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
-use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 #[test]
@@ -100,7 +100,7 @@ struct Watching {
 
 fn watching() -> Watching {
     let host = Arc::new(RecordingHost::default());
-    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn SystemServices>);
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("listener")));
     let (tell, told) = std::sync::mpsc::channel();
     let rig = rig();

@@ -84,9 +84,13 @@ finished bundle.
 
 What the capabilities are built from, such as the app's directories, the
 settings store and the icon cache, is in the `ProvisioningContext`. The
-app creates it once at start, and no gadget ever sees it. The
-capabilities that call into the system get the `HostServices` that
-`GadgetHost::new` took.
+app creates it once at start, and no gadget ever sees it.
+
+Some capabilities need the app to act for them, for example to open a URL
+or to quit. `GadgetHost::new` takes two sets of services for that.
+`SystemServices` reaches the operating system, and `ShellServices` reaches
+the app's windows, launcher and shortcuts. A capability gets only the one it
+calls.
 
 ### Where the requests come from
 
@@ -679,7 +683,7 @@ A round (`register_all_shortcuts`) plans before it touches anything:
 2. `plan_shortcuts` checks each request on its own. A combination that is
    missing, doesn't parse or is already taken becomes a problem for that
    shortcut only.
-3. The accepted shortcuts go to `HostServices::register_shortcuts`. A
+3. The accepted shortcuts go to `ShellServices::register_shortcuts`. A
    combination the system refuses comes back as a problem for that
    shortcut.
 4. The new problems replace the old ones, and Settings shows each one next
@@ -728,7 +732,7 @@ the gadget is turned off.
 
 `ClipboardWatchService` in `torchsnap-gadget-services` keeps one watch of the
 system's clipboard for all its subscribers, the gadgets that asked to hear of
-copies. It asks for the watch through `HostServices::watch_clipboard`, which the
+copies. It asks for the watch through `SystemServices::watch_clipboard`, which the
 app implements over `torchsnap-platform`.
 
 The first subscription opens the watch, and the end of the last one closes it.

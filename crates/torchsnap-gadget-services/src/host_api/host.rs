@@ -6,8 +6,10 @@
 // Host services
 //
 // Everything the core needs from the program that embeds it and
-// cannot do itself: opening URLs and paths, the clipboard, windows, global shortcuts and the events the
-// Settings UI listens to. `torchsnap-app` implements this trait over
+// cannot do itself, in two traits: `SystemServices` for the operating
+// system and `ShellServices` for the app around the core. A capability
+// gets the one it calls, so the one that writes the clipboard cannot
+// quit the app. `torchsnap-app` implements both over
 // `torchsnap-platform` and its window registry.
 // =========================================================
 
@@ -132,11 +134,13 @@ pub struct HostLaunchable {
     pub name: String,
     pub keywords: Vec<String>,
     pub path: Option<String>,
-    /// The reference of its icon, see [`HostServices::launchable_icon`].
+    /// The reference of its icon, see [`SystemServices::launchable_icon`].
     pub icon: String,
 }
 
-pub trait HostServices: Send + Sync + 'static {
+/// What the host asks of the operating system. No call needs a window or
+/// the main thread.
+pub trait SystemServices: Send + Sync + 'static {
     // -------------------------------------------------------
     // Opening things and the clipboard
     // -------------------------------------------------------
@@ -146,6 +150,7 @@ pub trait HostServices: Send + Sync + 'static {
     fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
+
     /// Puts `contents` on the clipboard as one copy, with `marks` beside
     /// them.
     fn write_clipboard(
@@ -158,14 +163,6 @@ pub trait HostServices: Send + Sync + 'static {
     /// is dropped. The drop waits for a callback that runs, see
     /// [`WatchHandle`].
     fn watch_clipboard(&self, on_change: OnChange) -> Result<WatchHandle, HostError>;
-
-    /// Opens the system's file panel for one file and answers with the
-    /// path the user chose, or `None` when the user cancelled. `prompt` is
-    /// the caption of the panel's confirm button. The panel lists all
-    /// files and cannot be closed from here: a receiver dropped before the
-    /// user answers leaves the panel on screen and its answer is
-    /// discarded.
-    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath>;
 
     // -------------------------------------------------------
     // Actions of the computer
@@ -222,10 +219,22 @@ pub trait HostServices: Send + Sync + 'static {
     /// What draws the icon behind `reference`: a glyph until the picture is
     /// drawn, and `None` for a reference no list handed out.
     fn launchable_icon(&self, reference: &str) -> Option<EntryIcon>;
+}
 
+/// What the host asks of the app around it: its windows, the launcher, the
+/// global shortcuts and the user's interactions.
+pub trait ShellServices: Send + Sync + 'static {
     // -------------------------------------------------------
     // Windows and the launcher
     // -------------------------------------------------------
+
+    /// Opens the system's file panel for one file and answers with the
+    /// path the user chose, or `None` when the user cancelled. `prompt` is
+    /// the caption of the panel's confirm button. The panel lists all
+    /// files and cannot be closed from here: a receiver dropped before the
+    /// user answers leaves the panel on screen and its answer is
+    /// discarded.
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath>;
 
     fn quit(&self);
 
@@ -250,7 +259,7 @@ pub trait HostServices: Send + Sync + 'static {
     );
 
     // -------------------------------------------------------
-    // Global shortcuts and events
+    // Global shortcuts
     // -------------------------------------------------------
 
     /// Make exactly `registrations` the registered global shortcuts:

@@ -60,7 +60,8 @@ use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostLaunchable, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
+    HostError, HostLaunchable, OpenLimit, PickedPath, ShellServices, ShortcutRegistration,
+    SystemServices,
 };
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -84,7 +85,7 @@ fn headless_dirs(data_dir: &std::path::Path) -> AppDirs {
     }
 }
 
-impl HostServices for HeadlessServices {
+impl SystemServices for HeadlessServices {
     fn open_url(&self, _url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         Err(HostError::OpenUrl(
             "a headless launcher opens nothing".into(),
@@ -113,17 +114,6 @@ impl HostServices for HeadlessServices {
         Err(HostError::ClipboardWatch(
             "a headless launcher has no clipboard".into(),
         ))
-    }
-
-    fn pick_file(&self, _prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
-        let (answer, panel) = tokio::sync::oneshot::channel();
-        // The receiver is held here, so the send cannot fail.
-        answer
-            .send(Err(HostError::PickFile(
-                "a headless launcher has no file panel".into(),
-            )))
-            .expect("the receiver is still here");
-        panel
     }
     fn system_actions(&self) -> Vec<SystemAction> {
         Vec::new()
@@ -181,6 +171,19 @@ impl HostServices for HeadlessServices {
     }
     fn launchable_icon(&self, _reference: &str) -> Option<EntryIcon> {
         None
+    }
+}
+
+impl ShellServices for HeadlessServices {
+    fn pick_file(&self, _prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        // The receiver is held here, so the send cannot fail.
+        answer
+            .send(Err(HostError::PickFile(
+                "a headless launcher has no file panel".into(),
+            )))
+            .expect("the receiver is still here");
+        panel
     }
     fn quit(&self) {
         std::process::exit(0);
@@ -349,7 +352,7 @@ fn main() -> anyhow::Result<()> {
     let tokio_runtime = tokio::runtime::Runtime::new().context("start the tokio runtime")?;
     runtime::init(tokio_runtime.handle().clone());
 
-    let services: Arc<dyn HostServices> = Arc::new(HeadlessServices);
+    let services = Arc::new(HeadlessServices);
     let dirs = headless_dirs(&data_dir);
 
     // Settings: the same `settings.json` the Tauri build uses, with the
@@ -381,7 +384,12 @@ fn main() -> anyhow::Result<()> {
     metadata_service.start_retention(&recurring_work);
 
     let icon_cache = Arc::new(IconCache::new(dirs.app_cache_dir.join("icons")));
-    let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency), services);
+    let mut host = GadgetHost::new(
+        Arc::clone(&settings),
+        Arc::clone(&frecency),
+        services.clone(),
+        services,
+    );
     let context = ProvisioningContext {
         paths: Arc::new(dirs.platform_paths()),
         dirs: Arc::new(dirs),

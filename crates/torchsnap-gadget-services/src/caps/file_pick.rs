@@ -10,7 +10,7 @@
 // extension of the choice, and hands the gadget a reader for exactly
 // that file. The choice grants nothing else.
 //
-// The panel is shown through `HostServices::pick_file`; the answer
+// The panel is shown through `ShellServices::pick_file`; the answer
 // arrives on a channel. A task owned by the cap waits for it, so the
 // gadget's one open panel stays marked as open until the user has
 // answered, whether or not the gadget still waits for the answer.
@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::host_api::host::{HostError, HostServices, PickedPath};
+use crate::host_api::host::{HostError, PickedPath, ShellServices};
 use tokio::sync::oneshot;
 
 use crate::caps::{FilesystemCap, FilesystemCapError, OpenedFile};
@@ -71,17 +71,17 @@ pub struct PickedFile {
     pub file: OpenedFile,
 }
 
-/// The pick of one gadget: the services that show the panel and whether
+/// The pick of one gadget: the shell that shows the panel and whether
 /// the gadget's panel is open.
 pub(crate) struct FilePicker {
-    services: Arc<dyn HostServices>,
+    shell: Arc<dyn ShellServices>,
     panel_open: Arc<AtomicBool>,
 }
 
 impl FilePicker {
-    pub(crate) fn new(services: Arc<dyn HostServices>) -> Self {
+    pub(crate) fn new(shell: Arc<dyn ShellServices>) -> Self {
         Self {
-            services,
+            shell,
             panel_open: Arc::default(),
         }
     }
@@ -108,7 +108,7 @@ impl FilesystemCap {
         if picker.panel_open.swap(true, Ordering::SeqCst) {
             return Err(PickCapError::PanelOpen);
         }
-        let panel = picker.services.pick_file(PANEL_PROMPT);
+        let panel = picker.shell.pick_file(PANEL_PROMPT);
         let panel_open = Arc::clone(&picker.panel_open);
         let filesystem = Arc::clone(self);
         let (deliver, delivered) = oneshot::channel();

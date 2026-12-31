@@ -39,7 +39,7 @@ text is made, and a cause is never flattened into a `String` on the way.
 - Errors that cross a crate boundary are enums or structs deriving
   `thiserror::Error`. Every fallible method of a `torchsnap-platform`
   trait returns `PlatformError`. Every port trait that the app implements
-  has its own error type, such as `HostServices`
+  has its own error type, such as `SystemServices`
   (`torchsnap_gadget_services::host_api`) and `SettingsStore::save`
   (`torchsnap_base::settings`).
 - Inside an implementation, functions return `anyhow::Result` and put

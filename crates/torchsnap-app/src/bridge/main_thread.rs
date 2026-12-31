@@ -4,7 +4,7 @@
 
 //! The way from any thread into the GPUI foreground.
 //!
-//! Core calls `HostServices` and `ControlHost` synchronously from its
+//! Core calls `ShellServices` and `ControlHost` synchronously from its
 //! tokio threads, the platform reports hotkeys and tray clicks from
 //! whatever thread the OS uses, while all GPUI state lives on the main
 //! thread and is `!Send`. Each such call becomes a closure on one queue

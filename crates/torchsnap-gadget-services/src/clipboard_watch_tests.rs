@@ -36,7 +36,7 @@ fn rig() -> Rig {
 fn rig_with_bounds(waiting_bound: u64, file_list_bound: u64) -> Rig {
     let host = Arc::new(RecordingHost::default());
     let service = ClipboardWatchService::with_bounds(
-        Arc::clone(&host) as Arc<dyn HostServices>,
+        Arc::clone(&host) as Arc<dyn SystemServices>,
         waiting_bound,
         file_list_bound,
     );

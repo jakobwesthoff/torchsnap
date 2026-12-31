@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::oneshot;
 
-use crate::host_api::host::{HostError, HostServices};
+use crate::host_api::host::{HostError, SystemServices};
 
 /// An earlier change of the gadget still runs.
 #[derive(Debug, thiserror::Error)]
@@ -28,14 +28,14 @@ use crate::host_api::host::{HostError, HostServices};
 pub struct DarkModeChanging;
 
 pub struct DarkModeCap {
-    services: Arc<dyn HostServices>,
+    system: Arc<dyn SystemServices>,
     changing: Arc<AtomicBool>,
 }
 
 impl DarkModeCap {
-    pub fn new(services: Arc<dyn HostServices>) -> Self {
+    pub fn new(system: Arc<dyn SystemServices>) -> Self {
         Self {
-            services,
+            system,
             changing: Arc::default(),
         }
     }
@@ -43,7 +43,7 @@ impl DarkModeCap {
     /// Whether dark mode is on, `None` where there is none or it cannot be
     /// read.
     pub fn get(&self) -> Option<bool> {
-        self.services.dark_mode()
+        self.system.dark_mode()
     }
 
     /// Starts the change and answers on the returned channel once the system
@@ -56,7 +56,7 @@ impl DarkModeCap {
         if self.changing.swap(true, Ordering::SeqCst) {
             return Err(DarkModeChanging);
         }
-        let answer = self.services.start_set_dark_mode(enabled);
+        let answer = self.system.start_set_dark_mode(enabled);
         let changing = Arc::clone(&self.changing);
         let (deliver, delivered) = oneshot::channel();
         torchsnap_base::runtime::spawn(async move {

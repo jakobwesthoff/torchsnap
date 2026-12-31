@@ -268,14 +268,14 @@ impl FilesystemCap {
         }
     }
 
-    /// Lets the gadget ask the user for a file through `services`
+    /// Lets the gadget ask the user for a file through `shell`
     /// (`[permissions.filesystem] pick = true`).
     #[must_use]
     pub fn with_file_picker(
         mut self,
-        services: std::sync::Arc<dyn crate::host_api::host::HostServices>,
+        shell: std::sync::Arc<dyn crate::host_api::host::ShellServices>,
     ) -> Self {
-        self.picker = Some(FilePicker::new(services));
+        self.picker = Some(FilePicker::new(shell));
         self
     }
 

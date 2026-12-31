@@ -53,7 +53,7 @@ pick = true
   when the gadget drops its request. A native panel cannot be closed from the
   host, so a pick the gadget gave up stays on screen, its answer is thrown
   away, and a new `pick_file` meanwhile is `start-error.busy`.
-- The host reaches the panel through `HostServices::pick_file`, which the app
+- The host reaches the panel through `ShellServices::pick_file`, which the app
   implements on the GPUI foreground with `prompt_for_paths`.
 - The call is part of the gadget API 0.13.
 

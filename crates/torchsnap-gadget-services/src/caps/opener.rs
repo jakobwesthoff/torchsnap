@@ -15,7 +15,7 @@
 //     file and every application.
 //
 // Constructed with both permission config and platform
-// closures. The closures call `HostServices`;
+// closures. The closures call `SystemServices`;
 // tests inject mock closures for isolation.
 // =========================================================
 
@@ -84,12 +84,12 @@ impl OpenerCap {
     /// Construct from permission config and the host's opening
     /// services.
     pub fn from_services(
-        services: std::sync::Arc<dyn crate::host_api::host::HostServices>,
+        system: std::sync::Arc<dyn crate::host_api::host::SystemServices>,
         permissions: OpenerPermissionsDef,
     ) -> Self {
-        let url_services = std::sync::Arc::clone(&services);
-        let path_services = std::sync::Arc::clone(&services);
-        let reveal_services = services;
+        let url_services = std::sync::Arc::clone(&system);
+        let path_services = std::sync::Arc::clone(&system);
+        let reveal_services = system;
 
         Self::from_closures(
             permissions,

@@ -59,7 +59,9 @@ use torchsnap_gadget_services::host_api::gadget_contract::{
 use torchsnap_gadget_services::host_api::gadget_status::{
     GadgetStatus, GadgetStatusStore, HostNotes,
 };
-use torchsnap_gadget_services::host_api::host::{HostServices, ShortcutRegistration};
+use torchsnap_gadget_services::host_api::host::{
+    ShellServices, ShortcutRegistration, SystemServices,
+};
 use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
 use torchsnap_gadget_services::host_api::shortcuts::{Shortcut, ShortcutProblem};
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
@@ -251,22 +253,22 @@ fn build_slot(
 // =========================================================
 
 fn dispatch_shortcut(
-    services: &dyn HostServices,
+    shell: &dyn ShellServices,
     status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
     target: &ShortcutTarget,
 ) {
     match target {
-        ShortcutTarget::Launcher => services.on_launcher_shortcut(),
+        ShortcutTarget::Launcher => shell.on_launcher_shortcut(),
         ShortcutTarget::Gadget {
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut(shortcut_id, services.interaction_stamp()) {
+        } => match owner.handle_shortcut(shortcut_id, shell.interaction_stamp()) {
             Ok(outcome) => {
                 apply_effects(
-                    services,
+                    shell,
                     status,
                     refresh,
                     &console.with_op(outcome.op),
@@ -304,7 +306,7 @@ fn report_problem(status: &GadgetStatusStore, gadget_id: &GadgetId, text: String
 
 /// Hands the effects of a gadget's background calls to the host services.
 struct ServicesSink {
-    services: Arc<dyn HostServices>,
+    shell: Arc<dyn ShellServices>,
     status: Arc<GadgetStatusStore>,
     refresh: Arc<RefreshHub>,
     console: Log,
@@ -339,7 +341,7 @@ impl GadgetEffectSink for ServicesSink {
             }
         }
         if !for_launcher.is_empty() {
-            self.services
+            self.shell
                 .apply_gadget_effects(gadget_id, stamp, for_launcher);
         }
     }
@@ -379,7 +381,7 @@ impl EntryPoint {
 /// closes or opens a view. Only a message it shows reaches it; the others
 /// are dropped with one warn.
 fn apply_effects(
-    services: &dyn HostServices,
+    shell: &dyn ShellServices,
     status: &GadgetStatusStore,
     refresh: &RefreshHub,
     console: &Log,
@@ -409,14 +411,14 @@ fn apply_effects(
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
             (EntryPoint::Result, Effect::OpenSettings) => {
-                services.show_settings(Some(gadget_id));
+                shell.show_settings(Some(gadget_id));
                 for_launcher.push(Effect::Dismiss);
             }
             (EntryPoint::Shortcut, Effect::OpenSettings) => {
-                services.show_settings(Some(gadget_id));
+                shell.show_settings(Some(gadget_id));
             }
             (EntryPoint::Shortcut, Effect::OpenView(request)) => {
-                services.show_launcher_with_gadget_view(gadget_id, request);
+                shell.show_launcher_with_gadget_view(gadget_id, request);
             }
             (_, dropped) => {
                 let name = dropped.name();
@@ -950,9 +952,12 @@ pub struct GadgetHost {
     slots: Vec<GadgetSlot>,
     store: Arc<dyn SettingsStore>,
     frecency: Arc<FrecencyStore>,
-    /// The calls into the system: what the capabilities of a gadget use and
-    /// where the effects of its actions and shortcuts go.
-    services: Arc<dyn HostServices>,
+    /// The calls into the operating system that the capabilities of a
+    /// gadget use.
+    system: Arc<dyn SystemServices>,
+    /// The app around the gadgets. The effects of their calls go there, as
+    /// do the capabilities that need a window.
+    shell: Arc<dyn ShellServices>,
     /// The one watch of the clipboard that the gadgets share.
     clipboard_watch: Arc<ClipboardWatchService>,
     entry_store: EntryStore,
@@ -1056,7 +1061,8 @@ impl GadgetHost {
     pub fn new(
         store: Arc<dyn SettingsStore>,
         frecency: Arc<FrecencyStore>,
-        services: Arc<dyn HostServices>,
+        system: Arc<dyn SystemServices>,
+        shell: Arc<dyn ShellServices>,
     ) -> Self {
         let (tx, rx) = mpsc::channel(1);
         let (restart_tx, restart_rx) = mpsc::unbounded_channel();
@@ -1066,8 +1072,9 @@ impl GadgetHost {
             slots: Vec::new(),
             store,
             frecency,
-            clipboard_watch: ClipboardWatchService::new(Arc::clone(&services)),
-            services,
+            clipboard_watch: ClipboardWatchService::new(Arc::clone(&system)),
+            system,
+            shell,
             entry_store: EntryStore::new(),
             watched_keys: HashSet::new(),
             shortcut_signal_tx: tx,
@@ -1356,7 +1363,7 @@ impl GadgetHost {
             match request {
                 CapRequest::Opener { permissions } => {
                     caps.opener = Some(Arc::new(OpenerCap::from_services(
-                        Arc::clone(&self.services),
+                        Arc::clone(&self.system),
                         permissions.clone(),
                     )));
                 }
@@ -1370,7 +1377,7 @@ impl GadgetHost {
                     let fs_cap = FilesystemCap::new(&permissions.read, paths, &ctx.dirs.own_dirs())
                         .context("compile filesystem patterns")?;
                     let fs_cap = if permissions.pick {
-                        fs_cap.with_file_picker(Arc::clone(&self.services))
+                        fs_cap.with_file_picker(Arc::clone(&self.shell))
                     } else {
                         fs_cap
                     };
@@ -1400,9 +1407,9 @@ impl GadgetHost {
                     ));
                 }
                 CapRequest::Clipboard => {
-                    let services = Arc::clone(&self.services);
+                    let system = Arc::clone(&self.system);
                     caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
-                        move |contents, marks| services.write_clipboard(contents, marks),
+                        move |contents, marks| system.write_clipboard(contents, marks),
                     ))));
                 }
                 CapRequest::ClipboardWatch => {
@@ -1433,22 +1440,22 @@ impl GadgetHost {
                 }
                 CapRequest::AppCommands { permissions } => {
                     caps.app_commands = Some(Arc::new(AppCommandsCap::new(
-                        Arc::clone(&self.services),
+                        Arc::clone(&self.shell),
                         permissions.clone(),
                     )));
                 }
                 CapRequest::DarkMode => {
-                    caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(&self.services))));
+                    caps.dark_mode = Some(Arc::new(DarkModeCap::new(Arc::clone(&self.system))));
                 }
                 CapRequest::Launchables { permissions } => {
                     caps.launchables = Some(Arc::new(LaunchablesCap::new(
-                        Arc::clone(&self.services),
+                        Arc::clone(&self.system),
                         permissions.clone(),
                     )));
                 }
                 CapRequest::SystemActions { permissions } => {
                     caps.system_actions = Some(Arc::new(SystemActionsCap::new(
-                        Arc::clone(&self.services),
+                        Arc::clone(&self.system),
                         permissions.clone(),
                     )));
                 }
@@ -1854,7 +1861,7 @@ impl GadgetHost {
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
             effects: Arc::new(ServicesSink {
-                services: Arc::clone(&self.services),
+                shell: Arc::clone(&self.shell),
                 status: Arc::clone(&self.status),
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
@@ -1898,7 +1905,7 @@ impl GadgetHost {
                     target,
                     ..
                 } = request;
-                let press_services = Arc::clone(&self.services);
+                let press_shell = Arc::clone(&self.shell);
                 let press_console = self.console.clone();
                 let press_status = Arc::clone(&self.status);
                 let press_refresh = Arc::clone(&self.refresh);
@@ -1907,7 +1914,7 @@ impl GadgetHost {
                     shortcut,
                     on_press: Arc::new(move || {
                         dispatch_shortcut(
-                            &*press_services,
+                            &*press_shell,
                             &press_status,
                             &press_refresh,
                             &press_console,
@@ -1918,7 +1925,7 @@ impl GadgetHost {
             })
             .collect();
 
-        let outcome = match self.services.register_shortcuts(registrations) {
+        let outcome = match self.shell.register_shortcuts(registrations) {
             Ok(refused) => {
                 for (settings_key, error) in refused {
                     problems.insert(settings_key, ShortcutProblem::Rejected { error });
@@ -2048,7 +2055,7 @@ impl GadgetHost {
             return;
         };
         dispatch_shortcut(
-            &*self.services,
+            &*self.shell,
             &self.status,
             &self.refresh,
             &self.console,
@@ -2678,7 +2685,7 @@ impl GadgetHost {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(command, stamp)?;
         Ok(apply_effects(
-            &*self.services,
+            &*self.shell,
             &self.status,
             &self.refresh,
             &self.console.with_op(outcome.op),
@@ -3198,7 +3205,7 @@ fn find_dispatch_target<'a>(
 pub(crate) mod tests;
 
 // =========================================================
-// Tests: what the host asks of `HostServices`
+// Tests: what the host asks of its services
 // =========================================================
 
 #[cfg(test)]

@@ -8,6 +8,8 @@ Accepted
 
 Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
+Amended by [136. Split the host's services into the system and the shell](0136-split-the-host-s-services-into-the-system-and-the-shell.md): `HostServices` is split into `SystemServices` and `ShellServices`, and `GadgetHost::new` takes both.
+
 ## Context
 
 `HostServices` answered seven directories through methods that could not

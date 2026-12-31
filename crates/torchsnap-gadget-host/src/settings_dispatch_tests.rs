@@ -164,10 +164,13 @@ fn an_announced_change_reaches_the_notifier_watchers() {
     let frecency = Arc::new(
         FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
     );
+    let services =
+        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default());
     let host = Arc::new(GadgetHost::new(
         Arc::clone(&store),
         frecency,
-        Arc::new(torchsnap_gadget_services::host_api::host::testing::RecordingHost::default()),
+        services.clone(),
+        services,
     ));
     let mut watch = notifier.watch_with_initial::<bool>("control_channel.enabled", json!(false));
     spawn_settings_dispatch(&store, Arc::clone(&notifier), host);

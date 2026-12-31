@@ -12,7 +12,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::ClipboardWatchCap;
 use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
-use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_ui::Effect;
 
@@ -44,7 +44,7 @@ fn fresh_stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
 fn an_update_the_gadget_answers_with_an_error_settles_its_copies() {
     let (bridge, collector) = collecting_bridge("minimal-gadget");
     let host = Arc::new(RecordingHost::default());
-    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn SystemServices>);
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("minimal-gadget")));
     let (tell, told) = std::sync::mpsc::channel();
     let _subscription = cap.subscribe(

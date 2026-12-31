@@ -306,7 +306,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
         opener: Some(Arc::new(
             torchsnap_gadget_services::caps::OpenerCap::from_services(
                 Arc::clone(&host)
-                    as Arc<dyn torchsnap_gadget_services::host_api::host::HostServices>,
+                    as Arc<dyn torchsnap_gadget_services::host_api::host::SystemServices>,
                 torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                     schemes: vec!["https".into()],
                     open_path: false,

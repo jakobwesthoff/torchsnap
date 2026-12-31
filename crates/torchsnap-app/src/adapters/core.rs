@@ -32,7 +32,6 @@ use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_install::RegisteredGadgets;
@@ -317,7 +316,7 @@ pub fn start(
     let icon_cache =
         Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
     let launchables = Arc::new(PlatformLaunchables::new(&platform, Arc::clone(&icon_cache)));
-    let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
+    let services = Arc::new(GpuiHostServices::new(
         main_thread.clone(),
         platform,
         hotkeys,
@@ -346,7 +345,8 @@ pub fn start(
     let mut host = GadgetHost::new(
         Arc::clone(&settings),
         Arc::clone(&frecency),
-        Arc::clone(&services),
+        services.clone(),
+        services,
     );
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.

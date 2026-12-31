@@ -31,7 +31,6 @@ use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
-use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::Platform;
@@ -222,7 +221,7 @@ impl GadgetLauncher {
         ));
         let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));
         let launchables = Arc::new(PlatformLaunchables::new(&platform, Arc::clone(&icon_cache)));
-        let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
+        let services = Arc::new(GpuiHostServices::new(
             main_thread,
             platform,
             Arc::new(HotkeyHandlers::default()),
@@ -253,7 +252,7 @@ impl GadgetLauncher {
         for (key, value) in settings {
             store.set(key, value);
         }
-        let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
+        let mut host = GadgetHost::new(Arc::clone(&store), frecency, services.clone(), services);
         let builds = gadgets
             .iter()
             .map(|gadget| {

@@ -15,7 +15,7 @@ use torchsnap_gadget_ui::limits::{MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES};
 
 use crate::host_api::clipboard::{ClipContent, ClipFormat, ClipboardChange, WatchHandle};
 use crate::host_api::gadget_status::{HostNoteKind, HostNotes};
-use crate::host_api::host::HostServices;
+use crate::host_api::host::SystemServices;
 
 /// One watch of the clipboard for all gadgets that want to hear of it. It is
 /// open exactly while somebody subscribes.
@@ -25,7 +25,7 @@ use crate::host_api::host::HostServices;
 /// never while the system or a gadget is called, and the callback takes
 /// nothing else.
 pub struct ClipboardWatchService {
-    services: Arc<dyn HostServices>,
+    system: Arc<dyn SystemServices>,
     state: Mutex<State>,
     watch: Mutex<Option<WatchHandle>>,
     /// The longest list of files a copy keeps.
@@ -75,19 +75,19 @@ pub struct ClipboardSubscription {
 }
 
 impl ClipboardWatchService {
-    pub fn new(services: Arc<dyn HostServices>) -> Arc<Self> {
-        Self::with_bounds(services, MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES)
+    pub fn new(system: Arc<dyn SystemServices>) -> Arc<Self> {
+        Self::with_bounds(system, MAX_CHANGE_BYTES, MAX_FILE_LIST_BYTES)
     }
 
     /// The service with its bounds on what waits together and on one list
     /// of files.
     fn with_bounds(
-        services: Arc<dyn HostServices>,
+        system: Arc<dyn SystemServices>,
         waiting_bound: u64,
         file_list_bound: u64,
     ) -> Arc<Self> {
         Arc::new(Self {
-            services,
+            system,
             state: Mutex::new(State {
                 waiting: CopyQueue::with_bound(waiting_bound),
                 ..State::default()
@@ -218,7 +218,7 @@ impl ClipboardWatchService {
         // the service then drops inside its own callback, and the watch's
         // thread hangs until the process ends.
         let service = Arc::downgrade(self);
-        let opened = self.services.watch_clipboard(Box::new(move |change| {
+        let opened = self.system.watch_clipboard(Box::new(move |change| {
             if let Some(service) = service.upgrade() {
                 service.deliver(change);
             }

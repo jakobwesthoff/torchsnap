@@ -29,7 +29,7 @@ Worked out and reviewed on 2026-12-22. Line counts are estimates. None of
 them changes anything for the user.
 
 1. **The app checks, core compares** (about 50 lines or a little more, the
-   favourite of the reviews). A new method of `HostServices` takes a stored
+   favourite of the reviews). A new method of `SystemServices` takes a stored
    combination and returns its uniform spelling, or nothing if it is invalid.
    The app uses the parser and `Display` of `HotKey` for it, off the main
    thread and on Linux too. `plan_shortcuts` compares the texts and keeps its

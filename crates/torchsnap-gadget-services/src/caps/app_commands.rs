@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use torchsnap_gadget_manifest::permissions::AppCommand;
 
-use crate::host_api::host::HostServices;
+use crate::host_api::host::ShellServices;
 
 /// Why a command did not run.
 #[derive(Debug, thiserror::Error)]
@@ -34,36 +34,36 @@ impl AppCommandsCapError {
 }
 
 pub struct AppCommandsCap {
-    services: Arc<dyn HostServices>,
+    shell: Arc<dyn ShellServices>,
     granted: BTreeSet<AppCommand>,
 }
 
 impl AppCommandsCap {
-    pub fn new(services: Arc<dyn HostServices>, granted: BTreeSet<AppCommand>) -> Self {
-        Self { services, granted }
+    pub fn new(shell: Arc<dyn ShellServices>, granted: BTreeSet<AppCommand>) -> Self {
+        Self { shell, granted }
     }
 
     pub fn quit(&self) -> Result<(), AppCommandsCapError> {
         self.check(AppCommand::Quit)?;
-        self.services.quit();
+        self.shell.quit();
         Ok(())
     }
 
     pub fn open_settings(&self) -> Result<(), AppCommandsCapError> {
         self.check(AppCommand::OpenSettings)?;
-        self.services.show_settings(None);
+        self.shell.show_settings(None);
         Ok(())
     }
 
     pub fn check_for_updates(&self) -> Result<(), AppCommandsCapError> {
         self.check(AppCommand::CheckForUpdates)?;
-        self.services.check_for_updates();
+        self.shell.check_for_updates();
         Ok(())
     }
 
     pub fn open_developer_tools(&self) -> Result<(), AppCommandsCapError> {
         self.check(AppCommand::OpenDeveloperTools)?;
-        self.services.show_devtools();
+        self.shell.show_devtools();
         Ok(())
     }
 

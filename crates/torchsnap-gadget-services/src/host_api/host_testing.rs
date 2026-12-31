@@ -247,7 +247,7 @@ impl RecordingHost {
     }
 }
 
-impl HostServices for RecordingHost {
+impl SystemServices for RecordingHost {
     fn open_url(&self, url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         self.record(format!("open_url {url}"));
         match self.open_url_error.lock().expect("not poisoned").clone() {
@@ -292,27 +292,6 @@ impl HostServices for RecordingHost {
             *watcher.lock().expect("not poisoned") = None;
             watcher_changed.notify_all();
         }))
-    }
-    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
-        self.record(format!("pick_file {prompt}"));
-        let (answer, panel) = tokio::sync::oneshot::channel();
-        let behaviour = self
-            .pick_script
-            .lock()
-            .expect("not poisoned")
-            .pop_front()
-            .unwrap_or(PickBehaviour::Cancel);
-        let sent = match behaviour {
-            PickBehaviour::Choose(path) => answer.send(Ok(Some(path))),
-            PickBehaviour::Cancel => answer.send(Ok(None)),
-            PickBehaviour::Fail(message) => answer.send(Err(HostError::PickFile(message.into()))),
-            PickBehaviour::Hold => {
-                self.held_panels.lock().expect("not poisoned").push(answer);
-                Ok(())
-            }
-        };
-        debug_assert!(sent.is_ok(), "the receiver is still here");
-        panel
     }
     fn system_actions(&self) -> Vec<SystemAction> {
         self.system_actions.lock().expect("not poisoned").clone()
@@ -393,6 +372,30 @@ impl HostServices for RecordingHost {
             .expect("not poisoned")
             .get(reference)
             .cloned()
+    }
+}
+
+impl ShellServices for RecordingHost {
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        self.record(format!("pick_file {prompt}"));
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        let behaviour = self
+            .pick_script
+            .lock()
+            .expect("not poisoned")
+            .pop_front()
+            .unwrap_or(PickBehaviour::Cancel);
+        let sent = match behaviour {
+            PickBehaviour::Choose(path) => answer.send(Ok(Some(path))),
+            PickBehaviour::Cancel => answer.send(Ok(None)),
+            PickBehaviour::Fail(message) => answer.send(Err(HostError::PickFile(message.into()))),
+            PickBehaviour::Hold => {
+                self.held_panels.lock().expect("not poisoned").push(answer);
+                Ok(())
+            }
+        };
+        debug_assert!(sent.is_ok(), "the receiver is still here");
+        panel
     }
     fn quit(&self) {
         self.record("quit");

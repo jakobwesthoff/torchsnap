@@ -23,7 +23,7 @@ use tokio::sync::oneshot;
 use torchsnap_gadget_manifest::permissions::LaunchableKind;
 
 use crate::host_api::entry_icon::EntryIcon;
-use crate::host_api::host::{HostError, HostLaunchable, HostServices, OpenLimit};
+use crate::host_api::host::{HostError, HostLaunchable, OpenLimit, SystemServices};
 
 /// Why a list did not start or an open failed.
 #[derive(Debug, thiserror::Error)]
@@ -52,15 +52,15 @@ impl LaunchablesCapError {
 pub type ListOutcome = Result<Vec<HostLaunchable>, HostError>;
 
 pub struct LaunchablesCap {
-    services: Arc<dyn HostServices>,
+    system: Arc<dyn SystemServices>,
     granted: BTreeSet<LaunchableKind>,
     listing: Arc<Mutex<BTreeSet<LaunchableKind>>>,
 }
 
 impl LaunchablesCap {
-    pub fn new(services: Arc<dyn HostServices>, granted: BTreeSet<LaunchableKind>) -> Self {
+    pub fn new(system: Arc<dyn SystemServices>, granted: BTreeSet<LaunchableKind>) -> Self {
         Self {
-            services,
+            system,
             granted,
             listing: Arc::default(),
         }
@@ -79,7 +79,7 @@ impl LaunchablesCap {
         if !lock(&self.listing).insert(kind) {
             return Err(LaunchablesCapError::Listing(kind));
         }
-        let answer = self.services.start_list_launchables(kind, icon_drawn);
+        let answer = self.system.start_list_launchables(kind, icon_drawn);
         let listing = Arc::clone(&self.listing);
         let (deliver, delivered) = oneshot::channel();
         torchsnap_base::runtime::spawn(async move {
@@ -105,7 +105,7 @@ impl LaunchablesCap {
         limit: &OpenLimit,
     ) -> Result<(), LaunchablesCapError> {
         self.require(kind)?;
-        Ok(self.services.open_launchable(kind, id, limit)?)
+        Ok(self.system.open_launchable(kind, id, limit)?)
     }
 
     /// The icon behind `reference`, `None` for one the host never handed
@@ -114,7 +114,7 @@ impl LaunchablesCap {
         if self.granted.is_empty() {
             return None;
         }
-        self.services.launchable_icon(reference)
+        self.system.launchable_icon(reference)
     }
 
     fn require(&self, kind: LaunchableKind) -> Result<(), LaunchablesCapError> {

@@ -18,7 +18,7 @@ use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, HostNotes};
-use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_ui::Effect;
 
@@ -44,7 +44,7 @@ fn rig_with(host: RecordingHost) -> Rig {
 /// [`rig_with`] with `change` applied to the bridge's links.
 fn rig_linked(host: RecordingHost, change: impl FnOnce(HostLinks) -> HostLinks) -> Rig {
     let host = Arc::new(host);
-    let services = Arc::clone(&host) as Arc<dyn HostServices>;
+    let services = Arc::clone(&host) as Arc<dyn SystemServices>;
     let service = ClipboardWatchService::new(Arc::clone(&services));
     let caps = Arc::new(ProvisionedCaps {
         clipboard_watch: Some(Arc::new(ClipboardWatchCap::new(

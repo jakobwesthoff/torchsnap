@@ -733,7 +733,6 @@ use torchsnap_gadget_services::host_api::commands::types::{
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
-use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// A gadget with one entry whose action succeeds or fails as its
@@ -828,14 +827,13 @@ fn launcher_on_host(
     );
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
-    let services: Arc<dyn HostServices> =
-        Arc::new(crate::adapters::host_services::GpuiHostServices::new(
-            main_thread,
-            fake.platform(),
-            Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-            crate::interaction::InteractionCounter::default(),
-            crate::adapters::launchables::unused(&fake.platform()),
-        ));
+    let services = Arc::new(crate::adapters::host_services::GpuiHostServices::new(
+        main_thread,
+        fake.platform(),
+        Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
+        crate::interaction::InteractionCounter::default(),
+        crate::adapters::launchables::unused(&fake.platform()),
+    ));
     let dirs = AppDirs {
         home_dir: dir.path().into(),
         config_dir: dir.path().into(),
@@ -857,7 +855,7 @@ fn launcher_on_host(
             std::env::temp_dir(),
         ),
     };
-    let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
+    let mut host = GadgetHost::new(Arc::clone(&store), frecency, services.clone(), services);
     let mut registry = GadgetSources::new();
     register(&mut host, &context, &mut registry, dir.path());
     host.initialize_and_start();

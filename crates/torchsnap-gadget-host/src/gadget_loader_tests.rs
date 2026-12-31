@@ -55,8 +55,9 @@ fn fixture() -> Fixture {
             std::env::temp_dir(),
         ),
     };
+    let services = Arc::new(RecordingHost::default());
     Fixture {
-        host: GadgetHost::new(store, frecency, Arc::new(RecordingHost::default())),
+        host: GadgetHost::new(store, frecency, services.clone(), services),
         dir,
         context,
     }

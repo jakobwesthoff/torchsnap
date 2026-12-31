@@ -6,7 +6,7 @@
 //! than the discoveries and the clipboard: where an application lives and
 //! what its icon looks like, and which system actions exist and starting
 //! one. The first implements core's `AppLookup` over the services of
-//! `torchsnap-platform`, the second backs the app's `HostServices`.
+//! `torchsnap-platform`, the second backs the app's `SystemServices`.
 
 use std::path::Path;
 use std::sync::Arc;

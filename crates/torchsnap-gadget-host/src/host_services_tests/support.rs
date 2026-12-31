@@ -96,7 +96,8 @@ pub(super) fn fixture_in(dir: tempfile::TempDir) -> Fixture {
     let host = GadgetHost::new(
         Arc::clone(&store),
         frecency,
-        Arc::clone(&services) as Arc<dyn HostServices>,
+        services.clone(),
+        services.clone(),
     );
     Fixture {
         dir,

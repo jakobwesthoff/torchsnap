@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `HostServices` for core: the platform's opener and
-//! clipboard, the launcher shortcut and the gadgets' global shortcuts.
+//! `SystemServices` and `ShellServices` for core: the platform's opener
+//! and clipboard, the launcher shortcut and the gadgets' global shortcuts.
 //!
 //! The platform's `Hotkeys` reports presses by id only. The id to handler
 //! map lives here in [`HotkeyHandlers`], which the press sink and this
@@ -12,10 +12,11 @@
 //! thread, where a host call that asks the main thread would wait for
 //! itself.
 //!
-//! How each `HostServices` method reaches its target: opener and clipboard call the platform on the calling
-//! thread; a system action and a dark mode change run on a thread of their own; windows and quit are posted to the main thread; `emit` goes to a
-//! broadcast channel the models pump; `register_shortcuts` registers directly
-//! on the main thread and asks it from anywhere else.
+//! How each method reaches its target: opener and clipboard call the
+//! platform on the calling thread; a system action and a dark mode change
+//! run on a thread of their own; windows and quit are posted to the main
+//! thread; `register_shortcuts` registers directly on the main thread and
+//! asks it from anywhere else.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -33,7 +34,7 @@ use torchsnap_gadget_services::host_api::clipboard::{
 };
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostLaunchable, HostServices, PickedPath, ShortcutRegistration,
+    HostError, HostLaunchable, PickedPath, ShellServices, ShortcutRegistration, SystemServices,
 };
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
@@ -156,7 +157,7 @@ pub(super) fn platform_limit(limit: &HostOpenLimit) -> OpenLimit {
     }
 }
 
-impl HostServices for GpuiHostServices {
+impl SystemServices for GpuiHostServices {
     fn open_url(&self, url: &str, limit: &HostOpenLimit) -> Result<(), HostError> {
         self.platform
             .opener
@@ -188,37 +189,6 @@ impl HostServices for GpuiHostServices {
     fn watch_clipboard(&self, on_change: OnChange) -> Result<WatchHandle, HostError> {
         clipboard::watch(self.platform.clipboard.as_ref(), on_change)
             .map_err(|error| HostError::ClipboardWatch(error.into()))
-    }
-
-    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
-        let (answer, panel) = tokio::sync::oneshot::channel();
-        let prompt = prompt.to_owned();
-        // The panel belongs to the foreground. The task that waits for its
-        // answer runs there too and hands the answer to the caller's
-        // channel, which may be gone by then.
-        self.main_thread.post(move |cx| {
-            let chosen = cx.prompt_for_paths(PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: false,
-                prompt: Some(prompt.into()),
-            });
-            cx.spawn(async move |_| {
-                let outcome = match chosen.await {
-                    Ok(Ok(chosen)) => Ok(chosen.and_then(|paths| paths.into_iter().next())),
-                    Ok(Err(error)) => Err(HostError::PickFile(error.into())),
-                    Err(_) => Err(HostError::PickFile(
-                        "the panel closed without an answer".into(),
-                    )),
-                };
-                torchsnap_base::best_effort::discard(
-                    answer.send(outcome),
-                    "the gadget may have stopped waiting",
-                );
-            })
-            .detach();
-        });
-        panel
     }
     fn system_actions(&self) -> Vec<SystemAction> {
         PlatformSystemActions::new(&self.platform).offered()
@@ -261,6 +231,39 @@ impl HostServices for GpuiHostServices {
 
     fn launchable_icon(&self, reference: &str) -> Option<EntryIcon> {
         self.launchables.icon(reference)
+    }
+}
+
+impl ShellServices for GpuiHostServices {
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        let prompt = prompt.to_owned();
+        // The panel belongs to the foreground. The task that waits for its
+        // answer runs there too and hands the answer to the caller's
+        // channel, which may be gone by then.
+        self.main_thread.post(move |cx| {
+            let chosen = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(prompt.into()),
+            });
+            cx.spawn(async move |_| {
+                let outcome = match chosen.await {
+                    Ok(Ok(chosen)) => Ok(chosen.and_then(|paths| paths.into_iter().next())),
+                    Ok(Err(error)) => Err(HostError::PickFile(error.into())),
+                    Err(_) => Err(HostError::PickFile(
+                        "the panel closed without an answer".into(),
+                    )),
+                };
+                torchsnap_base::best_effort::discard(
+                    answer.send(outcome),
+                    "the gadget may have stopped waiting",
+                );
+            })
+            .detach();
+        });
+        panel
     }
 
     fn quit(&self) {

@@ -310,7 +310,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
     let fake = Fake::new();
     let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
     let services = services(&fake, main_thread);
-    let host: Arc<dyn HostServices> = services.clone();
+    let host: Arc<dyn SystemServices> = services.clone();
     let registration = ShortcutRegistration {
         settings_key: "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard".into(),
         shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),

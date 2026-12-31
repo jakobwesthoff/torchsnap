@@ -10,7 +10,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::{ClipboardWatchCap, ProvisionedCaps};
 use torchsnap_gadget_services::clipboard_watch::{ClipboardSubscription, ClipboardWatchService};
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
-use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 use crate::bindings::torchsnap::host::clipboard_types::ClipFormat;
@@ -27,7 +27,7 @@ struct Rig {
 /// A gadget that subscribed, with the watch open.
 fn rig() -> Rig {
     let host = Arc::new(RecordingHost::default());
-    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn HostServices>);
+    let service = ClipboardWatchService::new(Arc::clone(&host) as Arc<dyn SystemServices>);
     let cap = Arc::new(ClipboardWatchCap::new(service, gid("listener")));
     let subscription = cap.subscribe(
         torchsnap_gadget_services::host_api::gadget_contract::HostLinks::unheard(

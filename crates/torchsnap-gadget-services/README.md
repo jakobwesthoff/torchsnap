@@ -19,12 +19,13 @@ and a gadget say to each other, or how a gadget's files are read.
 `host_api` is the contract, and it runs both ways. The host holds
 every gadget through the `Gadget` trait, which the runtime's bridge
 implements for a WASM component. The host in turn needs a few things
-from the program it runs in, such as opening a URL or using the
-clipboard. It asks for them through the `HostServices` trait, which
-the app implements over `torchsnap-platform`. The module also defines
-what a search returns, the views a gadget shows, the frecency store
-that ranks entries, and the notes about gadget problems that Settings
-shows.
+from the program it runs in, such as opening a URL or quitting. It asks
+the operating system through the `SystemServices` trait and the app's
+windows and launcher through `ShellServices`. The app implements the first
+over `torchsnap-platform` and the second mostly with its own windows. The
+module also defines what a search returns, the views a gadget shows, the
+frecency store that ranks entries, and the notes about gadget problems that
+Settings shows.
 
 `gadget_source` is where a gadget's files come from. `ArchiveSource`
 reads a `.torchsnap` archive, and `DirectorySource` reads a plain
@@ -93,7 +94,7 @@ on it.
 
 The `test-support` feature adds test helpers for the tests of those
 crates. The ones you'll use most are `host_api::host::testing::RecordingHost`,
-a `HostServices` that records what the code asked for, and
+a fake of both service traits that records what the code asked for, and
 `gadget_source::test_helpers`, which builds manifests and `.torchsnap`
 archives. The feature's comment in `Cargo.toml` lists the rest.
 

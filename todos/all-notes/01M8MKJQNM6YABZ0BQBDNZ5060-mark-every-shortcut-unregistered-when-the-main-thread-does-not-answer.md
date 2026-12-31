@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
 ---
 # Mark every shortcut unregistered when the main thread does not answer instead of diffing against the last answered registration
 
-Found in the simplification review of 2026-11-29. The gadget host registers global shortcuts through `HostServices::register_shortcuts`, which asks the GPUI main thread and gives up after `ASK_TIMEOUT` (2 s). For that timeout the host keeps a copy of the last answered registration, and on a timeout decides per key whether its problem state carries over (unchanged combo) or becomes "may not be registered" (new or changed combo), then runs one extra registration without a signal. The extra registration alone already settles the state a moment later; the per-key carry-over only decides what Settings shows in between.
+Found in the simplification review of 2026-11-29. The gadget host registers global shortcuts through `ShellServices::register_shortcuts`, which asks the GPUI main thread and gives up after `ASK_TIMEOUT` (2 s). For that timeout the host keeps a copy of the last answered registration, and on a timeout decides per key whether its problem state carries over (unchanged combo) or becomes "may not be registered" (new or changed combo), then runs one extra registration without a signal. The extra registration alone already settles the state a moment later; the per-key carry-over only decides what Settings shows in between.
 
 ## Finding
 

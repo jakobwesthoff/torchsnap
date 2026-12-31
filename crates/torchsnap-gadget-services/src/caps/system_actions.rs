@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 use torchsnap_gadget_manifest::permissions::SystemAction;
 
-use crate::host_api::host::{HostError, HostServices};
+use crate::host_api::host::{HostError, SystemServices};
 
 /// Why an action did not start.
 #[derive(Debug, thiserror::Error)]
@@ -48,15 +48,15 @@ impl SystemActionsCapError {
 pub type SystemActionOutcome = Result<(), HostError>;
 
 pub struct SystemActionsCap {
-    services: Arc<dyn HostServices>,
+    system: Arc<dyn SystemServices>,
     granted: BTreeSet<SystemAction>,
     running: Arc<Mutex<BTreeSet<SystemAction>>>,
 }
 
 impl SystemActionsCap {
-    pub fn new(services: Arc<dyn HostServices>, granted: BTreeSet<SystemAction>) -> Self {
+    pub fn new(system: Arc<dyn SystemServices>, granted: BTreeSet<SystemAction>) -> Self {
         Self {
-            services,
+            system,
             granted,
             running: Arc::default(),
         }
@@ -64,7 +64,7 @@ impl SystemActionsCap {
 
     /// The actions this computer offers, granted or not.
     pub fn available(&self) -> Vec<SystemAction> {
-        self.services.system_actions()
+        self.system.system_actions()
     }
 
     /// Starts `action` and answers on the returned channel once the system
@@ -87,7 +87,7 @@ impl SystemActionsCap {
         if !lock(&self.running).insert(action) {
             return Err(SystemActionsCapError::Running(action));
         }
-        let answer = self.services.start_system_action(action);
+        let answer = self.system.start_system_action(action);
         let running = Arc::clone(&self.running);
         let (deliver, delivered) = oneshot::channel();
         torchsnap_base::runtime::spawn(async move {
