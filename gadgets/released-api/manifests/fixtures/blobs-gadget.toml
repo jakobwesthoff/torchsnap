@@ -1,0 +1,13 @@
+[gadget]
+id = "blobs-gadget"
+name = "Blobs Test Gadget"
+description = "Test-only fixture that makes, reads, keeps and drops blobs"
+version = "0.0.0"
+wasm = "blobs_gadget.wasm"
+icon = "heroicons:beaker"
+api = "0.19"
+
+[permissions]
+inline-view = true
+
+[storage.sql]

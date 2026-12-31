@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.18.0;
+package torchsnap:gadget@0.19.0;
 
 /// The tree and the images it names.
 interface tree {
@@ -142,6 +142,9 @@ interface ui-types {
     selection,
     /// Key of one of the gadget's own settings.
     setting(string),
+    /// The user's copies, as `clipboard-changed` events. Needs the permission
+    /// `clipboard-watch`, and has no effect in a view.
+    clipboard,
     extension(extension),
   }
 
@@ -294,6 +297,8 @@ interface gadget-events {
     completed(u64),
     /// Key of a gadget-scope timer that fired.
     tick(string),
+    /// The user copied something; read it with `clipboard-watch.take-change`.
+    clipboard-changed,
     extension(extension),
   }
 
@@ -449,24 +454,29 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.18.0;
-  import torchsnap:host/clipboard@0.18.0;
-  import torchsnap:host/sql-storage@0.18.0;
-  import torchsnap:host/frecency@0.18.0;
-  import torchsnap:host/settings@0.18.0;
-  import torchsnap:host/opener@0.18.0;
-  import torchsnap:host/requests@0.18.0;
-  import torchsnap:host/http@0.18.0;
-  import torchsnap:host/filesystem@0.18.0;
-  import torchsnap:host/assets@0.18.0;
-  import torchsnap:host/command@0.18.0;
-  import torchsnap:host/platform@0.18.0;
-  import torchsnap:host/path-resolver@0.18.0;
-  import torchsnap:host/website-metadata@0.18.0;
-  import torchsnap:host/app-commands@0.18.0;
-  import torchsnap:host/system-actions@0.18.0;
-  import torchsnap:host/dark-mode@0.18.0;
-  import torchsnap:host/launchables@0.18.0;
+  import torchsnap:host/logging@0.19.0;
+  import torchsnap:host/blobs@0.19.0;
+  import torchsnap:host/image-types@0.19.0;
+  import torchsnap:host/requests@0.19.0;
+  import torchsnap:host/images@0.19.0;
+  import torchsnap:host/clipboard-types@0.19.0;
+  import torchsnap:host/clipboard@0.19.0;
+  import torchsnap:host/clipboard-watch@0.19.0;
+  import torchsnap:host/sql-storage@0.19.0;
+  import torchsnap:host/frecency@0.19.0;
+  import torchsnap:host/settings@0.19.0;
+  import torchsnap:host/opener@0.19.0;
+  import torchsnap:host/http@0.19.0;
+  import torchsnap:host/filesystem@0.19.0;
+  import torchsnap:host/assets@0.19.0;
+  import torchsnap:host/command@0.19.0;
+  import torchsnap:host/platform@0.19.0;
+  import torchsnap:host/path-resolver@0.19.0;
+  import torchsnap:host/website-metadata@0.19.0;
+  import torchsnap:host/app-commands@0.19.0;
+  import torchsnap:host/system-actions@0.19.0;
+  import torchsnap:host/dark-mode@0.19.0;
+  import torchsnap:host/launchables@0.19.0;
   import tree;
   import ui-types;
   import catalog;
