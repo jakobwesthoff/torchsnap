@@ -69,6 +69,8 @@ struct State {
     subscribers: Vec<mpsc::UnboundedSender<BTreeMap<GadgetId, GadgetStatus>>>,
     /// Why the next `open_settings_view` is refused, when a test scripts it.
     settings_view_refusal: Option<OpenRefused>,
+    /// Whether no gadget runs, as while one starts.
+    not_running: bool,
 }
 
 /// What a scripted call answers: at once, or when the test sends it.
@@ -468,6 +470,18 @@ impl FakeGadgets {
         self.lock().settings_view_refusal = Some(refusal);
     }
 
+    /// Refuses every `open_settings_view` as `Closed`, as the host does
+    /// for a gadget that does not run.
+    pub fn stop_gadgets(&self) {
+        self.lock().not_running = true;
+    }
+
+    /// The gadgets run again, announced as the host does after a start.
+    pub fn run_gadgets(&self) {
+        self.lock().not_running = false;
+        self.announce();
+    }
+
     /// Makes every `activate` of a settings view answer `false`.
     pub fn drop_settings_activations(&self) {
         self.views.drop_activations();
@@ -588,6 +602,9 @@ impl GadgetsPort for FakeGadgets {
         state.calls.push(format!("open_settings_view {id} {view}"));
         if let Some(refusal) = state.settings_view_refusal.take() {
             return Err(refusal);
+        }
+        if state.not_running {
+            return Err(OpenRefused::Closed);
         }
         drop(state);
         let request = OpenView {

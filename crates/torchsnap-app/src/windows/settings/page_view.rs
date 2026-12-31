@@ -90,11 +90,18 @@ pub trait PageSource {
         None
     }
 
+    /// Whether what the page's views belong to failed to start, so a view
+    /// that cannot open stays shut.
+    fn start_failed(&self, _cx: &App) -> bool {
+        false
+    }
+
     /// False greys the whole page, as for a disabled gadget.
     fn enabled(&self, cx: &App) -> bool;
 
-    /// Calls `on_change` whenever a value, or whether the page is
-    /// enabled, may have changed. Dropping the subscription stops it.
+    /// Calls `on_change` whenever a value, whether the page is enabled, or
+    /// whether its views can open may have changed. Dropping the
+    /// subscription stops it.
     fn observe(&self, cx: &mut App, on_change: Box<dyn FnMut(&mut App)>) -> Subscription;
 }
 

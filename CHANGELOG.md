@@ -97,6 +97,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When you copied the selected entry again while the clipboard history was
   open, the "Copied" time beside the list stayed old. It now updates.
+- When you turned a gadget off and on again on its page in Settings, its part of
+  the page kept saying "The gadget is not running." until you left the page. The
+  page now shows it again as soon as the gadget runs, also after the gadget
+  crashed and started again.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

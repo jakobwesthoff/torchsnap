@@ -9,6 +9,8 @@
 //! `setting-changed` event of `gadget-events.update`. Stats and actions are asked of the gadget through
 //! the gadgets model, by the name of their item.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Entity, Subscription, Task};
@@ -85,13 +87,25 @@ impl PageSource for GadgetSource {
         Some((self.id.clone(), Arc::clone(self.gadgets.read(cx).port())))
     }
 
+    fn start_failed(&self, cx: &App) -> bool {
+        self.gadgets.read(cx).enable_failure(&self.id).is_some()
+    }
+
     fn enabled(&self, cx: &App) -> bool {
         self.gadgets.read(cx).is_enabled(&self.id, cx)
     }
 
-    fn observe(&self, cx: &mut App, mut on_change: Box<dyn FnMut(&mut App)>) -> Subscription {
-        // The enabled flag and every value are settings entries.
-        cx.observe(&self.settings, move |_, cx| on_change(cx))
+    fn observe(&self, cx: &mut App, on_change: Box<dyn FnMut(&mut App)>) -> Subscription {
+        // The enabled flag and every value are settings entries. The gadgets
+        // model changes when the gadget starts, stops or fails to start.
+        let on_change = Rc::new(RefCell::new(on_change));
+        let on_gadgets_change = Rc::clone(&on_change);
+        Subscription::join(
+            cx.observe(&self.settings, move |_, cx| (on_change.borrow_mut())(cx)),
+            cx.observe(&self.gadgets, move |_, cx| {
+                (on_gadgets_change.borrow_mut())(cx)
+            }),
+        )
     }
 }
 

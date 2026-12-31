@@ -2416,7 +2416,12 @@ impl GadgetHost {
             .iter()
             .any(|view| view.name == request.view)
         {
-            return Err(OpenRefused::NoSuchView(request.view));
+            // A gadget describes its views while it starts.
+            return Err(if slot.running.load(Ordering::SeqCst) {
+                OpenRefused::NoSuchView(request.view)
+            } else {
+                OpenRefused::Closed
+            });
         }
         let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
         sessions.open(request, sink)

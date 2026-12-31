@@ -5,12 +5,15 @@
 //! A `view` item: a gadget's view shown inside its section of the page.
 //!
 //! The page opens one session per item while its gadget is enabled and
-//! ends it when the gadget goes off or the page is left. The tree the
-//! session sends is drawn by the renderer the launcher uses, through the
-//! same owner and keyboard (`crate::views`). The host judged the tree as a
-//! settings view, so it holds no list, grid, scrolling `div` or overlay,
-//! and judged the call's effects as a settings page's: a message is all
-//! the view can show.
+//! ends it when the gadget goes off or the page is left. While the gadget
+//! does not run, as during its start, the item waits and asks again at the
+//! next change of the page's source.
+//!
+//! The tree the session sends is drawn by the renderer the launcher uses,
+//! through the same owner and keyboard (`crate::views`). The host judged the
+//! tree as a settings view, so it holds no list, grid, scrolling `div` or
+//! overlay, and judged the call's effects as a settings page's: a message is
+//! all the view can show.
 //!
 //! Tab walks the view's tab stops among the page's own controls, and the
 //! arrows, Return and Space work on the stop that has the focus. A view is
@@ -81,6 +84,9 @@ pub(super) struct ViewBlock {
     /// The version and the tree of the last good answer.
     tree: Option<(u64, Arc<ViewTree>)>,
     keyboard: ViewKeyboard,
+    /// The gadget did not run when the item last needed it, so the next
+    /// sync asks for the view again.
+    awaits_start: bool,
     /// Why the item shows nothing, or what the view's last call went wrong
     /// with. The next good tree clears it.
     error: Option<String>,
@@ -94,8 +100,9 @@ pub(super) struct ViewBlock {
 // =========================================================
 
 impl PageView {
-    /// Opens the session of every view item that has none, while the page's
-    /// gadget is enabled, and ends them all when it is not.
+    /// Opens the session of every view item that has none or waits for its
+    /// gadget to run, while the gadget is enabled, and ends them all when it
+    /// is not.
     pub(super) fn sync_views(&mut self, cx: &mut Context<Self>) {
         if !self.source.enabled(cx) {
             self.close_views();
@@ -123,7 +130,7 @@ impl PageView {
             })
             .collect();
         for (pos, view) in wanted {
-            if !self.views.contains_key(&pos) {
+            if self.views.get(&pos).is_none_or(|block| block.awaits_start) {
                 self.open_view(pos, &gadget, view, Arc::clone(&port), cx);
             }
         }
@@ -154,6 +161,7 @@ impl PageView {
             session: None,
             tree: None,
             keyboard: ViewKeyboard::new(0),
+            awaits_start: false,
             error: None,
             painted: None,
             _pump: None,
@@ -173,7 +181,13 @@ impl PageView {
                     }
                 }));
             }
-            Err(refused) => block.error = Some(refusal_text(&block.view, &refused)),
+            Err(refused) => {
+                block.awaits_start = refused == OpenRefused::Closed;
+                // A gadget that is merely starting is nothing to report.
+                if !block.awaits_start || self.source.start_failed(cx) {
+                    block.error = Some(refusal_text(&block.view, &refused));
+                }
+            }
         }
         self.views.insert(pos, block);
         cx.notify();
@@ -240,14 +254,17 @@ impl PageView {
             }
             ViewMessage::Ended { reason, .. } => {
                 block.session = None;
-                block.error = Some(
-                    match reason {
-                        EndReason::Crashed => "The gadget stopped working.",
-                        EndReason::Disabled => "The gadget was turned off.",
-                        EndReason::Failed => "The view could not continue.",
+                match reason {
+                    // The gadget's run ended, not just this view. The host
+                    // may start the gadget again by itself, so the item
+                    // waits for it as for any start.
+                    EndReason::Crashed | EndReason::Disabled => block.awaits_start = true,
+                    EndReason::Failed => {
+                        block.error = Some("The view could not continue.".to_owned());
                     }
-                    .to_owned(),
-                );
+                }
+                // The new run may have started before this message arrived.
+                self.sync_views(cx);
             }
         }
         cx.notify();

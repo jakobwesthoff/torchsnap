@@ -250,6 +250,15 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     let sink = || tokio::sync::mpsc::unbounded_channel().0;
     let host = &fixture.host;
 
+    // Before its start a gadget has described no views, so none is missing.
+    assert_eq!(
+        host.open_view(&gid("notes"), view_request("nope"), sink()),
+        Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed)
+    );
+    for slot in &host.slots {
+        slot.start();
+    }
+
     assert_eq!(
         host.open_view(&gid("notes"), view_request("nope"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::NoSuchView("nope".into()))

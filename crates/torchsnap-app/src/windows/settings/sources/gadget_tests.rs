@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::gid;
-use std::rc::Rc;
 
 use gpui::{
     AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render, Styled as _,
@@ -14,6 +13,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 use super::*;
+use crate::ports::launcher::{EndReason, ViewMessage};
 use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::windows::settings::page_view::PageView;
@@ -92,6 +92,16 @@ fn open_page(
     };
     let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
     script(&gadgets);
+    open(page, gadgets, stored, cx)
+}
+
+/// `page` of the gadget `bangs`, drawn over `gadgets`.
+fn open(
+    page: SettingsPage,
+    gadgets: std::sync::Arc<FakeGadgets>,
+    stored: &[(&'static str, Value)],
+    cx: &mut TestAppContext,
+) -> Rig {
     let (settings, models) = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new(stored.iter().cloned()), cx);
         let models = gadgets_model(gadgets.clone(), settings.clone(), cx);
@@ -270,4 +280,97 @@ fn the_stats_load_once_the_gadget_is_switched_on(cx: &mut TestAppContext) {
         rig.gadgets.calls().last().map(String::as_str),
         Some("stats bangs settings_stats")
     );
+}
+
+// =========================================================
+// A view item and the gadget's start
+// =========================================================
+
+const VIEW_LINE: &str = "view-error-0-0";
+
+/// The page of the gadget `bangs` with one view item. The page opens its
+/// view unless `gadgets` were stopped before.
+fn open_view_page(gadgets: std::sync::Arc<FakeGadgets>, cx: &mut TestAppContext) -> Rig {
+    let page = SettingsPage {
+        sections: vec![Section {
+            title: None,
+            items: vec![Item::View {
+                label: None,
+                view: "statistics".to_owned(),
+            }],
+        }],
+    };
+    open(page, gadgets, &[], cx)
+}
+
+impl Rig {
+    fn switch_gadget(&mut self, on: bool) {
+        self.settings.update(&mut self.cx, |settings, cx| {
+            settings.set_raw("enabled.bangs", json!(on), cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn has(&mut self, selector: &'static str) -> bool {
+        self.cx.debug_bounds(selector).is_some()
+    }
+}
+
+#[gpui::test]
+fn a_view_item_of_a_gadget_that_starts_waits_for_it_and_then_opens(cx: &mut TestAppContext) {
+    let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
+    let mut rig = open_view_page(gadgets.clone(), cx);
+    rig.switch_gadget(false);
+
+    // The host hears of the switch after the page does.
+    gadgets.stop_gadgets();
+    rig.switch_gadget(true);
+    assert_eq!(gadgets.open_settings_views(), 0);
+    assert!(!rig.has(VIEW_LINE), "a start is no failure");
+
+    gadgets.run_gadgets();
+    rig.cx.run_until_parked();
+    assert_eq!(gadgets.open_settings_views(), 1);
+    assert!(!rig.has(VIEW_LINE));
+}
+
+#[gpui::test]
+fn a_view_item_of_a_gadget_that_failed_to_start_says_it_is_not_running(cx: &mut TestAppContext) {
+    let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
+    gadgets.stop_gadgets();
+    let mut rig = open_view_page(gadgets.clone(), cx);
+
+    gadgets.set_failures([("bangs", "no network")]);
+    rig.cx.run_until_parked();
+
+    assert!(rig.has(VIEW_LINE));
+}
+
+#[gpui::test]
+fn a_view_item_opens_again_when_the_host_restarts_its_crashed_gadget(cx: &mut TestAppContext) {
+    let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
+    let mut rig = open_view_page(gadgets.clone(), cx);
+    let crashed = gadgets
+        .settings_view_session("statistics")
+        .expect("the view is open");
+
+    // The sessions end once the crashed instance is gone.
+    gadgets.stop_gadgets();
+    gadgets.send_to_settings_view(
+        "statistics",
+        ViewMessage::Ended {
+            session: crashed.id,
+            reason: EndReason::Crashed,
+        },
+    );
+    rig.cx.run_until_parked();
+    assert_eq!(gadgets.open_settings_views(), 0);
+    assert!(!rig.has(VIEW_LINE), "the gadget starts again");
+
+    gadgets.run_gadgets();
+    rig.cx.run_until_parked();
+    let again = gadgets
+        .settings_view_session("statistics")
+        .expect("the view opens again");
+    assert_ne!(again.id, crashed.id);
 }
