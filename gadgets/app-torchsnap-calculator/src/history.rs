@@ -114,9 +114,8 @@ impl HistoryRow {
 pub(crate) const HISTORY_COLUMNS: &str =
     "id, expression, result, result_type, CAST(strftime('%s', computed_at) AS INTEGER)";
 
-/// How many history rows one SQL query reads. The host refuses a result
-/// of more than 16 MiB, which these rows pass at about 85,000 of them, so
-/// the history is read in pages far below that.
+/// How many history rows one SQL query reads. The host bounds the size of one
+/// result, so the history is read in pages far below that.
 pub(crate) const HISTORY_PAGE: usize = 2_000;
 
 /// The whole history, newest first: what the calculator view lists and

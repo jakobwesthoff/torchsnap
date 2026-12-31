@@ -15,6 +15,7 @@ fn bounds() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + Duration::from_secs(10),
         max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+        max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
         abort: None,
     }
 }

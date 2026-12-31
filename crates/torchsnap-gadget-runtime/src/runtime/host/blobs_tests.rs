@@ -346,6 +346,7 @@ fn a_gadget_stores_more_than_its_memory_holds() {
         StatementBounds {
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
             max_result_bytes: 1024,
+            max_value_bytes: 1024,
             abort: None,
         },
         Arc::default(),

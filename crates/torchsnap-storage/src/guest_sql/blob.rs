@@ -218,6 +218,7 @@ impl GuestDatabase {
         let shared = Arc::clone(&self.shared);
         let bounds = StatementBounds {
             max_result_bytes: MAX_BLOB_ROW_BYTES,
+            max_value_bytes: MAX_BLOB_ROW_BYTES,
             ..bounds.clone()
         };
         self.run(bounds, move |conn, bounds, guest| {

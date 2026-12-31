@@ -23,8 +23,10 @@ use torchsnap_gadget_sql::limits;
 pub struct StatementBounds {
     /// The statement is interrupted once this instant has passed.
     pub deadline: std::time::Instant,
-    /// The most a statement may collect or hold in one value, in bytes.
+    /// The most a query may collect, in bytes.
     pub max_result_bytes: usize,
+    /// The longest value a statement may build or read, in bytes.
+    pub max_value_bytes: usize,
     /// When this flag is set the statement is interrupted at once, whatever
     /// the deadline says. `None` for a statement nobody can end from outside.
     pub abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -219,7 +221,7 @@ impl InstalledBounds {
         bounds: &StatementBounds,
         guest: GuestStatement<'_>,
     ) -> Result<Self> {
-        let previous_limits = set_limits(conn, &limits::value_limits(bounds.max_result_bytes))?;
+        let previous_limits = set_limits(conn, &limits::value_limits(bounds.max_value_bytes))?;
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let deadline = bounds.deadline;
         let flag = std::sync::Arc::clone(&interrupted);

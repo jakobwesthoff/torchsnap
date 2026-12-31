@@ -56,6 +56,7 @@ fn bounds_in(limit: Duration) -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + limit,
         max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+        max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
         abort: None,
     }
 }
@@ -2485,6 +2486,7 @@ fn an_answer_that_arrived_at_the_deadline_is_taken_for_a_success_and_a_failure()
             .checked_sub(ABORT_GRACE + Duration::from_secs(1))
             .expect("the clock has run for a few seconds"),
         max_result_bytes: 0,
+        max_value_bytes: 0,
         abort: None,
     };
     let (reply, answer) = mpsc::channel();
@@ -2748,6 +2750,7 @@ fn a_dropped_guard_leaves_no_deadline_behind() {
 fn capped_at(max_result_bytes: usize) -> StatementBounds {
     StatementBounds {
         max_result_bytes,
+        max_value_bytes: max_result_bytes,
         ..bounds_in(Duration::from_secs(10))
     }
 }
@@ -2767,6 +2770,29 @@ fn assert_failed_with<T: std::fmt::Debug>(result: Result<T, GuestSqlError>, text
         }
         other => panic!("expected {text:?}, got {other:?}"),
     }
+}
+
+#[test]
+fn a_result_may_be_larger_than_its_longest_value() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let query = |sql: &str| {
+        let bounds = StatementBounds {
+            max_value_bytes: 1024,
+            ..capped_at(64 * 1024)
+        };
+        database.query(sql.to_owned(), vec![], bounds)
+    };
+
+    let rows = query(
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10) \
+         SELECT zeroblob(1000) FROM c",
+    )
+    .expect("the rows fit the result");
+    let value = query("SELECT zeroblob(2000)");
+
+    assert_eq!(rows.len(), 10);
+    assert_failed_with(value, "too big");
 }
 
 /// An integer takes as much room in a row as any value, so a result of

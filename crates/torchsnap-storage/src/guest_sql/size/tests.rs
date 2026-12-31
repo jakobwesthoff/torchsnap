@@ -31,6 +31,7 @@ fn roomy() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + Duration::from_secs(10),
         max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+        max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
         abort: None,
     }
 }
@@ -736,6 +737,7 @@ fn measure_the_checks_at_the_gadget_bound() {
     let bounds_of = |limit: Duration| StatementBounds {
         deadline: Instant::now() + limit,
         max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+        max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
         abort: None,
     };
     for (table, batch) in fills {
@@ -808,6 +810,7 @@ fn measure_rtreecheck_at_the_gadget_bound() {
     let bounds_of = |limit: Duration| StatementBounds {
         deadline: Instant::now() + limit,
         max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+        max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
         abort: None,
     };
     let dir = tempfile::tempdir().expect("create temp dir");

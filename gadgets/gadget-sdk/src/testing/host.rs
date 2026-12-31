@@ -1709,7 +1709,7 @@ pub mod sql_storage {
         // The host adds up what each row holds in memory and refuses
         // the row that takes the result over the cap before it copies
         // the row.
-        let cap = torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
+        let cap = state::with(|s| s.sql_result_bytes);
         let mut size = 0usize;
         let mut collected = Vec::new();
         while let Some(row) = rows
@@ -2052,7 +2052,7 @@ pub mod sql_storage {
     pub(in crate::testing) fn shared_connection() -> Rc<RefCell<rusqlite::Connection>> {
         use torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES;
         use torchsnap_gadget_sql::limits::value_limits;
-        use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
+        use torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES;
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -2063,7 +2063,7 @@ pub mod sql_storage {
                         .expect("foreign_keys is a plain pragma");
                     torchsnap_gadget_sql::confine::confine_connection(&mut connection)
                         .expect("an in-memory connection takes the confinement");
-                    for (limit, value) in value_limits(MAX_SQL_RESULT_BYTES) {
+                    for (limit, value) in value_limits(MAX_SQL_VALUE_BYTES) {
                         connection
                             .set_limit(limit, value)
                             .expect("an open connection takes a limit");

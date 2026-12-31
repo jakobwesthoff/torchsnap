@@ -774,6 +774,7 @@ impl GuestDatabase {
         let bounds = StatementBounds {
             deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
+            max_value_bytes: 0,
             abort: None,
         };
         self.run(bounds, |conn, _bounds, _guest| {
@@ -799,6 +800,7 @@ impl GuestDatabase {
         let bounds = StatementBounds {
             deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
+            max_value_bytes: 0,
             abort: None,
         };
         let shared = Arc::clone(&self.shared);
@@ -921,6 +923,7 @@ impl GuestDatabase {
         let bounds = StatementBounds {
             deadline: bounds.deadline,
             max_result_bytes: MAX_BLOB_ROW_BYTES,
+            max_value_bytes: MAX_BLOB_ROW_BYTES,
             abort: bounds.abort.clone(),
         };
         if bounds.ran_out() {
@@ -1063,6 +1066,7 @@ impl GuestDatabase {
         let bounds = StatementBounds {
             deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
+            max_value_bytes: 0,
             abort: None,
         };
         self.run(bounds, |conn, _bounds, _guest| size::read(conn))
@@ -1078,6 +1082,7 @@ impl GuestDatabase {
         let bounds = StatementBounds {
             deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
+            max_value_bytes: 0,
             abort: None,
         };
         self.run(bounds, move |conn, _bounds, _guest| {
@@ -1178,6 +1183,7 @@ impl GuestDatabase {
             StatementBounds {
                 deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
                 max_result_bytes: 0,
+                max_value_bytes: 0,
                 abort: None,
             },
             |_conn, _bounds, _guest| -> anyhow::Result<()> { panic!("a job fails in the host") },

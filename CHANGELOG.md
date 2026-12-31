@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The gadget API is 0.19. A gadget built for 0.18 no longer loads until its
   author rebuilds it with the SDK of 0.19.
+- For gadget authors: one SQL query can return up to 64 MiB, before it was
+  16 MiB. A single value can still be 16 MiB long. In tests,
+  `Fakes::limit_sql_results` sets a smaller bound.
 - Names that start with `torchsnap_blob` are reserved in a gadget's database. SQL
   that uses such a name fails, also for a table the gadget created earlier.
 - A gadget's view can show larger PNGs, such as a screenshot of several screens.

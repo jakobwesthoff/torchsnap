@@ -157,6 +157,7 @@ impl SqlStorageCap {
         let bounds = StatementBounds {
             deadline: Instant::now() + self.migration_limit,
             max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
+            max_value_bytes: torchsnap_gadget_ui::limits::MAX_SQL_VALUE_BYTES,
             abort: abort.cloned(),
         };
         let database = GuestDatabase::open(

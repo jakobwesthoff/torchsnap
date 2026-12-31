@@ -10,6 +10,7 @@ fn bounds_in(ms: u64, max_result_bytes: usize) -> StatementBounds {
     StatementBounds {
         deadline: std::time::Instant::now() + std::time::Duration::from_millis(ms),
         max_result_bytes,
+        max_value_bytes: max_result_bytes,
         abort: None,
     }
 }

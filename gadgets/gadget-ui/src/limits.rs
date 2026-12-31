@@ -13,9 +13,12 @@ pub const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
 /// request's `max-body-bytes` can lower it, never raise it.
 pub const MAX_HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
-/// The most one SQL query of a gadget may collect, and the longest value
-/// one statement may build.
-pub const MAX_SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
+/// The most one SQL query of a gadget may collect.
+pub const MAX_SQL_RESULT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The longest value one SQL statement of a gadget may build or read. Some
+/// SQL functions take time that grows with the square of it.
+pub const MAX_SQL_VALUE_BYTES: usize = 16 * 1024 * 1024;
 
 /// The most columns one SQL statement of a gadget may have: SQLite's own
 /// default, the most its build allows.

@@ -17,6 +17,7 @@ fn bounds() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + Duration::from_secs(60),
         max_result_bytes: 16 * 1024 * 1024,
+        max_value_bytes: 16 * 1024 * 1024,
         abort: None,
     }
 }

@@ -24,6 +24,8 @@ Amended by [118. Let a vacuum run without a time limit](0118-let-a-vacuum-run-wi
 
 Amended by [119. Store blobs in a gadget's database](0119-store-blobs-in-a-gadget-s-database.md): the database also holds the host's blob tables, and a blob read past its deadline does not make the database unusable.
 
+Amended by [132. Let a query return 64 MiB while a value stays at 16 MiB](0132-let-a-query-return-64-mib-while-a-value-stays-at-16-mib.md): a query's result may take 64 MiB, and only a single value stays at 16 MiB.
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

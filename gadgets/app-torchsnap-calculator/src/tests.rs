@@ -1173,12 +1173,13 @@ fn the_whole_history_is_listed_newest_first() {
 /// Rows of [`seed_history_past_the_result_cap`].
 const PAST_THE_RESULT_CAP: u32 = 5_000;
 
-/// More history than one SQL result may hold: the host caps a result at
-/// 16 MiB, and these rows take about 20 MB. The length is in the stored
-/// kind, which counts in the result and reaches neither the list nor the
-/// search. One page of the history, 2,000 rows, stays below the cap.
+/// More history than one SQL result may hold: the fake's cap is lowered to
+/// 1 MiB, and these rows take about 2 MB. The length is in the stored kind,
+/// which counts in the result and reaches neither the list nor the search.
+/// One page of the history, 2,000 rows, stays below the cap.
 fn seed_history_past_the_result_cap() {
-    seed_history_of_kind(PAST_THE_RESULT_CAP as usize, &"n".repeat(4_000));
+    Fakes::current().limit_sql_results(1 << 20);
+    seed_history_of_kind(PAST_THE_RESULT_CAP as usize, &"n".repeat(100));
 }
 
 #[test]

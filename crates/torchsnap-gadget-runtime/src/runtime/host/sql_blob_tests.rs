@@ -28,6 +28,7 @@ fn database(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
     let bounds = StatementBounds {
         deadline: Instant::now() + Duration::from_secs(10),
         max_result_bytes: 1024,
+        max_value_bytes: 1024,
         abort: None,
     };
     let path = dir.path().join("storage.sqlite3");

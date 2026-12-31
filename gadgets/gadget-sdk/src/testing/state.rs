@@ -241,6 +241,8 @@ pub(crate) struct State {
     pub permissions: Option<Permissions>,
     pub clipboard: Vec<ClipboardWrite>,
     pub clipboard_fails: bool,
+    /// The most bytes one query of the fake database returns.
+    pub sql_result_bytes: usize,
     /// The host's own queue, with the gadget as its one subscriber.
     pub copies: CopyQueue<(), Rc<WaitingCopy>>,
     pub clipboard_watch_fails: bool,
@@ -331,6 +333,7 @@ impl Default for State {
             permissions: None,
             clipboard: Vec::new(),
             clipboard_fails: false,
+            sql_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
             copies: CopyQueue::default(),
             clipboard_watch_fails: false,
             file_list_bound: MAX_FILE_LIST_BYTES,

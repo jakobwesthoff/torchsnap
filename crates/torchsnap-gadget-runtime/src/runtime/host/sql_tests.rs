@@ -71,6 +71,7 @@ fn items_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
             StatementBounds {
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
                 max_result_bytes: MAX_SQL_RESULT_BYTES,
+                max_value_bytes: MAX_SQL_VALUE_BYTES,
                 abort: None,
             },
             Arc::default(),
@@ -175,6 +176,7 @@ fn state_with_a_small_database(dir: &tempfile::TempDir) -> (GadgetState, u32) {
             StatementBounds {
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
                 max_result_bytes: MAX_SQL_RESULT_BYTES,
+                max_value_bytes: MAX_SQL_VALUE_BYTES,
                 abort: None,
             },
             Arc::default(),
@@ -632,6 +634,8 @@ fn a_statement_past_its_deadline_traps_the_call() {
     assert!(!state.budget.aborted(), "the gadget was not turned off");
 }
 
+/// Holds 75 MB in memory, as only a result past the host's own cap shows that
+/// the host sets it.
 #[test]
 fn a_result_past_the_cap_is_too_large() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -642,19 +646,42 @@ fn a_result_past_the_cap_is_too_large() {
     let error = HostSqlHandle::query(
         &mut state,
         handle(rep),
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20) \
-             SELECT zeroblob(1000000) FROM c"
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 5) \
+             SELECT zeroblob(15000000) FROM c"
             .to_owned(),
         vec![],
     )
     .expect("the call does not trap")
-    .expect_err("20 MB of rows is past the cap");
+    .expect_err("75 MB of rows is past the cap");
 
     assert_eq!(case_of(&error), "too-large");
     let text = text_of(error);
     assert!(
         text.starts_with("query: ") && text.contains("the result is larger than"),
         "{text}"
+    );
+}
+
+/// The result and one value of it each have a bound of their own. The sizes,
+/// 20 MB of rows and a value over 16 MiB, are those the host's own bounds
+/// tell apart.
+#[test]
+fn a_query_may_return_more_than_the_longest_value_it_may_build() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    in_a_call_of(&mut state, std::time::Duration::from_secs(8));
+    let mut query = |sql: String| {
+        HostSqlHandle::query(&mut state, handle(rep), sql, vec![]).expect("the call does not trap")
+    };
+
+    let rows = query("SELECT zeroblob(10000000) UNION ALL SELECT zeroblob(10000000)".to_owned());
+    let value = query(format!("SELECT zeroblob({})", MAX_SQL_VALUE_BYTES + 1));
+
+    assert_eq!(rows.expect("20 MB of rows is within the cap").len(), 2);
+    assert_eq!(
+        case_of(&value.expect_err("the value is too long")),
+        "too-large"
     );
 }
 
@@ -698,6 +725,7 @@ fn fts_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
             StatementBounds {
                 deadline: Instant::now() + Duration::from_secs(60),
                 max_result_bytes: MAX_SQL_RESULT_BYTES,
+                max_value_bytes: MAX_SQL_VALUE_BYTES,
                 abort: None,
             },
             Arc::default(),

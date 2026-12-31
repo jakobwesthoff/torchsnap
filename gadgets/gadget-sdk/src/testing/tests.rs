@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::state;
 use super::*;
 use crate::assets::AssetsError;
 use crate::blobs::Blob;
@@ -571,25 +572,31 @@ fn refused(result: Result<Vec<sql_storage::Row>, sql_storage::SqlError>) -> sql_
 
 #[test]
 fn a_result_over_the_hosts_cap_is_too_large() {
-    fakes();
+    let fakes = fakes();
     let db = sql_storage::connection();
-    // Twenty rows of a million bytes each: every value is far below the
-    // cap, the result is over it.
-    let error = refused(db.query(
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 20) \
-         SELECT zeroblob(1000000) FROM c",
-        &[],
-    ));
-    assert_too_large(&error, "query: ");
-
-    let rows = db
-        .query(
-            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 10) \
-         SELECT zeroblob(1000000) FROM c",
+    assert_eq!(
+        state::with(|s| s.sql_result_bytes),
+        limits::MAX_SQL_RESULT_BYTES,
+        "a test that sets no bound gets the host's"
+    );
+    fakes.limit_sql_results(1_000);
+    let rows = |count: usize| {
+        db.query(
+            &format!(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT {count}) \
+                 SELECT zeroblob(100) FROM c"
+            ),
             &[],
         )
-        .expect("10 MB of rows is within the cap");
-    assert_eq!(rows.len(), 10);
+    };
+
+    assert_eq!(
+        rows(3)
+            .expect("300 bytes of rows are within the bound")
+            .len(),
+        3
+    );
+    assert_too_large(&refused(rows(20)), "query: ");
 }
 
 #[test]
@@ -597,7 +604,7 @@ fn a_value_over_the_hosts_cap_is_refused() {
     fakes();
     let db = sql_storage::connection();
     let error = refused(db.query(
-        &format!("SELECT zeroblob({})", limits::MAX_SQL_RESULT_BYTES + 1),
+        &format!("SELECT zeroblob({})", limits::MAX_SQL_VALUE_BYTES + 1),
         &[],
     ));
     assert_too_large(&error, "query: ");
@@ -606,7 +613,7 @@ fn a_value_over_the_hosts_cap_is_refused() {
         .execute(
             &format!(
                 "INSERT INTO t VALUES (zeroblob({}))",
-                limits::MAX_SQL_RESULT_BYTES + 1
+                limits::MAX_SQL_VALUE_BYTES + 1
             ),
             &[],
         )

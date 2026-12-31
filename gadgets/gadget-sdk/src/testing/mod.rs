@@ -318,6 +318,13 @@ impl Fakes {
         self.fail_sql_after(0, error);
     }
 
+    /// Bound what one query returns to `bytes`, so that a test of a result
+    /// that is too large needs few rows. The host allows
+    /// [`limits::MAX_SQL_RESULT_BYTES`](crate::limits::MAX_SQL_RESULT_BYTES).
+    pub fn limit_sql_results(&self, bytes: usize) {
+        state::with(|s| s.sql_result_bytes = bytes);
+    }
+
     /// Let the next `passes` statements of the gadget through, then make
     /// the one after fail with `error`. A job's chunk opens its
     /// transaction with a statement of its own, so a test that wants a

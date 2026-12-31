@@ -26,7 +26,7 @@ use wasmtime::error::Context as _;
 use crate::bindings;
 use crate::bindings::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlError};
 use torchsnap_base::blob::ReadBounds;
-use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
+use torchsnap_gadget_ui::limits::{MAX_SQL_RESULT_BYTES, MAX_SQL_VALUE_BYTES};
 use torchsnap_storage::{
     BlobWriter, GuestDatabase, GuestSqlError, PutBlobError, ReadError, SqlMemoryBound,
     SqlValue as HostSqlValue, StatementBounds, TransactionId, TransactionMode,
@@ -118,6 +118,7 @@ impl GadgetState {
         StatementBounds {
             deadline,
             max_result_bytes: MAX_SQL_RESULT_BYTES,
+            max_value_bytes: MAX_SQL_VALUE_BYTES,
             abort,
         }
     }
@@ -134,6 +135,7 @@ impl GadgetState {
             let bounds = StatementBounds {
                 deadline: Instant::now() + VACUUM_BACKSTOP,
                 max_result_bytes: MAX_SQL_RESULT_BYTES,
+                max_value_bytes: MAX_SQL_VALUE_BYTES,
                 abort: Some(abort),
             };
             return (bounds, Some(held));
