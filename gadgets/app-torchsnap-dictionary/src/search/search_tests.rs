@@ -357,6 +357,103 @@ fn rows_with_one_key_are_not_skipped_where_a_read_ends() {
     assert_eq!(headwords, 30, "every headword is found before the phrases");
 }
 
+/// A lookup in the generation of `db`'s one import, for tests of single
+/// reads of a range.
+fn lookup(db: &SqlHandle) -> Lookup<'_> {
+    Lookup {
+        db,
+        generation: 1,
+        limit: SEARCH_LIMIT,
+        typed: Typed {
+            lowercase: String::new(),
+            unfiltered: String::new(),
+        },
+        seen: HashSet::new(),
+        hits: Vec::new(),
+    }
+}
+
+/// SQLite starts a range read at `key > ?` when the statement has it, and
+/// then walks every row the earlier reads returned. The row value of the
+/// last row read is the start only without that bound.
+#[test]
+fn a_resumed_range_read_seeks_to_the_row_it_ended_on() {
+    let db = database_with(&["Haus {n} :: house"]);
+    let after = RangePosition {
+        key: "hausarzt".to_owned(),
+        part: 0,
+        entry_id: 1,
+        language: 0,
+    };
+    for table in ["term", "word"] {
+        for with_key in [false, true] {
+            let (sql, params) = lookup(&db).range_statement(
+                table,
+                TermKind::Headword,
+                "haus",
+                with_key,
+                Some(&after),
+                10,
+            );
+            let plan: Vec<String> = db
+                .query(&format!("EXPLAIN QUERY PLAN {sql}"), &params)
+                .expect("the plan")
+                .iter()
+                .map(|step| step.text(3).expect("a detail").to_owned())
+                .collect();
+            assert_eq!(
+                plan,
+                [format!(
+                    "SEARCH {table} USING PRIMARY KEY \
+                     (gen=? AND kind=? AND (key,part,entry_id,lang)>(?,?,?,?) AND key<?)"
+                )],
+                "{sql}"
+            );
+        }
+    }
+}
+
+#[test]
+fn reads_that_go_on_from_each_other_give_the_rows_of_one_long_read() {
+    let db = database_with(&[
+        "Tel {n} :: tel",
+        "Tela {n}; Telb {n} :: tela; telb",
+        "Tela {n}; Telb {n} :: tela; telb",
+        "Alt Tel {n}; Neu Tela {n} :: old tel; new tela",
+        "Zebra {n} :: zebra",
+    ]);
+    let lookup = lookup(&db);
+    for (table, with_key) in [("term", false), ("term", true), ("word", true)] {
+        let read = |after: Option<&RangePosition>, rows| {
+            let (candidates, last) = lookup
+                .range(table, TermKind::Headword, "tel", with_key, after, rows)
+                .expect("reads");
+            let hits: Vec<(i64, i64, i64)> = candidates
+                .iter()
+                .map(|row| (row.entry_id, row.part, row.language))
+                .collect();
+            (hits, last)
+        };
+        let (whole, _) = read(None, 1_000);
+        assert!(whole.len() > 2, "{table}: more than one short read");
+
+        let mut pieces = Vec::new();
+        let mut after = None;
+        loop {
+            let (hits, last) = read(after.as_ref(), 2);
+            if hits.is_empty() {
+                break;
+            }
+            pieces.extend(hits);
+            // A read that does not move on would repeat rows for ever.
+            assert!(pieces.len() <= whole.len(), "{table}: a row came twice");
+            after = last;
+        }
+
+        assert_eq!(pieces, whole, "{table}, with_key {with_key}");
+    }
+}
+
 #[test]
 fn a_search_without_an_installed_dictionary_has_no_hits() {
     let fakes = testing::fakes();

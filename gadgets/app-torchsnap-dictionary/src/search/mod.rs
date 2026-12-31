@@ -52,8 +52,9 @@ pub const MAX_HITS: usize = 1000;
 /// view knows that there are more.
 pub const SEARCH_LIMIT: usize = MAX_HITS + 1;
 
-/// The most rows an exact class reads. It sorts what it reads, so a limit
-/// keeps a query like `a` cheap.
+/// The most rows an exact class gets back. SQLite reads and sorts every
+/// term with the key before this limit applies, so it bounds only the rows
+/// the gadget parses and sorts by spelling.
 const MAX_EXACT_ROWS: usize = 3000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,11 +366,8 @@ impl Lookup<'_> {
         }
     }
 
-    /// The rows of `table` whose key starts with `key`, in index order, and
-    /// the position of the last one. The key itself is left out of the term
-    /// table's range, since the exact classes took it, unless `with_key`
-    /// asks for it. A read goes on after the row `after` names.
-    fn range(
+    /// The statement and parameters of one read of [`Lookup::range`].
+    fn range_statement(
         &self,
         table: &str,
         kind: TermKind,
@@ -377,13 +375,25 @@ impl Lookup<'_> {
         with_key: bool,
         after: Option<&RangePosition>,
         rows: usize,
-    ) -> Result<(Vec<Candidate>, Option<RangePosition>), SqlError> {
-        let lower = if with_key { ">=" } else { ">" };
+    ) -> (String, Vec<SqlValue>) {
         let mut params = vec![
             SqlValue::Integer(self.generation),
             SqlValue::Integer(i64::from(kind)),
-            SqlValue::Text(key.to_owned()),
         ];
+        // A read that goes on has no lower bound on the key alone. SQLite
+        // would start at that bound and walk over every row read before,
+        // while the row value below leads it to the last one.
+        let lower = match after {
+            Some(_) => "",
+            None => {
+                params.push(SqlValue::Text(key.to_owned()));
+                if with_key {
+                    " AND key >= ?"
+                } else {
+                    " AND key > ?"
+                }
+            }
+        };
         let upper = match prefix_upper_bound(key) {
             Some(bound) => {
                 params.push(SqlValue::Text(bound));
@@ -407,14 +417,29 @@ impl Lookup<'_> {
             None => "",
         };
         params.push(SqlValue::Integer(rows as i64));
-        let found = self.db.query(
-            &format!(
-                "SELECT entry_id, part, lang, key FROM {table} \
-                 WHERE gen = ? AND kind = ? AND key {lower} ?{upper}{resume} \
-                 ORDER BY key, part, entry_id, lang LIMIT ?"
-            ),
-            &params,
-        )?;
+        let sql = format!(
+            "SELECT entry_id, part, lang, key FROM {table} \
+             WHERE gen = ? AND kind = ?{lower}{upper}{resume} \
+             ORDER BY key, part, entry_id, lang LIMIT ?"
+        );
+        (sql, params)
+    }
+
+    /// The rows of `table` whose key starts with `key`, in index order, and
+    /// the position of the last one. The key itself is left out of the term
+    /// table's range, since the exact classes took it, unless `with_key`
+    /// asks for it. A read goes on after the row `after` names.
+    fn range(
+        &self,
+        table: &str,
+        kind: TermKind,
+        key: &str,
+        with_key: bool,
+        after: Option<&RangePosition>,
+        rows: usize,
+    ) -> Result<(Vec<Candidate>, Option<RangePosition>), SqlError> {
+        let (sql, params) = self.range_statement(table, kind, key, with_key, after, rows);
+        let found = self.db.query(&sql, &params)?;
         let candidates = found
             .iter()
             .filter_map(|row| {
