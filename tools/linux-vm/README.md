@@ -143,9 +143,10 @@ built image reaches the desktop in 20 to 40 seconds.
 
 ## Running Torchsnap in the guest
 
-A debug build reads the mascot export and `THIRD-PARTY-NOTICES` from a
-checkout, by default the one it was built from, which the guest does not
-have. `TORCHSNAP_REPO_ROOT` names a copy of those files in the guest.
+A debug build reads the mascot export, the emoji font and
+`THIRD-PARTY-NOTICES` from a checkout, by default the one it was built
+from, which the guest does not have. `TORCHSNAP_REPO_ROOT` names a copy of
+those files in the guest.
 
 The bundled gadgets come from the folder `gadgets/` in the directory that
 `TORCHSNAP_RESOURCE_DIR` names. Without that variable the app starts with
@@ -166,7 +167,7 @@ each at its path in the checkout, and the gadgets to
 ```
 stage=$(mktemp -d)
 mkdir -p "$stage/repo/assets" "$stage/resources"
-cp -R assets/mascot "$stage/repo/assets/"
+cp -R assets/mascot assets/fonts "$stage/repo/assets/"
 cp THIRD-PARTY-NOTICES "$stage/repo/"
 cp -R target/bundled-gadgets "$stage/resources/gadgets"
 vm ssh 'mkdir -p ~/ts'
@@ -204,6 +205,19 @@ vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
 
 On KDE write `WAYLAND_DISPLAY=wayland-1`. On a desktop on X11 replace
 `WAYLAND_DISPLAY=wayland-0` with `DISPLAY=:0`.
+
+To try the clipboard history on GNOME, let the desktop session start the
+app instead:
+
+```
+vm ssh 'systemd-run --user --collect \
+  -p StandardOutput=append:$HOME/ts/log -p StandardError=append:$HOME/ts/log \
+  ~/ts/torchsnap-run'
+```
+
+On GNOME, Torchsnap reads the clipboard through Xwayland and needs the
+name of that display as well. The session passes it on. Started with the
+command further up, the app runs, but the history stays empty.
 
 `vm ssh` does not return while the app runs; run it with `timeout` or
 in the background. The first start of a new profile opens the welcome,
