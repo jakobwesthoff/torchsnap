@@ -14,14 +14,14 @@ use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
-/// A native gadget that answers one statistics item (`totals`) and one
+/// A gadget that answers one statistics item (`totals`) and one
 /// action item (`clear`) of its settings page. The action reports a
 /// failure.
-struct NativeGadget {
+struct SettingsPageGadget {
     id: GadgetId,
 }
 
-impl Gadget for NativeGadget {
+impl Gadget for SettingsPageGadget {
     fn id(&self) -> &GadgetId {
         &self.id
     }
@@ -60,10 +60,10 @@ impl Gadget for NativeGadget {
     }
 }
 
-/// A host over the native gadget `id`, started.
-fn native_fixture(id: &'static str) -> Fixture {
+/// A host over a `SettingsPageGadget` with the id `id`, started.
+fn settings_page_fixture(id: &'static str) -> Fixture {
     let mut fixture = fixture();
-    fixture.add_gadget(Arc::new(NativeGadget { id: gid(id) }));
+    fixture.add_gadget(Arc::new(SettingsPageGadget { id: gid(id) }));
     start(&mut fixture);
     fixture
 }
@@ -114,7 +114,7 @@ fn next_view_message(
     })
 }
 
-/// The facts the native fixture answers for its `totals` item.
+/// The facts `SettingsPageGadget` answers for its `totals` item.
 fn totals() -> torchsnap_ui_kit::Primitive<String> {
     use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
     use torchsnap_ui_kit::text::Line;
@@ -530,7 +530,7 @@ fn a_view_reports_through_the_sink_and_opens_its_links_through_the_services() {
 
 #[test]
 fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
-    let fixture = native_fixture("pager");
+    let fixture = settings_page_fixture("pager");
     let host = &fixture.host;
 
     let tree = host
@@ -561,7 +561,7 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
 
 #[test]
 fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
-    let fixture = native_fixture("pager");
+    let fixture = settings_page_fixture("pager");
     let host = &fixture.host;
 
     let unknown = host.stats(&gid("ghost"), "totals").expect_err("unknown");

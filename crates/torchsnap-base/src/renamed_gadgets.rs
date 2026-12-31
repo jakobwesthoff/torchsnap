@@ -10,11 +10,11 @@
 //! The gadget docs ask every author for a reverse-domain id written with
 //! hyphens, such as `app-torchsnap-calculator`. Torchsnap's own gadgets
 //! follow that rule as well; up to 0.18.0-beta.2 they had short ids such
-//! as `calculator` or `app-launcher`. Each of them, the bundled ones, the
-//! five compiled into the host and the ones a debug build loads from
-//! `gadgets/`, carries an id under Torchsnap's domain `torchsnap.app`:
-//! the prefix `app-torchsnap-` before the old name. `app-launcher` is the
-//! one exception and becomes `app-torchsnap-launcher`.
+//! as `calculator` or `app-launcher`. Each of them, the bundled ones and
+//! the ones a debug build loads from `gadgets/`, carries an id under
+//! Torchsnap's domain `torchsnap.app`: the prefix `app-torchsnap-` before
+//! the old name. `app-launcher` is the one exception and becomes
+//! `app-torchsnap-launcher`.
 //!
 //! The template, the starting point an author copies, becomes
 //! `com-example-template` and has no row here: what a debug build kept

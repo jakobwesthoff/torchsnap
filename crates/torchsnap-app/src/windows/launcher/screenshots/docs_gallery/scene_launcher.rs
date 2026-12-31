@@ -30,7 +30,7 @@ pub(super) struct SceneLauncher {
     pub launcher: Arc<dyn LauncherPort>,
     /// The system the gadgets run over, for what a scene does on it.
     fake: Fake,
-    _gadgets: GadgetLauncher,
+    gadgets: GadgetLauncher,
     icon_log: Arc<IconLog>,
 }
 
@@ -57,7 +57,7 @@ pub(super) fn start(
     Ok(SceneLauncher {
         launcher: gadgets.launcher(),
         fake,
-        _gadgets: gadgets,
+        gadgets,
         icon_log,
     })
 }
@@ -65,22 +65,22 @@ pub(super) fn start(
 impl SceneLauncher {
     /// Fills the clipboard gadget's history.
     pub(super) fn copy_history(&self, history: Vec<SeededCopy>) -> Result<(), String> {
-        copy_history(&self._gadgets, &self.fake, history)
+        copy_history(&self.gadgets, &self.fake, history)
     }
 
     /// Where the gadgets keep their homes.
     pub(super) fn workspace(&self) -> &std::path::Path {
-        self._gadgets.workspace()
+        self.gadgets.workspace()
     }
 
     /// Waits until `view` of `gadget` opens.
     pub(super) fn wait_for_view_to_open(&self, gadget: &str, view: &str) -> Result<(), String> {
-        self._gadgets.wait_until_view_opens(gadget, view)
+        self.gadgets.wait_until_view_opens(gadget, view)
     }
 
     /// Waits until the launcher routes `query` to a gadget's view.
     pub(super) fn wait_for_view(&self, query: &str) -> Result<(), String> {
-        self._gadgets.wait_until_prefix_is_claimed(query)
+        self.gadgets.wait_until_prefix_is_claimed(query)
     }
 
     /// What the launcher's search answers `query` with once `accept` takes
@@ -95,7 +95,7 @@ impl SceneLauncher {
         query: &str,
         accept: impl Fn(&[SearchMessage]) -> bool,
     ) -> Result<Vec<SearchMessage>, String> {
-        self._gadgets.wait_until(|| {
+        self.gadgets.wait_until(|| {
             if let Some(failure) = self.icon_log.failure() {
                 return Err(failure);
             }

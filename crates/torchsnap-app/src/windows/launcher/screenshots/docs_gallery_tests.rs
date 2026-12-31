@@ -579,7 +579,7 @@ fn found(rows: Vec<SourcedEntry>) -> Vec<SearchMessage> {
 
 #[test]
 fn an_answer_without_a_row_is_not_settled() {
-    assert!(!super::launcher_rows::is_settled(&found(Vec::new())));
+    assert!(!super::scene_launcher::is_settled(&found(Vec::new())));
 }
 
 #[test]
@@ -589,7 +589,7 @@ fn an_answer_with_a_row_is_settled() {
         EntryIcon::Hero("x-circle".into()),
     )]);
 
-    assert!(super::launcher_rows::is_settled(&answer));
+    assert!(super::scene_launcher::is_settled(&answer));
 }
 
 /// The two "is done" functions of the gadgets whose rows carry icon files,
@@ -657,7 +657,7 @@ fn docs_gallery_stand_in_system_rows() {
 }
 
 // =========================================================
-// The rows of the gadgets built as WASM
+// The rows of the gadgets
 // =========================================================
 
 fn without_a_build() -> Result<crate::test_support::gadget_launcher::Setup, String> {
@@ -668,7 +668,7 @@ fn without_a_build() -> Result<crate::test_support::gadget_launcher::Setup, Stri
 }
 
 #[test]
-fn a_wasm_scene_whose_gadget_has_no_build_fails_naming_it() {
+fn a_scene_whose_gadget_has_no_build_fails_naming_it() {
     let scene = rows::RowsScene::gadgets("any", "query", without_a_build, |_| true, None);
 
     let rows::Prepared::Failed(why) = rows::prepare(
@@ -682,7 +682,7 @@ fn a_wasm_scene_whose_gadget_has_no_build_fails_naming_it() {
 }
 
 #[test]
-fn a_wasm_scene_of_a_gadget_that_needs_a_mac_is_skipped_where_there_is_none() {
+fn a_scene_of_a_gadget_that_needs_a_mac_is_skipped_where_there_is_none() {
     let prepared = rows::prepare(&rows::GADGET_AWAKE, Err("this system is not macOS".into()));
 
     let rows::Prepared::Skipped(reason) = prepared else {
@@ -715,7 +715,7 @@ fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
         SearchMessage::Done,
     ];
 
-    let titles: Vec<String> = super::launcher_rows::rows_of(&answer)
+    let titles: Vec<String> = super::scene_launcher::rows_of(&answer)
         .into_iter()
         .map(|row| row.title)
         .collect();
@@ -1081,7 +1081,7 @@ fn an_answer_with_only_an_inline_view_is_settled() {
         SearchMessage::Done,
     ];
 
-    assert!(super::launcher_rows::is_settled(&answer));
+    assert!(super::scene_launcher::is_settled(&answer));
 }
 
 #[test]

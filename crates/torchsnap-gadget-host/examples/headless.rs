@@ -395,7 +395,7 @@ fn main() -> anyhow::Result<()> {
         ),
     };
     let mut sources = GadgetSources::new();
-    let loaded = gadget_loader::load_wasm_gadgets(
+    let loaded = gadget_loader::load_gadgets(
         &mut host,
         &Collector::new(false).log(),
         &mut sources,

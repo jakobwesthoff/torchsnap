@@ -243,7 +243,7 @@ pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
 
 // ---- the catalog of a WASM gadget -----------------------
 
-/// app-torchsnap-hello-world's catalog entry, as a native gadget returns it.
+/// app-torchsnap-hello-world's catalog entry, in the host's own types.
 fn greeting_entry() -> CatalogEntry {
     CatalogEntry {
         id: ItemId::new("greet"),
@@ -310,11 +310,11 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
 }
 
 #[test]
-fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
+fn a_published_wasm_catalog_matches_like_the_same_mock_catalog() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let mut native = MockGadget::new("catalog-gadget");
-    native.catalog_entries = vec![greeting_entry()];
-    let native: Arc<dyn Gadget> = Arc::new(native);
+    let mut mock = MockGadget::new("catalog-gadget");
+    mock.catalog_entries = vec![greeting_entry()];
+    let mock: Arc<dyn Gadget> = Arc::new(mock);
     let wasm = catalog_fixture(tmp.path());
     let wasm: Arc<dyn Gadget> = Arc::new(wasm);
     let (frecency, _dir) = FrecencyStore::for_tests();
@@ -352,10 +352,10 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
             .collect::<Vec<_>>()
     };
     for query in ["hello", "say", "greet", "test", "sh", "nothing-like-it"] {
-        assert_eq!(search(&wasm, query), search(&native, query), "{query}");
+        assert_eq!(search(&wasm, query), search(&mock, query), "{query}");
     }
 
-    // The values the native path gives, pinned: a title match is
+    // The values both give, pinned: a title match is
     // highlighted, a keyword match is not, and the use above lifts the
     // score.
     let hits = catalog_rows(
@@ -391,20 +391,20 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
 }
 
 #[test]
-fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
+fn a_catalog_title_is_cleaned_before_its_highlight_is_matched() {
     // A zero-width space and a bidi override ahead of the match: the row
     // draws the cleaned title, so the highlight counts its characters.
-    let mut native = MockGadget::new("apps");
-    native.catalog_entries = vec![CatalogEntry {
+    let mut mock = MockGadget::new("apps");
+    mock.catalog_entries = vec![CatalogEntry {
         title: "\u{200b}\u{202e}Safari".to_owned(),
         ..greeting_entry()
     }];
-    let native: Arc<dyn Gadget> = Arc::new(native);
+    let mock: Arc<dyn Gadget> = Arc::new(mock);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
     let hits = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
-        &[native],
+        &[mock],
         &frecency,
         "saf",
     );
@@ -419,17 +419,17 @@ fn a_decomposed_title_lights_the_letters_the_query_matched() {
     // Every grapheme of this title starts with an ASCII char, so nucleo
     // reads it byte by byte. The combining acute after `e` is one UTF-16
     // unit, so "noir" sits at units 6 to 9 of what the row draws.
-    let mut native = MockGadget::new("apps");
-    native.catalog_entries = vec![CatalogEntry {
+    let mut mock = MockGadget::new("apps");
+    mock.catalog_entries = vec![CatalogEntry {
         title: "Cafe\u{301} noir".to_owned(),
         ..greeting_entry()
     }];
-    let native: Arc<dyn Gadget> = Arc::new(native);
+    let mock: Arc<dyn Gadget> = Arc::new(mock);
     let (frecency, _dir) = FrecencyStore::for_tests();
 
     let hits = catalog_rows(
         &torchsnap_base::console::testing::quiet_console(),
-        &[native],
+        &[mock],
         &frecency,
         "noir",
     );
@@ -450,13 +450,13 @@ fn keyword_entry(id: &str, title: &str, keywords: &[&str]) -> CatalogEntry {
 
 /// The catalog hits for `query` over `entries`, as (id, score, highlights).
 fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Vec<u32>)> {
-    let mut native = MockGadget::new("apps");
-    native.catalog_entries = entries;
-    let native: Arc<dyn Gadget> = Arc::new(native);
+    let mut mock = MockGadget::new("apps");
+    mock.catalog_entries = entries;
+    let mock: Arc<dyn Gadget> = Arc::new(mock);
     let (frecency, _dir) = FrecencyStore::for_tests();
     rows_of(&GadgetHost::search_catalogs_static(
         &torchsnap_base::console::testing::quiet_console(),
-        &[native],
+        &[mock],
         &frecency,
         query,
     ))

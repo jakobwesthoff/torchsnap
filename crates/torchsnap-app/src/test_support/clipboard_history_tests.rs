@@ -23,14 +23,8 @@ fn text_copy(text: &str, minutes_ago: u32) -> SeededCopy {
 /// that never built the gadgets.
 fn clipboard_launcher(fake: &Fake) -> Option<GadgetLauncher> {
     let clipboard = build_for_test(CLIPBOARD, Edge::Host)?;
-    let gadgets = GadgetLauncher::start_with(
-        fake.platform(),
-        Setup {
-            wasm: vec![clipboard],
-            ..Setup::default()
-        },
-    )
-    .expect("the launcher starts");
+    let gadgets = GadgetLauncher::start_with(fake.platform(), Setup::of([clipboard]))
+        .expect("the launcher starts");
     gadgets
         .wait_until_view_opens(CLIPBOARD, "history")
         .expect("the gadget starts");

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What a picture of a WASM gadget's result row runs over.
+//! What a picture of a gadget's result row runs over.
 //!
 //! Each function builds the [`Setup`] of one picture: the gadget as built,
 //! and the few things around it that stand in for the outside world. The
@@ -43,44 +43,35 @@ const ZEROTIER_TOKEN: &str = "made-up-token-for-the-docs";
 
 /// Awake, with Amphetamine running and no session.
 pub(super) fn awake() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(
-            "app-torchsnap-awake",
-            Edge::Amphetamine,
-        )?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-awake",
+        Edge::Amphetamine,
+    )?]))
 }
 
 /// The Torchsnap Commands gadget, which reaches nothing while it only answers.
 pub(super) fn commands() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(
-            "app-torchsnap-builtin-commands",
-            Edge::Host,
-        )?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-builtin-commands",
+        Edge::Host,
+    )?]))
 }
 
 /// The System Commands gadget, which only lists what the made-up system
 /// offers.
 pub(super) fn system_commands() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(
-            "app-torchsnap-system-commands",
-            Edge::Host,
-        )?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-system-commands",
+        Edge::Host,
+    )?]))
 }
 
 /// App Launcher, which lists the apps of the scene's made-up system.
 pub(super) fn app_launcher() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled("app-torchsnap-launcher", Edge::Host)?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-launcher",
+        Edge::Host,
+    )?]))
 }
 
 /// App Launcher and System Settings, so the apps and the panes of the scene's
@@ -88,27 +79,26 @@ pub(super) fn app_launcher() -> Result<Setup, String> {
 /// row a user finds among them.
 pub(super) fn apps_and_panes() -> Result<Setup, String> {
     let mut setup = app_launcher()?;
-    setup.wasm.extend(system_preferences()?.wasm);
-    setup.wasm.push(WasmGadget::bundled(CLIPBOARD, Edge::Host)?);
+    setup.gadgets.extend(system_preferences()?.gadgets);
+    setup
+        .gadgets
+        .push(WasmGadget::bundled(CLIPBOARD, Edge::Host)?);
     Ok(setup)
 }
 
 /// System Settings, which lists the panes of the scene's made-up system.
 pub(super) fn system_preferences() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(
-            "app-torchsnap-system-preferences",
-            Edge::Host,
-        )?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-system-preferences",
+        Edge::Host,
+    )?]))
 }
 
 /// Bangs, which finds no website to take a favicon from, so its rows keep
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
     Ok(Setup {
-        wasm: vec![WasmGadget::bundled("app-torchsnap-bangs", Edge::NoNetwork)?],
+        gadgets: vec![WasmGadget::bundled("app-torchsnap-bangs", Edge::NoNetwork)?],
         site: Some(Arc::new(
             Site::serve(Vec::new()).map_err(|error| format!("{error:#}"))?,
         )),
@@ -120,7 +110,7 @@ pub(super) fn bangs() -> Result<Setup, String> {
 /// stand below the bang.
 pub(super) fn bangs_and_system_preferences() -> Result<Setup, String> {
     let mut setup = bangs()?;
-    setup.wasm.extend(system_preferences()?.wasm);
+    setup.gadgets.extend(system_preferences()?.gadgets);
     Ok(setup)
 }
 
@@ -133,7 +123,7 @@ pub(super) fn open_url() -> Result<Setup, String> {
     }])
     .map_err(|error| format!("{error:#}"))?;
     Ok(Setup {
-        wasm: vec![WasmGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
+        gadgets: vec![WasmGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
         site: Some(Arc::new(site)),
         ..Setup::default()
     })
@@ -147,7 +137,7 @@ pub(super) fn zerotier() -> Result<Setup, String> {
         port: daemon.port(),
     };
     Ok(Setup {
-        wasm: vec![WasmGadget::packed("app-torchsnap-zerotier", edge)?],
+        gadgets: vec![WasmGadget::packed("app-torchsnap-zerotier", edge)?],
         settings: vec![(
             "gadgets.app-torchsnap-zerotier.manual_token",
             json!(ZEROTIER_TOKEN),

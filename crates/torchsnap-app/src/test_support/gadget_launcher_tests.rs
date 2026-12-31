@@ -72,14 +72,8 @@ fn a_launcher_with_the_clipboard_gadget_answers_its_row() {
     let Some(clipboard) = build_for_test(CLIPBOARD, Edge::Host) else {
         return;
     };
-    let gadgets = GadgetLauncher::start_with(
-        fake_platform(),
-        Setup {
-            wasm: vec![clipboard],
-            ..Setup::default()
-        },
-    )
-    .expect("the launcher starts");
+    let gadgets = GadgetLauncher::start_with(fake_platform(), Setup::of([clipboard]))
+        .expect("the launcher starts");
 
     rows_until(&gadgets, "clipboard", |rows| {
         rows.iter().any(|row| row.source.as_str() == CLIPBOARD)
@@ -87,22 +81,16 @@ fn a_launcher_with_the_clipboard_gadget_answers_its_row() {
 }
 
 // =========================================================
-// The gadgets built as WASM
+// Gadgets on the host
 // =========================================================
 
 #[test]
-fn a_wasm_gadget_registers_on_the_host_and_claims_its_prefix() {
+fn a_gadget_registers_on_the_host_and_claims_its_prefix() {
     let Some(calculator) = build_for_test("app-torchsnap-calculator", Edge::Host) else {
         return;
     };
-    let gadgets = GadgetLauncher::start_with(
-        fake_platform(),
-        Setup {
-            wasm: vec![calculator],
-            ..Setup::default()
-        },
-    )
-    .expect("the launcher starts");
+    let gadgets = GadgetLauncher::start_with(fake_platform(), Setup::of([calculator]))
+        .expect("the launcher starts");
     let launcher = gadgets.launcher();
 
     gadgets
@@ -127,7 +115,7 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
     let gadgets = GadgetLauncher::start_with(
         fake_platform(),
         Setup {
-            wasm: vec![open_url],
+            gadgets: vec![open_url],
             site: Some(std::sync::Arc::new(site)),
             ..Setup::default()
         },
@@ -155,7 +143,7 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
 }
 
 #[test]
-fn a_wasm_gadget_without_a_build_keeps_the_launcher_from_starting_with_it() {
+fn a_gadget_without_a_build_keeps_the_launcher_from_starting_with_it() {
     let gadget =
         crate::test_support::wasm_gadgets::WasmGadget::bundled("no-such-gadget", Edge::Host);
 
@@ -168,7 +156,7 @@ fn a_wasm_gadget_without_a_build_keeps_the_launcher_from_starting_with_it() {
 /// build does that is older than a change of the interface within one
 /// version.
 #[test]
-fn a_wasm_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to_run() {
+fn a_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to_run() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../torchsnap-gadget-runtime/tests/fixtures/changed-type-gadget");
     let manifest =
@@ -186,14 +174,8 @@ fn a_wasm_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to
         "just build-it-again",
     )
     .expect("the version of its API is the host's");
-    let gadgets = GadgetLauncher::start_with(
-        fake_platform(),
-        Setup {
-            wasm: vec![stale],
-            ..Setup::default()
-        },
-    )
-    .expect("the launcher starts");
+    let gadgets = GadgetLauncher::start_with(fake_platform(), Setup::of([stale]))
+        .expect("the launcher starts");
 
     let error = gadgets
         .wait_until_prefix_is_claimed("anything")

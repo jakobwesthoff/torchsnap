@@ -707,7 +707,7 @@ fn settings_bundled_gadget_page() {
 }
 
 #[test]
-fn settings_wasm_gadget_page() {
+fn settings_user_gadget_page() {
     check("weather");
 }
 

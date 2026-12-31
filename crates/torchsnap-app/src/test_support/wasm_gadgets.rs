@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The gadgets built as WASM, loaded into a real gadget host.
+//! Built gadgets, loaded into a real gadget host.
 //!
 //! The docs gallery shows rows and views of the bundled gadgets (Calculator,
 //! Emoji Picker, Bangs, Open URL, Awake) and of ZeroTier. They are the built

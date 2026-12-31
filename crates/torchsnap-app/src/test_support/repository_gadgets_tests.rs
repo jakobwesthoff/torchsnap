@@ -124,7 +124,7 @@ fn the_bundled_gadgets_are_the_ones_the_bundle_lists() {
 }
 
 #[test]
-fn the_gadgets_start_with_the_defaults_their_manifests_and_the_clipboard_declare() {
+fn the_gadgets_start_with_the_defaults_and_shortcuts_their_manifests_declare() {
     let defaults: HashMap<&str, Value> = first_start_settings(&THE_USER).into_iter().collect();
 
     assert_eq!(

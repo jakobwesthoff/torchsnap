@@ -8,7 +8,7 @@
 //! launcher, the mascot and the gadgets' result rows picture.
 
 use super::gadget_rows;
-use super::launcher_rows::{self, SceneLauncher};
+use super::scene_launcher::{self, SceneLauncher};
 use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
 use crate::ports::launcher::ResultSource;
@@ -40,7 +40,7 @@ pub(super) enum Rows {
         /// The pictures the rows' asset icons name, by the path of the icon.
         icons: fn() -> Vec<(&'static str, IconBytes)>,
     },
-    /// What the app's own gadgets and gadgets built as WASM answer the
+    /// What the gadgets answer the
     /// query with, over the services `setup` makes and the made-up system
     /// of `fixture`.
     Gadgets {
@@ -153,7 +153,7 @@ pub(super) const SEARCH: RowsScene = RowsScene::gadgets(
     "search",
     "ghost",
     gadget_rows::app_launcher,
-    |answer| gadget_rows::apps_are_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::apps_are_done(&scene_launcher::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&GHOSTTY_SYSTEM);
@@ -162,7 +162,7 @@ pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::gadgets(
     "gadget-app-launcher",
     "app",
     gadget_rows::apps_and_panes,
-    |answer| gadget_rows::apps_and_panes_are_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::apps_and_panes_are_done(&scene_launcher::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&APPLE_SYSTEM);
@@ -179,13 +179,13 @@ pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::gadgets(
     "gadget-system-preferences",
     "sound",
     gadget_rows::system_preferences,
-    |answer| gadget_rows::system_preferences_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::system_preferences_is_done(&scene_launcher::rows_of(answer)),
     Some(SYSTEM_ICONS),
 )
 .over(&SOUND_SYSTEM);
 
 // =========================================================
-// The rows of the WASM gadgets
+// The rows of the gadgets
 //
 // The gadgets are the builds `just stage-bundled-gadgets` stages, and
 // ZeroTier's, which `just bundle-gadget app-torchsnap-zerotier` packs. A scene whose
@@ -213,7 +213,7 @@ impl RowsScene {
         }
     }
 
-    /// The scene of WASM gadgets over the made-up system of `fixture`.
+    /// The scene of gadgets over the made-up system of `fixture`.
     pub(super) const fn over(self, fixture: &'static SystemFixture) -> Self {
         let Rows::Gadgets {
             setup,
@@ -222,7 +222,7 @@ impl RowsScene {
             ..
         } = self.rows
         else {
-            panic!("only a scene of WASM gadgets runs over a made-up system")
+            panic!("only a scene of gadgets runs over a made-up system")
         };
         Self {
             rows: Rows::Gadgets {
@@ -240,7 +240,7 @@ pub(super) const GADGET_AWAKE: RowsScene = RowsScene::gadgets(
     "gadget-awake",
     "awake 4h",
     gadget_rows::awake,
-    |answer| gadget_rows::awake_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::awake_is_done(&scene_launcher::rows_of(answer)),
     Some("Awake drives Amphetamine, which runs on a Mac only"),
 );
 
@@ -248,7 +248,7 @@ pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::gadgets(
     "gadget-builtin-commands",
     "quit",
     gadget_rows::commands,
-    |answer| gadget_rows::commands_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::commands_is_done(&scene_launcher::rows_of(answer)),
     None,
 );
 
@@ -256,7 +256,7 @@ pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::gadgets(
     "gadget-system-commands",
     "light",
     gadget_rows::system_commands,
-    |answer| gadget_rows::system_commands_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::system_commands_is_done(&scene_launcher::rows_of(answer)),
     Some("only some Linux desktops have the command the scene shows"),
 );
 
@@ -264,7 +264,7 @@ pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
     "gadget-bangs",
     "torchsnap !gh",
     gadget_rows::bangs,
-    |answer| gadget_rows::bangs_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::bangs_is_done(&scene_launcher::rows_of(answer)),
     None,
 );
 
@@ -272,7 +272,7 @@ pub(super) const GADGET_OPEN_URL: RowsScene = RowsScene::gadgets(
     "gadget-open-url",
     "torchsnap.app",
     gadget_rows::open_url,
-    |answer| gadget_rows::open_url_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::open_url_is_done(&scene_launcher::rows_of(answer)),
     None,
 );
 
@@ -280,7 +280,7 @@ pub(super) const GADGET_ZEROTIER: RowsScene = RowsScene::gadgets(
     "gadget-zerotier",
     "harbor",
     gadget_rows::zerotier,
-    |answer| gadget_rows::zerotier_is_done(&launcher_rows::rows_of(answer)),
+    |answer| gadget_rows::zerotier_is_done(&scene_launcher::rows_of(answer)),
     None,
 );
 
@@ -423,10 +423,10 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         (Err(_), None) => SystemSource::stand_in(fixture, Vec::new()),
     };
     let found = setup()
-        .and_then(|setup| launcher_rows::start(fixture, &source, setup))
+        .and_then(|setup| scene_launcher::start(fixture, &source, setup))
         .and_then(|gadgets| {
             let messages = gadgets.search_until(scene.query, |messages| {
-                launcher_rows::is_settled(messages) && done(messages)
+                scene_launcher::is_settled(messages) && done(messages)
             })?;
             Ok(RowsBackend::found_by(messages, gadgets))
         });

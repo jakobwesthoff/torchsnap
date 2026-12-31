@@ -328,7 +328,7 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
     )
     .expect("write the manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -357,7 +357,7 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
 fn the_loader_hands_the_bundled_ids_to_the_host() {
     let mut fixture = fixture();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -421,7 +421,7 @@ fn load_on(
         &fixture.context,
     );
     ctx.system = system;
-    load_wasm_gadgets_with(ctx, Some(&resources)).expect("scan succeeds");
+    load_gadgets_with(ctx, Some(&resources)).expect("scan succeeds");
 }
 
 #[test]
@@ -496,7 +496,7 @@ fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
     install_minimal(fixture.dir.path(), "minimal-gadget");
     let mut registry = GadgetSources::new();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut registry,
@@ -524,7 +524,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     for file in ["manifest.toml", "under_bundled_gadget.wasm"] {
         std::fs::copy(source.join(file), target.join(file)).expect("copy fixture file");
     }
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -561,7 +561,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
 fn the_loader_compiles_with_the_compiler_it_is_given() {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -595,7 +595,7 @@ fn the_loader_compiles_with_the_compiler_it_is_given() {
 fn an_enabled_gadget_keeps_its_compiled_file_in_the_app_cache_directory() {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -644,7 +644,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
     install_minimal(&resources, "minimal-gadget");
     install_minimal(fixture.dir.path(), "minimal-gadget-copy");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -679,7 +679,7 @@ fn load_with_minimal_gadget_bundled(
     )
     .expect("the runtime builds");
     let mut registry = GadgetSources::new();
-    load_wasm_gadgets_with(
+    load_gadgets_with(
         GadgetLoadContext::new(
             bundled,
             runtime,
@@ -975,7 +975,7 @@ fn a_broken_gadget_does_not_stop_the_others() {
     std::fs::create_dir_all(&broken).expect("create broken dir");
     std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1000,7 +1000,7 @@ fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_lin
     std::fs::create_dir_all(&broken).expect("create broken dir");
     std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1034,7 +1034,7 @@ fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
     std::fs::create_dir_all(&broken).expect("create broken dir");
     std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1068,7 +1068,7 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
     text.push_str("\n[storage.sql]\nmigrations = [\"absent.sql\"]\n");
     std::fs::write(&manifest, text).expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1110,7 +1110,7 @@ fn failure_of_minimal_gadget_replacing(from: &str, to: &str) -> Option<crate::Lo
     let text = text.replace(from, to);
     std::fs::write(&manifest, text).expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1193,7 +1193,7 @@ fn failure_of_minimal_gadget_extended(extra: impl FnOnce(&Path) -> String) -> cr
     text.push_str(&extra(fixture.dir.path()));
     std::fs::write(&manifest, text).expect("write manifest");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1269,7 +1269,7 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
     install_minimal(&resources, "minimal-gadget");
     install_minimal(fixture.dir.path(), "minimal-gadget-copy");
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &quiet_console(),
         &mut GadgetSources::new(),
@@ -1307,7 +1307,7 @@ fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path
     install_minimal(fixture.dir.path(), "minimal-gadget");
     let (log, collector) = collecting_console();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &log,
         &mut GadgetSources::new(),
@@ -1346,7 +1346,7 @@ fn a_broken_gadget_writes_one_error_record_naming_its_path() {
     std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
     let (log, collector) = collecting_console();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &log,
         &mut GadgetSources::new(),
@@ -1397,7 +1397,7 @@ fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
     std::fs::write(&manifest, text).expect("write manifest");
     let (log, collector) = collecting_console();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &log,
         &mut GadgetSources::new(),
@@ -1444,7 +1444,7 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
     install_minimal(fixture.dir.path(), "minimal-gadget-copy");
     let (log, collector) = collecting_console();
 
-    load_wasm_gadgets(
+    load_gadgets(
         &mut fixture.host,
         &log,
         &mut GadgetSources::new(),

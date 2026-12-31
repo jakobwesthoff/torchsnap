@@ -53,7 +53,7 @@ const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 /// What a launcher runs and what it runs over.
 #[derive(Default)]
 pub struct Setup {
-    pub wasm: Vec<WasmGadget>,
+    pub gadgets: Vec<WasmGadget>,
     /// The websites the metadata service finds. Without a site it fetches
     /// from the internet, as the app does.
     pub site: Option<Arc<Site>>,
@@ -64,19 +64,29 @@ pub struct Setup {
     pub services: Vec<Box<dyn Any + Send + Sync>>,
 }
 
+impl Setup {
+    /// The setup that runs `gadgets` and adds nothing from outside.
+    pub fn of(gadgets: impl IntoIterator<Item = WasmGadget>) -> Self {
+        Self {
+            gadgets: gadgets.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+}
+
 /// A launcher over the gadgets of a [`Setup`], and what keeps them running.
 pub struct GadgetLauncher {
     launcher: Arc<CoreLauncher>,
     /// The databases of the gadgets and the icon files they wrote, which
     /// the launcher's rows name. They go with the launcher.
-    _workspace: tempfile::TempDir,
+    workspace: tempfile::TempDir,
     /// The host's jobs on the main thread fail once the receiver of the
     /// recording is gone.
     _main_thread: Recorder,
     /// The servers the gadgets talk to.
     _services: Vec<Box<dyn Any + Send + Sync>>,
-    /// The gadgets built as WASM, each with the command that builds it.
-    wasm_builds: Vec<(GadgetId, String)>,
+    /// Each gadget with the command that builds it.
+    builds: Vec<(GadgetId, String)>,
     /// What the host says about each gadget.
     status: tokio::sync::watch::Receiver<BTreeMap<GadgetId, GadgetStatus>>,
 }
@@ -85,7 +95,7 @@ impl GadgetLauncher {
     /// The directory the gadgets keep their homes in: `gadget-home/<id>/`
     /// holds a gadget's database.
     pub fn workspace(&self) -> &std::path::Path {
-        self._workspace.path()
+        self.workspace.path()
     }
 
     /// Asks `probe` again until it breaks with an answer. The gadgets start
@@ -93,10 +103,10 @@ impl GadgetLauncher {
     /// some time after the launcher started. `probe` continues with a
     /// sentence on what is missing, and ends the wait with an error.
     ///
-    /// A gadget built as WASM that the host refuses ends the wait at once,
-    /// with the host's reason. While a gadget API is in development, its
-    /// interface changes under one version, so the version in the manifest
-    /// does not tell a stale build.
+    /// A gadget that the host refuses ends the wait at once, with the
+    /// host's reason. While a gadget API is in development, its interface
+    /// changes under one version, so the version in the manifest does not
+    /// tell a stale build.
     #[expect(
         clippy::disallowed_methods,
         reason = "waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"
@@ -121,10 +131,10 @@ impl GadgetLauncher {
         }
     }
 
-    /// What to do about a gadget built as WASM that did not start.
+    /// What to do about a gadget that did not start.
     fn refused_build(&self) -> Option<String> {
         let status = self.status.borrow();
-        self.wasm_builds.iter().find_map(|(id, build)| {
+        self.builds.iter().find_map(|(id, build)| {
             let reason = status.get(id)?.enable_failure.as_ref()?;
             Some(format!(
                 "{id} did not start: {reason}. Its build may be older than the host. Run `{build}`"
@@ -186,7 +196,7 @@ impl GadgetLauncher {
     /// their rows are complete only some time after this returns.
     pub fn start_with(platform: Platform, setup: Setup) -> anyhow::Result<Self> {
         let Setup {
-            wasm,
+            gadgets,
             site,
             settings,
             services: kept_services,
@@ -244,7 +254,7 @@ impl GadgetLauncher {
             store.set(key, value);
         }
         let mut host = GadgetHost::new(Arc::clone(&store), frecency, Arc::clone(&services));
-        let wasm_builds = wasm
+        let builds = gadgets
             .iter()
             .map(|gadget| {
                 (
@@ -255,21 +265,19 @@ impl GadgetLauncher {
             .collect();
         let mut source_registry =
             torchsnap_gadget_services::gadget_source::source_registry::GadgetSources::new();
-        if !wasm.is_empty() {
-            let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
-                torchsnap_gadget_runtime::runtime::Compiler::InProcess,
-            )
-            .context("create the WASM runtime")?;
-            for gadget in &wasm {
-                wasm_gadgets::register(
-                    &mut host,
-                    &context,
-                    &runtime,
-                    &mut source_registry,
-                    dir,
-                    gadget,
-                )?;
-            }
+        let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+            torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+        )
+        .context("create the WASM runtime")?;
+        for gadget in &gadgets {
+            wasm_gadgets::register(
+                &mut host,
+                &context,
+                &runtime,
+                &mut source_registry,
+                dir,
+                gadget,
+            )?;
         }
         host.initialize_and_start();
         let status = host.status();
@@ -282,10 +290,10 @@ impl GadgetLauncher {
         ));
         Ok(Self {
             launcher,
-            _workspace: workspace,
+            workspace,
             _main_thread: recorder,
             _services: kept_services,
-            wasm_builds,
+            builds,
             status,
         })
     }

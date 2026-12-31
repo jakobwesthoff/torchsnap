@@ -10,7 +10,7 @@ about their settings.
 
 The host knows a gadget only through the `Gadget` trait of
 `torchsnap_gadget_services::host_api`. A gadget arrives as a
-`WasmGadgetBridge` from `torchsnap-gadget-runtime`. `load_wasm_gadgets` in
+`WasmGadgetBridge` from `torchsnap-gadget-runtime`. `load_gadgets` in
 `gadget_loader` registers the gadgets it finds in the gadget directories.
 Those are the directory that ships with the app, the checkout's
 `gadgets/` in debug builds and the user's own gadget directory.

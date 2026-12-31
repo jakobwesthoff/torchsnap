@@ -16,7 +16,7 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 };
 
 // =========================================================
-// WASM Gadget Loader
+// Gadget Loader
 //
 // Scans every configured search root (see
 // `torchsnap_gadget_services::gadget_source::discovery`) for gadget archives and directory-form
@@ -43,7 +43,7 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 // `scan_gadget_entries`.
 // =========================================================
 
-pub fn load_wasm_gadgets(
+pub fn load_gadgets(
     host: &mut crate::GadgetHost,
     console: &torchsnap_base::console::Log,
     source_registry: &mut GadgetSources,
@@ -54,7 +54,7 @@ pub fn load_wasm_gadgets(
 ) -> anyhow::Result<usize> {
     let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(compiler)
         .context("create the WASM runtime")?;
-    load_wasm_gadgets_with(
+    load_gadgets_with(
         GadgetLoadContext::new(
             BundledGadgets::embedded(),
             runtime,
@@ -68,9 +68,9 @@ pub fn load_wasm_gadgets(
     )
 }
 
-/// [`load_wasm_gadgets`] in a given context, so a test can reserve the id
+/// [`load_gadgets`] in a given context, so a test can reserve the id
 /// of a fixture gadget in the context's bundled list.
-fn load_wasm_gadgets_with(
+fn load_gadgets_with(
     mut ctx: GadgetLoadContext<'_>,
     resource_dir: Option<&std::path::Path>,
 ) -> anyhow::Result<usize> {
@@ -178,7 +178,7 @@ fn load_wasm_gadgets_with(
                 );
                 continue;
             }
-            match load_single_wasm_gadget(&mut ctx, source, source_kind) {
+            match load_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
                     torchsnap_base::record!(
                         console.for_gadget(gadget_id.as_str()),
@@ -262,7 +262,7 @@ pub fn bundled_gadget_ids() -> Vec<GadgetId> {
 
 /// Open a gadget source from a filesystem path, choosing
 /// `DirectorySource` vs `ArchiveSource` by directory-ness.
-/// Split out of `load_wasm_gadgets` so the collision check
+/// Split out of `load_gadgets` so the collision check
 /// can run against the manifest id *before* the expensive
 /// WASM compile in `WasmGadgetBridge::new`.
 fn open_gadget_source(
@@ -329,9 +329,9 @@ fn refuse_gadget(
 }
 
 /// Host state shared across every gadget discovered during a
-/// `load_wasm_gadgets` scan, as opposed to the per-gadget
+/// `load_gadgets` scan, as opposed to the per-gadget
 /// `source`/`source_kind` pair passed alongside it to
-/// `load_single_wasm_gadget`.
+/// `load_gadget`.
 struct GadgetLoadContext<'a> {
     /// The prefixes of the bundled gadgets, which no other gadget may
     /// claim a prefix under.
@@ -377,7 +377,7 @@ impl<'a> GadgetLoadContext<'a> {
     }
 }
 
-fn load_single_wasm_gadget(
+fn load_gadget(
     ctx: &mut GadgetLoadContext,
     source: Arc<dyn GadgetSource + Send + Sync>,
     source_kind: GadgetSourceKind,

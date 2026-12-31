@@ -254,7 +254,7 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-/// A native gadget that claims the search prefix `pr`, keeps what the
+/// A gadget that claims the search prefix `pr`, keeps what the
 /// host hands it for reporting problems and notes, and answers the
 /// statistics and action item `fail` with an error and `panic` with a
 /// panic.

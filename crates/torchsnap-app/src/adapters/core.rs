@@ -364,7 +364,7 @@ pub fn start(
         command_profile,
     };
     let mut sources = GadgetSources::new();
-    if let Err(error) = gadget_loader::load_wasm_gadgets(
+    if let Err(error) = gadget_loader::load_gadgets(
         &mut host,
         &collector.log(),
         &mut sources,

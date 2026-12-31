@@ -15,8 +15,8 @@
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-use super::launcher_rows::{self, SceneLauncher};
 use super::rows::{LauncherCapture, card_picture, launcher_capture};
+use super::scene_launcher::{self, SceneLauncher};
 use super::system_fixture::{SystemFixture, SystemSource};
 use super::*;
 use crate::test_support::clipboard_history::{CLIPBOARD, SeededCopy};
@@ -166,34 +166,28 @@ fn seed_short_clipboard_history(gadgets: &SceneLauncher) -> Result<(), String> {
 }
 
 pub(super) fn calculator_setup() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled("app-torchsnap-calculator", Edge::Host)?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-calculator",
+        Edge::Host,
+    )?]))
 }
 
 pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(
-            "app-torchsnap-emoji-picker",
-            Edge::Host,
-        )?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-emoji-picker",
+        Edge::Host,
+    )?]))
 }
 
 pub(super) fn calendar_setup() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled("app-torchsnap-calendar", Edge::Host)?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(
+        "app-torchsnap-calendar",
+        Edge::Host,
+    )?]))
 }
 
 fn clipboard_setup() -> Result<Setup, String> {
-    Ok(Setup {
-        wasm: vec![WasmGadget::bundled(CLIPBOARD, Edge::Host)?],
-        ..Setup::default()
-    })
+    Ok(Setup::of([WasmGadget::bundled(CLIPBOARD, Edge::Host)?]))
 }
 
 // =========================================================
@@ -402,7 +396,7 @@ pub(super) fn write_waiting(scene: &ViewScene, name: &str) {
 /// The scene's gadgets, running and holding the data the picture shows.
 pub(super) fn start(scene: &ViewScene) -> Result<SceneLauncher, String> {
     let source = SystemSource::stand_in(&SystemFixture::EMPTY, Vec::new());
-    let gadgets = launcher_rows::start(&SystemFixture::EMPTY, &source, (scene.setup)()?)?;
+    let gadgets = scene_launcher::start(&SystemFixture::EMPTY, &source, (scene.setup)()?)?;
     match &scene.opening {
         Opening::Prefix => gadgets.wait_for_view(scene.query)?,
         Opening::Shortcut { gadget, view } => gadgets.wait_for_view_to_open(gadget, view)?,

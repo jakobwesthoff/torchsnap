@@ -80,8 +80,7 @@ fn every_gadget_of_the_repository_carries_its_directory_name_and_no_old_id() {
 }
 
 /// The new id of every gadget of `gadgets/` in the table names a gadget
-/// there. The ids of the gadgets compiled into the host are checked where
-/// they are registered.
+/// there.
 #[test]
 fn every_new_id_of_a_repository_gadget_has_its_directory() {
     let repository_gadgets = [
@@ -93,6 +92,11 @@ fn every_new_id_of_a_repository_gadget_has_its_directory() {
         "app-torchsnap-dictionary",
         "app-torchsnap-calendar",
         "app-torchsnap-hello-world",
+        "app-torchsnap-builtin-commands",
+        "app-torchsnap-system-commands",
+        "app-torchsnap-system-preferences",
+        "app-torchsnap-launcher",
+        "app-torchsnap-clipboard-manager",
     ];
     for new in repository_gadgets {
         assert!(
