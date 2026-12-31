@@ -1288,6 +1288,12 @@ checks the app's part of the file, too. It has to name the SQLite crates
 that only a native build links, so a file collected for the wrong target
 fails the bundle.
 
+A crate that builds C code may name only its own licence in its manifest, while
+the C code has another one. `libwebp-sys` is such a crate. Its entry under
+`[libwebp-sys.clarify]` in `about.toml` adds the licence file of libwebp, so
+the bundle ships that text too. Add an entry of this kind when you add such a
+crate, because the run passes without it.
+
 `just stage-acknowledgements` then joins the third-party notices, the
 licences of the fonts and icons and the crate licences into one
 `ACKNOWLEDGEMENTS.txt`, which Settings opens from its About section.

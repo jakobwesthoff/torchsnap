@@ -98,21 +98,37 @@ fn store(tmp: &TempDir) -> FaviconStore {
     FaviconStore::new(tmp.path().to_path_buf())
 }
 
+/// The formats a favicon comes in.
 #[test]
-fn store_converts_png_to_webp() {
-    let tmp = TempDir::new().expect("temp dir");
-    let s = store(&tmp);
-    let stored = s
-        .store(
-            "https://example.test/icon.png",
-            &make_png_bytes(),
-            "image/png",
-        )
-        .stored()
-        .expect("png stored");
-    assert_eq!(stored.ext, "webp");
-    // The on-disk file exists at the resolved path.
-    assert!(std::path::Path::new(&stored.path).exists());
+fn a_favicon_is_converted_to_webp() {
+    use image::ImageFormat;
+    for (format, mime) in [
+        (ImageFormat::Png, "image/png"),
+        (ImageFormat::Ico, "image/x-icon"),
+        (ImageFormat::Jpeg, "image/jpeg"),
+        (ImageFormat::Gif, "image/gif"),
+        (ImageFormat::WebP, "image/webp"),
+    ] {
+        let tmp = TempDir::new().expect("temp dir");
+        // RGB for JPEG, which has no transparency.
+        let picture = image::DynamicImage::new_rgb8(16, 16);
+        let picture = match format {
+            ImageFormat::Ico => image::DynamicImage::ImageRgba8(picture.into_rgba8()),
+            _ => picture,
+        };
+        let mut bytes = Vec::new();
+        picture
+            .write_to(&mut std::io::Cursor::new(&mut bytes), format)
+            .expect("encodes");
+
+        let stored = store(&tmp)
+            .store("https://example.test/icon", &bytes, mime)
+            .stored()
+            .unwrap_or_else(|| panic!("{mime} stored"));
+
+        assert_eq!(stored.ext, "webp", "{mime}");
+        assert!(std::path::Path::new(&stored.path).exists(), "{mime}");
+    }
 }
 
 #[test]
@@ -125,6 +141,27 @@ fn store_keeps_svg_as_is_when_decode_fails() {
         .expect("svg stored");
     assert_eq!(stored.ext, "svg");
     assert!(std::path::Path::new(&stored.path).exists());
+}
+
+/// The host's decoders for gadgets' pictures are no favicon decoders.
+#[test]
+fn a_tiff_or_bmp_favicon_is_stored_as_it_is() {
+    let tmp = TempDir::new().expect("temp dir");
+    let s = store(&tmp);
+    for format in [image::ImageFormat::Tiff, image::ImageFormat::Bmp] {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut bytes, format)
+            .expect("encodes");
+        let url = format!("https://example.test/{format:?}");
+
+        let stored = s
+            .store(&url, &bytes.into_inner(), "application/octet-stream")
+            .stored()
+            .expect("stored");
+
+        assert_eq!(stored.ext, "bin", "{format:?}");
+    }
 }
 
 #[test]

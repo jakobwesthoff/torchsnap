@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::io::Cursor;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -150,4 +151,90 @@ fn read_all_fails_when_a_blob_ends_before_its_size() {
     let read = read_all(&Short, &bounds());
 
     assert!(matches!(read, Err(BlobError::Failed(_))), "{read:?}");
+}
+
+#[test]
+fn a_blob_reader_reads_and_seeks_as_a_cursor_does() {
+    let bytes: Vec<u8> = (0..=99).collect();
+    let blob = MemoryBlob::new(bytes.clone());
+    let failure = OnceLock::new();
+    let mut reader = BlobReader::new(&blob, &bounds, &failure);
+    let mut cursor = Cursor::new(bytes);
+
+    for seek in [
+        SeekFrom::Start(0),
+        SeekFrom::Start(90),
+        SeekFrom::End(-5),
+        SeekFrom::Current(-20),
+        SeekFrom::End(10),
+        SeekFrom::Start(3),
+    ] {
+        assert_eq!(
+            reader.seek(seek).expect("seeks"),
+            cursor.seek(seek).expect("seeks")
+        );
+        let (mut read, mut expected) = ([0_u8; 8], [0_u8; 8]);
+        let count = reader.read(&mut read).expect("reads");
+        assert_eq!(
+            count,
+            cursor.read(&mut expected).expect("reads"),
+            "{seek:?}"
+        );
+        assert_eq!(read, expected, "{seek:?}");
+    }
+    reader
+        .seek(SeekFrom::Current(-1000))
+        .expect_err("no position before the start");
+    assert!(failure.get().is_none());
+}
+
+#[test]
+fn a_blob_reader_can_end_the_content_early() {
+    let blob = MemoryBlob::new(b"picture and the rest".to_vec());
+    let failure = OnceLock::new();
+    let mut reader = BlobReader::new(&blob, &bounds, &failure).ending_at(7);
+    let mut read = Vec::new();
+
+    reader.read_to_end(&mut read).expect("reads");
+
+    assert_eq!(read, b"picture");
+    assert_eq!(reader.seek(SeekFrom::End(0)).expect("seeks"), 7);
+}
+
+struct StoppedBlob;
+
+impl Blob for StoppedBlob {
+    fn size_bytes(&self) -> u64 {
+        4
+    }
+
+    fn held_bytes(&self) -> u64 {
+        0
+    }
+
+    fn read_at(&self, _: u64, _: usize, _: &ReadBounds) -> Result<Vec<u8>, BlobError> {
+        Err(BlobError::Stopped)
+    }
+}
+
+#[test]
+fn a_blob_reader_keeps_why_a_read_failed() {
+    let failure = OnceLock::new();
+    let mut reader = BlobReader::new(&StoppedBlob, &bounds, &failure);
+
+    reader.read(&mut [0; 4]).expect_err("the read fails");
+
+    assert!(matches!(failure.get(), Some(BlobError::Stopped)));
+}
+
+/// So one read of a blob never asks it for more than it may be asked for.
+#[test]
+fn a_reader_asks_for_at_most_one_piece() {
+    let blob = MemoryBlob::new(vec![0; PIECE_BYTES + 1]);
+    let failure = OnceLock::new();
+    let mut reader = BlobReader::new(&blob, &bounds, &failure);
+
+    let read = reader.read(&mut vec![0; PIECE_BYTES + 1]).expect("reads");
+
+    assert_eq!(read, PIECE_BYTES);
 }

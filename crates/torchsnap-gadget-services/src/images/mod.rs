@@ -4,7 +4,13 @@
 
 //! Image handling of the host: the pool that decodes and resizes images off
 //! the callers' threads (`image_pool`), the cache of icons on disk and the
-//! application icons of bundle identifiers (`icons`).
+//! application icons of bundle identifiers (`icons`). `info` tells what a
+//! picture's file says, and `transform` turns a picture into another one.
 
 pub mod icons;
 pub mod image_pool;
+pub mod info;
+mod source;
+#[cfg(test)]
+mod test_pictures;
+pub mod transform;

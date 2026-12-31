@@ -34,3 +34,11 @@ accepted = [
 # data from its own crate. Dev dependencies never reach a binary.
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
+
+# The crate names only its own licence; the C code it builds is libwebp.
+[libwebp-sys.clarify]
+license = "MIT AND BSD-3-Clause"
+[[libwebp-sys.clarify.files]]
+path = "vendor/COPYING"
+license = "BSD-3-Clause"
+checksum = "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"

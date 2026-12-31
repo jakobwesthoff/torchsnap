@@ -350,8 +350,17 @@ impl FaviconStore {
         // The format is sniffed here, on the caller, from the first bytes:
         // bytes of no raster format never reach the pool, so an SVG is
         // stored even while the pool is unavailable.
-        let Ok(format) = image::guess_format(image_bytes) else {
-            return Decoded::NotRaster;
+        // Named one by one: the crate also has decoders for gadgets'
+        // pictures, which no favicon is decoded with.
+        let format = match image::guess_format(image_bytes) {
+            Ok(
+                format @ (image::ImageFormat::Png
+                | image::ImageFormat::Ico
+                | image::ImageFormat::WebP
+                | image::ImageFormat::Jpeg
+                | image::ImageFormat::Gif),
+            ) => format,
+            _ => return Decoded::NotRaster,
         };
 
         if self.is_stalled() {

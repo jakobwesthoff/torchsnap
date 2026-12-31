@@ -7,8 +7,9 @@
 //! hands a gadget such content implements [`Blob`], and whatever takes it
 //! from a gadget reads it through the same trait.
 
-use std::sync::Arc;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// Bytes a gadget handles without holding them.
@@ -80,6 +81,86 @@ impl Blob for MemoryBlob {
         let start = usize::try_from(offset).unwrap_or(length).min(length);
         let end = start.saturating_add(max_bytes).min(length);
         Ok(self.bytes[start..end].to_vec())
+    }
+}
+
+/// Reads a [`Blob`] as a stream that can seek, for a parser that takes one.
+///
+/// A parser reports a failed read in its own words, so the reader also keeps
+/// the first [`BlobError`] in `failure`, where the caller finds why.
+pub struct BlobReader<'a> {
+    blob: &'a dyn Blob,
+    /// The bounds of one read, asked for each.
+    bounds: &'a dyn Fn() -> ReadBounds,
+    failure: &'a OnceLock<BlobError>,
+    position: u64,
+    /// Where the content ends for this reader.
+    end: u64,
+}
+
+impl<'a> BlobReader<'a> {
+    pub fn new(
+        blob: &'a dyn Blob,
+        bounds: &'a dyn Fn() -> ReadBounds,
+        failure: &'a OnceLock<BlobError>,
+    ) -> Self {
+        Self {
+            blob,
+            bounds,
+            failure,
+            position: 0,
+            end: blob.size_bytes(),
+        }
+    }
+
+    /// Lets the content end after `end` bytes, for a parser that would read
+    /// all of it and needs only its start.
+    #[must_use]
+    pub fn ending_at(mut self, end: u64) -> Self {
+        self.end = self.end.min(end);
+        self
+    }
+}
+
+impl Read for BlobReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = self.end.saturating_sub(self.position);
+        let wanted = usize::try_from(left)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len())
+            .min(PIECE_BYTES);
+        if wanted == 0 {
+            return Ok(0);
+        }
+        match self.blob.read_at(self.position, wanted, &(self.bounds)()) {
+            Ok(piece) => {
+                buffer[..piece.len()].copy_from_slice(&piece);
+                self.position += piece.len() as u64;
+                Ok(piece.len())
+            }
+            Err(error) => {
+                let message = error.to_string();
+                crate::best_effort::discard(
+                    self.failure.set(error),
+                    "the first failure is the cause, and a later one only follows it",
+                );
+                Err(io::Error::other(message))
+            }
+        }
+    }
+}
+
+impl Seek for BlobReader<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let position = match to {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(offset) => self.end.checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        };
+        self.position = position.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "a seek before the start")
+        })?;
+        Ok(self.position)
     }
 }
 

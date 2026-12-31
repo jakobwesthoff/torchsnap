@@ -56,6 +56,11 @@ it. Only the operating system knows where an application lives and what
 its icon looks like, so the cache asks through the `AppLookup` trait,
 and the app implements it over `torchsnap-platform`.
 
+`images` also reads and writes pictures for gadgets. `info` tells what a
+picture's file says, such as its size, without decoding its pixels.
+`transform` writes a picture in another format or a smaller size, and checks
+its size against limits before it decodes anything.
+
 `clipboard_watch` tells gadgets of each copy the user makes. It watches the
 clipboard once and passes every copy on to the gadgets that subscribed.
 [docs/gadget-host.md](../../docs/gadget-host.md#watching-the-clipboard) explains
