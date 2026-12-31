@@ -60,14 +60,13 @@ pub(super) fn notices(
     }
     let mut notices = Vec::new();
     if enabled {
-        if let Some(reason) = gadgets.enable_failure(id) {
-            notices.push(if gadgets.is_retrying(id) {
-                GadgetNotice::Retrying
-            } else {
-                GadgetNotice::Failed {
-                    reason: reason.to_owned(),
-                    retry: !switch_disabled(loaded, change),
-                }
+        // Asked first: the host clears the failure when the start begins.
+        if gadgets.is_retrying(id) {
+            notices.push(GadgetNotice::Retrying);
+        } else if let Some(reason) = gadgets.enable_failure(id) {
+            notices.push(GadgetNotice::Failed {
+                reason: reason.to_owned(),
+                retry: !switch_disabled(loaded, change),
             });
         }
         notices.extend(

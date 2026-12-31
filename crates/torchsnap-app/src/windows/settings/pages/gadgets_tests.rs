@@ -569,6 +569,38 @@ fn a_gadget_that_failed_to_start_shows_a_card_whose_retry_starts_it_again(cx: &m
 }
 
 #[gpui::test]
+fn retrying_stays_while_the_host_has_cleared_the_failure_of_the_running_start(
+    cx: &mut TestAppContext,
+) {
+    let rig = app(
+        cx,
+        vec![description(
+            "calculator",
+            "Calculator",
+            GadgetSourceKind::System,
+        )],
+        Vec::new(),
+        Vec::new(),
+    );
+    rig.gadgets.set_failures([("calculator", "no memory")]);
+    rig.gadgets.script_retry("calculator", Ok(()), None);
+    let mut cx = open_gadgets(cx);
+
+    let retry = cx.debug_bounds("banner-action").expect("Retry");
+    cx.simulate_click(retry.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("start-failure-calculator").is_some(),
+        "Retrying... shows"
+    );
+
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("start-failure-calculator").is_none());
+}
+
+#[gpui::test]
 fn each_gadget_the_loader_skipped_gets_a_card_and_a_clean_start_gets_none(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
     let rig = app(cx, Vec::new(), Vec::new(), Vec::new());

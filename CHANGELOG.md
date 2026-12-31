@@ -110,6 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When you clicked **Retry** on a gadget that had failed to start, the message
+  "Retrying <gadget>..." could disappear before the retry had ended. It now
+  stays until then.
 - When you copied the selected entry again while the clipboard history was
   open, the "Copied" time beside the list stayed old. It now updates.
 - When you turned a gadget on again on its page in Settings, parts of the page

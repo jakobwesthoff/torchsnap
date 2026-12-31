@@ -541,7 +541,12 @@ impl GadgetsPort for FakeGadgets {
                 }
             };
         }
-        state.retry_results.remove(id.as_str()).unwrap_or(Ok(()))
+        let result = state.retry_results.remove(id.as_str()).unwrap_or(Ok(()));
+        drop(state);
+        // The host announces what a start changes, the cleared failure of
+        // its beginning included.
+        self.announce();
+        result
     }
 
     fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>> {
