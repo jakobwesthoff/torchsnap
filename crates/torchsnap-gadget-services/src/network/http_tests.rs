@@ -4,9 +4,15 @@
 
 use super::*;
 
+fn default_client() -> Http {
+    Http::builder()
+        .build()
+        .expect("default Http configuration is valid")
+}
+
 #[test]
-fn new_creates_client_with_defaults() {
-    let http = Http::new();
+fn builder_without_settings_uses_the_defaults() {
+    let http = default_client();
     assert_eq!(http.default_timeout, DEFAULT_TIMEOUT);
     assert_eq!(http.default_max_size, DEFAULT_MAX_BODY_BYTES);
 }
@@ -16,7 +22,6 @@ fn builder_overrides_defaults() {
     let http = Http::builder()
         .default_timeout(Duration::from_secs(10))
         .max_size(1024)
-        .user_agent("custom-agent/1.0")
         .build()
         .expect("build custom Http");
 
@@ -26,7 +31,7 @@ fn builder_overrides_defaults() {
 
 #[test]
 fn request_builder_accumulates_headers() {
-    let http = Http::new();
+    let http = default_client();
     let req = http
         .get("https://example.com")
         .header("Accept", "text/html")
@@ -44,24 +49,8 @@ fn request_builder_accumulates_headers() {
 }
 
 #[test]
-fn request_builder_json_sets_content_type() {
-    let http = Http::new();
-    let req = http
-        .post("https://example.com")
-        .json(&serde_json::json!({"key": "value"}))
-        .expect("serialize json");
-
-    assert!(req.body.is_some());
-    assert!(
-        req.headers
-            .iter()
-            .any(|(k, v)| k == "Content-Type" && v == "application/json")
-    );
-}
-
-#[test]
 fn request_builder_per_request_overrides() {
-    let http = Http::new();
+    let http = default_client();
     let req = http
         .get("https://example.com")
         .timeout(Duration::from_secs(5))

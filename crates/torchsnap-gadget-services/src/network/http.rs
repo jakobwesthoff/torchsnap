@@ -17,12 +17,11 @@
 // The response type wraps a live reqwest stream. Body data is
 // read lazily via `read_chunk()`, allowing callers to process
 // data incrementally and abort early when they have enough.
-// Convenience methods like `bytes()`, `text()`, and `json()`
-// consume the full stream for the common one-shot case.
+// `bytes()` consumes the full stream for the common one-shot
+// case.
 //
-// All public types use owned, primitive data (u16, String,
-// Vec<u8>) so they can be mapped 1:1 onto WIT records and
-// resources when WASM gadget support is added.
+// The host uses the client for the `http` capability of a
+// gadget and for the website metadata service.
 // =========================================================
 
 use std::sync::Arc;
@@ -38,8 +37,8 @@ use torchsnap_base::error::Cause;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// No size limit by default. Callers opt into limits per-gadget
-/// or per-request via `HttpBuilder::max_size` or
+/// No size limit by default. Callers opt into limits per client
+/// or per request via `HttpBuilder::max_size` or
 /// `RequestBuilder::max_size`.
 const DEFAULT_MAX_BODY_BYTES: u64 = u64::MAX;
 
@@ -54,39 +53,21 @@ const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7
 // Http — the client handle
 // =========================================================
 
-/// Per-gadget HTTP client with configurable defaults.
+/// HTTP client with configurable defaults.
 ///
-/// Wraps a `reqwest::Client` (which is internally `Arc`-based,
-/// so cloning `Http` is cheap). Each gadget constructs its own
-/// instance in `enable()`, matching the `SqlStorage` ownership
-/// pattern.
+/// Wraps a `reqwest::Client`, which is internally `Arc`-based.
 pub struct Http {
     client: reqwest::Client,
     default_timeout: Duration,
     default_max_size: u64,
 }
 
-impl Default for Http {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Http {
-    /// Create a client with default configuration (30s timeout,
-    /// no size limit, Chrome-like user agent).
-    pub fn new() -> Self {
-        Self::builder()
-            .build()
-            .expect("default Http configuration is valid")
-    }
-
     /// Start building a client with custom defaults.
     pub fn builder() -> HttpBuilder {
         HttpBuilder {
             timeout: DEFAULT_TIMEOUT,
             max_size: DEFAULT_MAX_BODY_BYTES,
-            user_agent: DEFAULT_USER_AGENT.to_string(),
             accept_invalid_certs: false,
             redirect_check: None,
             resolver: None,
@@ -95,28 +76,6 @@ impl Http {
 
     pub fn get(&self, url: &str) -> RequestBuilder {
         self.request(reqwest::Method::GET, url)
-    }
-
-    // Verb-complete surface alongside `get` above; not every verb has an
-    // in-repo caller.
-    #[allow(dead_code)]
-    pub fn post(&self, url: &str) -> RequestBuilder {
-        self.request(reqwest::Method::POST, url)
-    }
-
-    #[allow(dead_code)]
-    pub fn put(&self, url: &str) -> RequestBuilder {
-        self.request(reqwest::Method::PUT, url)
-    }
-
-    #[allow(dead_code)]
-    pub fn patch(&self, url: &str) -> RequestBuilder {
-        self.request(reqwest::Method::PATCH, url)
-    }
-
-    #[allow(dead_code)]
-    pub fn delete(&self, url: &str) -> RequestBuilder {
-        self.request(reqwest::Method::DELETE, url)
     }
 
     /// Build a request with an arbitrary HTTP method.
@@ -148,7 +107,6 @@ pub type HopCheck = Arc<dyn Fn(&url::Url, Option<&url::Url>) -> Result<(), Cause
 pub struct HttpBuilder {
     timeout: Duration,
     max_size: u64,
-    user_agent: String,
     accept_invalid_certs: bool,
     redirect_check: Option<HopCheck>,
     resolver: Option<super::GuardedResolver>,
@@ -169,17 +127,6 @@ impl HttpBuilder {
     #[must_use]
     pub fn max_size(mut self, bytes: u64) -> Self {
         self.max_size = bytes;
-        self
-    }
-
-    /// Set the User-Agent header for all requests.
-    // Sibling of `default_timeout`, `max_size`, and `accept_invalid_certs`
-    // above and below; exercised only by this module's tests, which build
-    // a client with a custom user agent to assert on outgoing headers.
-    #[allow(dead_code)]
-    #[must_use]
-    pub fn user_agent(mut self, ua: &str) -> Self {
-        self.user_agent = ua.to_string();
         self
     }
 
@@ -216,7 +163,7 @@ impl HttpBuilder {
     /// client cannot be constructed (e.g. invalid TLS config).
     pub fn build(self) -> Result<Http> {
         let mut builder = reqwest::Client::builder()
-            .user_agent(&self.user_agent)
+            .user_agent(DEFAULT_USER_AGENT)
             .danger_accept_invalid_certs(self.accept_invalid_certs);
 
         if let Some(check) = self.redirect_check {
@@ -247,12 +194,9 @@ impl HttpBuilder {
 // RequestBuilder — configure a single request
 // =========================================================
 
-/// Builder for a single HTTP request. Obtained from `Http::get`,
-/// `Http::post`, etc. The builder accumulates configuration and
+/// Builder for a single HTTP request. Obtained from `Http::get`
+/// or `Http::request`. The builder accumulates configuration and
 /// executes the request on `send()`.
-///
-/// On the WASM boundary this flattens to a `request-options`
-/// record — the builder pattern is Rust-side ergonomics only.
 pub struct RequestBuilder {
     client: reqwest::Client,
     method: reqwest::Method,
@@ -272,23 +216,6 @@ impl RequestBuilder {
     pub fn header(mut self, key: &str, value: &str) -> Self {
         self.headers.push((key.to_string(), value.to_string()));
         self
-    }
-
-    /// Set the request body to a JSON-serialized value. Also sets
-    /// the `Content-Type` header to `application/json`.
-    ///
-    /// This is a Rust convenience — on the WIT boundary, callers
-    /// serialize to bytes themselves and pass raw body data.
-    // Sibling of `body` below, which in-repo callers use to set raw byte
-    // bodies; this typed convenience is exercised only by this module's
-    // tests.
-    #[allow(dead_code)]
-    pub fn json<T: serde::Serialize>(mut self, body: &T) -> Result<Self> {
-        let bytes = serde_json::to_vec(body).context("serialize request body to JSON")?;
-        self.body = Some(bytes);
-        self.headers
-            .push(("Content-Type".to_string(), "application/json".to_string()));
-        Ok(self)
     }
 
     /// Set a raw byte body for the request.
@@ -329,8 +256,8 @@ impl RequestBuilder {
     /// headers, and checks Content-Length against the max size
     /// limit (rejecting early if the server advertises a body
     /// larger than allowed). The response body is not read yet —
-    /// use `read_chunk()`, `bytes()`, `text()`, or `json()` on
-    /// the returned `HttpResponse` to consume it.
+    /// use `read_chunk()` or `bytes()` on the returned
+    /// `HttpResponse` to consume it.
     ///
     /// Dropping the future cancels the request and closes the
     /// connection.
@@ -397,10 +324,7 @@ impl RequestBuilder {
 ///
 /// After `send()`, the status and headers are immediately
 /// available. The body is read incrementally via `read_chunk()`,
-/// or all at once via `bytes()` / `text()` / `json()`.
-///
-/// On the WASM boundary this maps to a WIT resource — the guest
-/// drives the read loop, and `abort()` lets it stop early without
+/// or all at once via `bytes()`. `abort()` stops early without
 /// downloading the full response.
 pub struct HttpResponse {
     status: u16,
@@ -521,27 +445,6 @@ impl HttpResponse {
         // the size-limit sentence from it.
         while self.read_chunk_async().await?.is_some() {}
         Ok(std::mem::take(&mut self.buffer))
-    }
-
-    /// Read all remaining body data and decode as UTF-8 text.
-    // Sibling of `bytes` above, which `website_metadata::fetch` calls for
-    // the raw-bytes case; no in-repo caller needs the text-decoded form.
-    #[allow(dead_code)]
-    pub fn text(&mut self) -> Result<String> {
-        let bytes = self.bytes()?;
-        String::from_utf8(bytes).context("decode response body as UTF-8")
-    }
-
-    /// Read all remaining body data and deserialize as JSON.
-    ///
-    /// This is a Rust convenience method — on the WIT boundary,
-    /// the guest receives raw bytes and deserializes on its side.
-    // Sibling of `bytes` above and `text` above; no in-repo caller needs
-    // the JSON-deserialized form.
-    #[allow(dead_code)]
-    pub fn json<T: serde::de::DeserializeOwned>(&mut self) -> Result<T> {
-        let bytes = self.bytes()?;
-        serde_json::from_slice(&bytes).context("deserialize response body as JSON")
     }
 }
 

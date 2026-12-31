@@ -6,9 +6,8 @@
 // Network Infrastructure
 //
 // HTTP client abstraction that hides the underlying driver
-// (reqwest) behind a simple, WASM-boundary-compatible API.
-// Gadgets construct their own `Http` instance in `enable()`,
-// similar to how `SqlStorage` is used for per-gadget databases.
+// (reqwest) behind a small API. The `http` capability of a
+// gadget sends its requests through it.
 //
 // The `website_metadata` submodule builds on the HTTP layer
 // to provide a shared, cached website metadata service
