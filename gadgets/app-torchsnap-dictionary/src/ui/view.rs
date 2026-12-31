@@ -232,14 +232,9 @@ fn hit_key(hit: &Hit) -> String {
 
 /// The entries of `ids`, as the database holds them, parsed.
 fn load_entries(db: &SqlHandle, ids: &[i64]) -> Result<Vec<Entry>, crate::sql::SqlError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let placeholders = vec!["?"; ids.len()].join(", ");
-    let params: Vec<SqlValue> = ids.iter().map(|id| SqlValue::Integer(*id)).collect();
     let rows = db.query(
-        &format!("SELECT id, line, de, en FROM entry WHERE id IN ({placeholders})"),
-        &params,
+        "SELECT id, line, de, en FROM entry WHERE id IN (SELECT value FROM json_each(?1))",
+        &[SqlValue::list(ids.iter().copied())],
     )?;
     Ok(rows
         .iter()

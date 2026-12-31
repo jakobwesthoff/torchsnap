@@ -127,17 +127,11 @@ fn every_query_of_the_latency_check_answers_in_under_twenty_milliseconds() {
         // The rows of the first screen: 20 entries read and rendered.
         let query = Query::new(typed).expect("the query has a key");
         let started = Instant::now();
-        let ids: Vec<SqlValue> = result
-            .hits
-            .iter()
-            .take(20)
-            .map(|hit| SqlValue::Integer(hit.entry_id))
-            .collect();
-        let placeholders = vec!["?"; ids.len()].join(", ");
+        let ids = SqlValue::list(result.hits.iter().take(20).map(|hit| hit.entry_id));
         let rows = db
             .query(
-                &format!("SELECT id, line, de, en FROM entry WHERE id IN ({placeholders})"),
-                &ids,
+                "SELECT id, line, de, en FROM entry WHERE id IN (SELECT value FROM json_each(?1))",
+                &[ids],
             )
             .expect("the entries read");
         for hit in result.hits.iter().take(20) {
