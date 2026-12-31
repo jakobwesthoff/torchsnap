@@ -6,8 +6,9 @@
 //!
 //! The page opens one session per item while its gadget is enabled and
 //! ends it when the gadget goes off or the page is left. While the gadget
-//! does not run, as during its start, the item waits and asks again at the
-//! next change of the page's source.
+//! does not run, as during its start, the item shows nothing and asks again
+//! at the next change of the page's source. A view of a crashed gadget ends
+//! with a line that says so and is not opened again (ADR 115).
 //!
 //! The tree the session sends is drawn by the renderer the launcher uses,
 //! through the same owner and keyboard (`crate::views`). The host judged the
@@ -183,10 +184,7 @@ impl PageView {
             }
             Err(refused) => {
                 block.awaits_start = refused == OpenRefused::Closed;
-                // A gadget that is merely starting is nothing to report.
-                if !block.awaits_start || self.source.start_failed(cx) {
-                    block.error = Some(refusal_text(&block.view, &refused));
-                }
+                block.error = refusal_text(&block.view, &refused);
             }
         }
         self.views.insert(pos, block);
@@ -255,16 +253,21 @@ impl PageView {
             ViewMessage::Ended { reason, .. } => {
                 block.session = None;
                 match reason {
-                    // The gadget's run ended, not just this view. The host
-                    // may start the gadget again by itself, so the item
-                    // waits for it as for any start.
-                    EndReason::Crashed | EndReason::Disabled => block.awaits_start = true,
+                    EndReason::Crashed => {
+                        block.error = Some("The gadget stopped working.".to_owned());
+                    }
+                    // The page can open a view just before the host stops
+                    // the gadget's run, so the item waits for the next one.
+                    EndReason::Disabled => {
+                        block.awaits_start = true;
+                        // The next run may have started before this message
+                        // arrived.
+                        self.sync_views(cx);
+                    }
                     EndReason::Failed => {
                         block.error = Some("The view could not continue.".to_owned());
                     }
                 }
-                // The new run may have started before this message arrived.
-                self.sync_views(cx);
             }
         }
         cx.notify();
@@ -459,13 +462,15 @@ impl PageView {
     }
 }
 
-/// What a refusal to open a view tells the page.
-fn refusal_text(view: &str, refused: &OpenRefused) -> String {
+/// What a refusal to open a view tells the page. A gadget that does not run
+/// is nothing to report here: it is starting, or the page's banner says why
+/// it failed.
+fn refusal_text(view: &str, refused: &OpenRefused) -> Option<String> {
     match refused {
-        OpenRefused::NoSuchView(_) => format!("The gadget has no view \"{view}\"."),
-        OpenRefused::Closed => "The gadget is not running.".to_owned(),
+        OpenRefused::NoSuchView(_) => Some(format!("The gadget has no view \"{view}\".")),
+        OpenRefused::Closed => None,
         OpenRefused::AlreadyOpen | OpenRefused::TooMany { .. } => {
-            "The gadget has too many views open.".to_owned()
+            Some("The gadget has too many views open.".to_owned())
         }
     }
 }

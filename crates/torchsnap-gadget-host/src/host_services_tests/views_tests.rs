@@ -244,8 +244,13 @@ fn a_views_declared_prefix_is_known_while_its_gadget_runs() {
 #[test]
 fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     let mut fixture = fixture();
-    let gadget = Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v "))]));
+    let gadget = Arc::new(
+        MockGadget::new("notes")
+            .with_views(&[("list", Some("v "))])
+            .with_sessions(),
+    );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.add_gadget(Arc::new(MockGadget::new("ending")));
     fixture.host.initialize_and_start();
     let sink = || tokio::sync::mpsc::unbounded_channel().0;
     let host = &fixture.host;
@@ -263,10 +268,16 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
         host.open_view(&gid("notes"), view_request("nope"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::NoSuchView("nope".into()))
     );
+    // Without sessions, as while a gadget's run ends, the views it lists no
+    // longer say what it has.
+    assert_eq!(
+        host.open_view(&gid("ending"), view_request("nope"), sink()),
+        Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed)
+    );
     assert_eq!(
         host.open_view(&gid("notes"), view_request("list"), sink()),
         Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed),
-        "the mock runs no sessions"
+        "the mock's sessions open none"
     );
     assert_eq!(
         host.open_view(&gid("ghost"), view_request("list"), sink()),

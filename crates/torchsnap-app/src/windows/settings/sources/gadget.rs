@@ -87,10 +87,6 @@ impl PageSource for GadgetSource {
         Some((self.id.clone(), Arc::clone(self.gadgets.read(cx).port())))
     }
 
-    fn start_failed(&self, cx: &App) -> bool {
-        self.gadgets.read(cx).enable_failure(&self.id).is_some()
-    }
-
     fn enabled(&self, cx: &App) -> bool {
         self.gadgets.read(cx).is_enabled(&self.id, cx)
     }

@@ -77,6 +77,7 @@ pub(super) struct MockGadget {
     enabled: bool,
     prefixes: Vec<String>,
     views: Vec<torchsnap_gadget_ui::ViewInfo>,
+    has_sessions: bool,
     searches: std::sync::atomic::AtomicUsize,
     /// `search` panics from this call on, counted from 1.
     panics_from_search: Option<usize>,
@@ -95,6 +96,7 @@ impl MockGadget {
             enabled: true,
             prefixes: vec![],
             views: vec![],
+            has_sessions: false,
             searches: std::sync::atomic::AtomicUsize::new(0),
             panics_from_search: None,
             panics_in_entries: false,
@@ -119,6 +121,13 @@ impl MockGadget {
                 torchsnap_gadget_ui::ViewInfo::new(*name, prefix.map(str::to_owned), false)
             })
             .collect();
+        self
+    }
+
+    /// The gadget has view sessions, as one whose run takes calls. They
+    /// open none.
+    pub(super) fn with_sessions(mut self) -> Self {
+        self.has_sessions = true;
         self
     }
 
@@ -171,6 +180,77 @@ impl MockGadget {
     }
 }
 
+/// The sessions of a `MockGadget`: it opens none, so no call finds one.
+struct NoSessions;
+
+impl torchsnap_gadget_services::host_api::views::ViewSessions for NoSessions {
+    fn open(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::OpenView,
+        _: torchsnap_gadget_services::host_api::views::ViewSink,
+    ) -> Result<
+        torchsnap_gadget_services::host_api::views::SessionId,
+        torchsnap_gadget_services::host_api::views::OpenRefused,
+    > {
+        Err(torchsnap_gadget_services::host_api::views::OpenRefused::Closed)
+    }
+
+    fn send(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::SessionId,
+        _: torchsnap_gadget_services::host_api::views::UiEvent,
+        _: Option<UserStamp>,
+    ) -> Option<u64> {
+        None
+    }
+
+    fn close(&self, _: torchsnap_gadget_services::host_api::views::SessionId) {}
+
+    fn want_excerpt(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::SessionId,
+        _: torchsnap_gadget_services::host_api::views::CollectionExcerpt,
+    ) {
+    }
+
+    fn activate(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::SessionId,
+        _: u64,
+        _: &str,
+        _: torchsnap_ui_kit::Slot,
+        _: UserStamp,
+    ) -> Option<torchsnap_gadget_services::host_api::views::Activated> {
+        None
+    }
+
+    fn report_painted(&self, _: torchsnap_gadget_services::host_api::views::SessionId, _: u64) {}
+
+    fn open_link(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::SessionId,
+        _: u64,
+        _: &str,
+        _: usize,
+        _: UserStamp,
+    ) -> Result<
+        torchsnap_gadget_ui::link::ValidLink,
+        torchsnap_gadget_services::host_api::views::LinkRefused,
+    > {
+        Err(torchsnap_gadget_services::host_api::views::LinkRefused::NotOpen)
+    }
+
+    fn dismiss(
+        &self,
+        _: torchsnap_gadget_services::host_api::views::SessionId,
+        _: u64,
+        _: &str,
+        _: UserStamp,
+    ) -> Option<u64> {
+        None
+    }
+}
+
 impl Gadget for MockGadget {
     fn id(&self) -> &GadgetId {
         &self.id
@@ -190,6 +270,12 @@ impl Gadget for MockGadget {
 
     fn views(&self) -> Arc<[torchsnap_gadget_ui::ViewInfo]> {
         Arc::from(self.views.as_slice())
+    }
+
+    fn view_sessions(
+        &self,
+    ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
+        self.has_sessions.then(|| Arc::new(NoSessions) as _)
     }
 
     fn entries(&self) -> Arc<[CatalogEntry]> {

@@ -470,8 +470,8 @@ impl FakeGadgets {
         self.lock().settings_view_refusal = Some(refusal);
     }
 
-    /// Refuses every `open_settings_view` as `Closed`, as the host does
-    /// for a gadget that does not run.
+    /// Refuses every `open_settings_view` as `Closed` and fails every
+    /// `stats`, as the host does for a gadget that does not run.
     pub fn stop_gadgets(&self) {
         self.lock().not_running = true;
     }
@@ -565,10 +565,16 @@ impl GadgetsPort for FakeGadgets {
     fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let mut state = self.lock();
         state.calls.push(format!("stats {id} {item}"));
-        let reply = state
-            .stats
-            .get_mut(&format!("{id} {item}"))
-            .and_then(VecDeque::pop_front);
+        let reply = if state.not_running {
+            Some(Reply::Ready(Err(PortError::new(
+                "The gadget did not answer",
+            ))))
+        } else {
+            state
+                .stats
+                .get_mut(&format!("{id} {item}"))
+                .and_then(VecDeque::pop_front)
+        };
         answered(
             reply,
             StatsTree::from(torchsnap_ui_kit::primitives::DivProps::default()),

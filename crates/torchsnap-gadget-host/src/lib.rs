@@ -2410,6 +2410,9 @@ impl GadgetHost {
     > {
         use torchsnap_gadget_services::host_api::views::OpenRefused;
         let slot = self.active_slot(gadget).ok_or(OpenRefused::Closed)?;
+        // A run that ends gives up its sessions before the views it listed,
+        // so the sessions are asked for first.
+        let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
         if !slot
             .gadget
             .views()
@@ -2423,7 +2426,6 @@ impl GadgetHost {
                 OpenRefused::Closed
             });
         }
-        let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
         sessions.open(request, sink)
     }
 

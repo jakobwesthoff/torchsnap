@@ -1230,7 +1230,7 @@ pub(crate) fn launcher_with_notes() -> (
 /// Waits until a gadget runs and routes `prefix`. `start_gadgets` starts
 /// each gadget on a blocking thread of its own, so under load a test could
 /// route a query or open the view before the gadget had started, and saw
-/// `Route::Plain` or `NoSuchView`.
+/// `Route::Plain` or `OpenRefused::Closed`.
 pub(crate) fn wait_until_the_prefix_routes(launcher: &CoreLauncher, prefix: &str) {
     wait_until(
         "the gadget started",

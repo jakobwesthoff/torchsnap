@@ -90,12 +90,6 @@ pub trait PageSource {
         None
     }
 
-    /// Whether what the page's views belong to failed to start, so a view
-    /// that cannot open stays shut.
-    fn start_failed(&self, _cx: &App) -> bool {
-        false
-    }
-
     /// False greys the whole page, as for a disabled gadget.
     fn enabled(&self, cx: &App) -> bool;
 

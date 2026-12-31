@@ -51,9 +51,6 @@ pub(super) struct StatsBlock {
     tree: Option<Arc<StatsTree>>,
     error: Option<String>,
     loading: bool,
-    /// A load was started at some point, so a page shown while its
-    /// gadget is off loads once the gadget is on.
-    requested: bool,
     task: Option<Task<()>>,
 }
 
@@ -65,7 +62,6 @@ impl PageView {
         let loading = self.source.stats(&source.clone(), cx);
         let block = self.stats.entry(pos).or_default();
         block.loading = true;
-        block.requested = true;
         // A load that is still running is replaced and so dropped: the
         // newest answer is the one that shows.
         block.task = Some(cx.spawn(async move |this, cx| {
@@ -109,14 +105,21 @@ impl PageView {
         positions
     }
 
-    /// Starts the first load of every stats block that never had one. A
-    /// disabled gadget cannot answer, so its blocks wait until it is on.
+    /// Loads every stats block that never had a load or whose last one
+    /// failed, as with a gadget that had not started yet. A disabled gadget
+    /// cannot answer, so its blocks wait until it is on. Runs when the page's
+    /// source changes.
     pub(super) fn load_missing_stats(&mut self, cx: &mut Context<Self>) {
         if !self.source.enabled(cx) {
             return;
         }
         for pos in self.stats_positions() {
-            if !self.stats.get(&pos).is_some_and(|block| block.requested) {
+            // A block exists from its first load on.
+            if self
+                .stats
+                .get(&pos)
+                .is_none_or(|block| !block.loading && block.error.is_some())
+            {
                 self.load_stats(pos, cx);
             }
         }

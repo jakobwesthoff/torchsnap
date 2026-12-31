@@ -335,42 +335,104 @@ fn a_view_item_of_a_gadget_that_starts_waits_for_it_and_then_opens(cx: &mut Test
 }
 
 #[gpui::test]
-fn a_view_item_of_a_gadget_that_failed_to_start_says_it_is_not_running(cx: &mut TestAppContext) {
+fn the_view_of_a_crashed_gadget_says_so_and_is_not_opened_again(cx: &mut TestAppContext) {
     let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
-    gadgets.stop_gadgets();
     let mut rig = open_view_page(gadgets.clone(), cx);
 
-    gadgets.set_failures([("bangs", "no network")]);
+    end_the_view(&gadgets, EndReason::Crashed);
+    rig.cx.run_until_parked();
+    gadgets.run_gadgets();
     rig.cx.run_until_parked();
 
+    assert_eq!(gadgets.open_settings_views(), 0);
     assert!(rig.has(VIEW_LINE));
 }
 
 #[gpui::test]
-fn a_view_item_opens_again_when_the_host_restarts_its_crashed_gadget(cx: &mut TestAppContext) {
+fn a_view_opened_just_before_its_gadget_stops_opens_again_on_the_next_run(cx: &mut TestAppContext) {
     let gadgets = FakeGadgets::new(vec![bundled("bangs", "Bangs")]);
     let mut rig = open_view_page(gadgets.clone(), cx);
-    let crashed = gadgets
+    // Off and on again before the host has heard of either: the page opens
+    // its view on the run that is about to stop.
+    rig.switch_gadget(false);
+    rig.switch_gadget(true);
+    let old = gadgets
         .settings_view_session("statistics")
         .expect("the view is open");
 
-    // The sessions end once the crashed instance is gone.
+    end_the_view(&gadgets, EndReason::Disabled);
+    rig.cx.run_until_parked();
+    assert_eq!(gadgets.open_settings_views(), 0);
+    assert!(!rig.has(VIEW_LINE));
+
+    gadgets.run_gadgets();
+    rig.cx.run_until_parked();
+    let new = gadgets
+        .settings_view_session("statistics")
+        .expect("the view opens again");
+    assert_ne!(new.id, old.id);
+}
+
+/// Ends the open view as the host does when its gadget's run ends: the
+/// gadget counts as not running from then on.
+fn end_the_view(gadgets: &FakeGadgets, reason: EndReason) {
+    let session = gadgets
+        .settings_view_session("statistics")
+        .expect("the view is open");
     gadgets.stop_gadgets();
     gadgets.send_to_settings_view(
         "statistics",
         ViewMessage::Ended {
-            session: crashed.id,
-            reason: EndReason::Crashed,
+            session: session.id,
+            reason,
         },
     );
-    rig.cx.run_until_parked();
-    assert_eq!(gadgets.open_settings_views(), 0);
-    assert!(!rig.has(VIEW_LINE), "the gadget starts again");
+}
+
+// =========================================================
+// A stats item and the gadget's start
+// =========================================================
+
+const STATS_LINE: &str = "stats-error-0-1";
+
+#[gpui::test]
+fn stats_that_met_a_starting_gadget_load_once_it_runs(cx: &mut TestAppContext) {
+    let mut rig = open_page(&[("enabled.bangs", json!(false))], |_| {}, cx);
+    let gadgets = rig.gadgets.clone();
+
+    gadgets.stop_gadgets();
+    rig.switch_gadget(true);
+    assert!(rig.has(STATS_LINE), "the gadget cannot answer yet");
 
     gadgets.run_gadgets();
     rig.cx.run_until_parked();
-    let again = gadgets
-        .settings_view_session("statistics")
-        .expect("the view opens again");
-    assert_ne!(again.id, crashed.id);
+    assert!(!rig.has(STATS_LINE));
+}
+
+#[gpui::test]
+fn failed_stats_are_asked_again_only_after_a_change_from_outside(cx: &mut TestAppContext) {
+    let refuse = |gadgets: &FakeGadgets| {
+        for _ in 0..2 {
+            gadgets.script_stats(
+                "bangs",
+                "settings_stats",
+                Err(PortError::new("no database")),
+            );
+        }
+    };
+    let mut rig = open_page(&[], refuse, cx);
+    let asked = |rig: &Rig| {
+        rig.gadgets
+            .calls()
+            .iter()
+            .filter(|call| *call == "stats bangs settings_stats")
+            .count()
+    };
+    assert_eq!(asked(&rig), 1);
+    assert!(rig.has(STATS_LINE));
+
+    rig.gadgets.announce();
+    rig.cx.run_until_parked();
+    assert_eq!(asked(&rig), 2);
+    assert!(rig.has(STATS_LINE), "a running gadget's error still shows");
 }

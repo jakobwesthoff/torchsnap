@@ -651,7 +651,7 @@ fn the_end_of_the_session_says_so_and_takes_its_tree_away(cx: &mut TestAppContex
         "recent",
         ViewMessage::Ended {
             session: session.id,
-            reason: EndReason::Failed,
+            reason: EndReason::Crashed,
         },
     );
     assert!(rig.has("view-error-0-0"));
