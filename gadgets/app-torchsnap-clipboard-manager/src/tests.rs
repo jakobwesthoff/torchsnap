@@ -32,3 +32,14 @@ fn strings_are_the_ones_settings_lists() {
 fn the_gadget_starts_with_its_manifest() {
     testing::start::<ClipboardGadget>().expect("the gadget starts");
 }
+
+#[test]
+fn the_history_may_grow_to_4_gib() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.toml");
+    let text = std::fs::read_to_string(path).expect("the manifest is readable");
+
+    let storage = Manifest::parse(&text).expect("the manifest parses").storage;
+
+    let sql = storage.and_then(|storage| storage.sql).expect("a database");
+    assert_eq!(sql.database_bytes(), 4 * 1024 * 1024 * 1024);
+}

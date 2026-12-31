@@ -18,13 +18,39 @@ pub const MAX_INDEX_CHARS: usize = 128_000;
 /// The most characters of a text a title shows.
 const MAX_TITLE_CHARS: usize = 40;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClipFormat {
     Text,
     Files,
     Html,
     Rtf,
     Image,
+}
+
+impl ClipFormat {
+    /// The name the database has for the format, in its rows and in the
+    /// keys of its blobs.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClipFormat::Text => "text",
+            ClipFormat::Files => "files",
+            ClipFormat::Html => "html",
+            ClipFormat::Rtf => "rtf",
+            ClipFormat::Image => "image",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            ClipFormat::Text,
+            ClipFormat::Files,
+            ClipFormat::Html,
+            ClipFormat::Rtf,
+            ClipFormat::Image,
+        ]
+        .into_iter()
+        .find(|format| format.name() == name)
+    }
 }
 
 /// The part of a copy its description is made of. A format the

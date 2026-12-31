@@ -21,3 +21,11 @@ bring_to_front_on_paste = true
 [shortcuts.open-clipboard]
 label = "Open Clipboard History"
 default = "CmdOrCtrl+Shift+V"
+
+# The history holds the copies themselves, pictures included. Past this size
+# the oldest entries make room. Do not make it much smaller: the host keeps
+# 1 % of it free of blobs, and the search index of a new copy has to fit in
+# there.
+[storage.sql]
+max-size = "4 GiB"
+migrations = ["migrations/001_init.sql"]

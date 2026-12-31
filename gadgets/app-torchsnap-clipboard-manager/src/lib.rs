@@ -5,9 +5,13 @@
 //! The clipboard history, as a gadget.
 
 mod describe;
+mod history;
 mod markup;
+mod record;
 mod search;
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 
