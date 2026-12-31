@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use super::*;
 use crate::ports::launcher::{LauncherPort, Route, SearchMessage, SourcedEntry};
+use crate::test_support::built_gadgets::{Edge, build_for_test};
 use crate::test_support::clipboard_history::CLIPBOARD;
 use crate::test_support::local_services::{Page, Site};
-use crate::test_support::wasm_gadgets::{Edge, build_for_test};
 
 /// How long a test waits for the next message of a gadget.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -145,7 +145,7 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
 #[test]
 fn a_gadget_without_a_build_keeps_the_launcher_from_starting_with_it() {
     let gadget =
-        crate::test_support::wasm_gadgets::WasmGadget::bundled("no-such-gadget", Edge::Host);
+        crate::test_support::built_gadgets::BuiltGadget::bundled("no-such-gadget", Edge::Host);
 
     let error = gadget.err().expect("no such gadget is staged");
 
@@ -167,7 +167,7 @@ fn a_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to_run(
         &manifest,
         &[("changed_type_gadget.wasm", &component)],
     );
-    let stale = WasmGadget::at(
+    let stale = BuiltGadget::at(
         "changed-type-gadget",
         archive,
         Edge::Host,

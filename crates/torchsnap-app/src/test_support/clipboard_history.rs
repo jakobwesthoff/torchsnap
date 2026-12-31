@@ -11,8 +11,8 @@ use std::ops::ControlFlow;
 use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{ClipContent, ClipboardChange, ContentOrigin};
 
+use super::built_gadgets::{BuiltGadget, Edge};
 use super::gadget_launcher::GadgetLauncher;
-use super::wasm_gadgets::{Edge, WasmGadget};
 
 /// The bundled gadget that keeps what the user copies.
 pub const CLIPBOARD: &str = "app-torchsnap-clipboard-manager";
@@ -32,7 +32,7 @@ pub fn copy_history(
     fake: &Fake,
     mut history: Vec<SeededCopy>,
 ) -> Result<(), String> {
-    let database = WasmGadget::bundled(CLIPBOARD, Edge::Host)?
+    let database = BuiltGadget::bundled(CLIPBOARD, Edge::Host)?
         .database(gadgets.workspace())
         .map_err(|error| format!("{error:#}"))?;
     // The gadget hears of copies only once it has started and its watch is

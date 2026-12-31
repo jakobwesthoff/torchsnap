@@ -14,12 +14,12 @@ use std::sync::Arc;
 use serde_json::json;
 
 use crate::ports::launcher::{SearchMessage, SourcedEntry};
+use crate::test_support::built_gadgets::{BuiltGadget, Edge};
 use crate::test_support::clipboard_history::CLIPBOARD;
 use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::local_services::{
     Network, Page, Site, TORCHSNAP_FAVICON, ZeroTierService,
 };
-use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
 /// The title torchsnap.app gives itself, as the site served it on
@@ -43,7 +43,7 @@ const ZEROTIER_TOKEN: &str = "made-up-token-for-the-docs";
 
 /// Awake, with Amphetamine running and no session.
 pub(super) fn awake() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-awake",
         Edge::Amphetamine,
     )?]))
@@ -51,7 +51,7 @@ pub(super) fn awake() -> Result<Setup, String> {
 
 /// The Torchsnap Commands gadget, which reaches nothing while it only answers.
 pub(super) fn commands() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-builtin-commands",
         Edge::Host,
     )?]))
@@ -60,7 +60,7 @@ pub(super) fn commands() -> Result<Setup, String> {
 /// The System Commands gadget, which only lists what the made-up system
 /// offers.
 pub(super) fn system_commands() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-system-commands",
         Edge::Host,
     )?]))
@@ -68,7 +68,7 @@ pub(super) fn system_commands() -> Result<Setup, String> {
 
 /// App Launcher, which lists the apps of the scene's made-up system.
 pub(super) fn app_launcher() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-launcher",
         Edge::Host,
     )?]))
@@ -82,13 +82,13 @@ pub(super) fn apps_and_panes() -> Result<Setup, String> {
     setup.gadgets.extend(system_preferences()?.gadgets);
     setup
         .gadgets
-        .push(WasmGadget::bundled(CLIPBOARD, Edge::Host)?);
+        .push(BuiltGadget::bundled(CLIPBOARD, Edge::Host)?);
     Ok(setup)
 }
 
 /// System Settings, which lists the panes of the scene's made-up system.
 pub(super) fn system_preferences() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-system-preferences",
         Edge::Host,
     )?]))
@@ -98,7 +98,10 @@ pub(super) fn system_preferences() -> Result<Setup, String> {
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
     Ok(Setup {
-        gadgets: vec![WasmGadget::bundled("app-torchsnap-bangs", Edge::NoNetwork)?],
+        gadgets: vec![BuiltGadget::bundled(
+            "app-torchsnap-bangs",
+            Edge::NoNetwork,
+        )?],
         site: Some(Arc::new(
             Site::serve(Vec::new()).map_err(|error| format!("{error:#}"))?,
         )),
@@ -123,7 +126,7 @@ pub(super) fn open_url() -> Result<Setup, String> {
     }])
     .map_err(|error| format!("{error:#}"))?;
     Ok(Setup {
-        gadgets: vec![WasmGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
+        gadgets: vec![BuiltGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
         site: Some(Arc::new(site)),
         ..Setup::default()
     })
@@ -137,7 +140,7 @@ pub(super) fn zerotier() -> Result<Setup, String> {
         port: daemon.port(),
     };
     Ok(Setup {
-        gadgets: vec![WasmGadget::packed("app-torchsnap-zerotier", edge)?],
+        gadgets: vec![BuiltGadget::packed("app-torchsnap-zerotier", edge)?],
         settings: vec![(
             "gadgets.app-torchsnap-zerotier.manual_token",
             json!(ZEROTIER_TOKEN),

@@ -36,8 +36,8 @@ use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::Platform;
 
+use super::built_gadgets::{self, BuiltGadget};
 use super::local_services::Site;
-use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launchables::PlatformLaunchables;
 use crate::adapters::launcher::CoreLauncher;
@@ -53,7 +53,7 @@ const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 /// What a launcher runs and what it runs over.
 #[derive(Default)]
 pub struct Setup {
-    pub gadgets: Vec<WasmGadget>,
+    pub gadgets: Vec<BuiltGadget>,
     /// The websites the metadata service finds. Without a site it fetches
     /// from the internet, as the app does.
     pub site: Option<Arc<Site>>,
@@ -66,7 +66,7 @@ pub struct Setup {
 
 impl Setup {
     /// The setup that runs `gadgets` and adds nothing from outside.
-    pub fn of(gadgets: impl IntoIterator<Item = WasmGadget>) -> Self {
+    pub fn of(gadgets: impl IntoIterator<Item = BuiltGadget>) -> Self {
         Self {
             gadgets: gadgets.into_iter().collect(),
             ..Self::default()
@@ -270,7 +270,7 @@ impl GadgetLauncher {
         )
         .context("create the WASM runtime")?;
         for gadget in &gadgets {
-            wasm_gadgets::register(
+            built_gadgets::register(
                 &mut host,
                 &context,
                 &runtime,

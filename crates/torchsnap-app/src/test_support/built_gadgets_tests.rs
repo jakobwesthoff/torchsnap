@@ -28,7 +28,7 @@ fn hosts_api() -> String {
 fn a_gadget_without_a_build_is_an_error_that_names_the_command_to_run() {
     let missing = Path::new("/no/such/folder/calculator.torchsnap").to_path_buf();
 
-    let Err(error) = WasmGadget::at(
+    let Err(error) = BuiltGadget::at(
         "calculator",
         missing,
         Edge::Host,
@@ -52,7 +52,7 @@ fn a_gadget_without_a_build_is_an_error_that_names_the_command_to_run() {
 fn a_build_for_another_gadget_api_fails_at_once_and_names_the_command_to_run() {
     let (_folder, archive) = archive_for_api("0.1");
 
-    let Err(error) = WasmGadget::at(
+    let Err(error) = BuiltGadget::at(
         "calculator",
         archive,
         Edge::Host,
@@ -75,7 +75,7 @@ fn a_build_that_is_no_archive_is_an_error_that_names_the_command_to_run() {
     let archive = folder.path().join("calculator.torchsnap");
     std::fs::write(&archive, b"not a zip").expect("the file is written");
 
-    let Err(error) = WasmGadget::at("calculator", archive, Edge::Host, "just bundle-gadget x")
+    let Err(error) = BuiltGadget::at("calculator", archive, Edge::Host, "just bundle-gadget x")
     else {
         panic!("a file that is no archive is not loaded");
     };
@@ -87,7 +87,7 @@ fn a_build_that_is_no_archive_is_an_error_that_names_the_command_to_run() {
 fn a_gadget_with_a_build_is_found_where_it_lies() {
     let (_folder, archive) = archive_for_api(&hosts_api());
 
-    let found = WasmGadget::at(
+    let found = BuiltGadget::at(
         "calculator",
         archive.clone(),
         Edge::NoNetwork,
@@ -103,8 +103,8 @@ fn a_gadget_with_a_build_is_found_where_it_lies() {
 
 #[test]
 fn the_bundled_and_the_packed_builds_lie_in_their_own_folders() {
-    let bundled = WasmGadget::bundled("no-such-gadget", Edge::Host);
-    let packed = WasmGadget::packed("no-such-gadget", Edge::Host);
+    let bundled = BuiltGadget::bundled("no-such-gadget", Edge::Host);
+    let packed = BuiltGadget::packed("no-such-gadget", Edge::Host);
 
     let bundled = bundled.err().expect("no such gadget is staged");
     let packed = packed.err().expect("no such gadget is packed");
@@ -122,7 +122,7 @@ fn the_bundled_and_the_packed_builds_lie_in_their_own_folders() {
 
 #[test]
 fn a_test_without_a_build_skips_when_builds_are_not_required() {
-    let missing = WasmGadget::at(
+    let missing = BuiltGadget::at(
         "calculator",
         PathBuf::from("/no/such/calculator.torchsnap"),
         Edge::Host,
@@ -135,7 +135,7 @@ fn a_test_without_a_build_skips_when_builds_are_not_required() {
 #[test]
 #[should_panic(expected = "calculator has no build: /no/such/calculator.torchsnap")]
 fn a_test_without_a_build_fails_when_builds_are_required() {
-    let missing = WasmGadget::at(
+    let missing = BuiltGadget::at(
         "calculator",
         PathBuf::from("/no/such/calculator.torchsnap"),
         Edge::Host,
@@ -149,7 +149,7 @@ fn a_test_without_a_build_fails_when_builds_are_required() {
 fn a_test_with_a_build_runs_whether_or_not_builds_are_required() {
     let (_folder, archive) = archive_for_api(&hosts_api());
     for required in [false, true] {
-        let found = WasmGadget::at("calculator", archive.clone(), Edge::Host, "x");
+        let found = BuiltGadget::at("calculator", archive.clone(), Edge::Host, "x");
 
         assert!(build_or_skip(found, required).is_some());
     }

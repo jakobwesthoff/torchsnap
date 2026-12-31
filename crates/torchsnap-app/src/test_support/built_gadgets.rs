@@ -59,7 +59,7 @@ pub enum Edge {
 }
 
 /// A gadget's build and how its edges are replaced.
-pub struct WasmGadget {
+pub struct BuiltGadget {
     pub id: &'static str,
     /// The gadget's archive, or the folder of a fixture.
     path: PathBuf,
@@ -73,7 +73,7 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-impl WasmGadget {
+impl BuiltGadget {
     /// A gadget of `gadgets/bundled.toml` as `just stage-bundled-gadgets`
     /// stages it. A gadget without a build is an error that says what to
     /// run: the pictures of a gadget must come from its build, and one
@@ -198,12 +198,12 @@ fn open_source(path: &Path) -> anyhow::Result<Arc<dyn GadgetSource + Send + Sync
 /// the gadgets first and sets `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which
 /// makes a missing build fail the test, so a build step that left nothing
 /// behind cannot pass as a run that loaded no gadget.
-pub fn build_for_test(id: &'static str, edge: Edge) -> Option<WasmGadget> {
+pub fn build_for_test(id: &'static str, edge: Edge) -> Option<BuiltGadget> {
     let required = std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() == Ok("1");
-    build_or_skip(WasmGadget::bundled(id, edge), required)
+    build_or_skip(BuiltGadget::bundled(id, edge), required)
 }
 
-fn build_or_skip(build: Result<WasmGadget, String>, required: bool) -> Option<WasmGadget> {
+fn build_or_skip(build: Result<BuiltGadget, String>, required: bool) -> Option<BuiltGadget> {
     match build {
         Ok(gadget) => Some(gadget),
         Err(why) if required => panic!("{why}"),
@@ -242,7 +242,7 @@ pub fn register(
     runtime: &Arc<WasmRuntime>,
     registry: &mut GadgetSources,
     workspace: &Path,
-    gadget: &WasmGadget,
+    gadget: &BuiltGadget,
 ) -> anyhow::Result<()> {
     let id = gadget.id;
     let source = open_source(&gadget.path).with_context(|| format!("open the build of {id}"))?;
@@ -402,5 +402,5 @@ fn make_executable(_program: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-#[path = "wasm_gadgets_tests.rs"]
+#[path = "built_gadgets_tests.rs"]
 mod tests;

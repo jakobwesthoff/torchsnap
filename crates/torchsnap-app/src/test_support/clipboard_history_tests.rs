@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use super::*;
 use crate::ports::launcher::{OpenView, ViewMessage};
+use crate::test_support::built_gadgets::build_for_test;
 use crate::test_support::gadget_launcher::Setup;
-use crate::test_support::wasm_gadgets::build_for_test;
 
 /// How long a test waits for the next tree of the history.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -71,7 +71,7 @@ fn a_seeded_history_is_as_old_as_it_says_newest_first_and_keeps_every_format() {
 
     copy_history(&gadgets, &fake, vec![text_copy("newer", 1), both]).expect("the history is kept");
 
-    let database = WasmGadget::bundled(CLIPBOARD, Edge::Host)
+    let database = BuiltGadget::bundled(CLIPBOARD, Edge::Host)
         .expect("the build exists")
         .database(gadgets.workspace())
         .expect("the gadget's database opens");

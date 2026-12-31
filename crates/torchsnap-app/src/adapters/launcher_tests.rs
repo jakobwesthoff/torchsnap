@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ports::launcher::ResultSource;
+use crate::test_support::built_gadgets::{self, BuiltGadget};
 use crate::test_support::hits;
 use crate::test_support::ids::{address, gid};
-use crate::test_support::wasm_gadgets::{self, WasmGadget};
 use std::sync::LazyLock;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -1204,8 +1204,8 @@ pub(crate) fn launcher_with_fixtures(
             .expect("the runtime builds");
             let runtime = Arc::new(runtime);
             for name in names {
-                let gadget = WasmGadget::fixture(name).expect("the fixture opens");
-                wasm_gadgets::register(host, context, &runtime, registry, workspace, &gadget)
+                let gadget = BuiltGadget::fixture(name).expect("the fixture opens");
+                built_gadgets::register(host, context, &runtime, registry, workspace, &gadget)
                     .expect("the fixture registers");
             }
         },

@@ -402,7 +402,7 @@ fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
 
 #[test]
 fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
         return;
@@ -425,7 +425,7 @@ fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
 
 #[test]
 fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
         return;
@@ -443,7 +443,7 @@ fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
 
 #[test]
 fn the_system_settings_scene_finds_the_sound_pane() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-system-preferences", Edge::Host).is_none() {
         return;
@@ -462,7 +462,7 @@ fn the_system_settings_scene_finds_the_sound_pane() {
 
 #[test]
 fn the_commands_scene_finds_quit_without_a_system() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-builtin-commands", Edge::Host).is_none() {
         return;
@@ -502,7 +502,7 @@ fn a_scene_that_needs_the_systems_icons_is_skipped_where_there_are_none() {
 
 #[test]
 fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
         return;
@@ -523,7 +523,7 @@ fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
 
 #[test]
 fn a_scene_whose_icon_cannot_be_drawn_fails_naming_the_app() {
-    use crate::test_support::wasm_gadgets::{Edge, build_for_test};
+    use crate::test_support::built_gadgets::{Edge, build_for_test};
 
     if build_for_test("app-torchsnap-launcher", Edge::Host).is_none() {
         return;
@@ -845,16 +845,16 @@ fn the_pictures_ages_list_as_minutes_so_the_hour_of_the_day_cannot_change_them()
 
 #[test]
 fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
-    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+    let Some(_) = crate::test_support::built_gadgets::build_for_test(
         "app-torchsnap-calculator",
-        crate::test_support::wasm_gadgets::Edge::Host,
+        crate::test_support::built_gadgets::Edge::Host,
     ) else {
         return;
     };
     let gadgets = views::start(&views::GADGET_CALCULATOR).expect("the scene's gadgets start");
-    let calculator = crate::test_support::wasm_gadgets::WasmGadget::bundled(
+    let calculator = crate::test_support::built_gadgets::BuiltGadget::bundled(
         "app-torchsnap-calculator",
-        crate::test_support::wasm_gadgets::Edge::Host,
+        crate::test_support::built_gadgets::Edge::Host,
     )
     .expect("the build exists");
     let database = calculator
@@ -901,9 +901,9 @@ fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
 /// stays the same.
 #[test]
 fn the_calendar_scene_opens_the_gadgets_month_behind_its_prefix() {
-    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+    let Some(_) = crate::test_support::built_gadgets::build_for_test(
         "app-torchsnap-calendar",
-        crate::test_support::wasm_gadgets::Edge::Host,
+        crate::test_support::built_gadgets::Edge::Host,
     ) else {
         return;
     };
@@ -1086,9 +1086,9 @@ fn an_answer_with_only_an_inline_view_is_settled() {
 
 #[test]
 fn the_calculator_picture_shows_the_calculators_own_result() {
-    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+    let Some(_) = crate::test_support::built_gadgets::build_for_test(
         "app-torchsnap-calculator",
-        crate::test_support::wasm_gadgets::Edge::Host,
+        crate::test_support::built_gadgets::Edge::Host,
     ) else {
         return;
     };
@@ -1114,9 +1114,9 @@ fn the_calculator_picture_shows_the_calculators_own_result() {
 
 #[test]
 fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_picture() {
-    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+    let Some(_) = crate::test_support::built_gadgets::build_for_test(
         "app-torchsnap-bangs",
-        crate::test_support::wasm_gadgets::Edge::NoNetwork,
+        crate::test_support::built_gadgets::Edge::NoNetwork,
     ) else {
         return;
     };

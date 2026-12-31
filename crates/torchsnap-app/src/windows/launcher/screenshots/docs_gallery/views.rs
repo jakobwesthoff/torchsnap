@@ -19,10 +19,10 @@ use super::rows::{LauncherCapture, card_picture, launcher_capture};
 use super::scene_launcher::{self, SceneLauncher};
 use super::system_fixture::{SystemFixture, SystemSource};
 use super::*;
+use crate::test_support::built_gadgets::{BuiltGadget, Edge};
 use crate::test_support::clipboard_history::{CLIPBOARD, SeededCopy};
 use crate::test_support::gadget_launcher::Setup;
 use crate::test_support::screenshots::write_site;
-use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
 use torchsnap_platform::ClipContent;
 
 /// How the picture's view opens.
@@ -166,28 +166,28 @@ fn seed_short_clipboard_history(gadgets: &SceneLauncher) -> Result<(), String> {
 }
 
 pub(super) fn calculator_setup() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-calculator",
         Edge::Host,
     )?]))
 }
 
 pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-emoji-picker",
         Edge::Host,
     )?]))
 }
 
 pub(super) fn calendar_setup() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(
+    Ok(Setup::of([BuiltGadget::bundled(
         "app-torchsnap-calendar",
         Edge::Host,
     )?]))
 }
 
 fn clipboard_setup() -> Result<Setup, String> {
-    Ok(Setup::of([WasmGadget::bundled(CLIPBOARD, Edge::Host)?]))
+    Ok(Setup::of([BuiltGadget::bundled(CLIPBOARD, Edge::Host)?]))
 }
 
 // =========================================================
@@ -241,7 +241,7 @@ fn seed_calculator_history(gadgets: &SceneLauncher) -> Result<(), String> {
             .map_err(|error| format!("copy the result of {expression}: {error}"))?;
     }
 
-    let calculator = WasmGadget::bundled("app-torchsnap-calculator", Edge::Host)?;
+    let calculator = BuiltGadget::bundled("app-torchsnap-calculator", Edge::Host)?;
     let database = calculator
         .database(gadgets.workspace())
         .map_err(|error| format!("{error:#}"))?;
