@@ -19,6 +19,7 @@
 // `torchsnap_gadget_sql::confine`).
 // =========================================================
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -694,12 +695,14 @@ pub(super) fn query_map_looking<T>(
 ///   syntax error from `IN ()`.
 ///
 /// Non-list params pass through unchanged. If no `List` params are
-/// present, the SQL string is returned as-is (no allocation).
-fn expand_params(sql: &str, params: &[SqlValue]) -> Result<(String, Vec<SqlValue>), ParamError> {
-    // Fast path: skip allocation when no List params exist.
+/// present, the SQL and the params are borrowed, with no allocation.
+fn expand_params<'a>(
+    sql: &'a str,
+    params: &'a [SqlValue],
+) -> Result<(Cow<'a, str>, Cow<'a, [SqlValue]>), ParamError> {
     let has_list = params.iter().any(|p| matches!(p, SqlValue::List(_)));
     if !has_list {
-        return Ok((sql.to_string(), params.to_vec()));
+        return Ok((Cow::Borrowed(sql), Cow::Borrowed(params)));
     }
 
     let mut expanded_sql = String::with_capacity(sql.len() + 32);
@@ -753,7 +756,7 @@ fn expand_params(sql: &str, params: &[SqlValue]) -> Result<(String, Vec<SqlValue
         }
     }
 
-    Ok((expanded_sql, flat_params))
+    Ok((Cow::Owned(expanded_sql), Cow::Owned(flat_params)))
 }
 
 /// Parameters that cannot be bound to the statement they came with.

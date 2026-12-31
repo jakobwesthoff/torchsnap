@@ -150,37 +150,43 @@ fn a_statement_with_too_few_params_fails_with_the_cause() {
 
 #[test]
 fn expand_params_no_lists() {
-    let (sql, params) = expand_params(
-        "SELECT * FROM t WHERE a = ? AND b = ?",
-        &[SqlValue::from(1i64), SqlValue::from("x")],
-    )
-    .expect("expands");
+    let given = [SqlValue::from(1i64), SqlValue::from("x")];
+    let (sql, params) =
+        expand_params("SELECT * FROM t WHERE a = ? AND b = ?", &given).expect("expands");
     assert_eq!(sql, "SELECT * FROM t WHERE a = ? AND b = ?");
     assert_eq!(params.len(), 2);
 }
 
 #[test]
+fn without_a_list_the_sql_and_the_params_are_borrowed() {
+    let params = [SqlValue::from(1i64), SqlValue::from("x")];
+
+    let (sql, flat_params) = expand_params("SELECT ?, ?", &params).expect("expands");
+
+    assert!(matches!(sql, Cow::Borrowed(_)));
+    assert!(matches!(flat_params, Cow::Borrowed(_)));
+}
+
+#[test]
 fn expand_params_with_list() {
-    let (sql, params) = expand_params(
-        "SELECT * FROM t WHERE a = ? AND b IN (?)",
-        &[
-            SqlValue::from("x"),
-            SqlValue::List(vec![
-                SqlValue::from(1i64),
-                SqlValue::from(2i64),
-                SqlValue::from(3i64),
-            ]),
-        ],
-    )
-    .expect("expands");
+    let given = [
+        SqlValue::from("x"),
+        SqlValue::List(vec![
+            SqlValue::from(1i64),
+            SqlValue::from(2i64),
+            SqlValue::from(3i64),
+        ]),
+    ];
+    let (sql, params) =
+        expand_params("SELECT * FROM t WHERE a = ? AND b IN (?)", &given).expect("expands");
     assert_eq!(sql, "SELECT * FROM t WHERE a = ? AND b IN (?, ?, ?)");
     assert_eq!(params.len(), 4);
 }
 
 #[test]
 fn expand_params_empty_list() {
-    let (sql, _params) = expand_params("SELECT * FROM t WHERE a IN (?)", &[SqlValue::List(vec![])])
-        .expect("expands");
+    let given = [SqlValue::List(vec![])];
+    let (sql, _params) = expand_params("SELECT * FROM t WHERE a IN (?)", &given).expect("expands");
     assert_eq!(sql, "SELECT * FROM t WHERE a IN (NULL)");
 }
 
