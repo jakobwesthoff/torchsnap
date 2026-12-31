@@ -270,6 +270,11 @@ fn instance() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     instance_within(64 * MIB)
 }
 
+/// A memory limit a few blobs of the fixture's 128 KiB fill.
+fn small_instance() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
+    instance_within(2 * MIB)
+}
+
 fn search(instance: &WasmGadgetInstance, query: &str) -> anyhow::Result<()> {
     instance
         .search(query, None, SearchOrder::of_a_first_search())
@@ -285,19 +290,19 @@ fn a_gadget_makes_and_reads_blobs() {
 
 #[test]
 fn a_gadget_that_keeps_making_blobs_reaches_its_memory_limit() {
-    let (_runtime, instance) = instance();
+    let (_runtime, instance) = small_instance();
 
-    let error = search(&instance, "hold").expect_err("64 MiB of blobs do not fit");
+    let error = search(&instance, "hold").expect_err("2 MiB of blobs do not fit");
 
     assert!(
-        format!("{error:#}").contains("grew past its memory limit of 64 MiB"),
+        format!("{error:#}").contains("grew past its memory limit of 2 MiB"),
         "{error:#}"
     );
 }
 
 #[test]
 fn a_dropped_blob_gives_its_room_back() {
-    let (_runtime, instance) = instance();
+    let (_runtime, instance) = small_instance();
 
     search(&instance, "cycle").expect("one blob at a time fits");
 }
@@ -313,10 +318,12 @@ fn the_end_of_an_instance_drains_its_blobs() {
     assert!(instance.with_state_mut(|state| state.blob_reps.is_empty()));
 }
 
+// The content has to exceed the memory limit, and an instance needs about
+// 1 MiB to run, so the test writes 2 MiB and copies them.
 #[test]
 fn a_gadget_stores_more_than_its_memory_holds() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let (_runtime, instance) = instance_within(16 * MIB);
+    let (_runtime, instance) = instance_within(3 * MIB / 2);
     instance.set_sql_storage(
         GuestDatabase::open(
             &dir.path().join("storage.sqlite3"),
@@ -332,7 +339,7 @@ fn a_gadget_stores_more_than_its_memory_holds() {
         .expect("open database"),
     );
 
-    search(&instance, "store").expect("64 MiB pass through an instance of 16 MiB");
+    search(&instance, "store").expect("2 MiB pass through an instance of 1.5 MiB");
 
     instance.clear_caps();
 }

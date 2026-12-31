@@ -349,7 +349,7 @@ fn dropping_a_writer_in_a_call_that_is_turned_off_ends_the_call() {
     let appended = done(HostBlobWriter::append(
         &mut gadget.state,
         writer,
-        vec![0; 1024 * 1024],
+        b"abc".to_vec(),
     ));
     assert_eq!(appended, Answer::Done);
     gadget.turn_off();

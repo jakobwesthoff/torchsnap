@@ -102,31 +102,40 @@ fn assert_round_trip(length: usize, piece: usize) {
     );
 }
 
+// The lengths lie around one and two chunks, so this test and the ones below
+// that cross a chunk hold MiBs, all of them in memory.
 #[test]
 fn content_of_any_size_comes_back_however_it_was_written() {
-    for length in [0, 1, MIB - 1, MIB, MIB + 1, 3 * MIB + MIB / 2] {
-        for piece in [1, 8 * 1024, 5 * MIB] {
-            assert_round_trip(length, piece);
-        }
+    for (length, piece) in [
+        (0, 1),
+        (1, 1),
+        (MIB - 1, 8 * 1024),
+        (MIB, MIB),
+        (MIB + 1, 8 * 1024),
+        // One piece of several chunks, and pieces that end inside one.
+        (2 * MIB + 1, 3 * MIB),
+        (2 * MIB + 1, 700_000),
+    ] {
+        assert_round_trip(length, piece);
     }
 }
 
 #[test]
 fn a_read_touches_only_the_chunks_it_covers() {
     let mut conn = gadget_connection();
-    let bytes = content(4 * MIB);
-    put(&mut conn, "key", &bytes, 5 * MIB).expect("put");
+    let bytes = content(2 * MIB + 1);
+    put(&mut conn, "key", &bytes, 3 * MIB).expect("put");
     let blob = find(&mut conn, "key").expect("stored");
     private(&mut conn, |conn| {
         Ok(conn.execute(
-            "UPDATE main.torchsnap_blob_chunk SET data = x'00' WHERE position IN (0, 3)",
+            "UPDATE main.torchsnap_blob_chunk SET data = x'00' WHERE position IN (0, 2)",
             [],
         )?)
     });
 
-    let part = read(&mut conn, blob, MIB as u64 + 7, 2 * MIB - 7).expect("still there");
+    let part = read(&mut conn, blob, MIB as u64 + 7, MIB - 7).expect("still there");
 
-    assert!(part == bytes[MIB + 7..3 * MIB]);
+    assert!(part == bytes[MIB + 7..2 * MIB]);
 }
 
 #[test]
@@ -191,7 +200,7 @@ fn an_unfinished_blob_is_not_found_and_discard_removes_it() {
 #[test]
 fn delete_removes_row_and_chunks_and_tells_whether_there_was_one() {
     let mut conn = gadget_connection();
-    put(&mut conn, "key", &content(2 * MIB), MIB).expect("put");
+    put(&mut conn, "key", &content(MIB + 1), MIB).expect("put");
 
     assert!(delete(&mut conn, "key"));
     assert_eq!(rows(&mut conn), (0, 0));
@@ -203,7 +212,7 @@ fn delete_removes_the_chunks_with_foreign_keys_off() {
     let mut conn = gadget_connection();
     conn.execute_batch("PRAGMA foreign_keys = OFF")
         .expect("a gadget may switch them off");
-    put(&mut conn, "key", &content(2 * MIB), MIB).expect("put");
+    put(&mut conn, "key", &content(MIB + 1), MIB).expect("put");
 
     delete(&mut conn, "key");
 
@@ -223,7 +232,7 @@ fn a_blob_deleted_while_it_is_written_leaves_no_chunk() {
         delete(&mut conn, "key");
 
         let appended =
-            with_private_tables(&mut conn, |conn| writer.append(conn, &content(2 * MIB)));
+            with_private_tables(&mut conn, |conn| writer.append(conn, &content(MIB + 1)));
         let finished = with_private_tables(&mut conn, |conn| writer.finish(conn));
 
         appended.expect_err("the blob is gone");
@@ -256,10 +265,10 @@ fn free_pages(conn: &mut Connection) -> u64 {
 #[test]
 fn a_write_stops_at_the_reserve_and_leaves_room_to_delete() {
     let mut conn = gadget_connection();
-    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 8 * MIB as u64))
+    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 4 * MIB as u64))
         .expect("bound the database");
-    // 8 MiB in pages of 4 KiB.
-    assert_eq!(max_pages(&mut conn), 2048);
+    // 4 MiB in pages of 4 KiB.
+    assert_eq!(max_pages(&mut conn), 1024);
     conn.execute_batch("BEGIN").expect("begin");
     let mut stored = 0;
     let full = loop {
@@ -267,7 +276,7 @@ fn a_write_stops_at_the_reserve_and_leaves_room_to_delete() {
             Ok(()) => stored += 1,
             Err(error) => break error,
         }
-        assert!(stored < 8, "8 MiB hold no 8 blobs of 1 MiB");
+        assert!(stored < 4, "4 MiB hold no 4 blobs of 1 MiB");
     };
 
     assert_eq!(failure(&full), SqlFailure::Full);
@@ -283,13 +292,13 @@ fn a_write_stops_at_the_reserve_and_leaves_room_to_delete() {
 #[test]
 fn a_writer_whose_append_failed_cannot_finish() {
     let mut conn = gadget_connection();
-    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 4 * MIB as u64))
+    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 3 * MIB as u64))
         .expect("bound the database");
-    put(&mut conn, "old", &content(MIB), MIB).expect("put");
+    put(&mut conn, "old", &content(64 * 1024), MIB).expect("put");
     let max_pages = max_pages(&mut conn);
     let mut writer = private(&mut conn, |conn| Writer::create(conn, max_pages, "key"));
 
-    let appended = with_private_tables(&mut conn, |conn| writer.append(conn, &content(4 * MIB)));
+    let appended = with_private_tables(&mut conn, |conn| writer.append(conn, &content(2 * MIB)));
     delete(&mut conn, "old");
     let again = with_private_tables(&mut conn, |conn| writer.append(conn, b"a"));
     let finished = with_private_tables(&mut conn, |conn| writer.finish(conn));
@@ -320,7 +329,7 @@ fn fill_to_the_reserve(conn: &mut Connection) {
 #[test]
 fn a_finish_that_fails_leaves_the_key_free() {
     let mut conn = gadget_connection();
-    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 4 * MIB as u64))
+    crate::size::as_host(&mut conn, |conn| crate::size::bound(conn, 2 * MIB as u64))
         .expect("bound the database");
     fill_to_the_reserve(&mut conn);
 
@@ -384,7 +393,7 @@ fn creating_the_tables_again_keeps_the_blobs() {
 #[test]
 fn a_vacuum_with_blobs_keeps_them() {
     let mut conn = gadget_connection();
-    let bytes = content(2 * MIB);
+    let bytes = content(MIB + 1);
     put(&mut conn, "gone", &bytes, MIB).expect("put");
     put(&mut conn, "kept", &bytes, MIB).expect("put");
     delete(&mut conn, "gone");

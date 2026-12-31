@@ -338,6 +338,7 @@ impl Transaction<'_> {
     pub fn create_blob(&self, key: &str) -> Result<BlobWriter<'_>, SqlError> {
         Ok(BlobWriter {
             inner: self.inner.create_blob(key)?,
+            call_bytes: APPEND_CALL_BYTES,
             _transaction: PhantomData,
         })
     }
@@ -376,12 +377,14 @@ const APPEND_CALL_BYTES: usize = BATCH_CALL_BYTES;
 /// [`Write`]: io::Write
 pub struct BlobWriter<'transaction> {
     inner: host::BlobWriter,
+    /// What one `append` takes at most.
+    call_bytes: usize,
     _transaction: PhantomData<&'transaction ()>,
 }
 
 impl io::Write for BlobWriter<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let piece = &bytes[..bytes.len().min(APPEND_CALL_BYTES)];
+        let piece = &bytes[..bytes.len().min(self.call_bytes)];
         self.inner
             .append(piece)
             .map_err(|error| io::Error::other(SqlError::from(error)))?;

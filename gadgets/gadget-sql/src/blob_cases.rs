@@ -18,7 +18,7 @@ use Step::{
 };
 
 /// The size bound of the database of a case.
-pub const DATABASE_BYTES: u64 = 4 * 1024 * 1024;
+pub const DATABASE_BYTES: u64 = 3 * 512 * 1024;
 
 /// One call of a gadget.
 #[derive(Debug, Clone, Copy)]
@@ -151,7 +151,7 @@ pub const CASES: &[Case] = &[
         name: "a failed append removes the blob and frees its key",
         steps: &[
             (Create("a"), Done),
-            (AppendZeros(8 * 1024 * 1024), Fails("full")),
+            (AppendZeros(1024 * 1024), Fails("full")),
             (Create("a"), Done),
             (Finish, Done),
             (Commit, Done),
@@ -168,7 +168,7 @@ pub const CASES: &[Case] = &[
     Case {
         name: "a database that rows filled into the reserve takes no blob",
         steps: &[
-            (Fill(3_300_000), Done),
+            (Fill(600_000), Done),
             (Create("a"), Fails("full")),
             (Put("a", b""), Fails("full")),
         ],
@@ -198,7 +198,7 @@ pub const CASES: &[Case] = &[
         name: "a database without room leaves the transaction to make some",
         steps: &[
             (Put("small", b"x"), Done),
-            (PutZeros("big", 8 * 1024 * 1024), Fails("full")),
+            (PutZeros("big", 1024 * 1024), Fails("full")),
             (Delete("small"), Deleted(true)),
             (Put("small", b"y"), Done),
             (Commit, Done),

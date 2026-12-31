@@ -49,6 +49,15 @@ fn items(database: &GuestDatabase) -> Vec<Vec<SqlValue>> {
         .expect("read the items")
 }
 
+/// Bounds whose caller gives the statement up after `wait`, as the deadline
+/// passed all but `wait` of the grace ago.
+fn given_up_in(wait: Duration) -> StatementBounds {
+    StatementBounds {
+        deadline: Instant::now() - (super::ABORT_GRACE - wait),
+        ..bounds_in(LONG)
+    }
+}
+
 /// A read whose job notes in `ran` that it ran.
 fn noting_read(
     database: &GuestDatabase,
@@ -116,6 +125,8 @@ fn turning_the_gadget_off_ends_a_waiting_read() {
 
     let answer = std::thread::scope(|scope| {
         scope.spawn(|| {
+            // The read offers no moment to wait for. These 20 ms let it
+            // start to wait before the gadget is turned off.
             std::thread::sleep(Duration::from_millis(20));
             abort.store(true, Ordering::SeqCst);
         });
@@ -172,7 +183,7 @@ fn a_read_at_a_given_up_database_is_gone() {
     let database = open_in(&dir);
     let (_release, held) = mpsc::channel();
     database
-        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .run_held(given_up_in(Duration::from_millis(100)), held)
         .expect_err("the held job is given up");
 
     let answer = noting_read(&database, &read_bounds_in(LONG), &Arc::default());
@@ -193,7 +204,7 @@ fn a_waiting_read_of_a_database_given_up_meanwhile_is_gone() {
     let answer = std::thread::scope(|scope| {
         scope.spawn(|| {
             database
-                .run_held(bounds_in(Duration::from_millis(100)), given_up)
+                .run_held(given_up_in(Duration::from_millis(100)), given_up)
                 .expect_err("the held job is given up");
         });
         noting_read(

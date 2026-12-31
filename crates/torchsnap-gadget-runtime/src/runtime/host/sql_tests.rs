@@ -1243,23 +1243,30 @@ use crate::runtime::limits::{CallClass, GuestLimits};
 use crate::runtime::slow::{Ended, SlowCallReport};
 use wasmtime::Store;
 
-/// A state on a database that a VACUUM shrinks, and the handle's rep.
-fn state_with_free_pages(dir: &tempfile::TempDir) -> (GadgetState, u32) {
+/// Rows enough for a VACUUM to pass the interval of SQLite instructions in
+/// which the host looks for a limit or a turn-off. A VACUUM of 400 rows is
+/// looked at once, one of 200 rows never.
+const ROWS: u32 = 1_000;
+
+/// A state on a database of `rows` rows of 512 bytes with half of them
+/// deleted, so that a VACUUM shrinks it, and the handle's rep.
+fn state_with_free_pages(dir: &tempfile::TempDir, rows: u32) -> (GadgetState, u32) {
     let mut state = state_with_sql_storage(items_storage(dir));
     let rep = open_handle(&mut state).rep();
     state
         .execute_ok(
             handle(rep),
-            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000) \
-             INSERT INTO items (name) SELECT printf('%.*c', 512, 'x') FROM n"
-                .to_string(),
+            format!(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+                 INSERT INTO items (name) SELECT printf('%.*c', 512, 'x') FROM n"
+            ),
             vec![],
         )
         .expect("fill");
     state
         .execute_ok(
             handle(rep),
-            "DELETE FROM items WHERE id > 2000".to_string(),
+            format!("DELETE FROM items WHERE id > {}", rows / 2),
             vec![],
         )
         .expect("empty half of it");
@@ -1283,7 +1290,7 @@ fn item_count(state: &mut GadgetState, rep: u32) -> usize {
 /// `CallTiming::begin` starts one.
 fn vacuum_in_a_call_without_time(class: CallClass) -> (Result<(), String>, u64, u64) {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let (mut state, _rep) = state_with_free_pages(&dir);
+    let (mut state, _rep) = state_with_free_pages(&dir, ROWS);
     let before = database_bytes(&state);
     // A call that can be turned off, as every instance's is.
     state.budget.abort_handle();
@@ -1337,7 +1344,7 @@ fn a_vacuum_in_a_teardown_call_keeps_the_call_s_time_limit() {
 #[test]
 fn a_turn_off_stops_a_vacuum_and_keeps_the_data() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let (mut state, rep) = state_with_free_pages(&dir);
+    let (mut state, rep) = state_with_free_pages(&dir, ROWS);
     in_a_call_of(&mut state, std::time::Duration::from_secs(60));
     state.budget.abort_handle().set();
 
@@ -1348,15 +1355,19 @@ fn a_turn_off_stops_a_vacuum_and_keeps_the_data() {
         .expect_err("the gadget is turned off");
     // The next call is not turned off, so it can look.
     state.budget = CallBudget::new(std::time::Duration::from_millis(5));
-    assert_eq!(item_count(&mut state, rep), 2000);
+    assert_eq!(item_count(&mut state, rep), ROWS as usize / 2);
 }
 
 #[test]
 fn after_a_vacuum_the_call_still_ends_at_its_limit() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let (mut state, rep) = state_with_free_pages(&dir);
+    // Four times the rows of the other VACUUM tests: the check below compares
+    // the time the clock was held with the time of the whole call, and what
+    // the host does around a short VACUUM can be more than half of it on a
+    // loaded machine.
+    let (mut state, rep) = state_with_free_pages(&dir, 4 * ROWS);
     state.budget.abort_handle();
-    let limit = std::time::Duration::from_millis(500);
+    let limit = std::time::Duration::from_millis(100);
     in_a_call_of(&mut state, limit);
     let started = std::time::Instant::now();
 

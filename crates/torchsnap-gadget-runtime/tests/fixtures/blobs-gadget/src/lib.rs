@@ -43,6 +43,10 @@ impl LifecycleGuest for BlobsGadget {
 
 const MIB: usize = 1024 * 1024;
 
+/// The content of each blob of `hold` and `cycle`, and how many they make.
+const BLOB_BYTES: usize = 128 * 1024;
+const BLOBS: usize = 16;
+
 thread_local! {
     /// The blobs the gadget keeps open beyond a call.
     static KEPT: RefCell<Vec<Blob>> = const { RefCell::new(Vec::new()) };
@@ -69,14 +73,15 @@ fn roundtrip() {
     ));
 }
 
-/// Writes 64 MiB into the database from one buffer of 1 MiB, copies the
+/// Writes 2 MiB into the database from one buffer of 64 KiB, copies the
 /// stored blob to a second key and reads the end of the copy.
 fn store() {
-    const PIECES: usize = 64;
+    const PIECES: usize = 32;
+    const PIECE: usize = 64 * 1024;
     let database = sql_storage::connection().expect("the database is open");
     let transaction = database.begin(BeginMode::Immediate).expect("begin");
     let writer = transaction.create_blob("written").expect("create");
-    let mut piece = vec![0; MIB];
+    let mut piece = vec![0; PIECE];
     for number in 0..PIECES {
         piece.fill(number as u8);
         writer.append(&piece).expect("append");
@@ -95,7 +100,7 @@ fn store() {
         .open_blob("copied")
         .expect("open")
         .expect("the copy is there");
-    assert_eq!(copy.size_bytes(), (PIECES * MIB) as u64);
+    assert_eq!(copy.size_bytes(), (PIECES * PIECE) as u64);
     let end = copy
         .read_at(copy.size_bytes() - 2, 8)
         .expect("the blob reads");
@@ -113,16 +118,16 @@ impl QueryGuest for BlobsGadget {
         match request.query.as_str() {
             "roundtrip" => roundtrip(),
             // One buffer for every blob, so the gadget's own memory holds
-            // 8 MiB and the rest of what it takes is the blobs'.
+            // one of them and the rest of what it takes is the blobs'.
             "hold" => {
-                let bytes = vec![0; 8 * MIB];
-                for _ in 0..8 {
+                let bytes = vec![0; BLOB_BYTES];
+                for _ in 0..BLOBS {
                     keep(Blob::new(&bytes));
                 }
             }
             "cycle" => {
-                let bytes = vec![0; 8 * MIB];
-                for _ in 0..20 {
+                let bytes = vec![0; BLOB_BYTES];
+                for _ in 0..BLOBS {
                     drop(Blob::new(&bytes));
                 }
             }

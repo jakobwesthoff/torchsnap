@@ -6,13 +6,13 @@ directly, without the SDK. Its `search` runs one case per query:
 
 - `roundtrip` makes a blob, reads it in parts and asks for more than one
   read gives.
-- `hold` makes blobs of 8 MiB and keeps every one, so it runs into its
+- `hold` makes blobs of 128 KiB and keeps every one, so it runs into its
   memory limit.
 - `cycle` makes the same blobs but drops each one, so it stays below the
   limit.
 - `keep` keeps one small blob, so a test can end the instance while a
   handle is open.
-- `store` writes 64 MiB into the database from one buffer, copies the
+- `store` writes 2 MiB into the database from one small buffer, copies the
   stored blob and reads the copy, so the test can bound the instance's
   memory far below the content.
 

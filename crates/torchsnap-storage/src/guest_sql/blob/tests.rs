@@ -56,9 +56,18 @@ fn open_in(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
     open_with(dir, DatabaseLimits::GADGET)
 }
 
-/// Limits under which a few MiB fill the database.
+/// Bounds whose caller gives the statement up after `wait`, as the deadline
+/// passed all but `wait` of the grace ago.
+fn given_up_in(wait: Duration) -> StatementBounds {
+    StatementBounds {
+        deadline: Instant::now() - (super::super::ABORT_GRACE - wait),
+        ..bounds()
+    }
+}
+
+/// Limits under which the first chunk of a blob fits and the second does not.
 const SMALL: DatabaseLimits = DatabaseLimits {
-    max_bytes: 4 * MIB as u64,
+    max_bytes: 3 * MIB as u64,
     ..DatabaseLimits::GADGET
 };
 
@@ -170,10 +179,11 @@ impl<F: Fn(usize) -> Result<Vec<u8>, BlobError> + Send + Sync> Blob for Scripted
 // Storing and reading
 // =========================================================
 
+// Over 1 MiB, the host's chunk, so that a read crosses two chunks.
 #[test]
 fn a_stored_blob_is_there_after_the_database_opened_again() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let bytes = content(2 * MIB + MIB / 2);
+    let bytes = content(MIB + 2);
     let database = open_in(&dir);
     let transaction = begin(&database);
     put(&database, transaction, "key", &bytes);
@@ -215,7 +225,7 @@ fn a_blob_of_a_rolled_back_transaction_is_gone() {
 fn a_stored_blob_is_copied_to_another_key_of_its_database() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    let bytes = content(3 * MIB);
+    let bytes = content(16);
     let transaction = begin(&database);
     put(&database, transaction, "from", &bytes);
     let from = stored(&database, "from").expect("stored");
@@ -227,11 +237,13 @@ fn a_stored_blob_is_copied_to_another_key_of_its_database() {
     assert_eq!(whole(&*stored(&database, "to").expect("copied")), bytes);
 }
 
+// The second append is over 1 MiB, the host's chunk, so that it goes to the
+// database in two jobs.
 #[test]
 fn a_blob_written_in_pieces_is_found_once_it_is_finished() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    let bytes = content(2 * MIB + 10);
+    let bytes = content(MIB + 11);
     let transaction = begin(&database);
     let mut writer = database
         .create_blob(transaction, "key", bounds())
@@ -280,7 +292,7 @@ fn a_deleted_blob_is_overwritten_in_its_file() {
     let secret = b"deleted-blob-71fa";
     let database = open_in(&dir);
     let transaction = begin(&database);
-    put(&database, transaction, "key", &secret.repeat(100_000));
+    put(&database, transaction, "key", &secret.repeat(1_000));
     commit(&database, transaction);
     drop(database);
     assert!(in_the_closed_file(&dir, secret));
@@ -314,8 +326,8 @@ fn assert_nothing_stored(
 fn a_put_whose_source_fails_stores_nothing_and_keeps_the_transaction() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    let source = Scripted::new(3 * MIB as u64, |read| match read {
-        1 => Ok(content(MIB)),
+    let source = Scripted::new(32, |read| match read {
+        1 => Ok(content(16)),
         _ => Err(BlobError::Gone),
     });
     let transaction = begin(&database);
@@ -354,8 +366,8 @@ fn a_put_stops_before_the_next_read_once_the_gadget_is_turned_off() {
     let database = open_in(&dir);
     let abort = Arc::new(AtomicBool::new(false));
     let turn_off = Arc::clone(&abort);
-    let source = Scripted::new(8 * MIB as u64, move |read| {
-        turn_off.store(read == 3, Ordering::SeqCst);
+    let source = Scripted::new(2 * MIB as u64, move |read| {
+        turn_off.store(read == 1, Ordering::SeqCst);
         Ok(content(MIB))
     });
     let bounds = StatementBounds {
@@ -367,31 +379,22 @@ fn a_put_stops_before_the_next_read_once_the_gadget_is_turned_off() {
     let put = database.put_blob(transaction, "key", &source, bounds);
 
     assert!(matches!(put, Err(PutBlobError::Stopped)), "{put:?}");
-    assert_eq!(source.reads(), 3);
+    assert_eq!(source.reads(), 1);
     // A call out of time discards nothing.
-    assert_eq!(rows_in_transaction(&database), (1, 3));
+    assert_eq!(rows_in_transaction(&database), (1, 1));
 }
 
 #[test]
-fn a_put_stops_before_the_next_read_once_its_deadline_passed() {
+fn a_put_past_its_deadline_reads_nothing() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    let bounds = bounds_in(Duration::from_secs(2));
-    let deadline = bounds.deadline;
-    let source = Scripted::new(8 * MIB as u64, move |read| {
-        if read == 3 {
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        }
-        Ok(content(MIB))
-    });
+    let source = Scripted::new(8 * 16, |_| Ok(content(16)));
     let transaction = begin(&database);
 
-    let put = database.put_blob(transaction, "key", &source, bounds);
+    let put = database.put_blob(transaction, "key", &source, bounds_in(Duration::ZERO));
 
     assert!(matches!(put, Err(PutBlobError::Stopped)), "{put:?}");
-    assert_eq!(source.reads(), 3);
-    // A call out of time discards nothing.
-    assert_eq!(rows_in_transaction(&database), (1, 3));
+    assert_eq!(source.reads(), 0);
 }
 
 /// A source that waits for its bytes within the bounds it gets and gives up.
@@ -449,11 +452,18 @@ fn a_put_hands_its_source_the_bounds_of_the_call() {
     assert_nothing_stored(&dir, &database, transaction);
 }
 
-/// The write fails, and no time is left to remove the blob.
+/// The write fails, and no time is left to remove the blob. A chunk of 1 MiB
+/// has no room here, so nothing of it is written.
 #[test]
 fn a_failed_append_of_a_call_that_is_out_of_time_is_abandoned() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&dir, SMALL);
+    let database = open_with(
+        &dir,
+        DatabaseLimits {
+            max_bytes: 3 * MIB as u64 / 2,
+            ..DatabaseLimits::GADGET
+        },
+    );
     let transaction = begin(&database);
     let mut writer = database
         .create_blob(transaction, "key", bounds())
@@ -463,7 +473,7 @@ fn a_failed_append_of_a_call_that_is_out_of_time_is_abandoned() {
         ..bounds()
     };
 
-    let appended = writer.append(&turned_off, &content(8 * MIB));
+    let appended = writer.append(&turned_off, &content(MIB));
 
     assert!(
         matches!(appended, Err(GuestSqlError::Abandoned { turned_off: true })),
@@ -496,7 +506,7 @@ fn a_put_whose_source_fails_once_the_call_is_out_of_time_is_stopped() {
 fn a_put_without_room_for_all_of_it_reads_nothing() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_with(&dir, SMALL);
-    let source = Scripted::new(64 * MIB as u64, |_| Ok(content(MIB)));
+    let source = Scripted::new(64 * MIB as u64, |_| Ok(content(16)));
     let transaction = begin(&database);
 
     let put = database.put_blob(transaction, "key", &source, bounds());
@@ -543,7 +553,7 @@ fn a_discarded_writer_leaves_nothing() {
     let mut writer = database
         .create_blob(transaction, "key", bounds())
         .expect("create");
-    writer.append(&bounds(), &content(2 * MIB)).expect("append");
+    writer.append(&bounds(), &content(MIB + 1)).expect("append");
 
     writer.discard(&bounds()).expect("discard");
 
@@ -558,12 +568,12 @@ fn a_dropped_writer_goes_with_the_rollback() {
     let mut writer = database
         .create_blob(transaction, "key", bounds())
         .expect("create");
-    writer.append(&bounds(), &content(2 * MIB)).expect("append");
+    writer.append(&bounds(), &content(MIB + 1)).expect("append");
 
     drop(writer);
 
     // The drop runs no job, so a rollback is not held up by a long delete.
-    assert_eq!(rows_in_transaction(&database), (1, 2));
+    assert_eq!(rows_in_transaction(&database), (1, 1));
     database.rollback(transaction, bounds()).expect("rollback");
     assert_eq!(rows(&dir), (0, 0));
 }
@@ -578,7 +588,7 @@ fn a_discard_by_a_call_that_is_out_of_time_runs_nothing() {
     let mut writer = database
         .create_blob(transaction, "key", bounds())
         .expect("create");
-    writer.append(&bounds(), &content(2 * MIB)).expect("append");
+    writer.append(&bounds(), &content(MIB + 1)).expect("append");
     let turned_off = StatementBounds {
         abort: Some(Arc::new(AtomicBool::new(true))),
         ..bounds()
@@ -594,7 +604,7 @@ fn a_discard_by_a_call_that_is_out_of_time_runs_nothing() {
         ),
         "{discarded:?}"
     );
-    assert_eq!(rows_in_transaction(&database), (1, 2));
+    assert_eq!(rows_in_transaction(&database), (1, 1));
 }
 
 /// A transaction can outlive the call that made its writer.
@@ -603,17 +613,40 @@ fn a_writer_runs_within_the_bounds_of_each_call() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
     let transaction = begin(&database);
-    let mut writer = database
-        .create_blob(transaction, "key", bounds_in(Duration::from_millis(200)))
+    // Past the grace too, so that a job under them is not even sent.
+    let out_of_time = StatementBounds {
+        deadline: Instant::now() - super::super::ABORT_GRACE,
+        ..bounds()
+    };
+    let mut appending = database
+        .create_blob(transaction, "appended", bounds())
         .expect("create");
-    std::thread::sleep(Duration::from_millis(500));
+    let finishing = database
+        .create_blob(transaction, "finished", bounds())
+        .expect("create");
+    // The call that makes this writer has no time left after that.
+    let mut outliving = database
+        .create_blob(transaction, "outlived", bounds_in(Duration::ZERO))
+        .expect("create");
 
-    writer.append(&bounds(), b"abc").expect("append");
-    writer.finish(&bounds()).expect("finish");
+    outliving.append(&bounds(), b"abc").expect("append");
+    outliving.finish(&bounds()).expect("finish");
+    let appended = appending.append(&out_of_time, b"abc");
+    let finished = finishing.finish(&out_of_time);
 
-    assert_eq!(whole(&*stored(&database, "key").expect("stored")), b"abc");
+    for answer in [appended, finished] {
+        assert!(
+            matches!(answer, Err(GuestSqlError::Abandoned { turned_off: false })),
+            "{answer:?}"
+        );
+    }
+    assert_eq!(
+        whole(&*stored(&database, "outlived").expect("stored")),
+        b"abc"
+    );
 }
 
+// Two chunks of 1 MiB, so that one is written before the next finds no room.
 #[test]
 fn a_writer_whose_append_failed_cannot_finish_and_frees_its_key() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -623,7 +656,7 @@ fn a_writer_whose_append_failed_cannot_finish_and_frees_its_key() {
         .create_blob(transaction, "key", bounds())
         .expect("create");
 
-    let appended = writer.append(&bounds(), &content(8 * MIB));
+    let appended = writer.append(&bounds(), &content(2 * MIB));
     // The key is free while the writer still exists.
     put(&database, transaction, "key", b"other");
     let finished = writer.finish(&bounds());
@@ -649,6 +682,8 @@ fn with_slow_chunk_stores(dir: &tempfile::TempDir) {
     .expect("create the trigger");
 }
 
+// The append has to fill a chunk of 1 MiB, or nothing is stored and the
+// trigger does not run.
 #[test]
 fn an_append_given_up_while_it_runs_comes_back_at_once() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -658,9 +693,11 @@ fn an_append_given_up_while_it_runs_comes_back_at_once() {
     let mut writer = database
         .create_blob(transaction, "key", bounds_in(Duration::from_millis(100)))
         .expect("create");
+    // Built before the bounds, whose time runs from the moment they are made.
+    let piece = content(MIB);
     let started = Instant::now();
 
-    let appended = writer.append(&bounds_in(Duration::from_millis(100)), &content(MIB));
+    let appended = writer.append(&given_up_in(Duration::from_millis(100)), &piece);
     let again = writer.append(&bounds(), b"a");
     drop(writer);
 
@@ -673,7 +710,7 @@ fn an_append_given_up_while_it_runs_comes_back_at_once() {
         "{appended:?}"
     );
     assert!(
-        elapsed < Duration::from_secs(2),
+        elapsed < Duration::from_secs(1),
         "came back after {elapsed:?}"
     );
     let refused = again.expect_err("the writer is gone");
@@ -819,7 +856,7 @@ fn a_blob_of_a_given_up_database_is_gone() {
     let blob = stored(&database, "key").expect("stored");
     let (_release, held) = mpsc::channel();
     database
-        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .run_held(given_up_in(Duration::from_millis(100)), held)
         .expect_err("the held job is given up");
 
     let read = blob.read_at(0, 3, &read_bounds());
@@ -859,12 +896,18 @@ fn a_database_at_its_maximum_from_before_gets_the_blob_tables() {
              CREATE TABLE items (name TEXT UNIQUE);
              CREATE TABLE filler (body BLOB);
              PRAGMA user_version = 1;
-             INSERT INTO filler VALUES (zeroblob(4194304));",
+             INSERT INTO filler VALUES (zeroblob(262144));",
         )
         .expect("fill the file");
     }
 
-    let database = open_with(&dir, SMALL);
+    let database = open_with(
+        &dir,
+        DatabaseLimits {
+            max_bytes: 256 * 1024,
+            ..DatabaseLimits::GADGET
+        },
+    );
 
     assert!(stored(&database, "key").is_none());
     assert_eq!(rows(&dir), (0, 0));

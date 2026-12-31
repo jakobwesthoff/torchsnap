@@ -1226,9 +1226,10 @@ fn blob_writes_are_refused_after_sqlite_rolled_the_transaction_back() {
     }
 }
 
+// Over 1 MiB, the host's chunk, so that the blob has two.
 #[test]
 fn a_blob_of_several_chunks_is_stored_and_read_back() {
-    let content: Vec<u8> = (0..5 * 512 * 1024_u32)
+    let content: Vec<u8> = (0..1024 * 1024 + 1_u32)
         .map(|byte| (byte / 7) as u8)
         .collect();
     let db = sql_storage::connection();

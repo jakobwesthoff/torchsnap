@@ -726,20 +726,22 @@ fn a_batch_error_reads_with_its_row_and_its_cause() {
 /// The host stops a gadget that hands it more than 48 MiB in one call, so
 /// the writer hands a large write over in pieces.
 #[test]
-fn a_write_of_20_mib_reaches_the_host_in_pieces_of_at_most_8_mib() {
+fn a_large_write_reaches_the_host_in_pieces() {
     use std::io::Write;
 
     let fakes = crate::testing::fakes();
-    let content: Vec<u8> = (0..20 * 1024 * 1024_u32).map(|byte| byte as u8).collect();
+    let content: Vec<u8> = (0..10_u8).collect();
     let database = connection();
     let transaction = database.begin(BeginMode::Immediate).expect("begin");
     let mut writer = transaction.create_blob("large").expect("create");
+    assert_eq!(writer.call_bytes, 8 * 1024 * 1024);
+    writer.call_bytes = 4;
 
     writer.write_all(&content).expect("write");
     writer.finish().expect("finish");
 
     let calls = fakes.sql_blob_appends();
-    assert_eq!(calls, [8 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024]);
+    assert_eq!(calls, [4, 4, 2]);
     let stored = database.open_blob("large").expect("open").expect("stored");
     assert_eq!(stored.size_bytes(), content.len() as u64);
     let tail = stored.read_at(content.len() as u64 - 4, 4).expect("read");
