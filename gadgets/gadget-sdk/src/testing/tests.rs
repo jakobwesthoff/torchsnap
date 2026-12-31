@@ -792,6 +792,21 @@ fn the_fake_refuses_a_rename_that_makes_an_indexed_table_an_internal_one() {
     );
 }
 
+/// The fake's database is in memory, so the test reads the setting that
+/// overwrites deleted content, not the content.
+#[test]
+fn the_fake_overwrites_deleted_content() {
+    fakes();
+    let connection = host::sql_storage::shared_connection();
+
+    let secure_delete = torchsnap_gadget_sql::size::as_host(&mut connection.borrow_mut(), |conn| {
+        Ok(conn.query_row("PRAGMA secure_delete", [], |row| row.get::<_, i64>(0))?)
+    })
+    .expect("the host reads the pragma");
+
+    assert_eq!(secure_delete, 1);
+}
+
 #[test]
 fn a_vacuum_drops_the_free_pages() {
     fakes();

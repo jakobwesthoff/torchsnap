@@ -12,6 +12,8 @@ Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-gues
 
 Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
+Amended by [117. Overwrite deleted content in gadget databases](0117-overwrite-deleted-content-in-gadget-databases.md)
+
 ## Context
 
 Gadgets need persistent storage. A history needs filtered, sorted and

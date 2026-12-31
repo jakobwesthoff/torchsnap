@@ -20,8 +20,14 @@ is what every connection of `torchsnap-storage` gets: no attached
 databases, no pragmas that reach the whole process, and SQLite's defensive
 mode. `restrict` then adds what only a gadget's connection gets: the
 pragma and function allowlists of `policy`, replacements for the functions
-a gadget may not call (`overrides`), and a limit on how deep triggers may
-nest.
+a gadget may not call (`overrides`), a limit on how deep triggers may
+nest, and `secure_delete`, so that SQLite writes zeros over what the gadget
+deletes.
+
+The zeros reach the database file with SQLite's next checkpoint, its copy
+from the write-ahead log into the file, and until then both can hold the
+deleted content. A copy SQLite left behind when it reorganised a page can
+stay until that page is rewritten or a VACUUM runs.
 
 After the open, both sides run a gadget's work through the same
 functions. `migrate::run` runs its migrations, `statement::prepare_one`

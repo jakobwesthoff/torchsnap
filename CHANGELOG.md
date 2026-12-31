@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its formats. A format beyond that is left out.
 - On macOS, an image a gadget copies goes onto the clipboard as the PNG it is,
   without being encoded again.
+- What a gadget deletes from its database is overwritten with zeros. The zeros
+  reach the database file with SQLite's next checkpoint, its copy from the
+  write-ahead log into the file, and until then both can hold the content. A
+  copy SQLite left behind when it reorganised a page can stay until that page
+  is rewritten or a vacuum runs. A full-text index keeps deleted words until it
+  merges them away, unless the gadget switches on FTS5's `secure-delete` for it.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

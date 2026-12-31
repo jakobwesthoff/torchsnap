@@ -746,6 +746,42 @@ fn a_vacuum_past_its_deadline_stops_and_keeps_the_data() {
 }
 
 // =========================================================
+// Deleted content
+// =========================================================
+
+/// Whether `content` is in the database file of `dir`, whose database is
+/// closed. Closing has copied the WAL back and removed it.
+fn in_the_closed_file(dir: &tempfile::TempDir, content: &str) -> bool {
+    assert!(!dir.path().join("storage.sqlite3-wal").exists());
+    let bytes = std::fs::read(dir.path().join("storage.sqlite3")).expect("read the database");
+    bytes
+        .windows(content.len())
+        .any(|window| window == content.as_bytes())
+}
+
+#[test]
+fn a_gadgets_deleted_row_is_overwritten_in_its_file() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    insert(&database, "deleted-secret-3e8c");
+    insert(&database, "stays");
+    drop(database);
+    assert!(in_the_closed_file(&dir, "deleted-secret-3e8c"));
+
+    let database = open_in(&dir);
+    database
+        .execute(
+            "DELETE FROM items WHERE name <> 'stays'".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("delete");
+    drop(database);
+
+    assert!(!in_the_closed_file(&dir, "deleted-secret-3e8c"));
+}
+
+// =========================================================
 // Opening
 // =========================================================
 
