@@ -79,7 +79,7 @@ fn make_env() -> ShimEnv {
             )
         })))),
         website_metadata: Some(Arc::new(WebsiteMetadataCap::new(svc))),
-        path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(GadgetPaths {
+        path_resolver: Some(Arc::new(PathResolverCap::new(GadgetPaths {
             platform: Arc::new(PlatformPaths {
                 home: std::path::PathBuf::from("/tmp/test-home"),
                 xdg_config: std::path::PathBuf::from("/tmp/test-xdg-config"),
@@ -87,7 +87,7 @@ fn make_env() -> ShimEnv {
             }),
             gadget_data: std::path::PathBuf::from("/tmp/test-gadget-data"),
             gadget_archive: std::path::PathBuf::from("/tmp/test-gadget-archive"),
-        })))),
+        }))),
         ..Default::default()
     });
 

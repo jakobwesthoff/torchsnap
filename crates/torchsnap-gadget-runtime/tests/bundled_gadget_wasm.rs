@@ -361,7 +361,7 @@ fn provision(
                     gadget_data: data.join("gadget-home").join(id),
                     gadget_archive: PathBuf::new(),
                 };
-                caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
+                caps.path_resolver = Some(Arc::new(PathResolverCap::new(paths)));
             }
             // Awake imports `command`, which the gate refuses without a
             // cap. A cap without a rule refuses every command, so the test

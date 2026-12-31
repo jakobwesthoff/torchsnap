@@ -263,7 +263,7 @@ impl GadgetState {
                 })),
             )),
             path_resolver: Some(Arc::new(
-                torchsnap_gadget_services::caps::PathResolverCap::new(Arc::new(
+                torchsnap_gadget_services::caps::PathResolverCap::new(
                     torchsnap_base::paths::GadgetPaths {
                         platform: Arc::new(torchsnap_base::paths::PlatformPaths {
                             home: std::path::PathBuf::from("/tmp/test-home"),
@@ -273,7 +273,7 @@ impl GadgetState {
                         gadget_data: std::path::PathBuf::from("/tmp/test-gadget-data"),
                         gadget_archive: std::path::PathBuf::from("/tmp/test-gadget-archive"),
                     },
-                )),
+                ),
             )),
             ..Default::default()
         });

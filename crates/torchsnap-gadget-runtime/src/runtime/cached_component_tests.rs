@@ -66,7 +66,7 @@ fn test_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
         ))),
         http: Some(Arc::new(HttpCap::new(vec![]))),
         clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
-        path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(
+        path_resolver: Some(Arc::new(PathResolverCap::new(
             torchsnap_base::paths::GadgetPaths {
                 platform: Arc::new(torchsnap_base::paths::PlatformPaths {
                     home: std::path::PathBuf::from("/tmp/test"),
@@ -76,7 +76,7 @@ fn test_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
                 gadget_data: std::path::PathBuf::from("/tmp/test-data"),
                 gadget_archive: std::path::PathBuf::from("/tmp/test-archive"),
             },
-        )))),
+        ))),
         ..Default::default()
     })
 }

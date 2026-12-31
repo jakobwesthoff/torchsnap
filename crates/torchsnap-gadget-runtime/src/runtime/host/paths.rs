@@ -6,9 +6,9 @@
 // Paths host import
 //
 // Resolves `${...}` substitution variables at runtime
-// through `PathResolverCap`, which wraps the shared
-// `PathResolver` trait impl. The same trait is used at
-// manifest-validation time so the two cannot drift apart.
+// through `PathResolverCap`. The cap substitutes through
+// the `PathResolver` trait, as the manifest's patterns are
+// compiled, so the two cannot drift apart.
 // =========================================================
 
 use crate::bindings;

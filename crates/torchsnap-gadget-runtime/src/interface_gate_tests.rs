@@ -33,8 +33,8 @@ fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("WasmRuntime::new")
 }
 
-fn test_paths() -> Arc<torchsnap_base::paths::GadgetPaths> {
-    Arc::new(torchsnap_base::paths::GadgetPaths {
+fn test_paths() -> torchsnap_base::paths::GadgetPaths {
+    torchsnap_base::paths::GadgetPaths {
         platform: Arc::new(torchsnap_base::paths::PlatformPaths {
             home: std::path::PathBuf::from("/tmp/test"),
             xdg_config: std::path::PathBuf::from("/tmp/test/.config"),
@@ -42,7 +42,7 @@ fn test_paths() -> Arc<torchsnap_base::paths::GadgetPaths> {
         }),
         gadget_data: std::path::PathBuf::from("/tmp/test-data"),
         gadget_archive: std::path::PathBuf::from("/tmp/test-archive"),
-    })
+    }
 }
 
 /// Caps with every capability provisioned. Uses minimal
@@ -69,7 +69,7 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
         ))),
         http: Some(Arc::new(HttpCap::new(vec![]))),
         filesystem: Some(Arc::new(
-            FilesystemCap::new(&[], &*paths, &[]).expect("test filesystem cap"),
+            FilesystemCap::new(&[], &paths, &[]).expect("test filesystem cap"),
         )),
         command: Some(Arc::new(CommandCap::from_compiled_rules(
             vec![],

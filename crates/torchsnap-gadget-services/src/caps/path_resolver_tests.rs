@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 
 fn test_gadget_paths() -> GadgetPaths {
@@ -19,10 +20,8 @@ fn test_gadget_paths() -> GadgetPaths {
 }
 
 fn test_cap() -> PathResolverCap {
-    PathResolverCap::new(Arc::new(test_gadget_paths()))
+    PathResolverCap::new(test_gadget_paths())
 }
-
-// ─── Delegation through trait object ──────────────────
 
 #[test]
 fn substitute_resolves_platform_variable() {
@@ -70,29 +69,4 @@ fn substitute_rejects_unterminated_variable() {
     let cap = test_cap();
     let err = cap.substitute_variables("${home").unwrap_err();
     assert!(matches!(err, ResolveError::Unterminated(_)));
-}
-
-// ─── Trait object behavior ────────────────────────────
-
-#[test]
-fn works_with_any_path_resolver_impl() {
-    struct CustomResolver;
-    impl PathResolver for CustomResolver {
-        fn is_recognized(&self, name: &str) -> bool {
-            name == "custom"
-        }
-        fn resolve(&self, name: &str) -> Option<&Path> {
-            if name == "custom" {
-                Some(Path::new("/custom/path"))
-            } else {
-                None
-            }
-        }
-    }
-
-    let cap = PathResolverCap::new(Arc::new(CustomResolver));
-    let custom = cap.substitute_variables("${custom}/x").expect("resolve");
-    assert_eq!(custom, "/custom/path/x");
-    let err = cap.substitute_variables("${home}").unwrap_err();
-    assert!(matches!(err, ResolveError::UnknownVariable(_)));
 }

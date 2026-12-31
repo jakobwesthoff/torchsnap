@@ -1457,7 +1457,7 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .clone()
                         .expect("GadgetPaths built when PathResolver requested");
-                    caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
+                    caps.path_resolver = Some(Arc::new(PathResolverCap::new(paths)));
                 }
             }
         }

@@ -5,30 +5,23 @@
 // =========================================================
 // PathResolverCap
 //
-// Wraps an `Arc<dyn PathResolver>` to provide runtime
-// `${...}` variable resolution as a capability. Gadgets access
-// this through the `paths::resolve` host import.
-//
-// The cap delegates through the `PathResolver` trait — it
-// does not know or care about the concrete type behind the
-// trait object.
+// Runtime `${...}` variable resolution as a capability. Gadgets
+// reach it through the `paths::resolve` host import.
 // =========================================================
 
-use std::sync::Arc;
-
-use torchsnap_base::paths::{PathResolver, ResolveError};
+use torchsnap_base::paths::{GadgetPaths, PathResolver, ResolveError};
 
 pub struct PathResolverCap {
-    resolver: Arc<dyn PathResolver + Send + Sync>,
+    paths: GadgetPaths,
 }
 
 impl PathResolverCap {
-    pub fn new(resolver: Arc<dyn PathResolver + Send + Sync>) -> Self {
-        Self { resolver }
+    pub fn new(paths: GadgetPaths) -> Self {
+        Self { paths }
     }
 
     pub fn substitute_variables(&self, template: &str) -> Result<String, ResolveError> {
-        self.resolver.substitute_variables(template)
+        self.paths.substitute_variables(template)
     }
 }
 
