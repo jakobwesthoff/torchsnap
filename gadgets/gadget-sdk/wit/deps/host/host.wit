@@ -237,19 +237,20 @@ interface sql-storage {
     /// row is a list of column values matching the SELECT's
     /// column order.
     query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
-    /// Rebuild the database without the free pages that deleted
-    /// rows left, so the file shrinks. The host runs SQLite's
-    /// `VACUUM`, which has no time limit: its time counts neither
-    /// against the call's limit nor towards the report of a slow call.
-    /// Turning the gadget off ends the call; a copy back into the file
-    /// that has begun still finishes, and the gadget cannot start again
-    /// until then. In a call that a turn-off or a quit waits for, such
-    /// as `disable`, it keeps to the call's limit.
+    /// Rebuild the database without the free space that deleted rows
+    /// left, so the file shrinks. The host runs SQLite's `VACUUM` for it.
     ///
     /// Call it from `update` or a task, not from `query.answer`, since
     /// the gadget answers nothing while it runs. Fails inside an open
     /// transaction. Takes time and temporary disk space in proportion to
     /// the database.
+    ///
+    /// It has no time limit, and its time doesn't count against the
+    /// call. The exception is a call that a turn-off or a quit waits for,
+    /// such as `disable`, where the call's limit applies. When the user
+    /// turns the gadget off, the call ends. SQLite may still have to
+    /// finish writing the file, and the gadget can't start again before
+    /// that.
     vacuum: func() -> result<_, sql-error>;
   }
 
@@ -1193,12 +1194,12 @@ interface command {
 }
 
 /// ─── Large content ──────────────────────────────────────
-/// Content that a gadget handles without holding it: the host keeps the
-/// bytes and the gadget holds a handle, which it reads in pieces and passes
-/// on to other interfaces.
+/// Content that is too large for a gadget's memory, such as a long text or a
+/// big image. The host keeps the bytes. The gadget gets a blob, a handle that
+/// stands for them, and reads it in pieces.
 ///
-/// Ungated: a gadget gets bytes it could not reach otherwise only from the
-/// interface that hands out the blob.
+/// Needs no permission: a blob holds only what the gadget put into it or what
+/// another interface gave the gadget.
 interface blobs {
   /// Why a read gave no bytes.
   variant blob-error {
@@ -1211,10 +1212,10 @@ interface blobs {
 
   /// A handle to content. Dropping it lets the host free what it held.
   resource blob {
-    /// A blob of bytes the gadget has, for small content. The bytes count
-    /// against the gadget's memory until the blob is dropped, and a gadget
-    /// past its memory limit is stopped. At most 48 MiB, as for all data of
-    /// one call.
+    /// Makes a blob from bytes the gadget has. Use it for small content: the
+    /// bytes count against the gadget's memory until the blob is dropped, and
+    /// the host stops a gadget past its memory limit. One call takes at most
+    /// 48 MiB, as for all data a gadget hands the host.
     constructor(bytes: list<u8>);
     /// The length of the content in bytes.
     size-bytes: func() -> u64;

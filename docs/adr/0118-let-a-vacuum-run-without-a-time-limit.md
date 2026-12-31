@@ -22,27 +22,28 @@ same work to do.
 the call's time limit nor towards the report of a slow call, and the call goes
 on with the time it had left.
 
-A call has one clock, which the epoch callback, the waits of the host imports
-and the watch for slow calls read. The `VACUUM` holds that clock while it
-runs. Its statement ends when the gadget is turned off, and otherwise has a
-deadline one day away.
+A call has one clock, and everything that limits or reports its time reads it.
+The `VACUUM` stops that clock while it runs. Turning the gadget off ends the
+`VACUUM`. Otherwise it has a deadline of one day, which only a hung disk
+reaches.
 
 **A call that a turn-off or a quit waits for keeps its limit,** such as
-`disable`. A `VACUUM` there runs under the call's time limit, as ADR 44
-promises a turn-off and a quit no longer wait than that.
+`disable`. A `VACUUM` there runs under the call's time limit, because ADR 44
+bounds how long a turn-off and a quit wait.
 
 ## Consequences
 
-- Turning the gadget off, quitting and ending the call work as for any
-  statement. SQLite stops while it copies the rows. Nothing stops the copy back
-  into the file: the call ends anyway, the worker finishes behind it, and the
-  database is intact either way. A gadget turned off during that copy cannot
-  start again until it has ended.
+- A `VACUUM` has two steps: SQLite copies the rows into a new database, then
+  copies that back into the file. Turning the gadget off or quitting stops the
+  first step. Nothing stops the second: the call ends anyway, and the copy
+  finishes in the background. The database is intact either way, but the gadget
+  can't start again until the copy has ended.
 - The gadget answers nothing while its `VACUUM` runs, since an instance runs
-  one call at a time. Searches skip it, as they do behind any long call.
-  Those of its first 500 ms wait for it.
-- A gadget that vacuums in a loop can stay in one call for as long as it
-  likes. The time between two vacuums counts, and the user can turn the gadget
-  off, except in the case below.
-- A gadget that vacuums in its start while the user turns it on in Settings
-  holds up that switch and every other settings change until the `VACUUM` ends.
+  one call at a time. A search waits for it during the first 500 ms of the call
+  and skips the gadget after that, as with any long call.
+- A gadget that vacuums in a loop can stay in one call for as long as it likes.
+  Only the time between two vacuums counts. The user can still turn the gadget
+  off.
+- In one case the user can't. A gadget that vacuums in its start while the user
+  turns it on in Settings holds up that switch and every other settings change
+  until the `VACUUM` ends.

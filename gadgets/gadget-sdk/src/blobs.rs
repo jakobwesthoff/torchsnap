@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Content a gadget handles without holding it. The host keeps the bytes of
-//! a [`Blob`] and the gadget holds a handle, so large content can move
-//! between host services without passing through the gadget's memory.
+//! Content that is too large for a gadget's memory, such as a long text or a
+//! big image. The host keeps the bytes. The gadget gets a [`Blob`], a handle
+//! that stands for them, and reads only the parts it needs.
 //!
-//! [`Blob::reader`] reads one like a file and takes only a piece of it from
-//! the host at a time, so what a gadget keeps of it is its own choice:
+//! [`Blob::reader`] reads a blob like a file. It takes one piece at a time
+//! from the host, so you decide how much of the content you keep:
 //!
 //! ```
 //! use std::io::Read;
@@ -39,8 +39,8 @@ wit_error! {
     pub enum BlobError {
         /// The content can no longer be read.
         Gone => "the content can no longer be read",
-        /// The content asked for is larger than the limit of the call,
-        /// which the number names.
+        /// The read asked for more bytes than one read may give. The number
+        /// is that limit.
         TooLarge(limit: u64) => "more than the limit of {limit} bytes",
         /// A failure no case above names.
         Other(why: String) => "{why}",
@@ -54,10 +54,13 @@ pub struct Blob {
 }
 
 impl Blob {
-    /// A blob of `bytes`, for small content: they count against the gadget's
-    /// memory until the blob is dropped, and a gadget past its memory limit
-    /// is stopped. `bytes` may be at most 48 MiB, as for all data a gadget
-    /// hands the host in one call, and more stops it too.
+    /// Makes a blob from `bytes`. Use it for small content, as two limits
+    /// apply, and the host stops a gadget that goes past one:
+    ///
+    /// - The bytes count against the gadget's memory until the blob is
+    ///   dropped.
+    /// - `bytes` may be at most 48 MiB, as for all data a gadget hands the
+    ///   host in one call.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         Self {
             inner: crate::imports::blobs::Blob::new(bytes),

@@ -168,25 +168,25 @@ switch on does. When the user turns the gadget off instead, the error goes.
 
 ### When a gadget crashes
 
-A gadget crashes when one of its calls traps or runs past one of its
-limits, and the instance that ran it is gone. The host then starts the
-gadget again, so a fault that happens once costs the user little. It does
-so at most three times within an hour, counted by `CrashLimit` in
-`restart.rs`. The launcher notice and the gadget's status don't report such
+A gadget crashes when one of its calls runs past a limit or traps, which is
+how WebAssembly ends a call after an error it can't go on from, such as a
+panic. The gadget's instance, its running copy with its memory, is gone then.
+The host starts the gadget again, so a fault that happens once costs the user
+little. It does so at most three times within an hour, counted by `CrashLimit`
+in `restart.rs`. The launcher notice and the gadget's status don't report such
 a crash, and the gadget stays active, so its shortcuts stay registered.
 
-The crash reaches the host through a hook, which may run on a thread that
-is still inside the gadget's call. The hook therefore only asks for the
+The host learns of the crash through a callback, the crash hook. It may run
+on a thread that is still inside the gadget's call, so it only asks for the
 restart. The restart goes through the slot's queue as a
-`SlotChange::Restart`, and a gadget the user turned off meanwhile stays
-off.
+`SlotChange::Restart`, and a gadget the user turned off meanwhile stays off.
 
-The fourth crash within the hour ends the restarts. The host then writes
-the switch off itself, so the gadget stays off when the app starts again,
-and keeps the cause in the gadget's `GadgetStatus`. The launcher and the
-gadget's page in Settings say that the gadget crashed until the user turns
-it on again or restarts the app. Turning it on also starts the count of
-crashes at zero, and so does a Retry after a failed restart.
+The fourth crash within the hour turns the gadget off. The host writes the
+switch off itself, so the gadget also stays off when the app starts again.
+It keeps the cause in the gadget's `GadgetStatus`, and the launcher and the
+gadget's page in Settings say that the gadget crashed. That message goes when
+the user turns the gadget on again or restarts the app. Turning it on sets the
+count of crashes to zero, and so does a Retry after a failed restart.
 
 ### Gadgets that are always on
 
@@ -644,10 +644,9 @@ which is why the shortcut reactor listens to the settings dispatch.
 The reactor (`run_shortcut_reactor`) waits for a signal and then registers
 every shortcut again. The dispatch signals it when a watched key changes:
 the launcher's own shortcut, a gadget's switch or one of a gadget's
-shortcut keys. The slot signals it too, after it applied a switch or a
-failed start, and so does a crash that turns a gadget off, since only an
-active gadget's shortcuts count. Signals that arrive during a round fold
-into one more round.
+shortcut keys. Only an active gadget's shortcuts count, so three more things
+signal it: a switch the slot applied, a failed start and a crash that turns a
+gadget off. Signals that arrive during a round fold into one more round.
 
 A round (`register_all_shortcuts`) plans before it touches anything:
 

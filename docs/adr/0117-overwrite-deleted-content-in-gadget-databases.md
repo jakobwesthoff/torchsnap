@@ -33,10 +33,10 @@ The host's own databases keep SQLite's default.
 
 What a gadget deletes is overwritten with zeros, with these limits:
 
-- The zeros reach the database file with SQLite's next checkpoint, its copy
-  from the WAL into the file. Until then the file and the WAL can both hold
-  the deleted content. A checkpoint runs at the latest when the database
-  closes or a `VACUUM` runs.
+- SQLite writes changes to a separate file first, the write-ahead log (WAL),
+  and copies them into the database file later, at a checkpoint. Until then
+  both files can hold the deleted content. A checkpoint runs at the latest
+  when the database closes or a `VACUUM` runs.
 - SQLite can leave a copy of content behind when it reorganises a page. Such a
   copy can stay until that page is rewritten or a `VACUUM` runs.
 - What was deleted before the database ran with `secure_delete` stays in the

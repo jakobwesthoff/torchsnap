@@ -12,11 +12,13 @@ Amends [100. Keep the gadget with the app's commands always on](0100-keep-the-ga
 
 ## Context
 
-A gadget crashes when a call into it fails inside wasmtime, which poisons
-its instance. The bridge then tears the instance down (ADR 12).
+A gadget crashes when a call into it traps or runs past one of its limits.
+Its instance, the running copy of the gadget with its memory, can't be used
+after that, and the host drops it (ADR 12).
 
 ADR 12 turns the gadget off at its first crash. It stays off until the user
-turns it on again, and ADR 100 keeps that for the always-on gadgets.
+turns it on again, and ADR 100 keeps that for the always-on gadgets. So a
+fault that happens only once already takes the gadget away from the user.
 
 ## Decision
 
@@ -31,9 +33,10 @@ in memory, and it starts at zero when the user turns the gadget on again. A
 Retry after a failed restart starts it at zero too.
 
 Until it has started again, the gadget stays active, so its shortcuts stay
-registered. The crash hook runs on a thread that is inside the gadget's call,
-so it only asks the host for the restart. The host starts the gadget on a
-blocking thread, through the slot's dispatcher (ADR 13), as at launch.
+registered. The host learns of a crash through a callback, the crash hook.
+The hook runs on a thread that is still inside the gadget's call, so it only
+asks for the restart. The start then goes through the gadget's queue of
+changes (ADR 13) on a blocking thread, as at launch.
 
 ## Consequences
 

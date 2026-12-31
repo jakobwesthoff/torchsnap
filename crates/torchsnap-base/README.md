@@ -28,9 +28,9 @@ Most modules are small and stand on their own:
   and names the folders each gadget has in them, and `paths` resolves the
   `${...}` tokens of permission patterns.
 - `fs_read` opens and reads a file without blocking and under a size cap.
-- `blob` is the content a gadget handles without holding it, such as a
-  large text: the gadget holds a handle, and whatever hands it out or takes
-  it back reads it through the `Blob` trait.
+- `blob` has the `Blob` trait for content that is too large for a gadget's
+  memory, such as a long text. The host keeps the bytes and reads them through
+  the trait, and the gadget gets only a reference to them.
 - `search` is the case-insensitive text search behind filtered lists such
   as the console's filter.
 - `unicode` names the unit of highlight positions, UTF-16 code units, as a

@@ -9,43 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Gadgets have a type for large content, the blob: Torchsnap keeps the bytes and
-  the gadget holds a handle, which it reads in pieces. It needs no permission. A
-  blob that a gadget makes from its own bytes counts against its memory. In the
-  Rust SDK it is the `blobs` module.
+- Gadgets can work with content that is too large for their memory. Torchsnap
+  keeps the content, called a blob, and the gadget reads it piece by piece. This
+  needs no permission. In the Rust SDK it is the `blobs` module.
 
 ### Changed
 
-- The gadget API is 0.19. Gadgets built for 0.18 no longer load until they are
-  rebuilt with this SDK.
-- A gadget's view shows a PNG of up to 16,384 pixels a side, such as a
-  screenshot of several screens, where a PNG wider or taller than 4,096 pixels
-  showed a placeholder. The pixels of such a PNG may take up to 256 MiB. Other
-  formats and icons keep the limits of 4,096 pixels a side and 64 MiB.
+- The gadget API is 0.19. A gadget built for 0.18 no longer loads until its
+  author rebuilds it with the SDK of 0.19.
+- A gadget's view can show larger PNGs, such as a screenshot of several screens.
+  A PNG may have 16,384 pixels a side and take 256 MiB to decode. Before, one
+  over 4,096 pixels a side showed a placeholder. Other formats and icons keep the
+  limits of 4,096 pixels and 64 MiB.
 - A gadget can no longer read Torchsnap's own files, such as the settings, the
   log or the data of another gadget, even when its file permission covers the
   folder they are in, as `${home}/**` does. Its own data and its own package
   stay readable, and so does a file you pick yourself.
-- A gadget that crashes is started again by itself. Torchsnap turns it off only
-  at its fourth crash within an hour. A launcher view of the gadget that is open
-  closes, and the footer says that the gadget stopped working.
-- On Linux, the clipboard history takes copies larger than 64 MiB, up to 512 MiB
-  over all formats of one copy. On a desktop that Torchsnap reads through
-  Xwayland, such as GNOME, a format that takes longer than 12 seconds to arrive
-  is still left out.
-- On macOS, one copy in the clipboard history holds at most 512 MiB over all
-  its formats. A format beyond that is left out.
+- Torchsnap starts a crashed gadget again by itself. It turns the gadget off only
+  at the fourth crash within an hour. If a view of the gadget is open in the
+  launcher when it crashes, the view closes and the footer says that the gadget
+  stopped working.
+- On Linux, the clipboard history keeps copies of up to 512 MiB. Before, it left
+  out everything over 64 MiB. On some desktops, such as GNOME, it still leaves
+  out content that takes longer than 12 seconds to arrive.
+- On macOS, the clipboard history keeps at most 512 MiB of one copy. An app can
+  offer the same copy in several formats, such as plain and formatted text, and
+  a format that no longer fits is left out.
 - On macOS, an image a gadget copies goes onto the clipboard as the PNG it is,
   without being encoded again.
-- What a gadget deletes from its database is overwritten with zeros. The zeros
-  reach the database file with SQLite's next checkpoint, its copy from the
-  write-ahead log into the file, and until then both can hold the content. A
-  copy SQLite left behind when it reorganised a page can stay until that page
-  is rewritten or a vacuum runs. A full-text index keeps deleted words until it
-  merges them away, unless the gadget switches on FTS5's `secure-delete` for it.
-- `db.vacuum()` has no time limit, so a large database can be shrunk however
-  long it takes. The time it needs does not count against the gadget's call,
-  except in a call that a turn-off or a quit waits for, such as `stop`.
+- Torchsnap overwrites what a gadget deletes from its database. Before, deleted
+  content stayed readable in the database file until SQLite used the space
+  again. A copy can still remain for a while, and `db.vacuum()` clears it. A
+  full-text index keeps deleted words longer, unless the gadget turns on FTS5's
+  `secure-delete` for it.
+- A gadget can shrink its database however large it is, as `db.vacuum()` has no
+  time limit any more. The limit of the call still applies while the gadget is
+  turned off or Torchsnap quits, for example in `stop`.
 
 ## [0.19.0-beta.1] - 2026-12-30
 
