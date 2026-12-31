@@ -36,6 +36,9 @@ keeps under a key.
 
 - When you copy something the history already holds, its entry moves to the
   top of the list.
+- A copy with fewer formats than the newest entry, all of them in that entry
+  with the same bytes, changes nothing, also when an older entry holds the
+  same. GNOME makes such a copy when you close the app you copied from.
 - When a new copy has no room within the `max-size` of `manifest.toml`, the
   oldest entries go.
 - When you remove an entry, its words leave the search index at once.
@@ -61,7 +64,8 @@ change is about.
 - To change the statistics on that page, look at `src/statistics.rs`.
 - To change what is stored or deleted, look at `src/history.rs`. The tables
   and the search indexes are in `migrations/001_init.sql`.
-- To change how a copy becomes an entry, look at `src/record.rs`.
+- To change how a copy becomes an entry, or which copy adds none, look at
+  `src/record.rs`.
 - To change the title of an entry or the text it is found by, look at
   `src/describe.rs`.
 - To change how the text is taken out of HTML and RTF, look at

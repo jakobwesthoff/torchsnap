@@ -172,3 +172,100 @@ fn a_copy_that_cannot_be_read_stores_nothing() {
     assert!(error.starts_with("read the copy: "), "{error}");
     assert_eq!(entries(&db), 0);
 }
+
+// =========================================================
+// A part of the newest entry
+// =========================================================
+
+/// The entries, newest first, each with its time and app.
+fn listed(db: &SqlHandle) -> Vec<String> {
+    column(
+        db,
+        "SELECT title || ' ' || primary_format || ' ' || copied_at || ' ' || coalesce(source_app, '-')
+         FROM clipboard_entries ORDER BY seq DESC",
+    )
+}
+
+fn html(markup: &str) -> ClipItem {
+    content(ClipFormat::Html, markup.as_bytes())
+}
+
+/// A desktop can take the clipboard over when the app a copy came from
+/// closes, and offer only a part of the copy.
+#[test]
+fn a_copy_of_a_part_of_the_newest_entry_changes_nothing() {
+    let image = || content(ClipFormat::Image, b"png");
+    let parts: [&[ClipItem]; 3] = [&[text("apple")], &[image()], &[image(), html("<img>")]];
+    for part in parts {
+        let db = database();
+        let whole = [text("apple"), html("<img>"), image()];
+        record(&db, &whole, Some("org.example.Editor"), NOW).expect("records");
+        let before = listed(&db);
+
+        record(&db, part, Some("org.example.Desktop"), NOW + 9).expect("records");
+
+        assert_eq!(listed(&db), before);
+    }
+}
+
+#[test]
+fn a_part_of_the_newest_entry_leaves_an_older_entry_of_its_content_where_it_is() {
+    let db = database();
+    copy_text(&db, NOW, "apple");
+    copy(&db, NOW + 1, &[text("apple"), html("<b>apple</b>")]);
+    let before = listed(&db);
+
+    record(&db, &[text("apple")], None, NOW + 9).expect("records");
+
+    assert_eq!(listed(&db), before);
+}
+
+#[test]
+fn a_copy_that_differs_from_the_newest_entry_is_recorded() {
+    let others: [&[ClipItem]; 5] = [
+        // Other bytes of the same length.
+        &[text("grape")],
+        // Another length.
+        &[text("apples")],
+        // One format of the newest entry and one it does not have.
+        &[text("apple"), content(ClipFormat::Rtf, b"{apple}")],
+        // The bytes of one format under another.
+        &[content(ClipFormat::Rtf, b"apple")],
+        // The same first format and other bytes of the same length in the
+        // second.
+        &[text("apple"), html("<i>apple</i>")],
+    ];
+    for (case, other) in others.into_iter().enumerate() {
+        let db = database();
+        copy(&db, NOW, &[text("apple"), html("<b>apple</b>")]);
+
+        record(&db, other, None, NOW + 1).expect("records");
+
+        assert_eq!(entries(&db), 2, "case {case}");
+    }
+}
+
+#[test]
+fn only_the_newest_entry_takes_a_part_of_itself_in() {
+    let db = database();
+    copy(&db, NOW, &[text("apple"), html("<b>apple</b>")]);
+    copy_text(&db, NOW + 1, "banana");
+
+    copy_text(&db, NOW + 2, "apple");
+
+    assert_eq!(entries(&db), 3);
+}
+
+#[test]
+fn blobs_are_compared_to_their_last_byte_in_parts() {
+    let same = |left: &[u8], right: &[u8]| {
+        same_bytes(&Blob::from_bytes(left), &Blob::from_bytes(right), 4).expect("reads")
+    };
+
+    assert!(same(b"", b""));
+    assert!(same(b"apple pie", b"apple pie"));
+    assert!(!same(b"apple pie", b"apple pif"));
+    assert!(!same(b"apple pie", b"apple pi"));
+    assert!(!same(b"apple pi", b"apple pie"));
+    assert!(!same(b"appl", b"apple"));
+}

@@ -385,6 +385,17 @@ fn delete_oldest(transaction: &Transaction, before: i64, limit: i64) -> Result<u
 // Reading
 // =========================================================
 
+/// The id of the entry at the front, `None` in an empty history.
+pub fn newest_id(db: &SqlHandle) -> Result<Option<String>, String> {
+    let found = db
+        .query_one(
+            "SELECT id FROM clipboard_entries ORDER BY seq DESC LIMIT 1",
+            &[],
+        )
+        .map_err(failed("look up the newest entry"))?;
+    Ok(found.map(|row| column_text(&row, 0)))
+}
+
 pub fn entry(db: &SqlHandle, id: &str) -> Result<Option<Entry>, String> {
     let found = db
         .query_one(

@@ -12,6 +12,8 @@ Amends [86. Keep the crate and dependency tables in the architecture test](0086-
 
 Amends [120. Let a gadget with a permission of its own learn of every clipboard change](0120-let-a-gadget-with-a-permission-of-its-own-learn-of-every-clipboard-change.md)
 
+Amended by [124. Leave out a copy that is a part of the newest entry](0124-leave-out-a-copy-that-is-a-part-of-the-newest-entry.md)
+
 ## Context
 
 The clipboard history was compiled into the app, in the crate

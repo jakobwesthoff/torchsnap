@@ -100,6 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you turned a gadget on again on its page in Settings, parts of the page
   could keep saying that the gadget was not running or did not answer. The page
   now fills them in once the gadget runs.
+- When you closed the app you had copied from, GNOME could put the copy back on
+  the clipboard with less in it, and the clipboard history showed that as a
+  second entry: the plain text of formatted text, or a picture from Firefox
+  without the HTML that came with it. Neither adds an entry now. The same holds
+  for copied files, whose paths GNOME offered again as text. The plain text also
+  adds none when you copy formatted text and then the same words as plain text
+  yourself.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

@@ -370,14 +370,16 @@ fn a_failed_move_is_told_apart_from_a_failed_look_up() {
     let db = database();
     record(&db, &[text("apple")], None, NOW).expect("records");
 
-    // The look-up is the first statement, the write the second.
-    Fakes::current().fail_sql_after(1, injected());
-    let error = record(&db, &[text("apple")], None, NOW + 1).expect_err("the write fails");
+    // The newest entry is read first, then the look-up and the write.
+    for (passes, operation) in [
+        (1, "look up an entry with the same content"),
+        (2, "move the entry with the same content to the front"),
+    ] {
+        Fakes::current().fail_sql_after(passes, injected());
+        let error = record(&db, &[text("apple")], None, NOW + 1).expect_err("it fails");
 
-    assert!(
-        error.starts_with("move the entry with the same content to the front: "),
-        "{error}"
-    );
+        assert!(error.starts_with(&format!("{operation}: ")), "{error}");
+    }
 }
 
 /// The terms of the indexes as they are stored, which a rewrite of an entry
@@ -655,7 +657,7 @@ fn a_failing_statement_names_what_it_was_part_of() {
         entry(&database_without("clipboard_entries"), "e1"),
     );
     assert_failed_at(
-        "look up an entry with the same content",
+        "look up the newest entry",
         record(
             &database_without("clipboard_entries"),
             &[text("hello")],
