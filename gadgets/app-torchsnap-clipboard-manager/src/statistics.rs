@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage;
-use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, TextProps};
+use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
 use torchsnap_gadget_sdk::ui::tokens::{Align, Axis, Color, TextSize};
-use torchsnap_gadget_sdk::ui::{Block, Space};
+use torchsnap_gadget_sdk::ui::{Block, Dimensions, Size, Space};
 
 use crate::ClipboardGadget;
 use crate::describe::format_label;
@@ -25,7 +25,12 @@ use crate::history::{self, Statistics};
 pub struct Changed;
 
 enum Shown {
-    CleaningUp,
+    /// `rows` is the number of rows of statistics the line stands in place
+    /// of. Their height stays, so the settings page does not move under the
+    /// pointer while a control on it is in use.
+    CleaningUp {
+        rows: usize,
+    },
     Failed(String),
     Statistics(Statistics),
 }
@@ -46,19 +51,37 @@ impl View for StatisticsView {
 
     fn update(&mut self, gadget: &ClipboardGadget, event: Event<Changed>) -> Cmd<Changed> {
         if let Event::Msg(Changed) = event {
+            let replaced = match &self.shown {
+                Shown::Statistics(statistics) => facts(statistics).len(),
+                Shown::CleaningUp { rows } => *rows,
+                Shown::Failed(_) => 0,
+            };
             self.shown = shown(gadget);
+            if let Shown::CleaningUp { rows } = &mut self.shown {
+                *rows = replaced;
+            }
         }
         Cmd::none()
     }
 
     fn view(&self) -> ui::Primitive<Changed> {
         match &self.shown {
-            Shown::CleaningUp => ui::Primitive::from(DivProps {
+            Shown::CleaningUp { rows } => ui::Primitive::from(DivProps {
                 layout: Layout {
                     axis: Axis::Horizontal,
                     align: Align::Center,
                     gap: Space::Points(8.0),
                     ..Layout::default()
+                },
+                sizing: Sizing {
+                    min: Dimensions {
+                        width: Size::Auto,
+                        height: match rows {
+                            0 => Size::Auto,
+                            rows => Size::Points(*rows as f32 * ui::FACT_ROW_HEIGHT),
+                        },
+                    },
+                    ..Sizing::default()
                 },
                 children: vec![ui::spinner(), line("Cleaning up the database")],
                 ..DivProps::default()
@@ -74,7 +97,7 @@ impl View for StatisticsView {
 
 fn shown(gadget: &ClipboardGadget) -> Shown {
     if gadget.cleaning {
-        return Shown::CleaningUp;
+        return Shown::CleaningUp { rows: 0 };
     }
     if let Some(why) = &gadget.clear_failed {
         return Shown::Failed(why.clone());

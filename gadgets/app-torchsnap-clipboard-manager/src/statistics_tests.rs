@@ -6,11 +6,12 @@ use std::collections::HashMap;
 
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
 use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
-use torchsnap_gadget_sdk::testing::{self, TestGadget, TestSession};
-use torchsnap_gadget_ui::ui::Primitive;
+use torchsnap_gadget_sdk::testing::{self, Fakes, TestGadget, TestSession};
+use torchsnap_gadget_ui::ui::{Primitive, Size};
 
 use super::*;
-use crate::test_support::{content, copy, copy_text};
+use crate::test_support::{content, copy, copy_text, injected};
+use crate::{CLEAR_ACTION, Msg};
 
 /// A time the tests copy at.
 const COPIED: i64 = 1_793_527_200;
@@ -159,4 +160,82 @@ fn statistics_that_cannot_be_read_show_the_error() {
         "{:?}",
         text.text
     );
+}
+
+/// How high the statistics block is drawn: its rows of fixed height, one
+/// under the other in the column of labels.
+fn block_height(tree: &Primitive<String>) -> f32 {
+    let Primitive::Div(columns) = tree else {
+        panic!("the statistics are two columns, got {tree:?}");
+    };
+    let Primitive::Div(labels) = &columns.children[0] else {
+        panic!("a column of labels, got {:?}", columns.children);
+    };
+    labels
+        .children
+        .iter()
+        .map(|cell| match cell {
+            Primitive::Div(cell) => match cell.sizing.size.height {
+                Size::Points(points) => points,
+                other => panic!("a row of fixed height, got {other:?}"),
+            },
+            other => panic!("a row, got {other:?}"),
+        })
+        .sum()
+}
+
+/// The height the clean-up line asks for at least.
+fn kept_height(tree: &Primitive<String>) -> Size {
+    let Primitive::Div(line) = tree else {
+        panic!("the spinner and its line, got {tree:?}");
+    };
+    line.sizing.min.height
+}
+
+/// Asks for "Clear history", which starts a clean-up.
+fn start_clean_up(gadget: &mut TestGadget<ClipboardGadget>) {
+    let action = GadgetEvent::SettingsAction(CLEAR_ACTION.to_owned());
+    drop(testing::update(gadget, action));
+}
+
+/// The settings page would otherwise move under the pointer.
+#[test]
+fn the_clean_up_line_keeps_the_height_of_the_statistics_it_replaces() {
+    let formats = [ClipFormat::Text, ClipFormat::Html, ClipFormat::Rtf];
+    for used in [0, formats.len()] {
+        let (mut gadget, db) = started();
+        for format in &formats[..used] {
+            copy(&db, COPIED, &[content(*format, b"apple")]);
+        }
+        let mut session = open(&gadget);
+        let height = block_height(session.tree());
+
+        start_clean_up(&mut gadget);
+        drop(session.notify(&Changed));
+        assert_eq!(kept_height(session.tree()), Size::Points(height), "{used}");
+
+        // Another change while it still runs.
+        drop(session.notify(&Changed));
+        assert_eq!(kept_height(session.tree()), Size::Points(height), "{used}");
+    }
+}
+
+#[test]
+fn a_clean_up_with_no_statistics_before_it_takes_the_height_of_its_line() {
+    let (mut gadget, db) = started();
+    copy_text(&db, COPIED, "apple");
+    let mut session = open(&gadget);
+
+    // "Clear history" fails, and its error stands where the statistics were.
+    start_clean_up(&mut gadget);
+    drop(session.notify(&Changed));
+    Fakes::current().fail_sql_after(0, injected());
+    drop(testing::update(&mut gadget, GadgetEvent::Msg(Msg::CleanUp)));
+    drop(session.notify(&Changed));
+    assert!(matches!(session.tree(), Primitive::Text(_)));
+
+    start_clean_up(&mut gadget);
+    drop(session.notify(&Changed));
+    assert_eq!(kept_height(session.tree()), Size::Auto);
+    assert_eq!(kept_height(open(&gadget).tree()), Size::Auto);
 }
