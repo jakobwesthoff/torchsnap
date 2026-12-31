@@ -1227,9 +1227,10 @@ pub(crate) fn launcher_with_notes() -> (
     (launcher, collector, dir)
 }
 
-/// Waits until a gadget runs and routes `prefix`. `start_gadgets` starts
-/// each gadget on a blocking thread of its own, so under load a test could
-/// route a query or open the view before the gadget had started, and saw
+/// Waits until a gadget has described its views, so that `prefix` routes.
+/// Its start may still be running. `start_gadgets` starts each gadget on a
+/// blocking thread of its own, so under load a test could route a query or
+/// open the view before the gadget had described it, and saw
 /// `Route::Plain` or `OpenRefused::Closed`.
 pub(crate) fn wait_until_the_prefix_routes(launcher: &CoreLauncher, prefix: &str) {
     wait_until(
@@ -1398,12 +1399,19 @@ fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() 
     let (launcher, _collector, _dir) = launcher_with_notes();
     let sink = || -> ViewSink { Box::new(|_| {}) };
 
-    assert_eq!(
+    let refused = || {
         launcher
             .open_view(&gid("views-gadget"), view_request("nope", ""), sink())
-            .err(),
-        Some(OpenRefused::NoSuchView("nope".into()))
+            .err()
+    };
+    // The prefix routes before the start has ended, and until then the
+    // host answers `Closed`.
+    wait_until(
+        "the gadget runs",
+        std::time::Duration::from_secs(60),
+        || refused() != Some(OpenRefused::Closed),
     );
+    assert_eq!(refused(), Some(OpenRefused::NoSuchView("nope".into())));
     assert_eq!(
         launcher
             .open_view(&gid("ghost"), view_request("list", ""), sink())
