@@ -912,3 +912,88 @@ fn a_database_at_its_maximum_from_before_gets_the_blob_tables() {
     assert!(stored(&database, "key").is_none());
     assert_eq!(rows(&dir), (0, 0));
 }
+
+// =========================================================
+// Deleting many indexed rows at the bound
+// =========================================================
+
+/// Rows with a full-text index over them, which FTS5 changes by writing.
+const INDEXED: &str = "
+    CREATE TABLE entries (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);
+    CREATE VIRTUAL TABLE entry_words USING fts5 (body, content = 'entries', content_rowid = 'seq');
+    CREATE TRIGGER entries_inserted AFTER INSERT ON entries BEGIN
+      INSERT INTO entry_words (rowid, body) VALUES (new.seq, new.body);
+    END;
+    CREATE TRIGGER entries_deleted AFTER DELETE ON entries BEGIN
+      INSERT INTO entry_words (entry_words, rowid, body) VALUES ('delete', old.seq, old.body);
+    END;";
+
+/// A deletion needs free pages for what FTS5 writes. The blobs of the rows
+/// free them, so they go first.
+///
+/// The test writes about 6 MiB, as a smaller one proves nothing: at least
+/// 1 MiB is kept free for deleting, so the rows going first fails only when
+/// the index writes more than that, which takes this many rows. 600 rows in
+/// 8 MiB pass in either order.
+#[test]
+fn a_thousand_indexed_rows_and_their_blobs_go_in_a_full_database_blobs_first() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = Arc::new(
+        GuestDatabase::open(
+            &path_in(&dir),
+            vec![INDEXED.to_owned()],
+            bounds(),
+            Arc::default(),
+            DatabaseLimits {
+                max_bytes: 16 * MIB as u64,
+                ..DatabaseLimits::GADGET
+            },
+        )
+        .expect("open the database"),
+    );
+    let run = |sql: &str| database.execute(sql.to_owned(), vec![], bounds());
+    let filled = begin(&database);
+    for row in 1..=1000 {
+        run("INSERT INTO entries (body) VALUES (replace(hex(randomblob(1000)), 'A', ' '))")
+            .expect("add a row");
+        put(&database, filled, &row.to_string(), &content(2000));
+    }
+    commit(&database, filled);
+    // Large blobs until one has no room, then small ones.
+    for (size, name) in [(64 * 1024, "large"), (1024, "small")] {
+        let refused = (0..16 * MIB / size).find(|number| {
+            let transaction = begin(&database);
+            let stored = database.put_blob(
+                transaction,
+                &format!("{name}-{number}"),
+                &MemoryBlob::new(content(size)),
+                bounds(),
+            );
+            match stored {
+                Ok(()) => {
+                    commit(&database, transaction);
+                    false
+                }
+                Err(_) => {
+                    database.rollback(transaction, bounds()).expect("roll back");
+                    true
+                }
+            }
+        });
+        assert!(
+            refused.is_some(),
+            "the bound refused a blob of {size} bytes"
+        );
+    }
+
+    let cleanup = begin(&database);
+    for row in 1..=1000 {
+        database
+            .delete_blob(cleanup, &row.to_string(), bounds())
+            .expect("delete the blob");
+    }
+    run("DELETE FROM entries").expect("delete the rows");
+    commit(&database, cleanup);
+
+    assert!(stored(&database, "1").is_none());
+}

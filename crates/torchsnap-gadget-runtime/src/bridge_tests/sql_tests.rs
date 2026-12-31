@@ -607,6 +607,24 @@ fn each_start_opens_a_connection_of_its_own() {
 }
 
 #[test]
+fn a_start_whose_database_cannot_be_opened_fails_and_names_the_database() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sql_folder = tmp.path().join("sql");
+    std::fs::write(&sql_folder, b"a file where the folder belongs")
+        .expect("block the database folder");
+    let (bridge, _collector) = sql_transaction_bridge(&sql_folder);
+
+    let error = bridge.enable().expect_err("the database cannot be opened");
+
+    let message = format!("{error:#}");
+    assert!(
+        message.starts_with("open the gadget's database: "),
+        "{message}"
+    );
+    assert!(!bridge.instance_is_some(), "no instance was built");
+}
+
+#[test]
 fn a_start_whose_migration_never_ends_fails_with_the_time_limit() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = sql_transaction_bridge_migrating(

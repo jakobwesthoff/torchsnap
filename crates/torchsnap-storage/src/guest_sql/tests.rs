@@ -2909,6 +2909,10 @@ const INDEXED_ENTRIES: &str = "
     END;
     CREATE TRIGGER entries_deleted AFTER DELETE ON entries BEGIN
       INSERT INTO entry_words (entry_words, rowid, body) VALUES ('delete', old.seq, old.body);
+    END;
+    CREATE TRIGGER entries_renumbered AFTER UPDATE OF seq ON entries BEGIN
+      INSERT INTO entry_words (entry_words, rowid, body) VALUES ('delete', old.seq, old.body);
+      INSERT INTO entry_words (rowid, body) VALUES (new.seq, new.body);
     END;";
 
 /// A word in a script no other text of these tests has. FTS5 stores a term
@@ -3120,4 +3124,121 @@ fn optimize_fails_as_full_at_the_bound_where_vacuum_still_runs() {
     add_entries(&database, &["written after"]);
     assert_eq!(found(&database, "after"), [[SqlValue::Integer(201)]]);
     assert_index_matches_the_table(&database);
+}
+
+// =========================================================
+// Overwriting a deleted row's words
+//
+// FTS5's `secure-delete` setting takes a row's words out of the index at the
+// delete itself. It is slow, so a gadget turns it on for one change and off
+// again.
+// =========================================================
+
+/// Writes the log back into the database file and empties it, which SQLite
+/// otherwise does in its own time.
+fn checkpoint(dir: &tempfile::TempDir) {
+    let busy: i64 = crate::sql_storage::raw_connection(&dir.path().join("storage.sqlite3"))
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+        .expect("checkpoint");
+    assert_eq!(busy, 0, "the checkpoint ran");
+}
+
+fn overwriting(database: &GuestDatabase, on: bool) {
+    change(
+        database,
+        &format!(
+            "INSERT INTO entry_words (entry_words, rank) VALUES ('secure-delete', {})",
+            u8::from(on)
+        ),
+    )
+    .expect("set the switch");
+}
+
+fn begin_immediate(database: &GuestDatabase) -> TransactionId {
+    database
+        .begin(
+            TransactionMode::Immediate,
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect("begin")
+}
+
+/// Runs `statement` in a transaction with the switch on, and off again
+/// before the commit.
+fn overwrite_with(database: &GuestDatabase, statement: &str) {
+    let transaction = begin_immediate(database);
+    overwriting(database, true);
+    change(database, statement).expect("the change runs");
+    overwriting(database, false);
+    database
+        .commit(transaction, bounds_in(Duration::from_secs(10)))
+        .expect("commit");
+}
+
+/// A database whose entry 2 holds [`MARKER`] between two entries without it.
+fn open_marked_entries(dir: &tempfile::TempDir) -> GuestDatabase {
+    let database = open_entries(dir, DatabaseLimits::GADGET);
+    add_entries(
+        &database,
+        &["first", &format!("abcdefg {MARKER} hijklmn"), "kept"],
+    );
+    checkpoint(dir);
+    assert!(files_hold_the_marker(dir), "the marker is written");
+    database
+}
+
+#[test]
+fn a_row_deleted_with_the_switch_on_leaves_no_words_in_the_file() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_marked_entries(&dir);
+
+    overwrite_with(&database, "DELETE FROM entries WHERE seq = 2");
+    checkpoint(&dir);
+
+    assert!(!files_hold_the_marker(&dir));
+    assert_index_matches_the_table(&database);
+}
+
+#[test]
+fn a_row_that_got_a_new_number_with_the_switch_on_leaves_no_words_either() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_marked_entries(&dir);
+
+    overwrite_with(&database, "UPDATE entries SET seq = 4 WHERE seq = 2");
+    overwrite_with(&database, "DELETE FROM entries WHERE seq = 4");
+    checkpoint(&dir);
+
+    assert!(!files_hold_the_marker(&dir));
+}
+
+#[test]
+fn a_delete_after_the_switch_is_off_leaves_the_words_in_the_index() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_marked_entries(&dir);
+    overwrite_with(&database, "DELETE FROM entries WHERE seq = 1");
+
+    change(&database, "DELETE FROM entries WHERE seq = 2").expect("delete");
+    checkpoint(&dir);
+
+    assert!(files_hold_the_marker(&dir));
+}
+
+/// A rollback restores the stored setting, but the open index keeps the
+/// switch on until it is set off once more.
+#[test]
+fn the_switch_of_a_rolled_back_change_is_set_off_outside_the_transaction() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_marked_entries(&dir);
+    let transaction = begin_immediate(&database);
+    overwriting(&database, true);
+    change(&database, "DELETE FROM entries WHERE seq = 1").expect("delete");
+    database
+        .rollback(transaction, bounds_in(Duration::from_secs(10)))
+        .expect("roll back");
+    overwriting(&database, false);
+
+    change(&database, "DELETE FROM entries WHERE seq = 2").expect("delete");
+    checkpoint(&dir);
+
+    assert!(files_hold_the_marker(&dir));
 }
