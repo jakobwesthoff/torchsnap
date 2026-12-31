@@ -37,7 +37,8 @@ pub struct HistoryView {
     /// the list's row source. Or why the history could not be read, which
     /// shows in place of the list.
     found: Result<Arc<[i64]>, String>,
-    /// The selected entry, loaded when the selection rests on it.
+    /// The selected entry, loaded when the selection rests on it and after
+    /// a change of the history.
     detail: Option<Detail>,
 }
 
@@ -65,7 +66,7 @@ impl View for HistoryView {
             }
             Event::Msg(HistoryMsg::Changed) => {
                 self.reload();
-                Cmd::none()
+                self.reload_detail()
             }
             // Sent once the selection rests, so holding an arrow key loads one
             // entry, not one per row passed.
@@ -132,7 +133,26 @@ impl HistoryView {
                 self.detail = detail;
                 Cmd::none()
             }
-            Err(error) => Cmd::show_message(format!("Loading the entry failed: {error}")),
+            Err(error) => loading_failed(&error),
+        }
+    }
+
+    /// Loads the shown entry again. The host reports no selection while the
+    /// same entry stays selected, though a change can be to that entry.
+    ///
+    /// An entry that is gone stays in the pane until the host reports the
+    /// next selection, so that removing one does not flash the placeholder.
+    fn reload_detail(&mut self) -> Cmd<HistoryMsg> {
+        let Some(shown) = &self.detail else {
+            return Cmd::none();
+        };
+        match detail::load(&sql_storage::connection(), shown.id()) {
+            Ok(Some(detail)) => {
+                self.detail = Some(detail);
+                Cmd::none()
+            }
+            Ok(None) => Cmd::none(),
+            Err(error) => loading_failed(&error),
         }
     }
 
@@ -161,6 +181,10 @@ impl HistoryView {
             ..ui::EmptyState::new(title)
         })
     }
+}
+
+fn loading_failed(error: &str) -> Cmd<HistoryMsg> {
+    Cmd::show_message(format!("Loading the entry failed: {error}"))
 }
 
 /// Copies the entry `id` to the clipboard again, with every format it was

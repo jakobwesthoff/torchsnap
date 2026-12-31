@@ -13,8 +13,9 @@ use torchsnap_gadget_ui::ui::tokens::{Color, Family, ImageFit};
 use torchsnap_gadget_ui::ui::{Edges, Primitive, Size, Space};
 
 use crate::ClipboardGadget;
+use crate::history;
 use crate::test_support::{content, copy, copy_text, drop_blob};
-use crate::view::HistoryView;
+use crate::view::{HistoryMsg, HistoryView};
 
 const COPIED: i64 = 1_793_527_200;
 
@@ -220,6 +221,20 @@ fn describe(node: &Tree, lines: &mut Vec<String>) {
     }
 }
 
+/// The time the facts of the shown detail say the entry was copied.
+fn copied_time(session: &TestSession<HistoryView>) -> i64 {
+    let footer = detail_parts(session.tree()).expect("a detail").footer;
+    let mut time = None;
+    for child in &footer.children {
+        child.walk(&mut |node| {
+            if let Primitive::Time(shown) = node {
+                time = Some(shown.unix_seconds);
+            }
+        });
+    }
+    time.expect("a time among the facts")
+}
+
 fn file_icon() -> String {
     format!("icon {:?}", Icon::Hero("document-duplicate".into()))
 }
@@ -321,6 +336,71 @@ fn no_selection_and_a_gone_entry_show_no_detail() {
     assert_eq!(detail(&session), None);
     drop(session.select(Some("nope")));
     assert_eq!(detail(&session), None);
+}
+
+/// The host does not report the selection again, as the same entry stays
+/// selected.
+#[test]
+fn the_shown_entry_copied_again_shows_its_new_time_and_keeps_its_picture() {
+    let (gadget, db) = started();
+    let id = copy_image(&db, 20, 10);
+    let mut session = selected(&gadget, &id);
+    let before = lines(&session);
+    assert_eq!(copied_time(&session), COPIED);
+
+    copy(
+        &db,
+        COPIED + 60,
+        &[content(ClipFormat::Image, &png(20, 10))],
+    );
+    let cmd = session.notify(&HistoryMsg::Changed);
+
+    assert!(cmd.effects().is_empty(), "{:?}", cmd.effects());
+    assert_eq!(copied_time(&session), COPIED + 60);
+    // The picture is named by the same key, so the host keeps the one it shows.
+    assert_eq!(lines(&session), before);
+}
+
+/// Removing an entry changes the history before the host has moved the
+/// selection, and the pane would show its placeholder in between.
+#[test]
+fn a_shown_entry_that_is_gone_stays_until_the_next_selection() {
+    let (gadget, db) = started();
+    let gone = copy_text(&db, COPIED, "apple");
+    // Another entry, so the list and its pane stay.
+    let next = copy_text(&db, COPIED + 1, "banana");
+    let mut session = selected(&gadget, &gone);
+    let shown = detail(&session);
+
+    history::remove(&db, &gone).expect("the entry goes");
+    let cmd = session.notify(&HistoryMsg::Changed);
+
+    assert!(cmd.effects().is_empty(), "{:?}", cmd.effects());
+    assert_eq!(detail(&session), shown);
+    drop(session.select(Some(&next)));
+    assert_eq!(detail(&session).expect("a detail").0, next);
+    drop(session.select(None));
+    assert_eq!(detail(&session), None);
+}
+
+#[test]
+fn a_shown_entry_that_cannot_be_loaded_again_says_so_and_stays() {
+    let (gadget, db) = started();
+    let id = copy_text(&db, COPIED, "apple");
+    let mut session = selected(&gadget, &id);
+    let shown = detail(&session);
+
+    // The first statement searches the history, the second looks the entry up.
+    Fakes::current().fail_sql_after(1, SqlError::Other("injected".to_owned()));
+    let cmd = session.notify(&HistoryMsg::Changed);
+
+    let [effect] = &cmd.effects()[..] else {
+        panic!("one message, got {:?}", cmd.effects());
+    };
+    let effect = format!("{effect:?}");
+    assert!(effect.contains("Loading the entry failed: "), "{effect}");
+    assert!(effect.contains("injected"), "{effect}");
+    assert_eq!(detail(&session), shown);
 }
 
 #[test]

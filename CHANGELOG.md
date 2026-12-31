@@ -91,6 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ClipItem` replaces both. To copy a plain text, call
   `clipboard::write(&[ClipItem::text(&text)], WriteMarks::default())`.
 
+### Fixed
+
+- When you copied the selected entry again while the clipboard history was
+  open, the "Copied" time beside the list stayed old. It now updates.
+
 ## [0.19.0-beta.1] - 2026-12-30
 
 ### Added

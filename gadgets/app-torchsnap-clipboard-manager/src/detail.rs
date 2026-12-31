@@ -132,6 +132,11 @@ fn text_body(db: &SqlHandle, entry: &Entry) -> Result<Body, String> {
 }
 
 impl Detail {
+    /// The id of the entry the pane shows.
+    pub fn id(&self) -> &str {
+        &self.entry.id
+    }
+
     /// What the entry holds in a scroll area that Ctrl+D and Ctrl+U scroll
     /// from the search field, and under it, out of the scrolling, its facts.
     /// The scroll area is keyed by the entry, so its offset holds from tree
