@@ -3,17 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the tests of the database share: the fake's database with the
-//! gadget's migration, copies to store and what is read back.
+//! gadget's migration, copies to store, what is read back and the start of
+//! a PNG.
 
 use std::io::Read;
 use std::path::Path;
 
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
-use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlHandle, SqlValue};
-use torchsnap_gadget_sdk::testing;
+use torchsnap_gadget_sdk::sql_storage::{self, BeginMode, SqlError, SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::testing::{self, Fakes};
 
-use crate::{history, record};
+use crate::history::{ENTRIES_PER_PART, delete_expired_part};
+use crate::{history, index, record};
 
 /// A time the tests copy at. Each test moves on from it itself.
 pub const NOW: i64 = 1_800_000_000;
@@ -85,7 +87,7 @@ pub fn copy_text(db: &SqlHandle, now: i64, copied: &str) -> String {
 
 /// The titles of the entries `query` finds, in the order of the list.
 pub fn found(db: &SqlHandle, query: &str) -> Vec<String> {
-    history::matching_seqs(db, query)
+    index::matching_seqs(db, query)
         .unwrap_or_else(|error| panic!("query {query:?} failed: {error}"))
         .into_iter()
         .map(|seq| {
@@ -137,13 +139,72 @@ pub fn blob_of(db: &SqlHandle, id: &str, format: ClipFormat) -> Option<Vec<u8>> 
     Some(bytes)
 }
 
+/// The indexes of the migration, listed apart from the gadget's own list.
+pub const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
+
 /// FTS5's own check of both indexes against the table they index.
 pub fn assert_in_step(db: &SqlHandle) {
-    for index in ["clipboard_words", "clipboard_fragments"] {
+    for index in INDEXES {
         db.execute(
             &format!("INSERT INTO {index} ({index}, rank) VALUES ('integrity-check', 1)"),
             &[],
         )
         .unwrap_or_else(|error| panic!("{index} is out of step: {error}"));
     }
+}
+
+/// The start of a PNG: the signature and the IHDR chunk up to its
+/// height, which is all that `png_dimensions` reads.
+pub fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(width.to_be_bytes());
+    png.extend(height.to_be_bytes());
+    png
+}
+
+pub fn injected() -> SqlError {
+    SqlError::Other("injected".to_owned())
+}
+
+/// Runs `act` on a database `prepare` makes, failing its first statement,
+/// then its second and so on until it succeeds, and calls `check` after each
+/// failure.
+pub fn fail_each_statement<S>(
+    prepare: impl Fn() -> (SqlHandle, S),
+    act: impl Fn(&SqlHandle, &S) -> Result<(), String>,
+    check: impl Fn(&SqlHandle, &S),
+) {
+    for passes in 0.. {
+        let (db, state) = prepare();
+        Fakes::current().fail_sql_after(passes, injected());
+        match act(&db, &state) {
+            Ok(()) => {
+                // Success means the failure waits for a statement that never
+                // came. One that was swallowed leaves none waiting.
+                db.query("SELECT 1", &[])
+                    .expect_err("the change swallowed a failure");
+                assert!(passes > 0, "no statement ran");
+                return;
+            }
+            Err(error) => {
+                assert!(error.ends_with("injected"), "statement {passes}: {error}");
+                check(&db, &state);
+            }
+        }
+    }
+}
+
+/// The whole storage time, part by part, as the gadget runs it.
+pub fn delete_expired_in_parts(
+    db: &SqlHandle,
+    days: u64,
+    now: i64,
+    part: i64,
+) -> Result<(), String> {
+    while delete_expired_part(db, days, now, part)? == part.unsigned_abs() {}
+    Ok(())
+}
+
+pub fn delete_expired(db: &SqlHandle, days: u64, now: i64) -> Result<(), String> {
+    delete_expired_in_parts(db, days, now, ENTRIES_PER_PART)
 }

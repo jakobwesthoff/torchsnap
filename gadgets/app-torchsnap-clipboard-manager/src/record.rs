@@ -9,7 +9,8 @@ use std::io;
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::describe::{Excerpt, describe, read_image_header, read_text_start};
+use crate::content::{read_image_header, read_text_start};
+use crate::describe::{Excerpt, describe};
 use crate::history::{self, NewEntry, format_name};
 
 /// The hex digits of an id.

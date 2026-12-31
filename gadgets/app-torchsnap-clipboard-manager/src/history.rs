@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Every statement on the history's database. The migration explains the
-//! tables and the order of the entries.
+//! The statements on the history's database, but for those of the full-text
+//! search, which are in `index.rs`. The migration explains the tables and the
+//! order of the entries.
 //!
 //! An entry and its blobs always change in the same transaction, so a
 //! failure leaves neither a row without its content nor a blob without its
@@ -19,30 +20,14 @@ use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
 use torchsnap_gadget_sdk::sql_storage::{
     BeginMode, Row, SqlError, SqlHandle, SqlValue, Transaction,
 };
-use torchsnap_gadget_sdk::warn;
 
 use crate::describe::{Description, format_label};
-use crate::search::{MatchTerms, match_terms};
-
-const INDEXES: [&str; 2] = ["clipboard_words", "clipboard_fragments"];
-
-/// The most entries a list or a search returns, which keeps its keys within
-/// the largest result a statement may have.
-const MAX_KEYS: i64 = 200_000;
+use crate::index::{self, overwriting};
 
 /// The most entries one call of [`delete_oldest`] deletes for the storage
 /// time and for "Clear history", which keeps their blob keys within the
 /// largest result a statement may have.
 pub const ENTRIES_PER_PART: i64 = 1_000;
-
-/// The search for long and short terms together.
-///
-/// The `+` keeps SQLite from handing the hits of the word index to the
-/// trigram index, which would then run its match once for each of them: tens
-/// of seconds in a large history.
-const BOTH_KINDS: &str = "SELECT rowid FROM clipboard_fragments WHERE clipboard_fragments MATCH ?
-     AND +rowid IN (SELECT rowid FROM clipboard_words WHERE clipboard_words MATCH ?)
-     ORDER BY rowid DESC LIMIT ?";
 
 /// The `seq` of an entry that moves to the front.
 const FRONT_SEQ: &str = "(SELECT MAX(seq) + 1 FROM clipboard_entries)";
@@ -51,9 +36,6 @@ const FRONT_SEQ: &str = "(SELECT MAX(seq) + 1 FROM clipboard_entries)";
 /// holds no such entry.
 const IS_BEHIND: &str = "SELECT seq < (SELECT MAX(seq) FROM clipboard_entries)
      FROM clipboard_entries WHERE id = ?1";
-
-/// Every entry, newest first.
-const ALL_SEQS: &str = "SELECT seq FROM clipboard_entries ORDER BY seq DESC LIMIT ?";
 
 /// The number of entries of each primary format.
 const FORMAT_COUNTS: &str =
@@ -359,12 +341,7 @@ fn clear_in_parts(db: &SqlHandle, part: i64) -> Result<(), String> {
             .and_then(|row| row.text(0).map(str::to_owned))
             .ok_or_else(|| SqlError::Other("the delete trigger is missing".to_owned()))?;
         transaction.execute("DROP TRIGGER clipboard_entries_delete", &[])?;
-        for index in INDEXES {
-            transaction.execute(
-                &format!("INSERT INTO {index} ({index}) VALUES ('delete-all')"),
-                &[],
-            )?;
-        }
+        index::empty(transaction)?;
 
         while delete_oldest(transaction, i64::MAX, part)? > 0 {}
         transaction.execute(&trigger, &[])
@@ -463,45 +440,6 @@ pub fn list_entries(db: &SqlHandle, seqs: &[i64]) -> Result<HashMap<i64, ListedE
         .collect())
 }
 
-/// The `seq` of each entry `query` finds, newest first. Both indexes use
-/// `seq` as their rowid, so ordering by rowid is ordering by time. A query
-/// without a letter or digit finds every entry.
-pub fn matching_seqs(db: &SqlHandle, query: &str) -> Result<Vec<i64>, String> {
-    let MatchTerms { fragments, words } = match_terms(query);
-    let searching = fragments.is_some() || words.is_some();
-    let operation = if searching {
-        "select the history entries matching the search"
-    } else {
-        "select the history entries"
-    };
-
-    let (sql, mut params) = match (fragments, words) {
-        (None, None) => (ALL_SEQS, vec![]),
-        (Some(fragments), None) => (
-            "SELECT rowid FROM clipboard_fragments WHERE clipboard_fragments MATCH ?
-             ORDER BY rowid DESC LIMIT ?",
-            vec![SqlValue::from(fragments)],
-        ),
-        (None, Some(words)) => (
-            "SELECT rowid FROM clipboard_words WHERE clipboard_words MATCH ?
-             ORDER BY rowid DESC LIMIT ?",
-            vec![SqlValue::from(words)],
-        ),
-        (Some(fragments), Some(words)) => (
-            BOTH_KINDS,
-            vec![SqlValue::from(fragments), SqlValue::from(words)],
-        ),
-    };
-    params.push(SqlValue::from(MAX_KEYS));
-
-    Ok(db
-        .query(sql, &params)
-        .map_err(failed(operation))?
-        .iter()
-        .filter_map(|row| row.integer(0))
-        .collect())
-}
-
 pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
     let entries_by_format: HashMap<ClipFormat, u64> = db
         .query(FORMAT_COUNTS, &[])
@@ -528,18 +466,6 @@ pub fn statistics(db: &SqlHandle) -> Result<Statistics, String> {
 // Cleaning up the file
 // =========================================================
 
-/// Merges each index into one part, which drops the text of deleted entries.
-pub fn optimize(db: &SqlHandle) -> Result<(), String> {
-    for index in INDEXES {
-        db.execute(
-            &format!("INSERT INTO {index} ({index}) VALUES ('optimize')"),
-            &[],
-        )
-        .map_err(failed("optimize the search index"))?;
-    }
-    Ok(())
-}
-
 /// Gives the room of deleted entries back to the disk.
 pub fn vacuum(db: &SqlHandle) -> Result<(), String> {
     db.vacuum().map_err(failed("vacuum the database"))
@@ -549,7 +475,7 @@ pub fn vacuum(db: &SqlHandle) -> Result<(), String> {
 // Transactions
 // =========================================================
 
-fn in_transaction<T>(
+pub fn in_transaction<T>(
     db: &SqlHandle,
     work: impl FnOnce(&Transaction) -> Result<T, SqlError>,
 ) -> Result<T, SqlError> {
@@ -559,48 +485,11 @@ fn in_transaction<T>(
     Ok(value)
 }
 
-/// Runs `change` in a transaction with FTS5's `secure-delete` on for both
-/// indexes, so that the text the change takes out of them does not stay in
-/// the database file.
-///
-/// The setting makes every delete slow, so it is off again afterwards.
-fn overwriting<T>(
-    db: &SqlHandle,
-    change: impl FnOnce(&Transaction) -> Result<T, SqlError>,
-) -> Result<T, SqlError> {
-    let changed = in_transaction(db, |transaction| {
-        set_overwriting(transaction, true)?;
-        let value = change(transaction)?;
-        set_overwriting(transaction, false)?;
-        Ok(value)
-    });
-    // The rollback restores the stored setting, but the open index keeps it
-    // on until it is set again.
-    if changed.is_err()
-        && let Err(error) = set_overwriting(db, false)
-    {
-        warn!(
-            "could not turn off secure-delete for the search index, so deleting stays slow: {error}"
-        );
-    }
-    changed
-}
-
-fn set_overwriting(db: &SqlHandle, on: bool) -> Result<(), SqlError> {
-    for index in INDEXES {
-        db.execute(
-            &format!("INSERT INTO {index} ({index}, rank) VALUES ('secure-delete', ?1)"),
-            &[SqlValue::from(i64::from(on))],
-        )?;
-    }
-    Ok(())
-}
-
 // =========================================================
 // Values
 // =========================================================
 
-fn failed<E: Display>(operation: impl Display) -> impl FnOnce(E) -> String {
+pub fn failed<E: Display>(operation: impl Display) -> impl FnOnce(E) -> String {
     move |error| format!("{operation}: {error}")
 }
 

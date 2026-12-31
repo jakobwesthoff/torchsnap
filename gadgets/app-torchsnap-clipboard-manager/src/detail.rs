@@ -16,7 +16,8 @@ use torchsnap_gadget_sdk::limits::MAX_STORED_IMAGE_BYTES;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
-use crate::describe::{counted, format_label, png_dimensions, read_image_header, read_text_start};
+use crate::content::{png_dimensions, read_image_header, read_text_start};
+use crate::describe::{counted, format_label};
 use crate::history::{self, Entry, blob_key};
 use crate::view::HistoryMsg;
 

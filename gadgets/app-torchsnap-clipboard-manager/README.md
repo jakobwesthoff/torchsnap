@@ -67,6 +67,10 @@ change is about.
 - To change how the text is taken out of HTML and RTF, look at
   `src/markup.rs`.
 - To change how typed words are matched, look at `src/search.rs`.
+- To change what a search looks up in the indexes, or how deleted words
+  leave them, look at `src/index.rs`.
+- To change how much of a stored copy is read for its title, its search text
+  and its detail, look at `src/content.rs`.
 
 Each file has its tests beside it, and `just test-gadget
 app-torchsnap-clipboard-manager` runs them.

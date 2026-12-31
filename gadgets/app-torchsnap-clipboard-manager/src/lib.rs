@@ -4,9 +4,11 @@
 
 //! The clipboard history, as a gadget.
 
+mod content;
 mod describe;
 mod detail;
 mod history;
+mod index;
 mod markup;
 mod record;
 mod search;
@@ -181,7 +183,7 @@ impl ClipboardGadget {
         // Entries that still expire leave more to clean up. The last of their
         // parts starts another clean-up, which does the slow work once.
         if !self.expiring {
-            if let Err(error) = history::optimize(&db) {
+            if let Err(error) = index::optimize(&db) {
                 warn!("{error}");
             }
             if let Err(error) = history::vacuum(&db) {

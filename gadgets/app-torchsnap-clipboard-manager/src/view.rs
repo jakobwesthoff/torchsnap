@@ -19,6 +19,7 @@ use torchsnap_gadget_sdk::sql_storage;
 
 use crate::detail::{self, Detail};
 use crate::history::{self, ListedEntry};
+use crate::index;
 use crate::{ClipboardGadget, Msg, history_changed};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -157,7 +158,7 @@ impl HistoryView {
     }
 
     fn reload(&mut self) {
-        self.found = history::matching_seqs(&sql_storage::connection(), &self.query).map(Arc::from);
+        self.found = index::matching_seqs(&sql_storage::connection(), &self.query).map(Arc::from);
     }
 
     fn empty_state(&self) -> ui::Primitive<HistoryMsg> {
