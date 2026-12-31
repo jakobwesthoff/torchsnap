@@ -92,3 +92,46 @@ fn the_bangs_page_has_the_controls_of_its_react_panel() {
         Item::Note { link: Some(link), .. } if link.url == "https://duckduckgo.com/bangs"
     )));
 }
+
+#[test]
+fn the_clipboard_page_has_the_controls_of_its_react_panel() {
+    let page = page_of("app-torchsnap-clipboard-manager");
+    let items = items(&page);
+
+    assert!(items.iter().any(|item| matches!(
+        item,
+        Item::Shortcut { key, .. } if key == "shortcut.open-clipboard"
+    )));
+    assert!(items.iter().any(|item| matches!(
+        item,
+        Item::Toggle { key, .. } if key == "bring_to_front_on_paste"
+    )));
+    let Some(Item::Slider {
+        key,
+        min,
+        max,
+        integer,
+        format,
+        ..
+    }) = items
+        .iter()
+        .find(|item| matches!(item, Item::Slider { .. }))
+    else {
+        panic!("a retention slider");
+    };
+    assert_eq!((key.as_str(), *min, *max), ("retention_days", 1.0, 365.0));
+    assert!(*integer, "the gadget reads the days as an integer");
+    assert_eq!(format.display(365.0), "1 year");
+    assert_eq!(format.display(30.0), "30 days");
+    // The statistics are a view of the gadget, so that the same place can
+    // show a running clean-up.
+    assert!(items.iter().any(|item| matches!(
+        item,
+        Item::View { view, .. } if view == "statistics"
+    )));
+    assert!(items.iter().any(|item| matches!(
+        item,
+        Item::Action { action, style: ActionStyle::Destructive, confirm: Some(_), button, .. }
+            if action == "clear-history" && button.as_deref() == Some("Clear")
+    )));
+}
