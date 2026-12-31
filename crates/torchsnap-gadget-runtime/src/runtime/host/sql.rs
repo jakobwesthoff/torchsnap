@@ -25,6 +25,7 @@ use wasmtime::error::Context as _;
 
 use crate::bindings;
 use crate::bindings::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlError};
+use torchsnap_base::blob::ReadBounds;
 use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
 use torchsnap_storage::{
     GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
@@ -93,11 +94,6 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
     }
 }
 
-/// How long a statement may run when no call is running, which a guest
-/// cannot reach.
-pub(super) const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(60);
-
 /// The deadline of a VACUUM that has no time limit, which only a hung disk
 /// reaches.
 const VACUUM_BACKSTOP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -106,14 +102,11 @@ impl GadgetState {
     /// The limits of a statement of the running call: it ends when the call
     /// does.
     fn statement_bounds(&self) -> StatementBounds {
-        let deadline = self
-            .budget
-            .deadline()
-            .unwrap_or_else(|| std::time::Instant::now() + NO_CALL_STATEMENT_TIMEOUT);
+        let ReadBounds { deadline, abort } = self.call_bounds();
         StatementBounds {
             deadline,
             max_result_bytes: MAX_SQL_RESULT_BYTES,
-            abort: self.budget.abort_flag(),
+            abort,
         }
     }
 

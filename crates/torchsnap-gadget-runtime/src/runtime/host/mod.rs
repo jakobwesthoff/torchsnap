@@ -40,13 +40,30 @@ pub mod ui_host;
 pub mod website_metadata;
 
 use std::fmt::Display;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use torchsnap_base::blob::ReadBounds;
 use torchsnap_base::error::Chain;
 
 use super::GadgetState;
 
+/// How long work of the host may run when no call is running, which a
+/// guest cannot reach.
+const NO_CALL_TIMEOUT: Duration = Duration::from_secs(60);
+
 impl GadgetState {
+    /// The bounds of host work for the running call: it ends when the call
+    /// does.
+    pub(crate) fn call_bounds(&self) -> ReadBounds {
+        ReadBounds {
+            deadline: self
+                .budget
+                .deadline()
+                .unwrap_or_else(|| Instant::now() + NO_CALL_TIMEOUT),
+            abort: self.budget.abort_flag(),
+        }
+    }
+
     /// Refuses a call that does not answer a recent user interaction, which
     /// an open, a clipboard write, an app command and a system action need (ADR 77). The
     /// error is the reason the gadget reads.

@@ -13,16 +13,14 @@
 // =========================================================
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use wasmtime::component::Resource;
 
-use torchsnap_base::blob::{Blob, BlobError as ContentError, MemoryBlob, ReadBounds};
+use torchsnap_base::blob::{Blob, BlobError as ContentError, MemoryBlob};
 use torchsnap_gadget_ui::limits::MAX_READ_BYTES;
 
 use super::super::GadgetState;
 use super::super::limits::MAX_HELD_BLOB_BYTES;
-use super::sql::NO_CALL_STATEMENT_TIMEOUT;
 use crate::bindings::torchsnap::host::blobs::{BlobError, Host, HostBlob};
 
 /// Internal entry stored in the wasmtime `ResourceTable`.
@@ -77,17 +75,6 @@ impl GadgetState {
     /// The content behind a `borrow<blob>`.
     pub(crate) fn blob(&self, blob: &Resource<BlobEntry>) -> wasmtime::Result<Arc<dyn Blob>> {
         Ok(Arc::clone(&self.wasi_table.get(blob)?.blob))
-    }
-
-    /// The bounds of a read of the running call: it ends when the call does.
-    pub(crate) fn read_bounds(&self) -> ReadBounds {
-        ReadBounds {
-            deadline: self
-                .budget
-                .deadline()
-                .unwrap_or_else(|| Instant::now() + NO_CALL_STATEMENT_TIMEOUT),
-            abort: self.budget.abort_flag(),
-        }
     }
 
     /// Drops the blobs the guest left open. The instance's end calls it.
@@ -150,7 +137,7 @@ impl HostBlob for GadgetState {
             return Ok(Err(BlobError::TooLarge(MAX_READ_BYTES)));
         }
         let content = self.blob(&blob)?;
-        let read = content.read_at(offset, max_bytes as usize, &self.read_bounds());
+        let read = content.read_at(offset, max_bytes as usize, &self.call_bounds());
         match self.logged("gadget.cap.blobs", "read_at", read) {
             Ok(bytes) => Ok(Ok(bytes)),
             Err(ContentError::Gone) => Ok(Err(BlobError::Gone)),

@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use torchsnap_gadget_manifest::permissions::LaunchableKind;
 use torchsnap_gadget_services::caps::LaunchablesCapError;
-use torchsnap_gadget_services::host_api::host::{HostLaunchable, OpenLimit};
+use torchsnap_gadget_services::host_api::host::HostLaunchable;
 
 use crate::bindings::torchsnap::host::launchables::{
     Host, Launchable, LaunchableIcon, LaunchableKind as GuestKind, LaunchablesError,
@@ -136,10 +136,7 @@ impl Host for GadgetState {
         kind: GuestKind,
         id: String,
     ) -> wasmtime::Result<Result<(), LaunchablesError>> {
-        let limit = OpenLimit {
-            deadline: self.budget.deadline(),
-            cancel: self.budget.abort_flag(),
-        };
+        let limit = self.open_limit();
         let opened = self
             .require_user_action()
             .map_err(LaunchablesCapError::Denied)

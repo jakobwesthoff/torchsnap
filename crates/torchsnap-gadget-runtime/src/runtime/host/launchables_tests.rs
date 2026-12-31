@@ -16,6 +16,7 @@ use crate::runtime::requests::{Completion, RequestAccess, RequestOwner, RequestT
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_services::caps::LaunchablesCap;
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
+use torchsnap_gadget_services::host_api::host::OpenLimit;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 struct Harness {

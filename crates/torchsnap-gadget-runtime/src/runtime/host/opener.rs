@@ -38,7 +38,7 @@ type GuestOpenerError = bindings::torchsnap::host::opener::OpenerError;
 impl GadgetState {
     /// How long an opener call may wait for the system: until the deadline
     /// of the running call, or until the gadget is turned off.
-    fn open_limit(&self) -> OpenLimit {
+    pub(super) fn open_limit(&self) -> OpenLimit {
         OpenLimit {
             deadline: self.budget.deadline(),
             cancel: self.budget.abort_flag(),
