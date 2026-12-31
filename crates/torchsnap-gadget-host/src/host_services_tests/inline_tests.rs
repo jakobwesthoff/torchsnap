@@ -505,10 +505,10 @@ fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
         ("other", serial, Slot::Primary),
         ("answer", serial, Slot::Secondary),
     ] {
-        let effects = host
+        let answer = host
             .execute_inline(&gid("calc"), key, serial, slot, None)
             .expect("a stale inline is dropped quietly");
-        assert!(effects.is_empty());
+        assert_eq!(answer, ActionAnswer::KeepOpen);
     }
     assert!(gadget.ran().is_empty());
 
@@ -536,11 +536,11 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
             .map(String::as_str),
         Some("inline none")
     );
-    let effects = host
+    let answer = host
         .execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
         .expect("a withdrawn inline is dropped quietly");
 
-    assert!(effects.is_empty());
+    assert_eq!(answer, ActionAnswer::KeepOpen);
     assert!(gadget.ran().is_empty(), "{:?}", gadget.ran());
 }
 

@@ -105,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the devtools console lists the effects Torchsnap drops
   after a view call under `gadget.effect`, no longer under `gadget.lane`. One
   record stands for each kind of effect and call, with the fields `effect` and
-  `count`.
+  `count`. When an action asks for two views, the second one is listed there
+  too.
 
 ### Removed
 

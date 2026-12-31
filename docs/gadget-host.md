@@ -532,8 +532,11 @@ row rather than using it, so it isn't recorded.
 
 The command then goes to the gadget's `execute`. The gadget
 gets it as an `action` event on its lane, in a call of its own. The
-gadget's effects come back to `apply_effects`. It carries out the host's
-share, such as opening Settings, and hands the rest to the launcher.
+gadget answers with effects, such as `open-view`, and the host carries out
+its own share of them, such as opening Settings. The launcher gets one
+answer: keep open, dismiss, open a view, or show a message as the action's
+failure. The host's side of effects is in `effects.rs` of
+`torchsnap-gadget-host`.
 
 ### Opening, copying, app commands and system actions
 

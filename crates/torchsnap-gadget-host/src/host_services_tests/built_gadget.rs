@@ -231,7 +231,7 @@ pub(super) fn row(host: &GadgetHost, gadget: Built, query: &str, item: &str) -> 
     }
 }
 
-pub(super) fn run_row(host: &GadgetHost, entry: &EntryRef) -> Vec<Effect> {
+pub(super) fn run_row(host: &GadgetHost, entry: &EntryRef) -> ActionAnswer {
     let stamp = UserStamp {
         value: 1,
         user_event_at: Instant::now(),

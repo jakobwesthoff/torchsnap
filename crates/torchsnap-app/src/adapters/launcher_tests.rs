@@ -14,7 +14,7 @@ use torchsnap_ui_kit::{Actions, Slot};
 use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_gadget_manifest::ItemId;
-use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
+use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, ViewRequest};
 use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
 use torchsnap_gadget_services::images::icons::IconCache;
 
@@ -292,102 +292,27 @@ fn history() -> ViewAsk {
 }
 
 #[test]
-fn effects_fold_into_what_the_launcher_acts_on() {
-    let view = || Effect::OpenView(ViewRequest::named("history"));
-    let message = |text: &str| Effect::ShowMessage(text.into());
-    let cases: [(Vec<Effect>, Result<PostAction, String>); 12] = [
-        (vec![], Ok(PostAction::KeepOpen)),
-        (vec![Effect::Dismiss], Ok(PostAction::Dismiss)),
-        (vec![view()], Ok(PostAction::OpenView(history()))),
-        // The view opens; a dismiss beside it would hide it.
-        (
-            vec![Effect::Dismiss, view()],
-            Ok(PostAction::OpenView(history())),
-        ),
-        (
-            vec![view(), Effect::Dismiss],
-            Ok(PostAction::OpenView(history())),
-        ),
-        (
-            vec![view(), message("done")],
-            Ok(PostAction::OpenView(history())),
-        ),
-        // A message of a result action is its failure, the line the
-        // footer shows under the entry's title.
-        (vec![message("x")], Err("x".into())),
-        // The first message is the failure.
-        (vec![message("x"), message("y")], Err("x".into())),
-        // A dismiss closes the launcher, so no footer is left to show it.
-        (vec![Effect::Dismiss, message("x")], Ok(PostAction::Dismiss)),
-        (vec![message("x"), Effect::Dismiss], Ok(PostAction::Dismiss)),
-        (vec![message("x"), Effect::RerunQuery], Err("x".into())),
-        (
-            vec![Effect::Extension {
-                kind: "x".into(),
-                args: Vec::new(),
-            }],
-            Ok(PostAction::KeepOpen),
-        ),
-    ];
-    for (effects, expected) in cases {
-        assert_eq!(convert_effects(&effects), expected, "{effects:?}");
-    }
-}
+fn each_answer_of_the_host_becomes_a_post_action() {
+    let post = |answer| post_action(answer).map_err(|error| error.to_string());
 
-#[test]
-fn every_effect_the_launcher_cannot_show_is_logged_even_after_a_view_request() {
-    let effects = [
-        Effect::OpenView(ViewRequest::named("history")),
-        Effect::ShowMessage("done".into()),
-        Effect::Extension {
-            kind: "x".into(),
-            args: Vec::new(),
-        },
-    ];
-    let records = crate::test_support::log_capture::logged_during(|| {
-        assert_eq!(
-            convert_effects(&effects),
-            Ok(PostAction::OpenView(history()))
-        );
-    });
-    let warns: Vec<_> = records
-        .iter()
-        .filter(|record| record.level == log::Level::Warn)
-        .map(|record| record.message.as_str())
-        .collect();
-    assert_eq!(warns.len(), 2, "{warns:?}");
-    assert!(warns[0].contains("extension"), "{warns:?}");
-    assert!(warns[1].contains("show-message"), "{warns:?}");
-}
-
-#[test]
-fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count() {
-    let mut effects = vec![Effect::ShowMessage("first".into())];
-    effects.extend(std::iter::repeat_n(
-        Effect::Extension {
-            kind: "x".into(),
-            args: Vec::new(),
-        },
-        1_000,
-    ));
-    effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 3));
-    let records = crate::test_support::log_capture::logged_during(|| {
-        assert_eq!(convert_effects(&effects), Err("first".into()));
-    });
-    let warns: Vec<_> = records
-        .iter()
-        .filter(|record| record.level == log::Level::Warn)
-        .map(|record| record.message.as_str())
-        .collect();
-    assert_eq!(warns.len(), 2, "{warns:?}");
-    assert!(
-        warns[0].contains("1000") && warns[0].contains("extension"),
-        "{warns:?}"
+    assert_eq!(post(ActionAnswer::KeepOpen), Ok(PostAction::KeepOpen));
+    assert_eq!(post(ActionAnswer::Dismiss), Ok(PostAction::Dismiss));
+    assert_eq!(
+        post(ActionAnswer::OpenView(ViewRequest::named("history"))),
+        Ok(PostAction::OpenView(history()))
     );
-    assert!(
-        warns[1].contains('3') && warns[1].contains("show-message"),
-        "{warns:?}"
+    let mut asked = ViewRequest::named("history");
+    asked.argument = Some("a".into());
+    asked.query = Some("q".into());
+    assert_eq!(
+        post(ActionAnswer::OpenView(asked)),
+        Ok(PostAction::OpenView(ViewAsk {
+            view: "history".into(),
+            argument: Some("a".into()),
+            query: "q".into(),
+        }))
     );
+    assert_eq!(post(ActionAnswer::Failed("x".into())), Err("x".into()));
 }
 
 // ---- icon files ----

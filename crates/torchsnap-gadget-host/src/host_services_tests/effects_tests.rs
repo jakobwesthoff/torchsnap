@@ -8,7 +8,9 @@ use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::commands::types::{
+    ActionAnswer, ActionOutcome, Effect, ViewRequest,
+};
 use torchsnap_ui_kit::Actions;
 
 // =========================================================
@@ -57,13 +59,13 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
 }
 
 /// Run the primary action of an entry of a gadget that answers
-/// with `outcome`. Returns the calls the host services saw, the
-/// effects the launcher receives and the records written.
+/// with `outcome`. Returns the calls the host services saw, what the
+/// launcher is told and the records written.
 fn execute_with(
     outcome: ActionOutcome,
 ) -> (
     Vec<String>,
-    Vec<Effect>,
+    ActionAnswer,
     Vec<Arc<torchsnap_base::console::Record>>,
 ) {
     let mut fixture = fixture();
@@ -77,13 +79,13 @@ fn execute_with(
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
     keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
 
-    let effects = fixture
+    let answer = fixture
         .host
         .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .expect("executes");
     // The collector's first record announces the console itself.
     let records = collector.records().into_iter().skip(1).collect();
-    (fixture.services.calls(), effects, records)
+    (fixture.services.calls(), answer, records)
 }
 
 /// Assert that exactly one warn about `gadget-a` names `effect` and
@@ -158,12 +160,12 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the
     let collector = Collector::new(true);
     fixture.host.set_console(collector.log());
 
-    let effects = fixture
+    let answer = fixture
         .host
         .execute(&address("gadget-a", "missing"), Slot::Primary, None)
         .expect("executes");
 
-    assert_eq!(effects, []);
+    assert_eq!(answer, ActionAnswer::KeepOpen);
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1, "{records:#?}");
     assert_eq!(records[0].level, torchsnap_base::console::Level::Debug);
@@ -178,53 +180,67 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the
 
 #[test]
 fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
-    let (calls, effects, records) = execute_with(ActionOutcome::open_settings());
+    let (calls, answer, records) = execute_with(ActionOutcome::open_settings());
 
     assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
-    assert_eq!(effects, [Effect::Dismiss]);
+    assert_eq!(answer, ActionAnswer::Dismiss);
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
 #[test]
 fn a_dismiss_outcome_asks_nothing_of_the_host() {
-    let (calls, effects, records) = execute_with(ActionOutcome::dismiss());
+    let (calls, answer, records) = execute_with(ActionOutcome::dismiss());
 
     assert!(calls.is_empty());
-    assert_eq!(effects, [Effect::Dismiss]);
+    assert_eq!(answer, ActionAnswer::Dismiss);
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
 #[test]
-fn an_outcome_without_effects_reaches_the_launcher_as_an_empty_list() {
-    let (calls, effects, records) = execute_with(ActionOutcome::none());
+fn an_outcome_without_effects_keeps_the_launcher_open() {
+    let (calls, answer, records) = execute_with(ActionOutcome::none());
 
     assert!(calls.is_empty());
-    assert_eq!(effects, []);
+    assert_eq!(answer, ActionAnswer::KeepOpen);
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
+/// The answer that opens the view `name`.
+fn opens(name: &str) -> ActionAnswer {
+    ActionAnswer::OpenView(ViewRequest::named(name))
+}
+
 #[test]
-fn a_result_action_keeps_open_view_and_show_message_for_the_launcher() {
-    for kept in [
-        vec![open_view("history")],
-        vec![Effect::ShowMessage("done".into())],
+fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
+    for (effects, expected) in [
+        (vec![open_view("history")], opens("history")),
+        (
+            vec![Effect::ShowMessage("done".into())],
+            ActionAnswer::Failed("done".into()),
+        ),
+        // A refresh is no answer to the launcher, so the footer is left
+        // for the message.
+        (
+            vec![Effect::ShowMessage("x".into()), Effect::RerunQuery],
+            ActionAnswer::Failed("x".into()),
+        ),
     ] {
-        let (calls, effects, records) = execute_with(outcome_of(kept.clone()));
+        let (calls, answer, records) = execute_with(outcome_of(effects.clone()));
 
         assert!(calls.is_empty());
-        assert_eq!(effects, kept);
+        assert_eq!(answer, expected, "{effects:?}");
         assert_eq!(records.len(), 0, "{records:#?}");
     }
 }
 
 #[test]
-fn many_messages_of_a_result_action_reach_the_launcher_as_the_first_with_one_record() {
-    let mut answer = vec![Effect::ShowMessage("first".into())];
-    answer.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 999));
+fn many_messages_of_a_result_action_answer_with_the_first_and_one_record() {
+    let mut effects = vec![Effect::ShowMessage("first".into())];
+    effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 999));
 
-    let (_, effects, records) = execute_with(outcome_of(answer));
+    let (_, answer, records) = execute_with(outcome_of(effects));
 
-    assert_eq!(effects, [Effect::ShowMessage("first".into())]);
+    assert_eq!(answer, ActionAnswer::Failed("first".into()));
     assert_one_drop_warn(&records, "show-message", "result");
     assert!(records[0].message.contains("999"), "{}", records[0].message);
 }
@@ -232,15 +248,16 @@ fn many_messages_of_a_result_action_reach_the_launcher_as_the_first_with_one_rec
 #[test]
 fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
     let message = || Effect::ShowMessage("lost".into());
-    for (answer, launcher_gets) in [
-        (vec![message(), Effect::Dismiss], vec![Effect::Dismiss]),
-        (vec![Effect::Dismiss, message()], vec![Effect::Dismiss]),
-        (vec![open_view("v"), message()], vec![open_view("v")]),
-        (vec![message(), Effect::OpenSettings], vec![Effect::Dismiss]),
+    for (effects, expected) in [
+        (vec![message(), Effect::Dismiss], ActionAnswer::Dismiss),
+        (vec![Effect::Dismiss, message()], ActionAnswer::Dismiss),
+        (vec![open_view("v"), message()], opens("v")),
+        (vec![message(), open_view("v")], opens("v")),
+        (vec![message(), Effect::OpenSettings], ActionAnswer::Dismiss),
     ] {
-        let (_, effects, records) = execute_with(outcome_of(answer.clone()));
+        let (_, answer, records) = execute_with(outcome_of(effects.clone()));
 
-        assert_eq!(effects, launcher_gets, "{answer:?}");
+        assert_eq!(answer, expected, "{effects:?}");
         assert_one_drop_warn(&records, "show-message", "result");
     }
 }
@@ -257,24 +274,76 @@ fn a_result_action_drops_each_effect_it_cannot_honour_with_one_warn() {
         },
     ] {
         let name = effect.name();
-        let (calls, effects, records) = execute_with(outcome_of(vec![effect]));
+        let (calls, answer, records) = execute_with(outcome_of(vec![effect]));
 
         assert!(calls.is_empty(), "{name}");
-        assert_eq!(effects, [], "{name}");
+        assert_eq!(answer, ActionAnswer::KeepOpen, "{name}");
         assert_one_drop_warn(&records, name, "result");
     }
 }
 
 #[test]
-fn a_result_action_keeps_the_order_of_what_it_keeps() {
-    let (_, effects, records) = execute_with(outcome_of(vec![
-        open_view("v"),
-        Effect::CloseView,
-        Effect::Dismiss,
+fn a_view_request_wins_over_a_dismiss_in_either_order() {
+    for effects in [
+        vec![open_view("v"), Effect::CloseView, Effect::Dismiss],
+        vec![Effect::Dismiss, Effect::CloseView, open_view("v")],
+    ] {
+        let (_, answer, records) = execute_with(outcome_of(effects.clone()));
+
+        assert_eq!(answer, opens("v"), "{effects:?}");
+        assert_one_drop_warn(&records, "close", "result");
+    }
+}
+
+#[test]
+fn every_effect_the_launcher_cannot_show_is_logged_even_after_a_view_request() {
+    let (_, answer, records) = execute_with(outcome_of(vec![
+        open_view("history"),
+        Effect::ShowMessage("done".into()),
+        Effect::Extension {
+            kind: "x".into(),
+            args: Vec::new(),
+        },
     ]));
 
-    assert_eq!(effects, [open_view("v"), Effect::Dismiss]);
-    assert_one_drop_warn(&records, "close", "result");
+    assert_eq!(answer, opens("history"));
+    assert_eq!(records.len(), 2, "{records:#?}");
+    assert!(records[0].message.contains("extension"), "{records:#?}");
+    assert!(records[1].message.contains("show-message"), "{records:#?}");
+}
+
+#[test]
+fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count() {
+    let mut effects = vec![Effect::ShowMessage("first".into())];
+    effects.extend(std::iter::repeat_n(
+        Effect::Extension {
+            kind: "x".into(),
+            args: Vec::new(),
+        },
+        1_000,
+    ));
+    effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 3));
+
+    let (_, answer, records) = execute_with(outcome_of(effects));
+
+    assert_eq!(answer, ActionAnswer::Failed("first".into()));
+    assert_eq!(records.len(), 2, "{records:#?}");
+    assert!(
+        records[0].message.contains("1000") && records[0].message.contains("extension"),
+        "{records:#?}"
+    );
+    assert!(
+        records[1].message.contains('3') && records[1].message.contains("show-message"),
+        "{records:#?}"
+    );
+}
+
+#[test]
+fn a_second_view_request_of_an_action_is_dropped_with_one_record() {
+    let (_, answer, records) = execute_with(outcome_of(vec![open_view("v"), open_view("w")]));
+
+    assert_eq!(answer, opens("v"), "the first view asked for wins");
+    assert_one_drop_warn(&records, "open-view", "result");
 }
 
 #[test]

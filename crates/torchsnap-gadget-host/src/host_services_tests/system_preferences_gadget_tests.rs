@@ -76,7 +76,7 @@ fn a_listed_page_opens_from_its_row() {
     host.start_gadgets();
     let entry = row(&host, SYSTEM_SETTINGS, "displays", "displays");
 
-    assert_eq!(run_row(&host, &entry), [Effect::Dismiss]);
+    assert_eq!(run_row(&host, &entry), ActionAnswer::Dismiss);
 
     assert!(
         services.wait_for_call("open_launchable settings-pane displays", WAIT),

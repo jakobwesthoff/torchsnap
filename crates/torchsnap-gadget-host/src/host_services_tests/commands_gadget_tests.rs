@@ -33,7 +33,11 @@ fn each_row_of_the_built_gadget_asks_the_app_for_its_command_and_dismisses() {
     for (query, item, call) in rows {
         let entry = row(&running.host, COMMANDS, query, item);
 
-        assert_eq!(run_row(&running.host, &entry), [Effect::Dismiss], "{item}");
+        assert_eq!(
+            run_row(&running.host, &entry),
+            ActionAnswer::Dismiss,
+            "{item}"
+        );
 
         assert_eq!(
             running.services.calls().last().map(String::as_str),

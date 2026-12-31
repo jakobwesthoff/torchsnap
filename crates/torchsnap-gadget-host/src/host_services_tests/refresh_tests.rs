@@ -9,6 +9,7 @@ use super::support::*;
 use std::sync::Mutex;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
 // =========================================================
@@ -335,20 +336,17 @@ fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystr
 
 #[test]
 fn an_action_that_asks_for_a_refresh_refreshes() {
-    let (host, _gadget, _sink_slot, _sink, received, arrived, services) =
-        refreshing_host("r:weather");
+    let (host, _gadget, _sink_slot, _sink, received, arrived, _) = refreshing_host("r:weather");
     arrived.try_iter().for_each(drop);
-    let leftover = apply_effects(
-        &*services,
-        &host.status,
-        &host.refresh,
-        &Collector::new(false).log(),
-        &gid("refresher"),
-        EntryPoint::Result,
-        vec![Effect::RerunQuery],
-    );
+    let answer = host
+        .effects()
+        .answer_action(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]));
 
-    assert!(leftover.is_empty(), "the launcher has nothing to do");
+    assert_eq!(
+        answer,
+        ActionAnswer::KeepOpen,
+        "the launcher has nothing to do"
+    );
     arrived
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the refresh arrives");
@@ -360,21 +358,12 @@ fn an_action_that_asks_for_a_refresh_refreshes() {
 
 #[test]
 fn a_shortcut_that_asks_for_a_refresh_refreshes() {
-    let (host, _gadget, _sink_slot, _sink, received, arrived, services) =
-        refreshing_host("r:weather");
+    let (host, _gadget, _sink_slot, _sink, received, arrived, _) = refreshing_host("r:weather");
     arrived.try_iter().for_each(drop);
 
-    let leftover = apply_effects(
-        &*services,
-        &host.status,
-        &host.refresh,
-        &Collector::new(false).log(),
-        &gid("refresher"),
-        EntryPoint::Shortcut,
-        vec![Effect::RerunQuery],
-    );
+    host.effects()
+        .run_shortcut(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]));
 
-    assert!(leftover.is_empty(), "no launcher is open for a shortcut");
     arrived
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the refresh arrives");

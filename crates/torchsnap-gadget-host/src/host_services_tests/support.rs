@@ -11,7 +11,7 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
-    ActionOutcome, CatalogEntry, ScoredEntry, ViewRequest,
+    ActionOutcome, CatalogEntry, Effect, ScoredEntry, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, HostLinks};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};

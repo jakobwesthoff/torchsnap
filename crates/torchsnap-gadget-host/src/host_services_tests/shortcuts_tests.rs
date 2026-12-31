@@ -9,6 +9,7 @@ use super::support::*;
 use std::sync::Mutex;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::host::testing::{
     RecordingHost, RegisterBehaviour, RegisterScript,
 };

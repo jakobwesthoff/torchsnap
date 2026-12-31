@@ -56,7 +56,7 @@ fn a_listed_application_opens_from_its_row_and_reveals_its_file() {
     host.start_gadgets();
     let entry = row(&host, APP_LAUNCHER, "notes", "notes");
 
-    assert_eq!(run_row(&host, &entry), [Effect::Dismiss]);
+    assert_eq!(run_row(&host, &entry), ActionAnswer::Dismiss);
     assert!(
         services.wait_for_call("open_launchable application notes", WAIT),
         "{:?}",
@@ -71,7 +71,7 @@ fn a_listed_application_opens_from_its_row_and_reveals_its_file() {
         .execute(&entry, Slot::Secondary, Some(stamp))
         .expect("the second action runs");
 
-    assert_eq!(revealed, [Effect::Dismiss]);
+    assert_eq!(revealed, ActionAnswer::Dismiss);
     assert!(
         services.wait_for_call("reveal_path /Applications/Notes.app", WAIT),
         "{:?}",

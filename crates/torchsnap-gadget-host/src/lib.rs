@@ -49,8 +49,8 @@ use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogHit, Effect, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView, ResultSource,
-    SearchMessage, SourcedEntry,
+    ActionAnswer, CatalogHit, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView,
+    ResultSource, SearchMessage, SourcedEntry,
 };
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarget};
 use torchsnap_gadget_services::host_api::gadget_contract::{
@@ -69,11 +69,13 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
+use effects::EffectHandler;
 use lifecycle::{apply_enabled_setting, retry_with, start_anew, start_gadget};
 use restart::{AfterCrash, CrashLimit};
 use search_refresh::{RefreshHub, Searched};
 
 mod discovery;
+mod effects;
 mod entry_store;
 /// Loads the gadgets of the search roots into a [`GadgetHost`].
 pub mod gadget_loader;
@@ -252,34 +254,18 @@ fn build_slot(
 // Shortcut dispatch
 // =========================================================
 
-fn dispatch_shortcut(
-    shell: &dyn ShellServices,
-    status: &GadgetStatusStore,
-    refresh: &RefreshHub,
-    console: &Log,
-    target: &ShortcutTarget,
-) {
+fn dispatch_shortcut(effects: &EffectHandler, target: &ShortcutTarget) {
     match target {
-        ShortcutTarget::Launcher => shell.on_launcher_shortcut(),
+        ShortcutTarget::Launcher => effects.shell.on_launcher_shortcut(),
         ShortcutTarget::Gadget {
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut(shortcut_id, shell.interaction_stamp()) {
-            Ok(outcome) => {
-                apply_effects(
-                    shell,
-                    status,
-                    refresh,
-                    &console.with_op(outcome.op),
-                    gadget_id,
-                    EntryPoint::Shortcut,
-                    outcome.effects,
-                );
-            }
+        } => match owner.handle_shortcut(shortcut_id, effects.shell.interaction_stamp()) {
+            Ok(outcome) => effects.run_shortcut(gadget_id, outcome),
             Err(e) => {
                 torchsnap_base::record!(
-                    console.for_gadget(gadget_id.as_str()),
+                    effects.console.for_gadget(gadget_id.as_str()),
                     Error,
                     "gadget.shortcut",
                     shortcut = shortcut_id;
@@ -288,197 +274,6 @@ fn dispatch_shortcut(
             }
         },
     }
-}
-
-// =========================================================
-// Effects of a gadget's background calls
-// =========================================================
-
-/// Keeps what a gadget reported as wrong for Settings, cleaned of
-/// characters that do not belong in a line and cut to a length the page
-/// can show.
-fn report_problem(status: &GadgetStatusStore, gadget_id: &GadgetId, text: String) {
-    status.set_problem(
-        gadget_id,
-        Some(torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text)),
-    );
-}
-
-/// Hands the effects of a gadget's background calls to the host services.
-struct ServicesSink {
-    shell: Arc<dyn ShellServices>,
-    status: Arc<GadgetStatusStore>,
-    refresh: Arc<RefreshHub>,
-    console: Log,
-}
-
-impl GadgetEffectSink for ServicesSink {
-    /// A stamp that outlived [`UserStamp::TTL`] while the effects
-    /// travelled is no stamp, and without a live stamp the launcher may
-    /// neither be dismissed nor get a line: both would answer an
-    /// interaction that is long over.
-    fn apply(&self, gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>) {
-        let now = std::time::Instant::now();
-        let stamp = stamp.filter(|stamp| stamp.is_alive(now));
-        let mut for_launcher = Vec::new();
-        for effect in effects {
-            match effect {
-                Effect::ReportProblem(text) => report_problem(&self.status, gadget_id, text),
-                Effect::ClearProblem => self.status.set_problem(gadget_id, None),
-                Effect::RerunQuery => self.refresh.ask(&ResultSource::Gadget {
-                    id: gadget_id.clone(),
-                }),
-                Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
-                    torchsnap_base::record!(
-                        self.console.for_gadget(gadget_id.as_str()),
-                        Debug,
-                        "gadget.effect";
-                        "Dropped the {} effect: its interaction is over (no live stamp)",
-                        effect.name()
-                    );
-                }
-                other => for_launcher.push(other),
-            }
-        }
-        if !for_launcher.is_empty() {
-            self.shell
-                .apply_gadget_effects(gadget_id, stamp, for_launcher);
-        }
-    }
-
-    fn catalog_changed(&self) {
-        self.refresh.ask(&ResultSource::Catalog);
-    }
-}
-
-/// Where a gadget's effects came from. The launcher is open at one of
-/// them and not at the other, so the same effect means something else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EntryPoint {
-    /// The user ran an action of a search result.
-    Result,
-    /// The user pressed a gadget's global shortcut.
-    Shortcut,
-}
-
-impl EntryPoint {
-    fn name(self) -> &'static str {
-        match self {
-            EntryPoint::Result => "result",
-            EntryPoint::Shortcut => "shortcut",
-        }
-    }
-}
-
-/// Hold `effects` against `entry_point` and do what the host does
-/// itself. Returns what the launcher still has to act on: for a result
-/// action the effects it honours, for a shortcut none, since no launcher
-/// is open. The effects that cannot be honoured are dropped with one warn
-/// about the gadget for each kind.
-///
-/// The launcher's footer shows the first `show-message` of a result
-/// action as the action's failure, and shows none when the launcher
-/// closes or opens a view. Only a message it shows reaches it; the others
-/// are dropped with one warn.
-fn apply_effects(
-    shell: &dyn ShellServices,
-    status: &GadgetStatusStore,
-    refresh: &RefreshHub,
-    console: &Log,
-    gadget_id: &GadgetId,
-    entry_point: EntryPoint,
-    effects: Vec<Effect>,
-) -> Vec<Effect> {
-    let mut for_launcher = Vec::new();
-    let mut drops: Vec<(&'static str, usize)> = Vec::new();
-    let mut message_kept = false;
-    let mut unshown_messages = 0usize;
-    for effect in effects {
-        match (entry_point, effect) {
-            (EntryPoint::Result, kept @ (Effect::Dismiss | Effect::OpenView(_))) => {
-                for_launcher.push(kept);
-            }
-            (EntryPoint::Result, kept @ Effect::ShowMessage(_)) if !message_kept => {
-                message_kept = true;
-                for_launcher.push(kept);
-            }
-            (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
-            (_, Effect::ReportProblem(text)) => report_problem(status, gadget_id, text),
-            (_, Effect::ClearProblem) => status.set_problem(gadget_id, None),
-            (_, Effect::RerunQuery) => refresh.ask(&ResultSource::Gadget {
-                id: gadget_id.clone(),
-            }),
-            // Settings sections are keyed by gadget id. Opening Settings
-            // hides the launcher.
-            (EntryPoint::Result, Effect::OpenSettings) => {
-                shell.show_settings(Some(gadget_id));
-                for_launcher.push(Effect::Dismiss);
-            }
-            (EntryPoint::Shortcut, Effect::OpenSettings) => {
-                shell.show_settings(Some(gadget_id));
-            }
-            (EntryPoint::Shortcut, Effect::OpenView(request)) => {
-                shell.show_launcher_with_gadget_view(gadget_id, request);
-            }
-            (_, dropped) => {
-                let name = dropped.name();
-                match drops.iter_mut().find(|(known, _)| *known == name) {
-                    Some((_, count)) => *count += 1,
-                    None => drops.push((name, 1)),
-                }
-            }
-        }
-    }
-    let closes_or_opens_a_view = for_launcher
-        .iter()
-        .any(|effect| matches!(effect, Effect::Dismiss | Effect::OpenView(_)));
-    if message_kept && closes_or_opens_a_view {
-        for_launcher.retain(|effect| !matches!(effect, Effect::ShowMessage(_)));
-        unshown_messages += 1;
-    }
-    if unshown_messages == 1 {
-        torchsnap_base::record!(
-            console.for_gadget(gadget_id.as_str()),
-            Warn,
-            "gadget.effect",
-            effect = "show-message";
-            "Dropped the show-message effect of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
-        );
-    } else if unshown_messages > 1 {
-        torchsnap_base::record!(
-            console.for_gadget(gadget_id.as_str()),
-            Warn,
-            "gadget.effect",
-            effect = "show-message",
-            count = unshown_messages as u64;
-            "Dropped {unshown_messages} show-message effects of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
-        );
-    }
-    // One record per kind with its count, so a gadget that answers with
-    // thousands of effects does not fill the console.
-    for (name, count) in drops {
-        if count == 1 {
-            torchsnap_base::record!(
-                console.for_gadget(gadget_id.as_str()),
-                Warn,
-                "gadget.effect",
-                effect = name;
-                "Dropped the {name} effect of {gadget_id} at a {} entry point: it has no meaning there",
-                entry_point.name()
-            );
-        } else {
-            torchsnap_base::record!(
-                console.for_gadget(gadget_id.as_str()),
-                Warn,
-                "gadget.effect",
-                effect = name,
-                count = count as u64;
-                "Dropped {count} {name} effects of {gadget_id} at a {} entry point: they have no meaning there",
-                entry_point.name()
-            );
-        }
-    }
-    for_launcher
 }
 
 // =========================================================
@@ -1860,12 +1655,17 @@ impl GadgetHost {
             clock: Arc::new(SystemClock),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
             refresh: Arc::clone(&self.refresh),
-            effects: Arc::new(ServicesSink {
-                shell: Arc::clone(&self.shell),
-                status: Arc::clone(&self.status),
-                refresh: Arc::clone(&self.refresh),
-                console: self.console.clone(),
-            }),
+            effects: Arc::new(self.effects()),
+        }
+    }
+
+    /// What carries out the effects of the gadgets' calls.
+    fn effects(&self) -> EffectHandler {
+        EffectHandler {
+            shell: Arc::clone(&self.shell),
+            status: Arc::clone(&self.status),
+            refresh: Arc::clone(&self.refresh),
+            console: self.console.clone(),
         }
     }
 
@@ -1905,22 +1705,11 @@ impl GadgetHost {
                     target,
                     ..
                 } = request;
-                let press_shell = Arc::clone(&self.shell);
-                let press_console = self.console.clone();
-                let press_status = Arc::clone(&self.status);
-                let press_refresh = Arc::clone(&self.refresh);
+                let effects = self.effects();
                 ShortcutRegistration {
                     settings_key,
                     shortcut,
-                    on_press: Arc::new(move || {
-                        dispatch_shortcut(
-                            &*press_shell,
-                            &press_status,
-                            &press_refresh,
-                            &press_console,
-                            &target,
-                        )
-                    }),
+                    on_press: Arc::new(move || dispatch_shortcut(&effects, &target)),
                 }
             })
             .collect();
@@ -2055,10 +1844,7 @@ impl GadgetHost {
             return;
         };
         dispatch_shortcut(
-            &*self.shell,
-            &self.status,
-            &self.refresh,
-            &self.console,
+            &self.effects(),
             &ShortcutTarget::Gadget {
                 gadget_id: slot.gadget.id().clone(),
                 shortcut_id: shortcut_id.to_owned(),
@@ -2632,7 +2418,7 @@ impl GadgetHost {
         entry: &EntryRef,
         slot: Slot,
         stamp: Option<UserStamp>,
-    ) -> anyhow::Result<Vec<Effect>> {
+    ) -> anyhow::Result<ActionAnswer> {
         let EntryRef {
             gadget: source,
             item: item_id,
@@ -2658,7 +2444,7 @@ impl GadgetHost {
                     entry = item_id.as_str();
                     "Entry '{item_id}' of {source} is not among the rows of the search, nothing ran: a refresh may have taken it off"
                 );
-                return Ok(Vec::new());
+                return Ok(ActionAnswer::KeepOpen);
             }
             Err(Unresolved::EmptySlot) => {
                 torchsnap_base::record!(
@@ -2668,31 +2454,23 @@ impl GadgetHost {
                     entry = item_id.as_str();
                     "Entry '{item_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
-                return Ok(Vec::new());
+                return Ok(ActionAnswer::KeepOpen);
             }
         };
 
         self.run_command(source, &command, stamp)
     }
 
-    /// Hand `command` to `source`'s gadget and apply what it answers.
+    /// Hand `command` to `source`'s gadget and carry out what it answers.
     fn run_command(
         &self,
         source: &GadgetId,
         command: &str,
         stamp: Option<UserStamp>,
-    ) -> anyhow::Result<Vec<Effect>> {
+    ) -> anyhow::Result<ActionAnswer> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        Ok(apply_effects(
-            &*self.shell,
-            &self.status,
-            &self.refresh,
-            &self.console.with_op(outcome.op),
-            source,
-            EntryPoint::Result,
-            outcome.effects,
-        ))
+        Ok(self.effects().answer_action(source, outcome))
     }
 
     /// Run the action in `slot` of the inline view `(source, key, serial)`:
@@ -2709,7 +2487,7 @@ impl GadgetHost {
         serial: u64,
         slot: Slot,
         stamp: Option<UserStamp>,
-    ) -> anyhow::Result<Vec<Effect>> {
+    ) -> anyhow::Result<ActionAnswer> {
         let command = match self.entry_store.inline_command(source, key, serial, slot) {
             Ok(command) => command,
             Err(InlineUnresolved::Stale) => {
@@ -2720,7 +2498,7 @@ impl GadgetHost {
                     entry = key;
                     "The inline view '{key}' of {source} is not the one on screen any more, nothing ran"
                 );
-                return Ok(Vec::new());
+                return Ok(ActionAnswer::KeepOpen);
             }
             Err(InlineUnresolved::EmptySlot) => {
                 torchsnap_base::record!(
@@ -2730,7 +2508,7 @@ impl GadgetHost {
                     entry = key;
                     "The inline view '{key}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
-                return Ok(Vec::new());
+                return Ok(ActionAnswer::KeepOpen);
             }
         };
         self.run_command(source, &command, stamp)

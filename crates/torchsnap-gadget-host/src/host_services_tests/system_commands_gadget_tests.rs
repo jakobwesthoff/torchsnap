@@ -39,7 +39,7 @@ fn the_launcher_closes_once_the_system_accepted_the_action() {
     };
     let entry = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
 
-    assert_eq!(run_row(&running.host, &entry), []);
+    assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
     assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
     assert_eq!(
@@ -77,7 +77,7 @@ fn each_action_row_starts_its_action() {
     for (action, query, item) in rows {
         let entry = row(&running.host, SYSTEM_COMMANDS, query, item);
 
-        assert_eq!(run_row(&running.host, &entry), []);
+        assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
         assert!(
             running
@@ -99,7 +99,7 @@ fn the_dark_mode_row_sets_the_other_mode() {
     *running.services.dark_mode.lock().expect("not poisoned") = Some(true);
     let entry = row(&running.host, SYSTEM_COMMANDS, "dark", "toggle-appearance");
 
-    assert_eq!(run_row(&running.host, &entry), []);
+    assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
     assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
     assert_eq!(running.services.calls()[0], "start_set_dark_mode false");
@@ -118,7 +118,7 @@ fn a_failed_action_shows_its_message() {
         .expect("not poisoned") = Some("the system refused".to_owned());
     let entry = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
 
-    assert_eq!(run_row(&running.host, &entry), []);
+    assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
     assert!(
         heard(&running, "show-message"),
@@ -141,14 +141,14 @@ fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
         .hold_system_actions
         .store(true, Ordering::SeqCst);
     let sleep = row(&running.host, SYSTEM_COMMANDS, "sleep", "sleep");
-    assert_eq!(run_row(&running.host, &sleep), []);
+    assert_eq!(run_row(&running.host, &sleep), ActionAnswer::KeepOpen);
 
     running
         .services
         .hold_system_actions
         .store(false, Ordering::SeqCst);
     let lock = row(&running.host, SYSTEM_COMMANDS, "lock", "lock-screen");
-    assert_eq!(run_row(&running.host, &lock), []);
+    assert_eq!(run_row(&running.host, &lock), ActionAnswer::KeepOpen);
     assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
 
     let waiting: Vec<_> = std::mem::take(

@@ -28,8 +28,8 @@ use crate::host_api::entry_icon::EntryIcon;
 pub use torchsnap_gadget_ui::{Effect, ViewRequest};
 
 /// What a gadget's `execute` and `handle_shortcut` return: the
-/// effects on the gadget's own UI, which the host holds against the
-/// entry point they came from.
+/// effects on the gadget's own UI, which the host judges by the entry
+/// point they came from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionOutcome {
     pub effects: Vec<Effect>,
@@ -63,6 +63,17 @@ impl ActionOutcome {
             op: None,
         }
     }
+}
+
+/// What the launcher does after an action of a result or an inline view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActionAnswer {
+    KeepOpen,
+    Dismiss,
+    /// Open this view of the gadget that ran the action.
+    OpenView(ViewRequest),
+    /// The action failed; the launcher shows the text in its footer.
+    Failed(String),
 }
 
 // =========================================================

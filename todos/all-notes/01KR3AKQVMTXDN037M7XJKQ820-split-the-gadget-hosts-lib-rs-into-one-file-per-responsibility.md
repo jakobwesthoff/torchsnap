@@ -59,9 +59,9 @@ Two reviewers looked at this independently, and both advise to move code into fi
 
 Each file gets its part and, where needed, its own `impl GadgetHost` block. In this order:
 
-1. `provisioning.rs`: `ProvisioningContext`, `build_provisioned_caps`. The handwritten `Clone` of `ProvisioningContext` can be derived.
+1. `provisioning.rs`: `ProvisioningContext`, `build_provisioned_caps` (a method of `GadgetHost`). The handwritten `Clone` of `ProvisioningContext` can be derived.
 2. `slot.rs`: `GadgetSlot`, `build_slot`, `SlotLinks`, `SlotChange`, `route_setting_key`, `crash_hook`. Every other part uses the slot, so it comes before them. `build_slot` moves `status`, `shortcut_signal`, `bundled_dev_ids` and `refresh` of `SlotLinks` into fields of `GadgetSlot` of the same names.
-3. `effects.rs`: `ServicesSink`, `apply_effects`, `EntryPoint`.
+3. `effects.rs`: done, as `EffectHandler`.
 4. `shortcuts.rs` (exists, with `plan_shortcuts` and the shortcut problem state): `register_all_shortcuts` and what belongs to it.
 5. `search.rs` with `InlineState` and the catalog search, and `routing.rs` with the prefix functions.
 6. `views.rs`, `actions.rs` and `quit.rs`.

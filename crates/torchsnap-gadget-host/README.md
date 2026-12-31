@@ -46,7 +46,8 @@ To change how gadgets are found or registered, start in
 `src/gadget_loader.rs`. To change how a gadget starts, stops or retries
 a failed start, look at `src/lifecycle.rs`. How often a crashed gadget is
 started again is set in `src/restart.rs`. Search, actions and views
-live on `GadgetHost` in `src/lib.rs`.
+live on `GadgetHost` in `src/lib.rs`. To change what the host does with the
+effects a gadget answers with, look at `src/effects.rs`.
 
 To try the host without a window, run the headless example. It wires the
 same pieces the app does and answers one query on the command line.

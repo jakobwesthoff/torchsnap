@@ -18,7 +18,7 @@ use torchsnap_base::runtime;
 use torchsnap_gadget_host::GadgetHost;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_gadget_services::host_api::commands::types::{self as core_types, Effect};
+use torchsnap_gadget_services::host_api::commands::types as core_types;
 use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
 use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
 use torchsnap_gadget_services::images::image_pool;
@@ -91,11 +91,11 @@ impl LauncherPort for CoreLauncher {
         slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
-        let effects = self
+        let answer = self
             .host
             .execute(entry, slot, Some(stamp))
             .map_err(SharedError::from)?;
-        convert_effects(&effects).map_err(SharedError::msg)
+        post_action(answer)
     }
 
     fn execute_inline(
@@ -106,11 +106,11 @@ impl LauncherPort for CoreLauncher {
         slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
-        let effects = self
+        let answer = self
             .host
             .execute_inline(owner, key, serial, slot, Some(stamp))
             .map_err(SharedError::from)?;
-        convert_effects(&effects).map_err(SharedError::msg)
+        post_action(answer)
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -225,62 +225,19 @@ fn gadget_asset_bytes(
 // Conversion from the core's types
 // =========================================================
 
-/// Fold the effects the host leaves for the launcher into the one answer
-/// it acts on. Quit and the settings windows already ran through the
-/// host services when the core hands the effects over. A request for a
-/// view wins over `Dismiss`, so the user learns why nothing opened.
-///
-/// The first `show-message` of a result action is the action's failure,
-/// which the launcher shows in the footer like any action error. A
-/// `Dismiss` closes the launcher and leaves no footer, so the message is
-/// dropped then.
-///
-/// The host hands over only what the launcher acts on and drops the rest
-/// with a record that names the gadget. What this fold ignores anyway is
-/// logged once per kind with its count.
-fn convert_effects(effects: &[Effect]) -> Result<PostAction, String> {
-    let mut answer = PostAction::KeepOpen;
-    let mut view_requested: Option<ViewAsk> = None;
-    let mut failure: Option<&str> = None;
-    let mut ignored: Vec<(&'static str, usize)> = Vec::new();
-    for effect in effects {
-        match effect {
-            // The first view asked for wins.
-            Effect::OpenView(request) if view_requested.is_none() => {
-                view_requested = Some(ViewAsk {
-                    view: request.view.clone(),
-                    argument: request.argument.clone(),
-                    query: request.query.clone().unwrap_or_default(),
-                });
-            }
-            Effect::Dismiss => answer = PostAction::Dismiss,
-            Effect::ShowMessage(text) if failure.is_none() => failure = Some(text),
-            other => match ignored.iter_mut().find(|(name, _)| *name == other.name()) {
-                Some((_, count)) => *count += 1,
-                None => ignored.push((other.name(), 1)),
-            },
-        }
-    }
-    for (name, count) in ignored {
-        log::warn!("Dropped {count} {name} effect(s): the launcher cannot show them");
-    }
-    if let Some(ask) = view_requested {
-        warn_unused_failure(failure);
-        return Ok(PostAction::OpenView(ask));
-    }
-    match (answer, failure) {
-        (PostAction::KeepOpen, Some(text)) => Err(text.to_owned()),
-        (answer, failure) => {
-            warn_unused_failure(failure);
-            Ok(answer)
-        }
-    }
-}
-
-/// Writes the warn for a message that no footer shows.
-fn warn_unused_failure(failure: Option<&str>) {
-    if failure.is_some() {
-        log::warn!("Dropped the show-message effect: the launcher cannot show it");
+/// The launcher's form of what an action answered. A failure shows in the
+/// footer like any action error.
+fn post_action(answer: core_types::ActionAnswer) -> Result<PostAction, SharedError> {
+    use core_types::ActionAnswer;
+    match answer {
+        ActionAnswer::KeepOpen => Ok(PostAction::KeepOpen),
+        ActionAnswer::Dismiss => Ok(PostAction::Dismiss),
+        ActionAnswer::OpenView(request) => Ok(PostAction::OpenView(ViewAsk {
+            view: request.view,
+            argument: request.argument,
+            query: request.query.unwrap_or_default(),
+        })),
+        ActionAnswer::Failed(text) => Err(SharedError::msg(text)),
     }
 }
 
