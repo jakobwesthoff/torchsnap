@@ -50,7 +50,11 @@ None was seen in use. Each is rare and does little harm:
 
 1. A search that reaches an instance a turn-off just stopped counts as a crash.
 2. A late cut can hit the gadget's own `disable`.
-3. A cut that comes between two steps of a start is lost, and the start runs to its end (`abort_start` in `bridge/mod.rs`).
+3. A cut that comes between two steps of a start is lost, and the start runs to its end (`abort_start` in `bridge/mod.rs`). When the cut comes from a quit, the quit waits for the whole start, and its watchdog does not help, as `running` and `disabling` are both false then.
+4. A crash report does not say which run it belongs to. The runtime calls the crash hook after it let go of the lock on `instance`, and the hook does not take the lock `lifecycle`. When the user turns the gadget off and on in between, the hook writes the flags of the new run. Before the last allowed crash, that asks for a restart of a gadget that runs. At the last one the gadget is marked off with a live instance, and a later turn-off calls no `disable()`.
+5. The crash hook clears `enabled` and writes the note for Settings some lines later. An off and on in between leaves the note on a gadget that runs.
+
+Windows 3 to 5 were concluded from the code on 2026-12-31 and not reproduced. No test for them was found, except for the runtime's half of 4 (`a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane`).
 
 `ensure_instance` also holds the lock on `instance` while it compiles and instantiates the component. So `begin_shutdown`, `abort_start` and `abort_calls` can wait for a compile, although they want to stop it.
 
@@ -76,6 +80,20 @@ From the host's half:
 15. A gadget the user turned off meanwhile stays off, although a restart is queued.
 16. A crash while the app quits, or while the gadget is being turned off, is not recorded.
 17. A gadget keeps its place in the start order while it runs and gives it up when it stops, as the order decides who gets a shared prefix.
+
+Orders the code relies on, which a new shape has to keep or make unnecessary:
+
+18. A quit marks a gadget as `disabling` before it clears `running`, so the watchdog never takes it for off. No test for the order.
+19. A quit sets `shutting_down` for all gadgets before it calls the first one.
+20. The crash hook reads `shutting_down` once. A quit right after it can still get a restart request, which the slot drops. Tested one after the other, not overlapping.
+21. A Retry reads the stored switch again after its start, as its own "on" may have replaced a queued "off".
+22. The place in the start order and the inline view are updated inside the lock `lifecycle`, after a panic too.
+23. The signal to register shortcuts comes after the switch is applied, whoever applies it.
+24. When the thread for settings falls behind, every stored key is applied again. A gadget that is off after a failed start, with its switch on, then starts once more.
+25. `crashed` is set before the lane closes, as a caller whose job is dropped reads it to say why. Tests set the flag by hand.
+26. `start_failed` is set before `starting` goes. No test for the moment between.
+27. The last look for a cut comes before the lane opens, so no queued job reaches a stopped instance. No test for this look.
+28. An instance that left the slot during its start gets no lane.
 
 The lock `lifecycle` in the host's slot already keeps two starts, or a start and a turn-off, apart. This list was read from the code and is not proven complete. Completing it is the first step.
 
@@ -173,7 +191,7 @@ The host creates the run before it starts it, so a cut and a catalog search can 
 2. If it is still the current run, the host moves its state to `Due`, or to `Off` after too many crashes. A report of an old run changes nothing.
 3. `Due` queues a start, which creates a new run with fresh flags.
 
-`running`, `restart_due`, `crashed`, `starting` and `start_failed` go, with the reset of `abort_requested`, the guess about an empty slot and all three open windows. A caller can then hold a run that has ended and has to handle its error. Every test gadget changes, and a new ADR amends 0012, 0115 and 0123.
+`running`, `restart_due`, `crashed`, `starting` and `start_failed` go, with the reset of `abort_requested`, the guess about an empty slot and open windows 1 to 4. A caller can then hold a run that has ended and has to handle its error. Every test gadget changes, and a new ADR amends 0012, 0115 and 0123.
 
 Risk medium to high in the runtime's part, low elsewhere.
 
@@ -196,6 +214,10 @@ Step 2 is a condition for every variant, as mistakes here are races that other t
 - Building a gadget with everything it needs is a useful first step for all variants, as it puts the instance and its lane into one function. The state does not make that work simpler, so neither waits for the other.
 - It does not touch the gadget API, so it is not tied to version 1.0.
 
+## A small step in the host
+
+A crash could go through the slot's queue like every other change: the hook only counts it and queues "restart" or "off". Then `restart_due` goes, and `enabled` and `running` are written under one lock, so `start_with` needs no special order. Two things would change: a gadget turned off right after a crash starts once more before it stops, and after the last allowed crash the gadget counts as active until the queue gets to it. Risk medium, cases 14 to 17. It was left out of the work on the switch, as variants B, C and D each replace these flags in another way.
+
 ## To settle in the design round
 
 1. Is the list of cases complete, and which of them have no test yet?
@@ -206,6 +228,13 @@ Step 2 is a condition for every variant, as mistakes here are races that other t
 ## Tests that hold it today
 
 In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
+
+The host's cases have these tests:
+
+- 14: `a_crash_while_the_gadget_still_starts_is_followed_by_a_restart`, `a_crash_right_after_enable_returned_leaves_the_gadget_not_running`
+- 15: `a_gadget_turned_off_before_its_restart_stays_off`, `a_gadget_turned_off_and_on_before_its_restart_starts_once`
+- 16: `a_crash_during_quit_changes_nothing`, `a_crash_of_a_gadget_the_user_turned_off_records_nothing`
+- 17: `starting_a_slot_notes_its_place_and_switching_it_off_clears_it`, `a_restart_takes_a_new_place_in_the_start_order_and_ends_the_start_notes`
 
 Some set `crashed` and `abort_requested` or call `fail_start` directly and have to be rewritten to reach the state through calls. The probe points of `StartProbe` can hold a start where a test needs it.
 
