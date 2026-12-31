@@ -142,15 +142,12 @@ impl Clone for ProvisioningContext {
 /// replaces anything, so on a refresh its rows stay. A rows tree with no
 /// items is a batch that evicts.
 fn sends_a_batch(response: &GadgetResponse) -> bool {
-    !matches!(response, GadgetResponse::WithInline { results: None, .. })
+    response.results.is_some()
 }
 
 /// Takes the inline part out of an answer, leaving the rows part.
 fn take_inline(response: &mut GadgetResponse) -> InlineAnswer {
-    match response {
-        GadgetResponse::WithInline { inline, .. } => std::mem::replace(inline, InlineAnswer::None),
-        _ => InlineAnswer::None,
-    }
+    std::mem::replace(&mut response.inline, InlineAnswer::None)
 }
 
 /// How the rows of one gadget's answer are sorted.
@@ -3018,13 +3015,12 @@ impl FrecencyTarget for UsedHit<'_> {
 /// The rows of a `GadgetResponse`, each tagged with the gadget that
 /// answered.
 fn process_gadget_response(response: GadgetResponse, source: &GadgetId) -> Vec<SourcedEntry> {
-    match response {
-        GadgetResponse::Results(results) => results,
-        GadgetResponse::WithInline { results, .. } => results.unwrap_or_default(),
-    }
-    .into_iter()
-    .map(|r| SourcedEntry::new(source.clone(), r))
-    .collect()
+    response
+        .results
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| SourcedEntry::new(source.clone(), r))
+        .collect()
 }
 
 /// Where a query goes: to every gadget, or behind a prefix to one gadget's

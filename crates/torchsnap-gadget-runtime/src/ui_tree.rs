@@ -179,9 +179,8 @@ pub(crate) fn convert_answer(
     // answer of its own, that it offers none now: that is how it takes
     // an earlier offer back on a refresh.
     let response = match (results, inline) {
-        (Some(entries), InlineAnswer::None) => Some(GadgetResponse::Results(entries)),
         (None, InlineAnswer::None) if !inline_permitted => None,
-        (results, inline) => Some(GadgetResponse::WithInline { inline, results }),
+        (results, inline) => Some(GadgetResponse { inline, results }),
     };
 
     Converted {
@@ -200,7 +199,7 @@ pub(crate) fn complete_inline(
     images: Option<&super::view_images::ImageIntake>,
     warnings: &mut Vec<String>,
 ) {
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(offer),
         ..
     }) = response

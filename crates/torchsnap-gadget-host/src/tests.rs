@@ -301,6 +301,14 @@ impl Gadget for MockGadget {
     }
 }
 
+/// An answer with rows that says nothing about an inline view.
+pub(super) fn rows_only(rows: Vec<ScoredEntry>) -> GadgetResponse {
+    GadgetResponse {
+        inline: InlineAnswer::None,
+        results: Some(rows),
+    }
+}
+
 /// Helper to build a `ScoredEntry` with minimal boilerplate.
 pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {
@@ -1291,7 +1299,7 @@ fn multiple_prefixes_same_gadget() {
 
 #[test]
 fn results_response_extracts_entries() {
-    let response = GadgetResponse::Results(vec![scored_entry("a", 100), scored_entry("b", 50)]);
+    let response = rows_only(vec![scored_entry("a", 100), scored_entry("b", 50)]);
     let entries = process_gadget_response(response, &gid("test-gadget"));
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].inner.id, "a");
@@ -1301,14 +1309,14 @@ fn results_response_extracts_entries() {
 
 #[test]
 fn empty_results_yields_empty_entries() {
-    let response = GadgetResponse::Results(vec![]);
+    let response = rows_only(vec![]);
     let entries = process_gadget_response(response, &gid("p"));
     assert!(entries.is_empty());
 }
 
 #[test]
 fn source_id_propagated_to_entries() {
-    let response = GadgetResponse::Results(vec![scored_entry("x", 1)]);
+    let response = rows_only(vec![scored_entry("x", 1)]);
     let entries = process_gadget_response(response, &gid("my-gadget"));
     assert_eq!(entries[0].source, "my-gadget");
 }

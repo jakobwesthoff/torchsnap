@@ -355,7 +355,11 @@ fn a_query_receives_its_request_record() {
         SearchOrder::of_a_first_search(),
     )
     .expect("a response");
-    let GadgetResponse::Results(rows) = response else {
+    let GadgetResponse {
+        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+        results: Some(rows),
+    } = response
+    else {
         panic!("rows expected");
     };
     assert_eq!(rows.len(), 1);

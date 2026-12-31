@@ -908,7 +908,7 @@ impl Gadget for InlineGadget {
             markdown: Default::default(),
             images: Default::default(),
         };
-        Some(GadgetResponse::WithInline {
+        Some(GadgetResponse {
             inline: core_types::InlineAnswer::Offer(Box::new(offer)),
             results: None,
         })
@@ -1704,18 +1704,21 @@ impl Gadget for GatedGadget {
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .expect("the test releases the search");
         }
-        Some(GadgetResponse::Results(vec![
-            torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
-                id: "answer".into(),
-                title: "Answer".into(),
-                subtitle: None,
-                icon: None,
-                score: 10,
-                title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-                subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-                actions: Actions::new(),
-            },
-        ]))
+        Some(GadgetResponse {
+            inline: core_types::InlineAnswer::None,
+            results: Some(vec![
+                torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
+                    id: "answer".into(),
+                    title: "Answer".into(),
+                    subtitle: None,
+                    icon: None,
+                    score: 10,
+                    title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
+                    subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
+                    actions: Actions::new(),
+                },
+            ]),
+        })
     }
 
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {

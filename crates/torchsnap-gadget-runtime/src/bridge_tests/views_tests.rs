@@ -255,7 +255,7 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
 fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_text() {
     let (bridge, collector) = collecting_bridge("images-gadget");
 
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
         results: None,
     }) = bridge.search("anything", None, SearchOrder::of_a_first_search())
@@ -729,7 +729,7 @@ fn a_stored_blob_comes_as_a_picture_with_a_view_and_with_a_search_inline() {
     let picture = std::fs::read(std::path::Path::new(FIXTURE_ROOT).join("images-gadget/pic.png"))
         .expect("the stored picture");
 
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
         ..
     }) = bridge.search("picture", None, SearchOrder::of_a_first_search())

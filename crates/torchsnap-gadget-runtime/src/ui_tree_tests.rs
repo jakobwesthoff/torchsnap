@@ -57,14 +57,11 @@ fn convert(answer: SearchAnswer, permitted: bool) -> Converted {
 }
 
 fn entries(converted: &Converted) -> &[ScoredEntry] {
-    match converted.response.as_ref().expect("a response") {
-        GadgetResponse::Results(entries) => entries,
-        GadgetResponse::WithInline {
-            results: Some(entries),
-            ..
-        } => entries,
-        other => panic!("expected rows, got {other:?}"),
-    }
+    let response = converted.response.as_ref().expect("a response");
+    response
+        .results
+        .as_deref()
+        .unwrap_or_else(|| panic!("expected rows, got {response:?}"))
 }
 
 // ---- rows ------------------------------------------------
@@ -112,7 +109,7 @@ fn an_empty_rows_tree_is_an_empty_batch_that_evicts() {
     let converted = convert(answer(Some(rows_tree(vec![])), None), false);
     assert!(matches!(
         converted.response,
-        Some(GadgetResponse::Results(ref rows)) if rows.is_empty()
+        Some(GadgetResponse { inline: InlineAnswer::None, results: Some(ref rows) }) if rows.is_empty()
     ));
 }
 
@@ -128,7 +125,7 @@ fn a_gadget_with_the_inline_permission_that_sends_nothing_takes_its_inline_back(
     let converted = convert(answer(None, None), true);
     assert!(matches!(
         converted.response,
-        Some(GadgetResponse::WithInline {
+        Some(GadgetResponse {
             inline: InlineAnswer::None,
             results: None
         })
@@ -216,7 +213,7 @@ fn a_row_text_that_is_no_line_refuses_the_rows_with_its_path() {
 #[test]
 fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
     let converted = convert(answer(None, Some(inline_tree("4"))), true);
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(offer),
         results: None,
     }) = converted.response
@@ -249,7 +246,7 @@ fn picture_inline_tree() -> TreeJson {
 
 fn the_offer(response: &Option<GadgetResponse>) -> &InlineOffer {
     match response {
-        Some(GadgetResponse::WithInline {
+        Some(GadgetResponse {
             inline: InlineAnswer::Offer(offer),
             ..
         }) => offer,
@@ -305,7 +302,7 @@ fn completing_an_answer_without_an_offer_changes_nothing() {
     let mut response = convert(answer(Some(rows_tree(Vec::new())), None), true).response;
     complete_inline(&mut response, None, &mut Vec::new());
     assert!(
-        matches!(&response, Some(GadgetResponse::Results(rows)) if rows.is_empty()),
+        matches!(&response, Some(GadgetResponse { inline: InlineAnswer::None, results: Some(rows) }) if rows.is_empty()),
         "{response:?}"
     );
 }
@@ -314,7 +311,7 @@ fn completing_an_answer_without_an_offer_changes_nothing() {
 fn an_inline_comes_next_to_the_rows_of_the_same_answer() {
     let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
     let converted = convert(answer(Some(rows), Some(inline_tree("4"))), true);
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(_),
         results: Some(entries),
     }) = converted.response
@@ -330,7 +327,7 @@ fn an_inline_from_a_gadget_without_the_permission_is_dropped_and_the_rows_stay()
     let converted = convert(answer(Some(rows), Some(inline_tree("4"))), false);
     assert!(matches!(
         converted.response,
-        Some(GadgetResponse::Results(ref rows)) if rows.len() == 1
+        Some(GadgetResponse { inline: InlineAnswer::None, results: Some(ref rows) }) if rows.len() == 1
     ));
     assert_eq!(converted.ui_records.len(), 1);
     assert!(
@@ -351,7 +348,7 @@ fn an_inline_without_the_permission_and_without_rows_is_no_batch() {
 fn a_refused_inline_is_named_and_never_costs_the_rows() {
     let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
     let converted = convert(answer(Some(rows), Some(inline_tree("  "))), true);
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Refused(reason),
         results: Some(entries),
     }) = converted.response
@@ -392,7 +389,7 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     let converted = convert(answer(Some(rows), Some(inline)), true);
 
     assert_eq!(converted.warnings.len(), 3, "{:?}", converted.warnings);
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(offer),
         results: Some(entries),
     }) = converted.response
@@ -431,7 +428,7 @@ fn an_inline_view_draws_no_launchable_icon_though_the_rows_of_its_gadget_do() {
     let converted = convert_answer(answer(Some(rows), Some(inline)), &granted, true);
 
     assert_eq!(converted.warnings.len(), 1, "{:?}", converted.warnings);
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(offer),
         results: Some(entries),
     }) = converted.response
@@ -462,7 +459,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
         true,
     );
     assert!(converted.warnings.is_empty());
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: InlineAnswer::Offer(offer),
         results: Some(entries),
     }) = converted.response

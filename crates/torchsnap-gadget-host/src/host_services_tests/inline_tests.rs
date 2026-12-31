@@ -4,7 +4,7 @@
 
 //! Inline views.
 
-use super::super::tests::MockGadget;
+use super::super::tests::{MockGadget, rows_only};
 use super::super::*;
 use super::support::*;
 use std::sync::{LazyLock, Mutex};
@@ -37,14 +37,14 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
 }
 
 fn offering(owner: &str, key: &str, score: u32) -> GadgetResponse {
-    GadgetResponse::WithInline {
+    GadgetResponse {
         inline: InlineAnswer::Offer(Box::new(inline_offer(owner, key, score))),
         results: None,
     }
 }
 
 fn taking_back() -> GadgetResponse {
-    GadgetResponse::WithInline {
+    GadgetResponse {
         inline: InlineAnswer::None,
         results: None,
     }
@@ -294,7 +294,7 @@ fn without_an_inline_gadget_the_none_follows_the_catalog_batch() {
 #[test]
 fn a_search_without_an_inline_sends_one_definitive_none_before_done() {
     let (host, _, _) = inline_host(vec![(
-        ScriptedGadget::new("a", vec![GadgetResponse::Results(vec![])]),
+        ScriptedGadget::new("a", vec![rows_only(vec![])]),
         GadgetSourceKind::User,
     )]);
     let (_, lines) = search_messages(&host, "anything");
@@ -452,7 +452,7 @@ fn a_refresh_answer_without_rows_still_updates_the_inline() {
 
 #[test]
 fn a_refused_inline_costs_a_note_once_per_two_seconds_and_never_the_rows() {
-    let refused = || GadgetResponse::WithInline {
+    let refused = || GadgetResponse {
         inline: InlineAnswer::Refused("an inline view needs a title that shows something".into()),
         results: Some(vec![entry_of("row")]),
     };

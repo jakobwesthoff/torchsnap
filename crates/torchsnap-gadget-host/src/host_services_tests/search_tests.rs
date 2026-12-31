@@ -4,7 +4,7 @@
 
 //! Which gadgets a search asks and what comes of their answers.
 
-use super::super::tests::{MockGadget, scored_entry};
+use super::super::tests::{MockGadget, rows_only, scored_entry};
 use super::super::*;
 use super::support::*;
 use std::sync::{LazyLock, Mutex};
@@ -20,9 +20,7 @@ use torchsnap_ui_kit::Actions;
 /// a row, and the gadget.
 fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
     let mut fixture = fixture();
-    let gadget = Arc::new(
-        gadget.with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
-    );
+    let gadget = Arc::new(gadget.with_search_response(rows_only(vec![scored_entry("row", 100)])));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize_and_start();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
@@ -75,7 +73,7 @@ fn panic_record(gadget: &str, call: &str) -> (Option<String>, String) {
 }
 
 fn answering(id: &str) -> MockGadget {
-    MockGadget::new(id).with_search_response(GadgetResponse::Results(vec![scored_entry(id, 100)]))
+    MockGadget::new(id).with_search_response(rows_only(vec![scored_entry(id, 100)]))
 }
 
 #[test]
@@ -178,7 +176,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
 
 #[test]
 fn a_gadget_with_no_rows_tree_sends_no_batch() {
-    let messages = messages_for_answer(GadgetResponse::WithInline {
+    let messages = messages_for_answer(GadgetResponse {
         inline: InlineAnswer::None,
         results: None,
     });
@@ -187,13 +185,13 @@ fn a_gadget_with_no_rows_tree_sends_no_batch() {
 
 #[test]
 fn a_gadget_with_an_empty_rows_tree_sends_the_batch_that_evicts() {
-    let messages = messages_for_answer(GadgetResponse::Results(vec![]));
+    let messages = messages_for_answer(rows_only(vec![]));
     assert_eq!(messages, ["results ", "results ", "done"]);
 }
 
 #[test]
 fn a_gadget_with_rows_next_to_an_inline_answer_sends_its_rows() {
-    let messages = messages_for_answer(GadgetResponse::WithInline {
+    let messages = messages_for_answer(GadgetResponse {
         inline: InlineAnswer::None,
         results: Some(vec![entry_of("a")]),
     });
@@ -227,7 +225,7 @@ impl Gadget for OrderRecorder {
         order: torchsnap_gadget_services::host_api::search_order::SearchOrder,
     ) -> Option<GadgetResponse> {
         self.orders.lock().expect("not poisoned").push(order);
-        Some(GadgetResponse::Results(Vec::new()))
+        Some(rows_only(Vec::new()))
     }
 
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
@@ -310,7 +308,7 @@ fn a_query_routed_to_a_view_calls_no_search() {
         MockGadget::new("notes")
             .with_prefixes(&["vs "])
             .with_views(&[("list", Some("v "))])
-            .with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
+            .with_search_response(rows_only(vec![scored_entry("row", 100)])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize_and_start();
@@ -387,7 +385,7 @@ fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecenc
     let gadget = Arc::new(
         MockGadget::new("notes")
             .with_prefixes(&["n "])
-            .with_search_response(GadgetResponse::Results(vec![
+            .with_search_response(rows_only(vec![
                 scored_entry("zeta", 0),
                 scored_entry("alpha", 0),
                 scored_entry("yak", 0),
@@ -414,11 +412,10 @@ fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
         MockGadget::new("quiet")
             .with_inline_permission()
             .leaving_the_root_search()
-            .with_search_response(GadgetResponse::Results(vec![scored_entry("quiet", 100)])),
+            .with_search_response(rows_only(vec![scored_entry("quiet", 100)])),
     );
     let loud = Arc::new(
-        MockGadget::new("loud")
-            .with_search_response(GadgetResponse::Results(vec![scored_entry("loud", 100)])),
+        MockGadget::new("loud").with_search_response(rows_only(vec![scored_entry("loud", 100)])),
     );
     fixture.add_gadget(Arc::clone(&quiet) as Arc<dyn Gadget>);
     fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);

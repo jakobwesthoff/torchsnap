@@ -936,14 +936,7 @@ fn answered_entries(
     query: &str,
     prefix: Option<&str>,
 ) -> Option<Vec<ScoredEntry>> {
-    match Gadget::search(bridge, query, prefix, SearchOrder::of_a_first_search())? {
-        GadgetResponse::Results(entries)
-        | GadgetResponse::WithInline {
-            results: Some(entries),
-            ..
-        } => Some(entries),
-        GadgetResponse::WithInline { results: None, .. } => None,
-    }
+    Gadget::search(bridge, query, prefix, SearchOrder::of_a_first_search())?.results
 }
 
 /// The first tree of a session of `gadget`'s view `view` opened on
@@ -1026,7 +1019,7 @@ fn member_line(member: &Primitive<String>) -> String {
 /// The title of the inline view a gadget offered, if any.
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
     match Gadget::search(bridge, query, None, SearchOrder::of_a_first_search())? {
-        GadgetResponse::WithInline {
+        GadgetResponse {
             inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
             ..
         } => Some(offer.title),

@@ -177,7 +177,7 @@ fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
     assert!(
         !matches!(
             answer,
-            Some(GadgetResponse::WithInline {
+            Some(GadgetResponse {
                 inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(
                     _
                 ),
@@ -296,7 +296,7 @@ fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
 
     let answer = bridge.search("hx:bidi", None, SearchOrder::of_a_first_search());
 
-    let Some(GadgetResponse::WithInline {
+    let Some(GadgetResponse {
         inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Refused(reason),
         ..
     }) = answer
@@ -408,7 +408,11 @@ fn a_full_answer_of_ordinary_rows_is_taken() {
         SearchOrder::of_a_first_search(),
     );
 
-    let Some(GadgetResponse::Results(rows)) = answer else {
+    let Some(GadgetResponse {
+        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+        results: Some(rows),
+    }) = answer
+    else {
         panic!("rows, got {:?}", gadget_records(&collector));
     };
     assert_eq!(rows.len(), MAX_QUERY_ROWS);

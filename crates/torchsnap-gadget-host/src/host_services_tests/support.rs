@@ -4,7 +4,7 @@
 
 //! The helpers and doubles that several modules of these tests share.
 
-use super::super::tests::{rows_of, scored_entry};
+use super::super::tests::{rows_of, rows_only, scored_entry};
 use super::super::*;
 use std::sync::{LazyLock, Mutex};
 use torchsnap_base::settings::notifier::SettingsNotifier;
@@ -537,7 +537,7 @@ impl Gadget for RefreshGadget {
         if silent {
             return None;
         }
-        Some(GadgetResponse::Results(vec![scored_entry(
+        Some(rows_only(vec![scored_entry(
             &format!("answer {call}"),
             100,
         )]))

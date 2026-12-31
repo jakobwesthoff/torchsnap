@@ -415,7 +415,7 @@ pub(super) fn collecting_bridge_with(
 pub(super) fn answered(response: &Option<GadgetResponse>) -> bool {
     matches!(
         response,
-        Some(GadgetResponse::WithInline {
+        Some(GadgetResponse {
             inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
             results: None,
         })

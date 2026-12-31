@@ -346,16 +346,13 @@ impl Hits {
 /// Return type of a gadget's `search()`. It only passes between gadget
 /// and host within the same process.
 #[derive(Debug, Clone)]
-pub enum GadgetResponse {
-    /// Standard result list entries.
-    Results(Vec<ScoredEntry>),
-    /// A search answer from a gadget with the `inline-view` permission, or
-    /// one that carries an inline view: the inline answer next to the
-    /// rows. `results: None` is a gadget that takes no part in the list.
-    WithInline {
-        inline: InlineAnswer,
-        results: Option<Vec<ScoredEntry>>,
-    },
+pub struct GadgetResponse {
+    /// What the answer says about the inline view. A gadget without the
+    /// `inline-view` permission says [`InlineAnswer::None`].
+    pub inline: InlineAnswer,
+    /// The rows of the list. `None` is a gadget that takes no part in
+    /// the list.
+    pub results: Option<Vec<ScoredEntry>>,
 }
 
 /// An inline view a gadget offered with a search answer, after the host
