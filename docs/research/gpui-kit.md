@@ -12,7 +12,7 @@ field can't move as things are, because the Kit's text field lacks two things it
 needs. Section 8 lists what would change this verdict. Read it first when the
 question comes up again.
 
-Researched on 2026-12-31, Torchsnap `274ed14f8` against GPUI Kit 1.2.0. Three
+Researched on 2026-12-31, Torchsnap `5a4f3c52c` against GPUI Kit 1.2.0. Three
 reviewers answered the same questions independently and without knowing what we
 had decided before, and all three came to this verdict. Statements marked
 _(estimate)_ come from reading the code, as nobody ported a component to this
@@ -150,7 +150,7 @@ The reviewers found nothing that Torchsnap needs today and only the Kit has.
 
 ## 5. What it would cost
 
-**Packages.** Measured on `46965caf0` with the Kit added to `torchsnap-ui`:
+**Packages.** Measured on `3fc789bbd` with the Kit added to `torchsnap-ui`:
 
 | | macOS | Linux |
 |---|---:|---:|
