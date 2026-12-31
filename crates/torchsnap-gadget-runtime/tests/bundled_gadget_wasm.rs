@@ -652,7 +652,7 @@ fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
 fn the_dictionary_answers_no_search() {
     with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
         assert!(
-            Search::search(
+            Gadget::search(
                 bridge,
                 "haus",
                 Some("dict "),
@@ -660,7 +660,7 @@ fn the_dictionary_answers_no_search() {
             )
             .is_none()
         );
-        assert!(Search::search(bridge, "haus", None, SearchOrder::of_a_first_search()).is_none());
+        assert!(Gadget::search(bridge, "haus", None, SearchOrder::of_a_first_search()).is_none());
     });
 }
 
@@ -681,7 +681,7 @@ fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
 #[test]
 fn the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search() {
     with_enabled_gadget("app-torchsnap-clipboard-manager", |bridge| {
-        let entries = Search::entries(bridge);
+        let entries = Gadget::entries(bridge);
         let rows: Vec<(&str, &str)> = entries
             .iter()
             .map(|entry| (entry.id.as_str(), entry.title.as_str()))
@@ -689,7 +689,7 @@ fn the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search() {
         assert_eq!(rows, [("clipboard-history", "Clipboard History")]);
         assert!(!Gadget::answers_root_query(bridge));
         assert!(
-            Search::search(bridge, "clipboard", None, SearchOrder::of_a_first_search()).is_none()
+            Gadget::search(bridge, "clipboard", None, SearchOrder::of_a_first_search()).is_none()
         );
     });
 }
@@ -715,7 +715,7 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
         assert!(Gadget::search_prefixes(bridge).is_empty());
         assert!(!Gadget::answers_root_query(bridge));
         assert!(
-            Search::search(
+            Gadget::search(
                 bridge,
                 "2027-02",
                 Some("cal "),
@@ -789,7 +789,6 @@ fn the_launchable_pages_declare_the_rescan_action() {
 // =========================================================
 
 use torchsnap_gadget_services::host_api::commands::types::{GadgetResponse, ScoredEntry};
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
 
 /// The bundled gadgets whose search this file pins. A gadget added to
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
@@ -942,7 +941,7 @@ fn answered_entries(
     query: &str,
     prefix: Option<&str>,
 ) -> Option<Vec<ScoredEntry>> {
-    match Search::search(bridge, query, prefix, SearchOrder::of_a_first_search())? {
+    match Gadget::search(bridge, query, prefix, SearchOrder::of_a_first_search())? {
         GadgetResponse::Results(entries)
         | GadgetResponse::WithInline {
             results: Some(entries),
@@ -1031,7 +1030,7 @@ fn member_line(member: &Primitive<String>) -> String {
 
 /// The title of the inline view a gadget offered, if any.
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
-    match Search::search(bridge, query, None, SearchOrder::of_a_first_search())? {
+    match Gadget::search(bridge, query, None, SearchOrder::of_a_first_search())? {
         GadgetResponse::WithInline {
             inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
             ..
@@ -1277,7 +1276,7 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
         // With a backend the same command would answer dismiss, cancel
         // and a run of the start script, so the one message tells the two
         // paths apart.
-        let outcome = Search::execute(
+        let outcome = Gadget::execute(
             bridge,
             r#"{"Start":{"minutes":null,"display_sleep_allowed":false}}"#,
             None,
@@ -1703,7 +1702,7 @@ end if";
             .as_ref()
             .expect("the row starts a session")
             .command;
-        let outcome = Search::execute(&bridge, start, None).expect("the start command runs");
+        let outcome = Gadget::execute(&bridge, start, None).expect("the start command runs");
         assert_eq!(outcome.effects, [Effect::Dismiss]);
         assert_eq!(
             calls
@@ -1734,7 +1733,7 @@ fn each_row_of_the_commands_gadget_runs_its_command() {
     use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
     with_enabled_gadget("app-torchsnap-builtin-commands", |bridge| {
-        let entries = Search::entries(bridge);
+        let entries = Gadget::entries(bridge);
         let rows: Vec<(&str, &str)> = entries
             .iter()
             .map(|entry| (entry.id.as_str(), entry.title.as_str()))
@@ -1764,13 +1763,13 @@ fn each_row_of_the_commands_gadget_runs_its_command() {
             };
 
             let outcome =
-                Search::execute(bridge, &action.command, Some(stamp)).expect("the command runs");
+                Gadget::execute(bridge, &action.command, Some(stamp)).expect("the command runs");
             assert_eq!(outcome.effects, [Effect::Dismiss], "{call}");
             assert_eq!(host.calls().last().map(String::as_str), Some(call));
 
             let asked = host.calls().len();
             let refused =
-                Search::execute(bridge, &action.command, None).expect("the gadget answers");
+                Gadget::execute(bridge, &action.command, None).expect("the gadget answers");
             assert!(
                 matches!(&refused.effects[..], [Effect::ShowMessage(why)]
                     if why.starts_with("not permitted: ")),

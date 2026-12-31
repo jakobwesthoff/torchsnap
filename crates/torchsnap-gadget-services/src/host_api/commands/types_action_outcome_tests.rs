@@ -5,13 +5,13 @@
 use super::*;
 
 #[test]
-fn native_outcome_constructors_set_their_effects() {
+fn action_outcome_constructors_set_their_effects() {
     let cases = [
-        (NativeOutcome::none(), vec![]),
-        (NativeOutcome::dismiss(), vec![Effect::Dismiss]),
-        (NativeOutcome::open_settings(), vec![Effect::OpenSettings]),
+        (ActionOutcome::none(), vec![]),
+        (ActionOutcome::dismiss(), vec![Effect::Dismiss]),
+        (ActionOutcome::open_settings(), vec![Effect::OpenSettings]),
         (
-            NativeOutcome::open_view("history"),
+            ActionOutcome::open_view("history"),
             vec![Effect::OpenView(ViewRequest::named("history"))],
         ),
     ];

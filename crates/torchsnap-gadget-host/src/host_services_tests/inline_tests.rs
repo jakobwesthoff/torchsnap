@@ -10,9 +10,9 @@ use super::support::*;
 use std::sync::{LazyLock, Mutex};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
-    InlineAnswer, InlineOffer, NativeOutcome,
+    ActionOutcome, InlineAnswer, InlineOffer,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -132,9 +132,7 @@ impl Gadget for ScriptedGadget {
     fn may_offer_inline(&self) -> bool {
         true
     }
-}
 
-impl Search for ScriptedGadget {
     fn search(
         &self,
         _query: &str,
@@ -162,12 +160,12 @@ impl Search for ScriptedGadget {
         &self,
         command: &str,
         _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
+    ) -> anyhow::Result<ActionOutcome> {
         self.ran
             .lock()
             .expect("not poisoned")
             .push(command.to_owned());
-        Ok(NativeOutcome::none())
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -783,25 +781,6 @@ struct FailingStart {
     ran: Arc<Mutex<Vec<String>>>,
 }
 
-impl Search for FailingStart {
-    fn search(
-        &self,
-        _query: &str,
-        _prefix: Option<&str>,
-        _order: SearchOrder,
-    ) -> Option<GadgetResponse> {
-        Some(offering("failing", "k", 900))
-    }
-
-    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        self.ran
-            .lock()
-            .expect("not poisoned")
-            .push(command.to_owned());
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for FailingStart {
     fn id(&self) -> &GadgetId {
         static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("failing"));
@@ -819,6 +798,23 @@ impl Gadget for FailingStart {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the test releases the start");
         anyhow::bail!("the start fails")
+    }
+
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        Some(offering("failing", "k", 900))
+    }
+
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        self.ran
+            .lock()
+            .expect("not poisoned")
+            .push(command.to_owned());
+        Ok(ActionOutcome::none())
     }
 }
 

@@ -35,7 +35,7 @@ fn two_searches_in_order(
     let wait = std::time::Duration::from_secs(10);
     let search = |order: SearchOrder| {
         let bridge = Arc::clone(&bridge);
-        std::thread::spawn(move || Search::search(&*bridge, "q", None, order))
+        std::thread::spawn(move || Gadget::search(&*bridge, "q", None, order))
     };
 
     let store = instance.store.lock().expect("store not poisoned");
@@ -83,7 +83,7 @@ fn three_host_orders() -> [SearchOrder; 3] {
 
 /// The ids of the entries `bridge` answers the catalog search with.
 fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
-    Search::entries(bridge)
+    Gadget::entries(bridge)
         .iter()
         .map(|entry| entry.id.as_str().to_owned())
         .collect()
@@ -108,7 +108,7 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
 
-    let entries = Search::entries(&bridge);
+    let entries = Gadget::entries(&bridge);
 
     assert_eq!(entries.len(), 1);
     let greet = &entries[0];
@@ -132,9 +132,9 @@ fn every_catalog_search_reads_the_one_list_the_gadget_published() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
 
-    let first = Search::entries(&bridge);
+    let first = Gadget::entries(&bridge);
 
-    assert!(Arc::ptr_eq(&first, &Search::entries(&bridge)));
+    assert!(Arc::ptr_eq(&first, &Gadget::entries(&bridge)));
     bridge.disable();
 }
 
@@ -179,7 +179,7 @@ fn a_gadget_that_does_not_run_has_no_catalog() {
 
     bridge.disable();
 
-    assert!(Search::entries(&bridge).is_empty());
+    assert!(Gadget::entries(&bridge).is_empty());
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn the_catalog_answers_while_a_start_builds_its_instance() {
         .expect("the start builds an instance");
     let asking = Arc::clone(&bridge);
 
-    let listed = answers_within_three_seconds(move || Search::entries(&*asking));
+    let listed = answers_within_three_seconds(move || Gadget::entries(&*asking));
 
     assert!(listed.is_empty(), "no instance is in the slot yet");
     release.send(()).expect("the start waits");
@@ -359,7 +359,7 @@ fn a_query_receives_its_request_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
-    let response = Search::search(
+    let response = Gadget::search(
         &bridge,
         "echo",
         Some("zz:"),

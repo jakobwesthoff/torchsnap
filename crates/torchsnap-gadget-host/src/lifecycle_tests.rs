@@ -16,8 +16,8 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use super::*;
 use torchsnap_base::console::Collector;
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::gadget_status::HostNoteKind;
 use torchsnap_gadget_services::host_api::gadget_status::notes_of;
 
@@ -79,12 +79,6 @@ impl TestGadget {
     }
 }
 
-impl Search for TestGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for TestGadget {
     fn id(&self) -> &GadgetId {
         static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("broken"));
@@ -113,6 +107,10 @@ impl Gadget for TestGadget {
 
     fn disable(&self) {
         self.disables.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 

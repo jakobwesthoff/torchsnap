@@ -22,16 +22,16 @@ use torchsnap_ui_kit::{Actions, Icon};
 use crate::host_api::entry_icon::EntryIcon;
 
 // =========================================================
-// What a native gadget answers to an executed action
+// What a gadget answers to an executed action
 // =========================================================
 
 pub use torchsnap_gadget_ui::{Effect, ViewRequest};
 
-/// What a native gadget's `execute` and `handle_shortcut` return: the
+/// What a gadget's `execute` and `handle_shortcut` return: the
 /// effects on the gadget's own UI, which the host holds against the
 /// entry point they came from.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NativeOutcome {
+pub struct ActionOutcome {
     pub effects: Vec<Effect>,
     /// The console operation of the call that answered, so the records the
     /// host writes about these effects join it. `None` for a gadget that
@@ -39,7 +39,7 @@ pub struct NativeOutcome {
     pub op: Option<torchsnap_base::console::OpId>,
 }
 
-impl NativeOutcome {
+impl ActionOutcome {
     /// Nothing to do: the launcher keeps its state.
     pub fn none() -> Self {
         Self {
@@ -498,5 +498,5 @@ mod scored_entry_tests;
 mod hits_tests;
 
 #[cfg(test)]
-#[path = "types_native_outcome_tests.rs"]
-mod native_outcome_tests;
+#[path = "types_action_outcome_tests.rs"]
+mod action_outcome_tests;

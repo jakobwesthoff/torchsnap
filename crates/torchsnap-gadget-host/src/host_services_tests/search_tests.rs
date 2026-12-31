@@ -10,9 +10,9 @@ use super::support::*;
 use std::sync::{LazyLock, Mutex};
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, InlineAnswer, NativeOutcome,
+    ActionOutcome, CatalogEntry, InlineAnswer,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
 
@@ -210,7 +210,16 @@ struct OrderRecorder {
     orders: Mutex<Vec<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
 }
 
-impl Search for OrderRecorder {
+impl Gadget for OrderRecorder {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("recorder"));
+        &ID
+    }
+
+    fn search_prefixes(&self) -> Arc<[String]> {
+        Arc::from(["o:".to_owned()])
+    }
+
     fn search(
         &self,
         _query: &str,
@@ -221,19 +230,8 @@ impl Search for OrderRecorder {
         Some(GadgetResponse::Results(Vec::new()))
     }
 
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
-impl Gadget for OrderRecorder {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("recorder"));
-        &ID
-    }
-
-    fn search_prefixes(&self) -> Arc<[String]> {
-        Arc::from(["o:".to_owned()])
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 

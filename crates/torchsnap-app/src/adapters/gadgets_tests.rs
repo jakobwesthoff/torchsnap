@@ -246,9 +246,9 @@ use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_host::ProvisioningContext;
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetEffectSink, Search};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetEffectSink};
 use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -262,12 +262,6 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 struct ProbeGadget {
     sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>>,
     notes: Arc<Mutex<Option<HostNotes>>>,
-}
-
-impl Search for ProbeGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
 }
 
 impl Gadget for ProbeGadget {
@@ -326,6 +320,10 @@ impl Gadget for ProbeGadget {
                 message: Some(format!("{item} done")),
             }),
         }
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 

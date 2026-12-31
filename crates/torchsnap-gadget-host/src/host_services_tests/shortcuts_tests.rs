@@ -8,7 +8,7 @@ use super::super::*;
 use super::support::*;
 use std::sync::Mutex;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::host::testing::{
     RecordingHost, RegisterBehaviour, RegisterScript,
 };
@@ -88,7 +88,7 @@ fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
 /// Press the shortcut of a gadget that answers with `outcome`.
 /// Returns the calls the host services saw and the records written.
 fn press_shortcut_answering(
-    outcome: NativeOutcome,
+    outcome: ActionOutcome,
 ) -> (Vec<String>, Vec<Arc<torchsnap_base::console::Record>>) {
     let (calls, records, _fixture) = press_shortcut_answering_in(outcome);
     (calls, records)
@@ -122,7 +122,7 @@ fn a_shortcuts_view_keeps_the_argument_and_the_query_it_asked_for() {
 
 #[test]
 fn a_gadget_shortcut_without_effects_leaves_the_launcher_alone() {
-    let (calls, records) = press_shortcut_answering(NativeOutcome::none());
+    let (calls, records) = press_shortcut_answering(ActionOutcome::none());
 
     assert!(calls.is_empty(), "{calls:?}");
     assert_eq!(records.len(), 0, "{records:#?}");
@@ -191,7 +191,7 @@ fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
 
 #[test]
 fn a_gadget_shortcut_opens_the_settings_section_of_its_gadget() {
-    let (calls, records) = press_shortcut_answering(NativeOutcome::open_settings());
+    let (calls, records) = press_shortcut_answering(ActionOutcome::open_settings());
 
     assert_eq!(calls, ["show_settings Some(\"things\")"]);
     assert_eq!(records.len(), 0, "{records:#?}");

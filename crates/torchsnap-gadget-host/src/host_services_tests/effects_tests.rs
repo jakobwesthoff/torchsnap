@@ -8,7 +8,7 @@ use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_ui_kit::Actions;
 
 // =========================================================
@@ -61,7 +61,7 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
 /// with `outcome`. Returns the calls the host services saw, the
 /// effects the launcher receives and the records written.
 fn execute_with(
-    outcome: NativeOutcome,
+    outcome: ActionOutcome,
 ) -> (
     Vec<String>,
     Vec<Effect>,
@@ -179,7 +179,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the
 
 #[test]
 fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
-    let (calls, effects, records) = execute_with(NativeOutcome::open_settings());
+    let (calls, effects, records) = execute_with(ActionOutcome::open_settings());
 
     assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
     assert_eq!(effects, [Effect::Dismiss]);
@@ -188,7 +188,7 @@ fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
 
 #[test]
 fn a_dismiss_outcome_asks_nothing_of_the_host() {
-    let (calls, effects, records) = execute_with(NativeOutcome::dismiss());
+    let (calls, effects, records) = execute_with(ActionOutcome::dismiss());
 
     assert!(calls.is_empty());
     assert_eq!(effects, [Effect::Dismiss]);
@@ -197,7 +197,7 @@ fn a_dismiss_outcome_asks_nothing_of_the_host() {
 
 #[test]
 fn an_outcome_without_effects_reaches_the_launcher_as_an_empty_list() {
-    let (calls, effects, records) = execute_with(NativeOutcome::none());
+    let (calls, effects, records) = execute_with(ActionOutcome::none());
 
     assert!(calls.is_empty());
     assert_eq!(effects, []);

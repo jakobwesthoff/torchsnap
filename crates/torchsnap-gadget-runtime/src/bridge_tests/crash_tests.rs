@@ -468,7 +468,7 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
 #[test]
 fn a_search_dispatched_while_the_gadget_starts_writes_nothing() {
     let records = records_of_a_start_that_runs(|bridge| {
-        assert!(Search::search(bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
+        assert!(Gadget::search(bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
     });
     assert_eq!(records, []);
 }
@@ -490,7 +490,7 @@ fn a_stats_call_dispatched_while_the_gadget_starts_writes_a_debug_record() {
 #[test]
 fn a_search_after_a_failed_start_writes_nothing() {
     let (bridge, collector) = failed_start();
-    assert!(Search::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
+    assert!(Gadget::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
     assert_eq!(bridge_records(&collector), []);
 }
 
@@ -512,7 +512,7 @@ fn a_call_after_a_crash_writes_a_debug_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
     Gadget::enable(&bridge).expect("the fixture enables");
-    assert!(Search::search(&bridge, "trap", None, SearchOrder::of_a_first_search()).is_none());
+    assert!(Gadget::search(&bridge, "trap", None, SearchOrder::of_a_first_search()).is_none());
 
     assert!(Gadget::stats(&bridge, "item").is_err());
 
@@ -530,7 +530,7 @@ fn a_search_of_a_gadget_that_was_never_started_writes_the_bug_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
 
-    assert!(Search::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
+    assert!(Gadget::search(&bridge, "x", None, SearchOrder::of_a_first_search()).is_none());
 
     assert_eq!(
         bridge_records(&collector),

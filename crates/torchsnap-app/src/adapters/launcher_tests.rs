@@ -729,10 +729,10 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, GadgetResponse, NativeOutcome,
+    ActionOutcome, CatalogEntry, GadgetResponse,
 };
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
@@ -740,7 +740,12 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 /// command says.
 struct CommandGadget;
 
-impl Search for CommandGadget {
+impl Gadget for CommandGadget {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("command-gadget"));
+        &ID
+    }
+
     fn entries(&self) -> Arc<[CatalogEntry]> {
         ["fail", "pass"]
             .into_iter()
@@ -759,18 +764,11 @@ impl Search for CommandGadget {
             .collect()
     }
 
-    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         match command {
             "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
-            _ => Ok(NativeOutcome::dismiss()),
+            _ => Ok(ActionOutcome::dismiss()),
         }
-    }
-}
-
-impl Gadget for CommandGadget {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("command-gadget"));
-        &ID
     }
 }
 
@@ -881,7 +879,16 @@ struct InlineGadget {
     ran: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
-impl Search for InlineGadget {
+impl Gadget for InlineGadget {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("inline-gadget"));
+        &ID
+    }
+
+    fn may_offer_inline(&self) -> bool {
+        true
+    }
+
     fn search(
         &self,
         _query: &str,
@@ -907,26 +914,15 @@ impl Search for InlineGadget {
         })
     }
 
-    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         self.ran
             .lock()
             .expect("no test thread panics while holding the lock")
             .push(command.to_owned());
         match command {
             "fail" => Err(anyhow::anyhow!("the socket is closed")),
-            _ => Ok(NativeOutcome::dismiss()),
+            _ => Ok(ActionOutcome::dismiss()),
         }
-    }
-}
-
-impl Gadget for InlineGadget {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("inline-gadget"));
-        &ID
-    }
-
-    fn may_offer_inline(&self) -> bool {
-        true
     }
 }
 
@@ -1673,7 +1669,12 @@ struct Gate {
     release: std::sync::mpsc::Receiver<()>,
 }
 
-impl Search for GatedGadget {
+impl Gadget for GatedGadget {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("gated"));
+        &ID
+    }
+
     #[expect(
         clippy::disallowed_methods,
         reason = "the test waits for a host thread, which no GPUI executor drives"
@@ -1709,15 +1710,8 @@ impl Search for GatedGadget {
         ]))
     }
 
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::dismiss())
-    }
-}
-
-impl Gadget for GatedGadget {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("gated"));
-        &ID
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::dismiss())
     }
 }
 

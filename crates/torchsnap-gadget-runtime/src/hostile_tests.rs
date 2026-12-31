@@ -344,7 +344,7 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
     let (bridge, collector) = default_hostile_bridge(tmp.path());
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
-    let kept = || Search::entries(&*bridge).len();
+    let kept = || Gadget::entries(&*bridge).len();
     let mut publish = |count: usize| {
         sessions.send(
             id,
@@ -405,7 +405,7 @@ fn a_full_catalog_of_ordinary_rows_is_published() {
     let said = format!("{:?}", next_view_message(&mut received));
 
     assert!(said.contains("accepted=true"), "{said}");
-    assert_eq!(Search::entries(&*bridge).len(), MAX_CATALOG_ENTRIES);
+    assert_eq!(Gadget::entries(&*bridge).len(), MAX_CATALOG_ENTRIES);
 }
 
 #[test]

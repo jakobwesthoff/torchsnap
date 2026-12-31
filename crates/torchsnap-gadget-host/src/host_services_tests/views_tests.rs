@@ -10,8 +10,8 @@ use super::super::*;
 use super::built_gadget::{collecting_fixture, fixture_source, register_on};
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 /// A native gadget that answers one statistics item (`totals`) and one
@@ -19,12 +19,6 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 /// failure.
 struct NativeGadget {
     id: GadgetId,
-}
-
-impl Search for NativeGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
 }
 
 impl Gadget for NativeGadget {
@@ -59,6 +53,10 @@ impl Gadget for NativeGadget {
                 message: Some("the cache is locked".into()),
             },
         )
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 

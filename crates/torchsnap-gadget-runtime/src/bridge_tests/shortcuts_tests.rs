@@ -123,7 +123,7 @@ fn a_shortcut_press_reaches_the_gadget_and_returns_its_outcome() {
     let outcome =
         Gadget::handle_shortcut(&bridge, "open-history", None).expect("the press is delivered");
 
-    assert_eq!(outcome, NativeOutcome::open_settings());
+    assert_eq!(outcome, ActionOutcome::open_settings());
     assert_eq!(last_press_seen_by_guest(&bridge), "open-history");
 }
 
@@ -136,7 +136,7 @@ fn a_press_the_gadget_answers_with_nothing_returns_nothing() {
     let outcome =
         Gadget::handle_shortcut(&bridge, "quick-add", None).expect("the press is delivered");
 
-    assert_eq!(outcome, NativeOutcome::none());
+    assert_eq!(outcome, ActionOutcome::none());
     assert_eq!(last_press_seen_by_guest(&bridge), "quick-add");
 }
 

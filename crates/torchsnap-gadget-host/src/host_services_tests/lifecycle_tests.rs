@@ -11,8 +11,8 @@ use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 // =========================================================
@@ -79,12 +79,6 @@ struct GatedStart {
     release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
 }
 
-impl Search for GatedStart {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for GatedStart {
     fn id(&self) -> &GadgetId {
         &self.id
@@ -105,6 +99,10 @@ impl Gadget for GatedStart {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the test releases the start");
         Ok(())
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 

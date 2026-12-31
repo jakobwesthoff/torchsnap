@@ -196,7 +196,7 @@ pub(crate) fn outcome_of(
     wit_effects: Vec<torchsnap::gadget::ui_types::Effect>,
     console: &torchsnap_base::console::Log,
     op: Option<torchsnap_base::console::OpId>,
-) -> native::NativeOutcome {
+) -> native::ActionOutcome {
     let console = &console.with_op(op);
     let mut dropped_extensions = 0_u64;
     let mut first_dropped_kind: Option<String> = None;
@@ -221,7 +221,7 @@ pub(crate) fn outcome_of(
             torchsnap_base::console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
         );
     }
-    native::NativeOutcome { effects, op }
+    native::ActionOutcome { effects, op }
 }
 
 /// The two trees of a search response and whether it asks the host to

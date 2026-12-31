@@ -10,9 +10,8 @@
 // component, each enable instantiates a `WasmGadgetInstance`
 // and disable drops it, so the wasmtime `Store` and all
 // guest-side linear memory are reclaimed.
-// Implements the native `Gadget` trait so WASM gadgets
-// participate in the existing `GadgetHost` dispatch
-// pipeline alongside native gadgets.
+// Implements the `Gadget` trait, through which the
+// `GadgetHost` dispatches to WASM gadgets.
 // =========================================================
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,9 +24,9 @@ use torchsnap_gadget_ui::ViewInfo;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, GadgetResponse, NativeOutcome,
+    ActionOutcome, CatalogEntry, GadgetResponse,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, Search};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
@@ -594,8 +593,7 @@ impl Gadget for WasmGadgetBridge {
         self.tear_down_by(deadline);
     }
 
-    /// The stats tree as the gadget wrote it; the gadget host checks it, as
-    /// it checks a native gadget's.
+    /// The stats tree as the gadget wrote it; the gadget host checks it.
     fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled("stats()");
@@ -725,7 +723,7 @@ impl Gadget for WasmGadgetBridge {
         &self,
         shortcut_id: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
+    ) -> anyhow::Result<ActionOutcome> {
         let update = self.run_alone(
             "handle_shortcut",
             Event::Shortcut(shortcut_id.to_owned()),
@@ -757,12 +755,7 @@ impl Gadget for WasmGadgetBridge {
     fn view_sessions(&self) -> Option<Arc<dyn ViewSessions>> {
         self.slot.lane().map(|lane| lane as Arc<dyn ViewSessions>)
     }
-}
 
-/// The component's command strings pass through unchanged: the
-/// component encoded them in `search()` and decodes them itself when
-/// `gadget-events.update` hands one back as an `action` event.
-impl Search for WasmGadgetBridge {
     /// The list the running instance published, read without a guest
     /// call, the instance lock or the store lock, so it answers at once
     /// while a lane call runs or a start builds its instance. A gadget that
@@ -782,11 +775,14 @@ impl Search for WasmGadgetBridge {
         })
     }
 
+    // The component's command strings pass through unchanged: the
+    // component encoded them in `search()` and decodes them itself when
+    // `gadget-events.update` hands one back as an `action` event.
     fn execute(
         &self,
         command: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
+    ) -> anyhow::Result<ActionOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
         Ok(outcome_of(
             update.update.effects,

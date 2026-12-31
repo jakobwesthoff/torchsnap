@@ -55,8 +55,8 @@ fn a_component_that_exports_only_lifecycle_enables_and_answers_nothing_else() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
-    assert!(Search::entries(&bridge).is_empty());
-    assert!(Search::search(&bridge, "anything", None, SearchOrder::of_a_first_search()).is_none());
+    assert!(Gadget::entries(&bridge).is_empty());
+    assert!(Gadget::search(&bridge, "anything", None, SearchOrder::of_a_first_search()).is_none());
     // A setting change has no listener, which is no failure.
     Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
     Gadget::disable(&bridge);
@@ -135,7 +135,7 @@ fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
-    let execute = Search::execute(&bridge, "command", None).expect_err("no gadget-events export");
+    let execute = Gadget::execute(&bridge, "command", None).expect_err("no gadget-events export");
     assert!(
         format!("{execute:#}").contains(&format!(
             "the gadget does not export {}",
@@ -239,7 +239,7 @@ fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
-    let response = Search::search(&bridge, "ping", None, SearchOrder::of_a_first_search())
+    let response = Gadget::search(&bridge, "ping", None, SearchOrder::of_a_first_search())
         .expect("a response");
     let GadgetResponse::Results(rows) = response else {
         panic!("rows expected");
@@ -247,14 +247,14 @@ fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "pong");
     assert_eq!(
-        Search::execute(&bridge, "dismiss", None).expect("runs"),
-        NativeOutcome::dismiss()
+        Gadget::execute(&bridge, "dismiss", None).expect("runs"),
+        ActionOutcome::dismiss()
     );
-    assert!(Search::execute(&bridge, "other", None).is_err());
+    assert!(Gadget::execute(&bridge, "other", None).is_err());
     // A press the component's `update` has no use for answers nothing.
     assert_eq!(
         Gadget::handle_shortcut(&bridge, "id", None).expect("the press is taken"),
-        NativeOutcome::none()
+        ActionOutcome::none()
     );
 }
 
@@ -265,10 +265,10 @@ fn a_component_with_only_lifecycle_and_gadget_events_takes_a_press() {
 
     assert_eq!(
         Gadget::handle_shortcut(&bridge, "open-settings", None).expect("the press is delivered"),
-        NativeOutcome::open_settings()
+        ActionOutcome::open_settings()
     );
     assert!(Gadget::handle_shortcut(&bridge, "other", None).is_err());
-    assert!(Search::entries(&bridge).is_empty());
+    assert!(Gadget::entries(&bridge).is_empty());
 }
 
 #[test]

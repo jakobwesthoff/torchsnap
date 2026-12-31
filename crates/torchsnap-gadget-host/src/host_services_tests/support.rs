@@ -11,9 +11,9 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, NativeOutcome, ScoredEntry, ViewRequest,
+    ActionOutcome, CatalogEntry, ScoredEntry, ViewRequest,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::{GadgetShortcut, Search};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -24,25 +24,10 @@ use torchsnap_ui_kit::Actions;
 // =========================================================
 
 /// A gadget that declares one shortcut and answers its press with a
-/// fixed `NativeOutcome`.
+/// fixed `ActionOutcome`.
 pub(super) struct ShortcutGadget {
     pub(super) id: GadgetId,
-    pub(super) on_press: Mutex<Option<NativeOutcome>>,
-}
-
-impl Search for ShortcutGadget {
-    fn search(
-        &self,
-        _query: &str,
-        _matched_prefix: Option<&str>,
-        _order: SearchOrder,
-    ) -> Option<GadgetResponse> {
-        None
-    }
-
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
+    pub(super) on_press: Mutex<Option<ActionOutcome>>,
 }
 
 impl Gadget for ShortcutGadget {
@@ -63,12 +48,25 @@ impl Gadget for ShortcutGadget {
         &self,
         _shortcut_id: &str,
         _stamp: Option<UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
+    ) -> anyhow::Result<ActionOutcome> {
         self.on_press
             .lock()
             .expect("not poisoned")
             .take()
             .ok_or_else(|| anyhow::anyhow!("no answer configured"))
+    }
+
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        None
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -252,12 +250,6 @@ impl CrashingProbe {
     }
 }
 
-impl Search for CrashingGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for CrashingGadget {
     fn id(&self) -> &GadgetId {
         static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("crasher"));
@@ -282,6 +274,10 @@ impl Gadget for CrashingGadget {
 
     fn set_host_notes(&self, notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes) {
         *self.notes.lock().expect("not poisoned") = Some(notes);
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -313,20 +309,6 @@ pub(super) struct StampGadget {
     pub(super) sink: SinkSlot,
 }
 
-impl Search for StampGadget {
-    fn execute(
-        &self,
-        command: &str,
-        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
-        self.seen
-            .lock()
-            .expect("not poisoned")
-            .push(format!("execute {command} {:?}", stamp.map(|s| s.value)));
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for StampGadget {
     fn id(&self) -> &GadgetId {
         static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("stamper"));
@@ -346,12 +328,12 @@ impl Gadget for StampGadget {
         &self,
         shortcut_id: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
+    ) -> anyhow::Result<ActionOutcome> {
         self.seen.lock().expect("not poisoned").push(format!(
             "shortcut {shortcut_id} {:?}",
             stamp.map(|s| s.value)
         ));
-        Ok(NativeOutcome::none())
+        Ok(ActionOutcome::none())
     }
 
     fn settings_action(
@@ -372,6 +354,18 @@ impl Gadget for StampGadget {
         sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
     ) {
         *self.sink.lock().expect("not poisoned") = Some(sink);
+    }
+
+    fn execute(
+        &self,
+        command: &str,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
+    ) -> anyhow::Result<ActionOutcome> {
+        self.seen
+            .lock()
+            .expect("not poisoned")
+            .push(format!("execute {command} {:?}", stamp.map(|s| s.value)));
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -511,7 +505,23 @@ impl RefreshGadget {
     }
 }
 
-impl Search for RefreshGadget {
+impl Gadget for RefreshGadget {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("refresher"));
+        &ID
+    }
+
+    fn search_prefixes(&self) -> Arc<[String]> {
+        Arc::from(["r:".to_owned()])
+    }
+
+    fn set_effect_sink(
+        &self,
+        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
+    ) {
+        *self.sink.lock().expect("not poisoned") = Some(sink);
+    }
+
     fn search(
         &self,
         query: &str,
@@ -557,26 +567,8 @@ impl Search for RefreshGadget {
             .collect()
     }
 
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
-impl Gadget for RefreshGadget {
-    fn id(&self) -> &GadgetId {
-        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("refresher"));
-        &ID
-    }
-
-    fn search_prefixes(&self) -> Arc<[String]> {
-        Arc::from(["r:".to_owned()])
-    }
-
-    fn set_effect_sink(
-        &self,
-        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
-    ) {
-        *self.sink.lock().expect("not poisoned") = Some(sink);
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -687,8 +679,8 @@ pub(super) fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received,
 // Effects of an executed action
 // =========================================================
 
-pub(super) fn outcome_of(effects: Vec<Effect>) -> NativeOutcome {
-    NativeOutcome { effects, op: None }
+pub(super) fn outcome_of(effects: Vec<Effect>) -> ActionOutcome {
+    ActionOutcome { effects, op: None }
 }
 
 pub(super) fn open_view(view: &str) -> Effect {
@@ -713,7 +705,7 @@ pub(super) fn press(services: &RecordingHost, key: &str) {
 
 /// [`press_shortcut_answering`], and the fixture the press ran in.
 pub(super) fn press_shortcut_answering_in(
-    outcome: NativeOutcome,
+    outcome: ActionOutcome,
 ) -> (
     Vec<String>,
     Vec<Arc<torchsnap_base::console::Record>>,
@@ -725,7 +717,7 @@ pub(super) fn press_shortcut_answering_in(
 /// [`press_shortcut_answering_in`] with `prepare` run on the host
 /// before the press.
 pub(super) fn press_shortcut_answering_after(
-    outcome: NativeOutcome,
+    outcome: ActionOutcome,
     prepare: impl FnOnce(&Fixture),
 ) -> (
     Vec<String>,

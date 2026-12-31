@@ -25,8 +25,8 @@ use torchsnap_gadget_runtime::runtime::{CachedComponent, Compiler, WasmRuntime};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 /// The gadget a test runs: its id and the file name of its component.
@@ -258,12 +258,6 @@ pub(super) fn problems(collector: &torchsnap_base::console::Collector) -> Vec<St
 /// A gadget whose start fails, as a built one does that the host refuses.
 struct RefusedGadget(torchsnap_gadget_manifest::GadgetId);
 
-impl Search for RefusedGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        unreachable!("the gadget never runs")
-    }
-}
-
 impl Gadget for RefusedGadget {
     fn id(&self) -> &torchsnap_gadget_manifest::GadgetId {
         &self.0
@@ -271,6 +265,10 @@ impl Gadget for RefusedGadget {
 
     fn enable(&self) -> anyhow::Result<()> {
         anyhow::bail!("an export has the wrong type")
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        unreachable!("the gadget never runs")
     }
 }
 

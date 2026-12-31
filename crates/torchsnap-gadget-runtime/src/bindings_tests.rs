@@ -369,7 +369,7 @@ fn an_empty_wit_answer_is_an_outcome_without_effects() {
     let console = torchsnap_base::console::Collector::new(true).log();
     assert_eq!(
         outcome_of(vec![], &console, None),
-        native::NativeOutcome::none()
+        native::ActionOutcome::none()
     );
 }
 

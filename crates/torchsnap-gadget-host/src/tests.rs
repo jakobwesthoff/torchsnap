@@ -8,9 +8,9 @@ use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{
-    CatalogEntry, NativeOutcome, ScoredEntry,
+    ActionOutcome, CatalogEntry, ScoredEntry,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};
@@ -77,7 +77,7 @@ pub(super) struct MockGadget {
     search_response: Option<GadgetResponse>,
     may_offer_inline: bool,
     answers_root_query: bool,
-    execute_response: NativeOutcome,
+    execute_response: ActionOutcome,
     settings_page: Option<torchsnap_base::settings::page::SettingsPage>,
 }
 
@@ -95,7 +95,7 @@ impl MockGadget {
             search_response: None,
             may_offer_inline: false,
             answers_root_query: true,
-            execute_response: NativeOutcome::none(),
+            execute_response: ActionOutcome::none(),
             settings_page: None,
         }
     }
@@ -164,7 +164,7 @@ impl MockGadget {
         self
     }
 
-    pub(super) fn with_execute_response(mut self, response: NativeOutcome) -> Self {
+    pub(super) fn with_execute_response(mut self, response: ActionOutcome) -> Self {
         self.execute_response = response;
         self
     }
@@ -194,9 +194,7 @@ impl Gadget for MockGadget {
     fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
         self.settings_page.clone()
     }
-}
 
-impl Search for MockGadget {
     fn entries(&self) -> Arc<[CatalogEntry]> {
         assert!(!self.panics_in_entries, "gadget bug in entries");
         Arc::from(self.catalog_entries.as_slice())
@@ -216,7 +214,7 @@ impl Search for MockGadget {
         self.search_response.clone()
     }
 
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         Ok(self.execute_response.clone())
     }
 }
@@ -1693,16 +1691,6 @@ pub(crate) mod setting_dispatch {
         }
     }
 
-    impl Search for RecordingGadget {
-        fn execute(
-            &self,
-            _command: &str,
-            _stamp: Option<UserStamp>,
-        ) -> anyhow::Result<NativeOutcome> {
-            Ok(NativeOutcome::none())
-        }
-    }
-
     impl Gadget for RecordingGadget {
         fn id(&self) -> &GadgetId {
             &self.id
@@ -1794,6 +1782,14 @@ pub(crate) mod setting_dispatch {
             if self.panic_on_setting == Some(key) {
                 panic!("gadget bug in setting_changed");
             }
+        }
+
+        fn execute(
+            &self,
+            _command: &str,
+            _stamp: Option<UserStamp>,
+        ) -> anyhow::Result<ActionOutcome> {
+            Ok(ActionOutcome::none())
         }
     }
 

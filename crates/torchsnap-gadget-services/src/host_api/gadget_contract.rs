@@ -5,8 +5,8 @@
 // =========================================================
 // Gadget contract
 //
-// The traits a gadget implements and the types around them. The
-// WASM bridge implements them for every gadget that ships.
+// The trait a gadget implements and the types around it. The
+// WASM bridge implements it for every gadget that ships.
 //
 // Search covers both modes (ADR 0008):
 //
@@ -18,11 +18,10 @@
 // - Hybrid gadgets override both — the host calls both paths
 //   unconditionally.
 //
-// `Search` is what the host calls, and every action's command is an
-// opaque string (ADR 6). The WASM bridge passes the component's command
-// strings through, and its `entries()` is the catalog the component
-// published. `Gadget` has `Search` as a supertrait, so the host keeps
-// holding object-safe `Arc<dyn Gadget>`.
+// Every action's command is an opaque string (ADR 6). The WASM bridge
+// passes the component's command strings through, and its `entries()` is
+// the catalog the component published. `Gadget` is object-safe, so the
+// host holds each gadget as an `Arc<dyn Gadget>`.
 //
 // Gadgets receive `Arc<ProvisionedCaps>` at construction
 // via the factory-based registration API.
@@ -31,7 +30,7 @@
 use crate::host_api::search_order::SearchOrder;
 use std::sync::Arc;
 
-use crate::host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
+use crate::host_api::commands::types::{ActionOutcome, CatalogEntry, GadgetResponse};
 pub use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_manifest::GadgetId;
@@ -127,14 +126,13 @@ pub struct GadgetMessage(pub String);
 /// 4. `initialize_settings()` is called synchronously at startup
 /// 5. `enable()` is called on a background thread if `enabled.<id>`
 ///    is `true` in the settings store
-/// 6. `entries()` / `search()` (from [`Search`]) are called
-///    on every search keystroke
+/// 6. `entries()` / `search()` are called on every search keystroke
 /// 7. `execute()` is called with the triggered action's command
 /// 8. `setting_changed()` is called whenever a key in
 ///    `gadgets.<id>.*` changes at runtime
 /// 9. `disable()` is called when the user toggles the gadget off
 ///    or the app quits
-pub trait Gadget: Search {
+pub trait Gadget: Send + Sync {
     fn id(&self) -> &GadgetId;
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {
@@ -183,6 +181,31 @@ pub trait Gadget: Search {
     /// nothing.
     fn abort_start(&self) {}
 
+    /// The entries the host matches against every query without a prefix.
+    /// It is asked once per keystroke, so it answers from what the gadget
+    /// holds and never waits on the gadget. A shared slice, so a gadget
+    /// that keeps its catalog hands it out without copying it.
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        Arc::from([])
+    }
+
+    /// The answer to one query. `order` says where the call stands among the
+    /// host's searches; only a gadget that may skip a call a newer one
+    /// overtook (a WASM gadget) reads it.
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        None
+    }
+
+    /// Run the command of the action the user triggered. `stamp` stands for
+    /// the key press; a gadget whose background calls need it (a WASM
+    /// gadget) passes it on.
+    fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome>;
+
     /// Whether the gadget may answer a search with an inline view. The
     /// host waits for these gadgets alone before it tells the launcher
     /// that no view comes, so a gadget that answers with one returns
@@ -227,8 +250,8 @@ pub trait Gadget: Search {
         &self,
         _shortcut_id: &str,
         _stamp: Option<UserStamp>,
-    ) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
+    ) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 
     /// The prefixes the host routes to this gadget while it runs. A shared
@@ -303,42 +326,6 @@ pub struct SettingsActionReply {
     /// Why the action failed. The page shows it in red under the item
     /// until the action runs again.
     pub message: Option<String>,
-}
-
-// =========================================================
-// Search
-// =========================================================
-
-/// Search as the host calls it. Commands are opaque strings.
-///
-/// A native gadget implements this itself, as a WASM gadget's bridge does.
-/// Native gadgets are on the way out, so no typed layer sits on top, and
-/// none should be added.
-pub trait Search: Send + Sync {
-    /// The entries the host matches against every query without a prefix.
-    /// It is asked once per keystroke, so it answers from what the gadget
-    /// holds and never waits on the gadget. A shared slice, so a gadget
-    /// that keeps its catalog hands it out without copying it.
-    fn entries(&self) -> Arc<[CatalogEntry]> {
-        Arc::from([])
-    }
-
-    /// The answer to one query. `order` says where the call stands among the
-    /// host's searches; only a gadget that may skip a call a newer one
-    /// overtook (a WASM gadget) reads it.
-    fn search(
-        &self,
-        _query: &str,
-        _matched_prefix: Option<&str>,
-        _order: SearchOrder,
-    ) -> Option<GadgetResponse> {
-        None
-    }
-
-    /// Run the command of the action the user triggered. `stamp` stands for
-    /// the key press; a gadget whose background calls need it (a WASM
-    /// gadget) passes it on.
-    fn execute(&self, command: &str, stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome>;
 }
 
 #[cfg(test)]

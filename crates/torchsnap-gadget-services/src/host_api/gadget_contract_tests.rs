@@ -11,16 +11,14 @@ use torchsnap_gadget_manifest::test_support::gid;
 /// A gadget that overrides nothing it may leave out.
 struct PlainGadget;
 
-impl Search for PlainGadget {
-    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::none())
-    }
-}
-
 impl Gadget for PlainGadget {
     fn id(&self) -> &GadgetId {
         static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("plain-gadget"));
         &ID
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
     }
 }
 
@@ -51,7 +49,7 @@ fn gadget_has_no_settings_page_unless_it_declares_one() {
 fn a_gadget_without_shortcuts_answers_a_press_with_no_outcome() {
     assert_eq!(
         PlainGadget.handle_shortcut("open", None).expect("answers"),
-        NativeOutcome::none()
+        ActionOutcome::none()
     );
 }
 

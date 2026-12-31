@@ -8,7 +8,7 @@ use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_ui_kit::Actions;
 
@@ -215,13 +215,13 @@ fn a_crash_drops_the_problem_note_of_the_gadget() {
 
 /// A host over a gadget whose action answers `outcome`, after the
 /// action ran.
-fn executed_fixture(outcome: NativeOutcome) -> Fixture {
+fn executed_fixture(outcome: ActionOutcome) -> Fixture {
     executed_fixture_after(outcome, |_| {})
 }
 
 /// [`executed_fixture`] with `prepare` run on the host before the
 /// action.
-fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)) -> Fixture {
+fn executed_fixture_after(outcome: ActionOutcome, prepare: impl FnOnce(&Fixture)) -> Fixture {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(
         MockGadget::new("gadget-a").with_execute_response(outcome),
