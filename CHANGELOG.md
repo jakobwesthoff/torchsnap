@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gives you its content. In a test, `testing::copy` plays a copy. Without the
   Rust SDK, use the subscription `clipboard`, the event `clipboard-changed`
   and the interface `clipboard-watch`.
+- For gadget authors: the Rust SDK has the bounds of a `div`'s `aspect` as
+  `ui::ASPECT`, so your code need not repeat them. An `aspect` is width over
+  height and lies between 0.25 and 4, and Torchsnap refuses a tree with one
+  outside that range. When you size a box from a picture, clamp the picture's
+  ratio to it.
 
 ### Changed
 

@@ -61,6 +61,7 @@ pub mod ui {
     pub use crate::item::{Item, item};
     pub use crate::link;
     pub use crate::matcher::{Hit, Matcher};
+    pub use torchsnap_ui_kit::check::ASPECT;
     pub use torchsnap_ui_kit::components::*;
     pub use torchsnap_ui_kit::text::{Block, Line};
     pub use torchsnap_ui_kit::{
