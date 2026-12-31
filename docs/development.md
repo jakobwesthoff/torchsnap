@@ -1357,8 +1357,9 @@ the emoji font that a Linux install ships.
 
 The comparison is exact to the pixel unless a test gives a `Tolerance`,
 and a different size always fails. A failed run names each changed
-picture. It also writes `<name>.diff.png` next to the rendered picture
-in `target/screenshots/`, with the differing pixels in red.
+picture and writes it to `target/screenshots/`. If only pixels differ,
+`<name>.diff.png` next to it shows them in red. A picture that matches
+leaves no file there.
 
 `just test` runs the visual tests with everything else, and
 `just test-visual` runs only them. After you change a component, run
@@ -1378,7 +1379,7 @@ A few helpers in `torchsnap_ui::test_support` are worth knowing:
 
 > [!NOTE]
 > CI compares the Linux references only, in the job `visual`. A failed
-> run has the rendered pictures and their differences as the artifact
+> run has the pictures that don't match and their differences as the artifact
 > `screenshots`. GitHub's macOS runner draws glyph edges differently from
 > the Mac that made the macOS references, so run `just test-visual` on a
 > Mac for those.

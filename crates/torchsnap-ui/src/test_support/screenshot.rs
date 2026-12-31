@@ -19,9 +19,9 @@
 //! References live in a directory the calling crate names, usually its
 //! `tests/references/<name>.png`, and are tracked. Linux rasterises glyphs
 //! differently from macOS, so its references are in the `linux`
-//! subdirectory of that directory. Each run writes the
-//! actual image to the workspace's `target/screenshots/<name>.png`. To
-//! accept a changed rendering, run the tests with
+//! subdirectory of that directory. An image that does not match its
+//! reference is written to the workspace's `target/screenshots/<name>.png`.
+//! To accept a changed rendering, run the tests with
 //! `TORCHSNAP_UPDATE_REFERENCES=1` and commit the changed PNGs.
 
 use std::path::{Path, PathBuf};
@@ -245,8 +245,8 @@ pub fn reference_names(references: &Path) -> Vec<String> {
     names
 }
 
-/// Where a run leaves the images it rendered, next to the build output so
-/// that `cargo clean` removes them and git never sees them.
+/// Where a run leaves the images that failed their comparison, next to the
+/// build output so that `cargo clean` removes them and git never sees them.
 pub fn screenshots_dir() -> PathBuf {
     manifest_dir().join("../../target/screenshots")
 }
@@ -255,6 +255,16 @@ fn save(image: &RgbaImage, path: &Path) {
     std::fs::create_dir_all(path.parent().expect("the paths have a parent"))
         .expect("the screenshot directory can be created");
     image.save(path).expect("the PNG can be written");
+}
+
+/// Removes the image an earlier failed run wrote to `path`.
+fn remove_left_over(path: &Path) {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            panic!("{} cannot be removed: {error}", path.display())
+        }
+        _ => {}
+    }
 }
 
 /// How the actual image differs from the reference. `None` when the sizes
@@ -293,10 +303,12 @@ fn difference_image(actual: &RgbaImage, reference: &RgbaImage, channel: u8) -> R
     out
 }
 
-/// Compares `actual` with `<references>/<name>.png`. Whatever the result,
-/// `actual` is saved as `<actual_dir>/<name>.png`, and a failed pixel
-/// comparison also leaves `<name>.diff.png` there. With `update` the
-/// reference is overwritten instead of compared.
+/// Compares `actual` with `<references>/<name>.png`. When they do not
+/// match, or there is no reference, `actual` is saved as
+/// `<actual_dir>/<name>.png`, and two images of one size also leave
+/// `<name>.diff.png` there. What an earlier failure left under these names
+/// is removed. With `update` the reference is overwritten instead of
+/// compared.
 ///
 /// Returns the failure as text, so a caller that checks many images can
 /// report all of them in one run.
@@ -308,8 +320,6 @@ pub fn compare_to_reference(
     tolerance: Tolerance,
     update: bool,
 ) -> Result<(), String> {
-    let actual_path = actual_dir.join(format!("{name}.png"));
-    save(actual, &actual_path);
     let reference_path = reference_path(references, name);
 
     if update {
@@ -317,8 +327,14 @@ pub fn compare_to_reference(
         return Ok(());
     }
 
+    let actual_path = actual_dir.join(format!("{name}.png"));
+    let diff_path = actual_dir.join(format!("{name}.diff.png"));
+    remove_left_over(&actual_path);
+    remove_left_over(&diff_path);
+
     let reference = image::open(&reference_path)
         .map_err(|error| {
+            save(actual, &actual_path);
             format!(
                 "{name}: no reference {}: {error}. Run with TORCHSNAP_UPDATE_REFERENCES=1 \
                  to create it. Actual image: {}",
@@ -328,6 +344,7 @@ pub fn compare_to_reference(
         })?
         .into_rgba8();
     let fraction = differing_fraction(actual, &reference, tolerance.channel).ok_or_else(|| {
+        save(actual, &actual_path);
         format!(
             "{name}: image is {:?}, reference is {:?}. Actual image: {}",
             actual.dimensions(),
@@ -338,7 +355,7 @@ pub fn compare_to_reference(
     if fraction <= tolerance.pixel_fraction {
         return Ok(());
     }
-    let diff_path = actual_dir.join(format!("{name}.diff.png"));
+    save(actual, &actual_path);
     save(
         &difference_image(actual, &reference, tolerance.channel),
         &diff_path,
@@ -354,9 +371,9 @@ pub fn compare_to_reference(
     ))
 }
 
-/// Compares `actual` with `<references>/<name>.png`, leaving the actual
-/// image in `target/screenshots/`. With `TORCHSNAP_UPDATE_REFERENCES` set
-/// the reference is overwritten instead.
+/// Compares `actual` with `<references>/<name>.png`, leaving an image that
+/// does not match in `target/screenshots/`. With
+/// `TORCHSNAP_UPDATE_REFERENCES` set the reference is overwritten instead.
 pub fn assert_matches_reference(
     references: &Path,
     name: &str,

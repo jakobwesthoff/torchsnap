@@ -25,7 +25,7 @@ use gpui::{
 };
 use image::RgbaImage;
 use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
-use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, capture, compare_to_reference};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{
     Accessory, Code, Column, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, Facts,
@@ -2134,12 +2134,27 @@ fn the_fixture_mascot_is_drawn_in_its_own_colour() {
     );
 }
 
+/// Compares `image` with the reference of [`launcher`] in the light
+/// appearance. The images it leaves go to a directory of their own, so a
+/// planted change neither overwrites nor removes those of [`launcher`].
+fn compare_planted(image: &RgbaImage, tolerance: Tolerance) -> Result<(), String> {
+    let scratch = tempfile::tempdir().expect("the scratch directory can be created");
+    compare_to_reference(
+        &references(),
+        scratch.path(),
+        "launcher-light",
+        image,
+        tolerance,
+        false,
+    )
+}
+
 #[test]
 #[should_panic(expected = "of the pixels differ")]
 fn a_changed_rendering_fails_against_its_reference() {
     let mut image = launcher_image(WindowAppearance::Light);
     image.put_pixel(300, 500, image::Rgba([0, 0, 255, 255]));
-    assert_matches_reference(&references(), "launcher-light", &image, Tolerance::EXACT);
+    compare_planted(&image, Tolerance::EXACT).unwrap_or_else(|message| panic!("{message}"));
 }
 
 #[test]
@@ -2150,7 +2165,7 @@ fn the_tolerance_admits_a_changed_pixel() {
         channel: 0,
         pixel_fraction: 0.001,
     };
-    assert_matches_reference(&references(), "launcher-light", &image, tolerance);
+    compare_planted(&image, tolerance).expect("one pixel is within the tolerance");
 }
 
 #[test]

@@ -168,8 +168,8 @@ lint-workspace-docs:
 # The screenshot tests of the stories and windows, light and dark, against
 # the tracked references (`tests/references/` of each crate), as nextest
 # runs them in `just test`. The filter is the one `.config/nextest.toml`
-# puts in its test group. Each run leaves the images it rendered, and the
-# red-marked differences of a failure, in `target/screenshots/`.
+# puts in its test group. An image that does not match its reference goes
+# to `target/screenshots/`, with the differences marked in red beside it.
 
 # Run only the screenshot tests
 test-visual:

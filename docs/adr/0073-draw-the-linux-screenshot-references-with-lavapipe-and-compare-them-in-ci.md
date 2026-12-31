@@ -19,7 +19,7 @@ ADR 55 left the screenshot tests out of CI until it was known whether the refere
 
 On Linux the screenshot tests always draw with lavapipe. `tools/nextest`, through which `just test` and `just test-visual` run the tests, sets `VK_LOADER_DRIVERS_SELECT` to lavapipe and `LIBGL_ALWAYS_SOFTWARE` to 1 unless they are set. The references under `tests/references/linux/` are drawn that way, and the comparison stays exact.
 
-The CI job `visual` runs `just test-visual` on `ubuntu-latest` and uploads the rendered pictures when it fails.
+The CI job `visual` runs `just test-visual` on `ubuntu-latest` and uploads the pictures that do not match when it fails.
 
 The Linux job is the general layout check. The detailed comparison with the macOS references runs locally on a Mac. The CI job on macOS keeps the profile `without-screenshots`.
 

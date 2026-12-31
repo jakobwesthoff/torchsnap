@@ -54,6 +54,28 @@ impl Scratch {
     fn actual(&self) -> PathBuf {
         self.0.path().join("actual")
     }
+
+    /// The names of the images the comparisons left, sorted.
+    fn left(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.actual()) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.expect("the directory reads").file_name())
+            .map(|name| name.into_string().expect("the names are UTF-8"))
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+/// Checks that `error` names the image of `shot` and that the file holds
+/// `actual`.
+fn assert_left_and_named(scratch: &Scratch, actual: &RgbaImage, error: &str) {
+    let path = scratch.actual().join("shot.png");
+    assert!(error.contains(&path.display().to_string()), "{error}");
+    let left = image::open(path).expect("the image is a PNG").into_rgba8();
+    assert_eq!(left, *actual);
 }
 
 fn compare(
@@ -136,6 +158,8 @@ fn a_missing_reference_fails_and_names_the_update_variable() {
     let error = compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false)
         .expect_err("there is no reference");
     assert!(error.contains("TORCHSNAP_UPDATE_REFERENCES=1"), "{error}");
+    assert_left_and_named(&scratch, &flat(4, 4, 9), &error);
+    assert_eq!(scratch.left(), ["shot.png"]);
 }
 
 #[test]
@@ -149,6 +173,7 @@ fn updating_writes_the_reference_and_the_next_comparison_passes() {
         .expect("the reference is a PNG")
         .into_rgba8();
     assert_eq!(image, flat(4, 4, 9));
+    assert!(scratch.left().is_empty(), "{:?}", scratch.left());
 }
 
 #[test]
@@ -156,6 +181,19 @@ fn an_equal_image_passes() {
     let scratch = Scratch::new();
     accept(&scratch, &flat(4, 4, 9));
     compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
+    assert!(scratch.left().is_empty(), "{:?}", scratch.left());
+}
+
+#[test]
+fn a_match_removes_what_an_earlier_failure_left() {
+    let scratch = Scratch::new();
+    accept(&scratch, &flat(4, 4, 9));
+    compare(&scratch, &flat(4, 4, 200), Tolerance::EXACT, false).expect_err("another colour");
+    assert_eq!(scratch.left(), ["shot.diff.png", "shot.png"]);
+
+    compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
+
+    assert!(scratch.left().is_empty(), "{:?}", scratch.left());
 }
 
 #[test]
@@ -168,8 +206,10 @@ fn a_changed_colour_fails_and_leaves_a_difference_image() {
         .expect_err("one pixel has another colour");
     assert!(error.contains("6.2500 % of the pixels differ"), "{error}");
 
-    let actual_dir = scratch.actual();
-    let diff = image::open(actual_dir.join("shot.diff.png"))
+    assert_left_and_named(&scratch, &other, &error);
+    let diff_path = scratch.actual().join("shot.diff.png");
+    assert!(error.contains(&diff_path.display().to_string()), "{error}");
+    let diff = image::open(diff_path)
         .expect("a failed comparison writes the difference image")
         .into_rgba8();
     assert_eq!(*diff.get_pixel(1, 2), image::Rgba([255, 0, 0, 255]));
@@ -197,11 +237,16 @@ fn a_different_size_fails_whatever_the_tolerance() {
         channel: 255,
         pixel_fraction: 1.0,
     };
+    // An earlier failure left a difference image, which shows nothing of
+    // this one.
+    compare(&scratch, &flat(4, 4, 200), Tolerance::EXACT, false).expect_err("another colour");
     let error = compare(&scratch, &flat(4, 5, 9), tolerance, false).expect_err("the sizes differ");
     assert!(
         error.contains("(4, 5)") && error.contains("(4, 4)"),
         "{error}"
     );
+    assert_left_and_named(&scratch, &flat(4, 5, 9), &error);
+    assert_eq!(scratch.left(), ["shot.png"]);
 }
 
 /// The picture a window draws: a flat grey in the light appearance and
@@ -265,11 +310,17 @@ fn both_wrong_pictures_are_named_in_one_failure() {
 fn a_wrong_light_picture_does_not_hide_the_dark_one() {
     let scratch = Scratch::new();
     compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
-    let error = compare_both(&scratch, window(50, 200), false).expect_err("light differs");
+    let drawn = std::cell::RefCell::new(Vec::new());
+    let draw = |appearance| {
+        drawn.borrow_mut().push(appearance);
+        window(50, 200)(appearance)
+    };
+    let error = compare_both(&scratch, draw, false).expect_err("light differs");
     assert!(error.contains("shot-light"), "{error}");
     assert!(!error.contains("shot-dark"), "{error}");
-    assert!(
-        scratch.actual().join("shot-dark.png").exists(),
+    assert_eq!(
+        drawn.into_inner(),
+        [WindowAppearance::Light, WindowAppearance::Dark],
         "the dark image was rendered although the light one failed"
     );
 }
