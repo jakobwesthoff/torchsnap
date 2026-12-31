@@ -6,6 +6,7 @@
 // the user copied alone.
 
 use super::*;
+use crate::ClipFormat;
 use clipboard_rs::RustImageData;
 use image::DynamicImage;
 
@@ -16,10 +17,13 @@ enum FakeImage {
     Empty,
 }
 
-/// A pasteboard that offers the text and the image it is given.
+/// A pasteboard that offers what it is given.
 #[derive(Default)]
 struct FakePasteboard {
     text: Option<&'static str>,
+    html: Option<&'static str>,
+    rtf: Option<&'static str>,
+    files: Option<&'static [&'static str]>,
     image: Option<FakeImage>,
 }
 
@@ -36,7 +40,10 @@ impl clipboard_rs::Clipboard for FakePasteboard {
         match format {
             ContentFormat::Text => self.text.is_some(),
             ContentFormat::Image => self.image.is_some(),
-            _ => false,
+            ContentFormat::Html => self.html.is_some(),
+            ContentFormat::Rtf => self.rtf.is_some(),
+            ContentFormat::Files => self.files.is_some(),
+            ContentFormat::Other(_) => false,
         }
     }
 
@@ -53,11 +60,11 @@ impl clipboard_rs::Clipboard for FakePasteboard {
     }
 
     fn get_rich_text(&self) -> clipboard_rs::Result<String> {
-        unsupported()
+        self.rtf.map(str::to_owned).ok_or_else(|| "no RTF".into())
     }
 
     fn get_html(&self) -> clipboard_rs::Result<String> {
-        unsupported()
+        self.html.map(str::to_owned).ok_or_else(|| "no HTML".into())
     }
 
     fn get_image(&self) -> clipboard_rs::Result<RustImageData> {
@@ -71,7 +78,9 @@ impl clipboard_rs::Clipboard for FakePasteboard {
     }
 
     fn get_files(&self) -> clipboard_rs::Result<Vec<String>> {
-        unsupported()
+        self.files
+            .map(|files| files.iter().map(|&file| file.to_owned()).collect())
+            .ok_or_else(|| "no files".into())
     }
 
     fn get(&self, _formats: &[ContentFormat]) -> clipboard_rs::Result<Vec<ClipboardContent>> {
@@ -109,10 +118,14 @@ impl clipboard_rs::Clipboard for FakePasteboard {
 
 #[test]
 fn empty_text_is_skipped_and_the_image_is_read() {
-    let contents = read_contents(&FakePasteboard {
-        text: Some(""),
-        image: Some(FakeImage::Pixels(3, 2)),
-    });
+    let contents = read_contents(
+        &FakePasteboard {
+            text: Some(""),
+            image: Some(FakeImage::Pixels(3, 2)),
+            ..FakePasteboard::default()
+        },
+        MAX_CHANGE_BYTES,
+    );
 
     assert!(
         matches!(&contents[..], [ClipContent::Image(_)]),
@@ -122,17 +135,68 @@ fn empty_text_is_skipped_and_the_image_is_read() {
 
 #[test]
 fn an_empty_image_is_not_read() {
-    let contents = read_contents(&FakePasteboard {
-        image: Some(FakeImage::Empty),
-        ..FakePasteboard::default()
-    });
+    let contents = read_contents(
+        &FakePasteboard {
+            image: Some(FakeImage::Empty),
+            ..FakePasteboard::default()
+        },
+        MAX_CHANGE_BYTES,
+    );
 
     assert!(contents.is_empty(), "{contents:?}");
 }
 
 #[test]
 fn an_empty_pasteboard_has_no_contents() {
-    assert!(read_contents(&FakePasteboard::default()).is_empty());
+    assert!(read_contents(&FakePasteboard::default(), MAX_CHANGE_BYTES).is_empty());
+}
+
+/// What is read first goes last when a copy is too large.
+#[test]
+fn formats_are_read_text_files_html_rtf_image() {
+    let contents = read_contents(
+        &FakePasteboard {
+            text: Some("x"),
+            html: Some("<b>x</b>"),
+            rtf: Some("{}"),
+            files: Some(&["/a"]),
+            image: Some(FakeImage::Pixels(3, 2)),
+        },
+        MAX_CHANGE_BYTES,
+    );
+
+    let order: Vec<ClipFormat> = contents.iter().map(ClipContent::format).collect();
+    assert_eq!(
+        order,
+        [
+            ClipFormat::Text,
+            ClipFormat::Files,
+            ClipFormat::Html,
+            ClipFormat::Rtf,
+            ClipFormat::Image,
+        ]
+    );
+}
+
+#[test]
+fn a_format_that_does_not_fit_is_left_out_and_a_later_smaller_one_is_kept() {
+    let contents = read_contents(
+        &FakePasteboard {
+            text: Some("hello"),
+            html: Some("<b>hello</b>"),
+            rtf: Some("rtf!"),
+            ..FakePasteboard::default()
+        },
+        10,
+    );
+
+    assert_eq!(
+        contents,
+        [
+            ClipContent::Text("hello".to_owned()),
+            ClipContent::Rtf("rtf!".to_owned()),
+        ]
+    );
 }
 
 fn own_write() -> WriteMarks {
@@ -147,33 +211,24 @@ fn files_are_written_as_their_path_strings_in_order() {
     let files = ClipContent::Files(vec![PathBuf::from("/a b"), PathBuf::from("/c")]);
     assert!(matches!(
         pasteboard_content(files),
-        Some(ClipboardContent::Files(paths)) if paths == ["/a b", "/c"]
+        ClipboardContent::Files(paths) if paths == ["/a b", "/c"]
     ));
 }
 
+/// An encoder would refuse these bytes, so they arrive only when none
+/// runs.
 #[test]
-fn an_image_that_does_not_decode_is_left_out_and_the_rest_written() {
-    let written = pasteboard_contents(
-        vec![
-            ClipContent::Image(b"GIF89a".to_vec()),
-            ClipContent::Text("x".to_owned()),
-        ],
-        &WriteMarks::default(),
-    )
-    .expect("the text is left");
+fn an_image_is_written_byte_for_byte() {
+    let bytes = b"\x89PNG\r\n\x1a\nas copied".to_vec();
     assert!(matches!(
-        &written[..],
-        [ClipboardContent::Text(text)] if text == "x"
+        pasteboard_content(ClipContent::Image(bytes.clone())),
+        ClipboardContent::Other(format, written) if format == "public.png" && written == bytes
     ));
 }
 
 /// Marks alone would clear the pasteboard and report a paste.
 #[test]
-fn a_write_with_no_content_left_is_nothing_to_write_whatever_its_marks() {
-    assert!(matches!(
-        pasteboard_contents(vec![ClipContent::Image(b"GIF89a".to_vec())], &own_write()),
-        Err(ClipboardError::NothingToWrite)
-    ));
+fn a_write_without_content_is_nothing_to_write_whatever_its_marks() {
     assert!(matches!(
         pasteboard_contents(Vec::new(), &own_write()),
         Err(ClipboardError::NothingToWrite)

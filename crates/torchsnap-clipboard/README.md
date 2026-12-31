@@ -15,13 +15,13 @@ the paths for files, and PNG bytes for an image; its `format()` is the
 arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
-On Linux one change holds at most 512 MiB over all its formats
+One change holds at most 512 MiB over all its formats
 (`MAX_CHANGE_BYTES`). The formats are taken in the order text, files,
 HTML, RTF, image, and one that does not fit into what is left is missing
 from the change. Over data-control the formats arrive together, and past
-the bound the last ones are left out first, even a small one. A read
-also has a time limit, which is shorter over Xwayland: `linux/limits.rs`
-holds both.
+the bound the last ones are left out first, even a small one. On Linux a
+read also has a time limit, which is shorter over Xwayland:
+`linux/limits.rs` holds both.
 
 Each backend implements the `Clipboard` trait: `watch` takes a callback
 and returns a `WatchHandle`, and `write` puts contents on the clipboard

@@ -10,11 +10,11 @@ mod marks;
 use crate::delivery::Delivery;
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
-use crate::{ClipContent, Clipboard, ClipboardChange, ClipboardError, OnChange, WriteMarks};
-use clipboard_rs::common::RustImage;
-use clipboard_rs::{
-    Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat, RustImageData,
+use crate::{
+    ClipContent, Clipboard, ClipboardChange, ClipboardError, MAX_CHANGE_BYTES, OnChange, WriteMarks,
 };
+use clipboard_rs::common::RustImage;
+use clipboard_rs::{Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat};
 use objc2_app_kit::NSPasteboard;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -23,6 +23,9 @@ use std::time::Duration;
 /// How often the watch asks for `changeCount`, clipboard-rs's own
 /// interval. macOS sends no notification for a pasteboard change.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// The pasteboard type of a PNG, `NSPasteboardTypePNG`.
+const PNG_TYPE: &str = "public.png";
 
 /// The general pasteboard.
 #[derive(Debug, Default)]
@@ -55,28 +58,25 @@ impl Clipboard for MacClipboard {
         }))
     }
 
-    /// An image whose bytes do not decode is left out; clipboard-rs
-    /// leaves out files that no longer exist.
+    /// An image goes onto the pasteboard as the bytes it is given.
+    /// clipboard-rs leaves out files that no longer exist.
     fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {
         let written = pasteboard_contents(contents, marks)?;
         context()?.set(written).map_err(ClipboardError::Pasteboard)
     }
 }
 
-/// The pasteboard entries of a write: the contents that convert, the
-/// marks, and files last. clipboard-rs puts files on the pasteboard as
-/// soon as it reaches them and everything else in one item at the end, so
-/// a slow image between the two would leave files without their marks for
-/// a poll to find. `NothingToWrite` when no content is left, so marks alone
-/// never replace what the pasteboard holds.
+/// The pasteboard entries of a write: the contents, the marks, and files
+/// last. clipboard-rs puts files on the pasteboard as soon as it reaches
+/// them and everything else in one item at the end, so a large content
+/// after the files would leave them without their marks, for a poll to
+/// find, while it is copied. `NothingToWrite` without any content, so
+/// marks alone never replace what the pasteboard holds.
 fn pasteboard_contents(
     contents: Vec<ClipContent>,
     marks: &WriteMarks,
 ) -> Result<Vec<ClipboardContent>, ClipboardError> {
-    let mut written: Vec<ClipboardContent> = contents
-        .into_iter()
-        .filter_map(pasteboard_content)
-        .collect();
+    let mut written: Vec<ClipboardContent> = contents.into_iter().map(pasteboard_content).collect();
     if written.is_empty() {
         return Err(ClipboardError::NothingToWrite);
     }
@@ -96,25 +96,21 @@ fn context() -> Result<ClipboardContext, ClipboardError> {
     ClipboardContext::new().map_err(ClipboardError::Pasteboard)
 }
 
-fn pasteboard_content(content: ClipContent) -> Option<ClipboardContent> {
+fn pasteboard_content(content: ClipContent) -> ClipboardContent {
     match content {
-        ClipContent::Text(text) => Some(ClipboardContent::Text(text)),
-        ClipContent::Html(html) => Some(ClipboardContent::Html(html)),
-        ClipContent::Rtf(rtf) => Some(ClipboardContent::Rtf(rtf)),
+        ClipContent::Text(text) => ClipboardContent::Text(text),
+        ClipContent::Html(html) => ClipboardContent::Html(html),
+        ClipContent::Rtf(rtf) => ClipboardContent::Rtf(rtf),
         // macOS file names are UTF-8, so the lossy conversion keeps them.
-        ClipContent::Files(paths) => Some(ClipboardContent::Files(
+        ClipContent::Files(paths) => ClipboardContent::Files(
             paths
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
-        )),
-        ClipContent::Image(png) => match RustImageData::from_bytes(&png) {
-            Ok(image) => Some(ClipboardContent::Image(image)),
-            Err(error) => {
-                log::warn!("the image of a write does not decode: {error}; it is left out");
-                None
-            }
-        },
+        ),
+        // Under its pasteboard type and not as `ClipboardContent::Image`,
+        // which clipboard-rs decodes and encodes again.
+        ClipContent::Image(png) => ClipboardContent::Other(PNG_TYPE.to_owned(), png),
     }
 }
 
@@ -189,7 +185,7 @@ fn change_count() -> isize {
 
 fn read_pasteboard() -> Vec<ClipContent> {
     match context() {
-        Ok(clipboard) => read_contents(&clipboard),
+        Ok(clipboard) => read_contents(&clipboard, MAX_CHANGE_BYTES),
         Err(error) => {
             log::warn!("open the pasteboard: {error}");
             Vec::new()
@@ -200,29 +196,50 @@ fn read_pasteboard() -> Vec<ClipContent> {
 /// The formats the history keeps, read as the gadget read them before
 /// this crate: clipboard-rs's PNG conversion keeps the bytes, and so the
 /// hashes, of existing entries. An empty value counts as missing.
-fn read_contents(clipboard: &impl clipboard_rs::Clipboard) -> Vec<ClipContent> {
+///
+/// The formats share `max_bytes` in the order they are read. clipboard-rs
+/// returns a format whole, so one that does not fit into what is left is
+/// read and then left out.
+fn read_contents(clipboard: &impl clipboard_rs::Clipboard, max_bytes: usize) -> Vec<ClipContent> {
     let mut contents = Vec::new();
+    let mut bytes_left = max_bytes;
+    let mut keep = |content: ClipContent, bytes: usize| match bytes_left.checked_sub(bytes) {
+        Some(left) => {
+            bytes_left = left;
+            contents.push(content);
+        }
+        None => log::warn!(
+            "the {:?} of the pasteboard is {bytes} bytes and {bytes_left} are left of \
+             {max_bytes}; the format is missing",
+            content.format()
+        ),
+    };
     if clipboard.has(ContentFormat::Text)
         && let Some(text) = clipboard.get_text().ok().filter(|text| !text.is_empty())
     {
-        contents.push(ClipContent::Text(text));
-    }
-    if clipboard.has(ContentFormat::Html)
-        && let Some(html) = clipboard.get_html().ok().filter(|html| !html.is_empty())
-    {
-        contents.push(ClipContent::Html(html));
-    }
-    if clipboard.has(ContentFormat::Rtf)
-        && let Some(rtf) = clipboard.get_rich_text().ok().filter(|rtf| !rtf.is_empty())
-    {
-        contents.push(ClipContent::Rtf(rtf));
+        let bytes = text.len();
+        keep(ClipContent::Text(text), bytes);
     }
     if clipboard.has(ContentFormat::Files)
         && let Some(files) = clipboard.get_files().ok().filter(|files| !files.is_empty())
     {
-        contents.push(ClipContent::Files(
-            files.into_iter().map(PathBuf::from).collect(),
-        ));
+        let bytes = files.iter().map(String::len).sum();
+        keep(
+            ClipContent::Files(files.into_iter().map(PathBuf::from).collect()),
+            bytes,
+        );
+    }
+    if clipboard.has(ContentFormat::Html)
+        && let Some(html) = clipboard.get_html().ok().filter(|html| !html.is_empty())
+    {
+        let bytes = html.len();
+        keep(ClipContent::Html(html), bytes);
+    }
+    if clipboard.has(ContentFormat::Rtf)
+        && let Some(rtf) = clipboard.get_rich_text().ok().filter(|rtf| !rtf.is_empty())
+    {
+        let bytes = rtf.len();
+        keep(ClipContent::Rtf(rtf), bytes);
     }
     if clipboard.has(ContentFormat::Image)
         && let Some(png) = clipboard
@@ -233,7 +250,8 @@ fn read_contents(clipboard: &impl clipboard_rs::Clipboard) -> Vec<ClipContent> {
             .map(|png| png.get_bytes().to_vec())
             .filter(|png| !png.is_empty())
     {
-        contents.push(ClipContent::Image(png));
+        let bytes = png.len();
+        keep(ClipContent::Image(png), bytes);
     }
     contents
 }

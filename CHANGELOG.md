@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over all formats of one copy. On a desktop that Torchsnap reads through
   Xwayland, such as GNOME, a format that takes longer than 12 seconds to arrive
   is still left out.
+- On macOS, one copy in the clipboard history holds at most 512 MiB over all
+  its formats. A format beyond that is left out.
+- On macOS, an image a gadget copies goes onto the clipboard as the PNG it is,
+  without being encoded again.
 
 ## [0.19.0-beta.1] - 2026-12-30
 
