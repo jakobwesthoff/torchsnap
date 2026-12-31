@@ -11,6 +11,10 @@ use crate::{DatabaseLimits, GuestDatabase, GuestSqlError, SqlStorage, SqlValue, 
 
 const MIB: u64 = 1024 * 1024;
 
+/// The size most tests bound a database at. They write it full or past it,
+/// so it is small, and the schema's own pages still leave most of it free.
+const BOUND: u64 = MIB / 4;
+
 /// A plain table and an FTS5 index, both of which the tests fill.
 const SCHEMA: &str = "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
                       CREATE VIRTUAL TABLE notes USING fts5(body);";
@@ -66,13 +70,13 @@ fn is_full<T>(result: &Result<T, GuestSqlError>) -> bool {
         if format!("{error:#}").contains("database or disk is full"))
 }
 
-/// Inserts 64 KiB rows into `blobs` until the bound refuses one, then
+/// Inserts 16 KiB rows into `blobs` until the bound refuses one, then
 /// 256-byte rows into the pages left, and returns how many rows went in.
 /// More rows than `max_bytes` can hold fail the test: the bound did not
 /// refuse.
 fn fill(database: &GuestDatabase, max_bytes: u64) -> usize {
     let mut inserted_rows = 0;
-    for (size, room) in [(65536, 64 * 1024), (256, 256)] {
+    for (size, room) in [(16384, 16 * 1024), (256, 256)] {
         let rows = usize::try_from(2 * max_bytes / room).expect("a small count");
         let refused = (0..rows).find(|_| {
             let result = execute(
@@ -100,9 +104,9 @@ fn fill(database: &GuestDatabase, max_bytes: u64) -> usize {
 #[test]
 fn a_write_past_the_bound_fails_as_full_and_the_database_stays_usable() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
 
-    let inserted = fill(&database, MIB);
+    let inserted = fill(&database, BOUND);
 
     assert!(inserted > 0, "the first row already failed");
     assert_eq!(
@@ -111,7 +115,7 @@ fn a_write_past_the_bound_fails_as_full_and_the_database_stays_usable() {
     );
     execute(
         &database,
-        "UPDATE blobs SET v = zeroblob(65536) WHERE id = 1",
+        "UPDATE blobs SET v = zeroblob(16384) WHERE id = 1",
     )
     .expect("an update in place needs no new page");
 }
@@ -119,12 +123,12 @@ fn a_write_past_the_bound_fails_as_full_and_the_database_stays_usable() {
 #[test]
 fn a_database_that_reached_its_bound_refuses_the_first_growing_write_after_a_reopen() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    fill(&open_with(&db_path(&dir), &[SCHEMA], small(MIB)), MIB);
+    fill(&open_with(&db_path(&dir), &[SCHEMA], small(BOUND)), BOUND);
 
-    let reopened = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let reopened = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     let grown = execute(
         &reopened,
-        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+        "INSERT INTO blobs (v) VALUES (randomblob(16384))",
     );
 
     assert!(is_full(&grown), "{grown:?}");
@@ -133,7 +137,7 @@ fn a_database_that_reached_its_bound_refuses_the_first_growing_write_after_a_reo
 #[test]
 fn the_gadget_cannot_raise_or_change_the_bounds() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
 
     for pragma in [
         "PRAGMA max_page_count = 4294967294",
@@ -153,17 +157,17 @@ fn the_gadget_cannot_raise_or_change_the_bounds() {
 #[test]
 fn a_temporary_table_stops_at_the_bound_of_its_own() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     execute(&database, "CREATE TEMP TABLE scratch (v BLOB)").expect("create a temp table");
 
     let refused = (0..32).find_map(|_| {
-        let result = execute(&database, "INSERT INTO scratch VALUES (randomblob(65536))");
+        let result = execute(&database, "INSERT INTO scratch VALUES (randomblob(16384))");
         is_full(&result).then_some(())
     });
 
     assert!(
         refused.is_some(),
-        "2 MiB went into a temporary table bounded at 1 MiB"
+        "twice the bound went into the temporary table"
     );
 }
 
@@ -176,12 +180,12 @@ fn each_schema_is_bounded_in_bytes_by_its_own_page_size() {
         .execute_batch("PRAGMA page_size = 8192; CREATE TABLE early (x);")
         .expect("write a file with 8 KiB pages");
 
-    let bounds = open_with(&db_path(&dir), &[SCHEMA], small(MIB)).size_bounds();
+    let bounds = open_with(&db_path(&dir), &[SCHEMA], small(BOUND)).size_bounds();
 
     assert_eq!(bounds.main_page_size, 8192);
-    assert_eq!(bounds.main_pages * bounds.main_page_size, MIB);
+    assert_eq!(bounds.main_pages * bounds.main_page_size, BOUND);
     assert_eq!(bounds.temp_page_size, 4096);
-    assert_eq!(bounds.temp_pages * bounds.temp_page_size, MIB);
+    assert_eq!(bounds.temp_pages * bounds.temp_page_size, BOUND);
 }
 
 #[test]
@@ -239,19 +243,19 @@ fn a_database_larger_than_the_bound_keeps_its_rows_and_takes_no_new_page() {
         .execute_batch(
             "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
              WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32)
-             INSERT INTO blobs (v) SELECT randomblob(65536) FROM c;
+             INSERT INTO blobs (v) SELECT randomblob(16384) FROM c;
              PRAGMA user_version = 1;",
         )
-        .expect("write 2 MiB without a bound, its one migration run");
+        .expect("write twice the bound without a bound, its one migration run");
 
     let database = open_with(
         &db_path(&dir),
         &["CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);"],
-        small(MIB),
+        small(BOUND),
     );
     let grown = execute(
         &database,
-        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+        "INSERT INTO blobs (v) VALUES (randomblob(16384))",
     );
 
     assert_eq!(count(&database, "blobs"), 32);
@@ -261,14 +265,14 @@ fn a_database_larger_than_the_bound_keeps_its_rows_and_takes_no_new_page() {
 #[test]
 fn rows_deleted_from_a_plain_table_at_the_bound_make_room_for_new_ones() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
-    fill(&database, MIB);
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
+    fill(&database, BOUND);
 
     execute(&database, "DELETE FROM blobs WHERE id % 2 = 0").expect("a delete frees pages");
 
     execute(
         &database,
-        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+        "INSERT INTO blobs (v) VALUES (randomblob(16384))",
     )
     .expect("the freed pages take a new row");
 }
@@ -278,19 +282,19 @@ fn rows_deleted_from_a_plain_table_at_the_bound_make_room_for_new_ones() {
 #[test]
 fn deleting_many_rows_of_an_fts5_index_at_the_bound_fails_as_full() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     execute(
         &database,
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 500) \
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 125) \
          INSERT INTO notes (body) SELECT replace(hex(randomblob(300)), 'A', ' ') FROM c",
     )
-    .expect("index 500 notes");
-    fill(&database, MIB);
+    .expect("index 125 notes");
+    fill(&database, BOUND);
 
     let deleted = execute(&database, "DELETE FROM notes WHERE rowid % 10 = 0");
 
     assert!(is_full(&deleted), "{deleted:?}");
-    assert_eq!(count(&database, "notes"), 500);
+    assert_eq!(count(&database, "notes"), 125);
 }
 
 // =========================================================
@@ -301,15 +305,15 @@ fn deleting_many_rows_of_an_fts5_index_at_the_bound_fails_as_full() {
 /// the write that caused it.
 const ROLLED_BACK: &str = "the statement failed and SQLite rolled the transaction back";
 
-/// Writes 64 KiB rows until the bound refuses one, and returns that one's
+/// Writes 16 KiB rows until the bound refuses one, and returns that one's
 /// error.
 fn write_until_full(database: &GuestDatabase) -> GuestSqlError {
     (0..32)
         .find_map(|_| {
-            let result = execute(database, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+            let result = execute(database, "INSERT INTO blobs (v) VALUES (randomblob(16384))");
             is_full(&result).then(|| result.expect_err("a full write failed"))
         })
-        .expect("2 MiB went into a database bounded at 1 MiB")
+        .expect("twice the bound went into the database")
 }
 
 /// A single-row insert has no statement journal, so SQLite rolls back the
@@ -319,7 +323,7 @@ fn write_until_full(database: &GuestDatabase) -> GuestSqlError {
 #[test]
 fn a_single_row_write_past_the_bound_ends_the_gadget_s_transaction() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     execute(&database, "BEGIN").expect("begin");
     execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
 
@@ -344,7 +348,7 @@ fn a_single_row_write_past_the_bound_ends_the_gadget_s_transaction() {
 #[test]
 fn a_single_row_write_past_the_bound_ends_a_transaction_resource() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     let transaction = database
         .begin(crate::TransactionMode::Immediate, roomy())
         .expect("begin");
@@ -369,14 +373,14 @@ fn a_single_row_write_past_the_bound_ends_a_transaction_resource() {
 #[test]
 fn a_many_row_write_past_the_bound_fails_alone_and_the_transaction_goes_on() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(BOUND));
     execute(&database, "BEGIN").expect("begin");
     execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
 
     let refused = execute(
         &database,
         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32) \
-         INSERT INTO blobs (v) SELECT randomblob(65536) FROM c",
+         INSERT INTO blobs (v) SELECT randomblob(16384) FROM c",
     );
     execute(&database, "INSERT INTO blobs (v) VALUES (x'02')").expect("the transaction goes on");
     execute(&database, "COMMIT").expect("the transaction is still open");
@@ -399,9 +403,9 @@ fn fts5_writes_past_the_bound_fail_at_the_commit_and_are_gone() {
             SCHEMA,
             "CREATE VIRTUAL TABLE terms USING fts5(body, content='', columnsize=0);",
         ],
-        small(MIB),
+        small(BOUND),
     );
-    fill(&database, MIB);
+    fill(&database, BOUND);
     execute(&database, "BEGIN").expect("begin");
 
     for rowid in 1..=20 {
@@ -436,8 +440,8 @@ fn fts5_writes_past_the_bound_fail_at_the_commit_and_are_gone() {
 fn a_migration_past_the_room_it_gets_fails_the_open() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let limits = DatabaseLimits {
-        migration_headroom: MIB,
-        ..small(MIB)
+        migration_headroom: BOUND,
+        ..small(BOUND)
     };
 
     let opened = GuestDatabase::open(
@@ -445,7 +449,7 @@ fn a_migration_past_the_room_it_gets_fails_the_open() {
         vec![
             "CREATE TABLE seed (v BLOB);
              WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 64)
-             INSERT INTO seed SELECT randomblob(65536) FROM c;"
+             INSERT INTO seed SELECT randomblob(16384) FROM c;"
                 .to_owned(),
         ],
         roomy(),
@@ -462,10 +466,10 @@ fn a_migration_past_the_room_it_gets_fails_the_open() {
 fn a_full_database_still_takes_a_new_migration() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let limits = DatabaseLimits {
-        migration_headroom: MIB,
-        ..small(MIB)
+        migration_headroom: BOUND,
+        ..small(BOUND)
     };
-    fill(&open_with(&db_path(&dir), &[SCHEMA], limits), MIB);
+    fill(&open_with(&db_path(&dir), &[SCHEMA], limits), BOUND);
 
     let updated = open_with(
         &db_path(&dir),
@@ -477,7 +481,7 @@ fn a_full_database_still_takes_a_new_migration() {
     );
 
     assert_eq!(count(&updated, "tags"), 0);
-    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(16384))");
     assert!(
         is_full(&grown),
         "the gadget kept the migration's room: {grown:?}"
@@ -493,13 +497,13 @@ fn an_oversized_database_still_takes_a_new_migration() {
         .execute_batch(
             "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
              WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 48)
-             INSERT INTO blobs (v) SELECT randomblob(65536) FROM c;
+             INSERT INTO blobs (v) SELECT randomblob(16384) FROM c;
              PRAGMA user_version = 1;",
         )
-        .expect("write 3 MiB without a bound, its one migration run");
+        .expect("write three times the bound without a bound, its one migration run");
     let limits = DatabaseLimits {
-        migration_headroom: MIB,
-        ..small(MIB)
+        migration_headroom: BOUND,
+        ..small(BOUND)
     };
 
     let updated = open_with(
@@ -512,7 +516,7 @@ fn an_oversized_database_still_takes_a_new_migration() {
     );
 
     assert_eq!(count(&updated, "tags"), 0);
-    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(16384))");
     assert!(
         is_full(&grown),
         "the gadget kept the migration's room: {grown:?}"
@@ -525,8 +529,8 @@ fn an_oversized_database_still_takes_a_new_migration() {
 fn a_migration_gets_no_room_past_the_bound_of_the_temporary_tables() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let limits = DatabaseLimits {
-        migration_headroom: MIB,
-        ..small(MIB)
+        migration_headroom: BOUND,
+        ..small(BOUND)
     };
 
     let opened = GuestDatabase::open(
@@ -534,7 +538,7 @@ fn a_migration_gets_no_room_past_the_bound_of_the_temporary_tables() {
         vec![
             "CREATE TEMP TABLE scratch (v BLOB);
              WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 24)
-             INSERT INTO scratch SELECT randomblob(65536) FROM c;"
+             INSERT INTO scratch SELECT randomblob(16384) FROM c;"
                 .to_owned(),
         ],
         roomy(),

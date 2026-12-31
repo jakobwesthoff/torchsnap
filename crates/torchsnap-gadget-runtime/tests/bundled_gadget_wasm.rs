@@ -184,6 +184,48 @@ fn with_enabled_gadget_in(id: &str, body: impl FnOnce(&WasmGadgetBridge, &Path))
         skip_unbuilt(id, builds_required());
         return;
     };
+    if id == "app-torchsnap-bangs" {
+        with_enabled_source(Arc::new(ShortBangList(source)), body);
+    } else {
+        with_enabled_source(source, body);
+    }
+}
+
+/// Bangs with a bundled list of one bang. The gadget imports its list into
+/// the empty database of each test, and the downloaded one, about 13 000
+/// bangs, takes 4 MB of writes. Only
+/// [`bangs_answers_from_the_bundled_bang_list`] is about that list.
+struct ShortBangList(Arc<dyn GadgetSource + Send + Sync>);
+
+impl GadgetSource for ShortBangList {
+    fn manifest(&self) -> &Manifest {
+        self.0.manifest()
+    }
+
+    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        if path == "assets/bang.json" {
+            let list = r#"[{"t": "short", "s": "Short List", "u": "https://short.example/?q={{{s}}}", "d": "short.example"}]"#;
+            return Ok(list.into());
+        }
+        self.0.read_file(path)
+    }
+
+    fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
+        self.0.file_exists(path)
+    }
+
+    fn root_path(&self) -> &Path {
+        self.0.root_path()
+    }
+}
+
+/// Runs `body` with the gadget `source` holds, enabled on an empty data
+/// directory.
+fn with_enabled_source(
+    source: Arc<dyn GadgetSource + Send + Sync>,
+    body: impl FnOnce(&WasmGadgetBridge, &Path),
+) {
+    let id = source.manifest().gadget.id.clone();
     // The website metadata service starts its worker on the host runtime.
     let _runtime = torchsnap_base::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is created");
@@ -658,16 +700,21 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
 #[test]
 fn the_bangs_stats_answer_in_rows_of_label_and_value() {
     with_enabled_gadget("app-torchsnap-bangs", |bridge| {
-        // The rows depend on whether the bundled list was imported at
-        // enable, so only the shape and the labels the gadget may use
-        // are fixed.
-        let known = ["Total bangs", "Unique services", "Source", "Imported"];
-        let rows = stats_of(bridge);
-        assert!(!rows.is_empty(), "the stats item answers rows");
-        for (label, value) in rows {
-            assert!(known.contains(&label.as_str()), "unexpected row {label:?}");
-            assert!(!value.is_empty(), "row {label:?} has a value");
-        }
+        let mut rows = stats_of(bridge);
+        let (label, imported) = rows.pop().expect("the stats item answers rows");
+
+        assert_eq!(label, "Imported");
+        assert!(!imported.is_empty(), "the import date shows");
+        // The figures of `ShortBangList`.
+        let expected = [
+            ("Total bangs", "1"),
+            ("Unique services", "1"),
+            ("Source", "Built-in fallback"),
+        ];
+        assert_eq!(
+            rows,
+            expected.map(|(label, value)| (label.to_owned(), value.to_owned()))
+        );
     });
 }
 
@@ -1317,7 +1364,11 @@ fn bangs_answers_from_the_bundled_bang_list() {
         );
         return;
     }
-    with_enabled_gadget_in("app-torchsnap-bangs", |bridge, data| {
+    let Some((source, _keep_alive)) = built_gadget("app-torchsnap-bangs") else {
+        skip_unbuilt("app-torchsnap-bangs", builds_required());
+        return;
+    };
+    with_enabled_source(source, |bridge, data| {
         seed_site(data, "duckduckgo.com", None, false);
 
         let entries = answered_entries(bridge, "!ddg rust", None).expect("a batch");

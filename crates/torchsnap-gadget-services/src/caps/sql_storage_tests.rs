@@ -100,6 +100,9 @@ fn a_cap_with_another_bound_bounds_the_database_at_it() {
 /// starts and reads its data, a write that needs a new page fails as on
 /// a full disk, and its console says why. After the gadget deletes rows
 /// and runs VACUUM, the file is back under the bound, which holds.
+///
+/// The warning names both sizes in whole MiB, so the bound is 1 MiB, the
+/// smallest it can name, and the test writes about 4 MB.
 #[test]
 fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
     use crate::host_api::gadget_status::{GadgetStatusStore, HostNotes};

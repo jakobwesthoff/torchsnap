@@ -1283,12 +1283,12 @@ fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
 // uses.
 // =========================================================
 
-/// About 4 MB in `pages`, twice the page cache of a connection. The test
-/// writes it into two databases, about 16 MB with their logs: a smaller
-/// table might leave the caches without pressure, and then no page would
-/// change hands even in a SQLite that shares them.
-const FOUR_MB_OF_ROWS: &str = "INSERT INTO pages (body) \
-     WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) \
+/// About 2.5 MB in `pages`, one page a row. The page cache of a connection
+/// holds 2 MB, and only a table that is larger makes one connection take
+/// pages of another in a SQLite that shares them. The test writes it into
+/// two databases, about 10 MB with their logs.
+const MORE_THAN_A_CACHE_OF_ROWS: &str = "INSERT INTO pages (body) \
+     WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 625) \
      SELECT randomblob(4000) FROM c";
 
 #[test]
@@ -1302,7 +1302,7 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
         DatabaseLimits::GADGET,
     )
     .expect("open the gadget's database");
-    run(&gadget, FOUR_MB_OF_ROWS).expect("fill the gadget's table");
+    run(&gadget, MORE_THAN_A_CACHE_OF_ROWS).expect("fill the gadget's table");
     let scan = "SELECT sum(length(body)) FROM pages";
     run(&gadget, scan).expect("fill the gadget's cache");
     let charged_with_a_full_cache = gadget.memory_used();
@@ -1323,7 +1323,7 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
             .expect("open an idle store")
         })
         .collect();
-    host.execute(FOUR_MB_OF_ROWS, &[])
+    host.execute(MORE_THAN_A_CACHE_OF_ROWS, &[])
         .expect("fill the host's table");
 
     for _ in 0..2 {

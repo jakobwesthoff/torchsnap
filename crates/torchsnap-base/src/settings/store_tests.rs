@@ -105,13 +105,15 @@ fn a_failed_save_names_the_file_and_keeps_the_io_error() {
 /// save through one store. Every save must succeed and the file must
 /// always be one writer's complete output. The atomic replacement is the
 /// same with and without the wait for the disk, so the many-save run
-/// skips the wait and the `Synced` run keeps a few saves.
+/// skips the wait and the `Synced` run keeps a few saves. The two values
+/// only have to differ in length, so that a mix of two saves would not
+/// parse, and every save writes one of them.
 fn concurrent_saves_leave_a_parsable_file(durability: Durability, threads: usize, rounds: usize) {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = std::sync::Arc::new(
         FileSettingsStore::open(dir.path().join("settings.json"), durability).expect("opens"),
     );
-    let long = "x".repeat(4096);
+    let long = "x".repeat(256);
 
     let writers: Vec<_> = (0..threads)
         .map(|thread| {
