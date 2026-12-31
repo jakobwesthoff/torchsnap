@@ -104,7 +104,7 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
     ///
     /// A panicking callback is not caught here: `draining` stays set
     /// and every later dispatch returns at once. A callback that runs
-    /// foreign code catches its own panics, as `GadgetSlot::submit`
+    /// foreign code catches its own panics, as `GadgetSlot::apply_queued`
     /// does.
     pub fn dispatch(&self, callback: impl Fn(&K, &Value)) {
         {

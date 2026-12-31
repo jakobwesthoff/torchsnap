@@ -353,7 +353,7 @@ struct GadgetSlot {
     /// Serializes and deduplicates settings change dispatch for
     /// this gadget. Both `enabled.<id>` changes and
     /// `gadgets.<id>.*` changes queue here, keyed by their kind, and
-    /// `submit` drains them all with one handler.
+    /// `apply_queued` drains them all with one handler.
     dispatcher: CoalescingDispatcher<SlotChange>,
 
     /// What is wrong with each gadget. The slot holds the store so the
@@ -460,7 +460,8 @@ impl GadgetSlot {
             .store(NEXT_START.fetch_add(1, Ordering::SeqCst), Ordering::SeqCst);
     }
 
-    /// Start the gadget at launch, if its switch is still on.
+    /// Starts the gadget as a launch does, on the caller's thread.
+    #[cfg(test)]
     fn start(&self) {
         self.submit(SlotChange::Start, serde_json::Value::Null);
     }
@@ -476,12 +477,23 @@ impl GadgetSlot {
         }
     }
 
-    /// Deliver a settings change to this gadget. When another caller
-    /// is draining this slot's dispatcher, this returns at once and
-    /// that caller applies the change after the ones before it.
+    /// Deliver a change to this gadget and apply it on the caller's thread.
+    /// When another caller is draining this slot's dispatcher, this returns
+    /// at once and that caller applies the change after the ones before it.
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
-        self.dispatcher.enqueue(change, value);
+        self.enqueue(change, value);
+        self.apply_queued();
+    }
 
+    /// Adds `change` to the queue, where it waits for a caller of
+    /// [`Self::apply_queued`].
+    fn enqueue(&self, change: SlotChange, value: serde_json::Value) {
+        self.dispatcher.enqueue(change, value);
+    }
+
+    /// Applies what is queued, unless another caller is doing so already.
+    /// It blocks for as long as a start or a stop takes.
+    fn apply_queued(&self) {
         // A panic is caught per change. Left to unwind, it would keep
         // the dispatcher's drain flag set and silence this gadget for
         // good, and it would kill the settings-dispatch thread.
@@ -1527,7 +1539,6 @@ impl GadgetHost {
     pub fn start_gadgets(self: &Arc<Self>) {
         self.refresh.bind(Arc::downgrade(self));
         self.listen_for_restarts();
-        let runtime = torchsnap_base::runtime::handle();
         // The starts run in parallel and end in any order, so the places
         // are handed out here, in the order the loader listed the gadgets:
         // of two gadgets that claim one prefix, the earlier slot owns it.
@@ -1540,14 +1551,20 @@ impl GadgetHost {
             if !self.slots[index].enabled.load(Ordering::Relaxed) {
                 continue;
             }
-            let host = Arc::clone(self);
-            runtime.spawn_blocking(move || host.slots[index].start());
+            self.queue_change(index, SlotChange::Start, serde_json::Value::Null);
         }
     }
 
+    /// Queues `change` for the gadget at `index` and applies it on the
+    /// blocking pool, so a slow start or stop holds up nobody else.
+    fn queue_change(self: &Arc<Self>, index: usize, change: SlotChange, value: serde_json::Value) {
+        self.slots[index].enqueue(change, value);
+        let host = Arc::clone(self);
+        torchsnap_base::runtime::spawn_blocking(move || host.slots[index].apply_queued());
+    }
+
     /// Queues [`SlotChange::Restart`] for each gadget a crash hook hands
-    /// over, on a blocking thread as at launch. A crash before this call
-    /// waits in the channel.
+    /// over, as at launch. A crash before this call waits in the channel.
     fn listen_for_restarts(self: &Arc<Self>) {
         let mut restarts = self
             .restart_rx
@@ -1561,11 +1578,9 @@ impl GadgetHost {
                 let Some(host) = host.upgrade() else {
                     break;
                 };
-                torchsnap_base::runtime::spawn_blocking(move || {
-                    if let Some(slot) = host.slots.iter().find(|slot| *slot.gadget.id() == id) {
-                        slot.submit(SlotChange::Restart, serde_json::Value::Null);
-                    }
-                });
+                if let Some(index) = host.slots.iter().position(|slot| *slot.gadget.id() == id) {
+                    host.queue_change(index, SlotChange::Restart, serde_json::Value::Null);
+                }
             }
         });
     }
