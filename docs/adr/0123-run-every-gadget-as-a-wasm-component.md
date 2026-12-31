@@ -22,6 +22,8 @@ Amends [69. Name the systems a gadget runs on in a platforms key of the manifest
 
 Amends [77. Let gadgets open and copy only within 30 seconds of a user action](0077-let-gadgets-open-and-copy-only-within-30-seconds-of-a-user-action.md)
 
+Amended by [128. Ship no native gadgets](0128-ship-no-native-gadgets.md): no native gadget will be released again, code that serves only them is removed, and only a prototype may still be native.
+
 ## Context
 
 The clipboard history was the last gadget compiled into the app (ADR 122).

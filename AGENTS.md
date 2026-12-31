@@ -117,6 +117,9 @@ config.
 
 ## Gadgets
 
+- Every gadget we release is a WASM component, never a native gadget, whose
+  code is compiled into the app. When a gadget needs something the gadget API
+  cannot do yet, extend the API (ADR 0128).
 - Build with plain `cargo build --release` in `gadgets/`;
   `gadgets/.cargo/config.toml` sets the default target `wasm32-wasip2`.
   `cargo-component` is not used; do not add it or recipes that need it.
