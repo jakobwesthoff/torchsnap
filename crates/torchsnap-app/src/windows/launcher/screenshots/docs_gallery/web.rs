@@ -166,7 +166,7 @@ pub(super) fn write(scene: &WebScene) {
     match &scene.shot {
         WebShot::Rows(rows_scene) => {
             let backend = match rows::prepare(rows_scene, system()) {
-                Prepared::Ready(backend) => Arc::new(backend),
+                Prepared::Ready(backend) => backend,
                 Prepared::Skipped(reason) => {
                     rows::note_skip(rows_scene.name, &reason);
                     return;
@@ -200,7 +200,7 @@ pub(super) fn write_stand_in(scene: &WebScene) {
     let WebShot::Rows(rows_scene) = &scene.shot else {
         panic!("{} shows a view, which needs no stand-in", scene.name);
     };
-    let backend = Arc::new(rows::stand_in_backend(rows_scene));
+    let backend = rows::stand_in_backend(rows_scene);
     let directory = web_dir(&docs_gallery_dir().join("stand-in"));
     write_themes(&directory, scene.name, |appearance| {
         let capture = rows::capture_window(appearance, rows_scene, Arc::clone(&backend));

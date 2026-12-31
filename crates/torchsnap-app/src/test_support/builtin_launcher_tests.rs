@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::hits;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use torchsnap_builtin_gadgets::clipboard::SeededEntry;
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
@@ -15,7 +15,7 @@ use crate::ports::launcher::{
 use crate::test_support::local_services::{Page, Site};
 use crate::test_support::wasm_gadgets::{Edge, build_for_test};
 
-/// How long a test waits for gadgets that start on threads of their own.
+/// How long a test waits for the next message of a gadget.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A platform with nothing installed and an empty clipboard.
@@ -23,46 +23,48 @@ fn fake_platform() -> Platform {
     torchsnap_platform::fake::Fake::new().platform()
 }
 
-/// Asks the search of `launcher` for `query` again, until `found` takes the
-/// rows of the answer or the time is up. The gadgets start on threads of
-/// their own, so the first answers can be empty.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test waits for gadgets that start on threads of their own, bounded by TIMEOUT"
-)]
+/// Asks the search of `gadgets` for `query` again, until `found` takes the
+/// rows of the answer.
 fn rows_until(
-    launcher: &dyn LauncherPort,
+    gadgets: &BuiltinLauncher,
     query: &str,
     found: impl Fn(&[SourcedEntry]) -> bool,
 ) -> Vec<SourcedEntry> {
-    let started = Instant::now();
-    loop {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let handle = launcher.search(
-            query.to_owned(),
-            Box::new(move |message| drop(sender.send(message))),
-        );
-        let mut rows = Vec::new();
-        while let Ok(message) = receiver.recv_timeout(TIMEOUT) {
-            match message {
-                SearchMessage::Results { entries, .. }
-                | SearchMessage::Refreshed { entries, .. } => {
-                    rows.extend(hits::rows(&entries));
-                }
-                SearchMessage::Done => break,
-                _ => {}
+    let launcher = gadgets.launcher();
+    gadgets
+        .wait_until(|| {
+            let rows = rows_of_one_search(launcher.as_ref(), query);
+            Ok(if found(&rows) {
+                ControlFlow::Break(rows)
+            } else {
+                ControlFlow::Continue(format!("the answer to {query:?} was {rows:?}"))
+            })
+        })
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test waits for the messages of a search that runs on core's runtime, bounded by TIMEOUT"
+)]
+fn rows_of_one_search(launcher: &dyn LauncherPort, query: &str) -> Vec<SourcedEntry> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let handle = launcher.search(
+        query.to_owned(),
+        Box::new(move |message| drop(sender.send(message))),
+    );
+    let mut rows = Vec::new();
+    while let Ok(message) = receiver.recv_timeout(TIMEOUT) {
+        match message {
+            SearchMessage::Results { entries, .. } | SearchMessage::Refreshed { entries, .. } => {
+                rows.extend(hits::rows(&entries));
             }
+            SearchMessage::Done => break,
+            _ => {}
         }
-        drop(handle);
-        if found(&rows) {
-            return rows;
-        }
-        assert!(
-            started.elapsed() < TIMEOUT,
-            "no answer to {query:?} was the expected one within {TIMEOUT:?}; the last was {rows:?}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
     }
+    drop(handle);
+    rows
 }
 
 fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
@@ -84,7 +86,7 @@ fn a_launcher_with_every_native_gadget_answers_its_row() {
     let gadgets =
         BuiltinLauncher::start_with(fake_platform(), Setup::native()).expect("the launcher starts");
 
-    rows_until(gadgets.launcher().as_ref(), "clipboard", |rows| {
+    rows_until(&gadgets, "clipboard", |rows| {
         rows.iter()
             .any(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
     });
@@ -101,7 +103,7 @@ fn a_launcher_without_native_gadgets_answers_no_built_in_row() {
     )
     .expect("the launcher starts");
 
-    let rows = rows_until(gadgets.launcher().as_ref(), "clipboard", |_| true);
+    let rows = rows_until(&gadgets, "clipboard", |_| true);
 
     assert!(rows.is_empty(), "{rows:?}");
 }
@@ -190,22 +192,12 @@ fn a_wasm_gadget_registers_on_the_host_and_claims_its_prefix() {
     .expect("the launcher starts");
     let launcher = gadgets.launcher();
 
-    wait_for_view(launcher.as_ref(), "=1+1");
+    gadgets
+        .wait_until_prefix_is_claimed("=1+1")
+        .unwrap_or_else(|error| panic!("{error}"));
 
     assert!(matches!(launcher.route("=1+1"), Route::View { .. }));
     assert!(matches!(launcher.route("1+1"), Route::Plain));
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test waits for a gadget that claims its prefix when it has started on a thread of its own, bounded by TIMEOUT"
-)]
-fn wait_for_view(launcher: &dyn LauncherPort, query: &str) {
-    let started = Instant::now();
-    while !matches!(launcher.route(query), Route::View { .. }) {
-        assert!(started.elapsed() < TIMEOUT, "no gadget claimed {query:?}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 #[test]
@@ -230,7 +222,7 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
     )
     .expect("the launcher starts");
 
-    let rows = rows_until(gadgets.launcher().as_ref(), "example.com", |rows| {
+    let rows = rows_until(&gadgets, "example.com", |rows| {
         rows.iter()
             .any(|row| row.title == "A Title From The Made-Up Site")
     });
@@ -258,4 +250,48 @@ fn a_wasm_gadget_without_a_build_keeps_the_launcher_from_starting_with_it() {
     let error = gadget.err().expect("no such gadget is staged");
 
     assert!(error.contains("no-such-gadget has no build"), "{error}");
+}
+
+/// The fixture passes the check of the API version in its manifest, as a
+/// build does that is older than a change of the interface within one
+/// version.
+#[test]
+fn a_wasm_gadget_the_host_refuses_ends_a_wait_with_the_reason_and_the_command_to_run() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../torchsnap-gadget-runtime/tests/fixtures/changed-type-gadget");
+    let manifest =
+        std::fs::read_to_string(fixture.join("manifest.toml")).expect("the manifest reads");
+    let component =
+        std::fs::read(fixture.join("changed_type_gadget.wasm")).expect("the component reads");
+    let (_folder, archive) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
+        &manifest,
+        &[("changed_type_gadget.wasm", &component)],
+    );
+    let stale = WasmGadget::at(
+        "changed-type-gadget",
+        archive,
+        Edge::Host,
+        "just build-it-again",
+    )
+    .expect("the version of its API is the host's");
+    let gadgets = BuiltinLauncher::start_with(
+        fake_platform(),
+        Setup {
+            native: Native::None,
+            wasm: vec![stale],
+            ..Setup::native()
+        },
+    )
+    .expect("the launcher starts");
+
+    let error = gadgets
+        .wait_until_prefix_is_claimed("anything")
+        .expect_err("the gadget does not run");
+
+    assert!(
+        error.starts_with("changed-type-gadget did not start: "),
+        "{error}"
+    );
+    assert!(error.contains("type-checking export"), "{error}");
+    assert!(error.ends_with("Run `just build-it-again`"), "{error}");
 }

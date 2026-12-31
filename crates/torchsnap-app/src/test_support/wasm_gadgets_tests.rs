@@ -110,7 +110,7 @@ fn the_bundled_and_the_packed_builds_lie_in_their_own_folders() {
     let packed = packed.err().expect("no such gadget is packed");
     assert!(
         bundled.contains("target/bundled-gadgets/no-such-gadget.torchsnap")
-            && bundled.contains("just stage-bundled-gadgets"),
+            && bundled.contains("Run `just build-gadgets stage-bundled-gadgets`"),
         "{bundled}"
     );
     assert!(

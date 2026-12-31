@@ -21,6 +21,8 @@
 )]
 
 use std::any::Any;
+use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -28,8 +30,10 @@ use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::clipboard::{ClipboardGadget, SeededEntry};
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_gadget_services::host_api::host::HostServices;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
@@ -44,8 +48,11 @@ use crate::adapters::launcher::CoreLauncher;
 use crate::adapters::system::PlatformAppLookup;
 use crate::bridge::main_thread::{MainThread, Recorder};
 
-/// How long [`BuiltinLauncher::wait_until_view_opens`] waits.
-const VIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long [`BuiltinLauncher::wait_until`] waits.
+const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How often [`BuiltinLauncher::wait_until`] asks.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Which of the built-in gadgets run.
 pub enum Native {
@@ -98,6 +105,10 @@ pub struct BuiltinLauncher {
     _main_thread: Recorder,
     /// The servers the gadgets talk to.
     _services: Vec<Box<dyn Any + Send + Sync>>,
+    /// The gadgets built as WASM, each with the command that builds it.
+    wasm_builds: Vec<(GadgetId, String)>,
+    /// What the host says about each gadget.
+    status: tokio::sync::watch::Receiver<BTreeMap<GadgetId, GadgetStatus>>,
 }
 
 impl BuiltinLauncher {
@@ -107,18 +118,57 @@ impl BuiltinLauncher {
         self._workspace.path()
     }
 
+    /// Asks `probe` again until it breaks with an answer. The gadgets start
+    /// on threads of their own, so what a test or a picture waits for comes
+    /// some time after the launcher started. `probe` continues with a
+    /// sentence on what is missing, and ends the wait with an error.
+    ///
+    /// A gadget built as WASM that the host refuses ends the wait at once,
+    /// with the host's reason. While a gadget API is in development, its
+    /// interface changes under one version, so the version in the manifest
+    /// does not tell a stale build.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"
+    )]
+    pub fn wait_until<T>(
+        &self,
+        mut probe: impl FnMut() -> Result<ControlFlow<T, String>, String>,
+    ) -> Result<T, String> {
+        let started = std::time::Instant::now();
+        loop {
+            let missing = match probe()? {
+                ControlFlow::Break(answer) => return Ok(answer),
+                ControlFlow::Continue(missing) => missing,
+            };
+            if let Some(refused) = self.refused_build() {
+                return Err(refused);
+            }
+            if started.elapsed() > START_TIMEOUT {
+                return Err(format!("{missing}, {START_TIMEOUT:?} after the start"));
+            }
+            std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// What to do about a gadget built as WASM that did not start.
+    fn refused_build(&self) -> Option<String> {
+        let status = self.status.borrow();
+        self.wasm_builds.iter().find_map(|(id, build)| {
+            let reason = status.get(id)?.enable_failure.as_ref()?;
+            Some(format!(
+                "{id} did not start: {reason}. Its build may be older than the host. Run `{build}`"
+            ))
+        })
+    }
+
     /// Waits until `view` of `gadget` opens. A gadget that starts on a
     /// thread of its own has its view only once it has started, and the
     /// catalog entry that leads to the view is there before that, so a row
     /// of the gadget does not say the view opens.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "waits for a gadget that starts on a thread of its own, bounded by VIEW_TIMEOUT"
-    )]
     pub fn wait_until_view_opens(&self, gadget: &str, view: &str) -> Result<(), String> {
         use crate::ports::launcher::{LauncherPort as _, OpenView};
-        let started = std::time::Instant::now();
-        loop {
+        self.wait_until(|| {
             let request = OpenView {
                 view: view.to_owned(),
                 surface: torchsnap_gadget_ui::Surface::Launcher,
@@ -128,21 +178,32 @@ impl BuiltinLauncher {
                 rebuild: false,
                 remembered: None,
             };
-            match self.launcher.open_view(
+            let opened = self.launcher.open_view(
                 &crate::test_support::ids::gid(gadget),
                 request,
                 Box::new(|_| {}),
-            ) {
+            );
+            Ok(match opened {
                 // The handle is dropped at once, which closes the view.
-                Ok(_) => return Ok(()),
-                Err(refused) if started.elapsed() > VIEW_TIMEOUT => {
-                    return Err(format!(
-                        "the view {view} of {gadget} did not open within {VIEW_TIMEOUT:?}: {refused:?}"
-                    ));
-                }
-                Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
-            }
-        }
+                Ok(_) => ControlFlow::Break(()),
+                Err(refused) => ControlFlow::Continue(format!(
+                    "the view {view} of {gadget} did not open: {refused:?}"
+                )),
+            })
+        })
+    }
+
+    /// Waits until the launcher routes `query` to a gadget's view. A gadget
+    /// claims its prefix only once it has started, and until then the query
+    /// is a search.
+    pub fn wait_until_prefix_is_claimed(&self, query: &str) -> Result<(), String> {
+        use crate::ports::launcher::{LauncherPort as _, Route};
+        self.wait_until(|| {
+            Ok(match self.launcher.route(query) {
+                Route::View { .. } => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(format!("no gadget claimed the prefix of {query:?}")),
+            })
+        })
     }
 
     /// The launcher port over the gadgets.
@@ -231,6 +292,15 @@ impl BuiltinLauncher {
                 .context("register the clipboard gadget over its seeded history")?,
             Native::None => {}
         }
+        let wasm_builds = wasm
+            .iter()
+            .map(|gadget| {
+                (
+                    crate::test_support::ids::gid(gadget.id),
+                    gadget.build.clone(),
+                )
+            })
+            .collect();
         let mut source_registry =
             torchsnap_gadget_services::gadget_source::source_registry::GadgetSources::new();
         if !wasm.is_empty() {
@@ -250,6 +320,7 @@ impl BuiltinLauncher {
             }
         }
         host.initialize_and_start();
+        let status = host.status();
         let host = Arc::new(host);
         host.start_gadgets();
         let launcher = Arc::new(CoreLauncher::new(
@@ -262,6 +333,8 @@ impl BuiltinLauncher {
             _workspace: workspace,
             _main_thread: recorder,
             _services: kept_services,
+            wasm_builds,
+            status,
         })
     }
 }

@@ -63,6 +63,8 @@ pub struct WasmGadget {
     pub id: &'static str,
     archive: PathBuf,
     edge: Edge,
+    /// The command that builds the archive again.
+    pub build: String,
 }
 
 /// The repository's root, where the staged gadgets lie.
@@ -82,7 +84,7 @@ impl WasmGadget {
                 .join("target/bundled-gadgets")
                 .join(format!("{id}.torchsnap")),
             edge,
-            "just stage-bundled-gadgets",
+            "just build-gadgets stage-bundled-gadgets",
         )
     }
 
@@ -127,7 +129,12 @@ impl WasmGadget {
         .with_context(|| format!("open the database of {}", self.id))
     }
 
-    fn at(id: &'static str, archive: PathBuf, edge: Edge, build: &str) -> Result<Self, String> {
+    pub(super) fn at(
+        id: &'static str,
+        archive: PathBuf,
+        edge: Edge,
+        build: &str,
+    ) -> Result<Self, String> {
         if !archive.is_file() {
             return Err(format!(
                 "{id} has no build: {} does not exist. Run `{build}`; `just docs-gallery` does",
@@ -149,7 +156,12 @@ impl WasmGadget {
                 archive.display()
             )
         })?;
-        Ok(Self { id, archive, edge })
+        Ok(Self {
+            id,
+            archive,
+            edge,
+            build: build.to_owned(),
+        })
     }
 }
 

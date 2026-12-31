@@ -393,7 +393,7 @@ impl LauncherPort for RowsBackend {
 
 /// What preparing a scene's backend came to.
 pub(super) enum Prepared {
-    Ready(RowsBackend),
+    Ready(Arc<RowsBackend>),
     /// The scene cannot be drawn on this system. The reason names what is
     /// missing.
     Skipped(String),
@@ -407,7 +407,7 @@ pub(super) enum Prepared {
 pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -> Prepared {
     let (fixture, needs_macos, setup, done) = match &scene.rows {
         Rows::Fixed { entries, icons } => {
-            return Prepared::Ready(RowsBackend::new(entries(), icons()));
+            return Prepared::Ready(Arc::new(RowsBackend::new(entries(), icons())));
         }
         Rows::Gadgets {
             setup,
@@ -431,7 +431,7 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
             Ok(RowsBackend::found_by(messages, gadgets))
         });
     match found {
-        Ok(backend) => Prepared::Ready(backend),
+        Ok(backend) => Prepared::Ready(Arc::new(backend)),
         Err(why) => Prepared::Failed(why),
     }
 }
@@ -440,7 +440,7 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
 /// scene this system cannot draw writes nothing and says why.
 pub(super) fn write(scene: &RowsScene) {
     let backend = match prepare(scene, system()) {
-        Prepared::Ready(backend) => Arc::new(backend),
+        Prepared::Ready(backend) => backend,
         Prepared::Skipped(reason) => {
             note_skip(scene.name, &reason);
             return;
@@ -469,7 +469,7 @@ pub(super) fn note_skip(name: &str, reason: &str) {
 /// show the layout on a system that draws no real icons and never belong
 /// on the site.
 pub(super) fn write_stand_in(scene: &RowsScene) {
-    let backend = Arc::new(stand_in_backend(scene));
+    let backend = stand_in_backend(scene);
     write_both(
         &docs_gallery_dir().join("stand-in"),
         scene.name,
@@ -479,7 +479,7 @@ pub(super) fn write_stand_in(scene: &RowsScene) {
 
 /// The backend of a scene that lists apps and panes, over a system that
 /// draws a stand-in icon for each.
-pub(super) fn stand_in_backend(scene: &RowsScene) -> RowsBackend {
+pub(super) fn stand_in_backend(scene: &RowsScene) -> Arc<RowsBackend> {
     let Rows::Gadgets { fixture, .. } = &scene.rows else {
         panic!("{} lists no apps or panes", scene.name);
     };

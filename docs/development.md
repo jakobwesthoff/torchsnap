@@ -1452,6 +1452,11 @@ behind can't pass as a run that simply loaded no gadget.
 A plain `cargo test` builds no gadget and doesn't set the variable. The
 tests then skip each gadget without a build and leave a note on stderr.
 
+A build that no longer fits the gadget interface doesn't start. The tests
+that wait for such a gadget fail at once with the host's reason and name
+the command that builds it again, usually
+`just build-gadgets stage-bundled-gadgets`.
+
 The first `just test` needs the network. Staging the bangs gadget
 downloads its bang data, which the next section explains.
 

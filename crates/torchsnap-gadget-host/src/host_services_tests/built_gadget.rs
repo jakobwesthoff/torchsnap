@@ -23,6 +23,8 @@ use torchsnap_gadget_runtime::runtime::{CachedComponent, Compiler, WasmRuntime};
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
+use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 /// The gadget a test runs: its id and the file name of its component.
@@ -145,6 +147,7 @@ pub(super) fn running(gadget: Built) -> Option<Running> {
         dir: fixture.dir,
     };
     host.start_gadgets();
+    wait_until_started(&host, gadget);
     Some(Running {
         host,
         services,
@@ -154,9 +157,34 @@ pub(super) fn running(gadget: Built) -> Option<Running> {
     })
 }
 
+/// Waits until `gadget`, which starts in the background, runs, and panics
+/// with the host's reason as soon as the host refuses it. While a gadget API
+/// is in development, its interface changes under one version, so the version
+/// in the manifest does not tell a stale build.
+fn wait_until_started(host: &GadgetHost, gadget: Built) {
+    let id = gid(gadget.id);
+    let slot = host
+        .slots
+        .iter()
+        .find(|slot| slot.gadget.id() == &id)
+        .expect("the gadget is registered");
+    let started = Instant::now();
+    while !slot.running.load(Ordering::SeqCst) {
+        if let Some(reason) = host.status.enable_failures().get(gadget.id) {
+            panic!(
+                "{id} did not start: {reason}. Its build may be older than the host. \
+                 Run `just build-gadgets stage-bundled-gadgets`"
+            );
+        }
+        assert!(started.elapsed() < WAIT, "{id} did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Searches until the gadget, which starts in the background, answers
 /// with its row `item`.
 pub(super) fn row(host: &GadgetHost, gadget: Built, query: &str, item: &str) -> EntryRef {
+    wait_until_started(host, gadget);
     let started = Instant::now();
     loop {
         let (sink, received, _arrived) = collecting_sink();
@@ -194,4 +222,43 @@ pub(super) fn problems(collector: &torchsnap_base::console::Collector) -> Vec<St
         .filter(|record| record.level >= Level::Warn)
         .map(|record| record.message.clone())
         .collect()
+}
+
+/// A gadget whose start fails, as a built one does that the host refuses.
+struct RefusedGadget(torchsnap_gadget_manifest::GadgetId);
+
+impl Search for RefusedGadget {
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<NativeOutcome> {
+        unreachable!("the gadget never runs")
+    }
+}
+
+impl Gadget for RefusedGadget {
+    fn id(&self) -> &torchsnap_gadget_manifest::GadgetId {
+        &self.0
+    }
+
+    fn enable(&self) -> anyhow::Result<()> {
+        anyhow::bail!("an export has the wrong type")
+    }
+}
+
+#[test]
+#[should_panic(
+    expected = "refused did not start: an export has the wrong type. Its build may be older"
+)]
+fn a_wait_for_a_gadget_the_host_refuses_ends_with_the_reason() {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(RefusedGadget(gid("refused"))));
+    fixture.host.initialize_and_start();
+    let host = Arc::new(fixture.host);
+    host.start_gadgets();
+
+    wait_until_started(
+        &host,
+        Built {
+            id: "refused",
+            wasm: "refused.wasm",
+        },
+    );
 }

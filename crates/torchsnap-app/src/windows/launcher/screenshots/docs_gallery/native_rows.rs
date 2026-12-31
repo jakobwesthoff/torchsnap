@@ -12,18 +12,16 @@
 //! a change to a gadget shows in the next gallery run.
 
 use crate::test_support::hits;
+use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
-use crate::ports::launcher::{LauncherPort, Route, SearchMessage, SourcedEntry};
+use crate::ports::launcher::{LauncherPort, SearchMessage, SourcedEntry};
 use crate::test_support::builtin_launcher::{BuiltinLauncher, Setup};
 
-/// How long the gadgets get to start and answer.
-const START_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// How often the search is asked again while the gadgets start.
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// How long a search gets for its next message.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The app's launcher over gadgets that run over a [`SystemFixture`], and
 /// the log of the icons it draws for them.
@@ -71,24 +69,9 @@ impl NativeLauncher {
         self._gadgets.wait_until_view_opens(gadget, view)
     }
 
-    /// Waits until the launcher routes `query` to a gadget's view. A gadget
-    /// that starts on a thread of its own claims its prefix only then, and
-    /// until it has, the query is a search.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the gallery waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"
-    )]
+    /// Waits until the launcher routes `query` to a gadget's view.
     pub(super) fn wait_for_view(&self, query: &str) -> Result<(), String> {
-        let started = Instant::now();
-        while !matches!(self.launcher.route(query), Route::View { .. }) {
-            if started.elapsed() > START_TIMEOUT {
-                return Err(format!(
-                    "no gadget claimed the prefix of {query:?} within {START_TIMEOUT:?}"
-                ));
-            }
-            std::thread::sleep(POLL_INTERVAL);
-        }
-        Ok(())
+        self._gadgets.wait_until_prefix_is_claimed(query)
     }
 
     /// What the launcher's search answers `query` with once `accept` takes
@@ -98,38 +81,30 @@ impl NativeLauncher {
     /// can come back without their rows or with placeholder icons, and the
     /// search is asked again. A gadget that looks something up answers with
     /// less until the lookup is in.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the gallery waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"
-    )]
     pub(super) fn search_until(
         &self,
         query: &str,
         accept: impl Fn(&[SearchMessage]) -> bool,
     ) -> Result<Vec<SearchMessage>, String> {
-        let started = Instant::now();
-        loop {
+        self._gadgets.wait_until(|| {
             if let Some(failure) = self.icon_log.failure() {
                 return Err(failure);
             }
             let messages = self.ask(query)?;
-            if accept(&messages) {
-                return Ok(messages);
-            }
-            if started.elapsed() > START_TIMEOUT {
-                return Err(format!(
-                    "the gadgets did not settle within {START_TIMEOUT:?}: the answer to \
-                     {query:?} was {messages:?}"
-                ));
-            }
-            std::thread::sleep(POLL_INTERVAL);
-        }
+            Ok(if accept(&messages) {
+                ControlFlow::Break(messages)
+            } else {
+                ControlFlow::Continue(format!(
+                    "the gadgets did not settle: the answer to {query:?} was {messages:?}"
+                ))
+            })
+        })
     }
 
     /// One search, from its first message to its `Done`.
     #[expect(
         clippy::disallowed_methods,
-        reason = "the search runs on core's runtime and the gallery waits for its messages, bounded by START_TIMEOUT"
+        reason = "the search runs on core's runtime and the gallery waits for its messages, bounded by ANSWER_TIMEOUT"
     )]
     fn ask(&self, query: &str) -> Result<Vec<SearchMessage>, String> {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -143,7 +118,7 @@ impl NativeLauncher {
         let mut messages = Vec::new();
         loop {
             let message = receiver
-                .recv_timeout(START_TIMEOUT)
+                .recv_timeout(ANSWER_TIMEOUT)
                 .map_err(|error| format!("the search of {query:?} did not end: {error}"))?;
             let done = matches!(message, SearchMessage::Done);
             messages.push(message);
