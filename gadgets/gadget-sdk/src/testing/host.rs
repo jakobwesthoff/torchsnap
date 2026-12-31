@@ -1188,7 +1188,10 @@ pub mod sql_storage {
 
     use rusqlite::types::{Value, ValueRef};
     use torchsnap_gadget_sql::batch::{AfterRollback, RolledBack, RolledBackBySqlite};
+    use torchsnap_gadget_sql::blob as tables;
+    use torchsnap_gadget_sql::policy::with_private_tables;
 
+    use super::blobs::{Blob, BlobError, Content};
     use super::state;
 
     /// A handle on the in-memory database of this thread. Every handle
@@ -1565,6 +1568,20 @@ pub mod sql_storage {
             )
         }
 
+        pub fn open_blob(&self, key: &str) -> Result<Option<Blob>, SqlError> {
+            granted()?;
+            injected()?;
+            let found = on_blob_tables(&self.connection, "open-blob", |connection| {
+                tables::find(connection, key)
+            })?;
+            Ok(found.map(|stored| {
+                Blob::shared(Rc::new(StoredBlob {
+                    connection: Rc::clone(&self.connection),
+                    stored,
+                }))
+            }))
+        }
+
         /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
         pub fn vacuum(&self) -> Result<(), SqlError> {
             granted()?;
@@ -1634,7 +1651,226 @@ pub mod sql_storage {
         typed(error, format!("{call}: {step}: {error}"))
     }
 
+    // =========================================================
+    // Blobs, run by the code the host runs
+    // (`torchsnap_gadget_sql::blob`)
+    // =========================================================
+
+    /// Runs `work` on the blob tables for `call`, with the failure as the
+    /// host gives it.
+    fn on_blob_tables<T>(
+        connection: &RefCell<rusqlite::Connection>,
+        call: &str,
+        work: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T>,
+    ) -> Result<T, SqlError> {
+        let mut connection = connection.borrow_mut();
+        let in_transaction = !connection.is_autocommit();
+        let result = with_private_tables(&mut connection, work)
+            .map_err(|e| typed(e.as_ref(), format!("{call}: {e:#}")));
+        settle(&connection, call, in_transaction, false, result)
+    }
+
+    /// Takes `key` for a new blob, which needs room for the `announced`
+    /// bytes of its content.
+    fn new_blob(
+        connection: &RefCell<rusqlite::Connection>,
+        call: &str,
+        key: &str,
+        announced: u64,
+    ) -> Result<tables::Writer, SqlError> {
+        let max_pages =
+            torchsnap_gadget_sql::size::as_host(&mut connection.borrow_mut(), tables::max_pages)
+                .map_err(|e| typed(e.as_ref(), format!("{call}: {e:#}")))?;
+        on_blob_tables(connection, call, |connection| {
+            tables::check_room(connection, max_pages, announced)?;
+            tables::Writer::create(connection, max_pages, key)
+        })
+    }
+
+    fn discard_blob(connection: &RefCell<rusqlite::Connection>, writer: tables::Writer) {
+        match on_blob_tables(connection, "discard", |connection| {
+            writer.discard(connection)
+        }) {
+            // The failure that led here tells why; a transaction that SQLite
+            // rolled back holds nothing to remove.
+            Ok(()) | Err(_) => {}
+        }
+    }
+
+    /// The writer of one blob of the fake.
+    pub struct BlobWriter {
+        connection: Rc<RefCell<rusqlite::Connection>>,
+        id: u64,
+        /// `None` once the blob is finished or discarded.
+        unfinished: RefCell<Option<tables::Writer>>,
+    }
+
+    impl BlobWriter {
+        /// The blob behind this writer for a write, which the host refuses
+        /// once SQLite rolled the transaction back.
+        fn take_to_write(&self, call: &str) -> Result<tables::Writer, SqlError> {
+            refuse_rolled_back(call, "write a blob")?;
+            self.take(call)
+        }
+
+        /// The blob behind this writer, unless the writer is no longer open.
+        fn take(&self, call: &str) -> Result<tables::Writer, SqlError> {
+            let open = state::with(|s| s.sql_blob_writer == Some(self.id));
+            open.then(|| self.unfinished.borrow_mut().take())
+                .flatten()
+                .ok_or_else(|| invalid(&format!("{call}: the blob writer is no longer open")))
+        }
+
+        /// Closes the writer, whose blob is finished or gone.
+        fn close(&self) {
+            state::with(|s| {
+                s.sql_blob_writer.take_if(|open| *open == self.id);
+            });
+        }
+
+        pub fn append(&self, bytes: &[u8]) -> Result<(), SqlError> {
+            granted()?;
+            let injected = injected();
+            let mut writer = self.take_to_write("append")?;
+            let appended = injected.and_then(|()| {
+                state::with(|s| s.sql_blob_appends.push(bytes.len()));
+                on_blob_tables(&self.connection, "append", |connection| {
+                    writer.append(connection, bytes)
+                })
+            });
+            match appended {
+                Ok(()) => *self.unfinished.borrow_mut() = Some(writer),
+                Err(_) => {
+                    discard_blob(&self.connection, writer);
+                    self.close();
+                }
+            }
+            appended
+        }
+
+        pub fn finish(&self) -> Result<(), SqlError> {
+            granted()?;
+            let injected = injected();
+            let writer = self.take_to_write("finish")?;
+            self.close();
+            match injected {
+                Ok(()) => on_blob_tables(&self.connection, "finish", |connection| {
+                    writer.finish(connection)
+                }),
+                Err(error) => {
+                    discard_blob(&self.connection, writer);
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    impl Drop for BlobWriter {
+        fn drop(&mut self) {
+            if let Ok(writer) = self.take("drop") {
+                discard_blob(&self.connection, writer);
+                self.close();
+            }
+        }
+    }
+
+    /// A blob of the fake's database.
+    struct StoredBlob {
+        connection: Rc<RefCell<rusqlite::Connection>>,
+        stored: tables::Stored,
+    }
+
+    impl Content for StoredBlob {
+        fn size_bytes(&self) -> u64 {
+            self.stored.size
+        }
+
+        fn read_at(&self, offset: u64, max_bytes: usize) -> Result<Vec<u8>, BlobError> {
+            on_blob_tables(&self.connection, "read-at", |connection| {
+                tables::read(connection, &self.stored, offset, max_bytes)
+            })
+            .map_err(|error| BlobError::Other(error.to_string()))?
+            .ok_or(BlobError::Gone)
+        }
+    }
+
     impl Transaction {
+        /// Refuses a blob call of a transaction that ended or that SQLite
+        /// rolled back, as the host does.
+        fn usable(&self, call: &str) -> Result<(), SqlError> {
+            if state::with(|s| s.sql_transaction) != self.id {
+                return Err(invalid("the transaction has ended"));
+            }
+            refuse_rolled_back(call, "write a blob")
+        }
+
+        pub fn put_blob(&self, key: &str, content: &Blob) -> Result<(), SqlError> {
+            const CALL: &str = "put-blob";
+            granted()?;
+            injected()?;
+            self.usable(CALL)?;
+            let size = content.size_bytes();
+            let mut writer = new_blob(&self.connection, CALL, key, size)?;
+            let mut written = 0;
+            while written < size {
+                // The source may be a blob of this database, so it is read
+                // while nothing else holds the connection.
+                let piece = match content.read_at(written, tables::CHUNK_BYTES as u32) {
+                    Ok(piece) if !piece.is_empty() => piece,
+                    short_or_failed => {
+                        discard_blob(&self.connection, writer);
+                        let why = short_or_failed.map_or_else(
+                            |error| error.to_string(),
+                            |_| "the content ends before its size".to_owned(),
+                        );
+                        return Err(SqlError::Other(format!("{CALL}: {why}")));
+                    }
+                };
+                written += piece.len() as u64;
+                if let Err(error) = on_blob_tables(&self.connection, CALL, |connection| {
+                    writer.append(connection, &piece)
+                }) {
+                    discard_blob(&self.connection, writer);
+                    return Err(error);
+                }
+            }
+            on_blob_tables(&self.connection, CALL, |connection| {
+                writer.finish(connection)
+            })
+        }
+
+        pub fn create_blob(&self, key: &str) -> Result<BlobWriter, SqlError> {
+            const CALL: &str = "create-blob";
+            granted()?;
+            injected()?;
+            self.usable(CALL)?;
+            if state::with(|s| s.sql_blob_writer.is_some()) {
+                return Err(invalid(
+                    "create-blob: a blob writer is open already: finish or drop it first",
+                ));
+            }
+            let writer = new_blob(&self.connection, CALL, key, 0)?;
+            let id = state::with(|s| {
+                s.sql_last_blob_writer += 1;
+                s.sql_blob_writer = Some(s.sql_last_blob_writer);
+                s.sql_last_blob_writer
+            });
+            Ok(BlobWriter {
+                connection: Rc::clone(&self.connection),
+                id,
+                unfinished: RefCell::new(Some(writer)),
+            })
+        }
+
+        pub fn delete_blob(&self, key: &str) -> Result<bool, SqlError> {
+            granted()?;
+            injected()?;
+            self.usable("delete-blob")?;
+            on_blob_tables(&self.connection, "delete-blob", |connection| {
+                tables::delete(connection, key)
+            })
+        }
+
         pub fn commit(&self) -> Result<(), SqlError> {
             self.end("COMMIT")
         }
@@ -1648,6 +1884,15 @@ pub mod sql_storage {
             injected()?;
             if state::with(|s| s.sql_transaction) != self.id {
                 return Err(invalid("the transaction has ended"));
+            }
+            if statement == "COMMIT" && state::with(|s| s.sql_blob_writer.is_some()) {
+                return Err(invalid(
+                    "commit: a blob writer is open: finish or drop it before the commit",
+                ));
+            }
+            // A rollback removes what the open writer wrote.
+            if statement == "ROLLBACK" {
+                state::with(|s| s.sql_blob_writer = None);
             }
             let call = statement.to_lowercase();
             if rolled_back().is_some() {
@@ -1675,6 +1920,7 @@ pub mod sql_storage {
             if state::with(|s| s.sql_transaction) != self.id {
                 return;
             }
+            state::with(|s| s.sql_blob_writer = None);
             if rolled_back().is_some() {
                 end_rolled_back();
                 return;
@@ -1728,6 +1974,10 @@ pub mod sql_storage {
                     }
                     torchsnap_gadget_sql::size::bound(&connection, DEFAULT_DATABASE_BYTES)
                         .expect("an open connection takes a page count");
+                    // Before the rules, which refuse the names to the
+                    // gadget.
+                    torchsnap_gadget_sql::blob::create_tables(&mut connection)
+                        .expect("an empty database takes the blob tables");
                     torchsnap_gadget_sql::restrict(&mut connection)
                         .expect("an in-memory connection takes the gadget's rules");
                     Rc::new(RefCell::new(connection))

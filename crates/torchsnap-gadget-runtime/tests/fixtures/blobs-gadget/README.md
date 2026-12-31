@@ -12,6 +12,9 @@ directly, without the SDK. Its `search` runs one case per query:
   limit.
 - `keep` keeps one small blob, so a test can end the instance while a
   handle is open.
+- `store` writes 64 MiB into the database from one buffer, copies the
+  stored blob and reads the copy, so the test can bound the instance's
+  memory far below the content.
 
 A case that gets an answer it does not expect panics, which fails the
 call. Rebuild `blobs_gadget.wasm` with `just build-test-fixtures` after a

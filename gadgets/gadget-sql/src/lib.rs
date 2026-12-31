@@ -19,6 +19,8 @@
 
 pub mod batch;
 pub mod blob;
+#[cfg(feature = "test-support")]
+pub mod blob_cases;
 pub mod confine;
 pub mod failure;
 pub mod internal_index;

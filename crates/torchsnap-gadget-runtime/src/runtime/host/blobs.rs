@@ -50,10 +50,6 @@ pub(crate) enum BlobBound {
 impl GadgetState {
     /// Hands `blob` to the gadget. Fails, which ends the call, when the
     /// instance would keep more than [`MAX_HELD_BLOB_BYTES`] alive.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no service hands out a blob yet")
-    )]
     pub(crate) fn hold_blob(
         &mut self,
         blob: Arc<dyn Blob>,

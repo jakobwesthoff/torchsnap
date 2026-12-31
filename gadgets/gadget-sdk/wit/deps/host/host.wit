@@ -51,233 +51,6 @@ interface logging {
   log: func(level: level, message: string, fields: list<field>, duration-us: option<u64>);
 }
 
-/// The formats of a clipboard copy and their content. It holds types only, so
-/// using it needs no permission.
-interface clipboard-types {
-  use blobs.{blob};
-
-  /// The text formats hold UTF-8. `files` holds absolute paths in UTF-8,
-  /// separated by a NUL byte. `image` holds a PNG.
-  enum clip-format {
-    text,
-    files,
-    html,
-    rtf,
-    image,
-  }
-
-  /// One format of a copy with its content.
-  record clip-item {
-    format: clip-format,
-    content: blob,
-  }
-}
-
-/// Write access to the system clipboard, such as for a row's copy action.
-///
-/// It offers no read: a gadget that could read the clipboard could read what
-/// the user copied in other apps.
-///
-/// A gadget that imports it declares `clipboard = true` under
-/// `[permissions]`; without it the gadget is refused at load.
-interface clipboard {
-  use blobs.{blob};
-  use clipboard-types.{clip-format};
-
-  /// Error type for clipboard operations.
-  variant clipboard-error {
-    /// The write did not follow a user action within 30 seconds. The
-    /// string says so.
-    denied(string),
-    /// The host clipboard backend reported a failure, or the host refused
-    /// the content, such as an image that is no PNG. The string says why.
-    other(string),
-  }
-
-  /// One format of a write with its content. The blob is borrowed, so the
-  /// gadget keeps it after the write.
-  record write-item {
-    format: clip-format,
-    content: borrow<blob>,
-  }
-
-  /// What a write tells clipboard managers about its content.
-  record write-marks {
-    /// Torchsnap's clipboard history leaves this write out.
-    own-write: bool,
-    /// The content is secret, such as a password. Torchsnap's clipboard
-    /// history and other managers that respect the mark leave it out.
-    concealed: bool,
-  }
-
-  /// Write `contents` to the system clipboard as one copy. The host refuses
-  /// an empty list, a format listed twice, content that does not fit its
-  /// format, a list of files of more than 8 MiB and more than 512 MiB
-  /// together.
-  write: func(contents: list<write-item>, marks: write-marks) -> result<_, clipboard-error>;
-}
-
-/// Per-gadget SQLite storage.
-///
-/// Each gadget gets an isolated database file at
-/// `<app_data_dir>/gadget-home/<gadget-id>/sql/storage.sqlite3`. The host
-/// creates the file and applies the migration files declared
-/// in `manifest.toml`'s `[storage.sql]` table before the
-/// guest's `enable()` runs. Gadgets obtain lightweight
-/// connection handles via `connection()` and use them to
-/// issue queries.
-///
-/// Gadgets are responsible for scoring, ordering, and
-/// `IN (...)` expansion on their side — the WIT `sql-value`
-/// variant intentionally omits the host's internal `List`
-/// variant. Use `serde_json` (or any other serialization)
-/// to marshal complex types in and out of `text` /
-/// `blob` columns.
-///
-/// Bridge-level failures (missing migration file, malformed
-/// SQL, filesystem permission) surface as an `enable()`
-/// error on the host side — the guest never sees them.
-/// Per-statement errors surface from `execute` / `query`.
-interface sql-storage {
-  /// A database value matching SQLite's five storage classes.
-  /// Gadgets build query parameters and read result rows in
-  /// terms of this variant.
-  variant sql-value {
-    null,
-    integer(s64),
-    real(f64),
-    text(string),
-    blob(list<u8>),
-  }
-
-  /// Why a statement or a connection failed. A statement that the host
-  /// had to give up because it did not stop at its time limit, and a
-  /// database that needed more memory than a gadget may use, are no case
-  /// of this: they end the call. A statement that stopped at its time
-  /// limit, and one that was stopped because the gadget is being turned
-  /// off, come back as `other` with the reason, and the call goes on.
-  ///
-  /// Every case carries a text that names the call and gives SQLite's or
-  /// the host's words, cut to 4 KiB. When the failure made SQLite roll
-  /// back the transaction the statement ran in, the text says so, and
-  /// every later call fails with `invalid-statement` until the gadget
-  /// ends the transaction.
-  variant sql-error {
-    /// The database has no room left: the disk is full, or the gadget's
-    /// size bound is reached.
-    full(string),
-    /// A value, a row or a result is longer than SQLite or the host allows,
-    /// or the statement compiles to more instructions than a statement may.
-    too-large(string),
-    /// Another connection holds the database and the statement waited as
-    /// long as it may.
-    busy(string),
-    /// A constraint failed. SQLite's words name the constraint.
-    constraint(string),
-    /// The statement does not parse, names what does not exist, is more
-    /// than one statement, has the wrong number of parameters, goes past
-    /// one of SQLite's limits on its shape (columns, function arguments,
-    /// variables, the depth of an expression or of triggers, the terms of
-    /// a compound select), is a SELECT sent to `execute`, or is one the
-    /// host does not run for a gadget.
-    invalid-statement(string),
-    /// A failure no case above names. Also a connection asked for while
-    /// the gadget's database is not open.
-    other(string),
-  }
-
-  /// Why a batch stopped, and where.
-  record batch-error {
-    /// The index of the row the batch stopped at. Absent when it stopped
-    /// before its first row (the statement is refused or does not
-    /// prepare) or when ending its own transaction failed: no row of the
-    /// batch stays then.
-    row: option<u32>,
-    error: sql-error,
-  }
-
-  /// When a transaction takes SQLite's write lock.
-  enum begin-mode {
-    /// With the first write.
-    deferred,
-    /// At once, so a lock another connection holds fails the begin and
-    /// not a later write.
-    immediate,
-  }
-
-  /// A transaction on the gadget's connection. It ends with `commit` or
-  /// `rollback`. A transaction that is dropped without either, because the
-  /// gadget let go of it or the task that held it was cancelled or
-  /// replaced, is rolled back by the host at once.
-  resource transaction {
-    /// Commits the transaction. A commit that fails leaves it open, so
-    /// the gadget can roll it back. After SQLite rolled the transaction
-    /// back, the commit fails with `invalid-statement` and ends it.
-    commit: func() -> result<_, sql-error>;
-    /// Rolls the transaction back.
-    rollback: func() -> result<_, sql-error>;
-  }
-
-  resource sql-handle {
-    /// Execute a statement that modifies data (INSERT,
-    /// UPDATE, DELETE). Returns the number of rows
-    /// affected.
-    execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
-    /// Runs the one statement `sql` once for each list of `rows`, prepared
-    /// once, and returns the rows it changed in all. The statement is an
-    /// INSERT, UPDATE, DELETE or REPLACE; any other, a SELECT, a `WITH`
-    /// and a transaction statement included, fails with `invalid-statement`.
-    ///
-    /// With no transaction open, the batch runs in one of its own and a
-    /// failing row undoes all of it. In an open transaction it joins it: a
-    /// failing row stops the batch, the rows before it stay in the
-    /// transaction, and the gadget decides whether to commit them.
-    ///
-    /// A batch runs under the call's time limit and its abort like a
-    /// statement, checked between two rows. The lists of `rows` count
-    /// against the hostcall fuel of this call (48 MiB): a call that
-    /// passes it traps. The SDK splits a larger batch into several calls.
-    execute-batch: func(sql: string, rows: list<list<sql-value>>) -> result<u64, batch-error>;
-    /// Begins a transaction on the gadget's connection. It fails with
-    /// `invalid-statement` while another is open, one begun by a `BEGIN`
-    /// statement included. While it is open, a `BEGIN`, `COMMIT`,
-    /// `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement fails the same
-    /// way. A transaction left open when the instance ends is rolled back
-    /// then, as before.
-    begin: func(mode: begin-mode) -> result<transaction, sql-error>;
-    /// Execute a SELECT and return all matching rows. Each
-    /// row is a list of column values matching the SELECT's
-    /// column order.
-    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
-    /// Rebuild the database without the free space that deleted rows
-    /// left, so the file shrinks. The host runs SQLite's `VACUUM` for it.
-    ///
-    /// Call it from `update` or a task, not from `query.answer`, since
-    /// the gadget answers nothing while it runs. Fails inside an open
-    /// transaction. Takes time and temporary disk space in proportion to
-    /// the database.
-    ///
-    /// It has no time limit, and its time doesn't count against the
-    /// call. The exception is a call that a turn-off or a quit waits for,
-    /// such as `disable`, where the call's limit applies. When the user
-    /// turns the gadget off, the call ends. SQLite may still have to
-    /// finish writing the file, and the gadget can't start again before
-    /// that.
-    vacuum: func() -> result<_, sql-error>;
-  }
-
-  /// Obtain a connection handle to the gadget's database.
-  /// The host initializes the database (file creation,
-  /// migrations) before the guest's `enable()` runs, so
-  /// this succeeds for gadgets that declare `[storage.sql]` in their
-  /// manifest; for an instance that has no open database it is
-  /// `sql-error.other`. The handle is released automatically via WIT
-  /// resource drop semantics when the gadget lets it go out of scope.
-  /// A gadget that holds more handles than the host's table takes is
-  /// stopped, as with any other resource.
-  connection: func() -> result<sql-handle, sql-error>;
-}
-
 /// Gadget-scoped frecency tracking.
 ///
 /// The host already records selections automatically before
@@ -1235,5 +1008,271 @@ interface blobs {
     /// the end of the content, and none at or past it.
     read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, blob-error>;
   }
+}
+
+/// The formats of a clipboard copy and their content. It holds types only, so
+/// using it needs no permission.
+interface clipboard-types {
+  use blobs.{blob};
+
+  /// The text formats hold UTF-8. `files` holds absolute paths in UTF-8,
+  /// separated by a NUL byte. `image` holds a PNG.
+  enum clip-format {
+    text,
+    files,
+    html,
+    rtf,
+    image,
+  }
+
+  /// One format of a copy with its content.
+  record clip-item {
+    format: clip-format,
+    content: blob,
+  }
+}
+
+/// Write access to the system clipboard, such as for a row's copy action.
+///
+/// It offers no read: a gadget that could read the clipboard could read what
+/// the user copied in other apps.
+///
+/// A gadget that imports it declares `clipboard = true` under
+/// `[permissions]`; without it the gadget is refused at load.
+interface clipboard {
+  use blobs.{blob};
+  use clipboard-types.{clip-format};
+
+  /// Error type for clipboard operations.
+  variant clipboard-error {
+    /// The write did not follow a user action within 30 seconds. The
+    /// string says so.
+    denied(string),
+    /// The host clipboard backend reported a failure, or the host refused
+    /// the content, such as an image that is no PNG. The string says why.
+    other(string),
+  }
+
+  /// One format of a write with its content. The blob is borrowed, so the
+  /// gadget keeps it after the write.
+  record write-item {
+    format: clip-format,
+    content: borrow<blob>,
+  }
+
+  /// What a write tells clipboard managers about its content.
+  record write-marks {
+    /// Torchsnap's clipboard history leaves this write out.
+    own-write: bool,
+    /// The content is secret, such as a password. Torchsnap's clipboard
+    /// history and other managers that respect the mark leave it out.
+    concealed: bool,
+  }
+
+  /// Write `contents` to the system clipboard as one copy. The host refuses
+  /// an empty list, a format listed twice, content that does not fit its
+  /// format, a list of files of more than 8 MiB and more than 512 MiB
+  /// together.
+  write: func(contents: list<write-item>, marks: write-marks) -> result<_, clipboard-error>;
+}
+
+/// Per-gadget SQLite storage.
+///
+/// Each gadget gets an isolated database file at
+/// `<app_data_dir>/gadget-home/<gadget-id>/sql/storage.sqlite3`. The host
+/// creates the file and applies the migration files declared
+/// in `manifest.toml`'s `[storage.sql]` table before the
+/// guest's `enable()` runs. Gadgets obtain lightweight
+/// connection handles via `connection()` and use them to
+/// issue queries.
+///
+/// Gadgets are responsible for scoring, ordering, and
+/// `IN (...)` expansion on their side — the WIT `sql-value`
+/// variant intentionally omits the host's internal `List`
+/// variant. Use `serde_json` (or any other serialization)
+/// to marshal complex types in and out of `text` /
+/// `blob` columns.
+///
+/// Bridge-level failures (missing migration file, malformed
+/// SQL, filesystem permission) surface as an `enable()`
+/// error on the host side — the guest never sees them.
+/// Per-statement errors surface from `execute` / `query`.
+interface sql-storage {
+  use blobs.{blob};
+
+  /// A database value matching SQLite's five storage classes.
+  /// Gadgets build query parameters and read result rows in
+  /// terms of this variant.
+  variant sql-value {
+    null,
+    integer(s64),
+    real(f64),
+    text(string),
+    blob(list<u8>),
+  }
+
+  /// Why a statement or a connection failed. A statement that the host
+  /// had to give up because it did not stop at its time limit, and a
+  /// database that needed more memory than a gadget may use, are no case
+  /// of this: they end the call. A statement that stopped at its time
+  /// limit, and one that was stopped because the gadget is being turned
+  /// off, come back as `other` with the reason, and the call goes on.
+  ///
+  /// Every case carries a text that names the call and gives SQLite's or
+  /// the host's words, cut to 4 KiB. When the failure made SQLite roll
+  /// back the transaction the statement ran in, the text says so, and
+  /// every later call but `open-blob` fails with `invalid-statement` until
+  /// the gadget ends the transaction.
+  variant sql-error {
+    /// The database has no room left: the disk is full, or the gadget's
+    /// size bound is reached.
+    full(string),
+    /// A value, a row or a result is longer than SQLite or the host allows,
+    /// or the statement compiles to more instructions than a statement may.
+    too-large(string),
+    /// Another connection holds the database and the statement waited as
+    /// long as it may.
+    busy(string),
+    /// A constraint failed. SQLite's words name the constraint.
+    constraint(string),
+    /// The statement does not parse, names what does not exist, is more
+    /// than one statement, has the wrong number of parameters, goes past
+    /// one of SQLite's limits on its shape (columns, function arguments,
+    /// variables, the depth of an expression or of triggers, the terms of
+    /// a compound select), is a SELECT sent to `execute`, or is one the
+    /// host does not run for a gadget.
+    invalid-statement(string),
+    /// A failure no case above names. Also a connection asked for while
+    /// the gadget's database is not open.
+    other(string),
+  }
+
+  /// Why a batch stopped, and where.
+  record batch-error {
+    /// The index of the row the batch stopped at. Absent when it stopped
+    /// before its first row (the statement is refused or does not
+    /// prepare) or when ending its own transaction failed: no row of the
+    /// batch stays then.
+    row: option<u32>,
+    error: sql-error,
+  }
+
+  /// When a transaction takes SQLite's write lock.
+  enum begin-mode {
+    /// With the first write.
+    deferred,
+    /// At once, so a lock another connection holds fails the begin and
+    /// not a later write.
+    immediate,
+  }
+
+  /// Writes one blob piece by piece, from `transaction.create-blob`. The
+  /// blob takes its key at once and can be opened after `finish`. A writer
+  /// that is dropped without `finish` removes what it wrote. A rollback of
+  /// its transaction removes it too, and the writer then fails with
+  /// `invalid-statement`.
+  resource blob-writer {
+    /// Adds `bytes` to the end of the blob. One call takes at most 48 MiB,
+    /// as for all data a gadget hands the host. An append that fails removes
+    /// the blob and frees its key.
+    append: func(bytes: list<u8>) -> result<_, sql-error>;
+    /// Ends the blob. The commit of its transaction saves it.
+    finish: func() -> result<_, sql-error>;
+  }
+
+  /// A transaction on the gadget's connection. It ends with `commit` or
+  /// `rollback`. A transaction that is dropped without either, because the
+  /// gadget let go of it or the task that held it was cancelled or
+  /// replaced, is rolled back by the host at once.
+  resource transaction {
+    /// Commits the transaction. A commit that fails leaves it open, so
+    /// the gadget can roll it back. After SQLite rolled the transaction
+    /// back, the commit fails with `invalid-statement` and ends it. While a
+    /// blob writer is open, the commit fails with `invalid-statement` and
+    /// the transaction stays open.
+    commit: func() -> result<_, sql-error>;
+    /// Rolls the transaction back.
+    rollback: func() -> result<_, sql-error>;
+    /// Stores the bytes of `content` under `key`. The host copies them, so
+    /// the gadget never holds them. The commit of the transaction saves the
+    /// blob.
+    ///
+    /// A key has 1 to 128 bytes and holds one blob. A taken key fails with
+    /// `constraint`. A database that has no room fails with `full` while it
+    /// can still delete, so the gadget can make room and try again in the
+    /// same transaction. Content that can no longer be read fails with
+    /// `other`. A copy that reaches the call's time limit ends the call.
+    put-blob: func(key: string, content: borrow<blob>) -> result<_, sql-error>;
+    /// Takes `key` for a new blob that the gadget writes piece by piece. The
+    /// rules of `put-blob` for keys and room hold. One writer is open at a
+    /// time: a second fails with `invalid-statement`.
+    create-blob: func(key: string) -> result<blob-writer, sql-error>;
+    /// Deletes the blob under `key` and returns whether there was one. A
+    /// statement cannot delete a blob.
+    delete-blob: func(key: string) -> result<bool, sql-error>;
+  }
+
+  resource sql-handle {
+    /// The blob stored under `key`, or none. The gadget can keep the blob and
+    /// read it in later calls, until it is deleted. An open that reaches the
+    /// call's time limit ends the call.
+    open-blob: func(key: string) -> result<option<blob>, sql-error>;
+    /// Execute a statement that modifies data (INSERT,
+    /// UPDATE, DELETE). Returns the number of rows
+    /// affected.
+    execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
+    /// Runs the one statement `sql` once for each list of `rows`, prepared
+    /// once, and returns the rows it changed in all. The statement is an
+    /// INSERT, UPDATE, DELETE or REPLACE; any other, a SELECT, a `WITH`
+    /// and a transaction statement included, fails with `invalid-statement`.
+    ///
+    /// With no transaction open, the batch runs in one of its own and a
+    /// failing row undoes all of it. In an open transaction it joins it: a
+    /// failing row stops the batch, the rows before it stay in the
+    /// transaction, and the gadget decides whether to commit them.
+    ///
+    /// A batch runs under the call's time limit and its abort like a
+    /// statement, checked between two rows. The lists of `rows` count
+    /// against the hostcall fuel of this call (48 MiB): a call that
+    /// passes it traps. The SDK splits a larger batch into several calls.
+    execute-batch: func(sql: string, rows: list<list<sql-value>>) -> result<u64, batch-error>;
+    /// Begins a transaction on the gadget's connection. It fails with
+    /// `invalid-statement` while another is open, one begun by a `BEGIN`
+    /// statement included. While it is open, a `BEGIN`, `COMMIT`,
+    /// `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement fails the same
+    /// way. A transaction left open when the instance ends is rolled back
+    /// then, as before.
+    begin: func(mode: begin-mode) -> result<transaction, sql-error>;
+    /// Execute a SELECT and return all matching rows. Each
+    /// row is a list of column values matching the SELECT's
+    /// column order.
+    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
+    /// Rebuild the database without the free space that deleted rows
+    /// left, so the file shrinks. The host runs SQLite's `VACUUM` for it.
+    ///
+    /// Call it from `update` or a task, not from `query.answer`, since
+    /// the gadget answers nothing while it runs. Fails inside an open
+    /// transaction. Takes time and temporary disk space in proportion to
+    /// the database.
+    ///
+    /// It has no time limit, and its time doesn't count against the
+    /// call. The exception is a call that a turn-off or a quit waits for,
+    /// such as `disable`, where the call's limit applies. When the user
+    /// turns the gadget off, the call ends. SQLite may still have to
+    /// finish writing the file, and the gadget can't start again before
+    /// that.
+    vacuum: func() -> result<_, sql-error>;
+  }
+
+  /// Obtain a connection handle to the gadget's database.
+  /// The host initializes the database (file creation,
+  /// migrations) before the guest's `enable()` runs, so
+  /// this succeeds for gadgets that declare `[storage.sql]` in their
+  /// manifest; for an instance that has no open database it is
+  /// `sql-error.other`. The handle is released automatically via WIT
+  /// resource drop semantics when the gadget lets it go out of scope.
+  /// A gadget that holds more handles than the host's table takes is
+  /// stopped, as with any other resource.
+  connection: func() -> result<sql-handle, sql-error>;
 }
 

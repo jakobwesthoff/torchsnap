@@ -45,6 +45,8 @@ use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
 mod answer;
+#[cfg(test)]
+mod blob_tests;
 mod driver;
 #[cfg(test)]
 mod excerpt_session_tests;
@@ -284,6 +286,12 @@ impl Fakes {
     /// a batch the SDK split into several calls shows as several numbers.
     pub fn sql_batch_calls(&self) -> Vec<usize> {
         state::with(|s| s.sql_batch_calls.clone())
+    }
+
+    /// How many bytes each `append` of a blob writer carried, oldest first:
+    /// a write the SDK split into several calls shows as several numbers.
+    pub fn sql_blob_appends(&self) -> Vec<usize> {
+        state::with(|s| s.sql_blob_appends.clone())
     }
 
     /// Make the next statement of the gadget fail with `error`, as the host

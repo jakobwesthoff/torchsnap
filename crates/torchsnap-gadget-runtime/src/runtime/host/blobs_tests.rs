@@ -10,8 +10,10 @@ use torchsnap_base::blob::{Blob, ReadBounds};
 use torchsnap_base::console::Collector;
 use torchsnap_base::console::testing::quiet_console;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::caps::{ProvisionedCaps, SqlStorageCap};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_ui::limits::MAX_READ_BYTES;
+use torchsnap_storage::{DatabaseLimits, GuestDatabase, StatementBounds};
 
 use super::super::test_support::{failures, state_with_console};
 use super::*;
@@ -240,20 +242,32 @@ fn the_blobs_left_open_are_drained_with_their_count() {
 // The fixture
 // =========================================================
 
-/// The fixture under a memory limit of 64 MiB, with no capability at all.
-fn instance() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
+/// The fixture under a memory limit of `memory_bytes`, with the grant of an
+/// SQL database, which its imports need.
+fn instance_within(memory_bytes: usize) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let limits = GuestLimits {
-        memory_bytes: 64 * MIB,
+        memory_bytes,
         ..GuestLimits::default()
     };
     let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
         .expect("runtime construction succeeds");
     let component = runtime.compile_shared(BLOBS_GADGET_WASM);
-    let caps = Arc::default();
+    let caps = Arc::new(ProvisionedCaps {
+        sql_storage: Some(Arc::new(SqlStorageCap::new(
+            std::path::PathBuf::from("unused.sqlite3"),
+            Vec::new(),
+            Duration::from_secs(10),
+        ))),
+        ..ProvisionedCaps::default()
+    });
     let instance = runtime
         .instantiate(&gid("blobs-gadget"), &component, &quiet_console(), caps)
         .expect("instantiate the blobs fixture");
     (runtime, instance)
+}
+
+fn instance() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
+    instance_within(64 * MIB)
 }
 
 fn search(instance: &WasmGadgetInstance, query: &str) -> anyhow::Result<()> {
@@ -297,4 +311,28 @@ fn the_end_of_an_instance_drains_its_blobs() {
     instance.clear_caps();
 
     assert!(instance.with_state_mut(|state| state.blob_reps.is_empty()));
+}
+
+#[test]
+fn a_gadget_stores_more_than_its_memory_holds() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (_runtime, instance) = instance_within(16 * MIB);
+    instance.set_sql_storage(
+        GuestDatabase::open(
+            &dir.path().join("storage.sqlite3"),
+            Vec::new(),
+            StatementBounds {
+                deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+                max_result_bytes: 1024,
+                abort: None,
+            },
+            Arc::default(),
+            DatabaseLimits::GADGET,
+        )
+        .expect("open database"),
+    );
+
+    search(&instance, "store").expect("64 MiB pass through an instance of 16 MiB");
+
+    instance.clear_caps();
 }

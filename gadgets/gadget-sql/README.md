@@ -2,11 +2,11 @@
 
 This crate holds the rules for a gadget's SQL: which pragmas and functions
 a gadget may use, how much one statement may do, and how large its
-database may grow. It also has the code that stores a gadget's blobs,
-content too large for the gadget's memory, in that database. The host and
-the SDK's test harness both apply these rules to their own SQLite
-connections, so a gadget's tests meet the same rules the app keeps. You'll
-end up here when you change what a gadget may do with its database.
+database may grow. The host and the SDK's test harness both apply these
+rules to their own SQLite connections, so a gadget's tests meet the same
+rules the app keeps. Both also use this crate to store a gadget's blobs,
+which are content too large for the gadget's memory. You'll end up here when
+you change what a gadget may do with its database.
 
 ## How it fits together
 
@@ -73,6 +73,10 @@ The tests live under `src/`, next to the modules, and
 `just test-gadget gadget-sql` runs them. The gadgets workspace builds for
 `wasm32-wasip2` by default, and the recipe runs the tests on your
 machine's own target instead.
+
+The host's tests and the SDK's fake also share one table of blob calls and
+their answers, `src/blob_cases.rs`. When a blob call changes, add or change
+its case there, so both sides keep answering alike.
 
 Every function SQLite lists must be in exactly one of the two function
 lists. A test checks this, so when an SQLite update brings a new

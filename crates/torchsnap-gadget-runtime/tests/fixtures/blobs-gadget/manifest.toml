@@ -6,3 +6,5 @@ version = "0.0.0"
 wasm = "blobs_gadget.wasm"
 icon = "heroicons:beaker"
 api = "0.19"
+
+[storage.sql]

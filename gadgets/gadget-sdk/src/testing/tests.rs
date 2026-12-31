@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::assets::AssetsError;
+use crate::blobs::Blob;
 use crate::clipboard::ClipboardError;
 use crate::filesystem::FsError;
 use crate::limits;
 use crate::opener::OpenerError;
 use crate::path_resolver::ResolveError;
 use crate::platform::{Arch, Os};
-use crate::sql_storage::SqlError;
+use crate::sql_storage::{BeginMode, SqlError};
 use crate::torchsnap::host::command::CommandOptions;
 use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpRequest, HttpResponse};
 use crate::torchsnap::host::requests::StartError;
@@ -1188,6 +1189,62 @@ fn a_full_write_that_ended_the_transaction_says_so() {
     assert!(next.contains("end it with ROLLBACK"), "{next:?}");
 }
 
+/// A statement can make SQLite roll the transaction back, and the host then
+/// refuses every write of a blob too.
+#[test]
+fn blob_writes_are_refused_after_sqlite_rolled_the_transaction_back() {
+    use std::io::Write;
+
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE names (name TEXT UNIQUE)", &[])
+        .expect("creates the table");
+    db.execute("INSERT INTO names VALUES ('a')", &[])
+        .expect("inserts");
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    let mut writer = transaction.create_blob("open").expect("creates");
+    transaction
+        .execute("INSERT OR ROLLBACK INTO names VALUES ('a')", &[])
+        .expect_err("the name is taken");
+
+    let appended = writer.write_all(b"x").expect_err("append is refused");
+    let finished = writer.finish().expect_err("finish is refused");
+    let put = transaction
+        .put_blob("a", &Blob::from_bytes(b"x"))
+        .expect_err("put is refused");
+    let created = transaction
+        .create_blob("b")
+        .map(drop)
+        .expect_err("create is refused");
+
+    for error in [
+        appended.to_string(),
+        finished.to_string(),
+        put.to_string(),
+        created.to_string(),
+    ] {
+        assert!(error.contains("SQLite rolled"), "{error}");
+    }
+}
+
+#[test]
+fn a_blob_of_several_chunks_is_stored_and_read_back() {
+    let content: Vec<u8> = (0..5 * 512 * 1024_u32)
+        .map(|byte| (byte / 7) as u8)
+        .collect();
+    let db = sql_storage::connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+
+    transaction
+        .put_blob("a", &Blob::from_bytes(&content))
+        .expect("puts");
+    transaction.commit().expect("commits");
+
+    let stored = db.open_blob("a").expect("opens").expect("stored");
+    let mut read = Vec::new();
+    std::io::Read::read_to_end(&mut stored.reader(), &mut read).expect("reads");
+    assert_eq!(read, content);
+}
+
 /// Loads the manifest of a gadget with `migrations` and removes its
 /// directory again.
 fn load_migrations(name: &str, migrations: &[&str]) -> Result<(), String> {
@@ -1196,6 +1253,9 @@ fn load_migrations(name: &str, migrations: &[&str]) -> Result<(), String> {
     std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
     loaded
 }
+
+/// The tables of the host, which every database has.
+const BLOB_TABLES: [&str; 2] = ["torchsnap_blob", "torchsnap_blob_chunk"];
 
 /// The tables the fake's database holds.
 fn table_names() -> Vec<String> {
@@ -1229,7 +1289,7 @@ fn a_migration_statement_past_the_migration_instruction_limit_is_refused() {
         ),
         "{error}"
     );
-    assert!(table_names().is_empty(), "{:?}", table_names());
+    assert_eq!(table_names(), BLOB_TABLES);
 }
 
 /// SQLite counts the SQL length of a migration per statement, up to the
@@ -1251,7 +1311,7 @@ fn a_migration_statement_longer_than_the_largest_file_the_host_reads_is_refused(
         .expect_err("the statement is too long");
 
     assert!(error.contains("string or blob too big"), "{error}");
-    assert!(table_names().is_empty(), "{:?}", table_names());
+    assert_eq!(table_names(), BLOB_TABLES);
 }
 
 /// SQLite ends a text at a NUL byte; the host refuses such a text rather
@@ -1264,7 +1324,7 @@ fn a_nul_byte_in_a_migration_or_a_statement_is_refused() {
         error.contains("migration migrations/001.sql holds a NUL byte at byte 23"),
         "{error}"
     );
-    assert!(table_names().is_empty(), "{:?}", table_names());
+    assert_eq!(table_names(), BLOB_TABLES);
 
     let db = sql_storage::connection();
     let refused = db
@@ -1285,7 +1345,7 @@ fn a_migration_that_commits_is_refused_and_keeps_nothing() {
 
     assert!(error.contains("not authorized"), "{error}");
     assert!(error.contains("migrations/001.sql"), "{error}");
-    assert!(table_names().is_empty(), "{:?}", table_names());
+    assert_eq!(table_names(), BLOB_TABLES);
 }
 
 /// SQLite checks the existing rows against a new column with a CHECK
@@ -1305,7 +1365,8 @@ fn a_migration_adds_a_checked_column_and_a_column_of_a_strict_table() {
     )
     .expect("both columns are added");
 
-    assert_eq!(table_names(), ["plain", "strict_kept"]);
+    let [blob, chunk] = BLOB_TABLES;
+    assert_eq!(table_names(), ["plain", "strict_kept", blob, chunk]);
 }
 
 #[test]
@@ -1317,7 +1378,7 @@ fn a_failing_migration_rolls_back_the_files_before_it() {
     .expect_err("the second file fails");
 
     assert!(error.contains("migrations/002.sql"), "{error}");
-    assert!(table_names().is_empty(), "{:?}", table_names());
+    assert_eq!(table_names(), BLOB_TABLES);
 }
 
 #[test]

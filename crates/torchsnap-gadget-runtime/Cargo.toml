@@ -55,6 +55,7 @@ toml = "1.1.2"
 url = "2"
 wit-parser = "=0.264.0"
 wasmparser = { version = "=0.264.0", default-features = false, features = ["component-model", "std"] }
+torchsnap-gadget-sql = { path = "../../gadgets/gadget-sql", features = ["test-support"] }
 
 # Sets the signal mask of every thread in its process, which the libtest
 # harness's own threads would get in the way of, so it brings its own `main`.

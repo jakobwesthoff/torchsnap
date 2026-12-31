@@ -27,6 +27,7 @@ use exports::torchsnap::gadget::query::{
 use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::blobs::{Blob, BlobError};
+use torchsnap::host::sql_storage::{self, BeginMode};
 
 struct BlobsGadget;
 
@@ -68,6 +69,39 @@ fn roundtrip() {
     ));
 }
 
+/// Writes 64 MiB into the database from one buffer of 1 MiB, copies the
+/// stored blob to a second key and reads the end of the copy.
+fn store() {
+    const PIECES: usize = 64;
+    let database = sql_storage::connection().expect("the database is open");
+    let transaction = database.begin(BeginMode::Immediate).expect("begin");
+    let writer = transaction.create_blob("written").expect("create");
+    let mut piece = vec![0; MIB];
+    for number in 0..PIECES {
+        piece.fill(number as u8);
+        writer.append(&piece).expect("append");
+    }
+    writer.finish().expect("finish");
+    drop(writer);
+    let written = database
+        .open_blob("written")
+        .expect("open")
+        .expect("the blob is there");
+    transaction.put_blob("copied", &written).expect("copy");
+    assert!(transaction.delete_blob("written").expect("delete"));
+    transaction.commit().expect("commit");
+
+    let copy = database
+        .open_blob("copied")
+        .expect("open")
+        .expect("the copy is there");
+    assert_eq!(copy.size_bytes(), (PIECES * MIB) as u64);
+    let end = copy
+        .read_at(copy.size_bytes() - 2, 8)
+        .expect("the blob reads");
+    assert_eq!(end, [PIECES as u8 - 1; 2]);
+}
+
 impl QueryGuest for BlobsGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
@@ -93,6 +127,7 @@ impl QueryGuest for BlobsGadget {
                 }
             }
             "keep" => keep(Blob::new(b"kept")),
+            "store" => store(),
             _ => {}
         }
         QueryResponse {

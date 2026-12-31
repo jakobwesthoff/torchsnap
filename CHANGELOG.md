@@ -12,11 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadgets can work with content that is too large for their memory. Torchsnap
   keeps the content, called a blob, and the gadget reads it piece by piece. This
   needs no permission. In the Rust SDK it is the `blobs` module.
+- Gadgets can keep large content in their own database, for example a big file
+  they read in parts. A gadget stores the content as a blob under a key, in the
+  same transaction as its own rows, and reads it back piece by piece. In the Rust
+  SDK, start with `put_blob` and `create_blob` on a transaction and `open_blob`
+  on the database handle.
 
 ### Changed
 
 - The gadget API is 0.19. A gadget built for 0.18 no longer loads until its
   author rebuilds it with the SDK of 0.19.
+- Names that start with `torchsnap_blob` are reserved in a gadget's database. SQL
+  that uses such a name fails, also for a table the gadget created earlier.
 - A gadget's view can show larger PNGs, such as a screenshot of several screens.
   A PNG may have 16,384 pixels a side and take 256 MiB to decode. Before, one
   over 4,096 pixels a side showed a placeholder. Other formats and icons keep the
@@ -49,9 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for example a large image. In the Rust SDK, `clipboard::write` now takes a
   list of `ClipItem`s. Each one is a format of the copy, such as text or an
   image, with its content.
-- Gadget authors can no longer use names that start with `torchsnap_blob` in
-  their database. Torchsnap reserves them for its own tables, `torchsnap_blob`
-  and `torchsnap_blob_chunk`, and a gadget's SQL that creates or uses one fails.
 
 ### Removed
 

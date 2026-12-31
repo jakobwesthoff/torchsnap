@@ -1060,6 +1060,7 @@ dependencies = [
 name = "torchsnap-gadget-sdk"
 version = "0.19.0"
 dependencies = [
+ "anyhow",
  "globset",
  "rusqlite",
  "serde",

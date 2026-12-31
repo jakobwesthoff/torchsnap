@@ -28,11 +28,12 @@ use crate::bindings::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlEr
 use torchsnap_base::blob::ReadBounds;
 use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
 use torchsnap_storage::{
-    GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
-    TransactionId, TransactionMode,
+    BlobWriter, GuestDatabase, GuestSqlError, PutBlobError, ReadError, SqlMemoryBound,
+    SqlValue as HostSqlValue, StatementBounds, TransactionId, TransactionMode,
 };
 
 use super::super::GadgetState;
+use super::blobs::BlobEntry;
 use crate::runtime::call_clock::Held;
 
 /// Whether and how the gadget's SQL storage is configured.
@@ -49,6 +50,17 @@ pub enum SqlConfig {
         #[allow(dead_code)]
         migrations: Arc<Vec<String>>,
     },
+}
+
+/// A blob writer of the gadget in the wasmtime `ResourceTable`. It stands
+/// for the writer in [`GadgetState`], which has at most one.
+pub struct BlobWriterEntry;
+
+/// The writer behind the open `blob-writer` of the gadget.
+pub struct OpenBlobWriter {
+    rep: u32,
+    transaction: TransactionId,
+    writer: BlobWriter,
 }
 
 /// Internal entry stored in the wasmtime `ResourceTable`.
@@ -163,6 +175,8 @@ impl GadgetState {
     /// the open one. The instance's end calls it before it closes the
     /// connection, which the entries hold a reference to.
     pub(crate) fn drain_transactions(&mut self) {
+        // The rollback removes what the writer wrote.
+        self.blob_writer = None;
         for rep in std::mem::take(&mut self.transaction_reps) {
             let resource: Resource<TransactionEntry> = Resource::new_own(rep);
             let Ok(entry) = self.wasi_table.delete(resource) else {
@@ -198,11 +212,32 @@ impl GadgetState {
         }
     }
 
-    /// The error of a SQL call refused before it reached the database.
-    fn refused(&self, call: &str, message: String) -> SqlError {
-        self.log_cap_error("gadget.cap.sql", call, &message);
+    /// Forgets the blob writer of `transaction`, which ended without a
+    /// commit. The rollback removed what the writer wrote.
+    fn forget_blob_writer_of(&mut self, transaction: TransactionId) {
+        if self
+            .blob_writer
+            .as_ref()
+            .is_some_and(|open| open.transaction == transaction)
+        {
+            self.blob_writer = None;
+        }
+    }
+
+    /// The `invalid-statement` of a blob call that the gadget's own order of
+    /// calls rules out. `reason` is the whole text the gadget reads.
+    fn invalid(&self, call: &str, reason: &str) -> SqlError {
+        self.log_cap_error("gadget.cap.sql", call, &reason);
+        SqlError::InvalidStatement(reason.to_owned())
+    }
+
+    /// The `other` error of a call that cannot be carried out, such as one
+    /// on an unknown handle or with content that is gone. `reason` is the
+    /// whole text the gadget reads.
+    fn refused(&self, call: &str, reason: &str) -> SqlError {
+        self.log_cap_error("gadget.cap.sql", call, &reason);
         SqlError::Other(torchsnap_gadget_sql::failure::cap_text(
-            message,
+            reason.to_owned(),
             torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
         ))
     }
@@ -215,7 +250,7 @@ impl GadgetState {
     ) -> Result<Arc<GuestDatabase>, SqlError> {
         match self.wasi_table.get(handle) {
             Ok(entry) => Ok(Arc::clone(&entry.storage)),
-            Err(e) => Err(self.refused(call, format!("resolve SQL handle: {e}"))),
+            Err(e) => Err(self.refused(call, &format!("resolve SQL handle: {e}"))),
         }
     }
 
@@ -227,7 +262,7 @@ impl GadgetState {
     ) -> Result<(Arc<GuestDatabase>, TransactionId), SqlError> {
         match self.wasi_table.get(transaction) {
             Ok(entry) => Ok((Arc::clone(&entry.storage), entry.id)),
-            Err(e) => Err(self.refused(call, format!("resolve transaction: {e}"))),
+            Err(e) => Err(self.refused(call, &format!("resolve transaction: {e}"))),
         }
     }
 }
@@ -364,6 +399,24 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         Ok(Ok(held))
     }
 
+    fn open_blob(
+        &mut self,
+        handle: Resource<SqlHandleEntry>,
+        key: String,
+    ) -> wasmtime::Result<Result<Option<Resource<BlobEntry>>, SqlError>> {
+        let storage = match self.database(&handle, "open-blob") {
+            Ok(storage) => storage,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match storage.open_blob(&key, &self.call_bounds()) {
+            Ok(Some(blob)) => Ok(Ok(Some(self.hold_blob(blob)?))),
+            Ok(None) => Ok(Ok(None)),
+            Err(ReadError::Stopped) => Err(wasmtime::Trap::Interrupt.into()),
+            Err(ReadError::Gone) => self.sql_failure("open-blob", GuestSqlError::Unusable),
+            Err(ReadError::Failed(error)) => self.sql_failure("open-blob", error),
+        }
+    }
+
     fn vacuum(
         &mut self,
         handle: Resource<SqlHandleEntry>,
@@ -396,6 +449,16 @@ impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
             Ok(held) => held,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        if self
+            .blob_writer
+            .as_ref()
+            .is_some_and(|open| open.transaction == id)
+        {
+            return Ok(Err(self.invalid(
+                "commit",
+                "commit: a blob writer is open: finish or drop it before the commit",
+            )));
+        }
         match storage.commit(id, self.statement_bounds()) {
             Ok(()) => Ok(Ok(())),
             Err(error) => self.sql_failure("commit", error),
@@ -411,8 +474,78 @@ impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
             Err(refusal) => return Ok(Err(refusal)),
         };
         match storage.rollback(id, self.statement_bounds()) {
-            Ok(()) => Ok(Ok(())),
+            Ok(()) => {
+                self.forget_blob_writer_of(id);
+                Ok(Ok(()))
+            }
             Err(error) => self.sql_failure("rollback", error),
+        }
+    }
+
+    fn put_blob(
+        &mut self,
+        transaction: Resource<TransactionEntry>,
+        key: String,
+        content: Resource<BlobEntry>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
+        let content = self.blob(&content)?;
+        let (storage, id) = match self.transaction(&transaction, "put-blob") {
+            Ok(held) => held,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match storage.put_blob(id, &key, &*content, self.statement_bounds()) {
+            Ok(()) => Ok(Ok(())),
+            Err(PutBlobError::Source(error)) => {
+                Ok(Err(self.refused("put-blob", &format!("put-blob: {error}"))))
+            }
+            Err(PutBlobError::Stopped) => Err(wasmtime::Trap::Interrupt.into()),
+            Err(PutBlobError::Database(error)) => self.sql_failure("put-blob", error),
+        }
+    }
+
+    fn create_blob(
+        &mut self,
+        transaction: Resource<TransactionEntry>,
+        key: String,
+    ) -> wasmtime::Result<Result<Resource<BlobWriterEntry>, SqlError>> {
+        let (storage, id) = match self.transaction(&transaction, "create-blob") {
+            Ok(held) => held,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        if self.blob_writer.is_some() {
+            return Ok(Err(self.invalid(
+                "create-blob",
+                "create-blob: a blob writer is open already: finish or drop it first",
+            )));
+        }
+        let writer = match storage.create_blob(id, &key, self.statement_bounds()) {
+            Ok(writer) => writer,
+            Err(error) => return self.sql_failure("create-blob", error),
+        };
+        let handle = self
+            .wasi_table
+            .push(BlobWriterEntry)
+            .context("open a blob writer")?;
+        self.blob_writer = Some(OpenBlobWriter {
+            rep: handle.rep(),
+            transaction: id,
+            writer,
+        });
+        Ok(Ok(handle))
+    }
+
+    fn delete_blob(
+        &mut self,
+        transaction: Resource<TransactionEntry>,
+        key: String,
+    ) -> wasmtime::Result<Result<bool, SqlError>> {
+        let (storage, id) = match self.transaction(&transaction, "delete-blob") {
+            Ok(held) => held,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        match storage.delete_blob(id, &key, self.statement_bounds()) {
+            Ok(there) => Ok(Ok(there)),
+            Err(error) => self.sql_failure("delete-blob", error),
         }
     }
 
@@ -420,10 +553,73 @@ impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
         let rep = transaction.rep();
         self.transaction_reps.retain(|&held| held != rep);
         let entry = self.wasi_table.delete(transaction)?;
+        self.forget_blob_writer_of(entry.id);
         self.roll_back_dropped(&entry);
         Ok(())
     }
 }
+
+impl bindings::torchsnap::host::sql_storage::HostBlobWriter for GadgetState {
+    fn append(
+        &mut self,
+        writer: Resource<BlobWriterEntry>,
+        bytes: Vec<u8>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
+        let bounds = self.statement_bounds();
+        let Some(open) = self
+            .blob_writer
+            .as_mut()
+            .filter(|open| open.rep == writer.rep())
+        else {
+            return Ok(Err(
+                self.invalid("append", &format!("append: {CLOSED_WRITER}"))
+            ));
+        };
+        match open.writer.append(&bounds, &bytes) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => {
+                // The blob is discarded and its key free.
+                self.blob_writer = None;
+                self.sql_failure("append", error)
+            }
+        }
+    }
+
+    fn finish(
+        &mut self,
+        writer: Resource<BlobWriterEntry>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
+        let bounds = self.statement_bounds();
+        let Some(open) = self.blob_writer.take_if(|open| open.rep == writer.rep()) else {
+            return Ok(Err(
+                self.invalid("finish", &format!("finish: {CLOSED_WRITER}"))
+            ));
+        };
+        match open.writer.finish(&bounds) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => self.sql_failure("finish", error),
+        }
+    }
+
+    fn drop(&mut self, writer: Resource<BlobWriterEntry>) -> wasmtime::Result<()> {
+        let bounds = self.statement_bounds();
+        if let Some(open) = self.blob_writer.take_if(|open| open.rep == writer.rep())
+            && let Err(error) = open.writer.discard(&bounds)
+        {
+            // A call that is out of time traps here. Any other failure is on
+            // record and the drop goes on.
+            match self.sql_failure::<()>("drop-blob-writer", error)? {
+                Ok(()) | Err(_) => {}
+            }
+        }
+        self.wasi_table.delete(writer)?;
+        Ok(())
+    }
+}
+
+/// Why a writer takes no more calls: it finished, a write failed or its
+/// transaction was rolled back.
+const CLOSED_WRITER: &str = "the blob writer is no longer open";
 
 // ---------------------------------------------------------
 // SqlValue ↔ host SqlValue
@@ -462,6 +658,9 @@ impl From<HostSqlValue> for bindings::torchsnap::host::sql_storage::SqlValue {
     }
 }
 
+#[cfg(test)]
+#[path = "sql_blob_tests.rs"]
+mod blob_tests;
 #[cfg(test)]
 #[path = "sql_tests.rs"]
 mod tests;

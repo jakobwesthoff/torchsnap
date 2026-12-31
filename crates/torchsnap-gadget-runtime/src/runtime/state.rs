@@ -75,6 +75,8 @@ pub struct GadgetState {
     /// The reps of the transactions the guest holds, drained before the
     /// connection is closed.
     pub(crate) transaction_reps: Vec<u32>,
+    /// The blob the gadget is writing, at most one at a time.
+    pub(crate) blob_writer: Option<super::host::sql::OpenBlobWriter>,
     /// Charges the store's memory and table growth against its budget.
     pub(crate) limiter: GuestLimiter,
     /// How much of its time the running guest call has used.
@@ -133,6 +135,7 @@ impl GadgetState {
             sql_handle_reps: Vec::new(),
             file_reader_reps: Vec::new(),
             transaction_reps: Vec::new(),
+            blob_writer: None,
             blob_reps: Vec::new(),
             held_blob_bytes: 0,
             limiter: GuestLimiter::new(limits),

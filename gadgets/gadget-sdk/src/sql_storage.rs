@@ -25,6 +25,10 @@
 //! left for a future iteration once gadget authors actually motivate
 //! them.
 
+use std::io;
+use std::marker::PhantomData;
+
+use crate::blobs::Blob;
 use crate::imports::sql_storage as host;
 use crate::torchsnap::host::sql_storage as wit;
 
@@ -134,7 +138,7 @@ impl SqlHandle {
     /// In a transaction, some failures make SQLite roll back the whole
     /// transaction: a full database, an interrupt at the call's time limit,
     /// a constraint resolved with `OR ROLLBACK`. The error's text says so.
-    /// Every later call, a query included, then
+    /// Every later call but [`SqlHandle::open_blob`], a query included, then
     /// fails with [`SqlError::InvalidStatement`] until the gadget ends the
     /// transaction: with a `ROLLBACK` statement after its own `BEGIN`, or by
     /// rolling back or dropping its [`Transaction`]. A commit then fails
@@ -215,6 +219,14 @@ impl SqlHandle {
         })
     }
 
+    /// The blob stored under `key`, or `None`. You can keep the [`Blob`] and
+    /// read it in later calls, until it is deleted. An open that reaches the
+    /// call's time limit ends the call.
+    pub fn open_blob(&self, key: &str) -> Result<Option<Blob>, SqlError> {
+        let blob = self.open()?.open_blob(key)?;
+        Ok(blob.map(|inner| Blob { inner }))
+    }
+
     /// Rebuild the database without the free pages that deleted rows left,
     /// so the file shrinks. It has no time limit, except in a call that a
     /// turn-off or a quit waits for, such as `stop`. Run it from `update`
@@ -274,6 +286,68 @@ impl Transaction<'_> {
         run_calls(host, sql, rows)
     }
 
+    /// Stores the bytes of `content` under `key`. The host copies them, so
+    /// the gadget never holds them. The commit of the transaction saves the
+    /// blob, and [`SqlHandle::open_blob`] reads it back.
+    ///
+    /// A key has 1 to 128 bytes and holds one blob. A taken key fails with
+    /// [`SqlError::Constraint`]. A database that has no room fails with
+    /// [`SqlError::Full`] while it can still delete, so you can make room
+    /// with [`Transaction::delete_blob`] and try again. Content that can no
+    /// longer be read fails with [`SqlError::Other`]. A copy that reaches the
+    /// call's time limit ends the call.
+    pub fn put_blob(&self, key: &str, content: &Blob) -> Result<(), SqlError> {
+        self.inner.put_blob(key, &content.inner).map_err(Into::into)
+    }
+
+    /// Takes `key` for a new blob that you write piece by piece. The rules of
+    /// [`Transaction::put_blob`] for keys and room hold. One writer is open at
+    /// a time. Finish or drop it before you commit:
+    ///
+    /// ```
+    /// use std::io::Write;
+    /// use torchsnap_gadget_sdk::sql_storage::{self, BeginMode};
+    ///
+    /// fn store(chunks: &[&[u8]]) -> Result<(), Box<dyn std::error::Error>> {
+    ///     let database = sql_storage::connection();
+    ///     let transaction = database.begin(BeginMode::Immediate)?;
+    ///     let mut writer = transaction.create_blob("report")?;
+    ///     for chunk in chunks {
+    ///         writer.write_all(chunk)?;
+    ///     }
+    ///     writer.finish()?;
+    ///     transaction.commit()?;
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// A commit with the writer still open does not compile:
+    ///
+    /// ```compile_fail,E0505
+    /// use torchsnap_gadget_sdk::sql_storage::{self, BeginMode};
+    ///
+    /// fn store() -> Result<(), Box<dyn std::error::Error>> {
+    ///     let database = sql_storage::connection();
+    ///     let transaction = database.begin(BeginMode::Immediate)?;
+    ///     let writer = transaction.create_blob("report")?;
+    ///     // The writer borrows the transaction, which `commit` consumes.
+    ///     transaction.commit()?;
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn create_blob(&self, key: &str) -> Result<BlobWriter<'_>, SqlError> {
+        Ok(BlobWriter {
+            inner: self.inner.create_blob(key)?,
+            _transaction: PhantomData,
+        })
+    }
+
+    /// Deletes the blob under `key` and returns whether there was one. A
+    /// statement cannot delete a blob.
+    pub fn delete_blob(&self, key: &str) -> Result<bool, SqlError> {
+        self.inner.delete_blob(key).map_err(Into::into)
+    }
+
     /// Commit the transaction. A commit that fails ends the transaction as
     /// a drop does: the host rolls it back.
     pub fn commit(self) -> Result<(), SqlError> {
@@ -284,6 +358,54 @@ impl Transaction<'_> {
     pub fn rollback(self) -> Result<(), SqlError> {
         self.inner.rollback().map_err(Into::into)
     }
+}
+
+// =========================================================
+// Blobs
+// =========================================================
+
+/// What one `append` hands the host, well below the 48 MiB a call may take,
+/// as for a batch.
+const APPEND_CALL_BYTES: usize = BATCH_CALL_BYTES;
+
+/// Writes one blob, from [`Transaction::create_blob`]. It is a [`Write`],
+/// and [`BlobWriter::finish`] ends the blob. A writer that is dropped before
+/// that removes what it wrote. A failed write removes it too and is an
+/// [`io::Error`] that holds the [`SqlError`].
+///
+/// [`Write`]: io::Write
+pub struct BlobWriter<'transaction> {
+    inner: host::BlobWriter,
+    _transaction: PhantomData<&'transaction ()>,
+}
+
+impl io::Write for BlobWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let piece = &bytes[..bytes.len().min(APPEND_CALL_BYTES)];
+        self.inner
+            .append(piece)
+            .map_err(|error| io::Error::other(SqlError::from(error)))?;
+        Ok(piece.len())
+    }
+
+    /// Every write has reached the host already.
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl BlobWriter<'_> {
+    /// Ends the blob, so that [`SqlHandle::open_blob`] finds it. The commit of
+    /// the transaction saves it.
+    pub fn finish(self) -> Result<(), SqlError> {
+        self.inner.finish().map_err(Into::into)
+    }
+}
+
+/// Keeps the borrow of the transaction until the writer is gone, so that a
+/// commit with an open writer does not compile.
+impl Drop for BlobWriter<'_> {
+    fn drop(&mut self) {}
 }
 
 fn to_host(params: &[SqlValue]) -> Vec<wit::SqlValue> {

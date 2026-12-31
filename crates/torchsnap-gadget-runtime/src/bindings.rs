@@ -31,6 +31,7 @@ wasmtime::component::bindgen!({
     with: {
         "torchsnap:host/sql-storage.sql-handle": super::runtime::SqlHandleEntry,
         "torchsnap:host/sql-storage.transaction": super::runtime::TransactionEntry,
+        "torchsnap:host/sql-storage.blob-writer": super::runtime::BlobWriterEntry,
         "torchsnap:host/filesystem.file-reader": super::runtime::FileReaderEntry,
         "torchsnap:host/blobs.blob": super::runtime::BlobEntry,
     },
@@ -52,6 +53,12 @@ wasmtime::component::bindgen!({
         "torchsnap:host/sql-storage.[method]sql-handle.begin": trappable,
         "torchsnap:host/sql-storage.[method]transaction.commit": trappable,
         "torchsnap:host/sql-storage.[method]transaction.rollback": trappable,
+        "torchsnap:host/sql-storage.[method]transaction.put-blob": trappable,
+        "torchsnap:host/sql-storage.[method]transaction.create-blob": trappable,
+        "torchsnap:host/sql-storage.[method]transaction.delete-blob": trappable,
+        "torchsnap:host/sql-storage.[method]sql-handle.open-blob": trappable,
+        "torchsnap:host/sql-storage.[method]blob-writer.append": trappable,
+        "torchsnap:host/sql-storage.[method]blob-writer.finish": trappable,
         // The constructor ends the call when the resource table is full or
         // the gadget's memory budget has no room. A read the call's limit
         // stops ends it like any call past its limit.

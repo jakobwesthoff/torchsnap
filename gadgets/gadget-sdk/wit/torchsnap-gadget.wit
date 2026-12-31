@@ -451,6 +451,7 @@ interface ui-host {
 world gadget {
   import torchsnap:host/logging@0.19.0;
   import torchsnap:host/blobs@0.19.0;
+  import torchsnap:host/clipboard-types@0.19.0;
   import torchsnap:host/clipboard@0.19.0;
   import torchsnap:host/sql-storage@0.19.0;
   import torchsnap:host/frecency@0.19.0;

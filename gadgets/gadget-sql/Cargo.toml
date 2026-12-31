@@ -12,6 +12,10 @@ description = "What a gadget's SQL may use: the allowlists, the function replace
 # dependency, so a check of the whole gadgets workspace for that target
 # builds no SQLite.
 
+[features]
+# The cases that the host's tests and the SDK's both run.
+test-support = []
+
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 anyhow = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "hooks", "limits"] }

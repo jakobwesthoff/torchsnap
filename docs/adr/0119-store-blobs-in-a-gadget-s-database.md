@@ -40,13 +40,18 @@ of the gadget.
 
 **Writes belong to the gadget's transaction.** Inside a transaction a
 gadget stores a blob, as a copy of another blob or piece by piece, and
-deletes one by its key. One thread holds the gadget's database (ADR 45),
-and the host sends it each chunk as a job of its own. The source of a copy
-can be a blob of the same database, so its reads get their turn between two
-writes. A copy also stops between two chunks when the call runs out of
-time. A key holds one blob, and the gadget can open it once the write is
-finished. When a write fails, the host removes what was written, so the key
-is free again.
+deletes one by its key. A key holds one blob, and the gadget can open it
+once the write is finished. When a write fails, the host removes what was
+written, so the key is free again. A call that is out of time cannot remove
+it, so the host ends the call, and the rollback takes the blob along. A
+gadget writes at most one blob piece by piece at a time, and its transaction
+does not commit while that writer is open.
+
+**A copy goes chunk by chunk.** The source of a copy can be a blob of the
+same database, and one thread holds that database (ADR 45). So the host
+sends the thread each chunk as a job of its own, and the reads of the source
+get their turn between two writes. A copy also stops between two chunks when
+the call runs out of time.
 
 **A full database keeps room to delete.** A write of a blob leaves a
 reserve free: 1 % of the database's maximum size, and never less than 1 MiB.
@@ -89,4 +94,7 @@ database is closed, a read answers that the content is gone.
 - A read of a blob's bytes that runs out of SQL memory or meets an I/O
   error rolls the gadget's open transaction back, and the gadget learns of
   it as after a statement of its own (ADR 62). The read itself fails with
-  an error, and the gadget stays on.
+  an error, and the gadget keeps running.
+- Opening a blob is different. When `open-blob` needs more SQL memory than
+  the gadget may use, the gadget crashes (ADR 115), as after a statement of
+  its own.

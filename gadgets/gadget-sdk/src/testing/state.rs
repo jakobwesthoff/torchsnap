@@ -275,6 +275,12 @@ pub(crate) struct State {
     pub sql_last_transaction: u64,
     /// How many rows each `execute-batch` call carried, oldest first.
     pub sql_batch_calls: Vec<usize>,
+    /// The blob writer that is open, of which there is at most one.
+    pub sql_blob_writer: Option<u64>,
+    /// The id of the last blob writer.
+    pub sql_last_blob_writer: u64,
+    /// The bytes of each `append` to a blob writer.
+    pub sql_blob_appends: Vec<usize>,
 }
 
 impl Default for State {
@@ -333,6 +339,9 @@ impl Default for State {
             sql_rolled_back: false,
             sql_last_transaction: 0,
             sql_batch_calls: Vec::new(),
+            sql_blob_writer: None,
+            sql_last_blob_writer: 0,
+            sql_blob_appends: Vec::new(),
         }
     }
 }
