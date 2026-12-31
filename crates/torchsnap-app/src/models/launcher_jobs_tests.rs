@@ -675,7 +675,7 @@ fn bytes_that_are_no_picture_are_named_in_the_refusal() {
 
 #[test]
 fn a_picture_wider_than_the_launcher_decodes_is_refused_as_too_large() {
-    let width = torchsnap_ui::image::MAX_DECODE_SIDE + 1;
+    let width = torchsnap_ui::image::MAX_BOX_PNG_SIDE + 1;
     let wide = image::RgbaImage::from_pixel(width, 1, image::Rgba([1, 2, 3, 255]));
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgba8(wide)

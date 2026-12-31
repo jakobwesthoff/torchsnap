@@ -87,7 +87,7 @@ pub fn decode_trusted_square(
 
 fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
     let format = raster_format(format)?;
-    let decoded = decode_bounded(format, bytes).ok()?;
+    let decoded = decode_bounded(format, bytes, DECODE_LIMITS).ok()?;
     let rgba = if decoded.width() == pixel_size && decoded.height() == pixel_size {
         decoded.into_rgba8()
     } else {
@@ -112,22 +112,51 @@ fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<R
 // before a pixel is allocated.
 
 /// The widest and tallest raster picture from outside the app that is
-/// decoded at all.
+/// decoded, a PNG in a box aside.
 pub const MAX_DECODE_SIDE: u32 = 4096;
 
-/// The most the decoder may allocate for one picture: a picture at the
-/// side limit in RGBA. In [`decode_box`] no later step allocates more at
-/// once: the RGBA copy for drawing and the picture scaled into its box are
-/// each at most one such frame.
+/// The most the decoder may allocate for one such picture: a picture at
+/// the side limit in RGBA. In [`decode_box`] no later step allocates more
+/// at once: the RGBA copy for drawing and the picture scaled into its box
+/// are each at most one such frame.
 pub const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The widest and tallest PNG that [`decode_box`] decodes.
+pub const MAX_BOX_PNG_SIDE: u32 = 16_384;
+
+/// The most the pixels of such a PNG may take. A colour profile in the file
+/// may take as much again.
+const MAX_BOX_PNG_BYTES: u64 = 256 * 1024 * 1024;
+
+/// What the header of a picture is checked against before its pixels are
+/// decoded.
+#[derive(Clone, Copy)]
+struct DecodeLimits {
+    side: u32,
+    bytes: u64,
+}
+
+const DECODE_LIMITS: DecodeLimits = DecodeLimits {
+    side: MAX_DECODE_SIDE,
+    bytes: MAX_DECODE_BYTES,
+};
+
+/// The PNG decoder refuses pixels beyond its limit before it allocates them,
+/// so a PNG in a box may be larger than other pictures. A screenshot of
+/// several screens is wider than [`MAX_DECODE_SIDE`]. A colour profile in the
+/// file may take as much memory again as the pixels.
+const BOX_PNG_LIMITS: DecodeLimits = DecodeLimits {
+    side: MAX_BOX_PNG_SIDE,
+    bytes: MAX_BOX_PNG_BYTES,
+};
 
 /// Why a picture was not decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeRefusal {
     /// No decoder for the format is enabled (BMP, TIFF, PNM).
     Unsupported,
-    /// The header declares a picture beyond [`MAX_DECODE_SIDE`] or one
-    /// whose decoding would allocate more than [`MAX_DECODE_BYTES`].
+    /// The header declares a picture wider, taller or larger to decode
+    /// than its format's limits allow.
     TooLarge,
     /// The bytes are not a picture of the format, or an SVG the policy
     /// refuses.
@@ -157,11 +186,12 @@ fn raster_format(format: ImageFormat) -> Option<image::ImageFormat> {
 fn decode_bounded(
     format: image::ImageFormat,
     bytes: &[u8],
+    DecodeLimits { side, bytes: alloc }: DecodeLimits,
 ) -> Result<image::DynamicImage, DecodeRefusal> {
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_DECODE_SIDE);
-    limits.max_image_height = Some(MAX_DECODE_SIDE);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(alloc);
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     reader.limits(limits);
     reader.decode().map_err(|error| {
@@ -172,6 +202,10 @@ fn decode_bounded(
         }
     })
 }
+
+/// The widest and tallest box [`decode_box`] fits a picture into, and so the
+/// largest picture it returns.
+const MAX_BOX_SIDE: u32 = 4096;
 
 /// Decodes a picture from outside the app to fit a box of `box_px`
 /// pixels, for content drawn in a box (an image in a pane, a grid cell). A
@@ -190,8 +224,8 @@ pub fn decode_box(
     fit: Fit,
 ) -> Result<RenderImage, DecodeRefusal> {
     let box_px = (
-        box_px.0.clamp(1, MAX_DECODE_SIDE),
-        box_px.1.clamp(1, MAX_DECODE_SIDE),
+        box_px.0.clamp(1, MAX_BOX_SIDE),
+        box_px.1.clamp(1, MAX_BOX_SIDE),
     );
     let rgba = match format {
         ImageFormat::Svg => {
@@ -216,25 +250,41 @@ pub fn decode_box(
         }
         other => {
             let format = raster_format(other).ok_or(DecodeRefusal::Unsupported)?;
-            let decoded = decode_bounded(format, bytes)?.into_rgba8();
-            let (width, height) = fitted_size(
-                decoded.dimensions(),
-                box_px,
-                fit,
-                Scaling::DownOnly,
-                MAX_DECODE_SIDE,
-            );
-            let scaled = if (width, height) == decoded.dimensions() {
+            let limits = match format {
+                image::ImageFormat::Png => BOX_PNG_LIMITS,
+                _ => DECODE_LIMITS,
+            };
+            let decoded = with_8_bit_channels(decode_bounded(format, bytes, limits)?);
+            let source = (decoded.width(), decoded.height());
+            let (width, height) = fitted_size(source, box_px, fit, Scaling::DownOnly, MAX_BOX_SIDE);
+            // Scaled in the picture's own pixel format and converted to
+            // RGBA after, so a large grey picture is never four times its
+            // size in memory.
+            let scaled = if (width, height) == source {
                 decoded
             } else {
-                // Averaging allocates only the output, so the scaled copy
-                // stays within `MAX_DECODE_BYTES`.
-                image::imageops::thumbnail(&decoded, width, height)
+                decoded.thumbnail_exact(width, height)
             };
-            crop_to_box(scaled, box_px, fit)
+            crop_to_box(scaled.into_rgba8(), box_px, fit)
         }
     };
     Ok(render_image_from_rgba(rgba))
+}
+
+/// `image` with 8 bits a channel, in the same layout. The scaling sums the
+/// source pixels of each output pixel in 32 bits, which 16-bit channels
+/// overflow from 65,536 pixels on. 8-bit channels do from about 16.8
+/// million, which takes a box under about 4 pixels a side.
+fn with_8_bit_channels(image: image::DynamicImage) -> image::DynamicImage {
+    use image::DynamicImage;
+
+    match image {
+        DynamicImage::ImageLuma16(_) => DynamicImage::ImageLuma8(image.into_luma8()),
+        DynamicImage::ImageLumaA16(_) => DynamicImage::ImageLumaA8(image.into_luma_alpha8()),
+        DynamicImage::ImageRgb16(_) => DynamicImage::ImageRgb8(image.into_rgb8()),
+        DynamicImage::ImageRgba16(_) => DynamicImage::ImageRgba8(image.into_rgba8()),
+        other => other,
+    }
 }
 
 /// Whether a picture may be scaled above its own size.

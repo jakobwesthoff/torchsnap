@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's view shows a PNG of up to 16,384 pixels a side, such as a
+  screenshot of several screens, where a PNG wider or taller than 4,096 pixels
+  showed a placeholder. The pixels of such a PNG may take up to 256 MiB. Other
+  formats and icons keep the limits of 4,096 pixels a side and 64 MiB.
 - A gadget can no longer read Torchsnap's own files, such as the settings, the
   log or the data of another gadget, even when its file permission covers the
   folder they are in, as `${home}/**` does. Its own data and its own package

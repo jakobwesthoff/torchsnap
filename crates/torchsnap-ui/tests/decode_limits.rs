@@ -131,7 +131,8 @@ fn png_of_side(side: u32) -> Vec<u8> {
     bytes
 }
 
-/// A picture at the side limit decodes into a box without any single
+/// A picture at [`MAX_DECODE_SIDE`](torchsnap_ui::image::MAX_DECODE_SIDE),
+/// the limit of every format but PNG, decodes into a box without any single
 /// allocation above the decode bound: the decoded frame itself is the
 /// largest, and scaling it into the box adds none larger. A large
 /// downscale (Cover into 1600) and one of a few percent (Contain into 4096
@@ -180,6 +181,33 @@ fn a_png_of_11_000_square_pixels_never_reaches_a_large_allocation() {
     assert_eq!(refusal, Some(DecodeRefusal::TooLarge));
     assert!(
         (largest as u64) < MAX_DECODE_BYTES,
+        "the largest allocation was {largest} bytes"
+    );
+}
+
+/// A grey picture is scaled as grey and only the small result becomes RGBA,
+/// which for the whole 6000 by 6000 pixels would take 137 MiB.
+#[test]
+fn a_large_grey_png_is_scaled_before_it_becomes_rgba() {
+    let _turn = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut bytes = Vec::new();
+    image::DynamicImage::new_luma8(6000, 6000)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+
+    LARGEST.store(0, Ordering::SeqCst);
+    let image = decode_box(ImageFormat::Png, &bytes, (256, 256), Fit::Contain)
+        .expect("the picture decodes");
+    let largest = LARGEST.load(Ordering::SeqCst);
+
+    assert_eq!(image.size(0).width.0, 256);
+    assert!(
+        (largest as u64) <= MAX_DECODE_BYTES,
         "the largest allocation was {largest} bytes"
     );
 }

@@ -129,6 +129,7 @@ fn the_crc_helper_reproduces_the_encoders_header() {
 fn an_image_wider_or_taller_than_the_limit_is_refused() {
     assert!(decode_square(ImageFormat::Png, &png(MAX_DECODE_SIDE + 1, 1), 8).is_none());
     assert!(decode_square(ImageFormat::Png, &png(1, MAX_DECODE_SIDE + 1), 8).is_none());
+    assert!(decode_square(ImageFormat::Png, &png(5000, 1), 8).is_none());
 }
 
 #[test]
@@ -156,14 +157,58 @@ fn a_box_decode_refuses_a_header_beyond_the_limit() {
         decode_box(ImageFormat::Png, &huge, (64, 64), Fit::Contain).err(),
         Some(DecodeRefusal::TooLarge)
     );
+}
+
+#[test]
+fn a_box_decode_takes_a_png_of_up_to_16_384_pixels_a_side() {
+    let wide = decode_box(ImageFormat::Png, &png(5000, 100), (500, 500), Fit::Contain);
+    assert_eq!(box_size(wide), (500, 10));
     assert_eq!(
-        decode_box(
-            ImageFormat::Png,
-            &png(MAX_DECODE_SIDE + 1, 1),
-            (64, 64),
-            Fit::Contain
+        decode_box(ImageFormat::Png, &png(16_385, 1), (64, 64), Fit::Contain).err(),
+        Some(DecodeRefusal::TooLarge)
+    );
+}
+
+#[test]
+fn a_box_decode_takes_a_png_at_the_side_limit() {
+    let widest = decode_box(ImageFormat::Png, &png(16_384, 1), (64, 64), Fit::Contain);
+    assert_eq!(box_size(widest), (64, 1));
+}
+
+/// 11,520 by 2,160 pixels take 95 MiB in RGBA. Only the header declares
+/// them, so a decode that gets past the limits fails on the missing pixels.
+#[test]
+fn a_box_decode_takes_a_png_of_more_bytes_than_other_formats_may() {
+    let screens = png_declaring(&png(4, 4), 11_520, 2_160);
+    assert_eq!(
+        decode_box(ImageFormat::Png, &screens, (64, 64), Fit::Contain).err(),
+        Some(DecodeRefusal::Undecodable)
+    );
+}
+
+/// 1 GiB of pixels, within the widest and tallest PNG a box takes.
+#[test]
+fn a_box_decode_refuses_a_png_beyond_its_bytes() {
+    let huge = png_declaring(&png(4, 4), 16_384, 16_384);
+    assert_eq!(
+        decode_box(ImageFormat::Png, &huge, (64, 64), Fit::Contain).err(),
+        Some(DecodeRefusal::TooLarge)
+    );
+}
+
+/// The JPEG decoder allocates past the limit it is given, so JPEG keeps the
+/// smaller one.
+#[test]
+fn a_box_decode_keeps_the_smaller_limit_for_other_formats() {
+    let mut jpeg = Vec::new();
+    image::DynamicImage::new_rgb8(MAX_DECODE_SIDE + 1, 1)
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
         )
-        .err(),
+        .expect("encoding to memory cannot fail");
+    assert_eq!(
+        decode_box(ImageFormat::Jpeg, &jpeg, (64, 64), Fit::Contain).err(),
         Some(DecodeRefusal::TooLarge)
     );
 }
@@ -1470,4 +1515,90 @@ fn a_box_smaller_than_a_millionth_is_refused() {
     };
     assert!(!draws(&boxed("1e-40")));
     assert!(!draws(&boxed("9e-7")));
+}
+
+// =========================================================
+// PNG colour types
+// =========================================================
+
+fn png_of(image: &image::DynamicImage) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+    bytes
+}
+
+/// Scaling in the picture's own pixel format gives the colours that scaling
+/// its RGBA copy gives, within one step of rounding.
+#[test]
+fn every_png_colour_type_scales_to_the_colours_of_its_rgba_copy() {
+    use image::DynamicImage;
+
+    let source = DynamicImage::ImageRgba8(RgbaImage::from_fn(90, 60, |x, y| {
+        image::Rgba([
+            (x * 2) as u8,
+            (y * 4) as u8,
+            ((x + y) % 7 * 40) as u8,
+            (x * y % 256) as u8,
+        ])
+    }));
+    let pictures = [
+        ("L8", png_of(&source.to_luma8().into())),
+        ("LA8", png_of(&source.to_luma_alpha8().into())),
+        ("RGB8", png_of(&source.to_rgb8().into())),
+        ("RGBA8", png_of(&source)),
+        ("L16", png_of(&source.to_luma16().into())),
+        ("LA16", png_of(&source.to_luma_alpha16().into())),
+        ("RGB16", png_of(&source.to_rgb16().into())),
+        ("RGBA16", png_of(&source.to_rgba16().into())),
+    ];
+
+    for (colour_type, bytes) in pictures {
+        let rgba = image::load_from_memory(&bytes)
+            .expect("the picture decodes")
+            .into_rgba8();
+        let expected = image::imageops::thumbnail(&rgba, 30, 20);
+        let drawn = decode_box(ImageFormat::Png, &bytes, (30, 20), Fit::Contain)
+            .expect("the picture decodes");
+        let drawn = rgba_from_render_image(&drawn).expect("a frame");
+
+        assert_eq!(drawn.dimensions(), (30, 20), "{colour_type}");
+        for (drawn, expected) in drawn.as_raw().iter().zip(expected.as_raw()) {
+            assert!(
+                drawn.abs_diff(*expected) <= 1,
+                "{colour_type}: {drawn} instead of {expected}"
+            );
+        }
+    }
+}
+
+/// The scaling sums each block of source pixels in 32 bits, which a block
+/// of 16-bit channels larger than 256 by 256 pixels overflows.
+#[test]
+fn a_large_downscale_of_a_16_bit_picture_keeps_its_colour() {
+    use image::{DynamicImage, ImageBuffer, Luma, LumaA, Rgb, Rgba};
+
+    let white = [
+        DynamicImage::ImageLuma16(ImageBuffer::from_pixel(1024, 1024, Luma([u16::MAX]))),
+        DynamicImage::ImageLumaA16(ImageBuffer::from_pixel(1024, 1024, LumaA([u16::MAX; 2]))),
+        DynamicImage::ImageRgb16(ImageBuffer::from_pixel(1024, 1024, Rgb([u16::MAX; 3]))),
+        DynamicImage::ImageRgba16(ImageBuffer::from_pixel(1024, 1024, Rgba([u16::MAX; 4]))),
+    ];
+
+    for picture in white {
+        let drawn = decode_box(ImageFormat::Png, &png_of(&picture), (2, 2), Fit::Contain)
+            .expect("the picture decodes");
+        let drawn = rgba_from_render_image(&drawn).expect("a frame");
+
+        assert!(
+            drawn.as_raw().iter().all(|channel| *channel == u8::MAX),
+            "{:?}: {:?}",
+            picture.color(),
+            drawn.as_raw()
+        );
+    }
 }
