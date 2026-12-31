@@ -9,7 +9,7 @@
 // `wasmtime::component::bindgen!`. This produces:
 //
 // - A `Gadget` struct with methods to call guest exports
-//   (e.g., `call_enable`, `call_search`, `call_update`)
+//   (e.g., `call_enable`, `call_answer`, `call_update`)
 // - Traits for each host import interface that we implement
 //   on the store state (e.g., `logging::Host`)
 // - Typed records/enums mirroring the WIT definitions

@@ -29,8 +29,9 @@ from html import escape
 REPO = pathlib.Path(__file__).resolve().parent.parent
 FONTS = REPO / "docs" / "development" / "fonts"
 
-# The architecture test resolves the graph for the one target Torchsnap
-# ships (`SHIPPED_TARGETS` in tests/architecture/dependencies.rs).
+# The picture shows the graph of one of the targets Torchsnap ships for.
+# The architecture test checks all of them (`SHIPPED_TARGETS` in
+# tests/architecture/dependencies.rs).
 TARGET = "aarch64-apple-darwin"
 
 # =========================================================================
