@@ -2,7 +2,7 @@
 title: "Move the service types core and the platform crate both declare into a small trait crate"
 kind: refactor
 component: platform
-status: blocked
+status: needs-discussion
 origin: review
 tags: [gpui-rewrite, review-2026-11-29, simplification, api-design]
 ---
@@ -22,7 +22,7 @@ The pairs (first the core side, then the platform side in `crates/torchsnap-plat
 
 The adapters: `crates/torchsnap-app/src/adapters/clipboard.rs` (the type conversions), `adapters/system.rs` (`PlatformAppLookup`) and `PlatformProvenance` in `adapters/install.rs`.
 
-Jakob decided on 2026-12-12 to keep adding pairs this way (port, platform trait, adapter) until this todo is unblocked, so the trait crate merges all of them in one step.
+Jakob decided on 2026-12-12 to keep adding pairs this way (port, platform trait, adapter) until this todo is decided, so the trait crate merges all of them in one step.
 
 The rule behind it is ADR 33: `CORE_FAMILY_BANS` in `crates/torchsnap-architecture/tests/architecture/dependencies.rs` lists `torchsnap-platform`, and the ADR says the traits that gadgets and the icon cache need from the system are defined next to their users and `torchsnap-app` implements them over the services of `torchsnap-platform`. The two sides also differ in method names and fields, so the merge is a small redesign and not a rename.
 
@@ -46,10 +46,6 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 ## Decisions
 
 - Jakob, asqr round 95, 2026-11-30: a small trait crate that both sides use, instead of letting the built-in gadgets depend on `torchsnap-platform`.
-- Jakob, asqr round 100, 2026-12-01: wait for the investigation into turning the native gadgets into WASM gadgets; if they move, these traits go with them and the crate is not needed. Build it only for the gadgets that stay native.
-
-## Relations
-
-- Depends on: [Work out what the clipboard history needs to become a WASM gadget](01M8MKPGG152CAW8KQ2Z5KRE7V-work-out-what-the-clipboard-history-needs-to-become-a-wasm-gadget.md)
+- Jakob, asqr round 100, 2026-12-01: wait for the investigation into turning the native gadgets into WASM gadgets; if they move, these traits go with them and the crate is not needed. Build it only for the gadgets that stay native. All of them have moved, so what is left to decide is the open question on the pairs that stay.
 
 Found by Fable in the review of 2026-11-29 (simplification).

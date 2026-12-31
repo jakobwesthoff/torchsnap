@@ -48,7 +48,7 @@ and naming all problems of the node costs one `join`.
 
 ## Effort and risk
 
-Small. Check the SDK and the native gadgets' logs that print the
+Small. Check the SDK's logs that print the
 refusal detail, and the detail length the console keeps.
 
 ## To assess

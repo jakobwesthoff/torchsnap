@@ -30,8 +30,6 @@ The attribute on `Icon::DataUrl` (`crates/torchsnap-gadget-services/src/host_api
 
 Line numbers of the list above shifted since 2026-11-29 (for example `SettingsInit::remove` is at `crates/torchsnap-base/src/settings/mod.rs`, `canonical_patterns` at `crates/torchsnap-gadget-services/src/caps/filesystem.rs`); find each by its symbol.
 
-Intended: `gadgets/gadget-ui/src/cmd.rs:294` (`TaskBounds`, a holder for compile-fail doctests).
-
 ## Why it is worth less than it costs
 
 Each item is small. Together they are an API that looks larger than it is: a reader of `Http` sees methods and has to find out that nothing calls them. Two of the items already have bug or decision todos of their own (`SqlConfig`'s migrations list, `canonical_patterns`), which is the price of keeping code that nothing runs: it still has to be correct.

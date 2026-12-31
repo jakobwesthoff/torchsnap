@@ -93,8 +93,6 @@ variable to reference, never the value:
   (`publish` in `crates/torchsnap-install/src/archive_ops.rs`, around lines 37-44, which renames to `paths.archive(gadget_id)`). A malicious author who ships
   `evil*.torchsnap` therefore gets normalized to `evil-gadget.torchsnap` on
   install, and the distributed filename never reaches the substitution.
-  Native gadgets have a `None` source path, which becomes empty. They are
-  trusted host code anyway.
 
 A literal `*`/`**` in a manifest pattern is the gadget author's own
 declared allowlist entry, visible in the manifest text the user

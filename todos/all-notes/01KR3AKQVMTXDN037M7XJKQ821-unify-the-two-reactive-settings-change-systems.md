@@ -55,9 +55,8 @@ gadget's own `Setting(key)`. With R3 a WASM gadget's
 `setting` event on the gadget's lane, and the lane coalesces again per
 key, keeping the newest value
 (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`, test
-`setting_changes_coalesce_per_key_keeping_the_newest_value`). For WASM
-gadgets a setting change therefore passes two coalescing layers. Native
-gadgets still take the change from the dispatcher directly.
+`setting_changes_coalesce_per_key_keeping_the_newest_value`). A setting
+change therefore passes two coalescing layers.
 
 A unified bus has to keep what the dispatcher does beyond coalescing:
 it orders the `Enabled` switch against the gadget's own settings and

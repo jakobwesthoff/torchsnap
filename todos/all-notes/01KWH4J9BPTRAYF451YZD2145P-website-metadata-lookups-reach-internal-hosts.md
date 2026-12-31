@@ -11,7 +11,7 @@ Installed gadgets with the `website-metadata` permission choose the domain that 
 ## Invocation surface: gadget-driven (decisive for severity)
 The website-metadata service is exposed to untrusted WASM gadgets as a
 host capability. It is **not** limited to user-typed URLs or a single
-built-in gadget:
+gadget:
 - WIT: the `website-metadata` interface (`gadgets/gadget-sdk/wit/deps/host/host.wit`)
   exports `lookup: func(domain: string)` (cache only: a cold cache answers
   `pending` and fetches nothing), `start-fetch: func(domain: string)` (fetches,
