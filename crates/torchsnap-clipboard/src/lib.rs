@@ -21,7 +21,7 @@ mod watch_handle;
 
 pub use error::ClipboardError;
 #[cfg(target_os = "linux")]
-pub use linux::{DataControlClipboard, X11Clipboard};
+pub use linux::{DataControlClipboard, X11Clipboard, XServer};
 #[cfg(target_os = "macos")]
 pub use macos::MacClipboard;
 pub use watch_handle::WatchHandle;
@@ -30,13 +30,20 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::time::Duration;
 
+/// How much one clipboard change may hold over all its formats. A format
+/// that does not fit into what is left is missing from the change; the
+/// formats are read in the order of [`ClipFormat`]. Over data-control the
+/// formats arrive together, and past the bound the last ones are left out
+/// first, even a small one.
+pub const MAX_CHANGE_BYTES: usize = 512 * 1024 * 1024;
+
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClipFormat {
     Text,
+    Files,
     Html,
     Rtf,
-    Files,
     Image,
 }
 
@@ -69,10 +76,10 @@ impl ClipContent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipboardChange {
     /// The formats that could be read, in the order of `ClipFormat`, each
-    /// at most once. A format whose read was refused, timed out, exceeded
-    /// the limit or came back empty is missing. Empty only when the
-    /// origin is an own write or concealed: then nothing is read. A
-    /// change none of whose formats could be read is not delivered.
+    /// at most once. A format whose read was refused, timed out, did not
+    /// fit into [`MAX_CHANGE_BYTES`] or came back empty is missing. Empty
+    /// only when the origin is an own write or concealed: then nothing is
+    /// read. A change none of whose formats could be read is not delivered.
     pub contents: Vec<ClipContent>,
     /// The marks of this change, read from the same offer (data-control)
     /// or owner (X11) as the formats, or checked against the same

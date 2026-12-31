@@ -22,12 +22,13 @@ pub(crate) const RTF_READ_TYPES: &[&str] = &["text/rtf", "text/richtext"];
 pub(crate) const FILES_READ_TYPES: &[&str] = &["text/uri-list", "x-special/gnome-copied-files"];
 pub(crate) const IMAGE_READ_TYPES: &[&str] = &["image/png"];
 
-/// Every format, in the order a change lists them.
+/// Every format, in the order a change reads and lists them. A change
+/// that is too large loses the later ones first.
 const FORMATS: [ClipFormat; 5] = [
     ClipFormat::Text,
+    ClipFormat::Files,
     ClipFormat::Html,
     ClipFormat::Rtf,
-    ClipFormat::Files,
     ClipFormat::Image,
 ];
 

@@ -77,8 +77,8 @@ fn each_format_receives_the_first_offered_type_of_its_row() {
             hint: false,
             content: vec![
                 (ClipFormat::Text, "text/plain"),
-                (ClipFormat::Html, "text/html"),
                 (ClipFormat::Files, "text/uri-list"),
+                (ClipFormat::Html, "text/html"),
                 (ClipFormat::Image, "image/png"),
             ],
         }

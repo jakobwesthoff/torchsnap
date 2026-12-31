@@ -356,3 +356,28 @@ fn a_concealed_write_offers_the_password_hint_secret() {
     let items = write_items(Route::DataControl, vec![text("x")], &concealed);
     assert!(items.contains(&("x-kde-passwordManagerHint".to_owned(), b"secret".to_vec())));
 }
+
+/// What is read first goes last when a copy is too large.
+#[test]
+fn formats_are_read_text_files_html_rtf_image() {
+    let order: Vec<ClipFormat> = read_plan(&[
+        "image/png",
+        "text/rtf",
+        "text/html",
+        "text/uri-list",
+        "text/plain",
+    ])
+    .into_iter()
+    .map(|(format, _)| format)
+    .collect();
+    assert_eq!(
+        order,
+        [
+            ClipFormat::Text,
+            ClipFormat::Files,
+            ClipFormat::Html,
+            ClipFormat::Rtf,
+            ClipFormat::Image,
+        ]
+    );
+}

@@ -35,7 +35,7 @@ fn a_compositor_with_data_control_gets_it_whether_or_not_xwayland_runs() {
 fn a_compositor_without_data_control_goes_through_xwayland() {
     assert_eq!(
         route(&session(DisplayServer::Wayland, true), refused),
-        Some(Route::X11)
+        Some(Route::X11(XServer::Xwayland))
     );
 }
 
@@ -51,7 +51,7 @@ fn a_compositor_with_neither_has_no_clipboard() {
 fn an_x11_session_takes_x11_and_asks_no_compositor() {
     assert_eq!(
         route(&session(DisplayServer::X11, true), not_asked),
-        Some(Route::X11)
+        Some(Route::X11(XServer::Native))
     );
 }
 

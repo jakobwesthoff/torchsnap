@@ -6,6 +6,7 @@
 //! delivery, and the reconnect after the X server went away.
 
 use crate::delivery::Delivery;
+use crate::linux::limits::ReadLimits;
 use crate::linux::x11::atoms::{ProtocolAtoms, TypeAtoms};
 use crate::linux::x11::capture::{CaptureEnd, capture_change};
 use crate::linux::x11::reader::{Conversion, PendingChange};
@@ -33,7 +34,10 @@ const RECONNECT_DELAYS: [Duration; 5] = [
 
 /// Connects on the caller's thread, so a failure reaches the caller, then
 /// watches on a thread of its own.
-pub(crate) fn start(on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
+pub(crate) fn start(
+    content_limits: ReadLimits,
+    on_change: OnChange,
+) -> Result<WatchHandle, ClipboardError> {
     let session = WatchSession::connect()?;
     // A socket pair fails only when the process is out of descriptors.
     let (wake, waker) = wake_pair().map_err(ClipboardError::ThreadStart)?;
@@ -41,7 +45,7 @@ pub(crate) fn start(on_change: OnChange) -> Result<WatchHandle, ClipboardError> 
     let thread_delivery = Arc::clone(&delivery);
     std::thread::Builder::new()
         .name("clipboard-x11-watch".to_owned())
-        .spawn(move || watch_loop(session, &wake, &thread_delivery))
+        .spawn(move || watch_loop(session, &wake, &thread_delivery, &content_limits))
         .map_err(ClipboardError::ThreadStart)?;
     Ok(WatchHandle::new(move || {
         waker.wake();
@@ -49,10 +53,15 @@ pub(crate) fn start(on_change: OnChange) -> Result<WatchHandle, ClipboardError> 
     }))
 }
 
-fn watch_loop(mut session: WatchSession, wake: &Wake, delivery: &Delivery) {
+fn watch_loop(
+    mut session: WatchSession,
+    wake: &Wake,
+    delivery: &Delivery,
+    content_limits: &ReadLimits,
+) {
     let mut sequence: u64 = 0;
     loop {
-        let error = match session.run(wake, delivery, &mut sequence) {
+        let error = match session.run(wake, delivery, &mut sequence, content_limits) {
             Ended::Stopped => return,
             Ended::Broken(error) => error,
         };
@@ -160,7 +169,13 @@ impl WatchSession {
     /// a capture ends that capture and is read next. XFixes reports owner
     /// changes only, so the clipboard as it was when the watch started is
     /// not reported.
-    fn run(&self, wake: &Wake, delivery: &Delivery, sequence: &mut u64) -> Ended {
+    fn run(
+        &self,
+        wake: &Wake,
+        delivery: &Delivery,
+        sequence: &mut u64,
+        content_limits: &ReadLimits,
+    ) -> Ended {
         let mut pending: PendingChange = None;
         loop {
             if let Some(change) = pending.take() {
@@ -177,7 +192,9 @@ impl WatchSession {
                     wake,
                     time: change.selection_timestamp,
                 };
-                match capture_change(&conversion, &self.types, &mut pending) {
+                let captured =
+                    capture_change(&conversion, &self.types, &mut pending, content_limits);
+                match captured {
                     Ok(Some(captured)) => delivery.deliver(*sequence, captured),
                     Ok(None) => {}
                     Err(CaptureEnd::Superseded) => {

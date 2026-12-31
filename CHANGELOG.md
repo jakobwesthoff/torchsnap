@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget that crashes is started again by itself. Torchsnap turns it off only
   at its fourth crash within an hour. A launcher view of the gadget that is open
   closes, and the footer says that the gadget stopped working.
+- On Linux, the clipboard history takes copies larger than 64 MiB, up to 512 MiB
+  over all formats of one copy. On a desktop that Torchsnap reads through
+  Xwayland, such as GNOME, a format that takes longer than 12 seconds to arrive
+  is still left out.
 
 ## [0.19.0-beta.1] - 2026-12-30
 

@@ -20,6 +20,7 @@ mod wait;
 mod watch;
 
 use crate::linux::formats::{Route, write_items};
+use crate::linux::limits::content_read_limits;
 use crate::watch_handle::WatchHandle;
 use crate::{ClipContent, Clipboard, ClipboardError, OnChange, WriteMarks};
 use atoms::ProtocolAtoms;
@@ -34,9 +35,20 @@ use x11rb::rust_connection::RustConnection;
 /// How long a write waits for the owner thread to claim the clipboard.
 const CLAIM_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// Which X server an [`X11Clipboard`] talks to. It decides how long the
+/// read of a content may take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum XServer {
+    /// The display server of an X11 session.
+    Native,
+    /// The X server a Wayland compositor runs for X clients.
+    Xwayland,
+}
+
 /// The `CLIPBOARD` selection of the X server the environment names, also
 /// Xwayland's on a Wayland desktop.
 pub struct X11Clipboard {
+    server: XServer,
     /// Started by the first write, and again by the write after it ended.
     /// The lock is held for each whole write, so one command is in
     /// flight.
@@ -46,8 +58,9 @@ pub struct X11Clipboard {
 impl X11Clipboard {
     /// No connection yet: the watch connects on `watch`, the owner on the
     /// first `write`.
-    pub fn new() -> Self {
+    pub fn new(server: XServer) -> Self {
         X11Clipboard {
+            server,
             owner: Mutex::new(None),
         }
     }
@@ -67,7 +80,7 @@ impl Clipboard for X11Clipboard {
     /// reported. When the connection breaks (an Xwayland crash) the
     /// watch connects again and logs the gap.
     fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
-        watch::start(on_change)
+        watch::start(content_read_limits(self.server), on_change)
     }
 
     /// Torchsnap serves the content until another client takes the
@@ -113,12 +126,6 @@ impl Clipboard for X11Clipboard {
             Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
             Err(error) => log::warn!("hand the clipboard to the clipboard manager: {error}"),
         }
-    }
-}
-
-impl Default for X11Clipboard {
-    fn default() -> Self {
-        X11Clipboard::new()
     }
 }
 

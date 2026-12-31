@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use std::io::{PipeReader, Write};
+use std::io::{ErrorKind, PipeReader, Write};
 use std::time::Duration;
 
 /// Short waits, so a test that times out ends quickly.
@@ -160,7 +160,7 @@ fn more_bytes_than_the_limit_are_too_large() {
     ));
 }
 
-/// Each pipe has its own budget: one that stalls times out, the others
+/// A pipe that stalls or is too large by itself ends alone, and the others
 /// still arrive.
 #[test]
 fn a_stalled_pipe_times_out_without_taking_the_others_along() {
@@ -192,4 +192,123 @@ fn a_stalled_pipe_times_out_without_taking_the_others_along() {
 #[test]
 fn no_pipes_give_no_results() {
     assert!(read_all(Vec::<PipeReader>::new(), &SHORT_LIMITS).is_empty());
+}
+
+/// Holds a test's writer back, so the reader is waiting when it goes on.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test writer's own thread spaces its chunks in time"
+)]
+fn pause(milliseconds: u64) {
+    std::thread::sleep(Duration::from_millis(milliseconds));
+}
+
+/// The bound is one for all pipes. The last pipe in order gives way, also
+/// one that has ended with its content already.
+#[test]
+fn pipes_over_the_bound_together_lose_the_last_and_keep_the_others() {
+    const LIMITS: ReadLimits = ReadLimits {
+        idle: Duration::from_secs(2),
+        total: Duration::from_secs(10),
+        max_bytes: 8,
+    };
+    let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (third, mut third_writer) = std::io::pipe().expect("the test makes a pipe");
+    third_writer
+        .write_all(b"cccc")
+        .expect("the pipe takes four bytes");
+    drop(third_writer);
+    let writer = std::thread::spawn(move || {
+        pause(100);
+        first_writer
+            .write_all(b"aaa")
+            .expect("the pipe takes three bytes");
+        second_writer
+            .write_all(b"bbb")
+            .expect("the pipe takes three bytes");
+    });
+
+    let reads = read_all(vec![first, second, third], &LIMITS);
+    writer.join().expect("the writer returns");
+
+    assert!(
+        matches!(
+            &reads[..],
+            [Ok(first), Ok(second), Err(ReadFailure::TooLarge { limit: 8 })]
+                if first == b"aaa" && second == b"bbb"
+        ),
+        "{reads:?}"
+    );
+}
+
+#[test]
+fn a_pipe_that_gives_way_while_open_closes_for_its_writer() {
+    const LIMITS: ReadLimits = ReadLimits {
+        idle: Duration::from_secs(2),
+        total: Duration::from_secs(10),
+        max_bytes: 8,
+    };
+    let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
+    second_writer
+        .write_all(b"bbbbbb")
+        .expect("the pipe takes six bytes");
+    let writer = std::thread::spawn(move || {
+        pause(100);
+        first_writer
+            .write_all(b"aaaaaa")
+            .expect("the pipe takes six bytes");
+        drop(first_writer);
+        pause(100);
+        second_writer.write_all(b"b")
+    });
+
+    let reads = read_all(vec![first, second], &LIMITS);
+    let after_the_end = writer.join().expect("the writer returns");
+
+    assert!(
+        matches!(
+            &reads[..],
+            [Ok(first), Err(ReadFailure::TooLarge { limit: 8 })] if first == b"aaaaaa"
+        ),
+        "{reads:?}"
+    );
+    assert_eq!(
+        after_the_end.map_err(|error| error.kind()),
+        Err(ErrorKind::BrokenPipe)
+    );
+}
+
+/// A source may serve its pipes one after another, so the later one stays
+/// silent for as long as the earlier one sends.
+#[test]
+fn a_chunk_on_any_pipe_restarts_the_idle_wait_of_all() {
+    const LIMITS: ReadLimits = ReadLimits {
+        idle: Duration::from_millis(500),
+        total: Duration::from_secs(10),
+        max_bytes: 64,
+    };
+    let (first, mut first_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (second, mut second_writer) = std::io::pipe().expect("the test makes a pipe");
+    let writer = std::thread::spawn(move || {
+        for _ in 0..8 {
+            pause(100);
+            first_writer
+                .write_all(b"a")
+                .expect("the first pipe is read");
+        }
+        drop(first_writer);
+        // A failed write means the reader gave up, which the assertion
+        // below reports.
+        second_writer.write_all(b"b")
+    });
+
+    let reads = read_all(vec![first, second], &LIMITS);
+    let second_written = writer.join().expect("the writer returns");
+
+    assert!(
+        matches!(&reads[..], [Ok(first), Ok(second)] if first == b"aaaaaaaa" && second == b"b"),
+        "{reads:?}, the second write gave {second_written:?}"
+    );
 }

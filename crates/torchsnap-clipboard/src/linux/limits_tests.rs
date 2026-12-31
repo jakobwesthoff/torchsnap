@@ -97,3 +97,20 @@ fn the_bytes_left_shrink_with_each_chunk() {
     budget.on_chunk(40, start).expect("100 bytes fit into 100");
     assert_eq!(budget.remaining_bytes(), 0);
 }
+
+/// Mutter ends an Xwayland transfer after 15 s, and a cut transfer may look
+/// like a finished one, so only that route keeps the short total.
+#[test]
+fn only_xwayland_keeps_the_total_below_mutters_cap() {
+    assert_eq!(content_read_limits(XServer::Xwayland).total, seconds(12));
+    assert_eq!(content_read_limits(XServer::Native).total, seconds(60));
+    assert_eq!(CONTENT_READ_LIMITS.total, seconds(60));
+    for limits in [
+        content_read_limits(XServer::Xwayland),
+        content_read_limits(XServer::Native),
+        CONTENT_READ_LIMITS,
+    ] {
+        assert_eq!(limits.max_bytes, 512 * 1024 * 1024);
+        assert_eq!(limits.idle, seconds(10));
+    }
+}

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use torchsnap_clipboard::{ClipboardError, DataControlClipboard, X11Clipboard};
+use torchsnap_clipboard::{ClipboardError, DataControlClipboard, X11Clipboard, XServer};
 
 use super::session::{DisplayServer, LinuxSession};
 use crate::Clipboard;
@@ -17,7 +17,7 @@ enum Route {
     /// The compositor's data-control protocol.
     DataControl,
     /// The X server, on a Wayland desktop Xwayland.
-    X11,
+    X11(XServer),
 }
 
 /// The clipboard of `session`, or `None` where nothing reaches one without
@@ -27,7 +27,7 @@ pub(super) fn from_session(session: &LinuxSession) -> Option<Arc<dyn Clipboard>>
     log::info!("this session's clipboard: {route:?}");
     match route? {
         Route::DataControl => Some(Arc::new(Backend(DataControlClipboard::new()))),
-        Route::X11 => Some(Arc::new(Backend(X11Clipboard::new()))),
+        Route::X11(server) => Some(Arc::new(Backend(X11Clipboard::new(server)))),
     }
 }
 
@@ -42,10 +42,10 @@ fn route(
             Ok(()) => Some(Route::DataControl),
             Err(error) => {
                 log::debug!("clipboard: no data-control: {error}");
-                session.x11_display.then_some(Route::X11)
+                session.x11_display.then_some(Route::X11(XServer::Xwayland))
             }
         },
-        DisplayServer::X11 => Some(Route::X11),
+        DisplayServer::X11 => Some(Route::X11(XServer::Native)),
         DisplayServer::None => None,
     }
 }

@@ -33,16 +33,27 @@ impl<P: Read> PipeRead<P> {
         matches!(self, PipeRead::Open { .. })
     }
 
-    /// Reads what the writer has written so far into an open pipe.
-    fn read_some(&mut self, chunk: &mut [u8]) {
+    /// The bytes this pipe holds for its caller.
+    fn held_bytes(&self) -> usize {
+        match self {
+            PipeRead::Open { data, .. } | PipeRead::Ended(Ok(data)) => data.len(),
+            PipeRead::Ended(Err(_)) => 0,
+        }
+    }
+
+    /// Reads what the writer has written so far into an open pipe. True
+    /// when a chunk arrived.
+    fn read_some(&mut self, chunk: &mut [u8]) -> bool {
         let PipeRead::Open { pipe, budget, data } = self else {
-            return;
+            return false;
         };
+        let mut arrived = false;
         let ended = match pipe.read(chunk) {
             Ok(0) => Some(Ok(std::mem::take(data))),
             Ok(count) => match budget.on_chunk(count, Instant::now()) {
                 Ok(()) => {
                     data.extend_from_slice(&chunk[..count]);
+                    arrived = true;
                     None
                 }
                 Err(failure) => Some(Err(failure)),
@@ -53,16 +64,37 @@ impl<P: Read> PipeRead<P> {
         if let Some(outcome) = ended {
             *self = PipeRead::Ended(outcome);
         }
+        arrived
+    }
+}
+
+/// Gives up pipes from the end of the order until the others hold at most
+/// `limit` bytes together. A pipe that gives up is closed, if it is still
+/// open, and its bytes are freed.
+fn keep_within<P: Read>(reads: &mut [PipeRead<P>], limit: usize) {
+    let mut held: usize = reads.iter().map(PipeRead::held_bytes).sum();
+    for read in reads.iter_mut().rev() {
+        if held <= limit {
+            break;
+        }
+        let bytes = read.held_bytes();
+        if bytes > 0 {
+            held -= bytes;
+            *read = PipeRead::Ended(Err(ReadFailure::TooLarge { limit }));
+        }
     }
 }
 
 /// Everything the writer writes into each pipe until it closes it, in
-/// the order of `pipes`. Each pipe has its own budget of `limits`.
+/// the order of `pipes`. `limits.max_bytes` bounds what the pipes hold
+/// together, and past it the last pipes in the order give way.
 ///
 /// The pipes are read at the same time. A source may serve the pipes of
 /// a change in any order and blocks on a pipe whose buffer is full, so
 /// reading one pipe after the other can wait on a pipe the source has
-/// not reached while it waits on us: Firefox's Copy Image did that.
+/// not reached while it waits on us: Firefox's Copy Image did that. A
+/// source may as well serve them one after another, so a chunk on any
+/// pipe restarts the idle wait of all.
 pub(crate) fn read_all<P: Read + AsFd>(
     pipes: Vec<P>,
     limits: &ReadLimits,
@@ -129,8 +161,18 @@ pub(crate) fn read_all<P: Read + AsFd>(
             }
         };
 
+        let mut arrived = false;
         for (&index, _) in open.iter().zip(readable).filter(|(_, readable)| *readable) {
-            reads[index].read_some(&mut chunk);
+            arrived |= reads[index].read_some(&mut chunk);
+        }
+        if arrived {
+            let now = Instant::now();
+            for read in &mut reads {
+                if let PipeRead::Open { budget, .. } = read {
+                    budget.restart_idle(now);
+                }
+            }
+            keep_within(&mut reads, limits.max_bytes);
         }
     }
     reads

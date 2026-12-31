@@ -15,6 +15,14 @@ the paths for files, and PNG bytes for an image; its `format()` is the
 arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
+On Linux one change holds at most 512 MiB over all its formats
+(`MAX_CHANGE_BYTES`). The formats are taken in the order text, files,
+HTML, RTF, image, and one that does not fit into what is left is missing
+from the change. Over data-control the formats arrive together, and past
+the bound the last ones are left out first, even a small one. A read
+also has a time limit, which is shorter over Xwayland: `linux/limits.rs`
+holds both.
+
 Each backend implements the `Clipboard` trait: `watch` takes a callback
 and returns a `WatchHandle`, and `write` puts contents on the clipboard
 with the marks of a `WriteMarks`: `own_write` adds the own-write
@@ -28,7 +36,8 @@ failure is a `ClipboardError`.
   wl-clipboard-rs. `check_available` fails where the compositor has
   neither.
 - `X11Clipboard` (Linux): the `CLIPBOARD` selection of an X server,
-  Xwayland's included, over x11rb. `watch` fails without the XFixes
+  Xwayland's included, over x11rb. `X11Clipboard::new` takes which of
+  the two it talks to, as an `XServer`. `watch` fails without the XFixes
   extension. A write starts a thread that owns the selection and
   serves the content until another client takes it or the
   `X11Clipboard` is dropped. `hand_off` gives that content to the

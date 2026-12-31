@@ -13,7 +13,7 @@
 
 use crate::delivery::Delivery;
 use crate::linux::formats::{Route, content_of, read_plan, write_items};
-use crate::linux::limits::{FORMAT_READ_LIMITS, HINT_READ_LIMITS, ReadFailure};
+use crate::linux::limits::{CONTENT_READ_LIMITS, HINT_READ_LIMITS, ReadFailure};
 use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
 };
@@ -240,7 +240,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
                 .unzip();
             let reads = types
                 .into_iter()
-                .zip(pipe_read::read_all(pipes, &FORMAT_READ_LIMITS))
+                .zip(pipe_read::read_all(pipes, &CONTENT_READ_LIMITS))
                 .map(|((format, mime), read)| {
                     (
                         format,

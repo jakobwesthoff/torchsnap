@@ -9,8 +9,9 @@
 /// moment returns. Never drop it while holding a lock the callback takes,
 /// nor inside the callback: both deadlock.
 ///
-/// Drop does not join the watch thread, which may sit in a read for up
-/// to 12 s; that thread ends on its own and its results go nowhere.
+/// Drop does not join the watch thread, which ends on its own. A
+/// data-control read that has begun runs on for up to 60 s and its result
+/// goes nowhere. X11 ends its read at the stop.
 #[must_use = "dropping the handle ends the watch"]
 pub struct WatchHandle {
     stop: Option<Box<dyn FnOnce() + Send>>,

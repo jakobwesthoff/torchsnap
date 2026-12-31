@@ -13,4 +13,4 @@ mod pipe_read;
 mod x11;
 
 pub use data_control::DataControlClipboard;
-pub use x11::X11Clipboard;
+pub use x11::{X11Clipboard, XServer};

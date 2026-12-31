@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::linux::formats::{Route, write_items};
+use crate::linux::limits::CONTENT_READ_LIMITS;
 use crate::{ClipContent, WriteMarks};
 use std::collections::HashMap;
 
@@ -15,6 +16,8 @@ type Answer = fn() -> Result<Vec<u8>, ReadFailure>;
 struct ScriptedOwner {
     answers: HashMap<&'static str, Answer>,
     asked: Vec<&'static str>,
+    /// How many bytes each of those conversions might take.
+    allowed: Vec<usize>,
 }
 
 impl ScriptedOwner {
@@ -22,16 +25,34 @@ impl ScriptedOwner {
         ScriptedOwner {
             answers: answers.iter().copied().collect(),
             asked: Vec::new(),
+            allowed: Vec::new(),
         }
     }
 
     fn capture(&mut self, offered: &[&str]) -> Result<Option<ClipboardChange>, CaptureEnd> {
-        capture_offer(offered, |mime, _limits| {
+        self.capture_within(offered, &CONTENT_READ_LIMITS)
+    }
+
+    /// An answer larger than its conversion may take is too large, as the
+    /// reader has it.
+    fn capture_within(
+        &mut self,
+        offered: &[&str],
+        content_limits: &ReadLimits,
+    ) -> Result<Option<ClipboardChange>, CaptureEnd> {
+        capture_offer(offered, content_limits, |mime, limits| {
             self.asked.push(mime);
-            match self.answers.get(mime) {
-                Some(answer) => answer(),
-                None => Err(ReadFailure::Refused),
+            self.allowed.push(limits.max_bytes);
+            let answer = match self.answers.get(mime) {
+                Some(answer) => answer()?,
+                None => return Err(ReadFailure::Refused),
+            };
+            if answer.len() > limits.max_bytes {
+                return Err(ReadFailure::TooLarge {
+                    limit: limits.max_bytes,
+                });
             }
+            Ok(answer)
         })
     }
 }
@@ -228,7 +249,7 @@ fn origin_read_back(marks: &WriteMarks) -> ContentOrigin {
         marks,
     );
     let offered: Vec<&str> = items.iter().map(|(mime, _)| mime.as_str()).collect();
-    capture_offer(&offered, |mime, _limits| {
+    capture_offer(&offered, &CONTENT_READ_LIMITS, |mime, _limits| {
         items
             .iter()
             .find(|(offered, _)| offered == mime)
@@ -268,4 +289,34 @@ fn the_marks_of_a_write_are_read_back() {
             ..ContentOrigin::default()
         }
     );
+}
+
+fn rtf() -> Result<Vec<u8>, ReadFailure> {
+    Ok(b"rtf!".to_vec())
+}
+
+/// The formats of one copy share its bound: each may take what the ones
+/// before it left.
+#[test]
+fn a_format_gets_what_is_left_and_a_later_smaller_one_is_kept() {
+    let ten_bytes = ReadLimits {
+        max_bytes: 10,
+        ..CONTENT_READ_LIMITS
+    };
+    let mut owner = ScriptedOwner::new(&[
+        ("text/plain", hello),
+        ("text/html", bold),
+        ("text/rtf", rtf),
+    ]);
+    assert_eq!(
+        owner
+            .capture_within(&["text/rtf", "text/html", "text/plain"], &ten_bytes)
+            .expect("the capture ends normally"),
+        plain(vec![
+            ClipContent::Text("hello".to_owned()),
+            ClipContent::Rtf("rtf!".to_owned()),
+        ])
+    );
+    assert_eq!(owner.asked, ["text/plain", "text/html", "text/rtf"]);
+    assert_eq!(owner.allowed, [10, 5, 5]);
 }

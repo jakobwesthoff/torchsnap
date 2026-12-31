@@ -49,7 +49,7 @@ mod check {
     use torchsnap_clipboard::MacClipboard;
     use torchsnap_clipboard::{ClipContent, Clipboard, ClipboardChange, WriteMarks};
     #[cfg(target_os = "linux")]
-    use torchsnap_clipboard::{DataControlClipboard, X11Clipboard};
+    use torchsnap_clipboard::{DataControlClipboard, X11Clipboard, XServer};
 
     // =====================================================================
     // Routes and commands
@@ -63,7 +63,14 @@ mod check {
                 Ok(Box::new(DataControlClipboard::new()))
             }
             #[cfg(target_os = "linux")]
-            "x11" => Ok(Box::new(X11Clipboard::new())),
+            "x11" => {
+                // A Wayland session's X server is Xwayland.
+                let server = match std::env::var_os("WAYLAND_DISPLAY") {
+                    Some(_) => XServer::Xwayland,
+                    None => XServer::Native,
+                };
+                Ok(Box::new(X11Clipboard::new(server)))
+            }
             #[cfg(target_os = "macos")]
             "mac" => Ok(Box::new(MacClipboard::new())),
             other => Err(format!("unknown route {other}").into()),
