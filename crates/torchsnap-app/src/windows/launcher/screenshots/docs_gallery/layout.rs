@@ -7,7 +7,7 @@
 use super::*;
 use torchsnap_ui_kit::components::{
     Button, ButtonKind, Fact, FactValue, Facts, badge, button, card, facts, group, spacer,
-    vertical_divider,
+    vertical_divider, whole_view_area,
 };
 use torchsnap_ui_kit::primitives::TabgroupProps;
 
@@ -76,9 +76,10 @@ fn release_summary() -> Tree {
             }),
         ],
     );
-    whole_area(kit_column(Column {
+    whole_view_area(kit_column(Column {
         gap: 20.0,
         padding: padding(28.0, 24.0),
+        fill: true,
         ..Column::new(vec![
             heading,
             text(

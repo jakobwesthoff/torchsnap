@@ -15,6 +15,7 @@ use super::*;
 use torchsnap_ui_kit::Key;
 use torchsnap_ui_kit::components::badge;
 use torchsnap_ui_kit::components::group;
+use torchsnap_ui_kit::components::whole_view_area;
 use torchsnap_ui_kit::tokens::Family;
 
 /// A state or layout of the view.
@@ -880,14 +881,10 @@ fn results(scene: DictScene) -> Tree {
         )));
     }
     let detail = detail_tree(&entries[0]);
-    let mut view = list_with_detail(ListWithDetail {
+    whole_view_area(list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(List::new("hits", line("Entries"), rows), Some(detail))
-    });
-    if let Tree::Div(root) = &mut view {
-        root.sizing.min.height = Size::Fraction(1.0);
-    }
-    view
+    }))
 }
 
 /// `marks` of the gadget's view: the badges in their long form, the

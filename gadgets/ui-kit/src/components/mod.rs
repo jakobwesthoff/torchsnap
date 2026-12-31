@@ -35,7 +35,7 @@ pub use feedback::{
 };
 pub use frames::{
     Column, GROUP_TITLE_HEIGHT, MAX_CARD_HEIGHT, MIN_CARD_HEIGHT, card, card_child_parent, column,
-    group, horizontal_divider, scroll_area, spacer, vertical_divider,
+    group, horizontal_divider, scroll_area, spacer, vertical_divider, whole_view_area,
 };
 pub use list_entry::{
     Accessory, ENTRY_ICON_BOX, ENTRY_ICON_SIZE, ENTRY_INSET, EntrySize, EntryText, ListEntry,

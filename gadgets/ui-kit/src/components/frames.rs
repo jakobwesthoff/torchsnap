@@ -237,6 +237,29 @@ pub fn column<A>(column: Column<A>) -> Primitive<A> {
     Primitive::from(column)
 }
 
+/// `content` in a view that takes the launcher's whole view area, however
+/// little it holds (ADR 49). Without it a view is as tall as its content.
+///
+/// It is shorthand for a plain `div` and nothing else, so you can write that
+/// `div` yourself. It sets:
+///
+/// - `layout.axis` to vertical, so `content` starts at the top,
+/// - `layout.align` to stretch, so `content` is as wide as the view,
+/// - `sizing.min.height` to 100 %, which asks for the whole view area.
+///
+/// Torchsnap reads that least height on the view's root only, so the `div`
+/// belongs there. Further inside a tree it does not get the launcher's area.
+///
+/// `content` fills the area only if it grows, as a
+/// [`list_with_detail`](super::list_with_detail()) does and a
+/// [`column`](column()) with `fill`. Other content stays at the top.
+pub fn whole_view_area<A>(content: Primitive<A>) -> Primitive<A> {
+    let mut area = flex(Axis::Vertical, 0.0, vec![content]);
+    area.layout.align = Align::Stretch;
+    area.sizing.min.height = Size::Fraction(1.0);
+    Primitive::from(area)
+}
+
 /// `children` in a column under `key` that takes the free height of its
 /// parent and scrolls vertically, its children as wide as it is. It is
 /// not marked for the search field: a view's author marks the one area

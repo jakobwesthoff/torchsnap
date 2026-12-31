@@ -8,7 +8,7 @@
 use super::*;
 use torchsnap_ui_kit::components::{
     Button, ButtonKind, ButtonSize, Dialog, DialogAction, EmptyState, badge, button, dialog,
-    empty_state, progress, spacer, spinner, status_line,
+    empty_state, progress, spacer, spinner, status_line, whole_view_area,
 };
 
 // =========================================================
@@ -317,15 +317,18 @@ pub(super) const EMPTY_STATE: GalleryScene =
 /// What a list shows when it has nothing: an icon, a title and a hint,
 /// centred in the view's whole area.
 fn no_results() -> Tree {
-    whole_area(kit_column(Column::new(vec![
-        spacer(),
-        empty_state(EmptyState {
-            icon: Some(hero("magnifying-glass")),
-            description: Some(line("Check the spelling or search for a shorter word.")),
-            ..EmptyState::new(line("No emoji match \"flux\""))
-        }),
-        spacer(),
-    ])))
+    whole_view_area(kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
+            spacer(),
+            empty_state(EmptyState {
+                icon: Some(hero("magnifying-glass")),
+                description: Some(line("Check the spelling or search for a shorter word.")),
+                ..EmptyState::new(line("No emoji match \"flux\""))
+            }),
+            spacer(),
+        ])
+    }))
 }
 
 // =========================================================

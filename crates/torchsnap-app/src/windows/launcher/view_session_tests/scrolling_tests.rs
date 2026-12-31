@@ -9,8 +9,11 @@ use super::support::*;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::Actions;
-use torchsnap_ui_kit::components::scroll_area;
+use torchsnap_ui_kit::components::{
+    List, ListWithDetail, list_with_detail, scroll_area, whole_view_area,
+};
 use torchsnap_ui_kit::primitives::DivProps;
+use torchsnap_ui_kit::text::Line;
 
 /// Unwrapped code of `lines` lines keyed `code`.
 fn unwrapped_code(lines: usize) -> Tree {
@@ -618,4 +621,91 @@ fn ctrl_d_moves_unwrapped_code_in_a_low_pane_by_half_its_height(cx: &mut TestApp
 
     let moves = scrolled_after(&["ctrl-d"], &launcher, cx);
     assert_eq!(moves, [("ctrl-d", 15.0)]);
+}
+
+// =========================================================
+// A list with detail in a view that takes the whole area
+// =========================================================
+
+/// The launcher on `rows` notes beside a detail of `lines` lines, in a view
+/// that takes the whole area, laid out.
+fn on_whole_area_list_with_detail(
+    rows: usize,
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, &mut VisualTestContext) {
+    let notes: Vec<Tree> = (0..rows)
+        .map(|note| {
+            let key = format!("note {note}");
+            row(&key, &key, Actions::new())
+        })
+        .collect();
+    let detail = scroll_area(
+        "detail",
+        (0..lines)
+            .map(|line| text(&format!("line {line}")))
+            .collect(),
+    )
+    .scrolled_by_search_field();
+    let view = whole_view_area(list_with_detail(ListWithDetail::new(
+        List::new("notes", Line::sanitized("notes"), notes),
+        Some(detail),
+    )));
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(checked(view)), None, None, 0));
+    settle(cx);
+    settle(cx);
+    (launcher, cx)
+}
+
+/// The height of the list's viewport, how far the list can scroll and how
+/// far it has.
+fn list_scroll(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> (f32, f32, f32) {
+    launcher.read_with(cx, |launcher, _| {
+        let handle = launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.keyboard.report.scroll_handle("view:1/#0/#0/#0/notes"))
+            .expect("the list scrolls");
+        (
+            f32::from(handle.bounds().size.height),
+            f32::from(handle.max_offset().y),
+            -f32::from(handle.offset().y),
+        )
+    })
+}
+
+#[gpui::test]
+fn a_short_list_with_detail_fills_the_whole_view_area(cx: &mut TestAppContext) {
+    let (launcher, cx) = on_whole_area_list_with_detail(2, 2, cx);
+
+    assert_eq!(area_height(cx), FULL_AREA);
+    assert_eq!(list_scroll(&launcher, cx), (FULL_AREA, 0.0, 0.0));
+    assert_eq!(detail_viewport(&launcher, cx), FULL_AREA);
+}
+
+#[gpui::test]
+fn a_long_list_with_detail_scrolls_inside_the_whole_view_area(cx: &mut TestAppContext) {
+    let (launcher, cx) = on_whole_area_list_with_detail(60, 60, cx);
+    assert_eq!(area_height(cx), FULL_AREA);
+    let (viewport, scrolls_by, _) = list_scroll(&launcher, cx);
+    assert_eq!(viewport, FULL_AREA);
+    assert!(scrolls_by > 0.0);
+    assert_eq!(detail_viewport(&launcher, cx), FULL_AREA);
+
+    for _ in 0..40 {
+        press(cx, "down");
+    }
+    settle(cx);
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("note 40"));
+    assert!(list_scroll(&launcher, cx).2 > 0.0, "the list follows");
+
+    press(cx, "ctrl-d");
+    settle(cx);
+    assert_eq!(detail_scrolled(&launcher, cx), FULL_AREA / 2.0);
+    press(cx, "ctrl-u");
+    settle(cx);
+    assert_eq!(detail_scrolled(&launcher, cx), 0.0);
 }

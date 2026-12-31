@@ -596,6 +596,29 @@ fn a_column_stacks_its_children_across_its_width_inside_its_padding() {
 }
 
 #[test]
+fn the_whole_view_area_is_the_plain_div_an_author_can_write() {
+    let content: Tree = text_node("Notes");
+    let by_hand = Tree::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            min: Dimensions {
+                width: Size::Auto,
+                height: Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![content.clone()],
+        ..DivProps::default()
+    });
+
+    assert_eq!(whole_view_area(content), by_hand);
+}
+
+#[test]
 fn a_filling_column_takes_the_free_height_and_may_get_shorter_than_its_content() {
     let tree: Tree = column(Column {
         fill: true,

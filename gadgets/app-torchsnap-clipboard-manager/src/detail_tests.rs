@@ -78,8 +78,11 @@ struct DetailParts<'t> {
 }
 
 fn detail_parts(view: &Tree) -> Option<DetailParts<'_>> {
-    let Primitive::Div(row) = view else {
-        panic!("a list with detail, got {view:?}");
+    let Primitive::Div(whole_area) = view else {
+        panic!("the whole view area, got {view:?}");
+    };
+    let [Primitive::Div(row)] = &whole_area.children[..] else {
+        panic!("a list with detail, got {:?}", whole_area.children);
     };
     let Primitive::Div(pane) = &row.children[1] else {
         panic!("the second pane is the detail");

@@ -8,7 +8,7 @@
 use super::*;
 use torchsnap_ui_kit::components::{
     EntryText, Fact, FactValue, Facts, FactsLayout, ListWithDetail, Share, facts, list_with_detail,
-    placeholder_rows, scroll_area,
+    placeholder_rows, scroll_area, whole_view_area,
 };
 use torchsnap_ui_kit::primitives::Section;
 
@@ -287,7 +287,7 @@ fn clipboard_history() -> Tree {
     });
     // The history takes the whole area however few clips it lists, as the
     // Clipboard Manager's does, which gives the pane its height.
-    whole_area(list_with_detail(ListWithDetail {
+    whole_view_area(list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(list, Some(detail))
     }))

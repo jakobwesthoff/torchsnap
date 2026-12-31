@@ -214,16 +214,6 @@ fn padding(x: f32, y: f32) -> Edges<f32> {
     }
 }
 
-/// `tree`, the view's root `div`, asking for the launcher's whole view
-/// area with a least height of 100 % (ADR 49), so a spacer in it has room
-/// to push what follows to the area's bottom or into its middle.
-fn whole_area(mut tree: Tree) -> Tree {
-    if let Primitive::Div(root) = &mut tree {
-        root.sizing.min.height = Size::Fraction(1.0);
-    }
-    tree
-}
-
 /// Unix seconds `minutes` before the moment of the rendering, plus half
 /// a minute so a relative text reads a whole number of minutes.
 fn minutes_ago(minutes: i64) -> i64 {

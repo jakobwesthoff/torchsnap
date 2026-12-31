@@ -508,17 +508,12 @@ fn results_with_detail(
     let rows = ui::RowSource::new(total, move |range| rows_of(&hits, overflow, &query, range));
     let list = ui::List::new("hits", "Entries", rows);
     let detail = shown.map(|shown| detail_tree(&shown.key, &shown.text, installed));
-    let mut view = ui::list_with_detail(ui::ListWithDetail {
+    // The hits take the whole view area, so the card keeps its height while
+    // typing changes them. The other screens are as tall as their content.
+    ui::whole_view_area(ui::list_with_detail(ui::ListWithDetail {
         share: ui::Share::TwoFifths,
         ..ui::ListWithDetail::new(list, detail)
-    });
-    // The hits take the launcher's whole view area (ADR 49), so the card
-    // keeps its height while typing changes the hits. The other screens are
-    // as tall as their content.
-    if let ui::Primitive::Div(root) = &mut view {
-        root.sizing.min.height = Size::Fraction(1.0);
-    }
-    view
+    }))
 }
 
 // =========================================================

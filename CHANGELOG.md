@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: `ui::whole_view_area` in the Rust SDK makes a view take
+  the launcher's whole view area, however little it holds. It is shorthand for
+  a `div` with a least height of 100 %.
 - Gadgets can work with content that is too large for their memory. Torchsnap
   keeps the content, called a blob, and the gadget reads it piece by piece. This
   needs no permission. In the Rust SDK it is the `blobs` module.
