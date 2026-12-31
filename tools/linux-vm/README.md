@@ -203,6 +203,9 @@ vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
   setsid nohup ./torchsnap-run >log 2>&1 </dev/null &'
 ```
 
+`vm ssh` does not return while the app runs; run it with `timeout` or
+in the background.
+
 On KDE write `WAYLAND_DISPLAY=wayland-1`. On a desktop on X11 replace
 `WAYLAND_DISPLAY=wayland-0` with `DISPLAY=:0`.
 
@@ -219,9 +222,8 @@ On GNOME, Torchsnap reads the clipboard through Xwayland and needs the
 name of that display as well. The session passes it on. Started with the
 command further up, the app runs, but the history stays empty.
 
-`vm ssh` does not return while the app runs; run it with `timeout` or
-in the background. The first start of a new profile opens the welcome,
-which cannot be closed before it finished. To skip it, stop the app, set
+The first start of a new profile opens the welcome, which cannot be
+closed before it finished. To skip it, stop the app, set
 `"welcome.seen_revision": 1` (and `"updates.automatic_checks": false`)
 in `~/ts/profile/config/app.torchsnap/settings.json`, which the app
 writes at its first start, and start again.
