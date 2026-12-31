@@ -22,7 +22,7 @@ use torchsnap_install::{
     process_uninstall_markers, submit_inputs, take_reopen_marker,
 };
 
-use torchsnap_platform::Downloads;
+use torchsnap_platform::{DownloadOrigin, Downloads};
 
 use crate::bridge::pump;
 use crate::ports::PortError;
@@ -93,14 +93,18 @@ impl ProvenanceSource for PlatformProvenance {
     /// A platform that cannot say counts as knowing nothing, so the
     /// review shows no provenance line.
     fn provenance(&self, archive: &Path) -> Option<Provenance> {
-        let origin = self.downloads.origin(archive).unwrap_or_else(|error| {
+        let DownloadOrigin {
+            download_url,
+            referrer_url,
+            downloaded_by,
+        } = self.downloads.origin(archive).unwrap_or_else(|error| {
             log::debug!("cannot read where {} came from: {error}", archive.display());
             None
         })?;
         Some(Provenance {
-            download_url: origin.download_url,
-            referrer_url: origin.referrer_url,
-            downloaded_by: origin.downloaded_by,
+            download_url,
+            referrer_url,
+            downloaded_by,
         })
     }
 }

@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The clipboard in core's types, over the service of
-//! `torchsnap-platform`, which has types of its own.
+//! `torchsnap-platform`, which has types of its own. A conversion takes a
+//! struct apart without `..`, so a new field fails to compile here until
+//! it is handed on.
 
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
@@ -28,23 +30,34 @@ pub(super) fn write(
     marks: &WriteMarks,
 ) -> platform::PlatformResult<()> {
     let contents = contents.into_iter().map(platform_content).collect();
+    let &WriteMarks {
+        own_write,
+        concealed,
+    } = marks;
     let marks = platform::WriteMarks {
-        own_write: marks.own_write,
-        concealed: marks.concealed,
+        own_write,
+        concealed,
     };
     clipboard.write(contents, &marks)
 }
 
 fn core_change(change: platform::ClipboardChange) -> ClipboardChange {
     let platform::ClipboardChange { contents, origin } = change;
+    let platform::ContentOrigin {
+        own_write,
+        concealed,
+        transient,
+        auto_generated,
+        source_app,
+    } = origin;
     ClipboardChange {
         contents: contents.into_iter().map(core_content).collect(),
         origin: ContentOrigin {
-            own_write: origin.own_write,
-            concealed: origin.concealed,
-            transient: origin.transient,
-            auto_generated: origin.auto_generated,
-            source_app: origin.source_app,
+            own_write,
+            concealed,
+            transient,
+            auto_generated,
+            source_app,
         },
     }
 }
