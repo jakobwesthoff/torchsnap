@@ -19,6 +19,7 @@
 
 pub mod app_commands;
 pub mod assets;
+pub mod blobs;
 pub mod catalog;
 pub mod clipboard;
 pub mod command;

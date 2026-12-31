@@ -713,6 +713,60 @@ pub mod requests {
     }
 }
 
+pub mod blobs {
+    pub use crate::torchsnap::host::blobs::*;
+
+    use std::rc::Rc;
+
+    /// What a fake blob reads its bytes from.
+    pub(crate) trait Content {
+        fn size_bytes(&self) -> u64;
+        fn read_at(&self, offset: u64, max_bytes: usize) -> Result<Vec<u8>, BlobError>;
+    }
+
+    impl Content for Vec<u8> {
+        fn size_bytes(&self) -> u64 {
+            self.len() as u64
+        }
+
+        fn read_at(&self, offset: u64, max_bytes: usize) -> Result<Vec<u8>, BlobError> {
+            let start = usize::try_from(offset)
+                .unwrap_or(usize::MAX)
+                .min(self.len());
+            let end = start.saturating_add(max_bytes).min(self.len());
+            Ok(self[start..end].to_vec())
+        }
+    }
+
+    /// A blob of the fake. The host's bound on the memory that blobs keep
+    /// alive is not counted here.
+    pub struct Blob {
+        content: Rc<dyn Content>,
+    }
+
+    impl Blob {
+        pub fn new(bytes: &[u8]) -> Self {
+            Self::shared(Rc::new(bytes.to_vec()))
+        }
+
+        pub(crate) fn shared(content: Rc<dyn Content>) -> Self {
+            Self { content }
+        }
+
+        pub fn size_bytes(&self) -> u64 {
+            self.content.size_bytes()
+        }
+
+        pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, BlobError> {
+            let limit = torchsnap_gadget_ui::limits::MAX_READ_BYTES;
+            if u64::from(max_bytes) > limit {
+                return Err(BlobError::TooLarge(limit));
+            }
+            self.content.read_at(offset, max_bytes as usize)
+        }
+    }
+}
+
 pub mod filesystem {
     pub use crate::torchsnap::host::filesystem::*;
 
@@ -780,7 +834,7 @@ pub mod filesystem {
     /// with `too-large`, which carries the cap.
     pub fn read(path: &str) -> Result<Vec<u8>, FsError> {
         let bytes = resolve(path)?;
-        let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+        let cap = torchsnap_gadget_ui::limits::MAX_READ_BYTES;
         if bytes.len() as u64 > cap {
             return Err(FsError::TooLarge(cap));
         }
@@ -830,7 +884,7 @@ pub mod filesystem {
         }
 
         pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, FsError> {
-            let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+            let cap = torchsnap_gadget_ui::limits::MAX_READ_BYTES;
             if u64::from(max_bytes) > cap {
                 return Err(FsError::TooLarge(cap));
             }

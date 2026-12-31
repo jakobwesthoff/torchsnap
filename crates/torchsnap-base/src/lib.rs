@@ -7,14 +7,16 @@
 //! helpers, the app directories, bounded file reads, text search, the
 //! clock, the recurring-work service, the handle
 //! of the async runtime, the records of the dev console (`console`), the
-//! settings store (`settings`), the helper processes (`helper`) and the
-//! old ids of the renamed gadgets (`renamed_gadgets`).
+//! settings store (`settings`), the helper processes (`helper`), the old ids
+//! of the renamed gadgets (`renamed_gadgets`) and the content a gadget
+//! handles without holding it (`blob`).
 //!
 //! The crate depends on no other Torchsnap host crate, only on the
 //! manifest rules of `torchsnap-gadget-manifest`.
 
 pub mod app_dirs;
 pub mod best_effort;
+pub mod blob;
 pub mod console;
 pub mod error;
 pub mod fs_read;

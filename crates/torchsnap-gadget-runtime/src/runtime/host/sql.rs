@@ -92,7 +92,8 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 
 /// How long a statement may run when no call is running, which a guest
 /// cannot reach.
-const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+pub(super) const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(60);
 
 impl GadgetState {
     /// The limits of a statement of the running call: it ends when the call

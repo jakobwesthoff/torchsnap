@@ -16,6 +16,8 @@ Amended by [59. Give gadgets batch statements, transactions and file readers](00
 
 Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
 
+Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

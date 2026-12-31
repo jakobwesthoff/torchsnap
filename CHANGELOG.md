@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Gadgets have a type for large content, the blob: Torchsnap keeps the bytes and
+  the gadget holds a handle, which it reads in pieces. It needs no permission. A
+  blob that a gadget makes from its own bytes counts against its memory. In the
+  Rust SDK it is the `blobs` module.
+
 ### Changed
 
 - The gadget API is 0.19. Gadgets built for 0.18 no longer load until they are

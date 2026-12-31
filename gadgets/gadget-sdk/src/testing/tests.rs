@@ -206,18 +206,15 @@ fn a_file_the_test_put_there_can_be_read_and_measured() {
 #[test]
 fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
     let fakes = fakes();
-    fakes.put_file("/at-cap", &vec![0; limits::MAX_FILE_READ_BYTES as usize]);
-    fakes.put_file(
-        "/over-cap",
-        &vec![0; limits::MAX_FILE_READ_BYTES as usize + 1],
-    );
+    fakes.put_file("/at-cap", &vec![0; limits::MAX_READ_BYTES as usize]);
+    fakes.put_file("/over-cap", &vec![0; limits::MAX_READ_BYTES as usize + 1]);
 
     assert_eq!(
         filesystem::read("/at-cap").expect("at the cap").len(),
-        limits::MAX_FILE_READ_BYTES as usize
+        limits::MAX_READ_BYTES as usize
     );
     match filesystem::read("/over-cap") {
-        Err(FsError::TooLarge(limit)) => assert_eq!(limit, limits::MAX_FILE_READ_BYTES),
+        Err(FsError::TooLarge(limit)) => assert_eq!(limit, limits::MAX_READ_BYTES),
         other => panic!("expected the host's too-large refusal, got {other:?}"),
     }
     // The host refuses the read only; it looks the file up without reading.
@@ -226,7 +223,7 @@ fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
         filesystem::metadata("/over-cap")
             .expect("measured")
             .size_bytes,
-        limits::MAX_FILE_READ_BYTES + 1
+        limits::MAX_READ_BYTES + 1
     );
 }
 

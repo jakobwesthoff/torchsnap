@@ -1,0 +1,164 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Blobs Test Gadget
+//
+// `search` runs one case of the `blobs` interface per query.
+// See README.md.
+// =========================================================
+
+use std::cell::RefCell;
+
+wit_bindgen::generate!({
+    path: "../../../../../gadgets/gadget-sdk/wit",
+    world: "gadget",
+    generate_all,
+});
+
+use exports::torchsnap::gadget::gadget_events::{
+    GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest,
+};
+use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
+use exports::torchsnap::gadget::query::{
+    Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse,
+};
+use torchsnap::gadget::tree::Tree;
+use torchsnap::gadget::ui_types::Effect;
+use torchsnap::host::blobs::{Blob, BlobError};
+
+struct BlobsGadget;
+
+export!(BlobsGadget);
+
+impl LifecycleGuest for BlobsGadget {
+    fn enable() -> Result<(), String> {
+        Ok(())
+    }
+
+    fn disable() {}
+}
+
+const MIB: usize = 1024 * 1024;
+
+thread_local! {
+    /// The blobs the gadget keeps open beyond a call.
+    static KEPT: RefCell<Vec<Blob>> = const { RefCell::new(Vec::new()) };
+}
+
+fn keep(blob: Blob) {
+    KEPT.with_borrow_mut(|kept| kept.push(blob));
+}
+
+fn roundtrip() {
+    let blob = Blob::new(b"0123456789");
+    assert_eq!(blob.size_bytes(), 10);
+    for (offset, max_bytes, expected) in
+        [(3, 4, "3456"), (8, 4, "89"), (10, 4, ""), (u64::MAX, 4, "")]
+    {
+        let read = blob.read_at(offset, max_bytes).expect("the blob reads");
+        assert_eq!(read, expected.as_bytes(), "{max_bytes} from {offset}");
+    }
+    let limit = 16 * MIB as u32;
+    assert!(blob.read_at(0, limit).is_ok());
+    assert!(matches!(
+        blob.read_at(0, limit + 1),
+        Err(BlobError::TooLarge(named)) if named == u64::from(limit)
+    ));
+}
+
+impl QueryGuest for BlobsGadget {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        match request.query.as_str() {
+            "roundtrip" => roundtrip(),
+            // One buffer for every blob, so the gadget's own memory holds
+            // 8 MiB and the rest of what it takes is the blobs'.
+            "hold" => {
+                let bytes = vec![0; 8 * MIB];
+                for _ in 0..8 {
+                    keep(Blob::new(&bytes));
+                }
+            }
+            "cycle" => {
+                let bytes = vec![0; 8 * MIB];
+                for _ in 0..20 {
+                    drop(Blob::new(&bytes));
+                }
+            }
+            "keep" => keep(Blob::new(b"kept")),
+            _ => {}
+        }
+        QueryResponse {
+            results: None,
+            inline: None,
+            wake_gadget: false,
+        }
+    }
+}
+
+fn on_setting_changed(_key: String, _value: String) {}
+
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    Err(format!("declares no shortcuts: {id}"))
+}
+
+fn execute(_command: String) -> Result<Vec<Effect>, String> {
+    Ok(Vec::new())
+}
+
+impl GadgetEventsGuest for BlobsGadget {
+    // Each case runs the fixture's function for it.
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
+        let mut effects = Vec::new();
+        for event in events {
+            match event {
+                GadgetEvent::Action(command) => effects.extend(execute(command)?),
+                GadgetEvent::Shortcut(id) => effects.extend(shortcut_pressed(id)?),
+                GadgetEvent::SettingChanged(change) => on_setting_changed(change.key, change.value),
+                _ => {}
+            }
+        }
+        Ok(GadgetUpdate {
+            effects,
+            subscriptions: Vec::new(),
+            wake: Vec::new(),
+            wake_gadget: false,
+        })
+    }
+
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
+        Err("gadget events are not wired yet".to_owned())
+    }
+}
+
+// The fixture has no views.
+impl exports::torchsnap::gadget::ui::Guest for BlobsGadget {
+    fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
+        Vec::new()
+    }
+
+    fn open(
+        _session: u64,
+        _request: torchsnap::gadget::ui_types::OpenRequest,
+    ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
+        Err("the fixture has no views".to_owned())
+    }
+
+    fn update(
+        _session: u64,
+        _events: Vec<torchsnap::gadget::ui_types::Event>,
+        _state: torchsnap::gadget::ui_types::HostState,
+    ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
+        Err("the fixture has no views".to_owned())
+    }
+
+    fn close(_session: u64) {}
+}

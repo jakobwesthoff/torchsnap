@@ -1,0 +1,146 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use super::*;
+
+fn bounds() -> ReadBounds {
+    ReadBounds {
+        deadline: Instant::now() + Duration::from_secs(10),
+        abort: None,
+    }
+}
+
+#[test]
+fn a_memory_blob_reads_up_to_the_bytes_asked_for_and_stops_at_its_end() {
+    let blob = MemoryBlob::new(b"0123456789".to_vec());
+
+    for (offset, max_bytes, expected) in [
+        (0, 4, "0123"),
+        (3, 4, "3456"),
+        (8, 4, "89"),
+        (10, 4, ""),
+        (11, 4, ""),
+        (u64::MAX, 4, ""),
+        (0, usize::MAX, "0123456789"),
+        (2, 0, ""),
+    ] {
+        let read = blob
+            .read_at(offset, max_bytes, &bounds())
+            .expect("memory reads");
+        assert_eq!(read, expected.as_bytes(), "{max_bytes} from {offset}");
+    }
+}
+
+#[test]
+fn a_memory_blob_holds_its_bytes() {
+    let blob = MemoryBlob::new(vec![0; 5]);
+
+    assert_eq!((blob.size_bytes(), blob.held_bytes()), (5, 5));
+}
+
+/// A blob of `size` bytes, each the low byte of its offset, whose read
+/// number `fails_at` answers with `failure`.
+struct Pieces {
+    size: u64,
+    fails: Option<(usize, fn() -> BlobError)>,
+    asked: Mutex<Vec<(u64, usize)>>,
+}
+
+impl Blob for Pieces {
+    fn size_bytes(&self) -> u64 {
+        self.size
+    }
+
+    fn held_bytes(&self) -> u64 {
+        0
+    }
+
+    fn read_at(
+        &self,
+        offset: u64,
+        max_bytes: usize,
+        _bounds: &ReadBounds,
+    ) -> Result<Vec<u8>, BlobError> {
+        let mut asked = self.asked.lock().expect("no test thread panicked");
+        asked.push((offset, max_bytes));
+        if let Some((at, failure)) = self.fails
+            && at == asked.len()
+        {
+            return Err(failure());
+        }
+        let end = self.size.min(offset.saturating_add(max_bytes as u64));
+        Ok((offset..end).map(|at| at as u8).collect())
+    }
+}
+
+fn pieces(size: u64, fails: Option<(usize, fn() -> BlobError)>) -> Pieces {
+    Pieces {
+        size,
+        fails,
+        asked: Mutex::default(),
+    }
+}
+
+#[test]
+fn read_all_joins_the_pieces() {
+    let size = 2 * PIECE_BYTES as u64 + 3;
+    let blob = pieces(size, None);
+
+    let content = read_all(&blob, &bounds()).expect("every read answers");
+
+    assert_eq!(content.len() as u64, size);
+    assert!(
+        content
+            .iter()
+            .enumerate()
+            .all(|(at, byte)| *byte == at as u8)
+    );
+    let asked = blob.asked.lock().expect("no test thread panicked");
+    assert_eq!(asked.len(), 3);
+}
+
+#[test]
+fn read_all_of_an_empty_blob_is_empty() {
+    let content = read_all(&pieces(0, None), &bounds()).expect("nothing to read");
+
+    assert!(content.is_empty());
+}
+
+#[test]
+fn read_all_passes_a_failed_read_on() {
+    let gone = read_all(
+        &pieces(3 * PIECE_BYTES as u64, Some((2, || BlobError::Gone))),
+        &bounds(),
+    );
+    let stopped = read_all(
+        &pieces(3 * PIECE_BYTES as u64, Some((1, || BlobError::Stopped))),
+        &bounds(),
+    );
+
+    assert!(matches!(gone, Err(BlobError::Gone)), "{gone:?}");
+    assert!(matches!(stopped, Err(BlobError::Stopped)), "{stopped:?}");
+}
+
+#[test]
+fn read_all_fails_when_a_blob_ends_before_its_size() {
+    struct Short;
+    impl Blob for Short {
+        fn size_bytes(&self) -> u64 {
+            4
+        }
+        fn held_bytes(&self) -> u64 {
+            0
+        }
+        fn read_at(&self, _: u64, _: usize, _: &ReadBounds) -> Result<Vec<u8>, BlobError> {
+            Ok(Vec::new())
+        }
+    }
+
+    let read = read_all(&Short, &bounds());
+
+    assert!(matches!(read, Err(BlobError::Failed(_))), "{read:?}");
+}

@@ -107,7 +107,7 @@ fn a_reader_keeps_the_file_it_opened_when_the_path_gets_other_content() {
 #[test]
 fn a_read_of_more_than_the_cap_is_refused_with_the_cap() {
     let reader = reader_of("/tree/words", b"abc");
-    let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+    let cap = torchsnap_gadget_ui::limits::MAX_READ_BYTES;
     let most = u32::try_from(cap).expect("the cap fits a u32");
 
     assert_eq!(reader.read_at(0, most).expect("exactly the cap"), b"abc");
@@ -117,7 +117,7 @@ fn a_read_of_more_than_the_cap_is_refused_with_the_cap() {
 #[test]
 fn a_file_longer_than_a_whole_read_may_be_opened() {
     let fakes = crate::testing::fakes();
-    let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+    let cap = torchsnap_gadget_ui::limits::MAX_READ_BYTES;
     fakes.put_file(
         "/tree/big",
         &vec![0u8; usize::try_from(cap).expect("fits") + 1],

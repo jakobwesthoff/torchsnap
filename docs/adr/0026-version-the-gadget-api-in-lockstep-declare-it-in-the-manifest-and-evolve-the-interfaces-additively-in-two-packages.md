@@ -22,6 +22,8 @@ Amended by [75. Watch and write the clipboard of macOS and Linux through one pla
 
 Amended by [96. Name where an icon comes from by its type on the wire, in the manifest and in the host](0096-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md)
 
+Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md)
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

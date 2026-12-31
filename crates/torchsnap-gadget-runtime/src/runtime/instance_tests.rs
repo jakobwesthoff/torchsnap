@@ -107,6 +107,15 @@ fn a_turn_off_is_named_over_the_time_limit() {
 }
 
 #[test]
+fn a_gadget_that_holds_too_much_in_blobs_is_named() {
+    let state = state_in_a_quick_call();
+
+    let hit = bound_hit(&state, &bounds_of_a_quick_call(), &BlobBound::Held.into());
+
+    assert_eq!(hit.as_deref(), Some("holds more than 1024 MiB of blobs"));
+}
+
+#[test]
 fn a_retired_report_takes_the_note_of_a_call_that_never_ends() {
     let notes = Arc::new(GadgetStatusStore::default());
     let (report, _collector) = report_on(&notes);

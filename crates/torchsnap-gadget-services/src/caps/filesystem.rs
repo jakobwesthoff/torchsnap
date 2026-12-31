@@ -42,7 +42,7 @@ use torchsnap_base::fs_read::{self, FileReadError};
 use torchsnap_base::paths::{PathResolver, Platform, is_for_other_system};
 use torchsnap_base::time::unix_ms;
 use torchsnap_gadget_manifest::PermissionError;
-use torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+use torchsnap_gadget_ui::limits::MAX_READ_BYTES;
 
 // =========================================================
 // Error type
@@ -137,9 +137,9 @@ impl OpenedFile {
     /// would not take either when it passes the read cap: the same limit
     /// applies to one part. Fewer bytes only at the end of the file.
     pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, FilesystemCapError> {
-        if u64::from(max_bytes) > MAX_FILE_READ_BYTES {
+        if u64::from(max_bytes) > MAX_READ_BYTES {
             return Err(FilesystemCapError::TooLarge {
-                limit: MAX_FILE_READ_BYTES,
+                limit: MAX_READ_BYTES,
             });
         }
         let max = usize::try_from(max_bytes).expect("a read is at most the cap, which fits");
@@ -350,7 +350,7 @@ impl FilesystemCap {
     ) -> Result<Vec<u8>, FilesystemCapError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
-            fs_read::read_regular_file(&canonical, MAX_FILE_READ_BYTES, refuse_dataless).map_err(
+            fs_read::read_regular_file(&canonical, MAX_READ_BYTES, refuse_dataless).map_err(
                 |error| match error {
                     FileReadError::NotRegular => FilesystemCapError::NotAFile,
                     FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },

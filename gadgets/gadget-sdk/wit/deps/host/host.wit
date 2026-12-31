@@ -7,7 +7,7 @@
 /// `website-metadata`, `app-commands`, `system-actions`, `dark-mode` and
 /// `launchables` are gated by the gadget's manifest: a gadget that imports one
 /// without its grant is refused at load. `logging`, `platform`, `assets`,
-/// `requests`, `settings` and `frecency` are open to every gadget.
+/// `requests`, `settings`, `frecency` and `blobs` are open to every gadget.
 package torchsnap:host@0.19.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
@@ -1184,5 +1184,37 @@ interface command {
   /// the host holds none: already taken, or the call that delivered the
   /// event has returned.
   take: func(request: request-id) -> option<result<command-result, command-error>>;
+}
+
+/// ─── Large content ──────────────────────────────────────
+/// Content that a gadget handles without holding it: the host keeps the
+/// bytes and the gadget holds a handle, which it reads in pieces and passes
+/// on to other interfaces.
+///
+/// Ungated: a gadget gets bytes it could not reach otherwise only from the
+/// interface that hands out the blob.
+interface blobs {
+  /// Why a read gave no bytes.
+  variant blob-error {
+    /// The content can no longer be read.
+    gone,
+    /// `max-bytes` is over the limit of a read, which the number names.
+    too-large(u64),
+    other(string),
+  }
+
+  /// A handle to content. Dropping it lets the host free what it held.
+  resource blob {
+    /// A blob of bytes the gadget has, for small content. The bytes count
+    /// against the gadget's memory until the blob is dropped, and a gadget
+    /// past its memory limit is stopped. At most 48 MiB, as for all data of
+    /// one call.
+    constructor(bytes: list<u8>);
+    /// The length of the content in bytes.
+    size-bytes: func() -> u64;
+    /// Up to `max-bytes` bytes from `offset`, at most 16 MiB: fewer only at
+    /// the end of the content, and none at or past it.
+    read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, blob-error>;
+  }
 }
 

@@ -80,6 +80,7 @@ mod stdout_tests;
 pub use cached_component::CachedComponent;
 pub use compiler::{Compiler, check_compiler};
 pub use engine::WasmRuntime;
+pub use host::blobs::BlobEntry;
 pub use host::fs::FileReaderEntry;
 pub use host::sql::{SqlConfig, SqlHandleEntry, TransactionEntry};
 pub use instance::WasmGadgetInstance;

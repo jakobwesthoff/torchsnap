@@ -194,6 +194,17 @@ fn settings_and_frecency_need_no_permission() {
 }
 
 #[test]
+fn blobs_need_no_permission() {
+    let imports = [versioned("torchsnap:host/blobs@TRACK.0")];
+    validate_imports(
+        imports.iter().map(String::as_str),
+        &ProvisionedCaps::default(),
+        &gid("g"),
+    )
+    .expect("a gadget uses blobs without a grant");
+}
+
+#[test]
 fn unknown_interface_is_not_provisioned() {
     let (caps, _dir) = full_caps();
     assert!(!is_provisioned("invented-interface", &caps));

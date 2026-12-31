@@ -32,6 +32,7 @@ wasmtime::component::bindgen!({
         "torchsnap:host/sql-storage.sql-handle": super::runtime::SqlHandleEntry,
         "torchsnap:host/sql-storage.transaction": super::runtime::TransactionEntry,
         "torchsnap:host/filesystem.file-reader": super::runtime::FileReaderEntry,
+        "torchsnap:host/blobs.blob": super::runtime::BlobEntry,
     },
     // Opening a handle can fail when the gadget holds more than the
     // resource table takes. The WIT function has no error case, so the
@@ -51,8 +52,11 @@ wasmtime::component::bindgen!({
         "torchsnap:host/sql-storage.[method]sql-handle.begin": trappable,
         "torchsnap:host/sql-storage.[method]transaction.commit": trappable,
         "torchsnap:host/sql-storage.[method]transaction.rollback": trappable,
-        // The resource table may be full, which ends the call as it does
-        // for a SQL handle.
+        // The constructor ends the call when the resource table is full or
+        // the gadget's memory budget has no room. A read the call's limit
+        // stops ends it like any call past its limit.
+        "torchsnap:host/blobs.[constructor]blob": trappable,
+        "torchsnap:host/blobs.[method]blob.read-at": trappable,
         "torchsnap:host/filesystem.open-read": trappable,
         // Taking a pick puts its reader in the same table.
         "torchsnap:host/filesystem.take-pick-file": trappable,

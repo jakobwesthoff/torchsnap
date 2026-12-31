@@ -67,6 +67,11 @@ pub struct GadgetState {
     /// The reps of the file readers the guest holds open, drained with the
     /// SQL handles when the instance ends.
     pub(crate) file_reader_reps: Vec<u32>,
+    /// The reps of the blobs the guest holds, drained when the instance
+    /// ends.
+    pub(crate) blob_reps: Vec<u32>,
+    /// The host memory that the handed-over blobs of `blob_reps` keep alive.
+    pub(crate) held_blob_bytes: u64,
     /// The reps of the transactions the guest holds, drained before the
     /// connection is closed.
     pub(crate) transaction_reps: Vec<u32>,
@@ -128,6 +133,8 @@ impl GadgetState {
             sql_handle_reps: Vec::new(),
             file_reader_reps: Vec::new(),
             transaction_reps: Vec::new(),
+            blob_reps: Vec::new(),
+            held_blob_bytes: 0,
             limiter: GuestLimiter::new(limits),
             budget: CallBudget::new(limits.tick),
             requests: None,

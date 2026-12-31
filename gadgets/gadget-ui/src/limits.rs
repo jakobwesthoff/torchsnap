@@ -5,8 +5,9 @@
 //! The sizes the host allows a gadget's calls. The host enforces them, and
 //! the SDK's test fakes hold a gadget's tests to the same values.
 
-/// The longest file a gadget's `filesystem` read returns.
-pub const MAX_FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
+/// The most one read gives a gadget: the longest file `filesystem.read`
+/// returns, and the most `file-reader.read-at` and `blob.read-at` take.
+pub const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The longest HTTP response body a gadget's request brings in. A
 /// request's `max-body-bytes` can lower it, never raise it.

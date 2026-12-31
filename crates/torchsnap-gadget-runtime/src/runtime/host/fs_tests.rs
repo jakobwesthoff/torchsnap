@@ -252,7 +252,7 @@ async fn a_reader_asked_for_more_than_the_cap_gets_too_large() {
         .expect_err("too many bytes");
 
     assert!(
-        matches!(error, Wit::TooLarge(limit) if limit == torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES),
+        matches!(error, Wit::TooLarge(limit) if limit == torchsnap_gadget_ui::limits::MAX_READ_BYTES),
         "{error:?}"
     );
     assert_eq!(failures(&collector, "gadget.cap.filesystem").len(), 1);

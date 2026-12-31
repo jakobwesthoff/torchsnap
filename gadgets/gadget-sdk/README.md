@@ -40,6 +40,10 @@ instead, and a gadget awaits them inside a task (`Cmd::task`). The SDK's
 small executor runs the task and polls it again whenever the host
 reports that a request it waits on has finished.
 
+Content that is too large for a gadget to hold has a type of its own,
+`blobs::Blob`. The host keeps the bytes and the gadget holds a handle,
+which it reads in pieces, or like a file through `reader()`.
+
 The `testing` feature replaces the host with fakes. A gadget turns it on
 in its `[dev-dependencies]`, and its tests then run on your own machine.
 The fakes read the gadget's manifest with the host's own parser and

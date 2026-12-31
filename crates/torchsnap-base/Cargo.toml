@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service, the async runtime handle, the dev console's records with the record! macro, the settings store with its typed keys and change notifier, and the helper processes with their supervisor"
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service, the async runtime handle, the dev console's records with the record! macro, the settings store with its typed keys and change notifier, the helper processes with their supervisor, and the blob, content a gadget handles without holding it"
 
 [features]
 # For the tests of crates that depend on this one: `recurring::ManualTime`,

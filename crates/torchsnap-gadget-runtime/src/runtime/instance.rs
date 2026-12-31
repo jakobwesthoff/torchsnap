@@ -26,9 +26,10 @@ use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
+use super::host::blobs::BlobBound;
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp, timer_thread};
-use super::limits::{CallClass, GuestExport};
+use super::limits::{CallClass, GuestExport, MAX_HELD_BLOB_BYTES};
 use super::requests::{RequestAccess, RequestOwner, RequestTable, request_thread};
 use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
@@ -290,9 +291,11 @@ impl WasmGadgetInstance {
                 );
             }
 
-            // The readers close here: the places of the gadget's open readers
-            // are the cap's, which the next instance uses too. The
+            // The guest's blobs go here, so the host frees what they kept
+            // alive. The readers close here: the places of the gadget's open
+            // readers are the cap's, which the next instance uses too. The
             // transactions go before the connection: their entries hold it.
+            state.drain_blobs();
             state.drain_file_readers();
             state.drain_transactions();
 
@@ -452,6 +455,22 @@ pub(super) fn bound_hit(
     if let Some(memory) = error.downcast_ref::<torchsnap_storage::SqlMemoryBound>() {
         return Some(memory.to_string());
     }
+    let past_memory = || {
+        format!(
+            "grew past its memory limit of {} MiB",
+            bounds.memory_bytes / (1024 * 1024)
+        )
+    };
+    match error.downcast_ref::<BlobBound>() {
+        Some(BlobBound::Memory) => return Some(past_memory()),
+        Some(BlobBound::Held) => {
+            return Some(format!(
+                "holds more than {} MiB of blobs",
+                MAX_HELD_BLOB_BYTES / (1024 * 1024)
+            ));
+        }
+        None => {}
+    }
     match error.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::Interrupt) if state.budget.aborted() => {
             Some("was stopped because the gadget was turned off".to_owned())
@@ -460,10 +479,9 @@ pub(super) fn bound_hit(
             "ran longer than its time limit of {}",
             describe_duration(bounds.time_limit)
         )),
-        Some(wasmtime::Trap::UnreachableCodeReached) if state.limiter.denied() => Some(format!(
-            "grew past its memory limit of {} MiB",
-            bounds.memory_bytes / (1024 * 1024)
-        )),
+        Some(wasmtime::Trap::UnreachableCodeReached) if state.limiter.denied() => {
+            Some(past_memory())
+        }
         _ => None,
     }
 }

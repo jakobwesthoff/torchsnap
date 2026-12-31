@@ -896,19 +896,19 @@ async fn a_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused() {
     let over = dir.join("over.dat");
     std::fs::File::create(&at_cap)
         .expect("create")
-        .set_len(MAX_FILE_READ_BYTES)
+        .set_len(MAX_READ_BYTES)
         .expect("extend");
     std::fs::File::create(&over)
         .expect("create")
-        .set_len(MAX_FILE_READ_BYTES + 1)
+        .set_len(MAX_READ_BYTES + 1)
         .expect("extend");
 
     let bytes = read(&cap, &at_cap).expect("a file at the cap");
     let refused = read(&cap, &over);
 
-    assert_eq!(bytes.len() as u64, MAX_FILE_READ_BYTES);
+    assert_eq!(bytes.len() as u64, MAX_READ_BYTES);
     assert!(
-        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_FILE_READ_BYTES),
+        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_READ_BYTES),
         "{refused:?}"
     );
 }
@@ -933,7 +933,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
     let over = dir.join("over.dat");
     std::fs::File::create(&over)
         .expect("create")
-        .set_len(MAX_FILE_READ_BYTES + 1)
+        .set_len(MAX_READ_BYTES + 1)
         .expect("extend");
 
     let not_regular = read(&cap, &folder).expect_err("a directory");
@@ -941,7 +941,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
 
     match (not_regular, too_large) {
         (FilesystemCapError::NotAFile, FilesystemCapError::TooLarge { limit }) => {
-            assert_eq!(limit, MAX_FILE_READ_BYTES);
+            assert_eq!(limit, MAX_READ_BYTES);
         }
         other => panic!("expected not-a-file and too-large, got {other:?}"),
     }
@@ -977,13 +977,13 @@ async fn a_reader_asked_for_more_than_a_read_may_return_is_refused_with_the_limi
     let file = dir.join("words.dat");
     std::fs::write(&file, b"abc").expect("write");
     let reader = open(&cap, &file).expect("opens");
-    let most = u32::try_from(MAX_FILE_READ_BYTES).expect("the cap fits a u32");
+    let most = u32::try_from(MAX_READ_BYTES).expect("the cap fits a u32");
 
     assert_eq!(reader.read_at(0, most).expect("exactly the cap"), b"abc");
     let refused = reader.read_at(0, most + 1);
 
     assert!(
-        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_FILE_READ_BYTES),
+        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_READ_BYTES),
         "{refused:?}"
     );
 }
@@ -995,13 +995,13 @@ async fn a_file_longer_than_a_whole_read_may_be_opened_and_read_in_parts() {
     let file = dir.join("big.dat");
     std::fs::File::create(&file)
         .expect("create")
-        .set_len(MAX_FILE_READ_BYTES + 1)
+        .set_len(MAX_READ_BYTES + 1)
         .expect("extend");
 
     let reader = open(&cap, &file).expect("a file past the whole-read cap opens");
 
-    assert_eq!(reader.size(), MAX_FILE_READ_BYTES + 1);
-    assert_eq!(reader.read_at(MAX_FILE_READ_BYTES, 10).expect("reads"), [0]);
+    assert_eq!(reader.size(), MAX_READ_BYTES + 1);
+    assert_eq!(reader.read_at(MAX_READ_BYTES, 10).expect("reads"), [0]);
 }
 
 #[cfg(unix)]

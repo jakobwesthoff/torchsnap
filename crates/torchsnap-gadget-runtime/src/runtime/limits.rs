@@ -27,6 +27,11 @@ use wasmtime::ResourceLimiter;
 /// deadline the quit shares between all gadgets: one promise (ADR 44).
 pub const TEARDOWN_LIMIT: Duration = Duration::from_secs(10);
 
+/// The most host memory the blobs that services hand to one instance may
+/// keep alive. One full copy that a task still stores and one more that was
+/// just taken.
+pub const MAX_HELD_BLOB_BYTES: u64 = 1024 * 1024 * 1024;
+
 /// The bounds a runtime puts on every gadget instance it builds.
 #[derive(Clone, Debug)]
 pub struct GuestLimits {
@@ -141,8 +146,13 @@ impl GuestLimiter {
         self.denied = false;
     }
 
+    /// Give back what [`Self::charge`] took for something the host freed.
+    pub(super) fn release(&mut self, bytes: usize) {
+        self.used = self.used.saturating_sub(bytes);
+    }
+
     /// Charge `bytes` to the budget, or refuse and remember the refusal.
-    fn charge(&mut self, bytes: usize) -> bool {
+    pub(super) fn charge(&mut self, bytes: usize) -> bool {
         match self.used.checked_add(bytes) {
             Some(total) if total <= self.budget => {
                 self.used = total;
