@@ -275,6 +275,7 @@ impl ClipboardGate {
                     },
                 )),
             )),
+            clipboard_watch: defaults.clipboard_watch.clone(),
             sql_storage: defaults.sql_storage.clone(),
             website_metadata: defaults.website_metadata.clone(),
             icon_cache: defaults.icon_cache.clone(),

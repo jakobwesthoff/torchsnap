@@ -131,6 +131,10 @@ impl Fixture {
         Arc::clone(&self.services) as Arc<dyn HostServices>
     }
 
+    pub(super) fn clipboard_watch(&self) -> Arc<ClipboardWatchService> {
+        Arc::clone(&self.host.clipboard_watch)
+    }
+
     pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
         self.add_gadget_of_kind(gadget, GadgetSourceKind::Builtin);
     }

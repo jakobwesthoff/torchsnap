@@ -30,6 +30,7 @@ max-size = "512 MiB"
 [permissions]
 website-metadata = true
 clipboard = true
+clipboard-watch = true
 app-icons = true
 path-resolver = true
 inline-view = true

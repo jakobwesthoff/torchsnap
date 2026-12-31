@@ -66,6 +66,7 @@
         "command": { "type": "array of table", "required": false },
         "website-metadata": { "type": "boolean", "required": false },
         "clipboard": { "type": "boolean", "required": false },
+        "clipboard-watch": { "type": "boolean", "required": false },
         "app-icons": { "type": "boolean", "required": false },
         "path-resolver": { "type": "boolean", "required": false },
         "inline-view": { "type": "boolean", "required": false },

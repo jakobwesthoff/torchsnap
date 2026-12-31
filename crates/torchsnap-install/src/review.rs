@@ -55,6 +55,8 @@ pub enum Permission {
         pattern: String,
     },
     Clipboard,
+    /// Hearing of every copy the user makes, with its content.
+    ClipboardWatch,
     WebsiteMetadata,
     /// Its own database, which may grow to `max_bytes`.
     SqlStorage {
@@ -210,6 +212,7 @@ fn declared_permissions(
     let flag = |pick: fn(&PermissionsDef) -> bool| declared.is_some_and(pick);
     let flags = [
         (flag(|d| d.clipboard), Permission::Clipboard),
+        (flag(|d| d.clipboard_watch), Permission::ClipboardWatch),
         (flag(|d| d.website_metadata), Permission::WebsiteMetadata),
         (
             database_bytes.is_some(),
@@ -346,6 +349,9 @@ pub fn private_place(origin: &str) -> Option<PrivatePlace> {
 pub fn severity(permission: &Permission) -> Severity {
     match permission {
         Permission::Command { .. } | Permission::OpenerOpenPath => Severity::Warning,
+        // What the user copies in other apps can hold anything, passwords
+        // among it.
+        Permission::ClipboardWatch => Severity::Warning,
         Permission::HttpOrigin { origin } if origin == "*" => Severity::Warning,
         // An origin that names a private destination reaches a service
         // on this machine or the local network, past what other origins

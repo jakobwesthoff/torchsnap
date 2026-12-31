@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use torchsnap_base::app_dirs::{AppDirs, gadget_database_path, gadget_home_dir};
 use torchsnap_base::paths::PlatformPaths;
+use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
@@ -1046,6 +1047,8 @@ pub struct GadgetHost {
     /// The calls into the system: what the capabilities of a gadget use and
     /// where the effects of its actions and shortcuts go.
     services: Arc<dyn HostServices>,
+    /// The one watch of the clipboard that the gadgets share.
+    clipboard_watch: Arc<ClipboardWatchService>,
     entry_store: EntryStore,
 
     watched_keys: HashSet<String>,
@@ -1157,6 +1160,7 @@ impl GadgetHost {
             slots: Vec::new(),
             store,
             frecency,
+            clipboard_watch: ClipboardWatchService::new(Arc::clone(&services)),
             services,
             entry_store: EntryStore::new(),
             watched_keys: HashSet::new(),
@@ -1414,6 +1418,7 @@ impl GadgetHost {
         requests: &[torchsnap_gadget_services::caps::CapRequest],
         ctx: &ProvisioningContext,
         services: &Arc<dyn HostServices>,
+        clipboard_watch: &Arc<ClipboardWatchService>,
         source_path: Option<&std::path::Path>,
         console: &Log,
     ) -> anyhow::Result<Arc<torchsnap_gadget_services::caps::ProvisionedCaps>> {
@@ -1495,6 +1500,12 @@ impl GadgetHost {
                         move |contents, marks| services.write_clipboard(contents, marks),
                     ))));
                 }
+                CapRequest::ClipboardWatch => {
+                    caps.clipboard_watch = Some(Arc::new(ClipboardWatchCap::new(
+                        Arc::clone(clipboard_watch),
+                        gadget_id.clone(),
+                    )));
+                }
                 CapRequest::WebsiteMetadata => {
                     caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::clone(
                         &ctx.metadata_service,
@@ -1574,6 +1585,7 @@ impl GadgetHost {
             &requests,
             ctx,
             &self.services,
+            &self.clipboard_watch,
             source_path,
             &self.console,
         )

@@ -125,6 +125,7 @@ const EVERYTHING: &str = r#"
         [permissions]
         website-metadata = true
         clipboard = true
+        clipboard-watch = true
         app-icons = true
         path-resolver = true
         inline-view = true
@@ -231,6 +232,7 @@ fn every_permission_becomes_its_own_item() {
                 pattern: "${home}/.config/weather/*".to_string()
             },
             &Permission::Clipboard,
+            &Permission::ClipboardWatch,
             &Permission::WebsiteMetadata,
             &Permission::SqlStorage {
                 max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
@@ -454,6 +456,7 @@ fn severity_follows_the_documented_rules() {
             Severity::Notice,
         ),
         (Permission::Clipboard, Severity::Notice),
+        (Permission::ClipboardWatch, Severity::Warning),
         (Permission::WebsiteMetadata, Severity::Notice),
         (
             Permission::SqlStorage {
@@ -530,6 +533,30 @@ fn a_fresh_install_marks_every_item_added() {
     let (items, removed) = permission_items(&manifest("1.0.0", EVERYTHING), None);
 
     assert!(items.iter().all(|item| item.change == Change::Added));
+    assert!(removed.is_empty());
+}
+
+#[test]
+fn a_version_that_adds_the_clipboard_watch_shows_it_as_added() {
+    let previous = manifest("1.0.0", "[permissions]\nclipboard = true");
+    let incoming = manifest(
+        "2.0.0",
+        "[permissions]\nclipboard = true\nclipboard-watch = true",
+    );
+
+    let (items, removed) = permission_items(&incoming, Some(&previous));
+
+    let changes: Vec<_> = items
+        .iter()
+        .map(|item| (&item.permission, item.change))
+        .collect();
+    assert_eq!(
+        changes,
+        vec![
+            (&Permission::Clipboard, Change::Unchanged),
+            (&Permission::ClipboardWatch, Change::Added),
+        ]
+    );
     assert!(removed.is_empty());
 }
 

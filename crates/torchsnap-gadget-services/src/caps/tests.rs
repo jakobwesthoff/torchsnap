@@ -24,6 +24,7 @@ fn a_default_grants_no_capability() {
         app_commands,
         system_actions,
         dark_mode,
+        clipboard_watch,
         launchables,
     } = ProvisionedCaps::default();
 
@@ -41,6 +42,7 @@ fn a_default_grants_no_capability() {
     assert!(app_commands.is_none());
     assert!(system_actions.is_none());
     assert!(dark_mode.is_none());
+    assert!(clipboard_watch.is_none());
     assert!(launchables.is_none());
 }
 

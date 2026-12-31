@@ -345,6 +345,26 @@ fn the_system_actions_key_asks_for_the_actions_it_names() {
 }
 
 #[test]
+fn the_clipboard_watch_is_asked_for_only_when_the_key_is_true() {
+    for (tail, asked) in [
+        ("\n[permissions]\nclipboard-watch = true\n", true),
+        ("\n[permissions]\nclipboard-watch = false\n", false),
+        ("\n[permissions]\nclipboard = true\n", false),
+        ("", false),
+    ] {
+        let requests = requests_for_manifest(tail);
+        assert_eq!(
+            requests.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::ClipboardWatch
+            )),
+            asked,
+            "{tail:?}"
+        );
+    }
+}
+
+#[test]
 fn dark_mode_is_asked_for_only_when_the_key_is_true() {
     for (tail, asked) in [
         ("\n[permissions]\ndark-mode = true\n", true),

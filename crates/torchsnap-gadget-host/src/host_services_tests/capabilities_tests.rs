@@ -9,7 +9,9 @@ use super::support::*;
 use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::CapRequest;
-use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, ClipboardChange, ContentOrigin, WriteMarks,
+};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, dirs_below};
 
 // =========================================================
@@ -30,6 +32,7 @@ fn the_clipboard_cap_writes_through_the_services() {
         &[CapRequest::Clipboard],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -59,6 +62,7 @@ fn a_clipboard_failure_carries_the_services_message() {
         &[CapRequest::Clipboard],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -96,6 +100,7 @@ async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_gr
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -128,6 +133,7 @@ async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -165,6 +171,7 @@ async fn the_filesystem_cap_keeps_out_of_torchsnaps_own_directories() {
         }],
         &context,
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -197,6 +204,7 @@ fn the_app_commands_cap_runs_the_granted_commands_through_the_services() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -221,6 +229,7 @@ fn the_system_actions_cap_starts_the_granted_actions_through_the_services() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -249,6 +258,7 @@ fn the_opener_cap_opens_through_the_services_within_its_permissions() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -304,6 +314,7 @@ fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -346,6 +357,7 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
         }],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -401,6 +413,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
             }],
             &context,
             &fixture.services(),
+            &fixture.clipboard_watch(),
             None,
             &Collector::new(false).log(),
         )
@@ -440,6 +453,7 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
         &[CapRequest::Settings],
         &fixture.context(),
         &fixture.services(),
+        &fixture.clipboard_watch(),
         None,
         &Collector::new(false).log(),
     )
@@ -452,4 +466,45 @@ fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
             .get::<u32>("fontSize"),
         Some(14)
     );
+}
+
+#[test]
+fn the_clipboard_watch_cap_hears_of_copies_through_the_services() {
+    let fixture = fixture();
+    let service = fixture.clipboard_watch();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("notes"),
+        &[CapRequest::ClipboardWatch],
+        &fixture.context(),
+        &fixture.services(),
+        &service,
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+    let cap = caps.clipboard_watch.as_ref().expect("clipboard watch cap");
+    let (told, numbers) = std::sync::mpsc::channel();
+
+    let subscription = cap.subscribe(
+        None,
+        Arc::new(move |number| {
+            told.send(number).expect("the test listens");
+        }),
+    );
+    assert!(
+        fixture
+            .services
+            .wait_until_watching(true, std::time::Duration::from_secs(10)),
+        "no watch"
+    );
+    fixture.services.copy(ClipboardChange {
+        contents: vec![ClipContent::Text("copied".to_owned())],
+        origin: ContentOrigin::default(),
+    });
+
+    let number = numbers.try_recv().expect("the gadget is told");
+    assert!(cap.take().is_some(), "the copy waits for the gadget");
+    cap.settle(number);
+    assert!(cap.take().is_none());
+    drop(subscription);
 }

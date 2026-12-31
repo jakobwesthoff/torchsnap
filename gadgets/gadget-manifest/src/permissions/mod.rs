@@ -86,6 +86,10 @@ pub struct PermissionsDef {
     /// `permissions.clipboard` — opt-in for clipboard write.
     #[serde(default)]
     pub clipboard: bool,
+    /// `permissions.clipboard-watch`: opt-in for hearing of every copy the
+    /// user makes, in any app, through the `clipboard-watch` import.
+    #[serde(default, rename = "clipboard-watch")]
+    pub clipboard_watch: bool,
     /// `permissions.app-icons` — opt-in for the icons of installed apps.
     #[serde(default, rename = "app-icons")]
     pub app_icons: bool,
@@ -151,6 +155,7 @@ pub(super) fn validate_permissions(
         command: permissions.command,
         website_metadata: permissions.website_metadata,
         clipboard: permissions.clipboard,
+        clipboard_watch: permissions.clipboard_watch,
         app_icons: permissions.app_icons,
         path_resolver: permissions.path_resolver,
         inline_view: permissions.inline_view,

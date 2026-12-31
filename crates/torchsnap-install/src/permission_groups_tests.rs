@@ -310,6 +310,40 @@ fn each_app_command_is_an_entry_of_its_own() {
 }
 
 #[test]
+fn the_clipboard_watch_has_a_warning_line_beside_the_write() {
+    let groups = group_permissions(
+        &[
+            notice(Permission::Clipboard),
+            warning(Permission::ClipboardWatch),
+        ],
+        &[],
+        Platform::Linux,
+    );
+
+    let [group] = groups.as_slice() else {
+        panic!("one group: {groups:?}");
+    };
+    assert_eq!(group.title, "Clipboard");
+    assert!(group.broad);
+    let lines: Vec<(&str, Option<&str>, bool)> = group
+        .entries
+        .iter()
+        .map(|entry| (entry.text.as_str(), entry.detail.as_deref(), entry.broad))
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            ("put text, files or images on the clipboard", None, false),
+            (
+                "read everything you copy, in any app",
+                Some("Also while the launcher is closed."),
+                true,
+            ),
+        ]
+    );
+}
+
+#[test]
 fn each_system_action_dark_mode_and_each_kind_of_launchable_have_a_line() {
     let mut actions = SystemAction::ALL
         .map(|action| notice(Permission::SystemAction(action)))

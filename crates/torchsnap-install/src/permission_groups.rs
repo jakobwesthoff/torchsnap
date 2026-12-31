@@ -353,6 +353,13 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
             plain(item, "put text, files or images on the clipboard"),
             None,
         ),
+        Permission::ClipboardWatch => {
+            let entry = GroupEntry {
+                detail: Some("Also while the launcher is closed.".to_owned()),
+                ..plain(item, "read everything you copy, in any app")
+            };
+            (GroupId::Clipboard, entry, None)
+        }
         Permission::WebsiteMetadata => (
             GroupId::Network,
             plain(item, "website titles and icons"),

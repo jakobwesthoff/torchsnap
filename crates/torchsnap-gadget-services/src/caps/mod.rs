@@ -27,6 +27,7 @@ use torchsnap_gadget_manifest::permissions::{
 
 mod app_commands;
 mod clipboard;
+mod clipboard_watch;
 mod command;
 mod command_profile;
 mod dark_mode;
@@ -45,6 +46,7 @@ mod website_metadata;
 
 pub use app_commands::*;
 pub use clipboard::*;
+pub use clipboard_watch::*;
 pub use command::*;
 pub use command_profile::CommandProfile;
 pub use dark_mode::*;
@@ -96,6 +98,7 @@ pub struct ProvisionedCaps {
     pub filesystem: Option<Arc<FilesystemCap>>,
     pub command: Option<Arc<CommandCap>>,
     pub clipboard: Option<Arc<ClipboardCap>>,
+    pub clipboard_watch: Option<Arc<ClipboardWatchCap>>,
     pub sql_storage: Option<Arc<SqlStorageCap>>,
     pub website_metadata: Option<Arc<WebsiteMetadataCap>>,
     pub icon_cache: Option<Arc<IconCacheCap>>,
@@ -112,6 +115,7 @@ impl ProvisionedCaps {
     cap_accessor!(opener -> OpenerCap);
     cap_accessor!(http -> HttpCap);
     cap_accessor!(clipboard -> ClipboardCap);
+    cap_accessor!(clipboard_watch -> ClipboardWatchCap);
     cap_accessor!(settings -> SettingsCap);
     cap_accessor!(path_resolver -> PathResolverCap);
     cap_accessor!(filesystem -> FilesystemCap);
@@ -155,6 +159,7 @@ pub enum CapRequest {
         config: SqlStorageConfig,
     },
     Clipboard,
+    ClipboardWatch,
     WebsiteMetadata,
     IconCache,
     Settings,

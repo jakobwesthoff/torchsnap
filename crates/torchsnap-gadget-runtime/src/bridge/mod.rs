@@ -185,6 +185,9 @@ impl WasmGadgetBridge {
             if perms.clipboard {
                 requests.push(CapRequest::Clipboard);
             }
+            if perms.clipboard_watch {
+                requests.push(CapRequest::ClipboardWatch);
+            }
             if perms.app_icons {
                 requests.push(CapRequest::IconCache);
             }

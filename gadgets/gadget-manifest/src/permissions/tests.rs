@@ -17,6 +17,32 @@ fn accept_manifest_without_permissions_section() {
 }
 
 #[test]
+fn the_clipboard_watch_permission_is_a_flag_that_defaults_to_off() {
+    for (tail, granted) in [
+        ("[permissions]", false),
+        ("[permissions]\nclipboard-watch = true", true),
+        ("[permissions]\nclipboard-watch = false", false),
+        // Writing the clipboard does not come with hearing of copies.
+        ("[permissions]\nclipboard = true", false),
+    ] {
+        let manifest = Manifest::parse(&minimal(tail)).expect("should parse");
+        let permissions = manifest.permissions.expect("permissions");
+        assert_eq!(permissions.clipboard_watch, granted, "{tail:?}");
+    }
+}
+
+#[test]
+fn the_clipboard_watch_permission_takes_a_boolean_only() {
+    let result = Manifest::parse(&minimal("[permissions]\nclipboard-watch = \"yes\""));
+
+    let error = result.expect_err("a text is no flag");
+    let why = std::error::Error::source(&error)
+        .expect("what the parser saw")
+        .to_string();
+    assert!(why.contains("expected a boolean"), "{why}");
+}
+
+#[test]
 fn the_inline_view_permission_is_a_flag_that_defaults_to_off() {
     let off = Manifest::parse(&minimal("[permissions]")).expect("should parse");
     assert!(!off.permissions.expect("permissions").inline_view);

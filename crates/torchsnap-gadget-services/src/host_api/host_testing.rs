@@ -45,6 +45,7 @@ pub struct RecordingHost {
     /// The callback of the clipboard watch that is open, held while it
     /// runs, as the platform holds it.
     watcher: Arc<Mutex<Option<OnChange>>>,
+    watcher_changed: Arc<std::sync::Condvar>,
     /// Makes every `watch_clipboard` fail with this message.
     pub watch_error: Mutex<Option<String>>,
     /// Decides how each `register_shortcuts` call behaves, by the
@@ -109,6 +110,7 @@ impl Default for RecordingHost {
             refuse: Mutex::default(),
             clipboard_error: Mutex::default(),
             watcher: Arc::default(),
+            watcher_changed: Arc::default(),
             watch_error: Mutex::default(),
             register_script: Mutex::default(),
             register_calls: std::sync::atomic::AtomicUsize::new(0),
@@ -186,6 +188,17 @@ impl RecordingHost {
         if let Some(on_change) = &mut *self.watcher.lock().expect("not poisoned") {
             on_change(change);
         }
+    }
+
+    /// Waits until the watch is open, or closed. `false` when it was not
+    /// within `timeout`.
+    pub fn wait_until_watching(&self, watching: bool, timeout: std::time::Duration) -> bool {
+        let watcher = self.watcher.lock().expect("not poisoned");
+        let (_watcher, waited) = self
+            .watcher_changed
+            .wait_timeout_while(watcher, timeout, |watcher| watcher.is_some() != watching)
+            .expect("not poisoned");
+        !waited.timed_out()
     }
 
     /// Whether a clipboard watch is open.
@@ -266,11 +279,14 @@ impl HostServices for RecordingHost {
             return Err(HostError::ClipboardWatch(error.into()));
         }
         *self.watcher.lock().expect("not poisoned") = Some(on_change);
+        self.watcher_changed.notify_all();
         let watcher = Arc::clone(&self.watcher);
+        let watcher_changed = Arc::clone(&self.watcher_changed);
         // Like the platform's watch, the drop waits for a callback that
         // runs.
         Ok(WatchHandle::new(move || {
             *watcher.lock().expect("not poisoned") = None;
+            watcher_changed.notify_all();
         }))
     }
     fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {

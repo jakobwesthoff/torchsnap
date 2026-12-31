@@ -10,6 +10,7 @@
 //! - `gadget_source`: where a gadget's files come from, path safety and
 //!   the argument rules of commands.
 //! - `caps`: the capabilities a gadget's manifest can grant.
+//! - `clipboard_watch`: the one watch of the clipboard for all gadgets.
 //! - `images`: the decode pool, the icon cache and the application icons.
 //! - `network`: the guarded HTTP client and the website metadata service.
 
