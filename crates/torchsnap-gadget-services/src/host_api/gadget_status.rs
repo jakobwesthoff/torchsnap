@@ -5,8 +5,8 @@
 // =========================================================
 // Gadget status
 //
-// What is wrong with each gadget: why it failed to start, why it
-// crashed, what it reported itself and what the host says about it.
+// What is wrong with each gadget: why it does not run, what it reported
+// itself and what the host says about it.
 // The host keeps one record per gadget, and Settings and the launcher
 // notice follow it.
 //
@@ -26,18 +26,24 @@ use torchsnap_gadget_manifest::GadgetId;
 /// The console target of the records host notes write.
 const HOST_NOTE_TARGET: &str = "gadget.host";
 
+/// Why a gadget does not run. For display: nothing in the host decides by
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotRunning {
+    /// The gadget, turned on, failed to start.
+    FailedToStart(String),
+    /// The gadget crashed and was turned off. Repeated crashes switch the
+    /// gadget off in the stored settings, so Settings show the cause beside
+    /// the off switch until the user turns it on again. It is not stored:
+    /// after a restart of the app the gadget is still off, without a cause.
+    Crashed(String),
+}
+
 /// What is wrong with one gadget. A gadget with nothing to say has no
 /// record.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GadgetStatus {
-    /// Why the gadget, turned on, failed to start.
-    pub enable_failure: Option<String>,
-    /// Why the gadget crashed and was turned off. Repeated crashes switch
-    /// the gadget off in the stored settings, so Settings show the cause
-    /// beside the off switch until the user turns it on again. It is not
-    /// stored: after a restart of the app the gadget is still off, without a
-    /// cause.
-    pub crash: Option<String>,
+    pub not_running: Option<NotRunning>,
     /// What the running gadget reported with `report-problem`, such as a
     /// token that stopped working.
     pub problem: Option<String>,
@@ -46,6 +52,36 @@ pub struct GadgetStatus {
     /// clears its note; neither the gadget's `clear-problem` nor turning it
     /// off touches them, and a start clears only the kinds a restart ends.
     pub host_notes: BTreeMap<HostNoteKind, String>,
+}
+
+impl GadgetStatus {
+    /// Why the gadget failed to start, when that is why it does not run.
+    pub fn start_failure(&self) -> Option<&String> {
+        match &self.not_running {
+            Some(NotRunning::FailedToStart(reason)) => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// The cause of the crash, when that is why the gadget does not run.
+    pub fn crash(&self) -> Option<&String> {
+        match &self.not_running {
+            Some(NotRunning::Crashed(cause)) => Some(cause),
+            _ => None,
+        }
+    }
+
+    fn clear_start_failure(&mut self) {
+        if self.start_failure().is_some() {
+            self.not_running = None;
+        }
+    }
+
+    fn clear_crash(&mut self) {
+        if self.crash().is_some() {
+            self.not_running = None;
+        }
+    }
 }
 
 /// The status records of all gadgets. Every change that alters a record
@@ -158,32 +194,34 @@ impl GadgetStatusStore {
     /// crash: what an earlier run left to say about it goes.
     pub fn turned_on(&self, gadget_id: &GadgetId) {
         self.change(gadget_id, |status| {
-            status.crash = None;
+            status.clear_crash();
             status.problem = None;
         });
     }
 
     /// `enable()` is about to run. A retry in flight is not a failure.
     pub fn starting(&self, gadget_id: &GadgetId) {
-        self.change(gadget_id, |status| status.enable_failure = None);
+        self.change(gadget_id, GadgetStatus::clear_start_failure);
     }
 
     pub fn failed_to_start(&self, gadget_id: &GadgetId, reason: String) {
-        self.change(gadget_id, |status| status.enable_failure = Some(reason));
+        self.change(gadget_id, |status| {
+            status.not_running = Some(NotRunning::FailedToStart(reason));
+        });
     }
 
     /// The user turned the gadget off. The crash cause stays, since a crash
     /// writes exactly this switch.
     pub fn turned_off(&self, gadget_id: &GadgetId) {
         self.change(gadget_id, |status| {
-            status.enable_failure = None;
+            status.clear_start_failure();
             status.problem = None;
         });
     }
 
     pub fn crashed(&self, gadget_id: &GadgetId, cause: String) {
         self.change(gadget_id, |status| {
-            status.crash = Some(cause);
+            status.not_running = Some(NotRunning::Crashed(cause));
             status.problem = None;
         });
     }
@@ -269,11 +307,11 @@ impl GadgetStatusStore {
 #[cfg(any(test, feature = "test-support"))]
 impl GadgetStatusStore {
     pub fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
-        self.texts(|status| status.enable_failure.as_ref())
+        self.texts(GadgetStatus::start_failure)
     }
 
     pub fn crashes(&self) -> BTreeMap<GadgetId, String> {
-        self.texts(|status| status.crash.as_ref())
+        self.texts(GadgetStatus::crash)
     }
 
     pub fn problems(&self) -> BTreeMap<GadgetId, String> {

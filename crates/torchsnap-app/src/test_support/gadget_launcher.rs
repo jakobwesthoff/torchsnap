@@ -135,7 +135,7 @@ impl GadgetLauncher {
     fn refused_build(&self) -> Option<String> {
         let status = self.status.borrow();
         self.builds.iter().find_map(|(id, build)| {
-            let reason = status.get(id)?.enable_failure.as_ref()?;
+            let reason = status.get(id)?.start_failure()?;
             Some(format!(
                 "{id} did not start: {reason}. Its build may be older than the host. Run `{build}`"
             ))

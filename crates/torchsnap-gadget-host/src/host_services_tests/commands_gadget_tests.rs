@@ -104,7 +104,7 @@ fn a_quit_that_arrives_while_the_quit_row_still_runs_neither_hangs_nor_crashes()
         .borrow()
         .get(&gid(COMMANDS.id))
         .cloned();
-    assert_eq!(status.and_then(|status| status.crash), None);
+    assert_eq!(status.and_then(|status| status.not_running), None);
     assert_ne!(
         running.store.get(&format!("enabled.{}", COMMANDS.id)),
         Some(serde_json::json!(false)),

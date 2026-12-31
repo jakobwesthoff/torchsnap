@@ -21,9 +21,9 @@ use torchsnap_gadget_services::images::image_pool::ImagePool;
 ///
 /// A retry in flight is not a failure, so the earlier record goes
 /// before `enable()` runs. A failure is recorded only while the
-/// gadget is still meant to run: when the user turned it off during
-/// `enable()`, `active` is already `false` and the gadget is simply
-/// off.
+/// gadget is still meant to run. While `enable()` runs, only the crash
+/// hook clears `active`, as a change of the user waits for the
+/// `lifecycle` lock that the start holds.
 pub(super) fn enable_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,

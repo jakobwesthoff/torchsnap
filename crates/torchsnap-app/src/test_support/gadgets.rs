@@ -29,7 +29,7 @@ use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewMessage, Vie
 use crate::test_support::views::{ViewRecorder, ViewSession};
 use crate::views::activation::UserActivation;
 use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
-use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
 use torchsnap_gadget_ui::Surface;
 
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
@@ -164,13 +164,14 @@ impl FakeGadgets {
 
     /// Sets the failures and announces the change, as the host does.
     pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
-        self.set_status(|status| status.enable_failure = None);
+        self.set_status(|status| {
+            if status.start_failure().is_some() {
+                status.not_running = None;
+            }
+        });
         for (id, reason) in failures {
-            self.lock()
-                .status
-                .entry(gid(id))
-                .or_default()
-                .enable_failure = Some(reason.to_owned());
+            self.lock().status.entry(gid(id)).or_default().not_running =
+                Some(NotRunning::FailedToStart(reason.to_owned()));
         }
         self.announce();
     }
@@ -265,9 +266,14 @@ impl FakeGadgets {
 
     /// Sets the crash notes and announces the change, as the host does.
     pub fn set_crashes(&self, crashes: impl IntoIterator<Item = (&'static str, &'static str)>) {
-        self.set_status(|status| status.crash = None);
+        self.set_status(|status| {
+            if status.crash().is_some() {
+                status.not_running = None;
+            }
+        });
         for (id, cause) in crashes {
-            self.lock().status.entry(gid(id)).or_default().crash = Some(cause.to_owned());
+            self.lock().status.entry(gid(id)).or_default().not_running =
+                Some(NotRunning::Crashed(cause.to_owned()));
         }
         self.announce();
     }
@@ -523,11 +529,14 @@ impl GadgetsPort for FakeGadgets {
         if let Some(failure) = state.failures_after_retry.remove(id.as_str()) {
             match failure {
                 Some(reason) => {
-                    state.status.entry(id.clone()).or_default().enable_failure = Some(reason);
+                    state.status.entry(id.clone()).or_default().not_running =
+                        Some(NotRunning::FailedToStart(reason));
                 }
                 None => {
-                    if let Some(status) = state.status.get_mut(id) {
-                        status.enable_failure = None;
+                    if let Some(status) = state.status.get_mut(id)
+                        && status.start_failure().is_some()
+                    {
+                        status.not_running = None;
                     }
                 }
             };

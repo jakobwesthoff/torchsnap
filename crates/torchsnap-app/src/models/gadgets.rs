@@ -30,7 +30,7 @@ use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
-use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind};
+use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
@@ -282,20 +282,20 @@ impl GadgetsModel {
 
     /// Why the gadget failed to start, while it is switched on and failed.
     pub fn enable_failure(&self, id: &GadgetId) -> Option<&str> {
-        self.status.get(id)?.enable_failure.as_deref()
+        self.status.get(id)?.start_failure().map(String::as_str)
     }
 
     /// The gadgets that are turned on and failed to start, as
     /// `(id, name)` in id order. A failure of a gadget the list does not
     /// know shows under its id.
     pub fn failed_gadgets(&self) -> Vec<(GadgetId, String)> {
-        self.named(|status| status.enable_failure.is_some())
+        self.named(|status| status.start_failure().is_some())
     }
 
     /// Why the gadget was turned off after a crash, until it is turned on
     /// again.
     pub fn crash(&self, id: &GadgetId) -> Option<&str> {
-        self.status.get(id)?.crash.as_deref()
+        self.status.get(id)?.crash().map(String::as_str)
     }
 
     /// What the running gadget `id` reported as wrong.
@@ -324,7 +324,7 @@ impl GadgetsModel {
     /// id order. A crash of a gadget the list does not know shows under
     /// its id.
     pub fn crashed_gadgets(&self) -> Vec<(GadgetId, String)> {
-        self.named(|status| status.crash.is_some())
+        self.named(|status| status.crash().is_some())
     }
 
     /// The gadgets the host cannot watch the clipboard for, as
@@ -368,12 +368,12 @@ impl GadgetsModel {
         let failed = self
             .status
             .iter()
-            .filter(|(_, status)| status.enable_failure.is_some())
+            .filter(|(_, status)| status.start_failure().is_some())
             .map(|(id, _)| start_failure_key(id));
         let crashed = self
             .status
             .iter()
-            .filter(|(_, status)| status.crash.is_some())
+            .filter(|(_, status)| status.crash().is_some())
             .map(|(id, _)| crash_key(id));
         let skipped = self.load_failures.iter().map(load_failure_key);
         let unwatched = self
@@ -439,11 +439,10 @@ impl GadgetsModel {
         // (an unknown gadget, a failed job) is shown in its place.
         if let Some(error) = error {
             log::warn!("retrying gadget {id} failed: {error}");
-            self.status
-                .entry(id)
-                .or_default()
-                .enable_failure
-                .get_or_insert(error);
+            let status = self.status.entry(id).or_default();
+            if status.start_failure().is_none() {
+                status.not_running = Some(NotRunning::FailedToStart(error));
+            }
         }
         cx.notify();
     }

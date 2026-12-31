@@ -62,20 +62,22 @@ fn a_problem_keeps_the_latest_text_per_gadget() {
     );
 }
 
-/// A record with every field set.
-fn full_record(status: &GadgetStatusStore, id: &GadgetId) {
+/// A record with every field set, the gadget not running for `reason`.
+fn full_record(status: &GadgetStatusStore, id: &GadgetId, reason: &NotRunning) {
     let console = Collector::new(true).log().for_gadget(id.as_str());
-    status.crashed(id, "unreachable".into());
-    status.failed_to_start(id, "no clipboard".into());
+    match reason {
+        NotRunning::FailedToStart(text) => status.failed_to_start(id, text.clone()),
+        NotRunning::Crashed(cause) => status.crashed(id, cause.clone()),
+    }
     status.set_problem(id, Some("token expired".into()));
     status.set_host_note(id, HostNoteKind::SlowCall, "slow".into(), &console);
     status.set_host_note(id, HostNoteKind::SqlWorker, "worker".into(), &console);
 }
 
-fn record_after(change: fn(&GadgetStatusStore, &GadgetId)) -> GadgetStatus {
+fn record_after(reason: &NotRunning, change: fn(&GadgetStatusStore, &GadgetId)) -> GadgetStatus {
     let status = GadgetStatusStore::default();
     let id = gid("things");
-    full_record(&status, &id);
+    full_record(&status, &id, reason);
     change(&status, &id);
     let record = status.subscribe().borrow().get(&id).cloned();
     record.unwrap_or_default()
@@ -83,47 +85,57 @@ fn record_after(change: fn(&GadgetStatusStore, &GadgetId)) -> GadgetStatus {
 
 #[test]
 fn each_step_clears_its_own_part_of_the_record() {
-    let full = record_after(|_, _| {});
+    let failed = NotRunning::FailedToStart("no clipboard".into());
+    let crashed = NotRunning::Crashed("unreachable".into());
 
-    assert_eq!(
-        record_after(GadgetStatusStore::turned_on),
-        GadgetStatus {
-            crash: None,
-            problem: None,
-            ..full.clone()
-        }
-    );
-    assert_eq!(
-        record_after(GadgetStatusStore::starting),
-        GadgetStatus {
-            enable_failure: None,
-            ..full.clone()
-        }
-    );
-    assert_eq!(
-        record_after(GadgetStatusStore::turned_off),
-        GadgetStatus {
-            enable_failure: None,
-            problem: None,
-            ..full.clone()
-        },
-        "the crash cause and the host notes stay"
-    );
-    assert_eq!(
-        record_after(|status, id| status.crashed(id, "again".into())),
-        GadgetStatus {
-            crash: Some("again".into()),
-            problem: None,
-            ..full.clone()
-        }
-    );
-    assert_eq!(
-        record_after(GadgetStatusStore::clear_host_notes_on_start),
-        GadgetStatus {
-            host_notes: BTreeMap::from([(HostNoteKind::SqlWorker, "worker".to_owned())]),
-            ..full
-        }
-    );
+    // Each row: a reason, and what turning on, starting and turning off leave of it.
+    for (reason, after_turn_on, after_start, after_turn_off) in [
+        (&failed, Some(failed.clone()), None, None),
+        (&crashed, None, Some(crashed.clone()), Some(crashed.clone())),
+    ] {
+        let full = record_after(reason, |_, _| {});
+        assert_eq!(full.not_running.as_ref(), Some(reason));
+
+        assert_eq!(
+            record_after(reason, GadgetStatusStore::turned_on),
+            GadgetStatus {
+                not_running: after_turn_on,
+                problem: None,
+                ..full.clone()
+            }
+        );
+        assert_eq!(
+            record_after(reason, GadgetStatusStore::starting),
+            GadgetStatus {
+                not_running: after_start,
+                ..full.clone()
+            }
+        );
+        assert_eq!(
+            record_after(reason, GadgetStatusStore::turned_off),
+            GadgetStatus {
+                not_running: after_turn_off,
+                problem: None,
+                ..full.clone()
+            },
+            "the crash cause and the host notes stay"
+        );
+        assert_eq!(
+            record_after(reason, |status, id| status.crashed(id, "again".into())),
+            GadgetStatus {
+                not_running: Some(NotRunning::Crashed("again".into())),
+                problem: None,
+                ..full.clone()
+            }
+        );
+        assert_eq!(
+            record_after(reason, GadgetStatusStore::clear_host_notes_on_start),
+            GadgetStatus {
+                host_notes: BTreeMap::from([(HostNoteKind::SqlWorker, "worker".to_owned())]),
+                ..full
+            }
+        );
+    }
 }
 
 // -----------------------------------------------------

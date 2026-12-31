@@ -169,7 +169,7 @@ fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
         .borrow()
         .get(&gid(SYSTEM_COMMANDS.id))
         .cloned();
-    assert_eq!(status.and_then(|status| status.crash), None);
+    assert_eq!(status.and_then(|status| status.not_running), None);
     assert_eq!(problems(&running.collector), Vec::<String>::new());
     running.host.disable_all();
 }
@@ -210,6 +210,6 @@ fn a_computer_that_offers_nothing_gets_the_gadget_without_rows() {
         .borrow()
         .get(&gid(SYSTEM_COMMANDS.id))
         .cloned();
-    assert_eq!(status.and_then(|status| status.enable_failure), None);
+    assert_eq!(status.and_then(|status| status.not_running), None);
     fixture.host.disable_all();
 }
