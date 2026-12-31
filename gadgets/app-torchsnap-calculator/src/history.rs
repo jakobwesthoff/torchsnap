@@ -64,42 +64,25 @@ pub(crate) fn save_to_history(db: &SqlHandle, calculation: &Calculation) -> Resu
     let expression = &calculation.expression;
     let content_hash = blake3::hash(expression.as_bytes()).to_hex().to_string();
 
-    // Check for an existing entry with the same expression.
-    let existing = db
-        .query(
-            "SELECT id FROM calc_history WHERE content_hash = ?",
-            &[SqlValue::Text(content_hash.clone())],
-        )
-        .map_err(|e| format!("dedup query: {e}"))?;
-
-    if existing.is_empty() {
-        let id = ulid::Ulid::generate().to_string().to_lowercase();
-        db.execute(
-            "INSERT INTO calc_history (id, expression, result, result_type, content_hash) \
-             VALUES (?, ?, ?, ?, ?)",
-            &[
-                SqlValue::Text(id),
-                SqlValue::Text(expression.to_string()),
-                SqlValue::Text(calculation.result.clone()),
-                SqlValue::Text(calculation.kind.stored().to_owned()),
-                SqlValue::Text(content_hash),
-            ],
-        )
-        .map_err(|e| format!("insert: {e}"))?;
-    } else {
-        db.execute(
-            "UPDATE calc_history \
-             SET result = ?, result_type = ?, \
-                 computed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') \
-             WHERE content_hash = ?",
-            &[
-                SqlValue::Text(calculation.result.clone()),
-                SqlValue::Text(calculation.kind.stored().to_owned()),
-                SqlValue::Text(content_hash),
-            ],
-        )
-        .map_err(|e| format!("update: {e}"))?;
-    }
+    // A new expression takes the fresh id. A known one keeps its row and
+    // id, with the result, type and time of this calculation.
+    let id = ulid::Ulid::generate().to_string().to_lowercase();
+    db.execute(
+        "INSERT INTO calc_history (id, expression, result, result_type, content_hash) \
+         VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT(content_hash) DO UPDATE SET \
+             result = excluded.result, \
+             result_type = excluded.result_type, \
+             computed_at = excluded.computed_at",
+        &[
+            SqlValue::Text(id),
+            SqlValue::Text(expression.to_string()),
+            SqlValue::Text(calculation.result.clone()),
+            SqlValue::Text(calculation.kind.stored().to_owned()),
+            SqlValue::Text(content_hash),
+        ],
+    )
+    .map_err(|e| format!("save: {e}"))?;
 
     Ok(())
 }

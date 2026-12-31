@@ -411,6 +411,45 @@ fn copying_a_history_row_writes_the_clipboard_records_it_and_dismisses() {
 }
 
 #[test]
+fn copying_an_expression_again_updates_its_row_under_the_same_id() {
+    let mut gadget = started();
+    let _ = testing::update(&mut gadget, copy("2<3", "1"));
+    let db = sql_storage::connection();
+    db.execute(
+        "UPDATE calc_history SET computed_at = '2000-01-01T00:00:00.000Z'",
+        &[],
+    )
+    .expect("ages the row");
+    let row = || {
+        let rows = db
+            .query(
+                "SELECT id, result, result_type, computed_at > '2001' FROM calc_history",
+                &[],
+            )
+            .expect("the history reads");
+        assert_eq!(rows.len(), 1, "one row per expression");
+        (
+            rows[0].text(0).expect("an id").to_owned(),
+            rows[0].text(1).expect("a result").to_owned(),
+            rows[0].text(2).expect("a type").to_owned(),
+            rows[0].integer(3).expect("a comparison"),
+        )
+    };
+    let (id, ..) = row();
+
+    let _ = testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Command::Copy(calculation(
+            "2<3",
+            "true",
+            ResultKind::Boolean,
+        ))),
+    );
+
+    assert_eq!(row(), (id, "true".to_owned(), "boolean".to_owned(), 1));
+}
+
+#[test]
 fn with_history_off_a_copy_is_not_recorded_and_the_view_lists_nothing() {
     let mut gadget = testing::start_with::<CalculatorGadget>(|fakes| {
         fakes.set_setting("history_enabled", "false");
