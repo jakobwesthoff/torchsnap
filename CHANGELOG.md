@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image or a big file they read in parts. A gadget stores the content as a blob under a key, in the
   same transaction as its own rows, and reads it back piece by piece. In the Rust
   SDK, start with `put_blob` and `create_blob` on a transaction and `open_blob`
-  on the database handle.
+  on the database handle. The writer of `create_blob` collects small writes, so
+  an error of the database can show at a later `write`, at `flush` or at
+  `finish`.
 - Gadgets can show pictures from their own database, in a view and in an inline
   view. A gadget does not load such a picture into its memory, and one picture
   may have up to 64 MiB. In the Rust SDK, use `ImageSource::Blob` with the key

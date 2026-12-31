@@ -736,6 +736,7 @@ fn a_large_write_reaches_the_host_in_pieces() {
     let mut writer = transaction.create_blob("large").expect("create");
     assert_eq!(writer.call_bytes, 8 * 1024 * 1024);
     writer.call_bytes = 4;
+    writer.buffer_bytes = 4;
 
     writer.write_all(&content).expect("write");
     writer.finish().expect("finish");
@@ -966,4 +967,154 @@ fn an_empty_list_matches_nothing_and_its_not_in_matches_everything() {
 
     assert_eq!(in_list, []);
     assert_eq!(not_in_list, [1_i64, 2].map(SqlValue::from));
+}
+
+// =========================================================
+// What a blob writer collects
+// =========================================================
+
+/// A writer of the blob `b` that collects up to `buffer_bytes`.
+fn writer_that_collects<'transaction>(
+    transaction: &'transaction Transaction<'_>,
+    buffer_bytes: usize,
+) -> BlobWriter<'transaction> {
+    let mut writer = transaction.create_blob("b").expect("create");
+    writer.buffer_bytes = buffer_bytes;
+    writer
+}
+
+/// The content of the blob `b`, or `None` without one.
+fn stored(db: &SqlHandle) -> Option<Vec<u8>> {
+    let blob = db.open_blob("b").expect("open")?;
+    Some(blob.read_at(0, 1024).expect("read"))
+}
+
+#[test]
+fn a_blob_writer_collects_a_mebibyte_before_it_calls_the_host() {
+    crate::testing::fakes();
+    let db = connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+
+    let writer = transaction.create_blob("b").expect("create");
+
+    assert_eq!(writer.buffer_bytes, 1024 * 1024);
+}
+
+#[test]
+fn small_writes_reach_the_host_together() {
+    use std::io::Write;
+
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    let mut writer = writer_that_collects(&transaction, 4);
+
+    for piece in [b"ab", b"cd", b"ef"] {
+        writer.write_all(piece).expect("write");
+    }
+    writer.finish().expect("finish");
+
+    assert_eq!(fakes.sql_blob_appends(), [4, 2]);
+    assert_eq!(stored(&db).as_deref(), Some(&b"abcdef"[..]));
+}
+
+#[test]
+fn a_write_as_large_as_the_buffer_follows_what_was_collected() {
+    use std::io::Write;
+
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    let mut writer = writer_that_collects(&transaction, 4);
+    writer.call_bytes = 6;
+
+    writer.write_all(b"ab").expect("write");
+    writer.write_all(b"cdefghijkl").expect("write");
+    writer.finish().expect("finish");
+
+    assert_eq!(fakes.sql_blob_appends(), [2, 6, 4]);
+    assert_eq!(stored(&db).as_deref(), Some(&b"abcdefghijkl"[..]));
+}
+
+#[test]
+fn a_flush_hands_over_what_the_writer_holds() {
+    use std::io::Write;
+
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    let mut writer = writer_that_collects(&transaction, 8);
+
+    writer.write_all(b"abc").expect("write");
+    assert_eq!(fakes.sql_blob_appends(), Vec::<usize>::new());
+    writer.flush().expect("flush");
+    writer.flush().expect("nothing is left to flush");
+
+    assert_eq!(fakes.sql_blob_appends(), [3]);
+}
+
+#[test]
+fn a_writer_that_is_dropped_leaves_no_blob() {
+    use std::io::Write;
+
+    crate::testing::fakes();
+    let db = connection();
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    let mut writer = writer_that_collects(&transaction, 8);
+
+    writer.write_all(b"abc").expect("write");
+    drop(writer);
+
+    assert_eq!(stored(&db), None);
+}
+
+/// The [`SqlError`] inside the error of a write.
+fn cause(error: std::io::Error) -> SqlError {
+    let inner = error.into_inner().expect("it holds a cause");
+    *inner.downcast().expect("an SqlError")
+}
+
+#[test]
+fn the_first_failure_of_a_writer_answers_every_later_call() {
+    use std::io::Write;
+
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    let full = || SqlError::Full("injected".into());
+    // The call that meets the failure: a write that has to make room, a
+    // write that goes straight to the host, a flush.
+    let meets: [fn(&mut BlobWriter<'_>) -> std::io::Result<()>; 3] = [
+        |writer| writer.write_all(b"de"),
+        |writer| writer.write_all(b"defgh"),
+        |writer| writer.flush(),
+    ];
+
+    for meet in meets {
+        let transaction = db.begin(BeginMode::Immediate).expect("begin");
+        let mut writer = writer_that_collects(&transaction, 4);
+        writer.write_all(b"abc").expect("write");
+        fakes.fail_next_sql(full());
+
+        assert_eq!(meet(&mut writer).map_err(cause), Err(full()));
+        assert_eq!(writer.write(b"x").map_err(cause), Err(full()));
+        assert_eq!(writer.flush().map_err(cause), Err(full()));
+        assert_eq!(writer.finish(), Err(full()));
+        assert_eq!(stored(&db), None);
+    }
+}
+
+#[test]
+fn a_finish_that_cannot_hand_over_the_rest_keeps_no_blob() {
+    use std::io::Write;
+
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    let full = || SqlError::Full("injected".into());
+    let transaction = db.begin(BeginMode::Immediate).expect("begin");
+    let mut writer = writer_that_collects(&transaction, 4);
+    writer.write_all(b"abc").expect("write");
+    fakes.fail_next_sql(full());
+
+    assert_eq!(writer.finish(), Err(full()));
+    assert_eq!(stored(&db), None);
 }

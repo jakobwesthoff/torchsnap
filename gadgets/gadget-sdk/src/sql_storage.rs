@@ -384,6 +384,9 @@ impl Transaction<'_> {
         Ok(BlobWriter {
             inner: self.inner.create_blob(key)?,
             call_bytes: APPEND_CALL_BYTES,
+            buffer_bytes: BUFFER_BYTES,
+            buffer: Vec::new(),
+            failure: None,
             _transaction: PhantomData,
         })
     }
@@ -469,39 +472,92 @@ mod private {
 /// as for a batch.
 const APPEND_CALL_BYTES: usize = BATCH_CALL_BYTES;
 
+/// What a writer collects before it calls the host: one chunk as the host
+/// stores it, so that a gadget that writes token by token costs no more
+/// calls than one that writes whole chunks.
+const BUFFER_BYTES: usize = 1024 * 1024;
+
 /// Writes one blob, from [`Transaction::create_blob`]. It is a [`Write`],
-/// and [`BlobWriter::finish`] ends the blob. A writer that is dropped before
-/// that removes what it wrote. A failed write removes it too and is an
-/// [`io::Error`] that holds the [`SqlError`].
+/// and [`BlobWriter::finish`] ends the blob. Write into it in pieces of any
+/// size, also token by token from a serializer: it collects small pieces and
+/// hands them to Torchsnap up to a mebibyte at a time.
+///
+/// So an error of the database can come at a later `write`, at `flush` or at
+/// `finish`. A `write` and a `flush` give an [`io::Error`] that holds the
+/// [`SqlError`]. The blob is gone then, and every later call of the writer
+/// returns the same error. A writer that you drop before `finish` removes
+/// the blob too.
 ///
 /// [`Write`]: io::Write
 pub struct BlobWriter<'transaction> {
     inner: host::BlobWriter,
     /// What one `append` takes at most.
     call_bytes: usize,
+    /// What `buffer` holds at most.
+    buffer_bytes: usize,
+    /// The bytes the host does not have yet.
+    buffer: Vec<u8>,
+    /// Why an `append` failed. The host removes the blob then, so this
+    /// answers every later call in place of the host.
+    failure: Option<SqlError>,
     _transaction: PhantomData<&'transaction ()>,
 }
 
 impl io::Write for BlobWriter<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let piece = &bytes[..bytes.len().min(self.call_bytes)];
-        self.inner
-            .append(piece)
-            .map_err(|error| io::Error::other(SqlError::from(error)))?;
-        Ok(piece.len())
+        self.check().map_err(io::Error::other)?;
+        // A piece that would fill the buffer on its own goes straight to
+        // the host, after the bytes written before it.
+        if bytes.len() >= self.buffer_bytes {
+            self.send().map_err(io::Error::other)?;
+            let piece = &bytes[..bytes.len().min(self.call_bytes)];
+            let appended = self.inner.append(piece);
+            self.record(appended).map_err(io::Error::other)?;
+            return Ok(piece.len());
+        }
+        if self.buffer.len() + bytes.len() > self.buffer_bytes {
+            self.send().map_err(io::Error::other)?;
+        }
+        self.buffer.extend_from_slice(bytes);
+        Ok(bytes.len())
     }
 
-    /// Every write has reached the host already.
     fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+        self.send().map_err(io::Error::other)
     }
 }
 
 impl BlobWriter<'_> {
     /// Ends the blob, so that [`SqlHandle::open_blob`] finds it. The commit of
     /// the transaction saves it.
-    pub fn finish(self) -> Result<(), SqlError> {
+    pub fn finish(mut self) -> Result<(), SqlError> {
+        self.send()?;
         self.inner.finish().map_err(Into::into)
+    }
+
+    /// Hands the host the bytes that wait in the buffer.
+    fn send(&mut self) -> Result<(), SqlError> {
+        self.check()?;
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        let sent = self.inner.append(&self.buffer);
+        // Also after a failure, as the host removed the blob then.
+        self.buffer.clear();
+        self.record(sent)
+    }
+
+    /// Keeps why an `append` failed.
+    fn record(&mut self, appended: Result<(), wit::SqlError>) -> Result<(), SqlError> {
+        appended.map_err(|error| {
+            let error = SqlError::from(error);
+            self.failure = Some(error.clone());
+            error
+        })
+    }
+
+    fn check(&self) -> Result<(), SqlError> {
+        self.failure.clone().map_or(Ok(()), Err)
     }
 }
 

@@ -1223,7 +1223,20 @@ fn blob_writes_are_refused_after_sqlite_rolled_the_transaction_back() {
         .execute("INSERT OR ROLLBACK INTO names VALUES ('a')", &[])
         .expect_err("the name is taken");
 
-    let appended = writer.write_all(b"x").expect_err("append is refused");
+    // The writer collects a small write, so the flush sends it.
+    let appended = writer
+        .write_all(b"x")
+        .and_then(|()| writer.flush())
+        .expect_err("append is refused");
+    let repeated = writer.finish().expect_err("the writer stays failed");
+    transaction.rollback().expect("rolls back");
+
+    // A writer that holds nothing reaches the host with its `finish`.
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    let writer = transaction.create_blob("open").expect("creates");
+    transaction
+        .execute("INSERT OR ROLLBACK INTO names VALUES ('a')", &[])
+        .expect_err("the name is taken");
     let finished = writer.finish().expect_err("finish is refused");
     let put = transaction
         .put_blob("a", &Blob::from_bytes(b"x"))
@@ -1235,6 +1248,7 @@ fn blob_writes_are_refused_after_sqlite_rolled_the_transaction_back() {
 
     for error in [
         appended.to_string(),
+        repeated.to_string(),
         finished.to_string(),
         put.to_string(),
         created.to_string(),

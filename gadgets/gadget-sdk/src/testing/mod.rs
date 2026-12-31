@@ -303,14 +303,17 @@ impl Fakes {
     }
 
     /// How many bytes each `append` of a blob writer carried, oldest first:
-    /// a write the SDK split into several calls shows as several numbers.
+    /// a write the SDK split into several calls shows as several numbers,
+    /// and small writes it collected show as one.
     pub fn sql_blob_appends(&self) -> Vec<usize> {
         state::with(|s| s.sql_blob_appends.clone())
     }
 
     /// Make the next statement of the gadget fail with `error`, as the host
     /// does for what a test cannot make SQLite do (`busy`, `full`). One call
-    /// fails one `execute`, `query` or `vacuum`.
+    /// fails one `execute`, `query` or `vacuum`, or a blob call. A blob
+    /// writer collects a small write, so the failure then meets the next
+    /// call that reaches the host.
     pub fn fail_next_sql(&self, error: crate::sql_storage::SqlError) {
         self.fail_sql_after(0, error);
     }
