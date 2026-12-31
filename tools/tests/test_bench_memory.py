@@ -72,11 +72,13 @@ SHIM_TAILS = {
     "pgrep": '[ -n "$PREEXISTING_PID" ] && echo "$PREEXISTING_PID" && exit 0\nexit 1\n',
 }
 
-# Sleeps of half a second and more shrink, the 0.2 second polls stay real
-# so the stand-in app has the time to start.
+# Every sleep shrinks but the 0.2 second polls, which stay real so the
+# stand-in app has the time to start. A test that runs the tool waits for
+# them twice and takes about a second, and longer polls or shorter ones
+# would change how long the tool waits for the app.
 SLEEP_SHIM = """#!/bin/sh
 case "$1" in
-0.[0-4]*) exec /bin/sleep "$1" ;;
+0.2) exec /bin/sleep "$1" ;;
 *) exec /bin/sleep 0.01 ;;
 esac
 """

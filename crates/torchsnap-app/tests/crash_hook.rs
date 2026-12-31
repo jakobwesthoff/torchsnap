@@ -219,7 +219,9 @@ fn a_crash_report_names_the_local_time_to_the_second_with_its_offset() {
         ("America/Phoenix", "-07:00"),
     ] {
         let scratch = tempfile::tempdir().expect("the temp directory is writable");
-        run_child_with(scratch.path(), "worker", &[("TZ", zone)]);
+        // `crash-first` writes its report without resolving frames, as
+        // this test reads the `time:` line only.
+        run_child_with(scratch.path(), "crash-first", &[("TZ", zone)]);
 
         let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
             .expect("the hook wrote crash.log");

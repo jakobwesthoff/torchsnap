@@ -104,6 +104,11 @@ class StructureTest(VerifyCase):
             path.unlink()
         self.assert_fails_naming(self.verify(), "gadgets/")
 
+    def test_an_app_part_without_the_sqlite_crates_fails(self):
+        self.assemble_ok()
+        fx.write_rust_licences(self.app / "Contents/Resources/licenses/Rust-crates.txt", app=())
+        self.assert_fails_naming(self.verify(), "lacks rusqlite")
+
     def test_an_apple_double_file_fails(self):
         self.assemble_ok()
         (self.app / "Contents/Resources/._icon.icns").write_bytes(b"x")

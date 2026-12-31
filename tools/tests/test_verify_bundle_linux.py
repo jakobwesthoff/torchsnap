@@ -169,6 +169,28 @@ class VerifyLinuxTest(fx.LinuxBundleCase):
         fx.write_mascot_pack(self.prefix / "share/torchsnap/mascots.pack", method=zipfile.ZIP_DEFLATED)
         self.assert_fails_naming(self.verify(), "stored")
 
+    def write_licences(self, **parts):
+        fx.write_rust_licences(self.prefix / "share/torchsnap/licenses/Rust-crates.txt", **parts)
+
+    def test_an_app_part_that_lists_the_sqlite_crates_passes(self):
+        self.assemble_ok()
+        self.write_licences()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("lists the SQLite crates", result.stdout)
+
+    def test_a_sqlite_crate_in_the_gadgets_part_only_fails(self):
+        self.assemble_ok()
+        self.write_licences(
+            app=("rusqlite", "torchsnap-gadget-sql"), gadgets=("libsqlite3-sys",)
+        )
+        self.assert_fails_naming(self.verify(), "lacks libsqlite3-sys")
+
+    def test_a_licence_file_without_its_second_part_fails(self):
+        self.assemble_ok()
+        self.write_licences(second_part=False)
+        self.assert_fails_naming(self.verify(), 'no "Part 2 of 2"')
+
     def test_a_desktop_file_with_another_exec_fails(self):
         self.assemble_ok()
         self.edit_desktop("Exec=torchsnap %F", "Exec=other %F")

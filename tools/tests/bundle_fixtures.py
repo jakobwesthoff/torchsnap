@@ -76,6 +76,26 @@ def write_mascot_pack(path, variants=("original",), drop=(), extra=(), method=zi
                 pack.writestr(name, data.get(name, "webp " + name))
 
 
+RUST_LICENCES_SOURCE = "target/licences/rust-crates.txt"
+SQLITE_CRATES = ("rusqlite", "libsqlite3-sys", "torchsnap-gadget-sql")
+
+
+def write_rust_licences(path, app=SQLITE_CRATES, gadgets=("serde",), second_part=True):
+    """The licence file in miniature, with the headings of
+    `tools/generate-licences` and the crate lines of
+    `packaging/licences/about.hbs`. `app` and `gadgets` name the crates
+    of the two parts."""
+    def listing(names):
+        return "".join(f"  {name} 1.0.0\n" for name in names)
+
+    text = "Part 1 of 2: the crates linked into the app\n\n" + listing(app)
+    if second_part:
+        text += "\nPart 2 of 2: the crates compiled into the gadgets\n\n"
+    text += listing(gadgets)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
 BANG_ENTRIES = [{"t": "w", "s": "Wikipedia", "u": "https://en.wikipedia.org/wiki/{{{s}}}", "d": "en.wikipedia.org"}]
 
 
@@ -111,6 +131,9 @@ def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRE
             continue
         if source == MASCOT_PACK_SOURCE:
             write_mascot_pack(root / source)
+            continue
+        if source == RUST_LICENCES_SOURCE:
+            write_rust_licences(root / source)
             continue
         if source.startswith(tuple(real)):
             (root / source).parent.mkdir(parents=True, exist_ok=True)

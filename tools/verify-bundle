@@ -21,6 +21,8 @@
 #   `u` and `d` strings the bangs gadget reads.
 # - `mascots.pack`, when present, is a zip of stored entries that holds
 #   the three data files and exactly the images `mascots.json` implies.
+# - The app's part of `licenses/Rust-crates.txt` names the SQLite crates
+#   (ADR 42).
 # - No `._*` file anywhere in the bundle.
 #
 # With `--signed`: the signature verifies deeply and strictly, the
@@ -352,6 +354,34 @@ def check_mascot_pack(resources):
     )
 
 
+# The app links SQLite through `torchsnap-storage` and
+# `torchsnap-gadget-sql`, which depend on these crates for native targets
+# only. An app part without them was collected for another target or
+# dependency graph than the app's.
+NATIVE_ONLY_APP_CRATES = ("rusqlite", "libsqlite3-sys", "torchsnap-gadget-sql")
+
+
+def check_rust_licences(resources):
+    path = resources / "licenses/Rust-crates.txt"
+    if not path.is_file():
+        return  # The required-resources check reports it.
+    app_part, second_heading, _ = path.read_text().partition("Part 2 of 2")
+    if not second_heading:
+        # The gadgets' crates would otherwise count as the app's.
+        fail('Rust-crates.txt has no "Part 2 of 2", so its app part cannot be told apart')
+        return
+    missing = [
+        name
+        for name in NATIVE_ONLY_APP_CRATES
+        if not re.search(rf"^  {re.escape(name)} \d", app_part, re.MULTILINE)
+    ]
+    check(
+        not missing,
+        "Rust-crates.txt lists the SQLite crates in its app part",
+        "the app part of Rust-crates.txt lacks " + ", ".join(missing),
+    )
+
+
 def check_no_apple_double(app):
     strays = sorted(str(p.relative_to(app)) for p in app.rglob("._*"))
     check(not strays, "no ._* files", f"AppleDouble files in the bundle: {strays}")
@@ -589,6 +619,7 @@ def verify_linux(args):
     gadget_assets = args.required_gadget_assets or PACKAGING / "required-gadget-assets.txt"
     check_gadget_assets(prefix / "share/torchsnap", gadget_assets)
     check_mascot_pack(prefix / "share/torchsnap")
+    check_rust_licences(prefix / "share/torchsnap")
     check_desktop_file(prefix)
     if args.check_helpers:
         check_helpers_run(prefix / "bin" / EXECUTABLE)
@@ -643,6 +674,7 @@ def main():
     check_resources(resources, args.required_resources or PACKAGING / "required-resources.txt")
     check_gadget_assets(resources, args.required_gadget_assets or PACKAGING / "required-gadget-assets.txt")
     check_mascot_pack(resources)
+    check_rust_licences(resources)
     check_no_apple_double(app)
     if args.signed:
         check_signed(app)
