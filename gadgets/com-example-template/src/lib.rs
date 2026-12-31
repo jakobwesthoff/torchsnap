@@ -256,9 +256,11 @@ impl Gadget for TemplateGadget {
 /// Deletes all but the newest `LOG_ROWS_KEPT` rows of `enable_log`.
 fn trim_log() -> Result<(), String> {
     let db = sql_storage::connection();
+    // The inner SELECT finds the newest row to delete. A log that is still
+    // short has none: the comparison is then with NULL and deletes nothing.
     db.execute(
-        "DELETE FROM enable_log WHERE id NOT IN \
-         (SELECT id FROM enable_log ORDER BY id DESC LIMIT ?)",
+        "DELETE FROM enable_log WHERE id <= \
+         (SELECT id FROM enable_log ORDER BY id DESC LIMIT 1 OFFSET ?)",
         &[sql_storage::SqlValue::Integer(
             i64::try_from(LOG_ROWS_KEPT).expect("a small count fits an i64"),
         )],
