@@ -145,7 +145,12 @@ fn a_search_that_asks_to_be_called_again_gets_a_call_without_a_user_event() {
     let (bridge, _receiver) = async_bridge(tmp.path());
 
     assert!(
-        Gadget::search(&bridge, "spin", None, SearchOrder::of_a_first_search()).is_none(),
+        answered(&Gadget::search(
+            &bridge,
+            "spin",
+            None,
+            SearchOrder::of_a_first_search()
+        )),
         "the gadget takes no part in the list"
     );
 

@@ -54,7 +54,12 @@ fn a_component_that_exports_only_lifecycle_enables_and_answers_nothing_else() {
     let bridge = enabled_bridge("lifecycle-only-gadget");
 
     assert!(Gadget::entries(&bridge).is_empty());
-    assert!(Gadget::search(&bridge, "anything", None, SearchOrder::of_a_first_search()).is_none());
+    assert!(answered(&Gadget::search(
+        &bridge,
+        "anything",
+        None,
+        SearchOrder::of_a_first_search()
+    )));
     // A setting change has no listener, which is no failure.
     Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
     Gadget::disable(&bridge);
@@ -234,7 +239,7 @@ fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
     let response = Gadget::search(&bridge, "ping", None, SearchOrder::of_a_first_search())
         .expect("a response");
     let GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+        inline: None,
         results: Some(rows),
     } = response
     else {

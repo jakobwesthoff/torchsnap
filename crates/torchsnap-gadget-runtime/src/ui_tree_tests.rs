@@ -57,11 +57,26 @@ fn convert(answer: SearchAnswer, permitted: bool) -> Converted {
 }
 
 fn entries(converted: &Converted) -> &[ScoredEntry] {
-    let response = converted.response.as_ref().expect("a response");
+    let response = &converted.response;
     response
         .results
         .as_deref()
         .unwrap_or_else(|| panic!("expected rows, got {response:?}"))
+}
+
+/// Expects an answer with no rows and no inline view.
+fn assert_says_nothing(converted: &Converted) {
+    assert!(
+        matches!(
+            converted.response,
+            GadgetResponse {
+                inline: None,
+                results: None
+            }
+        ),
+        "{:?}",
+        converted.response
+    );
 }
 
 // ---- rows ------------------------------------------------
@@ -109,27 +124,21 @@ fn an_empty_rows_tree_is_an_empty_batch_that_evicts() {
     let converted = convert(answer(Some(rows_tree(vec![])), None), false);
     assert!(matches!(
         converted.response,
-        Some(GadgetResponse { inline: InlineAnswer::None, results: Some(ref rows) }) if rows.is_empty()
+        GadgetResponse { inline: None, results: Some(ref rows) } if rows.is_empty()
     ));
 }
 
 #[test]
-fn no_rows_and_no_inline_is_no_batch() {
+fn no_rows_and_no_inline_is_an_answer_without_either() {
     let converted = convert(answer(None, None), false);
-    assert!(converted.response.is_none());
+    assert_says_nothing(&converted);
     assert!(converted.ui_records.is_empty());
 }
 
 #[test]
 fn a_gadget_with_the_inline_permission_that_sends_nothing_takes_its_inline_back() {
     let converted = convert(answer(None, None), true);
-    assert!(matches!(
-        converted.response,
-        Some(GadgetResponse {
-            inline: InlineAnswer::None,
-            results: None
-        })
-    ));
+    assert_says_nothing(&converted);
 }
 
 #[test]
@@ -140,7 +149,7 @@ fn a_rows_tree_the_validator_refuses_counts_as_no_rows_and_is_recorded() {
             .replace("\"key\"", "\"kee\""),
     );
     let converted = convert(answer(Some(tree), None), false);
-    assert!(converted.response.is_none());
+    assert_says_nothing(&converted);
     assert_eq!(converted.ui_records.len(), 1);
     assert!(
         converted.ui_records[0].contains("rows"),
@@ -185,7 +194,7 @@ fn one_row_that_breaks_a_rule_refuses_every_row_and_the_record_names_it() {
     ];
     let tree = TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(",")));
     let converted = convert(answer(Some(tree), None), false);
-    assert!(converted.response.is_none(), "the rows take no part");
+    assert_says_nothing(&converted);
     assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
     assert!(
         converted.ui_records[0].starts_with("refused the rows tree: /same: "),
@@ -199,7 +208,7 @@ fn a_row_text_that_is_no_line_refuses_the_rows_with_its_path() {
     let tree =
         TreeJson::from_json(r#"{"items":[{"item":{"key":"a","title":"x\u0007y"}}]}"#.to_owned());
     let converted = convert(answer(Some(tree), None), false);
-    assert!(converted.response.is_none());
+    assert_says_nothing(&converted);
     assert_eq!(converted.ui_records.len(), 1);
     assert!(
         converted.ui_records[0].contains("results.items[0].item.title"),
@@ -213,10 +222,10 @@ fn a_row_text_that_is_no_line_refuses_the_rows_with_its_path() {
 #[test]
 fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
     let converted = convert(answer(None, Some(inline_tree("4"))), true);
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(offer),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Offer(offer)),
         results: None,
-    }) = converted.response
+    } = converted.response
     else {
         panic!("expected an offer, got {:?}", converted.response);
     };
@@ -244,12 +253,9 @@ fn picture_inline_tree() -> TreeJson {
     )
 }
 
-fn the_offer(response: &Option<GadgetResponse>) -> &InlineOffer {
-    match response {
-        Some(GadgetResponse {
-            inline: InlineAnswer::Offer(offer),
-            ..
-        }) => offer,
+fn the_offer(response: &GadgetResponse) -> &InlineOffer {
+    match &response.inline {
+        Some(InlineAnswer::Offer(offer)) => offer,
         other => panic!("expected an offer, got {other:?}"),
     }
 }
@@ -302,7 +308,7 @@ fn completing_an_answer_without_an_offer_changes_nothing() {
     let mut response = convert(answer(Some(rows_tree(Vec::new())), None), true).response;
     complete_inline(&mut response, None, &mut Vec::new());
     assert!(
-        matches!(&response, Some(GadgetResponse { inline: InlineAnswer::None, results: Some(rows) }) if rows.is_empty()),
+        matches!(&response, GadgetResponse { inline: None, results: Some(rows) } if rows.is_empty()),
         "{response:?}"
     );
 }
@@ -311,10 +317,10 @@ fn completing_an_answer_without_an_offer_changes_nothing() {
 fn an_inline_comes_next_to_the_rows_of_the_same_answer() {
     let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
     let converted = convert(answer(Some(rows), Some(inline_tree("4"))), true);
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(_),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Offer(_)),
         results: Some(entries),
-    }) = converted.response
+    } = converted.response
     else {
         panic!("expected rows and an offer");
     };
@@ -327,7 +333,7 @@ fn an_inline_from_a_gadget_without_the_permission_is_dropped_and_the_rows_stay()
     let converted = convert(answer(Some(rows), Some(inline_tree("4"))), false);
     assert!(matches!(
         converted.response,
-        Some(GadgetResponse { inline: InlineAnswer::None, results: Some(ref rows) }) if rows.len() == 1
+        GadgetResponse { inline: None, results: Some(ref rows) } if rows.len() == 1
     ));
     assert_eq!(converted.ui_records.len(), 1);
     assert!(
@@ -338,9 +344,9 @@ fn an_inline_from_a_gadget_without_the_permission_is_dropped_and_the_rows_stay()
 }
 
 #[test]
-fn an_inline_without_the_permission_and_without_rows_is_no_batch() {
+fn an_inline_without_the_permission_and_without_rows_leaves_an_answer_without_either() {
     let converted = convert(answer(None, Some(inline_tree("4"))), false);
-    assert!(converted.response.is_none());
+    assert_says_nothing(&converted);
     assert_eq!(converted.ui_records.len(), 1);
 }
 
@@ -348,10 +354,10 @@ fn an_inline_without_the_permission_and_without_rows_is_no_batch() {
 fn a_refused_inline_is_named_and_never_costs_the_rows() {
     let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
     let converted = convert(answer(Some(rows), Some(inline_tree("  "))), true);
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Refused(reason),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Refused(reason)),
         results: Some(entries),
-    }) = converted.response
+    } = converted.response
     else {
         panic!(
             "expected a refusal next to the rows, got {:?}",
@@ -389,10 +395,10 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     let converted = convert(answer(Some(rows), Some(inline)), true);
 
     assert_eq!(converted.warnings.len(), 3, "{:?}", converted.warnings);
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(offer),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Offer(offer)),
         results: Some(entries),
-    }) = converted.response
+    } = converted.response
     else {
         panic!("expected rows and an offer");
     };
@@ -428,10 +434,10 @@ fn an_inline_view_draws_no_launchable_icon_though_the_rows_of_its_gadget_do() {
     let converted = convert_answer(answer(Some(rows), Some(inline)), &granted, true);
 
     assert_eq!(converted.warnings.len(), 1, "{:?}", converted.warnings);
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(offer),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Offer(offer)),
         results: Some(entries),
-    }) = converted.response
+    } = converted.response
     else {
         panic!("expected rows and an offer");
     };
@@ -459,10 +465,10 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
         true,
     );
     assert!(converted.warnings.is_empty());
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(offer),
+    let GadgetResponse {
+        inline: Some(InlineAnswer::Offer(offer)),
         results: Some(entries),
-    }) = converted.response
+    } = converted.response
     else {
         panic!("expected rows and an offer");
     };

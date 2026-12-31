@@ -220,11 +220,11 @@ fn the_catalog_answers_while_a_start_builds_its_instance() {
 fn a_publish_from_search_replaces_the_list() {
     let (bridge, _collector) = catalog_bridge();
 
-    assert!(
-        bridge
-            .search("replace", None, SearchOrder::of_a_first_search())
-            .is_none()
-    );
+    assert!(answered(&bridge.search(
+        "replace",
+        None,
+        SearchOrder::of_a_first_search()
+    )));
 
     assert_eq!(catalog_ids(&bridge), ["replaced"]);
     bridge.disable();
@@ -356,7 +356,7 @@ fn a_query_receives_its_request_record() {
     )
     .expect("a response");
     let GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+        inline: None,
         results: Some(rows),
     } = response
     else {

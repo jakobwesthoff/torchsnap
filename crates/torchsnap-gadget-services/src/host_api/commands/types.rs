@@ -358,9 +358,9 @@ impl Hits {
 /// and host within the same process.
 #[derive(Debug, Clone)]
 pub struct GadgetResponse {
-    /// What the answer says about the inline view. A gadget without the
-    /// `inline-view` permission says [`InlineAnswer::None`].
-    pub inline: InlineAnswer,
+    /// What the answer says about the inline view. `None`: the gadget has
+    /// none for this query, and an offer it made before is taken back.
+    pub inline: Option<InlineAnswer>,
     /// The rows of the list. `None` is a gadget that takes no part in
     /// the list.
     pub results: Option<Vec<ScoredEntry>>,
@@ -418,9 +418,6 @@ pub struct InlineView {
 /// What a gadget's answer says about its inline view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InlineAnswer {
-    /// The gadget offers no inline view for this query. A gadget that
-    /// offered one before has taken it back.
-    None,
     Offer(Box<InlineOffer>),
     /// The gadget sent an inline view the host refused. The text names
     /// the rule it broke.

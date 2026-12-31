@@ -416,7 +416,7 @@ pub(super) fn answered(response: &Option<GadgetResponse>) -> bool {
     matches!(
         response,
         Some(GadgetResponse {
-            inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+            inline: None,
             results: None,
         })
     )

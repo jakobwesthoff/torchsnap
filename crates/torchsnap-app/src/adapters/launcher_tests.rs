@@ -832,7 +832,7 @@ impl Gadget for InlineGadget {
             images: Default::default(),
         };
         Some(GadgetResponse {
-            inline: core_types::InlineAnswer::Offer(Box::new(offer)),
+            inline: Some(core_types::InlineAnswer::Offer(Box::new(offer))),
             results: None,
         })
     }
@@ -1628,7 +1628,7 @@ impl Gadget for GatedGadget {
                 .expect("the test releases the search");
         }
         Some(GadgetResponse {
-            inline: core_types::InlineAnswer::None,
+            inline: None,
             results: Some(vec![
                 torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
                     id: "answer".into(),

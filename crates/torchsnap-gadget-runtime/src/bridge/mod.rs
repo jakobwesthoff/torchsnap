@@ -721,10 +721,6 @@ impl Gadget for WasmGadgetBridge {
             return None;
         }
         match self.guest_result(&instance, instance.search(query, matched_prefix, order)) {
-            // `None` is "gadget not participating": disabled, errored, or
-            // an answer without rows or an inline view. An empty rows tree
-            // passes through, so the host can forward it and evict the
-            // gadget's stale rows in the launcher.
             Ok(Some((answer, wake))) => {
                 if wake && let Some(lane) = self.slot.lane() {
                     lane.request_wake();
@@ -749,7 +745,7 @@ impl Gadget for WasmGadgetBridge {
                 for record in converted.ui_records {
                     self.log(Level::Warn, "gadget.ui", record);
                 }
-                converted.response
+                Some(converted.response)
             }
             // A newer search overtook this one: the gadget was not asked,
             // so nothing it sent before is evicted or taken back.

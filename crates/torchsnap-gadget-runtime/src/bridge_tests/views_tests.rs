@@ -256,7 +256,8 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
     let (bridge, collector) = collecting_bridge("images-gadget");
 
     let Some(GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
+        inline:
+            Some(torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer)),
         results: None,
     }) = bridge.search("anything", None, SearchOrder::of_a_first_search())
     else {
@@ -730,7 +731,8 @@ fn a_stored_blob_comes_as_a_picture_with_a_view_and_with_a_search_inline() {
         .expect("the stored picture");
 
     let Some(GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
+        inline:
+            Some(torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer)),
         ..
     }) = bridge.search("picture", None, SearchOrder::of_a_first_search())
     else {

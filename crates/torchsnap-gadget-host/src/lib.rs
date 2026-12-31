@@ -148,11 +148,6 @@ fn sends_a_batch(response: &GadgetResponse) -> bool {
     response.results.is_some()
 }
 
-/// Takes the inline part out of an answer, leaving the rows part.
-fn take_inline(response: &mut GadgetResponse) -> InlineAnswer {
-    std::mem::replace(&mut response.inline, InlineAnswer::None)
-}
-
 /// How the rows of one gadget's answer are sorted.
 #[derive(Clone, Copy)]
 enum RowOrder {
@@ -989,15 +984,15 @@ impl GadgetHost {
         &self,
         generation: SearchGeneration,
         source: &GadgetId,
-        answer: InlineAnswer,
+        answer: Option<InlineAnswer>,
         refreshed: bool,
         sink: &dyn ResultSink,
     ) -> bool {
         let mut closed = false;
         let offer = match answer {
-            InlineAnswer::None => None,
-            InlineAnswer::Offer(offer) => Some(*offer),
-            InlineAnswer::Refused(reason) => {
+            None => None,
+            Some(InlineAnswer::Offer(offer)) => Some(*offer),
+            Some(InlineAnswer::Refused(reason)) => {
                 if let Some(note) = self.notes.note(source.as_str(), &reason) {
                     closed |= sink
                         .send(SearchMessage::Note {
@@ -1062,13 +1057,7 @@ impl GadgetHost {
         let Some((generation, sink)) = self.refresh.active() else {
             return;
         };
-        if self.update_inline(
-            generation,
-            gadget_id,
-            InlineAnswer::None,
-            true,
-            sink.as_ref(),
-        ) {
+        if self.update_inline(generation, gadget_id, None, true, sink.as_ref()) {
             self.refresh.end(&sink);
         }
     }
@@ -1496,7 +1485,7 @@ impl GadgetHost {
         let Some(mut response) = response else {
             return;
         };
-        let inline = take_inline(&mut response);
+        let inline = response.inline.take();
         let mut closed = false;
 
         if sends_a_batch(&response) {
@@ -1926,10 +1915,10 @@ impl GadgetHost {
             .expect("the prefix search task catches a panic in the gadget's call")
             .flatten();
 
-            let mut inline = InlineAnswer::None;
+            let mut inline = None;
             let entries = match response {
                 Some(mut response) => {
-                    inline = take_inline(&mut response);
+                    inline = response.inline.take();
                     self.ranked_rows(generation, &source, response, RowOrder::OfTheGadget)
                 }
                 None => Arc::new(Hits::answered(Vec::new())),
@@ -2049,7 +2038,7 @@ impl GadgetHost {
                 }
                 continue;
             };
-            let inline = take_inline(&mut response);
+            let inline = response.inline.take();
 
             // A gadget with no rows tree takes no part in the list: no
             // batch, so nothing it sent before is evicted or replaced.

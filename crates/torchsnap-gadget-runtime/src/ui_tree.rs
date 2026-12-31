@@ -45,9 +45,7 @@ pub(crate) struct SearchAnswer {
 /// What the host makes of a search answer.
 #[derive(Debug)]
 pub(crate) struct Converted {
-    /// `None`: no batch for this gadget (a gadget that takes no part in
-    /// the list sends none).
-    pub response: Option<GadgetResponse>,
+    pub response: GadgetResponse,
     /// Icons that failed the gate, for the gadget's `gadget.search` log.
     pub warnings: Vec<String>,
     /// What the validator refused, for the gadget's `gadget.ui` log, one
@@ -140,12 +138,12 @@ pub(crate) fn convert_answer(
     });
 
     let inline = match answer.inline {
-        None => InlineAnswer::None,
+        None => None,
         Some(_) if !inline_permitted => {
             ui_records.push(
                 "dropped the inline view: the gadget has no `inline-view` permission".to_owned(),
             );
-            InlineAnswer::None
+            None
         }
         Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
             Ok(inline) => {
@@ -156,7 +154,7 @@ pub(crate) fn convert_answer(
                 };
                 let icons =
                     gate_icons(&index(&inline.content).icons, &inline_grants, &mut warnings);
-                InlineAnswer::Offer(Box::new(InlineOffer {
+                Some(InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.clone(),
                     key: inline.key,
                     title: inline.title.into_string(),
@@ -166,25 +164,17 @@ pub(crate) fn convert_answer(
                     icons,
                     markdown: Default::default(),
                     images: Default::default(),
-                }))
+                })))
             }
             Err(refusal) => {
                 ui_records.push(format!("refused the inline view: {refusal}"));
-                InlineAnswer::Refused(refusal.detail)
+                Some(InlineAnswer::Refused(refusal.detail))
             }
         },
     };
 
-    // Only a gadget that may offer an inline view needs to say, with an
-    // answer of its own, that it offers none now: that is how it takes
-    // an earlier offer back on a refresh.
-    let response = match (results, inline) {
-        (None, InlineAnswer::None) if !inline_permitted => None,
-        (results, inline) => Some(GadgetResponse { inline, results }),
-    };
-
     Converted {
-        response,
+        response: GadgetResponse { inline, results },
         warnings,
         ui_records,
     }
@@ -195,15 +185,11 @@ pub(crate) fn convert_answer(
 /// the gadget's instance. Without an intake the pictures show the
 /// placeholder.
 pub(crate) fn complete_inline(
-    response: &mut Option<GadgetResponse>,
+    response: &mut GadgetResponse,
     images: Option<&super::view_images::ImageIntake>,
     warnings: &mut Vec<String>,
 ) {
-    let Some(GadgetResponse {
-        inline: InlineAnswer::Offer(offer),
-        ..
-    }) = response
-    else {
+    let Some(InlineAnswer::Offer(offer)) = &mut response.inline else {
         return;
     };
     let indexed = index(&offer.content);

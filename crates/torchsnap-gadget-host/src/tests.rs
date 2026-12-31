@@ -304,7 +304,7 @@ impl Gadget for MockGadget {
 /// An answer with rows that says nothing about an inline view.
 pub(super) fn rows_only(rows: Vec<ScoredEntry>) -> GadgetResponse {
     GadgetResponse {
-        inline: InlineAnswer::None,
+        inline: None,
         results: Some(rows),
     }
 }

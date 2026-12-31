@@ -178,8 +178,8 @@ fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
         !matches!(
             answer,
             Some(GadgetResponse {
-                inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(
-                    _
+                inline: Some(
+                    torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(_)
                 ),
                 ..
             })
@@ -297,7 +297,8 @@ fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
     let answer = bridge.search("hx:bidi", None, SearchOrder::of_a_first_search());
 
     let Some(GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Refused(reason),
+        inline:
+            Some(torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Refused(reason)),
         ..
     }) = answer
     else {
@@ -409,7 +410,7 @@ fn a_full_answer_of_ordinary_rows_is_taken() {
     );
 
     let Some(GadgetResponse {
-        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
+        inline: None,
         results: Some(rows),
     }) = answer
     else {

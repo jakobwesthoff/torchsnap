@@ -206,6 +206,7 @@ pub trait Gadget: Send + Sync {
 
     /// The answer to one query. `order` says where the call stands among the
     /// host's searches, so the bridge can skip a call a newer one overtook.
+    /// `None`: the gadget was not asked, or its call failed.
     fn search(
         &self,
         _query: &str,

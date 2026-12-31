@@ -38,14 +38,16 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
 
 fn offering(owner: &str, key: &str, score: u32) -> GadgetResponse {
     GadgetResponse {
-        inline: InlineAnswer::Offer(Box::new(inline_offer(owner, key, score))),
+        inline: Some(InlineAnswer::Offer(Box::new(inline_offer(
+            owner, key, score,
+        )))),
         results: None,
     }
 }
 
 fn taking_back() -> GadgetResponse {
     GadgetResponse {
-        inline: InlineAnswer::None,
+        inline: None,
         results: None,
     }
 }
@@ -453,7 +455,9 @@ fn a_refresh_answer_without_rows_still_updates_the_inline() {
 #[test]
 fn a_refused_inline_costs_a_note_once_per_two_seconds_and_never_the_rows() {
     let refused = || GadgetResponse {
-        inline: InlineAnswer::Refused("an inline view needs a title that shows something".into()),
+        inline: Some(InlineAnswer::Refused(
+            "an inline view needs a title that shows something".into(),
+        )),
         results: Some(vec![entry_of("row")]),
     };
     let (host, clock, _) = inline_host(vec![(

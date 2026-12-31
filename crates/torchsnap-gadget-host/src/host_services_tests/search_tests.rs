@@ -177,7 +177,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
 #[test]
 fn a_gadget_with_no_rows_tree_sends_no_batch() {
     let messages = messages_for_answer(GadgetResponse {
-        inline: InlineAnswer::None,
+        inline: None,
         results: None,
     });
     assert_eq!(messages, ["results ", "done"], "the catalog batch and done");
@@ -192,7 +192,7 @@ fn a_gadget_with_an_empty_rows_tree_sends_the_batch_that_evicts() {
 #[test]
 fn a_gadget_with_rows_next_to_an_inline_answer_sends_its_rows() {
     let messages = messages_for_answer(GadgetResponse {
-        inline: InlineAnswer::None,
+        inline: None,
         results: Some(vec![entry_of("a")]),
     });
     assert_eq!(messages, ["results ", "results a", "done"]);
@@ -285,7 +285,7 @@ fn an_inline_answer_for_a_search_that_is_over_still_reports_a_closed_sink() {
     let open: Arc<dyn ResultSink> = Arc::new(
         |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> { Ok(()) },
     );
-    let refused = |reason: &str| InlineAnswer::Refused(reason.into());
+    let refused = |reason: &str| Some(InlineAnswer::Refused(reason.into()));
 
     assert!(
         fixture

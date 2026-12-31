@@ -646,19 +646,31 @@ fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
     });
 }
 
+/// Expects an answer with no rows and no inline view.
+fn assert_says_nothing(response: Option<GadgetResponse>) {
+    assert!(
+        matches!(
+            response,
+            Some(GadgetResponse {
+                inline: None,
+                results: None
+            })
+        ),
+        "{response:?}"
+    );
+}
+
 #[test]
 fn the_dictionary_answers_no_search() {
     with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
-        assert!(
-            Gadget::search(
+        for prefix in [Some("dict "), None] {
+            assert_says_nothing(Gadget::search(
                 bridge,
                 "haus",
-                Some("dict "),
-                SearchOrder::of_a_first_search()
-            )
-            .is_none()
-        );
-        assert!(Gadget::search(bridge, "haus", None, SearchOrder::of_a_first_search()).is_none());
+                prefix,
+                SearchOrder::of_a_first_search(),
+            ));
+        }
     });
 }
 
@@ -686,9 +698,12 @@ fn the_clipboard_lists_its_history_in_the_catalog_and_answers_no_search() {
             .collect();
         assert_eq!(rows, [("clipboard-history", "Clipboard History")]);
         assert!(!Gadget::answers_root_query(bridge));
-        assert!(
-            Gadget::search(bridge, "clipboard", None, SearchOrder::of_a_first_search()).is_none()
-        );
+        assert_says_nothing(Gadget::search(
+            bridge,
+            "clipboard",
+            None,
+            SearchOrder::of_a_first_search(),
+        ));
     });
 }
 
@@ -709,15 +724,12 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
         assert_eq!(prefixes, [Some("cal ")]);
         assert!(Gadget::search_prefixes(bridge).is_empty());
         assert!(!Gadget::answers_root_query(bridge));
-        assert!(
-            Gadget::search(
-                bridge,
-                "2027-02",
-                Some("cal "),
-                SearchOrder::of_a_first_search()
-            )
-            .is_none()
-        );
+        assert_says_nothing(Gadget::search(
+            bridge,
+            "2027-02",
+            Some("cal "),
+            SearchOrder::of_a_first_search(),
+        ));
     });
 }
 
@@ -1020,7 +1032,8 @@ fn member_line(member: &Primitive<String>) -> String {
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
     match Gadget::search(bridge, query, None, SearchOrder::of_a_first_search())? {
         GadgetResponse {
-            inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
+            inline:
+                Some(torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer)),
             ..
         } => Some(offer.title),
         _ => None,
