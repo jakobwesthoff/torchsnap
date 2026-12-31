@@ -23,4 +23,20 @@ An icon lost for one domain until its row expires: the row counts as a fresh cac
 
 ## Suggested fix
 
-Either give new files a grace period (`cleanup` skips files younger than a few minutes; `FileStorage::entries` already returns each file's metadata), or keep a short-lived set of keys stored by fetches in flight that the retention pass respects. A test can pin the order with a hook between the file store and the row write.
+Store the favicon's bytes in the metadata database, in the row that refers to them or in a table beside it, instead of a file in the `FileStorage`. Row and picture are then written and deleted in one transaction, so the race cannot happen, and the cleanup that matches files against rows goes. Favicons are at most 256 KiB (`MAX_FAVICON_BYTES`, `fetch.rs`), so a plain BLOB column is enough.
+
+What depends on real files today (read in the code, 2026-12-30):
+
+- `FaviconStore::resolve` returns a path, which `icon_bytes_of` in `crates/torchsnap-app/src/adapters/launcher.rs` reads.
+- `disk_usage`, `cleanup` and `clear` of `favicon_store.rs` walk files.
+- ADR 0010 says that binary data does not belong in SQLite. The change needs an ADR that amends it.
+
+Clearing the cache or shortening its retention then leaves free pages in the database. The host's own databases refuse a `VACUUM` today: SQLite attaches a temporary database for it, and the confinement of ADR 0010 refuses every attach. `torchsnap_gadget_sql::vacuum::vacuum` already lifts that for one statement on a gadget's database and could serve `SqlStorage` too.
+
+## Open questions
+
+- Is the metadata database's one connection a bottleneck when several favicons load at once? In a bench with 3,000 pictures of 5 to 60 KiB, four threads on one connection read all of them in 69 ms, and as files in 10 ms (Linux, NVMe, warm cache, 2026-12-30). A result list shows few favicons, so this probably does not matter, but nobody measured it in the app.
+
+## Decisions
+
+- 2026-12-30, user: favicons move into the database, as a todo of its own and not as part of the clipboard history's move to WASM.
