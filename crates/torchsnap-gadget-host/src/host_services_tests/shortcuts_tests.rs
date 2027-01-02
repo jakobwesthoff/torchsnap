@@ -6,8 +6,8 @@
 
 use super::support::*;
 use crate::GadgetHost;
-use crate::gadget_host::LAUNCHER_SHORTCUT_LABEL;
-use crate::gadget_host::run_shortcut_reactor;
+use crate::shortcuts::LAUNCHER_SHORTCUT_LABEL;
+use crate::shortcuts::run_shortcut_reactor;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;

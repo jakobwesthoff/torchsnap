@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
+use torchsnap_base::settings::keys::GlobalShortcut;
 
 fn request(settings_key: &str, label: &str, combo: Option<&str>) -> ShortcutRequest<&'static str> {
     ShortcutRequest {
