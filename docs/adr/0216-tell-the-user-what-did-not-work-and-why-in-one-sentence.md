@@ -36,8 +36,9 @@ does not start, or that stays off after its crashes, has texts of its own
 - The host writes it when the call itself fails, for example because the
   gadget crashes, and for what it does itself, such as opening a view. An
   error of the gadget becomes the reason.
-- When a gadget reports a failure without a text, the host says "The gadget
-  did not say what went wrong", wherever the failure is shown.
+- When a gadget reports a failure with `fail` but without a text, the host
+  says "The gadget did not say what went wrong", wherever the failure is
+  shown.
 
 **The launcher puts a name in front**, as `<name>: <sentence>`. This is the
 title of the result whose action the user ran, or else the name of the
@@ -50,7 +51,8 @@ gadget already stands on the page.
   Settings. When a call takes too long the two can differ, as each waits for
   its own time (ADR 107, ADR 183).
 - The host does not check how a gadget words its text. A gadget that passes
-  on a bare error shows the user a bare error.
+  on a bare error shows the user a bare error. When a call fails with an
+  empty text, the sentence has no reason.
 - The reason can still have the words of the operating system or of a
   library. When the host refuses what a view wants to show, the reason names
   the broken rule in words for the author of the gadget.
