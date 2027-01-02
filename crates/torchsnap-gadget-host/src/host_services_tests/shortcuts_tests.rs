@@ -4,15 +4,23 @@
 
 //! Shortcut registration and presses.
 
-use super::super::*;
 use super::support::*;
+use crate::run_shortcut_reactor;
+use crate::{GadgetHost, LAUNCHER_SHORTCUT_LABEL};
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use tokio::sync::mpsc;
+use torchsnap_base::console::Collector;
+use torchsnap_base::settings::keys::GlobalShortcut;
+use torchsnap_base::settings::keys::SettingKey as _;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::host::testing::{
     RecordingHost, RegisterBehaviour, RegisterScript,
 };
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
 // =========================================================
 // Shortcut registration

@@ -5,18 +5,34 @@
 //! The helpers and doubles that several modules of these tests share.
 
 use super::super::tests::{rows_of, rows_only, scored_entry};
-use super::super::*;
+use crate::{GadgetHost, ProvisioningContext, SlotLinks, build_slot};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
+use tokio::sync::mpsc;
+use torchsnap_base::console::{Collector, Log};
+use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::keys::GlobalShortcut;
+use torchsnap_base::settings::keys::SettingKey as _;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, Effect, ScoredEntry, ViewRequest,
 };
+use torchsnap_gadget_services::host_api::commands::types::{
+    GadgetResponse, Hits, ResultSource, SearchMessage,
+};
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetShortcut, HostLinks};
 use torchsnap_gadget_services::host_api::host::testing::{RecordingHost, dirs_below};
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_ui_kit::Actions;
 
 // =========================================================

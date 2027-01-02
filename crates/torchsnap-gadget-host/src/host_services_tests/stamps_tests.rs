@@ -5,11 +5,11 @@
 //! User stamps.
 
 use super::super::tests::{keep_answer, scored_entry};
-use super::super::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_ui_kit::Actions;
+use torchsnap_ui_kit::Slot;
 
 // =========================================================
 // User stamps

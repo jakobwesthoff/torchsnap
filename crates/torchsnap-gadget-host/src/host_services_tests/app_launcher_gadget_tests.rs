@@ -9,12 +9,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::super::*;
 use super::built_gadget::*;
 use super::support::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::HostLaunchable;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Slot;
 
 const APP_LAUNCHER: Built = Built {
     id: "app-torchsnap-launcher",

@@ -5,12 +5,15 @@
 //! The problems a gadget reports.
 
 use super::super::tests::{MockGadget, keep_answer, scored_entry};
-use super::super::*;
 use super::support::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::{ActionOutcome, Effect};
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_ui_kit::Actions;
+use torchsnap_ui_kit::Slot;
 
 // =========================================================
 // Problems a gadget reports

@@ -8,10 +8,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::super::*;
 use super::built_gadget::*;
 use super::support::*;
+use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::HostLaunchable;
 

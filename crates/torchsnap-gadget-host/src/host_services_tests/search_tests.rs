@@ -5,14 +5,20 @@
 //! Which gadgets a search asks and what comes of their answers.
 
 use super::super::tests::{MockGadget, rows_only, scored_entry};
-use super::super::*;
 use super::support::*;
+use crate::Route;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
+use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, InlineAnswer,
 };
+use torchsnap_gadget_services::host_api::commands::types::{GadgetResponse, SearchMessage};
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
 

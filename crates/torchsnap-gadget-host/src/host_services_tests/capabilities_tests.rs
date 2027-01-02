@@ -4,14 +4,19 @@
 
 //! The capabilities built from the services.
 
-use super::super::*;
 use super::support::*;
+use crate::ProvisioningContext;
+use std::sync::Arc;
+use torchsnap_base::console::Collector;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::CapRequest;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::clipboard::{
     ClipContent, ClipboardChange, ContentOrigin, WriteMarks,
 };
+use torchsnap_gadget_services::host_api::gadget_status::HostNotes;
 use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, notes_of};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, dirs_below};
 

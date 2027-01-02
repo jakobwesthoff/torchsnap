@@ -4,13 +4,22 @@
 
 //! Searching a gadget again.
 
-use super::super::*;
 use super::support::*;
+use crate::search_refresh;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use torchsnap_gadget_manifest::EntryRef;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::Effect;
+use torchsnap_gadget_services::host_api::commands::types::{
+    ActionAnswer, ResultSource, SearchMessage,
+};
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
+use torchsnap_ui_kit::Slot;
 
 // =========================================================
 // Refreshing a gadget's search results

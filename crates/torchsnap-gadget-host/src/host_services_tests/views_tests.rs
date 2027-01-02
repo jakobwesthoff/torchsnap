@@ -6,13 +6,17 @@
 //! views are those of the runtime's fixture components.
 
 use super::super::tests::MockGadget;
-use super::super::*;
 use super::built_gadget::{collecting_fixture, fixture_source, register_on};
 use super::support::*;
+use crate::{GadgetHost, view_frecency_key};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Slot;
 
 /// A gadget that answers one statistics item (`totals`) and one
 /// action item (`clear`) of its settings page. The action reports a

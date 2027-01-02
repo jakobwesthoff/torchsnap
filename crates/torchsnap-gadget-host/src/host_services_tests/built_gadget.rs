@@ -13,21 +13,27 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::super::*;
 use super::support::*;
+use crate::GadgetHost;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use torchsnap_base::console::Level;
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_base::settings::keys::GlobalShortcut;
+use torchsnap_base::settings::keys::SettingKey as _;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::{CachedComponent, Compiler, WasmRuntime};
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
+use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, SearchMessage};
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Slot;
 
 /// The gadget a test runs: its id and the file name of its component.
 #[derive(Clone, Copy)]

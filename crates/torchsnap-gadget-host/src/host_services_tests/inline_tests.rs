@@ -5,18 +5,27 @@
 //! Inline views.
 
 use super::super::tests::{MockGadget, rows_only};
-use super::super::*;
 use super::support::*;
+use crate::{GadgetHost, SlotChange};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::host_api::commands::types::{
+    ActionAnswer, GadgetResponse, SearchMessage,
+};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, InlineAnswer, InlineOffer,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
+use torchsnap_ui_kit::Slot;
 
 // =========================================================
 // Inline views

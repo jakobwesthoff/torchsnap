@@ -2,14 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::*;
+use crate::entry_store::EntryStore;
+use crate::search_refresh::RefreshHub;
+use crate::{
+    BundledDevIds, GadgetHost, GadgetSlot, LoadFailure, QUIT_TIMEOUT, Route, SlotChange, SlotLinks,
+    Unresolved, build_slot, deliver_setting_change, disable_slots, disable_slots_within,
+    find_dispatch_target, find_prefix_match, prefix_claims, process_gadget_response, records_use,
+    resolve_and_record_use, route_of, route_setting_key,
+};
 use global_hotkey::hotkey::HotKey as Shortcut;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::mpsc;
+use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, ScoredEntry,
 };
+use torchsnap_gadget_services::host_api::commands::types::{
+    GadgetResponse, Hits, ResultSource, SourcedEntry,
+};
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_contract::{CrashHook, PrefixClaim};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, HostLinks};
+use torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore;
+use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::{Actions, Slot};

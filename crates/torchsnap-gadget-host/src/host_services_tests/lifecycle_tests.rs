@@ -6,12 +6,16 @@
 
 use super::super::tests::MockGadget;
 use super::super::tests::setting_dispatch::wait_until;
-use super::super::*;
 use super::built_gadget::registered_from;
 use super::support::*;
+use crate::{GadgetHost, find_prefix_match};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
