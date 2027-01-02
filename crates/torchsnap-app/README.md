@@ -64,6 +64,9 @@ screenshot tests included.
 
 ## Further reading
 
+- "Where a piece of the app belongs" in
+  [docs/development.md](../../docs/development.md#where-a-piece-of-the-app-belongs)
+  helps you place new code.
 - `src/app/start.rs` walks through the start order step by step.
 - `src/bridge/` holds the two crossings between core's threads and the UI.
 - "Threads, ports and adapters" in

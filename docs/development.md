@@ -492,7 +492,8 @@ The test checks more than dependencies. A few examples:
   behind its `testing` feature.
 - A window module under `torchsnap-app/src/windows/<name>/` names no
   other window, no adapter and not the bridge. What several windows draw
-  lies in `torchsnap-app/src/components/`.
+  lies in `torchsnap-app/src/components/`, which names no window, adapter or
+  bridge either. `src/services/` names no window and no adapter.
 - `torchsnap-ui` doesn't use product words such as Torchsnap, gadget or
   launcher outside a few files, such as its theme, so its components
   take their strings as parameters.
@@ -506,6 +507,34 @@ Some rules are clippy lints instead, because only one place may make a
 certain call. Only `src/shell/registry.rs` of the app calls
 `.remove_window()`, for example, which `crates/torchsnap-app/clippy.toml`
 enforces.
+
+## Where a piece of the app belongs
+
+This section helps you find the place for new code in `torchsnap-app`, and
+the code you're looking for. Start by asking whether it belongs to one
+window.
+
+Each window of the app, such as the launcher or Settings, has a folder under
+`src/windows/`, and those folders are laid out alike. `view.rs` holds the
+view, `window.rs` says how the window is set up, and `keys.rs` holds its
+actions and key bindings. What only this window draws goes into its
+`components/`.
+
+Once a second window draws a component, move it to `src/components/`. A
+window imports no other window, so this is how two of them share something.
+The welcome window builds its preview of the launcher that way.
+
+Code outside the windows goes by what it is. State that windows observe is a
+model in `src/models/`. Code that no window watches for changes, such as the
+jobs that decode result icons, is a service in `src/services/`. What belongs
+to the process as a whole, such as the start order or the tray, is in
+`src/app/`.
+The [app's README](../crates/torchsnap-app/README.md) introduces the other
+folders.
+
+> [!NOTE]
+> [ADR 142](adr/0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md)
+> records the layout and what each folder holds.
 
 ## Lints
 
