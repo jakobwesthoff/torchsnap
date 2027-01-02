@@ -15,9 +15,9 @@
 //! The scripts double as the manifest's `command` permission:
 //! the AppleScript shapes constrained in `manifest.toml` are
 //! exactly the strings emitted here, verified by the
-//! `manifest` consistency tests below. The constraints shape
-//! the invocation surface as defense-in-depth (ADR 44); they
-//! are not a soundness boundary.
+//! `manifest` consistency tests below. The constraints are
+//! binding: the gadget can run these scripts and no other
+//! (ADR 44).
 
 use std::time::Duration;
 

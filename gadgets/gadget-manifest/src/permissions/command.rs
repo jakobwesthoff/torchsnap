@@ -23,9 +23,9 @@ use crate::vars::{ParseTimeResolver, PathResolver};
 ///
 /// The `binary` field is either an absolute path
 /// (`"/usr/bin/mdfind"`) or a `PATH`-resolved name
-/// (`"mdfind"`). Opener-class binaries (`open`, `xdg-open`
-/// and `start`, by base name in any directory) are rejected
-/// at manifest parse time. Gadgets wanting "open with the
+/// (`"mdfind"`). Openers such as `open` and `xdg-open` (see
+/// `OPENER_BINARIES`, matched by base name in any directory)
+/// are rejected at manifest parse time. Gadgets wanting "open with the
 /// registered application" use
 /// `[permissions.opener] open-path = true` instead.
 ///

@@ -467,6 +467,10 @@ fn checked_path_value(
 /// tries them in. A bare name that no directory holds fails with the
 /// error of a spawn that finds no program; a path that does not resolve
 /// fails with the error the system gives for it.
+///
+/// The opener check goes by the name of this file, so a copy of an opener
+/// under another name passes it, and so does a file that is replaced
+/// between the check and the start (ADR 47).
 pub(super) fn resolve_program(binary: &str, search_path: &str) -> std::io::Result<PathBuf> {
     let candidate = if binary.contains('/') {
         PathBuf::from(binary)
