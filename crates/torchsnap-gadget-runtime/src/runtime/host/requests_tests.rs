@@ -200,6 +200,110 @@ fn a_started_http_request_sends_the_headers_and_body_of_the_wit_request() {
     assert_eq!(response.status, 202);
 }
 
+// ----- the record of an outcome -----
+
+/// An HTTP record as the tests compare it, with the id of the request.
+type Finished = (Level, String, Vec<(String, String)>, Vec<ThreadKey>, u64);
+
+/// Starts a GET of `url` under a grant of `origin` and returns the HTTP
+/// records it left once it finished.
+async fn outcome_records(origin: String, url: String) -> Vec<Finished> {
+    let collector = Collector::new(true);
+    let (mut state, _) = state_with_file_mirror(&collector);
+    super::super::test_support::edit_caps(&mut state, |caps| {
+        caps.http = Some(Arc::new(HttpCap::new(vec![origin])));
+    });
+    let id = HttpHost::start(&mut state, http_get(&url, WitMethod::Get)).expect("granted");
+
+    for _ in 0..400 {
+        let found: Vec<_> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.cap.http")
+            .map(|record| {
+                let fields = record
+                    .fields
+                    .iter()
+                    .filter(|(key, _)| key != "took")
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect();
+                (
+                    record.level,
+                    record.message.to_string(),
+                    fields,
+                    record.threads.to_vec(),
+                    id,
+                )
+            })
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no record of the request arrived");
+}
+
+fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+    of.iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answered_request_is_recorded_with_its_status_and_no_query() {
+    let server = httpmock::MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.path("/p");
+            then.status(500);
+        })
+        .await;
+    let bare = server.url("/p");
+
+    let records = outcome_records(server.base_url(), format!("{bare}?key=secret")).await;
+
+    let (level, message, fields, threads, id) = &records[0];
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        (*level, message.as_str()),
+        (
+            Level::Debug,
+            format!("Received status 500 for GET {bare}").as_str()
+        )
+    );
+    assert_eq!(
+        *fields,
+        pairs(&[("method", "GET"), ("url", &bare), ("status", "500")])
+    );
+    assert_eq!(*threads, [ThreadKey::new(ThreadKind::Request, *id)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_fails_is_recorded_with_its_reason_and_no_query() {
+    // Nothing listens on the port a listener just gave up.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("binds")
+        .local_addr()
+        .expect("has an address")
+        .port();
+    let origin = format!("http://127.0.0.1:{port}");
+
+    let records = outcome_records(origin.clone(), format!("{origin}/p?key=secret")).await;
+
+    let (level, message, fields, ..) = &records[0];
+    assert_eq!(*level, Level::Debug);
+    assert!(
+        message.starts_with(&format!("Could not complete GET {origin}/p: ")),
+        "{message}"
+    );
+    assert!(
+        !format!("{message}{fields:?}").contains("secret"),
+        "{records:?}"
+    );
+    assert_eq!(fields.last().map(|(key, _)| key.as_str()), Some("reason"));
+}
+
 // ----- a start refusal arrives typed -----
 
 fn http_get(url: &str, method: WitMethod) -> HttpRequest {

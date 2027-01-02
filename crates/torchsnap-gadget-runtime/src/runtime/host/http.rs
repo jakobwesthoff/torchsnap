@@ -16,7 +16,9 @@ use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
 use torchsnap_gadget_services::caps::{HttpCapError, HttpMethod, HttpRequest, HttpResponse};
 
 use super::super::GadgetState;
-use super::super::requests::{Kind, Outcome, Stop, Work};
+use super::super::requests::{Kind, Outcome, Stop, Work, request_thread};
+use std::time::{Duration, Instant};
+use torchsnap_base::console::{Level, Log, urls_without_secrets};
 
 pub(super) const TARGET: &str = "gadget.cap.http";
 
@@ -39,14 +41,27 @@ impl Host for GadgetState {
     ) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
         let native: HttpRequest = request.into();
+        // Only for the record, so nothing is kept while it is off.
+        let record = self.console.wants(Level::Debug).then(|| Asked {
+            log: self.console.with_op(self.current_op),
+            method: method_name(&native.method).to_owned(),
+            url: urls_without_secrets(&native.url),
+        });
         let started = self.caps().http().start(native);
         let future = match self.logged(TARGET, "start", started) {
             Ok(future) => future,
             Err(error) => return Err(start_error(&error)),
         };
-        let work = Work::new(
+        let work = Work::with_id(
             Kind::Http,
-            async move { Outcome::Http(future.await.map(Into::into).map_err(HttpError::from)) },
+            move |request| async move {
+                let began = Instant::now();
+                let outcome = future.await;
+                if let Some(asked) = record {
+                    asked.record(request, &outcome, began.elapsed());
+                }
+                Outcome::Http(outcome.map(Into::into).map_err(HttpError::from))
+            },
             Stop::Drop,
         );
         self.start_request(&table, work, owner)
@@ -60,6 +75,86 @@ impl Host for GadgetState {
             Outcome::Http(result) => Some(result),
             _ => None,
         }
+    }
+}
+
+// =========================================================
+// The record of an outcome
+// =========================================================
+
+/// What a started request was asked for, kept until it ends.
+struct Asked {
+    log: Log,
+    method: String,
+    /// Without what may be a key or a token.
+    url: String,
+}
+
+impl Asked {
+    /// One Debug record of what came of the request, in its thread. A
+    /// failure is no error of the host: the gadget gets it and decides.
+    fn record(
+        self,
+        request: RequestId,
+        outcome: &Result<HttpResponse, HttpCapError>,
+        took: Duration,
+    ) {
+        let Asked { log, method, url } = self;
+        let log = log.with_thread(request_thread(request));
+        match outcome {
+            Ok(response) => torchsnap_base::record!(
+                log,
+                Debug,
+                TARGET,
+                method = method,
+                url = url,
+                status = response.status,
+                took = took;
+                "Received status {} for {method} {url}", response.status
+            ),
+            Err(error) => {
+                let reason = reason_of(error);
+                torchsnap_base::record!(
+                    log,
+                    Debug,
+                    TARGET,
+                    method = method,
+                    url = url,
+                    reason = reason,
+                    took = took;
+                    "Could not complete {method} {url}: {reason}"
+                )
+            }
+        }
+    }
+}
+
+/// The kind of `error` and its root cause. The whole chain is left out, as
+/// an error of the HTTP client names the full URL there.
+fn reason_of(error: &HttpCapError) -> String {
+    let mut root: &dyn std::error::Error = error;
+    while let Some(source) = root.source() {
+        root = source;
+    }
+    let kind = error.to_string();
+    let cause = root.to_string();
+    let reason = if cause == kind {
+        kind
+    } else {
+        format!("{kind}: {cause}")
+    };
+    urls_without_secrets(&reason)
+}
+
+fn method_name(method: &HttpMethod) -> &str {
+    match method {
+        HttpMethod::Get => "GET",
+        HttpMethod::Post => "POST",
+        HttpMethod::Put => "PUT",
+        HttpMethod::Patch => "PATCH",
+        HttpMethod::Delete => "DELETE",
+        HttpMethod::Head => "HEAD",
+        HttpMethod::Other(name) => name,
     }
 }
 
