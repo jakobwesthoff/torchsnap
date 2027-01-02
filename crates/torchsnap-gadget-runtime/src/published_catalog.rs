@@ -85,8 +85,8 @@ pub struct PublishOutcome {
 }
 
 /// Turn a published tree into catalog entries. The tree passes the same
-/// validator, with the same caps, as the rows of a search answer. An
-/// entry's score and highlights are dropped, since the host scores and
+/// validator as the rows of a search answer, with the caps of a catalog.
+/// An entry's score and highlights are dropped, since the host scores and
 /// highlights a catalog entry against each query itself. Icons stay as
 /// the gadget sent them.
 pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<SentEntry>, Refusal> {

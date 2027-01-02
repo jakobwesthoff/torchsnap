@@ -11,8 +11,8 @@
 // imports is rejected with a clear error before any guest
 // code runs.
 //
-// Every gated WIT interface name matches its manifest
-// permission key exactly.
+// A gated WIT interface is named as its manifest permission
+// key, except `sql-storage`, which `[storage.sql]` grants.
 // The only knowledge this module carries is *which*
 // interfaces are ungated (always available without a
 // permission declaration) — everything else must be

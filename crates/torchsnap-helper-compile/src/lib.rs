@@ -55,7 +55,7 @@ pub fn engine_config() -> Config {
     // compile. See ADR 33.
     config.strategy(Strategy::Cranelift);
     // Gadget code may use the wide-arithmetic proposal's 128-bit integer
-    // instructions, as the 0.16.0 release promised.
+    // instructions, as it may since release 0.9.2.
     config.wasm_wide_arithmetic(true);
     // The deadline that stops a guest that computes too long, which needs
     // the compiled code to check the epoch.

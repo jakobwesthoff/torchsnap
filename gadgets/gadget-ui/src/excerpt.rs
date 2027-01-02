@@ -12,8 +12,9 @@
 //! `total` and `offset`, and writes the tree. A collection no one asked
 //! about gets the excerpt from its first item that the node budget holds,
 //! up to [`MAX_EXCERPT_ITEMS`], which is all of a short one. A source
-//! builds only the rows the excerpt sends, one row more than it sends when
-//! the budget ends it, and the rows before a key the excerpt centres on.
+//! builds little more than the rows the excerpt sends: the rest of the
+//! step in which the budget ends it, and the rows it takes to find a key
+//! the excerpt centres on.
 
 use std::ops::Range;
 

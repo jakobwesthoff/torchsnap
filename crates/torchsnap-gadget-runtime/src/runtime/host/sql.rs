@@ -128,9 +128,9 @@ impl GadgetState {
 
     /// What a failed SQL call gives the guest. A statement that was given
     /// up ends the call with a trap, which `bound_hit` explains by the
-    /// budget: the gadget is turned off as for any call past its limit. So
-    /// does a statement that needed more memory than the gadget's
-    /// connection may hold. Any other failure, a statement stopped at its
+    /// budget: it counts as a crash, as for any call past its limit
+    /// (ADR 186). So does a statement that needed more memory than the
+    /// gadget's connection may hold. Any other failure, a statement stopped at its
     /// deadline or by the turn-off included, reaches the gadget as a
     /// `sql-error` (cut to 4 KiB). The record of the call holds the text
     /// before that cut.

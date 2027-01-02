@@ -20,9 +20,9 @@ pub const MAX_DATABASE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 // Storage configuration
 //
 // Gadgets opt into per-gadget storage by declaring a
-// `[storage]` table in their manifest. The host materializes
-// the requested backends on first use — gadgets that never
-// touch their storage never get a database file on disk.
+// `[storage]` table in their manifest. The host opens the
+// requested backends when the gadget starts. A gadget without
+// the table never gets a database file on disk.
 // =========================================================
 
 /// `[storage]` block. Future expansion can add `[storage.kv]`,

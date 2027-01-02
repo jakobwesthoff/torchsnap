@@ -116,8 +116,9 @@ const MAX_FAVICON_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How many favicons that hung a decoder are remembered. At the cap a
 /// further hang is not remembered, which is intended: each hang holds an
-/// image pool thread for good, so two of them already stop all decoding,
-/// and a thousand remembered hangs bound the memory of a flood of them.
+/// image pool thread for good and the pool replaces only a few (ADR 95),
+/// so decoding stops long before the cap, which bounds the memory of a
+/// flood of them.
 const MAX_HUNG_FAVICONS: usize = 1024;
 
 /// How many favicons' websites the store keeps. Past it a favicon's

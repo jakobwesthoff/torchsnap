@@ -12,9 +12,9 @@
 //! two plain functions:
 //!
 //! - [`Job::step`] does one chunk inside one SQL transaction and returns
-//!   [`Step::More`] or [`Step::Done`]. It is not `async`, so a transaction
-//!   cannot be open at an await point, and the host's rule that a
-//!   transaction ends within its call holds by construction.
+//!   [`Step::More`] or [`Step::Done`]. It is not `async`, so no
+//!   transaction is open at an await point, where other calls of the
+//!   gadget run and their statements would join it.
 //! - [`Job::clean_up`] undoes what the job did after a cancel, a failure or
 //!   a resume that gave up, in chunks of its own.
 //!

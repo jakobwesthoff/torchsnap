@@ -222,6 +222,11 @@ impl ClipboardWatchService {
     /// Opens the watch if somebody subscribes and none runs, closes it if
     /// nobody does.
     ///
+    /// A watch that ends by itself, as on X11 when the connection to the
+    /// server is lost for good, leaves its handle here. No new watch is
+    /// opened and no note appears until every subscriber has left once or
+    /// Torchsnap restarts.
+    ///
     /// Whoever changes who subscribes runs this afterwards, and it looks at
     /// the subscribers of the moment it runs. So the watch ends up right in
     /// whatever order these runs happen.

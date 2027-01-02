@@ -126,7 +126,7 @@ fn refusal(message: &str) -> rusqlite::Error {
 
 /// The bound a gadget's statement hit when it needed more of SQLite's
 /// memory than its connection may hold. The call that ran it traps with
-/// this error, and the gadget is turned off.
+/// this error.
 #[derive(Debug, thiserror::Error)]
 #[error("needed more than the {} MiB of memory its database may use", .budget / (1024 * 1024))]
 pub struct SqlMemoryBound {

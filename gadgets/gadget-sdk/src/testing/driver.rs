@@ -1024,8 +1024,8 @@ fn fail_on_a_message_beside_effects(effects: &[torchsnap_gadget_ui::Effect]) {
         .collect();
     assert!(
         others.is_empty(),
-        "the action returned a fail next to the {} effect: the host shows the message \
-         as the action's failure and drops every other effect, so return the message alone",
+        "the action returned a fail next to the {} effect: beside an effect that closes \
+         the launcher or opens a view the host drops the message, so return the message alone",
         others.join(", ")
     );
 }
