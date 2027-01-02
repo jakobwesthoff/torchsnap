@@ -23,6 +23,7 @@ use crate::test_support::settings::{
     FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
 use crate::test_support::shortcuts::FakeShortcuts;
+use crate::windows::settings::{MINIMUM_SIZE, WINDOW_SIZE, init, keys};
 
 /// The sidebar items the shell has before any gadget.
 const FIXED_ITEMS: usize = 6;
@@ -528,7 +529,7 @@ fn the_page_of_a_gadget_lists_its_view_prefixes_apart_with_their_views(cx: &mut 
 
 #[test]
 fn a_view_prefix_row_names_its_view_by_its_title_and_without_one_by_its_name() {
-    use super::pages::gadget::shown_view_name;
+    use crate::windows::settings::pages::gadget::shown_view_name;
     use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
     let claim = |title: Option<&str>| PrefixClaim {
         prefix: "=".into(),
@@ -544,7 +545,7 @@ fn a_view_prefix_row_names_its_view_by_its_title_and_without_one_by_its_name() {
 
 #[test]
 fn a_view_prefix_row_names_its_view_and_the_owner_it_lost_to() {
-    use super::pages::gadget::view_prefix_text;
+    use crate::windows::settings::pages::gadget::view_prefix_text;
     assert_eq!(view_prefix_text("calc", None), "Opens the calc view");
     assert_eq!(
         view_prefix_text("history", Some("Notes")),
