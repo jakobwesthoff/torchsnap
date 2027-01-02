@@ -78,11 +78,38 @@
   Delete todos that are fully done and rewrite partly done ones so they
   cover only the remaining work.
 - A todo cites a branch only if it is on GitHub, where every reader of
-  the repository can reach it, never one that is local or only on the
-  private mirror. It cites no paths outside the repository (no logbooks,
-  scratch directories or `/tmp`). Prototype code a todo needs goes into
+  the repository can reach it. Prototype code a todo needs goes into
   the todo as an asset (patch files added with `ntropy asset add`),
   unless a branch on GitHub is worth keeping for it.
+
+## References
+
+Somebody who has only this repository must be able to follow everything
+written in it. This holds for comments, test names, docs, ADRs, todos with
+their assets, and commit messages.
+
+- Name only what a reader can look up: the code, ADRs and todos of this
+  repository, its public sister repositories and public sources.
+- Leave out how the work went: labels of a plan or a review, rounds of
+  questions, and the person or agent something came from. State a decision
+  with its reason, and its date where that helps.
+- Leave out private repositories and servers, paths of one machine, and
+  notes or logs that are not in the repository.
+- A comment says what the code does now and why, not what it did before.
+  What older releases left on a user's disk is a reason that still holds.
+  Name the releases.
+
+| Bad | Good |
+|---|---|
+| `held back (R3's dwell)` | `held back (the dwell, ADR 5)` |
+| `The ratios pin the decision (asqr round 144)` | `The ratios are pinned, so a palette change shows here` |
+| `Jakob, round 131: not now, keep it for later` | `Decided: not now, as no gadget needs it yet` |
+| `Found by a reviewer: the file is read twice` | `The file is read twice` |
+| `As measured (vm-logs/xfce/watch.log:136)` | `As measured on Xfce` |
+| `The old check cut the url at the first )` | `A check that cuts the url at the first ) misses the mask` |
+| `Ported from useSearch.ts of the React launcher` | nothing, as the code says what it does |
+| `The Tauri build named the file this way` | `Releases up to 0.16 named the file this way` |
+| `/home/jakob/vms` | `$TORCHSNAP_VM_DIR` |
 
 ## License headers
 
@@ -133,9 +160,9 @@ config.
 
 ## Generated assets
 
-- The mascot set is made in the torchsnap-mascot repository. Never edit
-  `assets/mascot/*.webp`, `mascots.json` or `mascot-groups.json` by hand;
-  change them there and export again (ADR 0027, 0028).
+- The mascot set is drawn and exported outside this repository. Never edit
+  `assets/mascot/*.webp`, `mascots.json` or `mascot-groups.json` by hand,
+  as the next export overwrites them (ADR 0027, 0028).
 - A new mascot file type that the app reads must be added to
   `tools/build-mascot-pack` and to the pack check in
   `tools/verify-bundle`.
