@@ -549,10 +549,10 @@ does when the call itself failed.
 
 Every call that the user started ends in `EffectHandler::finish`, in
 `effects.rs` of `torchsnap-gadget-host`: the action of a row or of the inline
-view and the press of a shortcut. It carries out the effects and writes one
-warning when the call failed, with what the user asked for and the reason. A
-failure is therefore in the log also when the launcher has closed, or when the
-gadget was off and never got the call.
+view, the press of a shortcut and an action of a settings page. It carries out
+the effects and writes one warning when the call failed, with what the user
+asked for and the reason. A failure is therefore in the log also when the
+launcher has closed, or when the gadget was off and never got the call.
 
 ### Opening, copying, app commands and system actions
 
@@ -758,8 +758,11 @@ calls on the lane. The host checks every stats tree as a display-only tree
 before Settings sees it.
 
 A settings action reaches a gadget as a `settings-action` event on its
-lane, in a call of its own that carries the stamp of the click. The bridge
-takes the gadget's first `show-message` effect as the failure text.
+lane, in a call of its own that carries the stamp of the click. Its effects
+end in `EffectHandler::finish`, as those of a row's action do. The first
+`show-message` is the action's failure, and the page shows the gadget's text
+alone. When the call itself failed, the page says "The gadget did not answer"
+and adds the cause.
 
 ## Watching the clipboard
 

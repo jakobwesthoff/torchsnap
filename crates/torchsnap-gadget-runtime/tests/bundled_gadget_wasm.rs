@@ -64,10 +64,9 @@ use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
+use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, GadgetFrecency};
-use torchsnap_gadget_services::host_api::gadget_contract::{
-    CrashHook, Gadget, HostLinks, SettingsActionReply,
-};
+use torchsnap_gadget_services::host_api::gadget_contract::{CrashHook, Gadget, HostLinks};
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
@@ -516,7 +515,7 @@ fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<TreeJson> 
     Gadget::stats(bridge, item)
 }
 
-fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsActionReply> {
+fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<ActionOutcome> {
     Gadget::settings_action(bridge, item, None)
 }
 
@@ -579,8 +578,8 @@ fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
 #[test]
 fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
     with_enabled_gadget("app-torchsnap-calculator", |bridge| {
-        let reply = ask_action(bridge, "clear-history").expect("the clear answers");
-        assert_eq!(reply, SettingsActionReply::default());
+        let outcome = ask_action(bridge, "clear-history").expect("the clear answers");
+        assert_eq!(outcome.effects, []);
 
         assert_eq!(
             stats_of(bridge),
@@ -593,10 +592,12 @@ fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
 #[test]
 fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
     with_enabled_gadget("app-torchsnap-calculator", |bridge| {
-        let reply = ask_action(bridge, "refresh").expect("the call itself works");
+        let outcome = ask_action(bridge, "refresh").expect("the call itself works");
         assert_eq!(
-            reply.message.as_deref(),
-            Some("unknown settings action: refresh"),
+            outcome.effects,
+            [torchsnap_gadget_ui::Effect::ShowMessage(
+                "unknown settings action: refresh".to_owned()
+            )],
             "the gadget reports the refusal as a message"
         );
     });

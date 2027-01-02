@@ -6,7 +6,7 @@
 
 use super::super::*;
 use super::support::*;
-use torchsnap_base::console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_ui::Effect;
 
 /// The warnings the console holds about effects.
@@ -67,13 +67,16 @@ fn stats_of_a_gadget_that_is_off_is_an_error() {
 }
 
 #[test]
-fn a_settings_action_that_shows_a_message_reports_it() {
+fn a_settings_action_that_shows_a_message_answers_with_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _receiver) = async_bridge(tmp.path());
 
-    let reply = Gadget::settings_action(&bridge, "fails", None).expect("the action runs");
+    let outcome = Gadget::settings_action(&bridge, "fails", None).expect("the action runs");
 
-    assert_eq!(reply.message.as_deref(), Some("the action failed"));
+    assert_eq!(
+        outcome.effects,
+        [Effect::ShowMessage("the action failed".to_owned())]
+    );
 }
 
 #[test]
@@ -81,9 +84,9 @@ fn a_settings_action_without_a_message_reports_nothing_and_alone_in_its_call() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _receiver) = async_bridge(tmp.path());
 
-    let reply = Gadget::settings_action(&bridge, "quiet", None).expect("the action runs");
+    let outcome = Gadget::settings_action(&bridge, "quiet", None).expect("the action runs");
 
-    assert_eq!(reply.message, None);
+    assert!(outcome.effects.is_empty(), "{:?}", outcome.effects);
     assert_eq!(log_after_idle(&bridge), vec!["settings action quiet"]);
 }
 
@@ -98,82 +101,34 @@ fn a_setting_change_reaches_the_gadget_as_an_event_of_its_lane() {
 }
 
 #[test]
-fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
-    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
+fn a_settings_action_hands_all_its_effects_to_the_host_under_its_call() {
+    let message = |text: &str| Effect::ShowMessage(text.to_owned());
+    for (item, effects) in [
+        (
+            "problem",
+            vec![Effect::ReportProblem("it broke".to_owned())],
+        ),
+        ("clear-problem", vec![Effect::ClearProblem]),
+        ("refresh", vec![Effect::RerunQuery]),
+        ("dismiss", vec![Effect::Dismiss]),
+        (
+            "two-messages",
+            vec![message("first failure"), message("second failure")],
+        ),
+        ("blank", vec![message("  ")]),
+    ] {
+        let (context, collector) = collecting_console();
+        let (bridge, receiver) = requests_bridge("requests-gadget", context);
 
-    let reply = Gadget::settings_action(&bridge, "problem", None).expect("the action runs");
+        let outcome = Gadget::settings_action(&bridge, item, None).expect("the action runs");
 
-    assert_eq!(reply.message, None, "a problem is no failure of the action");
-    let (gadget, applied, effects) = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the problem reaches the host");
-    assert_eq!(gadget, "requests-gadget");
-    assert_eq!(applied, None);
-    assert_eq!(effects, vec![Effect::ReportProblem("it broke".to_owned())]);
-}
-
-#[test]
-fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
-    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
-
-    let reply = Gadget::settings_action(&bridge, "clear-problem", None).expect("the action runs");
-
-    assert_eq!(reply.message, None);
-    let (gadget, applied, effects) = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the clearing reaches the host");
-    assert_eq!(gadget, "requests-gadget");
-    assert_eq!(applied, None);
-    assert_eq!(effects, vec![Effect::ClearProblem]);
-}
-
-#[test]
-fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
-    let (bridge, receiver) = requests_bridge("requests-gadget", quiet_console());
-
-    Gadget::settings_action(&bridge, "refresh", None).expect("the action runs");
-
-    let (_, applied, effects) = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the refresh reaches the host");
-    assert_eq!(applied, None);
-    assert_eq!(effects, vec![Effect::RerunQuery]);
-}
-
-#[test]
-fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() {
-    let (context, collector) = collecting_console();
-    let (bridge, receiver) = requests_bridge("requests-gadget", context);
-
-    let reply = Gadget::settings_action(&bridge, "dismiss", None).expect("the action runs");
-
-    assert_eq!(reply.message, None);
-    assert!(receiver.try_recv().is_err(), "a dismiss reaches nobody");
-    let warned = effect_warnings(&collector);
-    assert_eq!(warned.len(), 1, "{warned:?}");
-    assert!(warned[0].contains("dismiss"), "{warned:?}");
-}
-
-#[test]
-fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
-    let (context, collector) = collecting_console();
-    let (bridge, _receiver) = requests_bridge("requests-gadget", context);
-
-    let reply = Gadget::settings_action(&bridge, "two-messages", None).expect("the action runs");
-
-    assert_eq!(reply.message.as_deref(), Some("first failure"));
-    let warned = effect_warnings(&collector);
-    assert_eq!(warned.len(), 1, "{warned:?}");
-    assert!(warned[0].contains("show-message"), "{warned:?}");
-}
-
-#[test]
-fn a_blank_message_of_a_settings_action_is_still_a_failure() {
-    let bridge = enabled_bridge("requests-gadget");
-
-    let reply = Gadget::settings_action(&bridge, "blank", None).expect("the action runs");
-
-    assert_eq!(reply.message.as_deref(), Some("The settings action failed"));
+        assert_eq!(outcome.effects, effects, "{item}");
+        assert!(outcome.op.is_some(), "{item}");
+        // The host judges the answer of a call the user started, so nothing
+        // of it is carried out or dropped here.
+        assert!(receiver.try_recv().is_err(), "{item}");
+        assert_eq!(effect_warnings(&collector), Vec::<String>::new(), "{item}");
+    }
 }
 
 #[test]

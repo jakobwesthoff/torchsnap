@@ -20,7 +20,7 @@ use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Tas
 use torchsnap_base::settings::{GadgetKey, enabled_key, parse_gadget_key};
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_gadget_services::images::image_pool::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
@@ -203,7 +203,7 @@ impl GadgetsModel {
         item: &str,
         activation: UserActivation,
         cx: &App,
-    ) -> Task<Result<SettingsActionReply, PortError>> {
+    ) -> Task<Result<(), PortError>> {
         within_the_timeout(self.port.settings_action(id, item, activation), cx)
     }
 

@@ -18,27 +18,6 @@ use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::windows::settings::page_view::PageView;
 
-#[test]
-fn a_reply_with_a_message_is_a_failure_the_page_shows_in_red() {
-    let reply = SettingsActionReply {
-        message: Some("Could not reach the server".to_owned()),
-    };
-
-    let error = outcome_of_settings_action(reply).expect_err("a message is a failure");
-
-    assert_eq!(error.message, "Could not reach the server");
-}
-
-#[test]
-fn a_reply_without_a_message_is_a_success() {
-    for message in [None, Some(String::new())] {
-        assert_eq!(
-            outcome_of_settings_action(SettingsActionReply { message }),
-            Ok(())
-        );
-    }
-}
-
 // =========================================================
 // A page over a gadget
 // =========================================================
@@ -173,16 +152,14 @@ fn stats_are_asked_of_the_gadget_and_show_its_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_message_of_an_action_reply_is_the_rows_inline_error(cx: &mut TestAppContext) {
+fn the_message_of_a_failed_action_is_the_rows_inline_error(cx: &mut TestAppContext) {
     let mut rig = open_page(
         &[],
         |gadgets| {
             gadgets.script_action(
                 "bangs",
                 "settings_refresh",
-                Ok(SettingsActionReply {
-                    message: Some("it failed".to_owned()),
-                }),
+                Err(PortError::new("it failed")),
             );
         },
         cx,

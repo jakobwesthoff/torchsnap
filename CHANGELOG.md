@@ -39,10 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- An entry or a gadget's shortcut that fails is written to the developer
-  console and the log file with its reason, also when the launcher has closed
-  by then. The console no longer says "Ran the entry" about an entry that
-  failed.
+- An entry, a gadget's shortcut or a button on a gadget's settings page that
+  fails is written to the developer console and the log file with its reason,
+  also when the window has closed by then. The console no longer says "Ran the
+  entry" about an entry that failed.
 - A broken gadget can no longer fill the log file with warnings about what it
   answers, such as a refused catalog.
 - The developer console and the log file name the service of a gadget's call

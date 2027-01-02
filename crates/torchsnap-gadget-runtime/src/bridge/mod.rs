@@ -36,7 +36,6 @@ use torchsnap_gadget_manifest::{Manifest, api};
 use super::guest_lane::{
     GuestLane, GuestTarget, GuestUpdate, LaneLink, SlotLinks, SubscriptionSources, ViewTrees,
 };
-use super::judge::{NO_MEANING, judge_settings_action};
 use super::published_catalog::PublishedCatalog;
 use super::start_probe::{StartProbe, Unobserved};
 use crate::bindings::outcome_of;
@@ -83,9 +82,6 @@ pub struct WasmGadgetBridge {
     /// When the console hears of migrations that still run.
     migration_notices: MigrationNotices,
 }
-
-/// What a settings page shows for an action that failed without saying why.
-const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
 
 /// How long a guest call has held the store when the host stops waiting
 /// behind it.
@@ -547,41 +543,21 @@ impl Gadget for WasmGadgetBridge {
         Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
     }
 
-    /// The text of the first `show-message` is the failure the action
-    /// reports. A problem report and a request to search again need no user
-    /// stamp and go to the host without one. The other effects have no
-    /// place on a settings page.
     fn settings_action(
         &self,
         item: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
-    {
+    ) -> anyhow::Result<ActionOutcome> {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
             stamp,
         )?;
-        let outcome = outcome_of(update.update.effects, &self.slot.console, update.op);
-        let judged = judge_settings_action(outcome.effects);
-        judged.dropped.record(
-            &self.slot.console.with_op(update.op),
-            "a settings action",
-            NO_MEANING,
-        );
-        if !judged.honoured.is_empty() {
-            self.slot.honour(None, judged.honoured);
-        }
-        // A blank text would read as success on the page, which shows the
-        // message as the item's error only when there is one.
-        let message = judged.message.map(|text| {
-            if text.trim().is_empty() {
-                SETTINGS_ACTION_FAILED.to_owned()
-            } else {
-                text
-            }
-        });
-        Ok(torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply { message })
+        Ok(outcome_of(
+            update.update.effects,
+            &self.slot.console,
+            update.op,
+        ))
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {

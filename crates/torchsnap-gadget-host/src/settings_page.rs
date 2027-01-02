@@ -5,6 +5,7 @@
 //! The calls of a gadget's settings page: its stats and its action buttons.
 
 use crate::GadgetHost;
+use crate::effects::UserCall;
 use crate::lifecycle::find_dispatch_target;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -28,17 +29,20 @@ impl GadgetHost {
     }
 
     /// Runs an action item of `source`'s settings page. `stamp` is that of
-    /// the click on its button.
+    /// the click on its button. The gadget's own text about a failure is a
+    /// `GadgetMessage`.
     pub fn settings_action(
         &self,
         source: &GadgetId,
         item: &str,
         stamp: Option<UserStamp>,
-    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
-    {
-        find_dispatch_target(&self.slots, source)?
-            .gadget
-            .settings_action(item, stamp)
+    ) -> anyhow::Result<()> {
+        let outcome = find_dispatch_target(&self.slots, source)
+            .and_then(|slot| slot.gadget.settings_action(item, stamp));
+        // The rest of the answer is for the launcher, which a page has none of.
+        self.effects()
+            .finish(source, UserCall::SettingsAction(item), outcome)
+            .map(|_| ())
     }
 }
 

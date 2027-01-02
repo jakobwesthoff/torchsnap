@@ -16,7 +16,7 @@ use torchsnap_gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{GadgetMessage, PrefixClaim};
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 use crate::adapters::launcher::open_core_view;
@@ -138,7 +138,9 @@ impl GadgetsPort for CoreGadgets {
     fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
-        let job = torchsnap_base::runtime::spawn_blocking(move || host.stats(&id, &item));
+        let job = torchsnap_base::runtime::spawn_blocking(move || {
+            host.stats(&id, &item).map_err(answer_failure)
+        });
         answer_of(job).boxed()
     }
 
@@ -147,11 +149,12 @@ impl GadgetsPort for CoreGadgets {
         id: &GadgetId,
         item: &str,
         activation: UserActivation,
-    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
+    ) -> BoxFuture<'static, Result<(), PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
         let job = torchsnap_base::runtime::spawn_blocking(move || {
             host.settings_action(&id, &item, Some(activation.stamp()))
+                .map_err(action_failure)
         });
         answer_of(job).boxed()
     }
@@ -177,16 +180,12 @@ impl GadgetsPort for CoreGadgets {
 
 /// What the page reads of a gadget call that ran on the blocking pool.
 async fn answer_of<T, E>(
-    job: impl std::future::Future<Output = Result<anyhow::Result<T>, E>>,
+    job: impl std::future::Future<Output = Result<Result<T, PortError>, E>>,
 ) -> Result<T, PortError>
 where
     E: std::error::Error + Send + Sync + 'static,
 {
-    match job.await {
-        Ok(Ok(answer)) => Ok(answer),
-        Ok(Err(error)) => Err(answer_failure(error)),
-        Err(error) => Err(lost_answer(error)),
-    }
+    job.await.unwrap_or_else(|error| Err(lost_answer(error)))
 }
 
 /// The enable that did not start the gadget.
@@ -197,6 +196,15 @@ fn start_failure(error: anyhow::Error) -> PortError {
 /// A gadget call that ended in an error.
 fn answer_failure(error: anyhow::Error) -> PortError {
     PortError::caused_by("The gadget did not answer", error)
+}
+
+/// A settings action that failed. What the gadget says about it stands
+/// alone on the page.
+fn action_failure(error: anyhow::Error) -> PortError {
+    match error.downcast::<GadgetMessage>() {
+        Ok(message) => PortError::new(message.0),
+        Err(error) => answer_failure(error),
+    }
 }
 
 /// A gadget call whose job did not finish.

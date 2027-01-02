@@ -15,7 +15,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
-use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 /// What a settings page's stats item shows: a display-only tree of
@@ -85,13 +85,14 @@ pub trait GadgetsPort: Send + Sync + 'static {
     fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
 
     /// Runs the action item `item` of a gadget's settings page for the
-    /// user's click on its button.
+    /// user's click on its button. The error is what the page shows in red
+    /// under the item until the action runs again.
     fn settings_action(
         &self,
         id: &GadgetId,
         item: &str,
         activation: UserActivation,
-    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
+    ) -> BoxFuture<'static, Result<(), PortError>>;
 
     /// Opens the gadget `id`'s view `view` for a view item of its settings
     /// page. Its messages go to `sink`. The gadget may hold one such

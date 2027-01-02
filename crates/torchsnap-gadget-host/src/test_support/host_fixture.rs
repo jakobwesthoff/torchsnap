@@ -361,13 +361,12 @@ impl Gadget for StampGadget {
         &self,
         item: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
-    {
+    ) -> anyhow::Result<ActionOutcome> {
         self.seen.lock().expect("not poisoned").push(format!(
             "settings action {item} {:?}",
             stamp.map(|s| s.value)
         ));
-        Ok(Default::default())
+        Ok(ActionOutcome::none())
     }
 
     fn execute(

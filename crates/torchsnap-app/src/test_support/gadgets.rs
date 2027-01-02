@@ -28,7 +28,7 @@ use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
 use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewMessage, ViewSink};
 use crate::test_support::views::{ViewRecorder, ViewSession};
-use torchsnap_gadget_services::host_api::gadget_contract::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
 use torchsnap_gadget_ui::Surface;
 
@@ -62,7 +62,7 @@ struct State {
     /// What `stats` answers per `<id> <item>`, first scripted first.
     stats: BTreeMap<String, VecDeque<Reply<StatsTree>>>,
     /// What `settings_action` answers per `<id> <item>`, first scripted first.
-    actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
+    actions: BTreeMap<String, VecDeque<Reply<()>>>,
     /// The number of the user's interaction each `settings_action` came with.
     action_stamps: Vec<u64>,
     status: BTreeMap<GadgetId, GadgetStatus>,
@@ -360,12 +360,7 @@ impl FakeGadgets {
 
     /// What the next `settings_action` of `item` of `id` answers; later
     /// ones answer no message.
-    pub fn script_action(
-        &self,
-        id: &str,
-        item: &str,
-        answer: Result<SettingsActionReply, PortError>,
-    ) {
+    pub fn script_action(&self, id: &str, item: &str, answer: Result<(), PortError>) {
         self.lock()
             .actions
             .entry(format!("{id} {item}"))
@@ -381,11 +376,7 @@ impl FakeGadgets {
 
     /// The next `settings_action` of `item` of `id` waits for the returned
     /// sender.
-    pub fn hold_action(
-        &self,
-        id: &str,
-        item: &str,
-    ) -> oneshot::Sender<Result<SettingsActionReply, PortError>> {
+    pub fn hold_action(&self, id: &str, item: &str) -> oneshot::Sender<Result<(), PortError>> {
         let (sender, receiver) = oneshot::channel();
         self.lock()
             .actions
@@ -613,7 +604,7 @@ impl GadgetsPort for FakeGadgets {
         id: &GadgetId,
         item: &str,
         activation: UserActivation,
-    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
+    ) -> BoxFuture<'static, Result<(), PortError>> {
         let mut state = self.lock();
         state.calls.push(format!("settings_action {id} {item}"));
         state.action_stamps.push(activation.stamp().value);
@@ -621,7 +612,7 @@ impl GadgetsPort for FakeGadgets {
             .actions
             .get_mut(&format!("{id} {item}"))
             .and_then(VecDeque::pop_front);
-        answered(reply, SettingsActionReply::default()).boxed()
+        answered(reply, ()).boxed()
     }
 
     fn open_settings_view(

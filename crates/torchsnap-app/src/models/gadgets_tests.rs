@@ -9,7 +9,6 @@ use std::rc::Rc;
 use gpui::TestAppContext;
 use serde_json::json;
 use torchsnap_base::error::SharedError;
-use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
 use super::*;
 use crate::ports::settings::SettingsPort;
@@ -476,16 +475,10 @@ async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAppContext) {
+async fn an_action_call_reaches_the_gadget_and_says_that_it_worked(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let reply = SettingsActionReply {
-        message: Some("no network".to_owned()),
-    };
-    rig.gadgets.script_action(
-        "app-torchsnap-launcher",
-        "settings_refresh",
-        Ok(reply.clone()),
-    );
+    rig.gadgets
+        .script_action("app-torchsnap-launcher", "settings_refresh", Ok(()));
     let task = rig.model.read_with(cx, |model, cx| {
         model.settings_action(
             &gid("app-torchsnap-launcher"),
@@ -495,7 +488,7 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
         )
     });
     cx.run_until_parked();
-    assert_eq!(task.await, Ok(reply));
+    assert_eq!(task.await, Ok(()));
     assert_eq!(
         rig.gadgets.calls().last().map(String::as_str),
         Some("settings_action app-torchsnap-launcher settings_refresh")

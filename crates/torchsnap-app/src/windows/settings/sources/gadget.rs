@@ -17,7 +17,6 @@ use gpui::{App, Entity, Subscription, Task};
 use serde_json::Value;
 use torchsnap_base::settings::gadget_setting_key;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
@@ -76,11 +75,9 @@ impl PageSource for GadgetSource {
         )]
         let activation =
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
-        let answer = self
-            .gadgets
+        self.gadgets
             .read(cx)
-            .settings_action(&self.id, action, activation, cx);
-        cx.spawn(async move |_| outcome_of_settings_action(answer.await?))
+            .settings_action(&self.id, action, activation, cx)
     }
 
     fn views(&self, cx: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
@@ -107,19 +104,6 @@ impl PageSource for GadgetSource {
                 (on_gadgets_change.borrow_mut())(cx)
             }),
         )
-    }
-}
-
-// =========================================================
-// What a gadget answers
-// =========================================================
-
-/// How an action's reply reaches the page. A message of the gadget is a
-/// failure, which the page shows in red under the action until the next run.
-fn outcome_of_settings_action(reply: SettingsActionReply) -> Result<(), PortError> {
-    match reply.message.filter(|message| !message.is_empty()) {
-        Some(message) => Err(PortError::new(message)),
-        None => Ok(()),
     }
 }
 

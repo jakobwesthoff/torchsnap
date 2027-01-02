@@ -30,12 +30,9 @@ use torchsnap_ui_kit::Slot;
 use crate::search::RefreshHub;
 
 /// Why not every effect the table honours for a call of the user is carried
-/// out: the answer is one thing.
-const LAUNCHER_DOES_ONE_THING: &str = "the launcher opens the first view or shows the first \
-     message, and shows none when it closes or opens a view";
-
-/// The failure of a call whose gadget showed a blank message.
-const NO_REASON: &str = "The gadget did not say why";
+/// out.
+const ONE_ANSWER: &str = "the answer is the first view or else the first message, and no \
+     message when the launcher closes";
 
 /// A call into a gadget that the user started with one key press or click.
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +43,8 @@ pub(crate) enum UserCall<'a> {
     InlineView { key: &'a str, slot: Slot },
     /// The global shortcut with this id.
     Shortcut(&'a str),
+    /// The action item with this name on the gadget's settings page.
+    SettingsAction(&'a str),
 }
 
 impl UserCall<'_> {
@@ -54,6 +53,7 @@ impl UserCall<'_> {
         match self {
             Self::Entry { .. } | Self::InlineView { .. } => Standing::ResultAction,
             Self::Shortcut(_) => Standing::Shortcut,
+            Self::SettingsAction(_) => Standing::SettingsAction,
         }
     }
 
@@ -62,6 +62,19 @@ impl UserCall<'_> {
         match self {
             Self::Entry { .. } | Self::InlineView { .. } => "a result action",
             Self::Shortcut(_) => "a shortcut",
+            Self::SettingsAction(_) => "a settings action",
+        }
+    }
+
+    /// The failure of a call whose gadget showed a blank message.
+    fn failure_without_a_reason(self) -> &'static str {
+        match self {
+            // The launcher and the log put this after what failed.
+            Self::Entry { .. } | Self::InlineView { .. } | Self::Shortcut(_) => {
+                "The gadget did not say why"
+            }
+            // The page shows the text alone.
+            Self::SettingsAction(_) => "The settings action failed",
         }
     }
 
@@ -101,6 +114,14 @@ impl UserCall<'_> {
                 shortcut = shortcut,
                 reason = reason.clone();
                 "Could not run the shortcut {shortcut}: {reason}"
+            ),
+            Self::SettingsAction(item) => torchsnap_base::record!(
+                console,
+                Warn,
+                "gadget.settings_action",
+                item = item,
+                reason = reason.clone();
+                "Could not run the settings action {item}: {reason}"
             ),
         }
     }
@@ -176,6 +197,8 @@ impl EffectHandler {
                 Effect::OpenView(request) if view.is_none() => view = Some(request),
                 Effect::ShowMessage(text) if message.is_none() => message = Some(text),
                 Effect::Dismiss => closes = true,
+                // The user is in Settings already.
+                Effect::OpenSettings if matches!(call, UserCall::SettingsAction(_)) => {}
                 // Settings sections are keyed by gadget id. Opening
                 // Settings hides the launcher.
                 Effect::OpenSettings => {
@@ -189,13 +212,13 @@ impl EffectHandler {
         if (closes || view.is_some()) && message.take().is_some() {
             surplus.add("show-message");
         }
-        surplus.record(&console, call.name(), LAUNCHER_DOES_ONE_THING);
+        surplus.record(&console, call.name(), ONE_ANSWER);
 
         // A view wins over a dismiss, which would hide it.
         match (view, message) {
             (Some(request), _) => Ok(ActionAnswer::OpenView(request)),
             (None, Some(text)) if text.trim().is_empty() => {
-                Err(GadgetMessage(NO_REASON.to_owned()).into())
+                Err(GadgetMessage(call.failure_without_a_reason().to_owned()).into())
             }
             (None, Some(text)) => Err(GadgetMessage(text).into()),
             (None, None) if closes => Ok(ActionAnswer::Dismiss),

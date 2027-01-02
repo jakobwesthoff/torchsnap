@@ -610,6 +610,28 @@ mod through_a_host {
     }
 
     #[test]
+    fn a_settings_action_that_asks_for_a_refresh_refreshes() {
+        let (host, _gadget, _sink_slot, _sink, received, arrived, _) = refreshing_host("r:weather");
+        arrived.try_iter().for_each(drop);
+
+        host.effects()
+            .finish(
+                &gid("refresher"),
+                UserCall::SettingsAction("refresh"),
+                Ok(outcome_of(vec![Effect::RerunQuery])),
+            )
+            .expect("no message, no failure");
+
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh arrives");
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
+        );
+    }
+
+    #[test]
     fn a_shortcut_that_asks_for_a_refresh_refreshes() {
         let (host, _gadget, _sink_slot, _sink, received, arrived, _) = refreshing_host("r:weather");
         arrived.try_iter().for_each(drop);

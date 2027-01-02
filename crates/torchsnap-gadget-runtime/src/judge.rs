@@ -82,41 +82,6 @@ impl Dropped {
     }
 }
 
-/// What the host does with the effects a settings page action answered.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct JudgedAction {
-    /// The text of the first `show-message`: the action's failure.
-    pub(crate) message: Option<String>,
-    /// The effects that concern the gadget as a whole, in the order the
-    /// gadget gave them.
-    pub(crate) honoured: Vec<Effect>,
-    pub(crate) dropped: Dropped,
-}
-
-/// Judges the effects of a settings page action. The user is in Settings,
-/// so the first `show-message` is the action's failure and `open-settings`
-/// has nothing left to open. A further message is dropped like the effects
-/// the table does not honour.
-pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
-    let Judged {
-        honoured,
-        mut dropped,
-    } = judge(Standing::SettingsAction, effects);
-    let mut judged = JudgedAction::default();
-    for effect in honoured {
-        match effect {
-            Effect::ShowMessage(text) if judged.message.is_none() => {
-                judged.message = Some(text);
-            }
-            Effect::ShowMessage(_) => dropped.add("show-message"),
-            Effect::OpenSettings => {}
-            other => judged.honoured.push(other),
-        }
-    }
-    judged.dropped = dropped;
-    judged
-}
-
 /// Judges the effects of a background call. `stamped` is whether the call
 /// descends from a user event that is still recent: then a `dismiss` or a
 /// `show-message` is the answer to what the user just did. Without it only

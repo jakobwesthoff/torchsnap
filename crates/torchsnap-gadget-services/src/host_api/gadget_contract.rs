@@ -281,12 +281,12 @@ pub trait Gadget: Send + Sync {
 
     /// Runs the action item `item` of the gadget's settings page, for the
     /// click `stamp` stands for. A gadget whose page has such items answers
-    /// them here.
+    /// them here, and a `show-message` is the action's failure.
     fn settings_action(
         &self,
         item: &str,
         _stamp: Option<UserStamp>,
-    ) -> anyhow::Result<SettingsActionReply> {
+    ) -> anyhow::Result<ActionOutcome> {
         anyhow::bail!("the gadget has no action \"{item}\"")
     }
 }
@@ -304,14 +304,6 @@ pub struct PrefixClaim {
     pub view: Option<String>,
     /// What people call that view, when the gadget names it.
     pub view_title: Option<String>,
-}
-
-/// What an action item of a settings page reports.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SettingsActionReply {
-    /// Why the action failed. The page shows it in red under the item
-    /// until the action runs again.
-    pub message: Option<String>,
 }
 
 #[cfg(test)]

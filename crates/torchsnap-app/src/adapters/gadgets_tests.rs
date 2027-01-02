@@ -293,21 +293,26 @@ impl Gadget for ProbeGadget {
         &self,
         item: &str,
         stamp: Option<UserStamp>,
-    ) -> anyhow::Result<SettingsActionReply> {
+    ) -> anyhow::Result<ActionOutcome> {
         match item {
-            "stamp" => Ok(SettingsActionReply {
-                message: Some(format!("{:?}", stamp.map(|stamp| stamp.value))),
-            }),
+            "stamp" => Ok(saying(format!("{:?}", stamp.map(|stamp| stamp.value)))),
             "fail" => Err(anyhow::anyhow!("the cache is locked")),
             "panic" => panic!("the gadget broke"),
-            _ => Ok(SettingsActionReply {
-                message: Some(format!("{item} done")),
-            }),
+            "quiet" => Ok(ActionOutcome::none()),
+            _ => Ok(saying(format!("{item} done"))),
         }
     }
 
     fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         Ok(ActionOutcome::none())
+    }
+}
+
+/// An answer whose `show-message` is the failure `text`.
+fn saying(text: String) -> ActionOutcome {
+    ActionOutcome {
+        effects: vec![torchsnap_gadget_ui::Effect::ShowMessage(text)],
+        ..ActionOutcome::none()
     }
 }
 
@@ -517,17 +522,16 @@ fn click() -> UserActivation {
 }
 
 #[test]
-fn a_settings_action_gives_the_gadgets_reply() {
+fn a_settings_action_that_shows_a_message_fails_with_it_alone() {
     let fixture = host_fixture();
 
-    let reply = futures::executor::block_on(fixture.port.settings_action(
+    let answer = futures::executor::block_on(fixture.port.settings_action(
         &gid("probe"),
         "clear",
         click(),
-    ))
-    .expect("the gadget answers");
+    ));
 
-    assert_eq!(reply.message.as_deref(), Some("clear done"));
+    assert_eq!(answer, Err(PortError::new("clear done")));
 }
 
 #[test]
@@ -535,13 +539,12 @@ fn a_settings_action_takes_the_stamp_of_its_click_to_the_gadget() {
     let fixture = host_fixture();
     let click = click();
 
-    let reply =
-        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "stamp", click))
-            .expect("the gadget answers");
+    let answer =
+        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "stamp", click));
 
     assert_eq!(
-        reply.message,
-        Some(format!("{:?}", Some(click.stamp().value)))
+        answer,
+        Err(PortError::new(format!("{:?}", Some(click.stamp().value))))
     );
 }
 
@@ -573,6 +576,52 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let shown = error.to_string();
     assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
     assert!(shown.contains("panic"), "{shown}");
+}
+
+/// What the page shows under the action `item` of a gadget of a real host.
+async fn error_on_the_page(item: &str, cx: &mut gpui::TestAppContext) -> Option<String> {
+    use crate::windows::settings::page_view::PageSource as _;
+    use gpui::AppContext as _;
+    // The call runs on a thread the test's executor does not know.
+    cx.executor().allow_parking();
+    let HostFixture { port, _dir, .. } = host_fixture();
+    let running = cx.update(|cx| {
+        let settings = crate::test_support::settings::settings_model(
+            crate::test_support::settings::FakeSettings::new([]),
+            cx,
+        );
+        let model = cx.new(|cx| {
+            crate::models::gadgets::GadgetsModel::with_pool(
+                Arc::new(port),
+                settings.clone(),
+                crate::bridge::call::BlockingPool::TEST_EXECUTOR,
+                cx,
+            )
+        });
+        crate::windows::settings::sources::gadget::GadgetSource::new(gid("probe"), settings, model)
+            .run(item, cx)
+    });
+    running.await.err().map(|error| error.to_string())
+}
+
+#[gpui::test]
+async fn the_page_shows_the_gadgets_own_text_alone_and_a_failed_call_with_its_sentence(
+    cx: &mut gpui::TestAppContext,
+) {
+    for (item, shown) in [
+        ("clear", Some("clear done")),
+        (
+            "fail",
+            Some("The gadget did not answer: the cache is locked"),
+        ),
+        ("quiet", None),
+    ] {
+        assert_eq!(
+            error_on_the_page(item, cx).await.as_deref(),
+            shown,
+            "{item}"
+        );
+    }
 }
 
 #[test]
