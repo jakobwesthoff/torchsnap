@@ -6,6 +6,7 @@
 //! the quit of the app.
 
 pub(crate) mod crash;
+pub(crate) mod quit;
 mod slot;
 pub(crate) mod start_stop;
 

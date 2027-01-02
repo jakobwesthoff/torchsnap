@@ -4,10 +4,10 @@
 
 use crate::entry_store::EntryStore;
 use crate::gadget_host::{
-    QUIT_TIMEOUT, Unresolved, deliver_setting_change, disable_slots, disable_slots_within,
-    find_prefix_match, prefix_claims, process_gadget_response, records_use, resolve_and_record_use,
-    route_of, route_setting_key,
+    Unresolved, deliver_setting_change, find_prefix_match, prefix_claims, process_gadget_response,
+    records_use, resolve_and_record_use, route_of, route_setting_key,
 };
+pub(crate) use crate::lifecycle::quit::{QUIT_TIMEOUT, disable_slots, disable_slots_within};
 use crate::lifecycle::{
     BundledDevIds, GadgetSlot, SlotChange, SlotLinks, build_slot, find_dispatch_target,
 };
