@@ -328,11 +328,11 @@ fn one_of_each_effect() -> Vec<Effect> {
     ]
 }
 
-/// The names of the effects `standing` honours, in the order of the cases.
-fn honoured_names(standing: Standing) -> Vec<&'static str> {
+/// The names of the effects `origin` honours, in the order of the cases.
+fn honoured_names(origin: CallOrigin) -> Vec<&'static str> {
     one_of_each_effect()
         .iter()
-        .filter(|effect| effect.honoured_in(standing))
+        .filter(|effect| effect.allowed_from(origin))
         .map(Effect::name)
         .collect()
 }
@@ -341,18 +341,18 @@ const GADGET_WIDE: [&str; 3] = ["rerun-query", "report-problem", "clear-problem"
 
 #[test]
 fn a_search_honours_no_effect_at_all() {
-    assert_eq!(honoured_names(Standing::Search), Vec::<&str>::new());
+    assert_eq!(honoured_names(CallOrigin::Search), Vec::<&str>::new());
 }
 
 #[test]
 fn a_background_call_honours_only_the_effects_about_the_gadget() {
-    assert_eq!(honoured_names(Standing::Background), GADGET_WIDE);
+    assert_eq!(honoured_names(CallOrigin::Background), GADGET_WIDE);
 }
 
 #[test]
 fn a_stamped_task_may_also_dismiss_and_fail() {
     assert_eq!(
-        honoured_names(Standing::StampedTask),
+        honoured_names(CallOrigin::StampedTask),
         [
             "dismiss",
             "fail",
@@ -366,7 +366,7 @@ fn a_stamped_task_may_also_dismiss_and_fail() {
 #[test]
 fn a_result_action_may_dismiss_open_a_view_open_settings_and_fail() {
     assert_eq!(
-        honoured_names(Standing::ResultAction),
+        honoured_names(CallOrigin::ResultAction),
         [
             "dismiss",
             "open-view",
@@ -382,7 +382,7 @@ fn a_result_action_may_dismiss_open_a_view_open_settings_and_fail() {
 #[test]
 fn a_shortcut_may_open_a_view_or_settings_and_fail() {
     assert_eq!(
-        honoured_names(Standing::Shortcut),
+        honoured_names(CallOrigin::Shortcut),
         [
             "open-view",
             "open-settings",
@@ -397,7 +397,7 @@ fn a_shortcut_may_open_a_view_or_settings_and_fail() {
 #[test]
 fn a_settings_action_may_open_settings_and_fail() {
     assert_eq!(
-        honoured_names(Standing::SettingsAction),
+        honoured_names(CallOrigin::SettingsAction),
         [
             "open-settings",
             "fail",
@@ -415,7 +415,7 @@ fn a_view_call_that_answers_input_honours_every_effect_but_an_extension() {
         .map(Effect::name)
         .filter(|name| *name != "extension")
         .collect();
-    assert_eq!(honoured_names(Standing::ViewAnswering), expected);
+    assert_eq!(honoured_names(CallOrigin::ViewAnswering), expected);
 }
 
 #[test]
@@ -425,13 +425,13 @@ fn a_view_call_with_a_user_event_but_no_input_may_not_open_settings() {
         .map(Effect::name)
         .filter(|name| !matches!(*name, "extension" | "open-settings"))
         .collect();
-    assert_eq!(honoured_names(Standing::ViewUserEvent), expected);
+    assert_eq!(honoured_names(CallOrigin::ViewUserEvent), expected);
 }
 
 #[test]
 fn a_view_update_without_a_user_event_may_fail_or_go_back() {
     assert_eq!(
-        honoured_names(Standing::ViewUnstampedUpdate),
+        honoured_names(CallOrigin::ViewUnstampedUpdate),
         [
             "close-view",
             "fail",
@@ -445,7 +445,7 @@ fn a_view_update_without_a_user_event_may_fail_or_go_back() {
 #[test]
 fn a_view_rebuild_may_only_fail() {
     assert_eq!(
-        honoured_names(Standing::ViewMessageOnly),
+        honoured_names(CallOrigin::ViewMessageOnly),
         ["fail", "rerun-query", "report-problem", "clear-problem"]
     );
 }

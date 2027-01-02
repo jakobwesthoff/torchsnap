@@ -95,8 +95,8 @@ fn no_effects_give_an_empty_verdict() {
     assert_eq!(judge_background(true, vec![]), Judged::default());
 }
 
-fn kind(entry: UpdateEntry, stamped: bool, answers_input: bool) -> CallKind {
-    CallKind {
+fn kind(entry: UpdateEntry, stamped: bool, answers_input: bool) -> ViewCall {
+    ViewCall {
         surface: torchsnap_gadget_ui::Surface::Launcher,
         entry,
         stamped,
@@ -127,7 +127,7 @@ fn names(effects: &[Effect]) -> Vec<&'static str> {
 
 #[test]
 fn each_call_kind_honours_its_row_of_the_effects_matrix() {
-    let ui = |kind: CallKind| names(&judge_view_effects(kind, every_view_effect()).ui);
+    let ui = |kind: ViewCall| names(&judge_view_effects(kind, every_view_effect()).ui);
     let all_ui = [
         "dismiss",
         "close-view",
@@ -218,7 +218,7 @@ fn what_a_call_may_not_ask_for_is_dropped_by_name() {
 
 #[test]
 fn select_and_set_query_of_a_refused_tree_are_dropped() {
-    let refused = CallKind {
+    let refused = ViewCall {
         refused: true,
         ..kind(UpdateEntry::Update, true, true)
     };
@@ -268,7 +268,7 @@ fn a_settings_view_may_fail_and_report_for_its_gadget_and_nothing_else() {
         (UpdateEntry::Update, false, false),
         (UpdateEntry::Rebuild, false, false),
     ] {
-        let settings = CallKind {
+        let settings = ViewCall {
             surface: torchsnap_gadget_ui::Surface::Settings,
             ..kind(entry, stamped, answers_input)
         };
@@ -296,7 +296,7 @@ fn a_settings_view_may_fail_and_report_for_its_gadget_and_nothing_else() {
 
 #[test]
 fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
-    let action = judge(Standing::ResultAction, every_effect());
+    let action = judge(CallOrigin::ResultAction, every_effect());
     assert_eq!(
         action.honoured,
         vec![
@@ -309,7 +309,7 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
             Effect::ClearProblem,
         ]
     );
-    let shortcut = judge(Standing::Shortcut, every_effect());
+    let shortcut = judge(CallOrigin::Shortcut, every_effect());
     assert_eq!(
         shortcut.honoured,
         vec![
@@ -327,7 +327,7 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
 fn dropped_messages_write_one_warn_with_the_first_text_and_no_secret_of_a_url() {
     let (console, collector) = collecting_console();
     let judged = judge(
-        Standing::Background,
+        CallOrigin::Background,
         vec![
             Effect::Fail("No answer from https://host.test/a?key=s3cret".into()),
             Effect::Fail("again".into()),

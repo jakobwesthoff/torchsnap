@@ -24,7 +24,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::{GadgetEffectSink, Gad
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, clean_problem_text};
 use torchsnap_gadget_services::host_api::host::ShellServices;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_gadget_ui::Standing;
+use torchsnap_gadget_ui::CallOrigin;
 use torchsnap_ui_kit::Slot;
 
 use crate::search::RefreshHub;
@@ -49,11 +49,11 @@ pub(crate) enum UserCall<'a> {
 
 impl UserCall<'_> {
     /// Which effects count in the answer.
-    fn standing(self) -> Standing {
+    fn origin(self) -> CallOrigin {
         match self {
-            Self::Entry { .. } | Self::InlineView { .. } => Standing::ResultAction,
-            Self::Shortcut(_) => Standing::Shortcut,
-            Self::SettingsAction(_) => Standing::SettingsAction,
+            Self::Entry { .. } | Self::InlineView { .. } => CallOrigin::ResultAction,
+            Self::Shortcut(_) => CallOrigin::Shortcut,
+            Self::SettingsAction(_) => CallOrigin::SettingsAction,
         }
     }
 
@@ -184,7 +184,7 @@ impl EffectHandler {
         outcome: ActionOutcome,
     ) -> anyhow::Result<ActionAnswer> {
         let console = self.console_of(id, outcome.op);
-        let Judged { honoured, dropped } = judge(call.standing(), outcome.effects);
+        let Judged { honoured, dropped } = judge(call.origin(), outcome.effects);
         dropped.record(&console, call.name(), NO_MEANING);
 
         let (mut view, mut messages, mut closes) = (None, Vec::new(), false);

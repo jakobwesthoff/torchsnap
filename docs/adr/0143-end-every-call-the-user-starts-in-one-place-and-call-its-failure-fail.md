@@ -44,7 +44,7 @@ caller, and the model ran them on a `BlockingPool`.
 ### One end for the calls of the user
 
 `EffectHandler::finish` in `torchsnap-gadget-host` ends every call the user
-started. It judges the effects by the table `Effect::honoured_in`, carries out
+started. It judges the effects by the table `Effect::allowed_from`, carries out
 what the host does itself, such as opening Settings, and answers with an
 `ActionAnswer`: keep open, dismiss, open a view, or nothing ran, because the
 entry is gone or its slot is empty.

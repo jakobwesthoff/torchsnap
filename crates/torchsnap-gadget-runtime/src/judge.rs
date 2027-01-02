@@ -8,7 +8,7 @@
 // A gadget answers its calls with effects, and the host
 // honours the ones that mean something where the call came
 // from and drops the rest. The table is
-// `Effect::honoured_in`.
+// `Effect::allowed_from`.
 //
 // The SDK asks the same table per event in the guest, for
 // the reason written at its `gate`. The host judges again,
@@ -17,7 +17,7 @@
 
 use torchsnap_base::console::{Log, urls_without_secrets};
 use torchsnap_gadget_services::host_api::views::UpdateEntry;
-use torchsnap_gadget_ui::{Effect, Standing};
+use torchsnap_gadget_ui::{CallOrigin, Effect};
 
 /// What the host does with the effects of one call.
 #[derive(Debug, Default, PartialEq)]
@@ -27,11 +27,11 @@ pub struct Judged {
     pub dropped: Dropped,
 }
 
-/// Judges the effects of a call by [`Effect::honoured_in`].
-pub fn judge(standing: Standing, effects: Vec<Effect>) -> Judged {
+/// Judges the effects of a call by [`Effect::allowed_from`].
+pub fn judge(origin: CallOrigin, effects: Vec<Effect>) -> Judged {
     let mut judged = Judged::default();
     for effect in effects {
-        if effect.honoured_in(standing) {
+        if effect.allowed_from(origin) {
             judged.honoured.push(effect);
         } else {
             judged.dropped.add(&effect);
@@ -135,12 +135,12 @@ impl Dropped {
 /// `fail` is the answer to what the user just did. Without it only
 /// the effects that concern the gadget itself count.
 pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
-    let standing = if stamped {
-        Standing::StampedTask
+    let origin = if stamped {
+        CallOrigin::StampedTask
     } else {
-        Standing::Background
+        CallOrigin::Background
     };
-    judge(standing, effects)
+    judge(origin, effects)
 }
 
 /// What the host does with the effects of one view call.
@@ -156,7 +156,7 @@ pub(crate) struct JudgedEffects {
 
 /// What a view call was, for the effects it may ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CallKind {
+pub(crate) struct ViewCall {
     /// Where the session of the call is shown.
     pub surface: torchsnap_gadget_ui::Surface,
     pub entry: UpdateEntry,
@@ -167,7 +167,7 @@ pub(crate) struct CallKind {
     pub refused: bool,
 }
 
-impl CallKind {
+impl ViewCall {
     /// How the console names the call.
     pub fn name(self) -> &'static str {
         match (self.entry, self.stamped) {
@@ -179,20 +179,22 @@ impl CallKind {
         }
     }
 
-    /// The standing the call's effects are judged by.
-    fn standing(self) -> Standing {
+    /// The origin the call's effects are judged by.
+    fn origin(self) -> CallOrigin {
         // A settings page has no query to answer, no list to select in and
         // no launcher to close or dismiss: what it can show is a message.
         if self.surface == torchsnap_gadget_ui::Surface::Settings {
-            return Standing::ViewMessageOnly;
+            return CallOrigin::ViewMessageOnly;
         }
         match (self.entry, self.stamped) {
             (UpdateEntry::OpenUser | UpdateEntry::Update, true) if self.answers_input => {
-                Standing::ViewAnswering
+                CallOrigin::ViewAnswering
             }
-            (UpdateEntry::OpenUser | UpdateEntry::Update, true) => Standing::ViewUserEvent,
-            (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => Standing::ViewMessageOnly,
-            (UpdateEntry::Update, false) => Standing::ViewUnstampedUpdate,
+            (UpdateEntry::OpenUser | UpdateEntry::Update, true) => CallOrigin::ViewUserEvent,
+            (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => {
+                CallOrigin::ViewMessageOnly
+            }
+            (UpdateEntry::Update, false) => CallOrigin::ViewUnstampedUpdate,
         }
     }
 }
@@ -205,7 +207,7 @@ impl CallKind {
 /// back. `rerun-query`, `report-problem` and `clear-problem` pass from
 /// every call, as they do at gadget scope. A refused tree's `set-query` and
 /// `select` point into a tree the launcher never shows, so they go.
-pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
+pub(crate) fn judge_view_effects(kind: ViewCall, effects: Vec<Effect>) -> JudgedEffects {
     let mut judged = JudgedEffects::default();
     for effect in effects {
         if matches!(
@@ -217,7 +219,7 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
         }
         let honoured = match &effect {
             Effect::SetQuery(_) | Effect::Select(_) if kind.refused => false,
-            _ => effect.honoured_in(kind.standing()),
+            _ => effect.allowed_from(kind.origin()),
         };
         if honoured {
             judged.ui.push(effect);

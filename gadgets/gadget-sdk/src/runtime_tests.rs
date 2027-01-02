@@ -1332,8 +1332,8 @@ fn a_gadget_without_a_bundled_list_beside_it_is_not_checked() {
 // The table of honoured effects
 // =========================================================
 
-/// Every entry point against every effect, cell by cell. The host's judge
-/// asks the same table, `Effect::honoured_in`, so a change to the table
+/// Every entry point against every effect, cell by cell. The host
+/// asks the same table, `Effect::allowed_from`, so a change to the table
 /// shows here for both.
 #[test]
 fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
@@ -1419,6 +1419,6 @@ without_views!(
 );
 
 #[test]
-fn a_clipboard_change_has_the_standing_of_a_timer() {
-    assert_eq!(Entry::ClipboardChange.standing(), Entry::Tick.standing());
+fn a_clipboard_change_has_the_origin_of_a_timer() {
+    assert_eq!(Entry::ClipboardChange.origin(), Entry::Tick.origin());
 }

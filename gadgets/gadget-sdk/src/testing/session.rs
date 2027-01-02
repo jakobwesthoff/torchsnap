@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::Value as Json;
 use torchsnap_gadget_ui::excerpt::MAX_EXCERPT_ITEMS;
 use torchsnap_gadget_ui::ui::{Primitive, primitives::DivProps};
-use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, Surface, View};
+use torchsnap_gadget_ui::{CallOrigin, Cmd, Effect, OpenRequest, Sub, Surface, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_gadget_ui_host::{FromWire, Root};
@@ -74,14 +74,14 @@ impl Cause {
         }
     }
 
-    /// The standing of a view call with this cause. Opening Settings needs
+    /// Where a view call with this cause comes from. Opening Settings needs
     /// an answer to what the user typed or ran; a call without a user
     /// event can only show a message or go back.
-    fn standing(self) -> Standing {
+    fn origin(self) -> CallOrigin {
         match self {
-            Cause::Open | Cause::Query | Cause::Action => Standing::ViewAnswering,
-            Cause::Select | Cause::Inherited => Standing::ViewUserEvent,
-            Cause::Background => Standing::ViewUnstampedUpdate,
+            Cause::Open | Cause::Query | Cause::Action => CallOrigin::ViewAnswering,
+            Cause::Select | Cause::Inherited => CallOrigin::ViewUserEvent,
+            Cause::Background => CallOrigin::ViewUnstampedUpdate,
         }
     }
 }
@@ -370,7 +370,7 @@ where
 
     /// Let `duration` pass on the test's clock: every sleep of the view or
     /// of the gadget scope that runs out within it finishes, earliest
-    /// first, and its task runs. Sleeps are judged as the host judges them:
+    /// first, and its task runs. Sleeps count as they do in the host:
     /// they carry no stamp.
     pub fn elapse(&mut self, duration: Duration) -> Cmd<V::Msg> {
         Driven::elapse(self, duration)
@@ -598,12 +598,12 @@ where
             // A settings page has no query, selection or launcher: the host
             // reads every call of the view there as one that may only show
             // a message.
-            let standing = match self.surface {
-                Surface::Settings => Standing::ViewMessageOnly,
-                _ => cause.standing(),
+            let origin = match self.surface {
+                Surface::Settings => CallOrigin::ViewMessageOnly,
+                _ => cause.origin(),
             };
             assert!(
-                effect.honoured_in(standing),
+                effect.allowed_from(origin),
                 "the host drops the {} effect of the view {} after a {}",
                 effect.name(),
                 V::NAME,

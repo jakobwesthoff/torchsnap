@@ -368,7 +368,7 @@ pub fn copies<G: Gadget>(gadget: &mut TestGadget<G>, copies: Vec<ClipboardCopy>)
 }
 
 /// Run the tasks that are ready and return the effects their messages
-/// asked for, judged as `entry`. Ends the call the way the host's does.
+/// asked for, taken as from `entry`. Ends the call the way the host's does.
 fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
@@ -590,7 +590,7 @@ pub fn http_ok(body: impl Into<Vec<u8>>) -> Result<HttpResponse, HttpError> {
 }
 
 /// Tell the gadget that the host finished request `id`, and run what that
-/// wakes. The message of the task is judged as one the host tied to a user
+/// wakes. The message of the task counts as one the host tied to a user
 /// event: the answers the test gives assume that the request inherited a
 /// stamp that is still live, which only an action, not a sleep or a timer,
 /// can give it.
@@ -598,7 +598,7 @@ fn deliver<G: Gadget>(id: u64) -> Cmd<G::Msg> {
     deliver_as::<G>(id, Entry::Task)
 }
 
-/// [`deliver`], judging the messages as `entry`.
+/// [`deliver`], taking the messages as from `entry`.
 pub(super) fn deliver_as<G: Gadget>(id: u64, entry: Entry) -> Cmd<G::Msg> {
     executor::deliver(id);
     drive::<G>(entry)
@@ -622,7 +622,7 @@ pub(super) trait Driven {
 
     /// The sleep `id` ran out, the user answered the file panel `id`, or
     /// the host listed the launchables of request `id`: run the task it
-    /// woke. None of these carries a stamp, as the host judges it.
+    /// woke. None of these carries a stamp, as in the host.
     fn woken(&mut self, id: u64) -> Cmd<Self::Msg>;
 
     /// The host answers the HTTP request `pick` names with `outcome`.

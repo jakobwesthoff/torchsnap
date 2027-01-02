@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Standing, Sub, ui};
+use torchsnap_gadget_ui::{CallOrigin, Cmd, Effect, QueryResponse, Sub, ui};
 
 use crate::executor::{self, Owner};
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, catalog};
@@ -75,23 +75,23 @@ impl Entry {
 }
 
 impl Entry {
-    /// The standing of a call from this entry point, which decides the
+    /// Where a call from this entry point comes from, which decides the
     /// effects the host honours. A task message (`Entry::Task`) is the
     /// widest of the background entries: the host honours `dismiss` and
     /// `fail` when the task descends from a user event that is
     /// still recent, so the SDK lets them through.
-    fn standing(self) -> Standing {
+    fn origin(self) -> CallOrigin {
         match self {
-            Entry::Result => Standing::ResultAction,
-            Entry::Shortcut => Standing::Shortcut,
-            Entry::SettingsAction => Standing::SettingsAction,
-            Entry::Task => Standing::StampedTask,
+            Entry::Result => CallOrigin::ResultAction,
+            Entry::Shortcut => CallOrigin::Shortcut,
+            Entry::SettingsAction => CallOrigin::SettingsAction,
+            Entry::Task => CallOrigin::StampedTask,
             Entry::Start
             | Entry::Setting
             | Entry::Tick
             | Entry::ClipboardChange
-            | Entry::Unstamped => Standing::Background,
-            Entry::Search => Standing::Search,
+            | Entry::Unstamped => CallOrigin::Background,
+            Entry::Search => CallOrigin::Search,
         }
     }
 }
@@ -100,7 +100,7 @@ impl Entry {
 /// authority; the SDK uses this to tell a test when the host would drop
 /// an effect.
 pub fn honoured(entry: Entry, effect: &Effect) -> bool {
-    effect.honoured_in(entry.standing())
+    effect.allowed_from(entry.origin())
 }
 
 /// An effect the SDK dropped before it left the gadget.
@@ -225,11 +225,11 @@ fn lease<G: Gadget>() -> Result<Lease<G>, Unavailable> {
 /// shortcut itself and tells which it drops, so those pass.
 ///
 /// The guest has to drop these, as the host can't: an update answers the
-/// effects of several events in one list, which the host judges as one
+/// effects of several events in one list, which the host takes as one
 /// call. Without this gate a timer tick's `dismiss` could close the
 /// launcher when the tick shares a call with the answer to a user's
-/// action, and a task's `open-view` could be judged as the action's. The
-/// host judges again, because it can't trust a guest.
+/// action, and a task's `open-view` could pass as the action's. The
+/// host asks the table again, because it can't trust a guest.
 fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
     if matches!(entry, Entry::Result | Entry::Shortcut) {
         return Done {
@@ -413,7 +413,7 @@ pub fn drive<G: Gadget>() -> Driven {
     drive_as::<G>(Entry::Task)
 }
 
-/// [`drive`], judging the messages of the finished tasks as `entry`.
+/// [`drive`], taking the messages of the finished tasks as `entry`.
 pub fn drive_as<G: Gadget>(entry: Entry) -> Driven {
     let mut driven = Driven::default();
     driven.more = executor::run(Owner::Gadget, |output| {

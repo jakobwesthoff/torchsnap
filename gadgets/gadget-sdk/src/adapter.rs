@@ -103,7 +103,7 @@ pub fn gadget_events_update<G: Gadget>(
             event => match decode_event::<G>(event) {
                 Ok(Some((entry, event))) => {
                     if alone && is_direct(entry) && !effects.is_empty() {
-                        // The host judges everything a direct event answers
+                        // The host takes everything a direct event answers
                         // with as that event's own: a held `fail`
                         // would be an action's failure, a held `dismiss`
                         // would close the launcher under the action's stamp.
@@ -154,7 +154,7 @@ pub fn gadget_events_update<G: Gadget>(
 }
 
 /// Whether the user's own interaction ran the event, so that the host
-/// answers it directly and judges its effects under that interaction.
+/// answers it directly and takes its effects under that interaction.
 fn is_direct(entry: Entry) -> bool {
     matches!(
         entry,

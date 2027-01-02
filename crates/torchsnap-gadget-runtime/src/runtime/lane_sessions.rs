@@ -27,7 +27,7 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use crate::judge::{CallKind, Dropped, NO_MEANING, judge_view_effects};
+use crate::judge::{Dropped, NO_MEANING, ViewCall, judge_view_effects};
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, TreeReply, UiQueued};
 use crate::subscription_set::{Fire, SubscriptionSet};
 use torchsnap_base::console::urls_without_secrets;
@@ -1547,7 +1547,7 @@ fn publish(
         gadget_initiated,
     } = answered;
     let refused_tree = matches!(reply.tree, TreeReply::Refused(_));
-    let kind = CallKind {
+    let kind = ViewCall {
         surface: slot.surface,
         entry,
         stamped: stamp.is_some(),

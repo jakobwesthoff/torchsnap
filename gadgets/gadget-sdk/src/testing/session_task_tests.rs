@@ -4,7 +4,7 @@
 
 //! A view's tasks, driven through the session harness: what the view
 //! starts in `open` and `update`, how the test answers the requests, and
-//! how the harness judges the effects of the answered tasks.
+//! how the harness checks the effects of the answered tasks.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -861,7 +861,7 @@ fn closing_a_session_whose_task_a_gadget_task_awaits_leaves_the_gadget_task_woke
 }
 
 // =========================================================
-// How the harness judges the effects of an answered task
+// How the harness checks the effects of an answered task
 // =========================================================
 
 #[test]

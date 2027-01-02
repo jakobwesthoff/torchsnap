@@ -149,17 +149,16 @@ impl Effect {
     }
 }
 
-/// What stands behind a call into a gadget, and so which of its effects
-/// mean something. The host judges the effects of every answer by this,
-/// per call. The SDK applies the same table on the guest side, per event,
+/// Where a call into a gadget comes from, which decides the effects it may
+/// ask for. The host asks [`Effect::allowed_from`] for the effects of every
+/// answer, per call. The SDK asks it on the guest side too, per event,
 /// as one answer can hold the effects of several events, which the host
-/// can't tell apart. The guest cannot be trusted to apply it, so the host
-/// judges again.
+/// can't tell apart. The host still asks again, as it can't trust a guest.
 ///
-/// The gadget-scope standings are the entry points of the gadget itself.
-/// The view standings are the calls of an open view.
+/// The origins at gadget scope are the entry points of the gadget itself.
+/// The view origins are the calls of an open view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
+pub enum CallOrigin {
     /// A search. It answers with rows, so no effect counts.
     Search,
     /// A call nobody waits for: the start, a setting change, a timer
@@ -196,15 +195,15 @@ pub enum Standing {
 }
 
 impl Effect {
-    /// Whether the host acts on this effect in a call of the given
-    /// standing. This is the one table of the matrix; every judge maps its
-    /// own call kind to a [`Standing`] and asks it.
+    /// Whether a call from `origin` may ask for this effect. This is the
+    /// one table of the matrix: whoever takes the effects of a call maps the
+    /// call to a [`CallOrigin`] and asks here.
     ///
     /// The effects that concern the gadget as a whole (`rerun-query`,
     /// `report-problem`, `clear-problem`) pass from every call but a
     /// search. An [`Effect::Extension`] never does: the host does not know
     /// it. A case added later is dropped until this table names it.
-    pub fn honoured_in(&self, standing: Standing) -> bool {
+    pub fn allowed_from(&self, origin: CallOrigin) -> bool {
         let gadget_wide = matches!(
             self,
             Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
@@ -221,26 +220,26 @@ impl Effect {
                 | Effect::Select(_)
         );
         let open_settings = matches!(self, Effect::OpenSettings);
-        match standing {
-            Standing::Search => false,
-            Standing::Background => gadget_wide,
-            Standing::StampedTask => gadget_wide || message || matches!(self, Effect::Dismiss),
-            Standing::ResultAction => {
+        match origin {
+            CallOrigin::Search => false,
+            CallOrigin::Background => gadget_wide,
+            CallOrigin::StampedTask => gadget_wide || message || matches!(self, Effect::Dismiss),
+            CallOrigin::ResultAction => {
                 gadget_wide
                     || message
                     || open_settings
                     || matches!(self, Effect::Dismiss | Effect::OpenView(_))
             }
-            Standing::Shortcut => {
+            CallOrigin::Shortcut => {
                 gadget_wide || message || open_settings || matches!(self, Effect::OpenView(_))
             }
-            Standing::SettingsAction => gadget_wide || message || open_settings,
-            Standing::ViewAnswering => gadget_wide || message || open_settings || view_ui,
-            Standing::ViewUserEvent => gadget_wide || message || view_ui,
-            Standing::ViewUnstampedUpdate => {
+            CallOrigin::SettingsAction => gadget_wide || message || open_settings,
+            CallOrigin::ViewAnswering => gadget_wide || message || open_settings || view_ui,
+            CallOrigin::ViewUserEvent => gadget_wide || message || view_ui,
+            CallOrigin::ViewUnstampedUpdate => {
                 gadget_wide || message || matches!(self, Effect::CloseView)
             }
-            Standing::ViewMessageOnly => gadget_wide || message,
+            CallOrigin::ViewMessageOnly => gadget_wide || message,
         }
     }
 }

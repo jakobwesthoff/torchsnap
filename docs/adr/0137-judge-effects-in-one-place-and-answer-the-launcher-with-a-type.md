@@ -14,7 +14,7 @@ Amended by [143. End every call the user starts in one place and call its failur
 
 A gadget answers its calls with effects, such as `dismiss` or `open-view`.
 Which of them mean something depends on the call they answer. One table
-says so, `Effect::honoured_in`, but the host also had copies of it written
+says so, `Effect::allowed_from`, but the host also had copies of it written
 by hand. It handed the effects of a result action to the launcher as a
 list, and the launcher had rules of its own for reading it.
 
