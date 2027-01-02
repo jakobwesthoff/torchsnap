@@ -32,4 +32,3 @@ Options for the contract and the layout, with a recommendation and pictures, as 
 ## Relations
 
 - Relates to: [Show a view's newest footer line instead of letting one through per two seconds and counting the rest](01M8MKXBPVHZPAJQDE9P8HMFF5-show-a-views-newest-footer-line-instead-of-letting-one-through-per-two.md)
-- Relates to: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)

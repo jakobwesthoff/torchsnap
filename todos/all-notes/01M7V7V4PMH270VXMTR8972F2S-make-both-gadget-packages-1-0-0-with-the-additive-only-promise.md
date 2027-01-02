@@ -1,7 +1,7 @@
 ---
 title: "Make both gadget packages 1.0.0 with the additive-only promise"
 kind: feature
-status: blocked
+status: needs-discussion
 component: gadget-sdk
 origin: discussion
 tags: [gpui-rewrite, api-design, security, migration, testing]
@@ -47,7 +47,3 @@ All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published
 - A test loads the frozen 1.0 gadget on a host of a later minor, and a gadget that imports a newer `torchsnap:host` minor than the host's is refused with "needs a newer Torchsnap".
 - The author documentation carries the levels table and the credentials rule.
 - `just fullcycle` green; `CHANGELOG.md` entry under `[Unreleased]`.
-
-## Relations
-
-- Depends on: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)

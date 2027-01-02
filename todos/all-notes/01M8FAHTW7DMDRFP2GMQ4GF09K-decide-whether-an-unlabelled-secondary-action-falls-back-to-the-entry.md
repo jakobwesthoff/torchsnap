@@ -15,7 +15,3 @@ The launcher footer's hints are laid out on one line since 2026-12-01 (the prima
 ## To decide
 
 Whether an unlabelled secondary action should fall back to the entry title at all, since it then repeats the primary hint's label. Candidates: a fixed default such as "Alternate action", leave the secondary hint out when it has no label, or keep the title.
-
-## Relations
-
-- Relates to: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
