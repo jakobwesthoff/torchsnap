@@ -8,6 +8,8 @@ Accepted
 
 Amends [37. Collect flat log records only while the dev console is enabled](0037-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
 
+Amended by [139. Limit the host's warnings about a gadget's answers in the log file](0139-limit-the-host-s-warnings-about-a-gadget-s-answers-in-the-log-file.md): the limit's second class also takes the warnings about what a gadget answers.
+
 Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md): the log directory on Linux is `~/.local/state/app.torchsnap`, and `crash.log` lies beside the log file.
 
 ## Context

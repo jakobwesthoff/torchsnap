@@ -672,6 +672,36 @@ fn a_gadget_flood_is_cut_to_its_budget_and_the_host_records_about_it_still_pass(
 }
 
 #[test]
+fn the_warnings_a_gadgets_calls_cause_are_limited_and_its_errors_are_not() {
+    for target in [
+        "gadget.effect",
+        "gadget.catalog",
+        "gadget.lane",
+        "gadget.ui",
+        "gadget.search",
+    ] {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log().for_gadget("g");
+
+        for n in 0..FILE_LINES_PER_WINDOW + 10 {
+            log.write(Level::Warn, target, format!("refused {n}"), vec![], None);
+        }
+        log.write(Level::Error, target, "the call trapped", vec![], None);
+
+        let records = taken(&seen);
+        let warnings = records
+            .iter()
+            .filter(|r| r.target == target && r.level == Level::Warn)
+            .count();
+        assert_eq!(warnings, FILE_LINES_PER_WINDOW as usize, "{target}");
+        assert!(
+            records.iter().any(|r| r.message == "the call trapped"),
+            "{target}"
+        );
+    }
+}
+
+#[test]
 fn what_a_gadget_triggers_at_will_counts_as_its_own_class() {
     let (collector, seen) = host_mirrored(false);
     let log = collector.log().for_gadget("g");

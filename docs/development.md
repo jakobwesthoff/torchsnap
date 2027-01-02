@@ -784,20 +784,22 @@ A gadget must not be able to push the host's own records out of the
 file. So the host limits two kinds of lines for each gadget:
 
 - the lines the gadget writes itself;
-- the host's records about the gadget's capability calls, such as an
-  HTTP request it made. The gadget can cause those as often as it likes.
+- the host's records the gadget can cause as often as it likes: those of
+  its capability calls, such as an HTTP request, and the warnings about
+  its answers, such as a refused effect or catalog.
 
 Each kind may take 600 lines and 320 KiB per minute and gadget, and its
 messages are cut to 1 KiB. Warnings and errors have a budget of their own,
 so a flood of `info` lines can't push them out. All other host records are
 cut to 4 KiB and have no limit.
 
-The host tells a record about a capability call by two things: the
-record is written for a gadget (`Log::for_gadget`), and its target
-starts with `gadget.cap.`, such as `gadget.cap.http`. So when you add a
-host record that a gadget's call can trigger, write it for that gadget
-and give it a target under `gadget.cap.`. Otherwise the limit doesn't
-apply, and the gadget could fill the file with it.
+The host tells the second kind by two things: the record is written for a
+gadget (`Log::for_gadget`), and its target says what it's about. A target
+under `gadget.cap.`, such as `gadget.cap.http`, is a capability call. A
+warning about an answer uses one of the targets that `file_limit.rs` lists,
+such as `gadget.effect`. So when you add a host record that a gadget can
+cause, write it for that gadget and give it such a target. Otherwise the
+limit doesn't apply, and the gadget could fill the file with it.
 
 In a test that needs the file's records, call `Collector::set_file_mirror`
 on the test's own collector.

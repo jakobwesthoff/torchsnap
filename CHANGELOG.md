@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A broken gadget can no longer fill the log file with warnings about what it
+  answers, such as a refused catalog.
+
 ## [0.19.0-beta.2] - 2026-12-31
 
 ### Added

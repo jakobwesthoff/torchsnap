@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use super::record::Level;
+
 /// Lines one gadget may add to the file per window and class. A person
 /// reading the file needs a line or two per problem, and 600 per minute
 /// is more than a healthy gadget writes.
@@ -51,7 +53,27 @@ pub const FILE_WINDOW: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum LimitClass {
     Guest,
-    Capability,
+    Provoked,
+}
+
+/// The targets under which the host warns about a gadget's answers: an
+/// effect or a catalog it refuses, what its lane and its view trees got
+/// wrong, and the icons of its search rows. The gadget causes these with
+/// every call it likes.
+const ANSWER_TARGETS: [&str; 5] = [
+    "gadget.effect",
+    "gadget.catalog",
+    "gadget.lane",
+    "gadget.ui",
+    "gadget.search",
+];
+
+/// Whether a host record about a gadget is one the gadget can cause as
+/// often as it likes: any record of a capability call, and the warnings and
+/// lower records about its answers. Errors under [`ANSWER_TARGETS`] are
+/// failed calls, such as a trap, and stay unlimited.
+pub(super) fn caused_at_will(target: &str, level: Level) -> bool {
+    target.starts_with("gadget.cap.") || (level != Level::Error && ANSWER_TARGETS.contains(&target))
 }
 
 /// What the limiter says about one line.

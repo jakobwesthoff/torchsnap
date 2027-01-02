@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use super::file_fields::{file_duration, file_fields, file_threads};
 use super::file_limit::{
     Admit, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass, MAX_FILE_BYTES_PER_WINDOW,
-    line_cost,
+    caused_at_will, line_cost,
 };
 use super::file_text::file_text;
 use super::log::Log;
@@ -410,9 +410,7 @@ impl Collector {
         // the host's records about it (a trap, a failed start) are not.
         let class = match (origin, gadget) {
             (Origin::Guest, Some(_)) => Some(LimitClass::Guest),
-            (Origin::Host, Some(_)) if target.starts_with("gadget.cap.") => {
-                Some(LimitClass::Capability)
-            }
+            (Origin::Host, Some(_)) if caused_at_will(target, level) => Some(LimitClass::Provoked),
             _ => None,
         };
         // The text as it goes into the file. The limiter counts exactly

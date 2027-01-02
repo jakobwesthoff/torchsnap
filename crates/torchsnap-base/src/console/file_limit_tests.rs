@@ -121,7 +121,7 @@ fn gadgets_and_classes_have_their_own_budget() {
         Admit::Admitted { resumed: 0 }
     );
     assert_eq!(
-        limiter.admit("g", LimitClass::Capability, true, 10, start),
+        limiter.admit("g", LimitClass::Provoked, true, 10, start),
         Admit::Admitted { resumed: 0 }
     );
 }
