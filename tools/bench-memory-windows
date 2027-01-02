@@ -20,7 +20,7 @@
 #
 # With --check-pixels each window scenario also takes a
 # `window.screenshot` after the open snapshot and fails when the PNG is
-# empty or one colour (tools/png-check). The frontend's state says a
+# empty or one colour (tools/png-check). The app's state says a
 # window is open even when it painted nothing, and a window that paints
 # nothing looks cheap in memory. The command needs an app built with the
 # `window-screenshot` feature

@@ -63,7 +63,7 @@ LABEL_Y = 260 + 84
 RISE_BANDS = (("#2ec4b6", 0.0, 150, 60), ("#8a6cff", 1.7, 220, 50), ("#4fd1c5", 3.1, 100, 40))
 SKETCH = W / 824
 
-# The maintainer's picks for the sky (asqr rounds of 2026-10-02).
+# The colours of the sky.
 SKY_TOP, SKY_BOTTOM = "#050a1a", "#1c1840"
 RIBBON_OPACITY = 60 / 255
 GLOW_COLOUR, GLOW_OPACITY = "#f97316", 0.35

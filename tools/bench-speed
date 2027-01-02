@@ -122,10 +122,10 @@ class Control:
         return response.get("result")
 
     def is_ready(self):
-        """True once the socket answers and, if reported, the frontend is subscribed.
+        """True once the socket answers and, if reported, the launcher is ready.
 
-        The socket opens before the launcher frontend has subscribed, and
-        `show` and `dismiss` fail in between.
+        The socket opens before the launcher is ready, and `show` and
+        `dismiss` fail in between.
         """
         try:
             return self.call("status").get("ready", True) is not False
@@ -136,7 +136,7 @@ class Control:
 # =========================================================
 # Polling
 #
-# `snapshot` is itself a round trip to the frontend, so a loop
+# `snapshot` is itself a round trip to the launcher, so a loop
 # without sleeps is paced by the app and adds no artificial delay.
 # An error response (for example the 2 s snapshot timeout) is
 # retried until the deadline.

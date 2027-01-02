@@ -136,7 +136,7 @@ class SettingsTest(unittest.TestCase):
         (_, size) = self.settings["window_rect"]
         self.assertEqual(tuple(size), WINDOW_SIZE)
 
-    def test_icons_stand_where_tauri_put_them(self):
+    def test_icons_stand_at_their_positions(self):
         locations = self.settings["icon_locations"]
         self.assertEqual(locations["Torchsnap.app"], APP_POSITION)
         self.assertEqual(locations["Applications"], APPLICATIONS_POSITION)

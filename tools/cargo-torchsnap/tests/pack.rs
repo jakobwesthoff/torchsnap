@@ -144,10 +144,10 @@ fn an_archive_that_cannot_be_written_is_a_write_error() {
     assert!(matches!(error, Error::Write { .. }), "{error}");
 }
 
-/// The tree and the members `zip -r . -x 'target/*' 'Cargo.toml' ...` made
-/// for the recipe this tool replaced, recorded once with the real `zip`.
+/// The tree and the members `zip -r . -x 'target/*' 'Cargo.toml' ...`
+/// makes, recorded once with the real `zip`.
 #[test]
-fn the_members_are_those_the_zip_recipe_made() {
+fn the_members_are_those_zip_makes() {
     let sandbox = Sandbox::new();
     let dir = sandbox.root.join("demo");
     for file in [

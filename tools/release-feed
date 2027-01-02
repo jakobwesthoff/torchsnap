@@ -126,10 +126,10 @@ def _key_id(minisign_text, what):
 
 
 def check_signature(signature_b64, pubkey_b64, version):
-    """Check the `.sig` content Tauri wrote against the trusted key and version.
+    """Check the `.sig` content against the trusted key and version.
 
-    Both values are base64 of the minisign text files, the form Tauri
-    writes to `.sig` and expects in `plugins.updater.pubkey`.
+    Both values are base64 of the minisign text files, the form of the
+    `.sig` file and of `packaging/updater/pubkey.txt`.
     """
     try:
         signature = base64.b64decode(signature_b64.strip(), validate=True).decode()

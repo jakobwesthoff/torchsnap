@@ -214,7 +214,7 @@ RISE_CENTRE_Y = SKETCH_TILE - (0.74 - 0.5) * RISE_OWL_WIDTH * BOX_H / BOX_W
 
 # How a sky shows in clear and tinted appearance: as in the others
 # ("shown"), at `SKY_FAINT` opacity ("faint"), or not at all ("hidden").
-# Chosen per candidate by the maintainer.
+# Chosen per candidate.
 SKY_FAINT = 0.35
 
 
@@ -228,7 +228,7 @@ def candidates(flat, stacked):
     (which also covers the clear renditions). Clear and tinted draw the
     picture from brightness; there every candidate shows the negative
     owl, whose light face and dark eyes read, where the colour owl's
-    dark head turns into a grey shadow (the maintainer's choice).
+    dark head turns into a grey shadow.
     """
     aurora_owl = {"any": owl_group(stacked, "colour", 520, (412, 470)),
                   "tinted": owl_group(flat, "negative", 520, (412, 470))}

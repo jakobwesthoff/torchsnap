@@ -8,7 +8,7 @@
 # and optionally staple the ticket. The app and the DMG of a release
 # share this script (ADR 0024).
 #
-# Credentials come from the environment, as they did for Tauri: an App
+# Credentials come from the environment: an App
 # Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
 # `APPLE_API_KEY_PATH`) or an Apple ID (`APPLE_ID`, `APPLE_PASSWORD`,
 # `APPLE_TEAM_ID`). The key wins when both are set.

@@ -7,7 +7,7 @@
 
 tools/bench-memory-windows runs it on the `window.screenshot` of a window
 it just opened. A window that painted nothing still reports a healthy
-frontend state, so only the pixels tell. Exit status: 0 when the image
+state, so only the pixels tell. Exit status: 0 when the image
 has at least two distinct pixel values, 1 otherwise, with the reason on
 stderr.
 

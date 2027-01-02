@@ -105,8 +105,7 @@ class ExclusionTest(WithLockCase):
         self.assertEqual(second.returncode, 0)
 
     def test_a_lock_file_that_names_a_dead_process_lets_only_one_run(self):
-        # The case of the old mkdir lock: two waiters that both see a dead
-        # owner each took the lock over.
+        # Two waiters that both see a dead owner must not both take the lock.
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
         self.lock.write_text(f"{dead.pid}\n")

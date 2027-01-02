@@ -44,9 +44,9 @@ def parse_iso6709(coords):
 def round_milli(value):
     """Three decimals, halves rounded up, whole numbers as integers.
 
-    About 111 m, far more than sunset and sunrise need. Python's `round`
-    rounds halves to even, which would change the committed data against
-    the JavaScript tool that made it, so the half is added by hand.
+    About 111 m, far more than sunset and sunrise need. The committed data
+    rounds halves up and Python's `round` rounds them to even, so the half
+    is added by hand.
     """
     rounded = math.floor(value * 1000 + 0.5) / 1000
     return int(rounded) if rounded.is_integer() else rounded

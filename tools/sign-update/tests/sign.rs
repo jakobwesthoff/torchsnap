@@ -191,7 +191,7 @@ fn the_trusted_comment_has_timestamp_file_and_version_in_that_order_separated_by
 #[test]
 fn the_comment_parser_reads_the_published_0_16_0_signature_comment() {
     // The trusted comment of the 0.16.0 signature in the public
-    // `latest.json`, as `spike-updater.md` recorded it.
+    // `latest.json`.
     let published = "timestamp:1793973459\tfile:Torchsnap.app.tar.gz\tversion:0.16.0";
     let parsed = TrustedComment::parse(published).expect("the published comment parses");
     assert_eq!(parsed.timestamp, 1_793_973_459);
