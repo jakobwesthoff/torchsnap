@@ -11,6 +11,7 @@
 //! `crate::mascot::selection::draw_mascot`: this module supplies its data.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::location::Coordinates;
 use crate::mascot::conditions::{ConditionContext, holds};
@@ -20,6 +21,7 @@ use crate::mascot::pools::{
 use crate::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
 use anyhow::{Context as _, Result};
 use jiff::ZonedDateTime;
+use torchsnap_base::console::format_duration;
 use torchsnap_platform::MascotStore;
 
 use crate::windows::launcher::parts::mascot::MascotInfo;
@@ -143,16 +145,14 @@ impl MascotData {
 /// Writes the draw as one debug record, so the developer console shows
 /// why the launcher wears this costume: the pool and its share, the
 /// conditions that held and the characters left out as recently shown.
-pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode_ms: f64) {
+pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode: Duration) {
     let share = draw
         .shares
         .iter()
         .find(|share| share.pool == draw.pool)
         .map_or(0.0, |share| share.share);
-    let time = draw.now.strftime("%Y-%m-%dT%H:%M:%S%.f%:z").to_string();
     log::debug!(
         target: "torchsnap_app::mascot",
-        time = time.as_str(),
         pool = draw.pool.as_str(),
         share = share,
         character = draw.character.as_str(),
@@ -160,8 +160,8 @@ pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode_ms: f64) {
         occasions = draw.conditions_held.join(", ").as_str(),
         recent = recent.join(", ").as_str(),
         excluded = draw.excluded,
-        decode_ms = decode_ms;
-        "drew mascot {}",
+        decode = format_duration(decode).as_str();
+        "Chose the mascot {}",
         draw.variant
     );
 }

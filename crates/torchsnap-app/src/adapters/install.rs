@@ -154,7 +154,10 @@ pub fn run_startup(
     }
     // After the move, which brings a history under an old id to the new one.
     match delete_native_clipboard_history(&paths) {
-        Ok(true) => log::info!("deleted the old clipboard history"),
+        Ok(true) => log::info!(
+            reason = "the Clipboard gadget keeps its own";
+            "Deleted the clipboard history of earlier versions: the Clipboard gadget now keeps its own"
+        ),
         Ok(false) => {}
         Err(error) => log::warn!("failed to delete the old clipboard history: {error:#}"),
     }

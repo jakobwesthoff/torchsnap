@@ -434,7 +434,18 @@ fn the_start_deletes_the_history_it_has_just_moved_from_the_old_id() {
         .collect();
     assert_eq!(
         said,
-        [(log::Level::Info, "deleted the old clipboard history")]
+        [(
+            log::Level::Info,
+            "Deleted the clipboard history of earlier versions: the Clipboard gadget now keeps its own"
+        )]
+    );
+    let deleted = records
+        .iter()
+        .find(|record| record.message.contains("clipboard history"))
+        .expect("asserted above");
+    assert_eq!(
+        deleted.field("reason"),
+        "the Clipboard gadget keeps its own"
     );
 }
 

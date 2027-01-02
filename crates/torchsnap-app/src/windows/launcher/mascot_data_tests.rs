@@ -111,7 +111,7 @@ fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
         let drawn = data.draw(at(12, 24, 12), None, true, &recent, &mut || {
             randoms.next().unwrap_or(0.0)
         });
-        log_draw(&drawn, &recent, 3.5);
+        log_draw(&drawn, &recent, std::time::Duration::from_micros(3500));
         draw = Some(drawn);
     });
     let draw = draw.expect("the closure ran");
@@ -121,7 +121,6 @@ fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
     assert_eq!(record.level, log::Level::Debug);
     assert_eq!(record.target, "torchsnap_app::mascot");
     assert!(record.message.contains(&draw.variant), "{}", record.message);
-    assert_eq!(record.field("time"), "2026-12-24T12:00:00+00:00");
     assert_eq!(record.field("pool"), "Christmas");
     assert_eq!(record.field("share"), "0.4");
     assert_eq!(record.field("character"), draw.character);
@@ -129,7 +128,7 @@ fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
     assert!(record.field("occasions").contains("christmas"));
     assert_eq!(record.field("recent"), "snappy, other");
     assert_eq!(record.field("excluded"), draw.excluded.to_string());
-    assert_eq!(record.field("decode_ms"), "3.5");
+    assert_eq!(record.field("decode"), "3.5 ms");
 }
 
 #[test]
@@ -146,7 +145,7 @@ fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
     let data = shipped();
     let records = logged_during(|| {
         let draw = data.draw(at(7, 10, 13), None, true, &[], &mut || 0.0);
-        log_draw(&draw, &[], 2.0);
+        log_draw(&draw, &[], std::time::Duration::from_millis(2));
     });
 
     assert_eq!(records.len(), 1, "{records:?}");

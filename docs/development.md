@@ -749,8 +749,8 @@ Every mascot draw of the launcher writes one Debug record with the target
 `torchsnap_app::mascot`. Its fields say why the launcher shows this
 costume: `pool` and `share`, `character` and `variant`, `occasions` (the
 conditions that held), `recent` and `excluded` (the characters left out as
-recently shown) and `decode_ms`. Filter the console for `mascot` to see
-them.
+recently shown) and `decode`, the time it took to decode. Filter the
+console for `mascot` to see them.
 
 ### Rules for a new record
 

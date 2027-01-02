@@ -23,7 +23,7 @@
 //!   the next show draws with the new settings.
 
 use std::sync::Arc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{App, Global, RenderImage, Subscription};
 use jiff::ZonedDateTime;
@@ -222,9 +222,9 @@ pub fn pick(scale: f64, cx: &mut App) -> Option<PreparedMascot> {
     let variant = draw
         .as_ref()
         .map_or_else(|| ORIGINAL.to_owned(), |draw| draw.variant.clone());
-    let (prepared, decode_ms) = decode(&variant, wanted.mode, wanted.random, scale, cx)?;
+    let (prepared, decode_time) = decode(&variant, wanted.mode, wanted.random, scale, cx)?;
     if let Some(draw) = draw {
-        mascot_data::log_draw(&draw, &recent, decode_ms);
+        mascot_data::log_draw(&draw, &recent, decode_time);
     }
     Some(prepared)
 }
@@ -342,14 +342,14 @@ fn decode(
     random: bool,
     scale: f64,
     cx: &App,
-) -> Option<(PreparedMascot, f64)> {
+) -> Option<(PreparedMascot, Duration)> {
     let lifecycle = cx.global::<MascotLifecycle>();
     let file_size = mascot::file_size_for(mode.size(), scale as f32);
     let name = mascot::image_name(variant, file_size);
     let info = lifecycle.data.info(variant).cloned();
     let started = Instant::now();
     let decoded = mascot::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick);
-    let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let decode_time = started.elapsed();
     match decoded {
         Ok(image) => Some((
             PreparedMascot {
@@ -360,7 +360,7 @@ fn decode(
                 file_size,
                 random,
             },
-            decode_ms,
+            decode_time,
         )),
         Err(error) => {
             log::warn!("mascot {variant}: {error:#}");

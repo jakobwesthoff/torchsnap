@@ -365,11 +365,12 @@ fn the_draw_is_logged_once_with_the_decode_time(cx: &mut TestAppContext) {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].target, "torchsnap_app::mascot");
     assert_eq!(records[0].field("variant"), shown.variant);
-    let decode_ms: f64 = records[0]
-        .field("decode_ms")
-        .parse()
-        .expect("the decode time is a number");
-    assert!(decode_ms > 0.0, "{decode_ms}");
+    let (number, unit) = records[0]
+        .field("decode")
+        .split_once(' ')
+        .expect("the decode time carries its unit");
+    let number: f64 = number.parse().expect("the decode time is a number");
+    assert!(number > 0.0, "{number} {unit}");
 }
 
 // ---- settings changes ----

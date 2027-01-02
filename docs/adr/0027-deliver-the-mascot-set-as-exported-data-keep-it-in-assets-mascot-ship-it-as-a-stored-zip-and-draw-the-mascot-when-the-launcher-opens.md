@@ -120,8 +120,8 @@ such a change replaces by a draw, or removes, was on screen and is
 recorded first. While the launcher is hidden they change nothing, because
 the next show reads the settings.
 
-The draw's debug record carries `decode_ms`, the decode time in
-milliseconds, so the cost shows in the developer console.
+The draw's debug record carries `decode`, the decode time with
+its unit, so the cost shows in the developer console.
 
 Rejected:
 
