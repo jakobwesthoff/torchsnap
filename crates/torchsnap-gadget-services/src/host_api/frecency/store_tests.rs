@@ -687,6 +687,22 @@ fn the_age_sweep_does_not_run_before_its_slot_or_without_being_started() {
     );
 }
 
+/// The timer thread only arms the next slot; the deletes block.
+#[test]
+fn every_age_sweep_runs_on_the_blocking_pool() {
+    let (store, _dir) = test_store();
+    let store = Arc::new(store);
+    let (time, work) = manual_work();
+    store.start_age_sweep(&work);
+    assert_eq!(time.blocking_runs(), 0);
+
+    insert_event_aged(&store, "ancient", 120);
+    time.advance(AGE_SWEEP_INTERVAL);
+
+    assert!(stored_items(&store).is_empty(), "a sweep ran");
+    assert!(time.blocking_runs() > 0, "on the blocking pool");
+}
+
 #[test]
 fn a_failed_sweep_does_not_end_the_job() {
     let (store, _dir) = test_store();

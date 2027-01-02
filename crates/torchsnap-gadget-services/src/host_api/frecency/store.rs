@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
+use torchsnap_base::recurring::{RecurringRun, RecurringWork};
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
@@ -124,27 +124,18 @@ impl FrecencyStore {
         Ok(frecency)
     }
 
-    /// Repeat the age sweep every `AGE_SWEEP_INTERVAL` on the store's slot,
-    /// for an app that runs for weeks. The sweep of `open` covers the start.
-    /// The job holds the store weakly, so it does not keep it alive.
+    /// Repeat the age sweep soon after the start and then every
+    /// `AGE_SWEEP_INTERVAL`, for an app that runs for weeks. The job holds
+    /// the store weakly, so it does not keep it alive.
     pub fn start_age_sweep(self: &Arc<Self>, work: &RecurringWork) {
         let store = Arc::downgrade(self);
-        let job = work.register(
-            "frecency-age-sweep",
-            AGE_SWEEP_INTERVAL,
-            Placement::Spread {
-                soon_after_start: false,
-            },
-            move || {
-                let Some(store) = store.upgrade() else {
-                    return AfterRun::Stop;
-                };
-                if let Err(error) = store.sweep_old_events() {
-                    log::warn!(reason:% = format_args!("{error:#}"); "Could not remove the old usage events: {error:#}");
-                }
-                AfterRun::Again
-            },
-        );
+        let job = work.register_host_job("frecency-age-sweep", AGE_SWEEP_INTERVAL, move || {
+            if let Some(store) = store.upgrade()
+                && let Err(error) = store.sweep_old_events()
+            {
+                log::warn!(reason:% = format_args!("{error:#}"); "Could not remove the old usage events: {error:#}");
+            }
+        });
         *self
             .age_sweep
             .lock()
