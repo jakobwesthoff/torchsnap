@@ -309,7 +309,7 @@ fn install_world(
     cx.set_global(state);
     general::install_host(Rc::new(DocsBuild), cx);
     developer::install_host(Rc::new(FixedLogFile), cx);
-    crate::shortcuts::init(FakeShortcuts::new([]), cx);
+    crate::models::shortcuts::init(FakeShortcuts::new([]), cx);
     let stores = MaintenanceStores::new();
     (window.history)(&stores);
     install_seeded(stores, now, cx);

@@ -188,7 +188,7 @@ fn a_forwarded_show_launcher_flag_shows_the_launcher(cx: &mut TestAppContext) {
 fn provide_shortcuts(cx: &mut TestAppContext) -> std::sync::Arc<FakeShortcuts> {
     let shortcuts = FakeShortcuts::new([]);
     let port = shortcuts.clone();
-    cx.update(|cx| crate::shortcuts::init(port, cx));
+    cx.update(|cx| crate::models::shortcuts::init(port, cx));
     shortcuts
 }
 

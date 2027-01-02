@@ -39,8 +39,8 @@ use crate::app::single_instance;
 use crate::components::shortcut_section::{ShortcutSection, ShortcutSpec, desktop_command};
 use crate::models::gadgets::{GadgetsModel, prefix_conflict_text};
 use crate::models::install;
+use crate::models::shortcuts;
 use crate::services::key_source::PlatformKeySource;
-use crate::shortcuts;
 use crate::windows::settings::Settings;
 use crate::windows::settings::components::page_frame::SettingsPage;
 use crate::windows::settings::gadget_state::{

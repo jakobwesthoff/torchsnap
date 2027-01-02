@@ -77,7 +77,7 @@ fn app_on(
             launcher_session,
         });
         cx.set_global(state);
-        crate::shortcuts::init(shortcuts_port, cx);
+        crate::models::shortcuts::init(shortcuts_port, cx);
         lifecycle::init(shared_state, cx);
         init(cx);
         cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));

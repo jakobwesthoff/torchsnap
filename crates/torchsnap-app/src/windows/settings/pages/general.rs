@@ -55,12 +55,12 @@ use crate::app::tray::QUIT_LABEL;
 use crate::components::shortcut_section::{DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec};
 use crate::models::login_item::LoginItemModel;
 use crate::models::settings::SettingsModel;
+use crate::models::shortcuts;
 use crate::models::shortcuts::ShortcutsModel;
 use crate::services::key_source::PlatformKeySource;
 use crate::services::opener_jobs::OpenerJobs;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::shortcuts;
 use crate::windows::settings::components::page_frame::SettingsPage;
 
 use super::super::Settings;

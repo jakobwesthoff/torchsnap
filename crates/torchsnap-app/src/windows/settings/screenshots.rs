@@ -278,7 +278,7 @@ fn install_fixture_on(
     cx.set_global(state);
     general::install_host(Rc::new(FixedBuild), cx);
     developer::install_host(Rc::new(FixedLogFile), cx);
-    crate::shortcuts::init(FakeShortcuts::new([]), cx);
+    crate::models::shortcuts::init(FakeShortcuts::new([]), cx);
     crate::test_support::maintenance::install_stores(cx);
     crate::test_support::app::on_test_executor(cx);
 }

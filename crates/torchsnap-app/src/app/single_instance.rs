@@ -101,7 +101,7 @@ fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
     match action {
         LaunchAction::Open(paths) => intake.push(paths),
         LaunchAction::Trigger { gadget, shortcut } => {
-            crate::shortcuts::trigger(gadget, shortcut, cx);
+            crate::models::shortcuts::trigger(gadget, shortcut, cx);
         }
         LaunchAction::ShowLauncher => registry::show_launcher_when_ready(cx),
         LaunchAction::Toggle => crate::windows::welcome::lifecycle::toggle_launcher(cx),
@@ -129,7 +129,7 @@ fn start_with(action: LaunchAction, cx: &mut App) {
     match action {
         LaunchAction::ShowLauncher => registry::show_launcher_when_ready(cx),
         LaunchAction::Trigger { gadget, shortcut } => {
-            crate::shortcuts::trigger(gadget, shortcut, cx);
+            crate::models::shortcuts::trigger(gadget, shortcut, cx);
         }
         LaunchAction::Open(_) | LaunchAction::Toggle => {}
     }

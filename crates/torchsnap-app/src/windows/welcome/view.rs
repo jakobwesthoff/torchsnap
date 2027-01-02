@@ -43,11 +43,11 @@ use crate::components::shortcut_section::{
 };
 use crate::mascot::figure;
 use crate::models::settings::SettingsModel;
+use crate::models::shortcuts;
 use crate::models::shortcuts::ShortcutsModel;
 use crate::services::key_source::PlatformKeySource;
 use crate::shell::chrome::window_chrome;
 use crate::shell::spec::WindowId;
-use crate::shortcuts;
 
 /// The space around the page, below the title strip.
 const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);

@@ -82,7 +82,7 @@ fn install_fixture(variant: Variant, resources: std::path::PathBuf, cx: &mut App
         )],
         Variant::Plain | Variant::LoginRefused | Variant::WithMascot => Vec::new(),
     };
-    crate::shortcuts::init(FakeShortcuts::new(problems), cx);
+    crate::models::shortcuts::init(FakeShortcuts::new(problems), cx);
     lifecycle::init(Arc::default(), cx);
     crate::test_support::app::on_test_executor(cx);
 }

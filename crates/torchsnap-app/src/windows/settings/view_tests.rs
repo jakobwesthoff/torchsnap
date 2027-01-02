@@ -82,7 +82,7 @@ fn app_on_platform(
             launcher_session,
         });
         cx.set_global(state);
-        crate::shortcuts::init(FakeShortcuts::new([]), cx);
+        crate::models::shortcuts::init(FakeShortcuts::new([]), cx);
         crate::test_support::maintenance::install_stores(cx);
         crate::test_support::app::on_test_executor(cx);
         init(cx);

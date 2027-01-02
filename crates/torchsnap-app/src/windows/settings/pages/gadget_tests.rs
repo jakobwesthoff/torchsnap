@@ -78,7 +78,7 @@ fn app_on(
             launcher_session,
         });
         cx.set_global(state);
-        crate::shortcuts::init(FakeShortcuts::new(problems), cx);
+        crate::models::shortcuts::init(FakeShortcuts::new(problems), cx);
         super::super::super::init(cx);
     });
     (store, fake)

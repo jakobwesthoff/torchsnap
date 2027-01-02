@@ -30,13 +30,14 @@ use crate::adapters;
 use crate::app::app_state::{self, AppState};
 use crate::app::{dock, install, keymap, platform, single_instance, tray, update};
 use crate::bridge::main_thread::{self, MainThread};
+use crate::models::{self, shortcuts};
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use crate::{models, shortcuts, windows};
+use crate::windows;
 
 /// One method per step of the start, in the order [`run`] calls them.
 pub trait StartSteps {

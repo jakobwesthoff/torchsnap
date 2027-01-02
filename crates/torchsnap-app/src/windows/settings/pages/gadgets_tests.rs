@@ -330,7 +330,7 @@ fn app(
         cx.set_global(state);
         let installs = install_model(install_port, cx);
         crate::models::install::provide(installs, cx);
-        crate::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
+        crate::models::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
         crate::test_support::app::on_test_executor(cx);
         crate::windows::settings::init(cx);
         crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);

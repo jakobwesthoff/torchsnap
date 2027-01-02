@@ -16,7 +16,6 @@ pub mod models;
 pub mod ports;
 pub mod services;
 pub mod shell;
-pub mod shortcuts;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod tokens;

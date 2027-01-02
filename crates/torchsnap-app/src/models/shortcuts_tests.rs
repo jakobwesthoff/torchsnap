@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
+use gpui::{Entity, Subscription, TestAppContext};
 
 use super::*;
 use crate::test_support::shortcuts::FakeShortcuts;
