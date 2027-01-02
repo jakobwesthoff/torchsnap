@@ -325,6 +325,7 @@ pub fn idle_control() -> LauncherControl {
         toggle: |_| {},
         dismiss: |_| {},
         set_query: |_, _| {},
+        press_key: |_, _| unreachable!("the test scripts no key"),
         status: |_| unreachable!("the test scripts no status"),
         snapshot: |_| unreachable!("the test scripts no snapshot"),
     }

@@ -284,6 +284,63 @@ fn status_after_registration_is_the_launchers(cx: &mut TestAppContext) {
     assert!(status.ready && status.visible);
 }
 
+// ---- acting in the launcher ----
+
+#[gpui::test]
+fn a_refused_key_says_what_did_not_work_and_why(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let unready = serve(&mut rig, cx, |control| control.press_key("enter"));
+    cx.update(|cx| {
+        let launcher = LauncherControl {
+            press_key: |_, _| {
+                Err(ControlError::InvalidState {
+                    message: "no key has this name".into(),
+                })
+            },
+            ..idle_control()
+        };
+        registry::register_launcher_control(launcher, cx);
+    });
+    let unknown = serve(&mut rig, cx, |control| control.press_key("entr"));
+
+    for (answer, message) in [
+        (
+            unready,
+            "Could not press 'enter': the launcher is not ready yet",
+        ),
+        (unknown, "Could not press 'entr': no key has this name"),
+    ] {
+        let error = answer.expect_err("it is refused");
+        assert_eq!(error.code(), -1);
+        assert_eq!(error.message(), message);
+    }
+}
+
+#[gpui::test]
+fn a_key_reaches_the_launcher(cx: &mut TestAppContext) {
+    #[derive(Default)]
+    struct Pressed(Vec<String>);
+    impl Global for Pressed {}
+    let mut rig = rig(cx);
+    cx.update(|cx| {
+        let launcher = LauncherControl {
+            press_key: |chord, cx| {
+                cx.default_global::<Pressed>().0.push(chord.to_owned());
+                Ok(())
+            },
+            ..idle_control()
+        };
+        registry::register_launcher_control(launcher, cx);
+    });
+
+    serve(&mut rig, cx, |control| control.press_key("cmd-enter")).expect("presses");
+
+    assert_eq!(
+        cx.update(|cx| cx.default_global::<Pressed>().0.clone()),
+        ["cmd-enter"]
+    );
+}
+
 // ---- shown count ----
 
 #[gpui::test]

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 mod info;
+mod key;
 mod launcher;
 mod query;
 mod snapshot;
@@ -20,6 +21,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register("toggle", launcher::ToggleHandler);
     registry.register("dismiss", launcher::DismissHandler);
     registry.register("query", query::QueryHandler);
+    registry.register("key", key::KeyHandler);
     registry.register("status", status::StatusHandler);
     registry.register("windows", windows::WindowsHandler);
     registry.register("info", info::InfoHandler);

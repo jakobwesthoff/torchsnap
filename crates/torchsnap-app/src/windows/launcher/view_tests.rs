@@ -2735,7 +2735,7 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
 /// The launcher opened through the registry over the recording fake
 /// platform. The test platform has no key window of its own, so the
 /// launcher is made active as the macOS overlay's `show` makes it.
-fn open_launcher(
+pub(in crate::windows::launcher) fn open_launcher(
     backend: Arc<FakeLauncher>,
     cx: &mut TestAppContext,
 ) -> (WindowHandle<Launcher>, torchsnap_platform::fake::Fake) {

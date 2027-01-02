@@ -301,6 +301,9 @@ fn the_core_shutdown_removes_the_control_socket() {
         fn set_query(&self, _: &str) -> Result<(), ControlError> {
             unreachable!("no client connects")
         }
+        fn press_key(&self, _: &str) -> Result<(), ControlError> {
+            unreachable!("no client connects")
+        }
         fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
             unreachable!("no client connects")
         }

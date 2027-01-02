@@ -49,6 +49,17 @@ impl ControlError {
         }
     }
 
+    /// The same error with its message as the reason `what` did not work,
+    /// in the form of ADR 216: `Could not <what>: <message>`.
+    #[must_use]
+    pub fn could_not(mut self, what: &str) -> Self {
+        let (ControlError::InvalidState { message }
+        | ControlError::Internal { message }
+        | ControlError::Unanswered { message }) = &mut self;
+        *message = format!("Could not {what}: {message}");
+        self
+    }
+
     pub fn message(&self) -> &str {
         match self {
             ControlError::InvalidState { message }

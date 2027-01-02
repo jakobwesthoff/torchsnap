@@ -30,6 +30,7 @@ use torchsnap_platform::MainThreadPlatform;
 
 use super::Launcher;
 use super::mascot_lifecycle;
+use super::remote;
 use super::snow;
 use crate::app::app_state::AppState;
 use crate::mascot::figure;
@@ -343,6 +344,7 @@ pub fn init(
             toggle,
             dismiss,
             set_query,
+            press_key: remote::press_key,
             status,
             snapshot,
         },

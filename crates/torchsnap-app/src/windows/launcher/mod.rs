@@ -28,6 +28,7 @@ mod keys;
 pub mod lifecycle;
 mod mascot_lifecycle;
 pub mod placement;
+mod remote;
 pub mod results;
 mod run_action;
 #[cfg(test)]

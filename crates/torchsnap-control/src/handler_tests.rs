@@ -5,6 +5,31 @@
 use super::*;
 
 #[test]
+fn could_not_says_what_failed_and_keeps_the_code() {
+    for error in [
+        ControlError::InvalidState {
+            message: "the launcher is not open".to_string(),
+        },
+        ControlError::Internal {
+            message: "the launcher is not open".to_string(),
+        },
+        ControlError::Unanswered {
+            message: "the launcher is not open".to_string(),
+        },
+    ] {
+        let code = error.code();
+
+        let named = error.could_not("press 'enter'");
+
+        assert_eq!(named.code(), code);
+        assert_eq!(
+            named.message(),
+            "Could not press 'enter': the launcher is not open"
+        );
+    }
+}
+
+#[test]
 fn every_variant_displays_its_message_and_keeps_its_code() {
     let cases = [
         (

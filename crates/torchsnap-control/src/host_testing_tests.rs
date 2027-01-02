@@ -103,6 +103,10 @@ impl ControlHost for MockControlHost {
         self.record(format!("set_query {text}"))
     }
 
+    fn press_key(&self, chord: &str) -> Result<(), ControlError> {
+        self.record(format!("press_key {chord}"))
+    }
+
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         self.record("snapshot")?;
         Ok(self

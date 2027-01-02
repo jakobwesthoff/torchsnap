@@ -296,6 +296,9 @@ impl ControlHost for HeadlessControl {
         };
         Ok(())
     }
+    fn press_key(&self, _chord: &str) -> Result<(), ControlError> {
+        Err(no_launcher().could_not("press the key"))
+    }
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         Ok(self.last.lock().expect("not poisoned").clone())
     }
@@ -315,6 +318,13 @@ impl ControlHost for HeadlessControl {
             tray_id: None,
             display: None,
         })
+    }
+}
+
+/// Why this host refuses what acts in the launcher.
+fn no_launcher() -> ControlError {
+    ControlError::InvalidState {
+        message: "this host has no launcher window".to_string(),
     }
 }
 

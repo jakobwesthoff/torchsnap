@@ -308,6 +308,13 @@ impl ControlHost for GpuiControl {
         self.with_launcher(move |launcher, cx| (launcher.set_query)(text, cx))
     }
 
+    fn press_key(&self, chord: &str) -> Result<(), ControlError> {
+        let key = chord.to_owned();
+        self.with_launcher(move |launcher, cx| (launcher.press_key)(&key, cx))
+            .flatten()
+            .map_err(|error| error.could_not(&format!("press '{chord}'")))
+    }
+
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         self.with_launcher(|launcher, cx| (launcher.snapshot)(cx))
     }

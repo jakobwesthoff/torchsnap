@@ -52,6 +52,11 @@ pub trait ControlHost: Send + Sync + 'static {
     /// typed. Returns without waiting for results.
     fn set_query(&self, text: &str) -> Result<(), ControlError>;
 
+    /// Press and release `chord`, such as `cmd-enter`, in the open launcher
+    /// as if the user had. An error when the launcher is not open or no key
+    /// has that name.
+    fn press_key(&self, chord: &str) -> Result<(), ControlError>;
+
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
 

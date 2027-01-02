@@ -20,6 +20,7 @@ use gpui::{
     WindowOptions,
 };
 use torchsnap_base::error::Chain;
+use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
 
@@ -92,6 +93,7 @@ pub struct LauncherControl {
     pub toggle: fn(&mut App),
     pub dismiss: fn(&mut App),
     pub set_query: fn(String, &mut App),
+    pub press_key: fn(&str, &mut App) -> Result<(), ControlError>,
     pub status: fn(&mut App) -> StatusReport,
     pub snapshot: fn(&mut App) -> LauncherSnapshot,
 }
