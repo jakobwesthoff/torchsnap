@@ -633,9 +633,14 @@ impl UpdateMachine {
                     offer,
                 }
             }
-            Ok(CheckOutcome::UpToDate) => CheckEnd::NothingNew {
-                installed: self.config.context.installed.to_string(),
-            },
+            Ok(CheckOutcome::UpToDate) => {
+                let installed = self.config.context.installed.to_string();
+                log::info!(
+                    version = installed.as_str();
+                    "Checked for updates: {installed} is the newest"
+                );
+                CheckEnd::NothingNew { installed }
+            }
             Ok(CheckOutcome::Unsupported { version, needs }) => CheckEnd::Unsupported {
                 version: version.to_string(),
                 needs_macos: format_macos(needs),

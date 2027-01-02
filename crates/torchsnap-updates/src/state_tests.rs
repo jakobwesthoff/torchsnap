@@ -1968,7 +1968,7 @@ fn a_check_that_finds_an_update_says_so_in_the_thread_of_that_update() {
 }
 
 #[test]
-fn a_check_that_finds_nothing_writes_no_record_and_no_thread() {
+fn a_check_that_finds_nothing_names_the_running_version_and_no_thread() {
     let rig = rig();
     rig.script_check(Ok(CheckOutcome::UpToDate));
 
@@ -1976,7 +1976,17 @@ fn a_check_that_finds_nothing_writes_no_record_and_no_thread() {
         rig.machine.run_check(Trigger::Manual);
     });
 
-    assert!(records.is_empty(), "{records:?}");
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].level, log::Level::Info);
+    assert_eq!(
+        records[0].message,
+        "Checked for updates: 0.11.1 is the newest"
+    );
+    assert_eq!(
+        records[0].fields,
+        [("version".to_owned(), "0.11.1".to_owned())]
+    );
+    assert!(records[0].threads.is_empty());
 }
 
 #[test]
