@@ -75,4 +75,5 @@ impl Debounce {
 }
 
 #[cfg(test)]
+#[path = "loading_tests.rs"]
 mod tests;
