@@ -34,9 +34,11 @@ belongs to.
 **Other events share a call.** Timer ticks, setting changes, finished
 requests and clipboard changes that wait together reach the gadget in one
 call, oldest first. A new tick replaces a waiting tick of the same timer,
-and a new value replaces a waiting change of the same setting. The exception
-is a finished request that waits between the two. What the gadget does with
-its result may depend on the earlier value, so both stay.
+and a new value replaces a waiting change of the same setting. Both stay
+when a finished request waits between the two, as what the gadget does with
+its result may depend on the earlier value. They also stay when a call of
+its own, such as an action, waits between them, as the gadget gets its
+events in order.
 
 **A caller does not wait for as long as the call may run.** Whoever needs
 the answer, such as the launcher after an action, waits at most 3 seconds

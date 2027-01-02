@@ -41,7 +41,8 @@ percentage of a parent that is only as tall as its content has no effect. So
 the launcher gives the area a fixed height in this case.
 
 **A dialog gets the whole area too.** While a dialog of the view or a
-confirmation is open, the card is as tall as it can be.
+confirmation is open over a view, the card is as tall as it can be. A
+confirmation over the result list leaves the card as it is.
 
 **Before the first tree the view is one row high.** The launcher shows a
 single placeholder row until the gadget has sent its tree, and the card

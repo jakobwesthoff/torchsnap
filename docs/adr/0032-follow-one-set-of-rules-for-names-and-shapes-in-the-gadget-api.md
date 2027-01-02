@@ -32,7 +32,8 @@ Every part of the gadget API and of the manifest follows the same rules.
 **Names**
 
 - A number carries its unit in its name, such as `duration-ms`, `size-bytes`
-  or `max-body-bytes`.
+  or `max-body-bytes`. Only a number without a unit to name has none, such
+  as an `offset` in a file or the `width` of a picture.
 - A permission that opens an interface has its name, such as `http` or
   `dark-mode`. The database is the exception. Its interface is
   `sql-storage`, and its table in the manifest is `[storage.sql]`.

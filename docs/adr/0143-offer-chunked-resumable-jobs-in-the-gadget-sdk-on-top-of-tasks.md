@@ -53,6 +53,11 @@ back. The clean-up then starts from the last stored checkpoint and runs in
 chunks as well. Starting a job again first cleans up what an unfinished run
 of it has left.
 
+A job can also end without a finished clean-up, for example when the
+clean-up itself fails. What is left then stays, also when the job is started
+again. Another example is a database that can't begin the transaction of a
+chunk. The job then ends at once.
+
 **An interrupted job continues when the gadget starts again.** For that the
 gadget calls `jobs::resume` in its start function. The chunk that runs may
 be the very thing that crashes the gadget. So the SDK counts how often the

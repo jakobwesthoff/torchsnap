@@ -221,7 +221,9 @@ impl std::fmt::Display for EndReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JobOutcome {
     Done,
-    /// The job ended for the reason, and its clean-up ran.
+    /// The job ended for the reason. Its clean-up ran, except after some
+    /// failures, such as one of the clean-up itself or a database that could
+    /// not begin the transaction of a chunk.
     Ended(EndReason),
 }
 
@@ -233,8 +235,8 @@ pub enum Phase {
     /// The job is being undone, for the reason.
     CleaningUp(EndReason),
     Done,
-    /// The clean-up is over. A job in this phase starts again with
-    /// [`start`].
+    /// The job is over, also when its clean-up failed. A job in this phase
+    /// starts again with [`start`].
     Ended(EndReason),
 }
 

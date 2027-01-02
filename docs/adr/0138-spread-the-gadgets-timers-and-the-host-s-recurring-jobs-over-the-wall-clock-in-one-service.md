@@ -36,6 +36,10 @@ the id of the gadget and the key of the timer. So different work spreads
 out, and the same work has the same times after every restart. Nothing has
 to be stored for that, and nothing is random.
 
+The check for updates is not part of this service, as it belongs to the app
+and not to the host. It has a timer of its own, which compares the wall
+clock every 15 minutes.
+
 **Work that is missed during sleep runs once after waking up.** The service
 never waits longer than 60 seconds before it looks at the wall clock again.
 So it soon notices that a time has passed, runs the work and goes on with

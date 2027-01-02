@@ -179,8 +179,9 @@ impl Global for EarlyConsole {}
 
 /// Builds the collector from the stored `dev_console.enabled` value,
 /// hands it to the logger and keeps the logger's switch in step with
-/// the setting. Runs before any step that can log, so a start with the
-/// setting on holds its own records.
+/// the setting. It needs the settings that an earlier step opened. What is
+/// logged before it misses the console and reaches the log file at the
+/// logger's default level `warn`, whatever `log_file.level` says.
 pub fn start(cx: &mut App) {
     let Some((dir, store)) = super::core::opened_parts(cx) else {
         return;

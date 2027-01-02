@@ -43,7 +43,10 @@ model is the state behind a window. Through the pool it runs blocking work
 on the threads of the host logic and gets the result back (ADR 94). `pump`
 follows a stream, such as the changes of the settings, and hands each item
 to the model. The model keeps the task of the stream, so the stream ends
-when the model goes away.
+when the model goes away. Some code reads a stream in a task of its own
+instead and keeps that task in the same way. The launcher does so for a
+search that it started, and the developer console because it also has to
+notice the end of its stream.
 
 **The bridge itself knows which thread is the foreground.** `MainThread`
 remembers the thread that created it, and an `ask` from there fails at once.
@@ -63,7 +66,7 @@ not run there.
   no public way to tell an async task from a job on that pool.
 - After an `ask` that timed out, the caller has to cope with not knowing
   what happened. ADR 96 decides this for keyboard shortcuts.
-- A source that sends many items in a short time bundles them before `pump`,
-  as the developer console does.
+- A source that sends many items in a short time bundles them first, as the
+  developer console's does.
 - A test creates the queue with `MainThread::recording()` and decides itself
   when the closures run.

@@ -39,7 +39,9 @@ These rules hold for every helper:
   raw bytes beside the message. Torchsnap passes them on as they come and
   never holds them as a whole, so its own memory stays small.
 - **Every request has a time limit.** Torchsnap ends a helper that takes
-  longer. It does the same when a helper sends something it can't read.
+  longer. It does the same when a helper sends something it can't read. The
+  limit does not stop the sending of the request itself. A helper reads its
+  input all the time, so only a bug in it could block that.
 - **A failure of the helper is only a failed request.** Torchsnap learns how
   the process ended and keeps the last lines the helper wrote to its error
   output. What the failure means, and what the user reads about it, is up to

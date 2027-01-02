@@ -55,8 +55,11 @@ such as an old calculation, it brings the user's own query back.
 `escape.rs`. The hint for Escape in the footer comes from the same function,
 so it always says what the key will do.
 
-**A view never receives Escape.** Only the cancel button of a dialog that
-the view shows is pressed by it.
+**A view never receives Escape.** Only a dialog that the view shows answers
+to it. Escape presses the cancel button, or the only button of a dialog that
+just informs. A dialog for which the gadget names no message for Escape
+stays open. The hint in the footer still says "Cancel" then, though the key
+does nothing.
 
 A view can ask to be closed with the effect `close-view`. The launcher then
 does what Escape does in Step back after the query is empty, whatever mode

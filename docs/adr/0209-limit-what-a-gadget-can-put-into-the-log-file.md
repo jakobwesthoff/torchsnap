@@ -33,9 +33,9 @@ minute comes with the number of lines that were dropped.
 
 - what the gadget logs itself;
 - what the host writes because of something the gadget can do as often as it
-  likes. This is every record about a function that the gadget calls, such
-  as an HTTP request, and every warning about an answer of the gadget, such
-  as a refused view.
+  likes. These are the records about the functions that the gadget calls,
+  such as an HTTP request, and the warnings about an answer of the gadget,
+  such as a refused view.
 
 **In both kinds, warnings and errors have a share apart from the levels
 below.** So a gadget that floods the file with debug lines does not lose its
@@ -44,7 +44,8 @@ own errors.
 **All other records of the host have no limit.** This includes a crash of
 the gadget, a failed start and a call that hangs. A call that ends with an
 error is not limited either, also when the gadget answered with that error
-itself.
+itself. The same goes for what the app writes with the `log` crate while it
+works for a gadget, such as the warning that it can't read the dark mode.
 
 ## Consequences
 

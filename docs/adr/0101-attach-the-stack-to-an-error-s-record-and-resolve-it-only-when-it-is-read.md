@@ -52,6 +52,10 @@ error that repeats would cost time and fill the file:
 A record over the limit of a second or a minute is still written, only
 without its stack.
 
+**The stack of a panic is captured also while another thread resolves one**,
+and the limit for a second does not count it. In the file, the limit for a
+minute holds for it too.
+
 ## Consequences
 
 - A stack in a release build names functions but no files and lines, as the

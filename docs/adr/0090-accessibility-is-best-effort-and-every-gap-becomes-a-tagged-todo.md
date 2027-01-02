@@ -35,9 +35,13 @@ with Torchsnap's own controls:
   and that the ring shows. Each window with a form also has a test for the
   order in which Tab goes through it.
 
-The buttons that Torchsnap draws into a title bar, such as Close, are an
-exception. They have a role and a label, but Tab does not stop at them
-(ADR 155).
+Two kinds of buttons are an exception. They have a role and a label, but Tab
+does not stop at them:
+
+- the buttons that Torchsnap draws into a title bar, such as Close
+  (ADR 155);
+- "... N more" in the footer of the launcher and the list behind it, as the
+  actions in the list run by their keys (ADR 11).
 
 ## Consequences
 
@@ -45,5 +49,7 @@ exception. They have a role and a label, but Tab does not stop at them
   gets. GPUI builds the information for the screen reader only while one is
   connected.
 - Gaps collect as todos until somebody goes through the app with a screen
-  reader.
+  reader. One is the handle that changes the width of a column in the
+  developer console. It works only with the mouse
+  (`01MBA6MZN0RDQPWMFR1099RJ15-resize-a-console-column-with-the-keyboard.md`).
 - `docs/development.md`, "Accessibility", has the helpers for new controls.

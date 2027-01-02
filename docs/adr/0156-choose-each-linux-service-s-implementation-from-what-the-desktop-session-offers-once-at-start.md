@@ -44,7 +44,9 @@ needs, and nothing otherwise. All checks of the session belong there.
   `from_session` returns something. If none does, the service refuses its
   calls.
 - **Chain.** Whether a way works shows only when it is tried. The method
-  then tries a second way after the first, and never more than two.
+  then tries a second way after the first, and never more than two. The list
+  of programs that the crate `open` tries for a link or a file, such as
+  `xdg-open` and `gio`, counts as one way.
 
 **In a split the general way comes first**, such as a freedesktop standard.
 The ways of single desktops follow. Sometimes the general way is there on a

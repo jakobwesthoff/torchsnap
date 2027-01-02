@@ -36,7 +36,8 @@ no such action, the host calls no gadget and answers that nothing ran.
 The caller gets one answer, even when a gadget asks for several things at
 once. Opening a view wins over closing the launcher, as closing would hide
 the view. Both win over a failure, as the launcher then has no footer left
-to show it in. The host records what it left out.
+to show it in. The host records a view or a failure that it left out, but
+not a close.
 
 An answer can come late. Closing then counts only for the launcher in which
 the user ran the action, and not for one they have opened since. The text of

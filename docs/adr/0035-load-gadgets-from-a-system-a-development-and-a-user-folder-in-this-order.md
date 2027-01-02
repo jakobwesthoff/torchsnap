@@ -35,8 +35,10 @@ rule for which one counts.
 **The first folder that has a gadget id owns it.** The id names a gadget in
 all of Torchsnap (ADR 16). Another gadget with the same id in a later folder
 is skipped with a warning in the developer console. The order also holds
-when the first one fails to load: Settings then shows the failure, and the
-later one does not take its place.
+when the first one fails to load or to start: Settings then shows the
+failure, and the later one does not take its place. Only a gadget that
+Torchsnap can't open, for example because of a broken manifest, or whose id
+or name it does not allow, leaves its id free.
 
 **The ids of the gadgets that ship with the app are reserved.** A gadget in
 the user folder can't have one of them, even when the shipped gadget is

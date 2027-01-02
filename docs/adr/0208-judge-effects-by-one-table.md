@@ -74,6 +74,10 @@ answer still count. The same holds for an `extension`, the case of the
 gadget API that is there for effects of later versions (ADR 32). The host
 knows no extension, so it drops every one.
 
+**When a view closes while one of its calls runs, the host drops the effects
+of that call.** This includes the three gadget-wide ones. It records a
+`fail` among them and drops the others without a record.
+
 ## Consequences
 
 - The table drops a new effect from every call until somebody names it

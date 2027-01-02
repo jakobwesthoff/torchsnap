@@ -1,4 +1,4 @@
-# 102. Write a crash report only for a panic that ends the process
+# 102. Write a crash report only for a panic that counts as a crash
 
 Date: 2026-11-18
 
@@ -25,13 +25,15 @@ further up will catch it.
 
 ## Decision
 
-**Only a panic that ends the process is written to `crash.log`.** Code that
+**Only a panic that counts as a crash is written to `crash.log`.** Code that
 catches panics says so beforehand, by running its work inside
 `torchsnap_base::panics::recovering`. The hook sees that and writes no
 report. It does the same on the threads of Torchsnap's async runtime, tokio,
 which catches the panics of the work it runs, and on those that decode
 images. It knows these threads by their name. Every other panic counts as a
-crash, also one on the main thread.
+crash, also one on the main thread. This includes a panic on a plain thread,
+such as the one that checks an archive before an install. It ends only that
+thread, and Torchsnap goes on.
 
 **A second panic while the first is still being cleaned up is a crash.**
 Rust ends the process in this case, even if some code wanted to catch the
@@ -58,4 +60,4 @@ remembers that it was shown.
   example in a function that C code calls. The hook can't see that, so there
   is no report. The log file has the record.
 - Torchsnap resolves the stack for the report on the thread that crashed. It
-  takes time, but the process ends there anyway.
+  takes time, but that thread ends there anyway.

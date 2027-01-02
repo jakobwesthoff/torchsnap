@@ -4,7 +4,7 @@
 
 //! The panic hook and `crash.log`.
 //!
-//! A panic that ends the process writes `<log dir>/crash.log`, next to the
+//! A panic that counts as a crash writes `<log dir>/crash.log`, next to the
 //! log file, one report for the last crash. It is a plain text file that a person can
 //! attach to a bug report. The console shows a note about it the next
 //! time it opens, and only
@@ -32,7 +32,7 @@
 //!   written.
 //! - Everything else is a crash: the main thread, GPUI's executor threads
 //!   (their trampoline does not catch) and every thread the hook does not
-//!   know.
+//!   know, also when the panic ends only that thread.
 //!
 //! A recovered panic leaves a log record with its stack and no `crash.log`,
 //! so it neither reports "Torchsnap crashed" nor replaces the report of a
@@ -88,7 +88,7 @@ const MAX_EARLIER_MESSAGE_BYTES: usize = 2 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// The process ends, or may end, with this panic.
+    /// Nothing is known to catch it, so it counts as a crash.
     Crash,
     /// Something up the stack catches it.
     Recovered,
@@ -205,7 +205,7 @@ fn panic_message(info: &PanicHookInfo<'_>) -> String {
         .unwrap_or_else(|| "a panic without a text".to_owned())
 }
 
-/// Whether a panic on this thread ends the process. Also notes, for a
+/// Whether a panic on this thread counts as a crash. Also notes, for a
 /// panic inside a core scope, that one is now unwinding.
 fn classify(thread_name: Option<&str>) -> Kind {
     match panics::classify_in_scope() {

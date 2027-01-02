@@ -42,6 +42,10 @@ and its gadgets. With `error`, the dependencies are limited to errors too.
 or open it. A file that is already there stays as it is. The crash report is
 a file of its own, and Torchsnap writes it also with `off` (ADR 102).
 
+**The level holds from the moment Torchsnap has read its settings.** That is
+one of the first steps of a start. A warning or an error from before goes
+into the file whatever the level is, also with `off`.
+
 **Work that takes time is in the file too, also with the console off.** Such
 work, for example a call into a gadget, is an operation and writes one
 record when it ends (ADR 87). The file takes that record by its level: an
@@ -55,7 +59,7 @@ fails or hangs leaves a line.
   first to get more into it.
 - At the default level a record below `warn` is missing in the file. The one
   exception is the record that names the version at each start (ADR 211).
-- With `off`, a bug report has the crash report at most.
+- With `off`, a bug report has little more than the crash report.
 - The number and size of the files are limited (ADR 99). A more verbose
   level fills them faster, so they cover less time.
 - Keeping an eye on operations has a small cost while the console is off:

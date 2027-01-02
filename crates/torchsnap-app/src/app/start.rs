@@ -47,8 +47,7 @@ pub trait StartSteps {
     fn main_thread(&mut self, cx: &mut App);
     fn platform(&mut self, cx: &mut App);
     fn open_store(&mut self, cx: &mut App);
-    /// Builds the console collector from the stored setting, before any
-    /// step that can log.
+    /// Builds the console collector from the stored setting.
     fn console(&mut self, cx: &mut App);
     fn install_startup(&mut self, cx: &mut App);
     /// Returns `false` when core did not start; the app cannot run then.

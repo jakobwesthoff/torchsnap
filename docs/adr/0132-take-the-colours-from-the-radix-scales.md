@@ -62,7 +62,10 @@ used.
 The log levels in the developer console are steps too, except debug and
 trace in dark mode, which are the text colour at a low opacity. The coloured
 dots that tell its gadgets apart are no steps either. They stay colours from
-Tailwind's palette.
+Tailwind's palette. A few details have a fixed colour too: the band behind a
+date in the console, the rim around the emblem on the General page, and the
+snow. The snow lies over the desktop, which does not follow the appearance
+of the window.
 
 ## Consequences
 

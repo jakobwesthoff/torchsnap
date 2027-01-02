@@ -47,3 +47,8 @@ refused.
   the gadget first and loses its data.
 - An older version can find data that the newer one has changed. Torchsnap
   only warns of it.
+- Of a gadget built for another gadget API, Torchsnap reads only the head of
+  the manifest (ADR 64). When such a gadget is replaced, the review lists
+  every permission as new, and a version with fewer migrations is not
+  refused
+  (`01M84KWZ2E4G7HBJT5HH5M1QRS-judge-an-update-across-an-api-bump-against-the-installed-manifests.md`).

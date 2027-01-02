@@ -21,8 +21,7 @@ be missing at that level.
 
 Torchsnap writes the record `Started Torchsnap <version>` each time it
 starts. It has the level `info`, and the log file takes it at every level
-the user can choose. With `off`, Torchsnap writes nothing to the file, and
-this record is no exception.
+the user can choose. With `off`, the file does not get this record either.
 
 ## Consequences
 

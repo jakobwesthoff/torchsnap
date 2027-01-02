@@ -16,6 +16,7 @@ the launcher in winter (ADR 170).
 ## Decision
 
 While the system asks for less motion, nothing in Torchsnap is animated.
+Only the cursor in a text field still blinks, as in other programs.
 
 - **A transition takes no time.** Code that moves something from one state
   to another gets its time from `motion::duration`, which returns zero then.

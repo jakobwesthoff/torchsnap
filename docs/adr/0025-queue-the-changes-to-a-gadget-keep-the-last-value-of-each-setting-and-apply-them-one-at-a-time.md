@@ -30,7 +30,10 @@ Settings help with this before the queue: they save a change only after
 
 **One thread at a time empties the queue.** Whoever adds a change then tries
 to empty the queue. If another thread is already at it, the newcomer leaves
-its change to that thread and returns.
+its change to that thread and returns. The emptying thread takes out all
+waiting changes at once. What it has taken is no longer in the queue, so a
+newer change can't replace it there, and the gadget can still hear the older
+value first.
 
 This has a trap, the lost wakeup. The emptying thread finds the queue empty
 and is about to stop. Right then another thread adds a change, sees that

@@ -21,7 +21,7 @@
 //! [`attach_sink`] once the collector exists and [`set_collecting`] with
 //! the `dev_console.enabled` value. The logger is installed before either,
 //! so the start can log from its first step on; a record written before
-//! [`attach_sink`] reaches stderr only.
+//! [`attach_sink`] does not reach the console.
 //!
 //! With the console off and no log file, a release build logs nothing: the
 //! maximum level is `Off`, so the `log` macros do not even format their

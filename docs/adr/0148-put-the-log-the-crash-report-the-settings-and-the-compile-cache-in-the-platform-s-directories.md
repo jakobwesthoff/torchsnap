@@ -48,8 +48,12 @@ the old files that a user may delete.
 
 ## Consequences
 
-- `AppDirs` in `torchsnap-base` is the one place that knows these
-  directories. Code that needs one takes it from there.
+- `AppDirs` in `torchsnap-base` knows these directories. Code that needs one
+  takes it from there. The only exception is the run directory with the lock
+  and the sockets (ADR 153). Its code is in `torchsnap-platform`, which
+  can't use `torchsnap-base` (ADR 77), so `unix/single_instance.rs` works
+  out the data directory and the profile itself. Whoever changes one of the
+  two changes both places.
 - On macOS, releases up to 0.18.0-beta.1 kept the crash report in the folder
   of the settings, and the compiled code with the data of each gadget. What
   they wrote there stays until the user deletes it.

@@ -50,6 +50,9 @@ statements would run to its end.
   then the gadget's switch is locked (ADR 200). The gadget's console says
   that they still run.
 - Work that needs longer than 5 minutes does not fit into a migration.
+- The count is in SQLite's pragma `user_version`, which a gadget may set as
+  well (ADR 115). A gadget that uses it for something else makes Torchsnap
+  run migrations again, skip some or refuse to open the database.
 - A database that ran more migrations than the gadget's manifest names does
   not open. So a gadget can't go back to an older version with fewer
   migrations.

@@ -34,7 +34,9 @@ texts, icons, fills and borders. A colour is one of three kinds:
 The roles and the scales are those of the theme (ADR 132). A role that a
 gadget can name has the same name in the tree as in the theme. One of them
 means something else: `placeholder` is the faint fill of content that is
-still loading, and in the theme it is the text of an empty field.
+still loading, and in the theme it is the text of an empty field. Another
+one, `clear`, is not in the theme. It draws nothing, so that a border can
+keep its room without a colour.
 
 **Steps alone are not enough.** A role can differ between the appearances in
 a way that no single step does. The fill of the selected row, for example,

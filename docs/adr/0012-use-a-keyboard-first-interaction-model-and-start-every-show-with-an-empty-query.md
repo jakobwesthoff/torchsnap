@@ -22,9 +22,11 @@ open.
 
 **Every action can be reached with the keyboard alone.** The mouse can
 select and run entries and scroll, but nothing in the launcher requires it.
-Keys mean the same in every gadget: Return runs the primary action of an
-entry (ADR 10), the arrows move the selection, and Escape goes a step back or
-closes the launcher (ADR 8).
+A few extras are for the mouse alone. A double click on the mascot shows a
+short text about it, and the pointer opens the list of the hints that don't
+fit into the footer (ADR 11). Keys mean the same in every gadget: Return
+runs the primary action of an entry (ADR 10), the arrows move the selection,
+and Escape goes a step back or closes the launcher (ADR 8).
 
 **A mouse that lies still selects nothing.** A row can appear under the
 pointer because the launcher opens there or the list changes. So the pointer

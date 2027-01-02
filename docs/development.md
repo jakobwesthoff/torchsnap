@@ -791,7 +791,7 @@ last occurrence (`rsplit_once(" stack=")`).
 
 The panic hook in `crates/torchsnap-app/src/logging/crash.rs` logs every panic as
 an error record, `panic: <message> (<location>)`, with the stack of the
-panicking thread on its file line. A panic that ends the process also
+panicking thread on its file line. A panic that counts as a crash also
 writes `crash.log` next to the log file, debug builds included. Only the
 last crash is kept.
 
@@ -805,7 +805,8 @@ further up. It sorts panics by where they happen:
 - A second panic while the first one unwinds inside such a scope (a
   destructor that panics) ends the process, so it counts as a crash.
 - Every other panic is a crash: on the main thread, on GPUI's executor
-  threads and on any thread the hook does not know.
+  threads and on any thread the hook does not know, also when it ends only
+  that thread.
 
 A recovered panic writes no `crash.log`, so it neither reports a crash nor
 replaces the report of an earlier one. The hook remembers the last three
@@ -883,7 +884,9 @@ never put clipboard contents in a record.
 Write through `Log::write`, `record!` or an `Operation`, or through the
 `log` crate, which reaches the file by the same rules. Don't read the log
 setting yourself: ask the collector's `wants` or the logger's `enabled`
-before you format. With the level `off`, no record reaches the file.
+before you format. With the level `off`, no record reaches the file. The
+first steps of a start are an exception: the setting isn't read yet, so the
+file takes their warnings and errors at any level.
 
 Every variable part of a line goes through `console::file_text`, which
 escapes control characters and cuts the text to a cap. A record's fields
@@ -1108,8 +1111,8 @@ yet. A job that already runs goes on to its end, and nobody hears its
 result.
 
 Some results arrive over time, such as each change of the settings. A
-model follows such a stream with `bridge::pump`, which hands every item
-to the model on the main thread.
+model usually follows such a stream with `bridge::pump`, which hands every
+item to the model on the main thread.
 
 Pictures that a gadget or a website supplies are decoded off the main
 thread as well, through `call_image_decode`. They run on a pool of their

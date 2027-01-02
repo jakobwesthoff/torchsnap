@@ -42,8 +42,9 @@ which.** These are the borders:
 it. At the bottom is `torchsnap-base`, with the settings and the log
 records. Above it come the storage, the services that gadgets can call, the
 runtime that runs a gadget, and at the top the gadget host, which manages
-all gadgets. Smaller crates such as `torchsnap-updates` stand beside the
-stack, and nothing in it depends on them.
+all gadgets. Smaller crates stand beside the stack. Some are used in it,
+such as `torchsnap-markdown` and `torchsnap-helper-compile`. Nothing in it
+depends on the others, such as `torchsnap-updates`.
 
 **The host logic reaches the system through traits.** When it needs
 something from the operating system, it declares a trait next to the code

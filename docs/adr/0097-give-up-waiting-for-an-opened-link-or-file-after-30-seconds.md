@@ -35,7 +35,8 @@ warning names the link or the file and the reason, for an open that took too
 long as for one that failed.
 
 An open that a gadget asks for has the time limit of the gadget's call
-instead (ADR 111).
+instead (ADR 111). A link in a gadget's view that the user clicks is opened
+outside of such a call, and Torchsnap waits 10 seconds for it.
 
 ## Consequences
 

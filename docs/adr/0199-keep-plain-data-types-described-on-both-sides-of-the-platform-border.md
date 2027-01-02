@@ -46,12 +46,14 @@ Then it would link the clipboard libraries of macOS and Linux.
 to the code that uses it, with the types that this code needs. An adapter in
 the app implements it over the platform crate.
 
-**A conversion takes the source apart completely**, a struct without `..`
-and an enum without a wildcard arm. So the compiler finds each conversion
-that a new field or variant concerns.
+**A conversion of plain data takes the source apart completely**, a struct
+without `..` and an enum without a wildcard arm. So the compiler finds each
+conversion that a new field or variant concerns. An error is no such data.
+Its conversion names only the cases that the app tells apart and treats all
+others alike.
 
 ## Consequences
 
-- When a type gains a field or a variant, `torchsnap-app` does not build
-  until the conversion deals with it.
+- When a data type gains a field or a variant, `torchsnap-app` does not
+  build until the conversion deals with it.
 - A change that both sides need is made twice, plus the conversion.

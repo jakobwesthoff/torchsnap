@@ -37,9 +37,10 @@ not read it to learn what the user chose.
 **Actions sit in six fixed slots**: primary, secondary, copy, reveal, delete
 and open settings. An entry fills the slots it has an action for. The slot
 alone decides the key. Return always runs the primary action, as does a
-click on the entry, and on macOS Cmd+C always runs the copy action,
-whichever gadget the entry comes from. `slot_key` in the launcher's
-`slots.rs` is the one table of these keys (ADR 81).
+click on the entry, and on macOS Cmd+C runs the copy action, whichever
+gadget the entry comes from. Only while text in the search field is selected
+does Cmd+C copy that text instead. `slot_key` in the launcher's `slots.rs`
+is the one table of these keys (ADR 81).
 
 - The same command may fill several slots, so that two keys do the same.
 - The copy, reveal, delete and open settings slots have a label of their
