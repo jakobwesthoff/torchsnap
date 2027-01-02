@@ -30,7 +30,7 @@ suspect. Places where a copy can be dropped:
   `app.torchsnap.clipboard-self-write` and
   `org.nspasteboard.ConcealedType`. If the browser sets the concealed
   type on an ordinary copy, the entry is dropped.
-- `crates/torchsnap-clipboard/src/macos/mod.rs`, `watch_loop`: reads
+- `crates/torchsnap-clipboard/src/macos/clipboard.rs`, `watch_loop`: reads
   text, HTML, RTF, files and image through `clipboard-rs`. A change none
   of whose formats could be read is dropped with a debug log line.
 - The watch service writes the Debug record "Noticed a clipboard copy",

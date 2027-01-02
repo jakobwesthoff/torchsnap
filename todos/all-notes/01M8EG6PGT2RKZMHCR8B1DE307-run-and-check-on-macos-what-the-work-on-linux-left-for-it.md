@@ -127,6 +127,9 @@ What remains:
   test-visual-update`) and look at them: the window is wider and has
   "Download in Browser" (ADR 141). `update-cannot-install-*` has no macOS
   picture yet.
+- The macOS pasteboard moved from `macos/mod.rs` to `macos/clipboard.rs` of
+  `torchsnap-clipboard`, its tests to `clipboard_tests.rs`. Linux builds none
+  of it: run `just fullcycle` and see those tests among the passed ones.
 
 ## Done when
 
