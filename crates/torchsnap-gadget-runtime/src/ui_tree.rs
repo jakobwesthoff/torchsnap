@@ -48,8 +48,8 @@ pub(crate) struct Converted {
     pub response: GadgetResponse,
     /// Icons that failed the gate, for the gadget's `gadget.search` log.
     pub warnings: Vec<String>,
-    /// What the validator refused, for the gadget's `gadget.ui` log, one
-    /// line each.
+    /// What the validator refused and what the launcher will ignore, for the
+    /// gadget's `gadget.ui` log, one line each.
     pub ui_records: Vec<String>,
 }
 
@@ -147,6 +147,19 @@ pub(crate) fn convert_answer(
         }
         Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
             Ok(inline) => {
+                let destructive: Vec<String> = inline
+                    .actions
+                    .iter()
+                    .filter(|(_, action)| action.destructive)
+                    .map(|(slot, _)| format!("`{}`", slot.wire_name()))
+                    .collect();
+                if !destructive.is_empty() {
+                    ui_records.push(format!(
+                        "the inline view's actions run without a confirmation: \
+                         `destructive` has no effect on {}",
+                        destructive.join(", ")
+                    ));
+                }
                 // Launchable icons are drawn in rows only (ADR 182).
                 let inline_grants = IconGrants {
                     launchables: None,

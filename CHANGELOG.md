@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and after a download or install that failed.
 - For gadget authors: `ui::ButtonKind::Tinted(scale)` draws a button on the
   pale steps of a scale, for a second action beside a filled one.
+- For gadget authors: the developer console warns when an action of an inline
+  view is marked `.destructive()`. The launcher runs the actions of an inline
+  view without asking, so the mark has no effect there.
 
 ### Changed
 

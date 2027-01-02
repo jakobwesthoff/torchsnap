@@ -219,6 +219,33 @@ fn a_row_text_that_is_no_line_refuses_the_rows_with_its_path() {
 
 // ---- inline ----------------------------------------------
 
+/// The launcher runs the actions of an inline view without a question, so
+/// the gadget's author hears that the flag has no effect.
+#[test]
+fn a_destructive_action_of_an_inline_view_leaves_a_record() {
+    let tree = tree_json(&json!({
+        "key": "answer", "title": "4", "score": 900,
+        "actions": {
+            "primary": { "label": "Empty", "command": "empty", "destructive": true },
+            "copy": { "command": "copy" },
+            "delete": { "command": "delete", "destructive": true }
+        },
+        "content": text("4")
+    }));
+
+    let converted = convert(answer(None, Some(tree)), true);
+
+    assert!(
+        matches!(converted.response.inline, Some(InlineAnswer::Offer(_))),
+        "the view is still offered"
+    );
+    assert_eq!(
+        converted.ui_records,
+        ["the inline view's actions run without a confirmation: \
+          `destructive` has no effect on `primary`, `delete`"]
+    );
+}
+
 #[test]
 fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
     let converted = convert(answer(None, Some(inline_tree("4"))), true);
