@@ -306,13 +306,7 @@ fn every_window_starts_from_the_window_root() {
 /// The files of `src/shared` that name `crate::ports` or `crate::models`
 /// outside their tests, each with the reason. The list may only shrink: a
 /// new shared component takes plain data, as the ui crate's do.
-const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
-    ("gadget_icon.rs", "maps the gadget model's icons"),
-    (
-        "shortcut_section.rs",
-        "bound to the settings and shortcuts models",
-    ),
-];
+const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[("gadget_icon.rs", "maps the gadget model's icons")];
 
 fn names_the_domain(file: &syn::File) -> bool {
     paths_of(file)

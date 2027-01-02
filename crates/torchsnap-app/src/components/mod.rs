@@ -6,7 +6,8 @@
 //!
 //! The launcher draws the rows and the mascot on its card, and the welcome
 //! window builds its picture of the launcher from them. The launcher and a
-//! gadget's settings page share [`gadget_view`].
+//! gadget's settings page share [`gadget_view`], the settings and welcome
+//! windows [`shortcut_section`].
 //!
 //! The rows and the mascot are plain structs built with `new(..)` and
 //! consuming setters and rendered through `RenderOnce`, or, for the search
@@ -24,6 +25,7 @@ pub mod gadget_view;
 mod launcher_mascot;
 mod result_row;
 mod search_row;
+pub mod shortcut_section;
 
 pub use launcher_mascot::LauncherMascot;
 pub use result_row::{ResultRow, RowIcon};

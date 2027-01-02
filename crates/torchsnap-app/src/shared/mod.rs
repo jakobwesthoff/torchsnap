@@ -6,4 +6,3 @@
 //! window.
 
 pub mod gadget_icon;
-pub mod shortcut_section;
