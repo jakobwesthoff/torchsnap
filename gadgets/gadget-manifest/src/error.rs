@@ -177,7 +177,7 @@ fn use_instead(suggestion: &Option<String>) -> String {
 /// the rule or entry it belongs to.
 ///
 /// The wording of the commands' messages comes in three families
-/// (`` `[[permissions.command]]` rule N ``, `Command rule N:` and
+/// (`` `[[permissions.command]]` rule N ``, `command rule N:` and
 /// `rule N <where>`). Gadget authors search for these texts, so each
 /// variant keeps its family.
 #[derive(Debug, thiserror::Error)]
@@ -188,12 +188,12 @@ pub enum PermissionError {
     #[error("`[[permissions.command]]` rule {rule} `binary` contains a NUL byte")]
     BinaryContainsNul { rule: usize },
     #[error(
-        "Command rule {rule}: the binary \"{binary}\" must be an absolute path or a bare \
+        "command rule {rule}: the binary \"{binary}\" must be an absolute path or a bare \
          program name"
     )]
     BinaryNeitherAbsoluteNorBare { rule: usize, binary: String },
     #[error(
-        "Command rule {rule}: the binary \"{binary}\" is an opener, which starts whatever \
+        "command rule {rule}: the binary \"{binary}\" is an opener, which starts whatever \
          application is registered for its argument; use `[permissions.opener] open-path = true` \
          instead"
     )]
@@ -257,7 +257,7 @@ pub enum PermissionError {
 
     // ----- `[[permissions.command]]`: where a value points ------------
     #[error(
-        "Command rule {rule}: {spot} \"{value}\" uses {variable}, an area the gadget can write"
+        "command rule {rule}: {spot} \"{value}\" uses {variable}, an area the gadget can write"
     )]
     WritableVariable {
         rule: usize,
@@ -265,16 +265,16 @@ pub enum PermissionError {
         value: String,
         variable: &'static str,
     },
-    #[error("Command rule {rule}: {spot} \"{value}\" contains a path with \"..\"")]
+    #[error("command rule {rule}: {spot} \"{value}\" contains a path with \"..\"")]
     ParentSegmentInValue {
         rule: usize,
         spot: ValueSpot,
         value: String,
     },
-    #[error("Command rule {rule}: {spot} is empty")]
+    #[error("command rule {rule}: {spot} is empty")]
     EmptyRoot { rule: usize, spot: ValueSpot },
     #[error(
-        "Command rule {rule}: {spot} \"{root}\" is not absolute; start it with / or a ${{...}} \
+        "command rule {rule}: {spot} \"{root}\" is not absolute; start it with / or a ${{...}} \
          variable"
     )]
     RootNotAbsolute {
@@ -282,7 +282,7 @@ pub enum PermissionError {
         spot: ValueSpot,
         root: String,
     },
-    #[error("Command rule {rule}: {spot} \"{root}\" contains \"..\"")]
+    #[error("command rule {rule}: {spot} \"{root}\" contains \"..\"")]
     ParentSegmentInRoot {
         rule: usize,
         spot: ValueSpot,
@@ -297,21 +297,21 @@ pub enum PermissionError {
     },
 
     // ----- `[[permissions.command]]`: environment ---------------------
-    #[error("Command rule {rule}: an environment variable has an empty name")]
+    #[error("command rule {rule}: an environment variable has an empty name")]
     EmptyEnvName { rule: usize },
-    #[error("Command rule {rule}: the environment variable name \"{key}\" contains a NUL byte")]
+    #[error("command rule {rule}: the environment variable name \"{key}\" contains a NUL byte")]
     EnvNameContainsNul { rule: usize, key: String },
-    #[error("Command rule {rule}: the environment variable name \"{key}\" contains \"=\"")]
+    #[error("command rule {rule}: the environment variable name \"{key}\" contains \"=\"")]
     EnvNameContainsEquals { rule: usize, key: String },
     #[error(
-        "Command rule {rule}: the environment variable {key} cannot be declared, since it \
+        "command rule {rule}: the environment variable {key} cannot be declared, since it \
          makes the program load or run other code"
     )]
     EnvKeyRejected { rule: usize, key: String },
-    #[error("Command rule {rule}: rest is not a value constraint, as used for {key}")]
+    #[error("command rule {rule}: rest is not a value constraint, as used for {key}")]
     EnvValueIsRest { rule: usize, key: String },
     #[error(
-        "Command rule {rule}: environment variable {key}: the value \"{value}\" contains the \
+        "command rule {rule}: environment variable {key}: the value \"{value}\" contains the \
          relative path \"{token}\"; use an absolute path or a ${{...}} variable"
     )]
     EnvValueHasRelativePath {
@@ -447,7 +447,7 @@ impl fmt::Display for ConstraintSite {
         match self {
             Self::Argv { rule, index } => write!(f, "rule {rule} argv[{index}]"),
             Self::Env { rule, key } => {
-                write!(f, "Command rule {rule}: environment variable {key}")
+                write!(f, "command rule {rule}: environment variable {key}")
             }
         }
     }

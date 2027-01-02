@@ -51,7 +51,7 @@ fn command_rule_with_a_nul_byte_in_the_binary() {
 fn command_rule_with_a_relative_binary() {
     assert_eq!(
         rejected("[[permissions.command]]\nbinary = \"bin/tool\""),
-        "Command rule 0: the binary \"bin/tool\" must be an absolute path or a bare program name"
+        "command rule 0: the binary \"bin/tool\" must be an absolute path or a bare program name"
     );
 }
 
@@ -59,7 +59,7 @@ fn command_rule_with_a_relative_binary() {
 fn command_rule_for_an_opener() {
     assert_eq!(
         rejected("[[permissions.command]]\nbinary = \"/usr/bin/open\""),
-        "Command rule 0: the binary \"/usr/bin/open\" is an opener, which starts whatever \
+        "command rule 0: the binary \"/usr/bin/open\" is an opener, which starts whatever \
          application is registered for its argument; use `[permissions.opener] open-path = true` \
          instead"
     );
@@ -229,7 +229,7 @@ fn argv_literal_naming_a_writable_variable() {
         rejected(&argv(
             "{ kind = \"literal\", value = \"${gadget-data}/x\" }"
         )),
-        "Command rule 0: argument 0 \"${gadget-data}/x\" uses ${gadget-data}, an area the \
+        "command rule 0: argument 0 \"${gadget-data}/x\" uses ${gadget-data}, an area the \
          gadget can write"
     );
 }
@@ -238,7 +238,7 @@ fn argv_literal_naming_a_writable_variable() {
 fn argv_literal_with_a_parent_segment() {
     assert_eq!(
         rejected(&argv("{ kind = \"literal\", value = \"/a/../b\" }")),
-        "Command rule 0: argument 0 \"/a/../b\" contains a path with \"..\""
+        "command rule 0: argument 0 \"/a/../b\" contains a path with \"..\""
     );
 }
 
@@ -246,7 +246,7 @@ fn argv_literal_with_a_parent_segment() {
 fn argv_enum_value_naming_a_writable_variable() {
     assert_eq!(
         rejected(&argv("{ kind = \"enum\", values = [\"${gadget-data}\"] }")),
-        "Command rule 0: argument 0 \"${gadget-data}\" uses ${gadget-data}, an area the \
+        "command rule 0: argument 0 \"${gadget-data}\" uses ${gadget-data}, an area the \
          gadget can write"
     );
 }
@@ -255,7 +255,7 @@ fn argv_enum_value_naming_a_writable_variable() {
 fn argv_path_under_root_that_is_not_absolute() {
     assert_eq!(
         rejected(&argv("{ kind = \"path-under\", root = \"rel\" }")),
-        "Command rule 0: the path-under root of argument 0 \"rel\" is not absolute; start it \
+        "command rule 0: the path-under root of argument 0 \"rel\" is not absolute; start it \
          with / or a ${...} variable"
     );
 }
@@ -264,7 +264,7 @@ fn argv_path_under_root_that_is_not_absolute() {
 fn argv_path_under_root_with_a_parent_segment() {
     assert_eq!(
         rejected(&argv("{ kind = \"path-under\", root = \"/a/../b\" }")),
-        "Command rule 0: the path-under root of argument 0 \"/a/../b\" contains \"..\""
+        "command rule 0: the path-under root of argument 0 \"/a/../b\" contains \"..\""
     );
 }
 
@@ -274,7 +274,7 @@ fn argv_path_under_root_in_a_writable_area() {
         rejected(&argv(
             "{ kind = \"path-under\", root = \"${gadget-data}\" }"
         )),
-        "Command rule 0: the path-under root of argument 0 \"${gadget-data}\" uses \
+        "command rule 0: the path-under root of argument 0 \"${gadget-data}\" uses \
          ${gadget-data}, an area the gadget can write"
     );
 }
@@ -285,7 +285,7 @@ fn a_later_argument_is_located_at_its_position() {
         rejected(&argv(
             "{ kind = \"any-string\" }, { kind = \"literal\", value = \"/a/../b\" }"
         )),
-        "Command rule 0: argument 1 \"/a/../b\" contains a path with \"..\""
+        "command rule 0: argument 1 \"/a/../b\" contains a path with \"..\""
     );
 }
 
@@ -301,7 +301,7 @@ fn cwd(root: &str) -> String {
 fn cwd_that_is_empty() {
     assert_eq!(
         rejected(&cwd("")),
-        "Command rule 0: the working directory is empty"
+        "command rule 0: the working directory is empty"
     );
 }
 
@@ -309,7 +309,7 @@ fn cwd_that_is_empty() {
 fn cwd_that_is_not_absolute() {
     assert_eq!(
         rejected(&cwd("rel")),
-        "Command rule 0: the working directory \"rel\" is not absolute; start it with / or a \
+        "command rule 0: the working directory \"rel\" is not absolute; start it with / or a \
          ${...} variable"
     );
 }
@@ -318,7 +318,7 @@ fn cwd_that_is_not_absolute() {
 fn cwd_with_a_parent_segment() {
     assert_eq!(
         rejected(&cwd("/a/../b")),
-        "Command rule 0: the working directory \"/a/../b\" contains \"..\""
+        "command rule 0: the working directory \"/a/../b\" contains \"..\""
     );
 }
 
@@ -334,7 +334,7 @@ fn cwd_with_an_unknown_variable() {
 fn cwd_in_a_writable_area() {
     assert_eq!(
         rejected(&cwd("${gadget-archive}/x")),
-        "Command rule 0: the working directory \"${gadget-archive}/x\" uses \
+        "command rule 0: the working directory \"${gadget-archive}/x\" uses \
          ${gadget-archive}, an area the gadget can write"
     );
 }
@@ -351,7 +351,7 @@ fn env(entry: &str) -> String {
 fn env_name_that_is_empty() {
     assert_eq!(
         rejected(&env("\"\" = { kind = \"any-string\" }")),
-        "Command rule 0: an environment variable has an empty name"
+        "command rule 0: an environment variable has an empty name"
     );
 }
 
@@ -359,7 +359,7 @@ fn env_name_that_is_empty() {
 fn env_name_with_a_nul_byte() {
     assert_eq!(
         rejected(&env("\"A\\u0000B\" = { kind = \"any-string\" }")),
-        "Command rule 0: the environment variable name \"A\0B\" contains a NUL byte"
+        "command rule 0: the environment variable name \"A\0B\" contains a NUL byte"
     );
 }
 
@@ -367,7 +367,7 @@ fn env_name_with_a_nul_byte() {
 fn env_name_with_an_equals_sign() {
     assert_eq!(
         rejected(&env("\"A=B\" = { kind = \"any-string\" }")),
-        "Command rule 0: the environment variable name \"A=B\" contains \"=\""
+        "command rule 0: the environment variable name \"A=B\" contains \"=\""
     );
 }
 
@@ -377,7 +377,7 @@ fn env_names_that_load_other_code() {
         assert_eq!(
             rejected(&env(&format!("{key} = {{ kind = \"any-string\" }}"))),
             format!(
-                "Command rule 0: the environment variable {key} cannot be declared, since it \
+                "command rule 0: the environment variable {key} cannot be declared, since it \
                  makes the program load or run other code"
             )
         );
@@ -390,7 +390,7 @@ fn env_value_constrained_by_rest() {
         rejected(&env(
             "FOO = { kind = \"rest\", constraint = { kind = \"any-string\" } }"
         )),
-        "Command rule 0: rest is not a value constraint, as used for FOO"
+        "command rule 0: rest is not a value constraint, as used for FOO"
     );
 }
 
@@ -400,7 +400,7 @@ fn env_path_under_root_in_a_writable_area() {
         rejected(&env(
             "FOO = { kind = \"path-under\", root = \"${gadget-data}\" }"
         )),
-        "Command rule 0: the path-under root of FOO \"${gadget-data}\" uses ${gadget-data}, an \
+        "command rule 0: the path-under root of FOO \"${gadget-data}\" uses ${gadget-data}, an \
          area the gadget can write"
     );
 }
@@ -409,7 +409,7 @@ fn env_path_under_root_in_a_writable_area() {
 fn env_literal_with_a_relative_path() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"literal\", value = \"a/b\" }")),
-        "Command rule 0: environment variable FOO: the value \"a/b\" contains the relative path \
+        "command rule 0: environment variable FOO: the value \"a/b\" contains the relative path \
          \"a/b\"; use an absolute path or a ${...} variable"
     );
 }
@@ -420,7 +420,7 @@ fn env_enum_with_a_relative_path() {
         rejected(&env(
             "FOO = { kind = \"enum\", values = [\"/ok\", \"x=a/b\"] }"
         )),
-        "Command rule 0: environment variable FOO: the value \"x=a/b\" contains the relative \
+        "command rule 0: environment variable FOO: the value \"x=a/b\" contains the relative \
          path \"a/b\"; use an absolute path or a ${...} variable"
     );
 }
@@ -431,7 +431,7 @@ fn env_literal_in_a_writable_area() {
         rejected(&env(
             "FOO = { kind = \"literal\", value = \"${gadget-data}\" }"
         )),
-        "Command rule 0: the value of FOO \"${gadget-data}\" uses ${gadget-data}, an area the \
+        "command rule 0: the value of FOO \"${gadget-data}\" uses ${gadget-data}, an area the \
          gadget can write"
     );
 }
@@ -440,7 +440,7 @@ fn env_literal_in_a_writable_area() {
 fn env_literal_with_a_parent_segment() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"literal\", value = \"/a/../b\" }")),
-        "Command rule 0: the value of FOO \"/a/../b\" contains a path with \"..\""
+        "command rule 0: the value of FOO \"/a/../b\" contains a path with \"..\""
     );
 }
 
@@ -448,7 +448,7 @@ fn env_literal_with_a_parent_segment() {
 fn env_literal_with_an_unknown_variable() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"literal\", value = \"${nope}\" }")),
-        "Command rule 0: environment variable FOO.value: unknown variable `${nope}` in `${nope}`"
+        "command rule 0: environment variable FOO.value: unknown variable `${nope}` in `${nope}`"
     );
 }
 
@@ -456,7 +456,7 @@ fn env_literal_with_an_unknown_variable() {
 fn env_enum_without_values() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"enum\", values = [] }")),
-        "Command rule 0: environment variable FOO `enum` constraint has empty `values` list"
+        "command rule 0: environment variable FOO `enum` constraint has empty `values` list"
     );
 }
 
@@ -464,7 +464,7 @@ fn env_enum_without_values() {
 fn env_regex_that_does_not_compile() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"regex\", pattern = \"(\" }")),
-        "Command rule 0: environment variable FOO `regex` pattern `(` does not compile: regex \
+        "command rule 0: environment variable FOO `regex` pattern `(` does not compile: regex \
          parse error:\n    (\n    ^\nerror: unclosed group"
     );
 }

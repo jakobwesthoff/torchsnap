@@ -169,7 +169,7 @@ pub(super) fn check_rule_locations(
     let notes = std::cell::RefCell::new(notes);
     let lies_in_writable_area = |path: &std::path::Path, scope: Scope, field: &str| {
         anyhow::anyhow!(
-            "Command rule {rule_index}: {field} \"{}\" lies in {}, which the gadget can write",
+            "command rule {rule_index}: {field} \"{}\" lies in {}, which the gadget can write",
             path.display(),
             writable.describe_area_near(path, scope)
         )
@@ -192,7 +192,7 @@ pub(super) fn check_rule_locations(
         possible_paths(value).try_for_each(|path| match writable.holds(path, scope) {
             Containment::Inside => Err(lies_in_writable_area(path, scope, field)),
             Containment::Undetermined(reason) => anyhow::bail!(
-                "Command rule {rule_index}: {field} \"{}\" cannot be resolved, so nobody can \
+                "command rule {rule_index}: {field} \"{}\" cannot be resolved, so nobody can \
                  tell whether the gadget can write there: {reason}",
                 path.display()
             ),
