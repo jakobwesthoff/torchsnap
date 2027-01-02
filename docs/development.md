@@ -1649,7 +1649,8 @@ again.
 ## Control channel tests
 
 The control channel lets a test drive a running app from outside, such
-as showing the launcher, opening a window or taking a screenshot of one.
+as showing the launcher, running an entry, opening a window or taking a
+screenshot of one.
 The tests in `crates/torchsnap-app/tests/control.rs` use it against the
 built app, on a throw-away profile (see
 [Test instances](https://docs.torchsnap.app/control-api/#test-instances)).

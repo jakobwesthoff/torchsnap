@@ -9,19 +9,22 @@
 //! what was asked for in front of it.
 
 use gpui::{
-    AnyWindowHandle, App, Context, KeyUpEvent, Keystroke, Modifiers, PlatformInput, Window,
+    AnyWindowHandle, App, Context, KeyUpEvent, Keystroke, Modifiers, PlatformInput, Task, Window,
     WindowHandle,
 };
 use torchsnap_control::handler::ControlError;
-use torchsnap_control::host::EntryTarget;
+use torchsnap_control::host::{EntryTarget, RunReport};
 use torchsnap_ui::released::ignore_released;
 
 use super::lifecycle;
-use super::{Launcher, Stop};
+use super::run_action::{RunOutcome, Runnable};
+use super::{Launcher, Stop, slots};
+use crate::ports::launcher::{ActionAnswer, NothingRan};
 
 /// Why a request about something in the launcher is refused.
 const NOT_OPEN: &str = "the launcher is not open";
 const NOT_LISTED: &str = "it is not in the launcher";
+const QUESTION_WAITS: &str = "a question waits for its answer";
 
 fn refused(reason: impl Into<String>) -> ControlError {
     ControlError::InvalidState {
@@ -108,7 +111,7 @@ impl Launcher {
     ) -> Result<(), ControlError> {
         // The question is about the selected entry, as the user sees it.
         if self.confirm.is_some() {
-            return Err(refused("a question waits for its answer"));
+            return Err(refused(QUESTION_WAITS));
         }
         match target {
             EntryTarget::Row(entry) => {
@@ -131,6 +134,72 @@ impl Launcher {
         self.remembered_row = None;
         cx.notify();
         Ok(())
+    }
+}
+
+// =========================================================
+// Running an action
+// =========================================================
+
+/// Runs the action in the slot called `slot` of `target`, selected or not.
+/// The launcher does not hold it back after a change as it does a press,
+/// since the request names what it means.
+pub fn run(
+    target: &EntryTarget,
+    slot: &str,
+    cx: &mut App,
+) -> Task<Result<RunReport, ControlError>> {
+    let Some(named) = slots::slot_named(slot) else {
+        return Task::ready(Err(refused(format!("no slot is called '{slot}'"))));
+    };
+    let started = with_results(
+        |launcher, window, cx| {
+            let target = launcher.runnable(target)?;
+            Ok(launcher.run(target, named, window, cx))
+        },
+        cx,
+    );
+    let slot = slot.to_owned();
+    match started {
+        Ok(running) => cx.spawn(async move |_| report(running.await, &slot)),
+        Err(error) => Task::ready(Err(error)),
+    }
+}
+
+fn report(outcome: RunOutcome, slot: &str) -> Result<RunReport, ControlError> {
+    match outcome {
+        RunOutcome::Answered(ActionAnswer::KeepOpen) => Ok(RunReport::KeptOpen),
+        RunOutcome::Answered(ActionAnswer::Dismiss) => Ok(RunReport::Dismissed),
+        RunOutcome::Answered(ActionAnswer::OpenView(request)) => {
+            Ok(RunReport::OpenView { view: request.view })
+        }
+        RunOutcome::Failed(message) => Ok(RunReport::Failed { message }),
+        RunOutcome::AskedFirst => Ok(RunReport::WaitsForConfirmation),
+        RunOutcome::Answered(ActionAnswer::NothingRan(NothingRan::Gone)) => {
+            Err(refused(NOT_LISTED))
+        }
+        RunOutcome::Answered(ActionAnswer::NothingRan(NothingRan::EmptySlot)) => {
+            Err(refused(format!("it has no action in the slot '{slot}'")))
+        }
+        RunOutcome::ConfirmationWaits => Err(refused(QUESTION_WAITS)),
+    }
+}
+
+impl Launcher {
+    /// What `target` names, as the launcher lists it now.
+    fn runnable(&self, target: &EntryTarget) -> Result<Runnable, ControlError> {
+        let found = match target {
+            EntryTarget::Row(entry) => self
+                .results
+                .position(&entry.gadget, &entry.item)
+                .and_then(|at| self.results.row(at))
+                .map(|row| Runnable::row(&row)),
+            EntryTarget::Inline { owner, key } => self
+                .live_inline()
+                .filter(|view| view.owner == *owner && view.key == *key)
+                .map(Runnable::inline),
+        };
+        found.ok_or_else(|| refused(NOT_LISTED))
     }
 }
 

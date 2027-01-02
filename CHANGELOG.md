@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Control API: `key` presses a key in the launcher, such as `cmd-enter`, and
   `select` selects an entry or the inline view by the ids that `snapshot`
   reports.
+- Control API: `run` runs an action of an entry or of the inline view and
+  answers with what became of it. So while the Control API is on, every program
+  you run can trigger the launcher's actions.
 
 ### Changed
 

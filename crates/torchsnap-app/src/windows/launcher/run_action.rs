@@ -79,9 +79,6 @@ pub(super) enum RunOutcome {
     AskedFirst,
     /// An earlier question still waits for its answer.
     ConfirmationWaits,
-    /// What the action was meant for changed a moment ago. The footer asks
-    /// to press again.
-    ChangedJustNow,
 }
 
 impl Launcher {
@@ -89,6 +86,23 @@ impl Launcher {
         let Some(target) = self.selected_runnable() else {
             return;
         };
+        self.run_on_press(target, slot, window, cx);
+    }
+
+    /// Runs `slot` of `target` for a key or a click of the user. What
+    /// changed just now runs nothing, as the press was meant for what stood
+    /// there before. The footer then asks to press again.
+    pub(super) fn run_on_press(
+        &mut self,
+        target: Runnable,
+        slot: Slot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.changed_just_now(&target, cx) {
+            self.refuse_changed(cx);
+            return;
+        }
         self.run(target, slot, window, cx).detach();
     }
 
@@ -109,9 +123,8 @@ impl Launcher {
         })
     }
 
-    /// Runs `slot` of `target`, unless it changed just now or a
-    /// confirmation waits. A destructive action of a row asks first while
-    /// the user has that on.
+    /// Runs `slot` of `target`, unless a confirmation waits. A destructive
+    /// action of a row asks first while the user has that on.
     ///
     /// The task answers with what became of it. Dropping the task drops
     /// what the answer does to the launcher as well, so a caller that does
@@ -153,10 +166,6 @@ impl Launcher {
         else {
             return nothing_ran(NothingRan::EmptySlot);
         };
-        if self.changed_just_now(&target, cx) {
-            self.refuse_changed(cx);
-            return Task::ready(RunOutcome::ChangedJustNow);
-        }
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
         let asks = action.destructive

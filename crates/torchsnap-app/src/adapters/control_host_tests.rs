@@ -372,6 +372,103 @@ fn a_refused_selection_says_what_did_not_work_and_why(cx: &mut TestAppContext) {
     );
 }
 
+/// A launcher whose actions end when the test drops or sends the answer.
+#[derive(Default)]
+struct RunningAction(Option<futures::channel::oneshot::Sender<RunReport>>);
+
+impl Global for RunningAction {}
+
+fn register_running_launcher(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let launcher = LauncherControl {
+            run: |target, slot, cx| {
+                assert_eq!((target, slot), (&a_row(), "primary"));
+                let (sender, answer) = futures::channel::oneshot::channel();
+                cx.set_global(RunningAction(Some(sender)));
+                cx.spawn(async move |_| Ok(answer.await.expect("the action ends")))
+            },
+            ..idle_control()
+        };
+        registry::register_launcher_control(launcher, cx);
+    });
+}
+
+fn end_action(cx: &mut TestAppContext) -> futures::channel::oneshot::Sender<RunReport> {
+    cx.update(|cx| cx.global_mut::<RunningAction>().0.take())
+        .expect("an action runs")
+}
+
+#[gpui::test]
+fn run_answers_once_the_action_has_ended_past_the_timeout_of_an_ask(cx: &mut TestAppContext) {
+    // No other ask succeeds with this timeout.
+    let mut rig = rig_with_timeout(cx, std::time::Duration::ZERO);
+    register_running_launcher(cx);
+    let control = rig.control.clone();
+    let caller = std::thread::spawn(move || control.run(&a_row(), "primary"));
+    assert!(cx.update(|cx| rig.recorder.run_next(cx)));
+    cx.run_until_parked();
+    assert!(!caller.is_finished(), "the action still runs");
+
+    end_action(cx)
+        .send(RunReport::Dismissed)
+        .expect("somebody waits");
+
+    let report = serve_until_done(&mut rig, cx, caller).expect("the action ended");
+    assert_eq!(report, RunReport::Dismissed);
+}
+
+#[gpui::test]
+fn run_gives_up_an_action_that_does_not_end_and_leaves_nothing_behind(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    Arc::get_mut(&mut rig.control)
+        .expect("nobody else holds the host yet")
+        .run_timeout = std::time::Duration::from_millis(50);
+    register_running_launcher(cx);
+
+    let error = serve(&mut rig, cx, |control| control.run(&a_row(), "primary"))
+        .expect_err("the action does not end");
+
+    assert_eq!(error.code(), -4);
+    assert_eq!(
+        error.message(),
+        "Could not learn what became of the action: it did not end in time"
+    );
+    // The late answer goes nowhere, and the task that waited for it ends.
+    let action = end_action(cx);
+    action.send(RunReport::KeptOpen).expect("the task waits");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_run_that_was_refused_says_what_did_not_work_and_why(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    let unready = serve(&mut rig, cx, |control| control.run(&a_row(), "primary"));
+    cx.update(|cx| {
+        let launcher = LauncherControl {
+            run: |_, _, _| {
+                gpui::Task::ready(Err(ControlError::InvalidState {
+                    message: "it is not in the launcher".into(),
+                }))
+            },
+            ..idle_control()
+        };
+        registry::register_launcher_control(launcher, cx);
+    });
+    let gone = serve(&mut rig, cx, |control| control.run(&a_row(), "primary"));
+
+    for (answer, message) in [
+        (
+            unready,
+            "Could not run the entry: the launcher is not ready yet",
+        ),
+        (gone, "Could not run the entry: it is not in the launcher"),
+    ] {
+        let error = answer.expect_err("it is refused");
+        assert_eq!(error.code(), -1);
+        assert_eq!(error.message(), message);
+    }
+}
+
 // ---- shown count ----
 
 #[gpui::test]

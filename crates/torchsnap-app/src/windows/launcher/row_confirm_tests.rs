@@ -467,9 +467,11 @@ fn a_row_that_changed_just_now_says_so_and_runs_nothing(cx: &mut TestAppContext)
         cx,
     );
 
-    let outcome = click_row(&launcher, &changed, Slot::Primary, cx);
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.run_on_press(Runnable::row(&changed), Slot::Primary, window, cx);
+    });
+    cx.run_until_parked();
 
-    assert_eq!(outcome, RunOutcome::ChangedJustNow);
     assert_eq!(port.executed().len(), 0);
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),

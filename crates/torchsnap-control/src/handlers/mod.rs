@@ -24,6 +24,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register("query", query::QueryHandler);
     registry.register("key", key::KeyHandler);
     registry.register("select", entry::SelectHandler);
+    registry.register("run", entry::RunHandler);
     registry.register("status", status::StatusHandler);
     registry.register("windows", windows::WindowsHandler);
     registry.register("info", info::InfoHandler);

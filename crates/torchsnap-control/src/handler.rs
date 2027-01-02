@@ -35,7 +35,7 @@ pub enum ControlError {
     #[error("{message}")]
     Internal { message: String },
     /// The launcher did not answer a request in time. A retry can
-    /// succeed.
+    /// succeed, and after a `run` it can run the action twice.
     #[error("{message}")]
     Unanswered { message: String },
 }

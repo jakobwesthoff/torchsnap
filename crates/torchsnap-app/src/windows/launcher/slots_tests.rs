@@ -7,6 +7,15 @@ use gpui::OperatingSystem::{Linux, Mac};
 use torchsnap_ui_kit::Slot;
 
 #[test]
+fn every_slot_is_found_by_its_name_and_no_other_name_finds_one() {
+    for slot in ALL_SLOTS {
+        assert_eq!(slot_named(slot_name(slot)), Some(slot));
+    }
+    assert_eq!(slot_named("slot_primary"), None);
+    assert_eq!(slot_named(""), None);
+}
+
+#[test]
 fn labels_fall_back_to_slot_default_then_title() {
     let title = "Safari";
     assert_eq!(

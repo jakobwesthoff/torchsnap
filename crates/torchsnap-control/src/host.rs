@@ -62,6 +62,11 @@ pub trait ControlHost: Send + Sync + 'static {
     /// error when the launcher does not list it.
     fn select(&self, target: &EntryTarget) -> Result<(), ControlError>;
 
+    /// Run the action in `slot` of `target`, and wait until it has ended.
+    /// `slot` is a name from the `actions` of a snapshot. An error means
+    /// that the action did not run, or for `Unanswered` that nobody knows.
+    fn run(&self, target: &EntryTarget, slot: &str) -> Result<RunReport, ControlError>;
+
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
 
@@ -142,6 +147,22 @@ fn no_windows() -> ControlError {
 // =========================================================
 // Answers
 // =========================================================
+
+/// What became of an action that `run` started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RunReport {
+    /// It ran, and the launcher stays.
+    KeptOpen,
+    /// It ran and asked to close the launcher.
+    Dismissed,
+    /// It ran and asked for this view of its gadget.
+    OpenView { view: String },
+    /// It failed, with the sentence the user reads.
+    Failed { message: String },
+    /// It is destructive, and the launcher asks the user first.
+    WaitsForConfirmation,
+}
 
 /// The `status` answer.
 #[derive(Debug, Serialize, PartialEq)]

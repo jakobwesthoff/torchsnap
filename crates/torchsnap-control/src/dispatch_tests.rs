@@ -31,6 +31,7 @@ fn every_method_of_the_api_is_registered() {
         "query",
         "key",
         "select",
+        "run",
         "status",
         "windows",
         "info",

@@ -6,6 +6,8 @@ Date: 2026-10-23
 
 Accepted
 
+Amended by [217. Let programs press keys and run entries over the control channel](0217-let-programs-press-keys-and-run-entries-over-the-control-channel.md): programs can also act in the launcher, and after a `run` that gave no answer a second try can repeat the action.
+
 ## Context
 
 The benchmarks and the integration tests start the real Torchsnap binary

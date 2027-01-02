@@ -273,7 +273,9 @@ fn a_broken_settings_file_stops_the_start() {
 )]
 fn the_core_shutdown_removes_the_control_socket() {
     use torchsnap_control::handler::ControlError;
-    use torchsnap_control::host::{ControlHost, EntryTarget, HostInfo, StatusReport, WindowInfo};
+    use torchsnap_control::host::{
+        ControlHost, EntryTarget, HostInfo, RunReport, StatusReport, WindowInfo,
+    };
     use torchsnap_control::snapshot::LauncherSnapshot;
 
     /// A host that only says where its socket is.
@@ -305,6 +307,9 @@ fn the_core_shutdown_removes_the_control_socket() {
             unreachable!("no client connects")
         }
         fn select(&self, _: &EntryTarget) -> Result<(), ControlError> {
+            unreachable!("no client connects")
+        }
+        fn run(&self, _: &EntryTarget, _: &str) -> Result<RunReport, ControlError> {
             unreachable!("no client connects")
         }
         fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {

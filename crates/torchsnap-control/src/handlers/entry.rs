@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `select`: acts on one entry the launcher lists, named as `snapshot`
-//! reports it.
+//! `select` and `run`: act on one entry the launcher lists, named as
+//! `snapshot` reports it.
 
 use serde_json::Value;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
@@ -44,6 +44,24 @@ impl Handler for SelectHandler {
         let target = target(&params).map_err(|error| error.could_not("select the entry"))?;
         host.select(&target)?;
         Ok(serde_json::json!({ "ok": true }))
+    }
+}
+
+pub struct RunHandler;
+
+impl Handler for RunHandler {
+    fn handle(&self, params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        let named = target(&params).and_then(|target| {
+            let slot = params.get("slot").and_then(Value::as_str).ok_or_else(|| {
+                ControlError::InvalidState {
+                    message: "the parameter 'slot' (string) is missing".to_string(),
+                }
+            })?;
+            Ok((target, slot))
+        });
+        let (target, slot) = named.map_err(|error| error.could_not("run the entry"))?;
+        let report = host.run(&target, slot)?;
+        Ok(serde_json::to_value(report).expect("a run report serializes"))
     }
 }
 

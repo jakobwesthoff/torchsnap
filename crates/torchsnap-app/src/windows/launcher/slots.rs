@@ -68,6 +68,11 @@ pub fn slot_name(slot: Slot) -> &'static str {
         .expect("every context key starts with slot_")
 }
 
+/// The slot called `name` on the control channel.
+pub fn slot_named(name: &str) -> Option<Slot> {
+    ALL_SLOTS.into_iter().find(|slot| slot_name(*slot) == name)
+}
+
 /// What the launcher shows for an action: the gadget's label, else the
 /// slot's default, else the entry title. `primary` and `secondary` have no
 /// default because their meaning differs per gadget.

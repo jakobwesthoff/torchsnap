@@ -21,7 +21,7 @@ use gpui::{
 };
 use torchsnap_base::error::Chain;
 use torchsnap_control::handler::ControlError;
-use torchsnap_control::host::{EntryTarget, StatusReport, WindowInfo};
+use torchsnap_control::host::{EntryTarget, RunReport, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
 
 use torchsnap_platform::{MainThreadPlatform, OverlayCreation, RawWindowHandle, Rect};
@@ -95,6 +95,8 @@ pub struct LauncherControl {
     pub set_query: fn(String, &mut App),
     pub press_key: fn(&str, &mut App) -> Result<(), ControlError>,
     pub select: fn(&EntryTarget, &mut App) -> Result<(), ControlError>,
+    /// The task ends when the action has, or when a question waits.
+    pub run: fn(&EntryTarget, &str, &mut App) -> Task<Result<RunReport, ControlError>>,
     pub status: fn(&mut App) -> StatusReport,
     pub snapshot: fn(&mut App) -> LauncherSnapshot,
 }

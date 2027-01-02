@@ -346,6 +346,7 @@ pub fn init(
             set_query,
             press_key: remote::press_key,
             select: remote::select,
+            run: remote::run,
             status,
             snapshot,
         },

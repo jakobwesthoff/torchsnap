@@ -145,7 +145,8 @@ impl Instance {
     fn try_call(&self, method: &str, params: Value) -> Option<Value> {
         let mut stream = UnixStream::connect(&self.socket).ok()?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
+            // Longer than `run` waits for its action.
+            .set_read_timeout(Some(Duration::from_secs(30)))
             .expect("a read timeout");
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         writeln!(stream, "{request}").ok()?;
@@ -599,6 +600,52 @@ fn a_settings_pane_is_found_and_ready_to_open() {
     let windows = app.call("windows", Value::Null);
     assert_eq!(windows["windows"].as_array().expect("a list").len(), 5);
     assert_eq!(window_entry(&windows, "main")["open"], true, "{windows}");
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn an_entry_is_selected_and_run_and_says_what_became_of_it() {
+    let app = Instance::start();
+    app.show_launcher();
+    let entry = json!({"source": "app-torchsnap-builtin-commands", "id": "settings"});
+    app.search_until("settings", |snapshot| {
+        let results = snapshot["results"].as_array().expect("a list");
+        results
+            .iter()
+            .any(|result| result["source"] == entry["source"] && result["id"] == entry["id"])
+    });
+
+    assert_eq!(app.call("select", entry.clone()), json!({"ok": true}));
+    let snapshot = app.call("snapshot", Value::Null);
+    let selected = snapshot["selected_index"].as_u64().expect("a selection");
+    let selected = &snapshot["results"][usize::try_from(selected).expect("a small index")];
+    assert_eq!(selected["id"], "settings", "{snapshot}");
+
+    let mut run = entry;
+    run["slot"] = json!("primary");
+    assert_eq!(app.call("run", run), json!({"outcome": "dismissed"}));
+
+    app.eventually("the settings window opening", |app| {
+        let windows = app.call("windows", Value::Null);
+        window_entry(&windows, "settings")["open"] == true
+    });
+    app.eventually("the launcher closing", |app| !app.visible());
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn a_key_closes_the_launcher_and_finds_none_afterwards() {
+    let app = Instance::start();
+    app.show_launcher();
+
+    assert_eq!(
+        app.call("key", json!({"key": "escape"})),
+        json!({"ok": true})
+    );
+    app.eventually("the launcher closing", |app| !app.visible());
+
+    let error = app.call_error("key", json!({"key": "escape"}));
+    assert_eq!(error["code"], -1, "{error}");
 }
 
 // =========================================================

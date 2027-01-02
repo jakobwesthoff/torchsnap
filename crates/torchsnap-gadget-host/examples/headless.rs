@@ -46,7 +46,7 @@ use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, Sett
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{
-    BuildInfo, ControlHost, EntryTarget, HostInfo, StatusReport, WindowInfo,
+    BuildInfo, ControlHost, EntryTarget, HostInfo, RunReport, StatusReport, WindowInfo,
 };
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_gadget_host::loading;
@@ -303,6 +303,9 @@ impl ControlHost for HeadlessControl {
     }
     fn select(&self, _target: &EntryTarget) -> Result<(), ControlError> {
         Err(no_launcher().could_not("select the entry"))
+    }
+    fn run(&self, _target: &EntryTarget, _slot: &str) -> Result<RunReport, ControlError> {
+        Err(no_launcher().could_not("run the entry"))
     }
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         Ok(self.last.lock().expect("not poisoned").clone())

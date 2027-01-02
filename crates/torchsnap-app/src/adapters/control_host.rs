@@ -8,12 +8,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui::{App, Global};
 use serde_json::Value;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{
-    BuildInfo, ControlHost, EntryTarget, HostInfo, StatusReport, WindowInfo,
+    BuildInfo, ControlHost, EntryTarget, HostInfo, RunReport, StatusReport, WindowInfo,
 };
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
@@ -158,8 +159,14 @@ fn watch_switch<A: Fn(bool) + Send + 'static>(
 // The host
 // =========================================================
 
+/// How long `run` waits for the launcher's answer. The launcher waits up to 15
+/// seconds for an action and then says so (ADR 107), which this lets through.
+const RUN_TIMEOUT: Duration = Duration::from_secs(20);
+
 pub struct GpuiControl {
     main_thread: MainThread,
+    /// [`RUN_TIMEOUT`], which a test shortens.
+    run_timeout: Duration,
     socket: PathBuf,
     data_dir: PathBuf,
     tray_id: TrayId,
@@ -176,6 +183,7 @@ impl GpuiControl {
     ) -> Self {
         Self {
             main_thread,
+            run_timeout: RUN_TIMEOUT,
             socket,
             data_dir,
             tray_id,
@@ -198,15 +206,19 @@ impl GpuiControl {
         f: impl FnOnce(LauncherControl, &mut App) -> T + Send + 'static,
     ) -> Result<T, ControlError> {
         self.ask(move |cx| registry::launcher_control(cx).map(|launcher| f(launcher, cx)))?
-            .ok_or_else(|| ControlError::InvalidState {
-                message: "the launcher is not ready yet".into(),
-            })
+            .ok_or_else(launcher_not_ready)
     }
 
     fn window(&self, name: &str) -> Result<WindowId, ControlError> {
         WindowId::from_name(name).ok_or_else(|| ControlError::InvalidState {
             message: format!("no window is called '{name}'"),
         })
+    }
+}
+
+fn launcher_not_ready() -> ControlError {
+    ControlError::InvalidState {
+        message: "the launcher is not ready yet".into(),
     }
 }
 
@@ -322,6 +334,31 @@ impl ControlHost for GpuiControl {
         self.with_launcher(move |launcher, cx| (launcher.select)(&target, cx))
             .flatten()
             .map_err(|error| error.could_not("select the entry"))
+    }
+
+    fn run(&self, target: &EntryTarget, slot: &str) -> Result<RunReport, ControlError> {
+        let (target, slot) = (target.clone(), slot.to_owned());
+        // The action goes on when this wait ends before it, and its answer
+        // then finds nobody.
+        let answer = self
+            .main_thread
+            .ask_deferred_within(self.run_timeout, move |cx, reply| {
+                let Some(launcher) = registry::launcher_control(cx) else {
+                    reply.send(Err(launcher_not_ready()));
+                    return;
+                };
+                let run = (launcher.run)(&target, &slot, cx);
+                cx.spawn(async move |_| reply.send(run.await)).detach();
+            });
+        match answer {
+            Ok(outcome) => outcome.map_err(|error| error.could_not("run the entry")),
+            // The wait can end before the action or before the launcher got
+            // to it, so the message doesn't say that nothing ran.
+            Err(BridgeError::TimedOut) => Err(ControlError::Unanswered {
+                message: "Could not learn what became of the action: it did not end in time".into(),
+            }),
+            Err(error) => Err(control_error(error).could_not("run the entry")),
+        }
     }
 
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {

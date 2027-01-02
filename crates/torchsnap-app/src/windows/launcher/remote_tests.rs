@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use futures::FutureExt as _;
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_base::settings::keys::ConfirmDestructive;
 use torchsnap_gadget_manifest::EntryRef;
@@ -426,4 +427,194 @@ fn the_selection_stays_while_a_question_waits(cx: &mut TestAppContext) {
 
     assert_eq!(refused, "a question waits for its answer");
     assert_eq!(rig.selected(cx), 0);
+}
+
+// =========================================================
+// Running an action
+// =========================================================
+
+fn run_in(
+    target: &EntryTarget,
+    slot: &str,
+    cx: &mut TestAppContext,
+) -> Result<RunReport, ControlError> {
+    let run = cx.update(|cx| run(target, slot, cx));
+    cx.run_until_parked();
+    run.now_or_never().expect("the run is over")
+}
+
+#[gpui::test]
+fn a_run_reports_what_became_of_the_action(cx: &mut TestAppContext) {
+    // The start of a row's id says what its action comes to.
+    let titles = ["staying", "view", "failing"];
+    let rows = titles.iter().enumerate();
+    let port = backend(
+        rows.map(|(at, title)| entry(at, title, &[Slot::Primary]))
+            .collect(),
+    );
+    let _rig = rig(port, "i", cx);
+
+    for (item, report) in [
+        ("staying", RunReport::KeptOpen),
+        (
+            "failing",
+            RunReport::Failed {
+                message: "boom".to_owned(),
+            },
+        ),
+        (
+            "view",
+            RunReport::OpenView {
+                view: "things".to_owned(),
+            },
+        ),
+    ] {
+        assert_eq!(
+            run_in(&row("test", item), "primary", cx).expect("runs"),
+            report
+        );
+    }
+}
+
+#[gpui::test]
+fn a_run_that_closes_the_launcher_reports_it_closed(cx: &mut TestAppContext) {
+    let port = backend(vec![entry(0, "dismissing", &[Slot::Primary])]);
+    let _rig = rig(port, "dismissing", cx);
+
+    let report = run_in(&row("test", "dismissing"), "primary", cx).expect("runs");
+
+    assert_eq!(report, RunReport::Dismissed);
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
+}
+
+#[gpui::test]
+fn a_run_takes_the_named_row_and_slot_and_leaves_the_selection(cx: &mut TestAppContext) {
+    let rig = rig(two_rows(), "a", cx);
+    select_in(&row("test", "beta"), cx).expect("selects");
+
+    run_in(&row("test", "alpha"), "secondary", cx).expect("runs");
+
+    assert_eq!(executed(&rig.port), [("alpha".to_owned(), Slot::Secondary)]);
+    assert_eq!(rig.selected(cx), 1);
+}
+
+#[gpui::test]
+fn a_run_of_the_inline_view_runs_the_view_and_not_the_row_of_that_name(cx: &mut TestAppContext) {
+    let rig = with_an_inline_view(cx);
+
+    run_in(&inline("calculator", "alpha"), "primary", cx).expect("runs");
+
+    assert_eq!(
+        rig.port.inline_actions(),
+        [(
+            "calculator".to_owned(),
+            "alpha".to_owned(),
+            1,
+            Slot::Primary
+        )]
+    );
+    assert_eq!(executed(&rig.port), []);
+}
+
+#[gpui::test]
+fn a_run_that_cannot_start_says_why(cx: &mut TestAppContext) {
+    let rig = with_an_inline_view(cx);
+
+    for (target, slot, why) in [
+        (row("test", "gone"), "primary", "it is not in the launcher"),
+        (
+            inline("calculator", "gone"),
+            "primary",
+            "it is not in the launcher",
+        ),
+        (
+            row("test", "alpha"),
+            "copy",
+            "it has no action in the slot 'copy'",
+        ),
+        (row("test", "alpha"), "first", "no slot is called 'first'"),
+    ] {
+        assert_eq!(reason(run_in(&target, slot, cx)), why, "{target:?}");
+    }
+
+    assert_eq!(executed(&rig.port), []);
+    assert_eq!(rig.port.inline_actions(), []);
+}
+
+/// The launcher still lists the row, and the host has dropped it.
+#[gpui::test]
+fn a_run_of_a_row_the_host_no_longer_has_says_it_is_gone(cx: &mut TestAppContext) {
+    let port = FakeLauncher::default()
+        .listing(vec![entry(0, "alpha", &[Slot::Primary])])
+        .executing(|_| Ok(ActionAnswer::NothingRan(NothingRan::Gone)));
+    let _rig = rig(Arc::new(port), "a", cx);
+
+    let refused = reason(run_in(&row("test", "alpha"), "primary", cx));
+    assert_eq!(refused, "it is not in the launcher");
+}
+
+#[gpui::test]
+fn nothing_runs_in_a_hidden_launcher_or_behind_an_open_view(cx: &mut TestAppContext) {
+    let rig = with_a_view(cx);
+    let behind = reason(run_in(&row("test", "alpha"), "primary", cx));
+    cx.update(lifecycle::hide);
+    let hidden = reason(run_in(&row("test", "alpha"), "primary", cx));
+
+    assert_eq!(behind, "a gadget's view is open");
+    assert_eq!(hidden, "the launcher is not open");
+    assert_eq!(executed(&rig.port), []);
+}
+
+/// A press of Return is held back then, as the user may have meant the row
+/// that stood there before.
+#[gpui::test]
+fn a_row_that_changed_just_now_runs(cx: &mut TestAppContext) {
+    let port = Arc::new(FakeLauncher::default().holding_searches());
+    let rig = rig(port, "a", cx);
+    rig.port
+        .send(results("test", vec![entry(0, "alpha", &[Slot::Primary])]));
+    cx.run_until_parked();
+    rig.port.send(SearchMessage::Refreshed {
+        source: ResultSource::Gadget { id: gid("test") },
+        entries: hits::answered(vec![entry(0, "aardvark", &[Slot::Primary])]),
+    });
+    cx.run_until_parked();
+    press("enter", cx).expect("presses");
+    assert_eq!(executed(&rig.port), [], "the press is held back");
+
+    run_in(&row("test", "aardvark"), "primary", cx).expect("runs");
+
+    assert_eq!(
+        executed(&rig.port),
+        [("aardvark".to_owned(), Slot::Primary)]
+    );
+}
+
+#[gpui::test]
+fn a_destructive_action_waits_for_the_answer_of_a_key(cx: &mut TestAppContext) {
+    let rig = asking(cx);
+
+    let asked = run_in(&row("test", "alpha"), "delete", cx).expect("asks");
+    let second = reason(run_in(&row("test", "beta"), "primary", cx));
+    assert_eq!(asked, RunReport::WaitsForConfirmation);
+    assert_eq!(second, "a question waits for its answer");
+    assert_eq!(executed(&rig.port), []);
+
+    press("enter", cx).expect("presses");
+    assert_eq!(executed(&rig.port), [("alpha".to_owned(), Slot::Delete)]);
+}
+
+/// Both requests come before the launcher draws the question, whose buttons
+/// have no focus until then.
+#[gpui::test]
+fn a_key_right_behind_the_run_answers_its_question(cx: &mut TestAppContext) {
+    let rig = asking(cx);
+
+    cx.update(|cx| {
+        run(&row("test", "alpha"), "delete", cx).detach();
+        press_key("enter", cx).expect("presses");
+    });
+    cx.run_until_parked();
+
+    assert_eq!(executed(&rig.port), [("alpha".to_owned(), Slot::Delete)]);
 }

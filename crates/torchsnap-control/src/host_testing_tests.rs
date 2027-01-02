@@ -22,6 +22,8 @@ pub(crate) struct MockControlHost {
     pub window_snapshot: Mutex<Option<Value>>,
     /// What `command` answers for the method `extra`; unknown otherwise.
     pub extra: Mutex<Option<(String, Value)>>,
+    /// What `run` answers; `KeptOpen` when unset.
+    pub run_report: Mutex<Option<RunReport>>,
     pub snapshot: Mutex<Option<LauncherSnapshot>>,
     /// What `view_trace` answers; an empty trace when unset.
     pub view_trace: Mutex<Option<ViewTraceAnswer>>,
@@ -117,6 +119,16 @@ impl ControlHost for MockControlHost {
 
     fn select(&self, target: &EntryTarget) -> Result<(), ControlError> {
         self.record(format!("select {}", named(target)))
+    }
+
+    fn run(&self, target: &EntryTarget, slot: &str) -> Result<RunReport, ControlError> {
+        self.record(format!("run {} {slot}", named(target)))?;
+        Ok(self
+            .run_report
+            .lock()
+            .expect("not poisoned")
+            .take()
+            .unwrap_or(RunReport::KeptOpen))
     }
 
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
