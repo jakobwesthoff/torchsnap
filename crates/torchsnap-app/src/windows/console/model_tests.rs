@@ -7,13 +7,16 @@ use torchsnap_base::console::{ThreadKey, ThreadKind};
 
 use super::*;
 use crate::models::gadgets::GadgetsModel;
+use crate::test_support::app::on_test_executor;
 use crate::test_support::console::FakeConsole;
 use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
+use crate::test_support::pools::run_deferred_jobs;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 fn model(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Entity<ConsoleModel> {
     let port: Arc<dyn ConsolePort> = fake.clone();
     cx.update(|cx| {
+        on_test_executor(cx);
         let settings = settings_model(FakeSettings::new([]), cx);
         let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings, cx);
         cx.new(|cx| ConsoleModel::new(port, gadgets, cx))
@@ -66,6 +69,7 @@ fn model_with_gadgets(
     let console = FakeConsole::new();
     let gadgets = FakeGadgets::new(loaded.iter().map(|id| bundled(id, id)).collect());
     let (model, list) = cx.update(|cx| {
+        on_test_executor(cx);
         let settings = settings_model(FakeSettings::new([]), cx);
         let list = gadgets_model(gadgets.clone(), settings, cx);
         let port: Arc<dyn ConsolePort> = console;
@@ -797,13 +801,13 @@ fn toggling_a_record_with_details_loads_its_texts_through_the_port(cx: &mut Test
     let model = model(&fake, cx);
     fake.send(detailed(1..=2), 0);
     cx.run_until_parked();
-    let release = fake.hold_copies();
+    cx.set_global(AppPool::deferred());
 
     toggle(&model, 2, cx);
     cx.run_until_parked();
     assert_eq!(expansion(&model, 2, cx), Some(None), "still loading");
 
-    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    run_deferred_jobs();
     cx.run_until_parked();
     assert_eq!(
         expansion(&model, 2, cx),
@@ -836,14 +840,40 @@ fn collapsing_while_the_texts_load_drops_them_when_they_arrive(cx: &mut TestAppC
     let model = model(&fake, cx);
     fake.send(detailed(1..=1), 0);
     cx.run_until_parked();
-    let release = fake.hold_copies();
+    cx.set_global(AppPool::deferred());
     toggle(&model, 1, cx);
     toggle(&model, 1, cx);
 
-    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    run_deferred_jobs();
     cx.run_until_parked();
 
     assert_eq!(expansion(&model, 1, cx), None);
+}
+
+#[gpui::test]
+fn details_whose_job_is_lost_show_no_text(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=1), 0);
+    cx.run_until_parked();
+    cx.set_global(AppPool::failing());
+
+    toggle(&model, 1, cx);
+    cx.run_until_parked();
+
+    assert_eq!(expansion(&model, 1, cx), Some(Some(Vec::new())));
+}
+
+#[gpui::test]
+async fn a_copy_whose_job_is_lost_leaves_the_line_without_its_details(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    cx.set_global(AppPool::failing());
+    let record = detailed(1..=1).remove(0);
+
+    let text = model.read_with(cx, |model, cx| model.copy_text(record.clone(), cx));
+
+    assert_eq!(text.await, View::copy_line(&record));
 }
 
 #[gpui::test]

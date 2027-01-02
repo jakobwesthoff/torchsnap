@@ -331,7 +331,7 @@ impl ConsoleWindow {
     }
 
     /// Puts a record on the clipboard: its line and its details. A detail
-    /// such as a stack is resolved by the console port off the main thread,
+    /// such as a stack is resolved off the main thread,
     /// which is slow the first time, so a record with details waits for it
     /// before it writes the clipboard. A copy that starts while another waits
     /// replaces it. A record without details is copied at once.
@@ -341,7 +341,7 @@ impl ConsoleWindow {
             self.confirm_record_copy(cx);
             return;
         }
-        let text = self.model.read(cx).copy_text(record);
+        let text = self.model.read(cx).copy_text(record, cx);
         self.copy_pending = Some(cx.spawn(async move |this, cx| {
             let text = text.await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {

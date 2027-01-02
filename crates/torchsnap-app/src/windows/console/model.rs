@@ -16,11 +16,12 @@ use std::sync::Arc;
 
 use crate::windows::tokens::GADGET_DOT_COUNT;
 use futures::StreamExt as _;
-use gpui::{Context, Entity, EventEmitter, Subscription, Task};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use torchsnap_base::console::{Batch, Level, OpId, Record, Row, Source, ThreadKey, View};
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::{ConsolePort, CrashNote};
+use crate::services::app_pool::AppPool;
 
 /// The target of the record the adapter writes for an unseen crash.
 const CRASH_TARGET: &str = "app.crash";
@@ -170,9 +171,12 @@ impl ConsoleModel {
         // here only tells the model which file mark to write once it was
         // shown.
         let crash_task = if open {
-            let asked = port.take_crash_note();
+            let asked = AppPool::of(cx).run(cx, {
+                let port = port.clone();
+                move || port.take_crash_note()
+            });
             cx.spawn(async move |this, cx| {
-                if let Some(note) = asked.await {
+                if let Ok(Some(note)) = asked.await {
                     torchsnap_ui::released::ignore_released(this.update(cx, |model, cx| {
                         model.crash.note = Some(note);
                         model.mark_crash_if_shown(cx);
@@ -298,9 +302,14 @@ impl ConsoleModel {
     }
 
     /// What a copy of `record` puts on the clipboard, resolved off the main
-    /// thread by the port.
-    pub fn copy_text(&self, record: Arc<Record>) -> futures::future::BoxFuture<'static, String> {
-        self.port.copy_text(record)
+    /// thread. When the job is lost, the line without its details.
+    pub fn copy_text(&self, record: Arc<Record>, cx: &App) -> Task<String> {
+        let port = self.port.clone();
+        let text = AppPool::of(cx).run(cx, {
+            let record = record.clone();
+            move || port.copy_text(&record)
+        });
+        cx.spawn(async move |_| text.await.unwrap_or_else(|_| View::copy_line(&record)))
     }
 
     /// Asks the window to copy the record with this number: its line and
@@ -316,17 +325,18 @@ impl ConsoleModel {
     }
 
     /// Expands the record's row to its details, or collapses it. The texts
-    /// are resolved by the port off the main thread, and the row shows a
-    /// loading note until they are there. A record without details stays
-    /// as it is.
+    /// are resolved off the main thread, and the row shows a loading note
+    /// until they are there. When the job is lost, the list is empty. A
+    /// record without details stays as it is.
     pub fn toggle_details(&mut self, seq: u64, cx: &mut Context<Self>) {
         if self.expanded.remove(&seq).is_none() {
             let Some(record) = self.record(seq).filter(|record| !record.details.is_empty()) else {
                 return;
             };
-            let texts = self.port.detail_texts(record);
+            let port = self.port.clone();
+            let texts = AppPool::of(cx).run(cx, move || port.detail_texts(&record));
             let task = cx.spawn(async move |this, cx| {
-                let texts = texts.await;
+                let texts = texts.await.unwrap_or_default();
                 torchsnap_ui::released::ignore_released(this.update(cx, |model, cx| {
                     // A collapse in the meantime dropped the entry and this
                     // task with it, so the entry is there.
@@ -468,8 +478,15 @@ impl ConsoleModel {
             return;
         };
         self.crash.marked = true;
-        let marked = self.port.mark_crash_seen(note);
-        cx.spawn(async move |_, _| marked.await).detach();
+        let port = self.port.clone();
+        let marked = AppPool::of(cx).run(cx, move || port.mark_crash_seen(&note));
+        cx.spawn(async move |_, _| {
+            torchsnap_base::best_effort::discard(
+                marked.await,
+                "a mark that did not run leaves the note unseen, and the next start shows it again",
+            );
+        })
+        .detach();
     }
 
     // ---- filters ------------------------------------------------

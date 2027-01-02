@@ -69,7 +69,7 @@ fn an_unreadable_crash_report_is_logged_with_the_cause_and_still_noted() {
     let console = console(&dir, true);
 
     let records = crate::test_support::log_capture::logged_during(|| {
-        assert!(console.take_crash_note_now().is_some());
+        assert!(console.take_crash_note().is_some());
     });
 
     let warning = records
@@ -140,7 +140,7 @@ fn an_unseen_crash_becomes_one_error_record_and_a_stamp() {
     write_crash(&dir);
     let console = console(&dir, true);
 
-    let note = console.take_crash_note_now().expect("an unseen crash");
+    let note = console.take_crash_note().expect("an unseen crash");
 
     let held = notes(&console);
     assert_eq!(held.len(), 1);
@@ -158,10 +158,10 @@ fn a_crash_marked_seen_is_not_shown_again() {
     let dir = tempfile::tempdir().expect("tempdir");
     write_crash(&dir);
     let console = console(&dir, true);
-    let note = console.take_crash_note_now().expect("an unseen crash");
-    console.mark_crash_seen_now(&note);
+    let note = console.take_crash_note().expect("an unseen crash");
+    console.mark_crash_seen(&note);
 
-    assert_eq!(console.take_crash_note_now(), None);
+    assert_eq!(console.take_crash_note(), None);
     assert_eq!(notes(&console).len(), 1, "no second record");
 }
 
@@ -170,8 +170,8 @@ fn a_crash_without_the_mark_shows_again_until_it_is_written() {
     let dir = tempfile::tempdir().expect("tempdir");
     write_crash(&dir);
     let console = console(&dir, true);
-    console.take_crash_note_now().expect("first");
-    assert!(console.take_crash_note_now().is_some(), "still unseen");
+    console.take_crash_note().expect("first");
+    assert!(console.take_crash_note().is_some(), "still unseen");
 }
 
 #[test]
@@ -179,8 +179,8 @@ fn a_newer_crash_shows_even_after_an_older_one_was_seen() {
     let dir = tempfile::tempdir().expect("tempdir");
     write_crash(&dir);
     let console = console(&dir, true);
-    let note = console.take_crash_note_now().expect("first");
-    console.mark_crash_seen_now(&note);
+    let note = console.take_crash_note().expect("first");
+    console.mark_crash_seen(&note);
 
     write_crash(&dir);
     let later = std::time::SystemTime::now() + Duration::from_secs(60);
@@ -191,7 +191,7 @@ fn a_newer_crash_shows_even_after_an_older_one_was_seen() {
         .set_modified(later)
         .expect("set the modification time");
 
-    assert!(console.take_crash_note_now().is_some());
+    assert!(console.take_crash_note().is_some());
 }
 
 #[test]
@@ -200,17 +200,17 @@ fn with_the_console_off_the_note_waits_and_nothing_is_written() {
     write_crash(&dir);
     let console = console(&dir, false);
 
-    assert_eq!(console.take_crash_note_now(), None);
+    assert_eq!(console.take_crash_note(), None);
     assert!(!dir.path().join(SEEN_FILE).exists());
 
     console.collector.set_enabled(true);
-    assert!(console.take_crash_note_now().is_some(), "shown once on");
+    assert!(console.take_crash_note().is_some(), "shown once on");
 }
 
 #[test]
 fn without_a_crash_file_there_is_no_note() {
     let dir = tempfile::tempdir().expect("tempdir");
-    assert_eq!(console(&dir, true).take_crash_note_now(), None);
+    assert_eq!(console(&dir, true).take_crash_note(), None);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn dropping_the_stream_ends_the_subscription() {
 }
 
 #[test]
-fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
+fn copy_text_resolves_the_details_of_a_record() {
     let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("tempdir");
     let console = console(&dir, true);
@@ -261,7 +261,7 @@ fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
         Stack::capture_unbudgeted(),
     )];
 
-    let text = futures::executor::block_on(console.copy_text(Arc::new(record)));
+    let text = console.copy_text(&record);
 
     let mut lines = text.lines();
     assert!(lines.next().expect("a line").contains("copied record"));
@@ -288,7 +288,7 @@ fn detail_texts_resolve_every_detail_of_a_record_in_order() {
         torchsnap_base::console::Detail::stack(Stack::capture_unbudgeted()),
     ];
 
-    let texts = futures::executor::block_on(console.detail_texts(Arc::new(record)));
+    let texts = console.detail_texts(&record);
 
     assert_eq!(texts.len(), 2);
     assert_eq!(&*texts[0], "GET /");

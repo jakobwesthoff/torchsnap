@@ -8,12 +8,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use futures::future::BoxFuture;
+use futures::StreamExt as _;
 use futures::stream::BoxStream;
-use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
 use jiff::civil::DateTime;
-use torchsnap_base::console::{Batch, Collector, Level, Stack, Value};
+use torchsnap_base::console::{Batch, Collector, Level, Record, Stack, Value, View};
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::settings::keys::{self, SettingKey as _};
 use torchsnap_base::settings::notifier::SettingsNotifier;
@@ -46,8 +45,37 @@ impl CoreConsole {
     pub fn collector(&self) -> &Collector {
         &self.collector
     }
+}
 
-    fn take_crash_note_now(&self) -> Option<CrashNote> {
+/// The logger's sink: every `log` record of the process reaches the
+/// collector, which decides what to keep.
+impl RecordSink for CoreConsole {
+    fn record_log(&self, record: &log::Record, stack: Option<Stack>) {
+        self.collector.record_log_with_stack(record, stack);
+    }
+}
+
+impl ConsolePort for CoreConsole {
+    fn enabled(&self) -> bool {
+        self.collector.is_enabled()
+    }
+
+    fn stream(&self) -> Option<BoxStream<'static, Batch>> {
+        let subscription = self.collector.subscribe()?;
+        Some(
+            futures::stream::unfold(subscription, |mut subscription| async move {
+                let batch = subscription.next(BATCH).await.ok()?;
+                Some((batch, subscription))
+            })
+            .boxed(),
+        )
+    }
+
+    fn clear(&self) {
+        self.collector.clear();
+    }
+
+    fn take_crash_note(&self) -> Option<CrashNote> {
         if !self.collector.is_enabled() {
             return None;
         }
@@ -82,92 +110,18 @@ impl CoreConsole {
         })
     }
 
-    fn mark_crash_seen_now(&self, note: &CrashNote) {
+    fn copy_text(&self, record: &Record) -> String {
+        View::copy_record(record)
+    }
+
+    fn detail_texts(&self, record: &Record) -> Vec<Arc<str>> {
+        record.details.iter().map(|detail| detail.text()).collect()
+    }
+
+    fn mark_crash_seen(&self, note: &CrashNote) {
         if let Err(error) = std::fs::write(self.dir.join(SEEN_FILE), &note.stamp) {
             log::warn!(file = SEEN_FILE, reason:% = error; "Could not write {SEEN_FILE}: {error}");
         }
-    }
-}
-
-/// The logger's sink: every `log` record of the process reaches the
-/// collector, which decides what to keep.
-impl RecordSink for CoreConsole {
-    fn record_log(&self, record: &log::Record, stack: Option<Stack>) {
-        self.collector.record_log_with_stack(record, stack);
-    }
-}
-
-impl ConsolePort for CoreConsole {
-    fn enabled(&self) -> bool {
-        self.collector.is_enabled()
-    }
-
-    fn stream(&self) -> Option<BoxStream<'static, Batch>> {
-        let subscription = self.collector.subscribe()?;
-        Some(
-            futures::stream::unfold(subscription, |mut subscription| async move {
-                let batch = subscription.next(BATCH).await.ok()?;
-                Some((batch, subscription))
-            })
-            .boxed(),
-        )
-    }
-
-    fn clear(&self) {
-        self.collector.clear();
-    }
-
-    fn take_crash_note(&self) -> BoxFuture<'static, Option<CrashNote>> {
-        let this = self.clone();
-        async move {
-            torchsnap_base::runtime::spawn_blocking(move || this.take_crash_note_now())
-                .await
-                .ok()
-                .flatten()
-        }
-        .boxed()
-    }
-
-    fn copy_text(
-        &self,
-        record: Arc<torchsnap_base::console::Record>,
-    ) -> BoxFuture<'static, String> {
-        async move {
-            // A job that did not run leaves the line without its details.
-            torchsnap_base::runtime::spawn_blocking({
-                let record = Arc::clone(&record);
-                move || torchsnap_base::console::View::copy_record(&record)
-            })
-            .await
-            .unwrap_or_else(|_| torchsnap_base::console::View::copy_line(&record))
-        }
-        .boxed()
-    }
-
-    fn detail_texts(
-        &self,
-        record: Arc<torchsnap_base::console::Record>,
-    ) -> BoxFuture<'static, Vec<Arc<str>>> {
-        async move {
-            torchsnap_base::runtime::spawn_blocking(move || {
-                record.details.iter().map(|detail| detail.text()).collect()
-            })
-            .await
-            .unwrap_or_default()
-        }
-        .boxed()
-    }
-
-    fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
-        let this = self.clone();
-        async move {
-            torchsnap_base::best_effort::discard(
-                torchsnap_base::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
-                    .await,
-                "a mark that did not run leaves the note unseen, and the next start shows it again",
-            );
-        }
-        .boxed()
     }
 }
 

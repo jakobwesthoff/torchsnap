@@ -7,10 +7,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use futures::StreamExt as _;
 use futures::channel::mpsc;
-use futures::future::BoxFuture;
 use futures::stream::BoxStream;
-use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_base::console::{Batch, Level, Origin, Record};
 
 use crate::ports::console::{ConsolePort, CrashNote};
@@ -25,8 +24,6 @@ struct State {
     taken_notes: usize,
     seen: Vec<CrashNote>,
     clears: usize,
-    /// While set, `copy_text` waits for it.
-    copy_gate: Option<futures::future::Shared<futures::channel::oneshot::Receiver<()>>>,
 }
 
 pub struct FakeConsole {
@@ -124,16 +121,6 @@ impl FakeConsole {
     }
 }
 
-impl FakeConsole {
-    /// Makes every `copy_text` and `detail_texts` wait until the returned sender fires, so a
-    /// test can leave a copy pending and start another.
-    pub fn hold_copies(&self) -> futures::channel::oneshot::Sender<()> {
-        let (release, released) = futures::channel::oneshot::channel();
-        self.state().copy_gate = Some(released.shared());
-        release
-    }
-}
-
 impl ConsolePort for FakeConsole {
     fn enabled(&self) -> bool {
         self.state().enabled
@@ -171,7 +158,7 @@ impl ConsolePort for FakeConsole {
         self.state().clears += 1;
     }
 
-    fn take_crash_note(&self) -> BoxFuture<'static, Option<CrashNote>> {
+    fn take_crash_note(&self) -> Option<CrashNote> {
         let mut state = self.state();
         let note = if state.enabled {
             state.crash_note.take()
@@ -181,34 +168,18 @@ impl ConsolePort for FakeConsole {
         if note.is_some() {
             state.taken_notes += 1;
         }
-        futures::future::ready(note).boxed()
+        note
     }
 
-    fn copy_text(&self, record: Arc<Record>) -> BoxFuture<'static, String> {
-        let gate = self.state().copy_gate.clone();
-        async move {
-            if let Some(gate) = gate {
-                // A dropped sender releases the gate as well.
-                torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
-            }
-            torchsnap_base::console::View::copy_record(&record)
-        }
-        .boxed()
+    fn copy_text(&self, record: &Record) -> String {
+        torchsnap_base::console::View::copy_record(record)
     }
 
-    fn detail_texts(&self, record: Arc<Record>) -> BoxFuture<'static, Vec<Arc<str>>> {
-        let gate = self.state().copy_gate.clone();
-        async move {
-            if let Some(gate) = gate {
-                torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
-            }
-            record.details.iter().map(|detail| detail.text()).collect()
-        }
-        .boxed()
+    fn detail_texts(&self, record: &Record) -> Vec<Arc<str>> {
+        record.details.iter().map(|detail| detail.text()).collect()
     }
 
-    fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
-        self.state().seen.push(note);
-        futures::future::ready(()).boxed()
+    fn mark_crash_seen(&self, note: &CrashNote) {
+        self.state().seen.push(note.clone());
     }
 }

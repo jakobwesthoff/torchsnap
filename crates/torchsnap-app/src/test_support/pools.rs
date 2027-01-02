@@ -40,6 +40,16 @@ impl crate::services::app_pool::AppPool {
     pub fn test_executor() -> Self {
         Self(BlockingPool::TEST_EXECUTOR)
     }
+
+    /// The app's calls wait until [`run_deferred_jobs`].
+    pub fn deferred() -> Self {
+        Self(BlockingPool::DEFERRED)
+    }
+
+    /// The app's calls are all lost.
+    pub fn failing() -> Self {
+        Self(BlockingPool::FAILING)
+    }
 }
 
 // =========================================================

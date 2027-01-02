@@ -1135,7 +1135,13 @@ The maintenance model and the Welcome window's model are the
 exceptions. They hold the stores of the host logic they show and have no
 port.
 
-A model runs a port call through `BlockingPool::run_port`. A job that
+A port call that takes its time, because it reads a file or waits for a
+gadget, blocks its caller. The model or service that makes the call keeps
+it off the main thread: it runs the call on a `BlockingPool`, usually the
+one `AppPool::of` hands out, and gets a GPUI task back. Dropping the task
+cancels a call that no thread has taken yet.
+
+For a call that can fail there is `BlockingPool::run_port`. A job that
 didn't finish, because it panicked or the runtime shut down, comes back
 as a `PortError` with the sentence the model gave.
 

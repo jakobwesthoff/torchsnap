@@ -7,8 +7,10 @@ use jiff::tz::TimeZone;
 use torchsnap_base::console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
+use crate::services::app_pool::AppPool;
 use crate::shell::spec::{OpenRequest, ShellError, WindowSpec};
 use crate::test_support::console::FakeConsole;
+use crate::test_support::pools::run_deferred_jobs;
 use crate::windows::console::{bindings, init};
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
@@ -27,6 +29,7 @@ fn open_on(
 ) -> Result<(), ShellError> {
     let port: Arc<dyn ConsolePort> = fake.clone();
     cx.update(|cx| {
+        crate::test_support::app::on_test_executor(cx);
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
         crate::app::keymap::bind(os, cx);
@@ -2582,12 +2585,11 @@ fn a_record_without_details_still_copies_at_once_as_one_line(cx: &mut TestAppCon
     visual.run_until_parked();
     focus_list(handle, visual);
     // Every copy that goes through the port waits; this one must not.
-    let release = fake.hold_copies();
+    visual.set_global(AppPool::deferred());
 
     visual.simulate_keystrokes("down c");
 
     let copied = clipboard_text(visual).expect("copied at once");
-    drop(release);
     assert_eq!(copied.lines().count(), 1, "{copied}");
 }
 
@@ -2612,11 +2614,11 @@ fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
     fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
     visual.run_until_parked();
     focus_list(handle, visual);
-    let release = fake.hold_copies();
+    visual.set_global(AppPool::deferred());
 
     visual.simulate_keystrokes("down down c c");
     assert!(clipboard_text(visual).is_none(), "the copies still wait");
-    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    run_deferred_jobs();
     visual.run_until_parked();
 
     let copies = handle
@@ -3432,7 +3434,7 @@ fn an_expanded_row_shows_a_loading_note_until_its_texts_are_there(cx: &mut TestA
     let (_, visual) = window(cx);
     fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
     visual.run_until_parked();
-    let release = fake.hold_copies();
+    visual.set_global(AppPool::deferred());
 
     click(visual, "console-detail-request-2");
 
@@ -3443,7 +3445,7 @@ fn an_expanded_row_shows_a_loading_note_until_its_texts_are_there(cx: &mut TestA
             .is_none()
     );
 
-    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    run_deferred_jobs();
     visual.run_until_parked();
 
     assert!(visual.debug_bounds("console-detail-loading-2").is_none());

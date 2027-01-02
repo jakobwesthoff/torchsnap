@@ -203,6 +203,7 @@ fn console_picture(appearance: WindowAppearance) -> RgbaImage {
         size(px(width), px(height)),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);

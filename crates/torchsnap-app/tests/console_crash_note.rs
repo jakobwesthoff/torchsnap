@@ -11,7 +11,6 @@
 use std::path::Path;
 use std::process::Command;
 
-use futures::executor::block_on;
 use torchsnap_app::adapters::console::CoreConsole;
 use torchsnap_app::logging::crash;
 use torchsnap_app::ports::console::ConsolePort;
@@ -60,13 +59,13 @@ fn the_next_console_shows_the_crash_once_and_marks_it_seen() {
     crash_in(&dir);
 
     let first = CoreConsole::new(Collector::new(true), dir.clone());
-    let note = block_on(first.take_crash_note()).expect("an unseen crash");
+    let note = first.take_crash_note().expect("an unseen crash");
     assert_eq!(crash_rows(first.collector()), 1);
-    block_on(first.mark_crash_seen(note));
+    first.mark_crash_seen(&note);
     assert!(dir.join("crash.seen").exists());
 
     let second = CoreConsole::new(Collector::new(true), dir);
-    assert_eq!(block_on(second.take_crash_note()), None);
+    assert_eq!(second.take_crash_note(), None);
     assert_eq!(crash_rows(second.collector()), 0);
 }
 
@@ -77,6 +76,6 @@ fn with_the_console_off_the_note_waits_and_no_marker_is_written() {
     crash_in(&dir);
 
     let off = CoreConsole::new(Collector::new(false), dir.clone());
-    assert_eq!(block_on(off.take_crash_note()), None);
+    assert_eq!(off.take_crash_note(), None);
     assert!(!dir.join("crash.seen").exists());
 }

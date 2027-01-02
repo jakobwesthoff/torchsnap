@@ -136,6 +136,7 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
         size(px(900.), px(600.)),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
@@ -232,6 +233,7 @@ fn details_image(appearance: WindowAppearance, expanded: bool) -> RgbaImage {
         size(px(900.), px(if expanded { 450. } else { 330. })),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
@@ -304,6 +306,7 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
         size(px(900.), px(330.)),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
@@ -363,6 +366,7 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
         size(px(700.), px(500.)),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
@@ -494,6 +498,7 @@ fn threads_image(appearance: WindowAppearance, filter: Option<ThreadKey>) -> Rgb
         size(px(900.), px(520.)),
         appearance,
         |cx: &mut App| {
+            crate::test_support::app::on_test_executor(cx);
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
             crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
