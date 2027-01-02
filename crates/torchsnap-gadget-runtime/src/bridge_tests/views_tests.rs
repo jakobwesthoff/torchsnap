@@ -102,7 +102,7 @@ fn closes_and_disables(collector: &torchsnap_base::console::Collector) -> Vec<&'
         .records()
         .iter()
         .filter_map(|record| {
-            if record.message.contains("closed a view") {
+            if record.message.starts_with("Closed ") {
                 Some("close")
             } else if record.message.contains("isabled") {
                 Some("disable")

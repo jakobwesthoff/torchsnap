@@ -136,6 +136,11 @@ impl SqlStorageCap {
         &self.db_path
     }
 
+    /// The size the gadget's database may grow to, in bytes.
+    pub fn max_bytes(&self) -> u64 {
+        self.max_bytes
+    }
+
     /// Opens a connection to the gadget's database, creating the file if
     /// needed, and runs the migrations it has not run yet. The migrations
     /// are gadget SQL, so they run under a guest statement's limits, with
@@ -151,6 +156,15 @@ impl SqlStorageCap {
     /// [`SqlStorageCap::open`] whose migrations end when `abort` is set,
     /// for the start of a gadget that the user can turn off meanwhile.
     pub fn open_cut_by(&self, abort: Option<&Arc<AtomicBool>>) -> Result<GuestDatabase> {
+        self.open_measured(abort).map(|(database, _)| database)
+    }
+
+    /// [`SqlStorageCap::open_cut_by`] that also hands back the database's
+    /// size in bytes, which a cap with the host's notes reads at the open.
+    pub fn open_measured(
+        &self,
+        abort: Option<&Arc<AtomicBool>>,
+    ) -> Result<(GuestDatabase, Option<u64>)> {
         if self.given_up.running() > 0 {
             anyhow::bail!("the gadget's previous SQL statement is still ending");
         }
@@ -172,8 +186,8 @@ impl SqlStorageCap {
         )
         .map_err(torchsnap_storage::GuestSqlError::into_anyhow)
         .inspect_err(|error| self.record_refused_schema(error))?;
-        self.warn_when_past_the_bound(&database);
-        Ok(database)
+        let size = self.warn_when_past_the_bound(&database);
+        Ok((database, size))
     }
 
     /// A database whose schema names one of SQLite's internal `ALTER TABLE`
@@ -199,17 +213,14 @@ impl SqlStorageCap {
 
     /// A database larger than its bound, after an update lowered it, keeps
     /// its data and takes no new page, so a write that needs one fails as
-    /// on a full disk. The gadget's console says why.
-    fn warn_when_past_the_bound(&self, database: &GuestDatabase) {
+    /// on a full disk. The gadget's console says why. Answers with the
+    /// size it read.
+    fn warn_when_past_the_bound(&self, database: &GuestDatabase) -> Option<u64> {
         const MIB: u64 = 1024 * 1024;
-        let Some(notes) = self.host_notes.as_ref() else {
-            return;
-        };
-        let Ok(taken) = database.database_bytes() else {
-            return;
-        };
+        let notes = self.host_notes.as_ref()?;
+        let taken = database.database_bytes().ok()?;
         if taken <= self.max_bytes {
-            return;
+            return Some(taken);
         }
         torchsnap_base::record!(
             notes.console(),
@@ -221,6 +232,7 @@ impl SqlStorageCap {
             taken.div_ceil(MIB),
             size_text(self.max_bytes)
         );
+        Some(taken)
     }
 }
 

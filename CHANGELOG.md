@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The messages in the developer console and the log file say what came of a
+  call, not only that it ran. Where a line read "took 1 events", it now reads
+  "Handled a clipboard copy". Names, counts and reasons also stand as fields of
+  their records.
+
 ### Fixed
 
 - A broken gadget can no longer fill the log file with warnings about what it

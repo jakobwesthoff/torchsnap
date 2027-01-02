@@ -152,12 +152,13 @@ impl PublishedCatalog {
                     state.resolved = None;
                 }
                 self.changed();
-                log.write(
-                    Level::Debug,
+                let noun = if count == 1 { "entry" } else { "entries" };
+                torchsnap_base::record!(
+                    log,
+                    Debug,
                     TARGET,
-                    format!("published {count} catalog entries"),
-                    Vec::new(),
-                    None,
+                    entries = count;
+                    "Published {count} catalog {noun}"
                 );
                 PublishOutcome {
                     accepted: true,

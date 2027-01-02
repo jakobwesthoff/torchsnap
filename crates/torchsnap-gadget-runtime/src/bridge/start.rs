@@ -215,12 +215,24 @@ impl WasmGadgetBridge {
         // so no timer goes on re-arming for an open that is gone.
         let _ended = MigrationWatchEnd(Arc::clone(&watch));
         self.slot.probe.before_database(self);
-        let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
+        let mut size = None;
+        let opened =
+            cap.open_measured(Some(&self.slot.abort_requested))
+                .map(|(database, bytes)| {
+                    size = bytes;
+                    database
+                });
         let cut = self.slot.abort_requested.load(Ordering::SeqCst);
         watch.finish(&opened, cut);
         op.field("path", cap.db_path());
         match &opened {
-            Ok(_) => op.finish_at(Level::Debug, "Opened the gadget's database"),
+            Ok(_) => {
+                if let Some(size) = size {
+                    op.field("size_bytes", size);
+                }
+                op.field("limit_bytes", cap.max_bytes());
+                op.finish_at(Level::Debug, "Opened the gadget's database");
+            }
             // A cut is the user quitting, not a failure of the database.
             Err(_) if cut => op.finish_at(
                 Level::Debug,
@@ -274,7 +286,7 @@ impl WasmGadgetBridge {
         let mut wake = false;
         let lane = self.slot.lane();
         if instance.exports.gadget_events.is_some() {
-            let Traced { result, op } = instance.update_traced(&[]);
+            let Traced { result, op } = instance.first_update_traced();
             let update = result
                 .context("ask the gadget for its first update")?
                 .map_err(|message| {

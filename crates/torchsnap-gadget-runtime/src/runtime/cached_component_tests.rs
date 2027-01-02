@@ -402,7 +402,7 @@ fn an_acquire_after_release_recompiles_a_cache_file_that_is_gone() {
 
     assert!(cache_path.is_file(), "the cache file is written again");
     let last = written(&collector).pop().expect("a record per acquire");
-    assert_eq!(last.message, "Compiled minimal-gadget (cache-miss)");
+    assert_eq!(last.message, "Compiled the gadget");
 }
 
 /// The opcode of `i32.const`, which the constant follows.
@@ -562,7 +562,7 @@ fn a_first_acquire_writes_one_record_with_the_miss_and_every_step_in_order() {
     assert_eq!(record.target, "gadget.compile");
     assert_eq!(record.origin, Origin::Host);
     assert_eq!(record.gadget.as_deref(), Some("minimal-gadget"));
-    assert_eq!(record.message, "Compiled minimal-gadget (cache-miss)");
+    assert_eq!(record.message, "Compiled the gadget");
     assert_eq!(field_names(record)[..2], ["read", "wasm_bytes"]);
     let steps: Vec<_> = field_names(record)
         .into_iter()
@@ -587,7 +587,10 @@ fn a_cache_hit_reads_and_deserializes_but_neither_compiles_nor_writes() {
 
     let records = written(&collector);
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].message, "Compiled minimal-gadget (cache-hit)");
+    assert_eq!(
+        records[0].message,
+        "Loaded the compiled gadget from the cache"
+    );
     let names = field_names(&records[0]);
     assert!(
         names.contains(&"read") && names.contains(&"deserialize"),
@@ -613,7 +616,7 @@ fn an_acquire_after_release_reads_the_wasm_and_hits_the_cache() {
     let records = written(&collector);
     assert_eq!(records.len(), 2, "one record per acquire that did work");
     let second = &records[1];
-    assert_eq!(second.message, "Compiled minimal-gadget (cache-hit)");
+    assert_eq!(second.message, "Loaded the compiled gadget from the cache");
     assert_eq!(
         field_names(second),
         ["read", "wasm_bytes", "deserialize", "cache"]
@@ -669,7 +672,7 @@ fn instantiate_writes_one_prepared_record_with_validate_and_instantiate_steps() 
     let records = written(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
     assert_eq!(records[0].level, Level::Info);
-    assert_eq!(records[0].message, "Prepared minimal-gadget");
+    assert_eq!(records[0].message, "Compiled the gadget");
     let names = field_names(&records[0]);
     let validate = names
         .iter()
@@ -702,7 +705,7 @@ fn a_corrupt_cache_writes_a_warn_record_about_the_gadget() {
         .unwrap_or_else(|| panic!("expected a warn record, got {records:#?}"));
     assert_eq!(warn.gadget.as_deref(), Some("minimal-gadget"));
     let done = records.last().expect("the compile record");
-    assert_eq!(done.message, "Compiled minimal-gadget (cache-miss)");
+    assert_eq!(done.message, "Compiled the gadget");
 }
 
 // ---- compile failure reaches the user ---------------------
@@ -1336,5 +1339,5 @@ fn a_fixture_compiled_for_the_tests_is_a_cache_hit_for_a_bridge() {
     // the next run, whoever wrote it.
     std::fs::remove_file(compiled).expect("remove the compiled file");
     let last = written(&collector).pop().expect("a record of the acquire");
-    assert_eq!(last.message, "Compiled minimal-gadget (cache-hit)");
+    assert_eq!(last.message, "Loaded the compiled gadget from the cache");
 }

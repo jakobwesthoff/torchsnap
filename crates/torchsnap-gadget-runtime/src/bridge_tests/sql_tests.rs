@@ -195,7 +195,7 @@ fn assert_only_the_migration_is_recorded(collector: &torchsnap_base::console::Co
         .collect();
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(
-        messages[0].starts_with("Migrated the database of "),
+        messages[0].starts_with("Created the gadget's database at version "),
         "{messages:?}"
     );
 }

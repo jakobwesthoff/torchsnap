@@ -159,7 +159,11 @@ fn an_accepted_publish_writes_a_debug_record_with_the_count() {
     rig.publish(&tree(&[titled("a"), titled("b")]));
     let debug = rig.records(Level::Debug);
     assert_eq!(debug.len(), 1);
-    assert_eq!(debug[0].message, "published 2 catalog entries");
+    assert_eq!(debug[0].message, "Published 2 catalog entries");
+    assert_eq!(
+        debug[0].fields,
+        [("entries".to_owned(), torchsnap_base::console::Value::Int(2))]
+    );
     assert_eq!(debug[0].op, Some(7), "the record belongs to the guest call");
     assert!(rig.records(Level::Warn).is_empty());
 }

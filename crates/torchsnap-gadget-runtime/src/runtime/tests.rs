@@ -244,7 +244,7 @@ fn a_guest_log_call_during_enable_carries_the_gadget_origin_guest_and_the_enable
     );
     assert_eq!(host.origin, Origin::Host);
     assert_eq!(host.level, Level::Info);
-    assert_eq!(host.message, "Enabled minimal");
+    assert_eq!(host.message, "Enabled the gadget");
     assert!(host.duration.is_some());
 }
 

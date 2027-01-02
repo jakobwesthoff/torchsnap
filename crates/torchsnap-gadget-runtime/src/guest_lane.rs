@@ -713,6 +713,25 @@ impl LaneTarget for GuestTarget {
         );
     }
 
+    fn told_no_view(&self, session: Option<SessionId>) {
+        // A gadget may notify without an open view, which most notifies do.
+        match session {
+            None => torchsnap_base::record!(
+                self.console,
+                Trace,
+                "gadget.lane";
+                "Told no view: none of the gadget is open"
+            ),
+            Some(session) => torchsnap_base::record!(
+                self.console.with_thread(session_thread(session)),
+                Trace,
+                "gadget.lane",
+                session = session.0;
+                "Told no view: the view the gadget notified is not open"
+            ),
+        }
+    }
+
     fn debug(&self, message: &str) {
         self.console.write(
             Level::Debug,

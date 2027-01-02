@@ -104,9 +104,9 @@ impl CachedComponent {
         let op = self.console.op("gadget.compile");
         match self.acquire_or_explain(&op) {
             Ok(Origin::Resident) => op.discard(),
-            Ok(outcome) => op.finish(format!("Compiled {} ({})", self.gadget_id, outcome.label())),
+            Ok(origin) => op.finish(origin.done()),
             Err(error) => {
-                op.fail(format!("{} could not be compiled", self.gadget_id), &error);
+                op.fail("Could not compile the gadget", &error);
                 return Err(error);
             }
         }
@@ -133,12 +133,12 @@ impl CachedComponent {
     ) -> anyhow::Result<WasmGadgetInstance> {
         let op = self.console.op("gadget.compile");
         match self.instantiate_inner(wiring, &op) {
-            Ok(instance) => {
-                op.finish(format!("Prepared {}", self.gadget_id));
+            Ok((instance, origin)) => {
+                op.finish(origin.done());
                 Ok(instance)
             }
             Err(error) => {
-                op.fail(format!("{} could not be prepared", self.gadget_id), &error);
+                op.fail("Could not prepare the gadget", &error);
                 Err(error)
             }
         }
@@ -148,8 +148,8 @@ impl CachedComponent {
         &mut self,
         wiring: InstanceWiring,
         op: &Operation,
-    ) -> anyhow::Result<WasmGadgetInstance> {
-        self.acquire_or_explain(op)?;
+    ) -> anyhow::Result<(WasmGadgetInstance, Origin)> {
+        let origin = self.acquire_or_explain(op)?;
         let component = self.component.as_ref().expect("acquire just populated");
 
         op.try_time("validate", || {
@@ -161,10 +161,11 @@ impl CachedComponent {
             )
         })?;
 
-        op.try_time("instantiate", || {
+        let instance = op.try_time("instantiate", || {
             self.runtime
                 .instantiate(&self.gadget_id, component, &self.console, wiring)
-        })
+        })?;
+        Ok((instance, origin))
     }
 
     // =========================================================
@@ -297,6 +298,15 @@ enum Origin {
 }
 
 impl Origin {
+    /// What an acquire that ended well did.
+    fn done(self) -> &'static str {
+        match self {
+            Origin::Resident => "Instantiated the gadget",
+            Origin::Hit => "Loaded the compiled gadget from the cache",
+            Origin::Miss => "Compiled the gadget",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Origin::Resident => "resident",

@@ -678,7 +678,7 @@ fn the_call_of_a_timer_tick_is_in_the_thread_of_its_key() {
     });
     log_after_idle(&bridge);
 
-    let call = record_saying(&collector, "gadget.update", "took 1 events");
+    let call = record_saying(&collector, "gadget.update", "Handled ");
     assert_eq!(call.threads, [timer_thread("fast")]);
 }
 
@@ -728,7 +728,7 @@ fn a_call_with_no_timer_event_is_in_no_thread() {
     Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
     log_after_idle(&bridge);
 
-    let call = record_saying(&collector, "gadget.update", "took 1 events");
+    let call = record_saying(&collector, "gadget.update", "Handled ");
     assert_eq!(call.threads, []);
 }
 
@@ -774,4 +774,43 @@ fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
             ("about the gadget".to_owned(), vec![]),
         ]
     );
+}
+
+// =========================================================
+// A notify that reaches no view
+// =========================================================
+
+/// Most notifies come while no view is open, so their record is on Trace. A
+/// notify that names a view says which one.
+#[test]
+fn a_notify_that_reaches_no_view_writes_a_trace_record() {
+    let (bridge, collector) = collecting_bridge("minimal-gadget");
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+    lane.notify(None, "changed");
+    lane.notify(
+        Some(torchsnap_gadget_services::host_api::views::SessionId(99)),
+        "changed",
+    );
+
+    let told: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.lane")
+        .collect();
+    assert_eq!(told.len(), 2, "{told:#?}");
+    assert!(
+        told.iter()
+            .all(|record| record.level == torchsnap_base::console::Level::Trace),
+        "{told:#?}"
+    );
+    assert!(told[0].fields.is_empty(), "{told:#?}");
+    assert_eq!(
+        told[1].fields,
+        [(
+            "session".to_owned(),
+            torchsnap_base::console::Value::Int(99)
+        )]
+    );
+    Gadget::disable(&bridge);
 }

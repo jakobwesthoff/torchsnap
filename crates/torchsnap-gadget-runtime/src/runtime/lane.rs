@@ -220,6 +220,10 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// session's console thread.
     fn warn_session(&self, session: SessionId, message: &str);
 
+    /// A notify reached no view: the one it names is not open, or the
+    /// gadget has none open when it names no view.
+    fn told_no_view(&self, session: Option<SessionId>);
+
     fn debug(&self, message: &str);
 }
 
@@ -541,9 +545,7 @@ impl<T: LaneTarget> GadgetLane<T> {
             ));
         }
         if notified == sessions::Notified::default() {
-            self.shared
-                .target
-                .debug("a notify found no open session of the gadget");
+            self.shared.target.told_no_view(session);
         }
     }
 

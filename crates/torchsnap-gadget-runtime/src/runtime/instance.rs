@@ -14,6 +14,7 @@
 // `clear_caps` handles lifecycle cleanup at disable time.
 // =========================================================
 
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -98,6 +99,9 @@ pub struct WasmGadgetInstance {
     /// The instance's database, for readers that must not wait for the
     /// store.
     database: std::sync::Weak<torchsnap_storage::GuestDatabase>,
+    /// The view of each open session, for the records of its later calls,
+    /// which get the session's id only.
+    open_views: Mutex<HashMap<SessionId, String>>,
 }
 
 /// How many guest calls of one instance run or wait for the store, with a
@@ -176,6 +180,7 @@ impl WasmGadgetInstance {
             console,
             newest_search: Mutex::new(None),
             database: database.unwrap_or_default(),
+            open_views: Mutex::default(),
             probe: wiring.probe,
             slow_report: Arc::new(wiring.slow_report),
             timing,
@@ -706,14 +711,14 @@ impl WasmGadgetInstance {
             .map_err(|trap| call.trapped(&op, "call the gadget's describe()", trap));
         drop(call);
         match &result {
-            Ok(_) => op.finish_at(
-                Level::Debug,
-                format!("{} described itself", self.gadget_name()),
+            Ok(info) => finish_listing(
+                op,
+                "prefixes",
+                &info.prefixes,
+                "Read the gadget's search prefixes",
+                "The gadget has no search prefix",
             ),
-            Err(error) => op.fail(
-                format!("{} could not describe itself", self.gadget_name()),
-                error,
-            ),
+            Err(error) => op.fail("Could not read the gadget's search prefixes", error),
         }
         result
     }
@@ -726,6 +731,20 @@ impl WasmGadgetInstance {
     pub(crate) fn update_traced(
         &self,
         events: &[Queued],
+    ) -> Traced<Result<wit_events::GadgetUpdate, String>> {
+        self.call_update(events, false)
+    }
+
+    /// The `update` call of a start, which brings no event: the gadget says
+    /// what it subscribes to and wants done.
+    pub(crate) fn first_update_traced(&self) -> Traced<Result<wit_events::GadgetUpdate, String>> {
+        self.call_update(&[], true)
+    }
+
+    fn call_update(
+        &self,
+        events: &[Queued],
+        first: bool,
     ) -> Traced<Result<wit_events::GadgetUpdate, String>> {
         let guest = match self.gadget_events() {
             Ok(guest) => guest,
@@ -769,19 +788,31 @@ impl WasmGadgetInstance {
             .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
         drop(call);
         let id = op.id();
+        // A success and a failure each say what the call was for.
+        let what = UpdateSubject::of(first, &told);
+        let (done, attempted) = match what {
+            UpdateSubject::Events(_) => ("Handled", "handle"),
+            UpdateSubject::FirstUpdate | UpdateSubject::WaitingTasks => ("Ran", "run"),
+        };
         match &result {
-            Ok(Ok(_)) => op.finish_at(
-                Level::Debug,
-                format!("{} took {} events", self.gadget_name(), told.len()),
-            ),
-            Ok(Err(message)) => op.fail(
-                format!("{} answered an update with an error", self.gadget_name()),
-                message,
-            ),
-            Err(error) => op.fail(
-                format!("{} could not take its events", self.gadget_name()),
-                error,
-            ),
+            Ok(Ok(update)) => {
+                let mut level = Level::Debug;
+                if first {
+                    op.field("subscriptions", update.subscriptions.len());
+                    op.field("effects", update.effects.len());
+                    // A gadget that asks for nothing is the usual case.
+                    if update.subscriptions.is_empty()
+                        && update.effects.is_empty()
+                        && update.wake.is_empty()
+                        && !update.wake_gadget
+                    {
+                        level = Level::Trace;
+                    }
+                }
+                op.finish_at(level, format_args!("{done} {what}"));
+            }
+            Ok(Err(message)) => op.fail(format_args!("Could not {attempted} {what}"), message),
+            Err(error) => op.fail(format_args!("Could not {attempted} {what}"), error),
         }
         Traced { result, op: id }
     }
@@ -880,14 +911,17 @@ impl WasmGadgetInstance {
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.describe()", trap));
         drop(call);
         match &result {
-            Ok(views) => op.finish_at(
-                Level::Debug,
-                format!("{} described {} views", self.gadget_name(), views.len()),
-            ),
-            Err(error) => op.fail(
-                format!("{} could not describe its views", self.gadget_name()),
-                error,
-            ),
+            Ok(views) => {
+                let names: Vec<&str> = views.iter().map(|view| view.name.as_str()).collect();
+                finish_listing(
+                    op,
+                    "views",
+                    &names,
+                    "Read the gadget's views",
+                    "The gadget has no view",
+                );
+            }
+            Err(error) => op.fail("Could not read the gadget's views", error),
         }
         result
     }
@@ -949,7 +983,10 @@ impl WasmGadgetInstance {
             op: op.id(),
             result,
         };
-        self.finish_ui_op(op, "open a view", &traced.result);
+        if matches!(traced.result, Ok(Ok(_))) {
+            self.open_views().insert(id, request.view.clone());
+        }
+        self.finish_ui_op(op, ViewCall::Open, Some(&request.view), &traced.result);
         traced
     }
 
@@ -1045,7 +1082,11 @@ impl WasmGadgetInstance {
             op: op.id(),
             result,
         };
-        self.finish_ui_op(op, "update a view", &traced.result);
+        let view = self.open_views().get(&id).cloned();
+        if let Some(view) = &view {
+            op.field("view", view.as_str());
+        }
+        self.finish_ui_op(op, ViewCall::Update, view.as_deref(), &traced.result);
         traced
     }
 
@@ -1074,25 +1115,38 @@ impl WasmGadgetInstance {
             .call_close(&mut *call, id.0)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.close()", trap));
         drop(call);
-        let name = self.gadget_name();
+        let view = self.open_views().remove(&id);
+        if let Some(view) = &view {
+            op.field("view", view.as_str());
+        }
+        let view = ViewNamed(view.as_deref());
         match &result {
-            Ok(()) => op.finish_at(Level::Debug, format!("{name} closed a view")),
-            Err(error) => op.fail(format!("{name} could not close a view"), error),
+            Ok(()) => op.finish_at(Level::Debug, format_args!("Closed {view}")),
+            Err(error) => op.fail(format_args!("Could not close {view}"), error),
         }
         result
+    }
+
+    fn open_views(&self) -> MutexGuard<'_, HashMap<SessionId, String>> {
+        self.open_views.lock().expect("open views not poisoned")
     }
 
     fn finish_ui_op(
         &self,
         op: Operation,
-        what: &str,
+        call: ViewCall,
+        view: Option<&str>,
         result: &anyhow::Result<Result<ui_types::ViewUpdate, String>>,
     ) {
-        let name = self.gadget_name();
+        let (done, attempted) = match call {
+            ViewCall::Open => ("Opened", "open"),
+            ViewCall::Update => ("Updated", "update"),
+        };
+        let view = ViewNamed(view);
         match result {
-            Ok(Ok(_)) => op.finish_at(Level::Debug, format!("{name} answered: {what}")),
-            Ok(Err(message)) => op.fail(format!("{name} could not {what}"), message),
-            Err(error) => op.fail(format!("{name} could not {what}"), error),
+            Ok(Ok(_)) => op.finish_at(Level::Debug, format_args!("{done} {view}")),
+            Ok(Err(message)) => op.fail(format_args!("Could not {attempted} {view}"), message),
+            Err(error) => op.fail(format_args!("Could not {attempted} {view}"), error),
         }
     }
 
@@ -1117,11 +1171,8 @@ impl WasmGadgetInstance {
             .and_then(|outcome| outcome.map_err(guest_returned_error));
         drop(call);
         match &result {
-            Ok(()) => op.finish(format!("Enabled {}", self.gadget_name())),
-            Err(error) => op.fail(
-                format!("{} could not be enabled", self.gadget_name()),
-                error,
-            ),
+            Ok(()) => op.finish("Enabled the gadget"),
+            Err(error) => op.fail("Could not enable the gadget", error),
         }
         result
     }
@@ -1137,11 +1188,8 @@ impl WasmGadgetInstance {
             .map_err(|trap| call.trapped(&op, "call the gadget's disable()", trap));
         drop(call);
         match &result {
-            Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
-            Err(error) => op.fail(
-                format!("{} could not be disabled", self.gadget_name()),
-                error,
-            ),
+            Ok(()) => op.finish("Disabled the gadget"),
+            Err(error) => op.fail("Could not disable the gadget", error),
         }
         result
     }
@@ -1234,6 +1282,99 @@ impl WasmGadgetInstance {
                     &error,
                 );
                 Err(error)
+            }
+        }
+    }
+}
+
+/// A guest call of a view that answers with the view's new state.
+#[derive(Clone, Copy)]
+enum ViewCall {
+    Open,
+    Update,
+}
+
+/// How a record names the view of a session, which it may not know: the open
+/// failed, or the session never had one.
+struct ViewNamed<'a>(Option<&'a str>);
+
+impl std::fmt::Display for ViewNamed<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(view) => write!(f, "the view {view}"),
+            None => f.write_str("a view"),
+        }
+    }
+}
+
+/// Finishes `op` with the names a gadget listed as the field `field`, on
+/// Trace when it listed none.
+fn finish_listing<T: AsRef<str>>(
+    op: Operation,
+    field: &'static str,
+    names: &[T],
+    listed: &str,
+    none: &str,
+) {
+    let joined = names
+        .iter()
+        .map(AsRef::as_ref)
+        .collect::<Vec<_>>()
+        .join(", ");
+    op.field("count", names.len());
+    if names.is_empty() {
+        op.finish_at(Level::Trace, none);
+    } else {
+        let text = format!("{listed}: {joined}");
+        op.field(field, joined);
+        op.finish_at(Level::Debug, text);
+    }
+}
+
+/// What an `update` call was for, as the record's message says it. The
+/// `events` field holds the events as the guest got them.
+#[derive(Clone, Copy)]
+enum UpdateSubject<'a> {
+    FirstUpdate,
+    /// A call without an event, for tasks the gadget left ready.
+    WaitingTasks,
+    Events(&'a [Queued]),
+}
+
+impl<'a> UpdateSubject<'a> {
+    fn of(first: bool, told: &'a [Queued]) -> Self {
+        match told {
+            _ if first => Self::FirstUpdate,
+            [] => Self::WaitingTasks,
+            events => Self::Events(events),
+        }
+    }
+}
+
+impl std::fmt::Display for UpdateSubject<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let named = |f: &mut std::fmt::Formatter<'_>, queued: &Queued| match &queued.event {
+            Event::Action(_) => f.write_str("an action"),
+            Event::SettingsAction(message) => write!(f, "the settings action {message}"),
+            Event::Setting { key, .. } => write!(f, "a change of the setting {key}"),
+            Event::Shortcut(id) => write!(f, "the shortcut {id}"),
+            Event::Completed(_) => f.write_str("the answer to a request"),
+            Event::Tick(key) => write!(f, "the timer {key}"),
+            Event::ClipboardChanged(_) => f.write_str("a clipboard copy"),
+        };
+        match self {
+            Self::FirstUpdate => f.write_str("the gadget's first update"),
+            Self::WaitingTasks => f.write_str("the gadget's waiting tasks"),
+            Self::Events([one]) => named(f, one),
+            Self::Events(many) => {
+                write!(f, "{} events: ", many.len())?;
+                for (index, queued) in many.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str(", ")?;
+                    }
+                    named(f, queued)?;
+                }
+                Ok(())
             }
         }
     }

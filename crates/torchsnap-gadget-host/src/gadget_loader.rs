@@ -184,10 +184,11 @@ fn load_gadgets_with(
                         console.for_gadget(gadget_id.as_str()),
                         Info,
                         "gadget.load",
+                        name = name.as_str(),
                         version = version,
                         source = format!("{source_kind:?}"),
                         path = path;
-                        "Loaded {gadget_id} {version} ({source_kind:?})"
+                        "Registered the gadget {name}"
                     );
                     count += 1;
                 }

@@ -1331,12 +1331,12 @@ fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path
     assert_eq!(load.level, Level::Info);
     assert_eq!(load.gadget.as_deref(), Some("minimal-gadget"));
     assert!(
-        load.message.starts_with("Loaded minimal-gadget "),
+        load.message.starts_with("Registered the gadget "),
         "{}",
         load.message
     );
     let keys: Vec<_> = load.fields.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["version", "source", "path"]);
+    assert_eq!(keys, ["name", "version", "source", "path"]);
 }
 
 #[test]

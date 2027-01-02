@@ -513,3 +513,25 @@ fn a_migration_past_the_limit_fails_the_open() {
         "{error:#}"
     );
 }
+
+#[test]
+fn the_open_hands_back_the_size_it_read_for_the_hosts_notes() {
+    use crate::host_api::gadget_status::{GadgetStatusStore, HostNotes};
+    use torchsnap_base::console::Collector;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let (_, unread) = items_cap(&tmp).open_measured(None).expect("open");
+    assert_eq!(unread, None, "without notes nothing reads the size");
+
+    let cap = items_cap(&tmp).with_host_notes(HostNotes::new(
+        &gid("things"),
+        Arc::new(GadgetStatusStore::default()),
+        Collector::new(true).log().for_gadget("things"),
+    ));
+    let (database, size) = cap.open_measured(None).expect("open");
+
+    assert_eq!(
+        size,
+        Some(database.database_bytes().expect("the size reads"))
+    );
+}

@@ -238,7 +238,7 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
         .expect("the record lists its events");
     assert_eq!(events, format!("\"{SEVERAL_EVENTS_TEXT}\""));
     assert!(
-        record.message.ends_with("took 5 events"),
+        record.message.starts_with("Handled 5 events: "),
         "{}",
         record.message
     );
@@ -277,7 +277,7 @@ fn an_update_without_events_writes_no_events_field() {
         .expect("the call writes its record");
     assert!(record.fields.iter().all(|(key, _)| key != "events"));
     assert!(
-        record.message.ends_with("took 0 events"),
+        record.message == "Ran the gadget's waiting tasks",
         "{}",
         record.message
     );
@@ -328,4 +328,30 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
         .expect("the record lists its events")
         .1;
     assert_eq!(events, &format!("\"{SEVERAL_EVENTS_TEXT}\""));
+}
+
+/// The update of a start brings no event, so its record says what the
+/// gadget asked for, on Trace when it asked for nothing.
+#[test]
+fn the_first_update_of_a_gadget_that_asks_for_nothing_is_on_trace() {
+    let (bridge, collector) = collecting_bridge("events-only-gadget");
+
+    let record = collector
+        .records()
+        .into_iter()
+        .find(|record| record.target == "gadget.update")
+        .expect("the start writes the record of its update");
+    assert_eq!(record.level, torchsnap_base::console::Level::Trace);
+    assert_eq!(record.message, "Ran the gadget's first update");
+    assert_eq!(
+        record.fields,
+        [
+            (
+                "subscriptions".to_owned(),
+                torchsnap_base::console::Value::Int(0)
+            ),
+            ("effects".to_owned(), torchsnap_base::console::Value::Int(0)),
+        ]
+    );
+    Gadget::disable(&bridge);
 }

@@ -385,6 +385,10 @@ impl LaneTarget for Fake {
             .push((session, message.to_owned()));
     }
 
+    fn told_no_view(&self, session: Option<SessionId>) {
+        self.debug(&format!("told no view: {session:?}"));
+    }
+
     fn debug(&self, message: &str) {
         self.debugs.lock().unwrap().push(message.to_owned());
         if let Some(hook) = &*self.on_debug.lock().unwrap() {
@@ -3001,7 +3005,7 @@ fn notify_to_a_foreign_session_does_nothing() {
     assert!(
         debugs
             .iter()
-            .any(|line| line == "a notify found no open session of the gadget"),
+            .any(|line| line == "told no view: Some(SessionId(99))"),
         "{debugs:?}"
     );
 }

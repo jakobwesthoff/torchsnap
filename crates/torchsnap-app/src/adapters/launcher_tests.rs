@@ -1434,7 +1434,7 @@ fn dropping_a_views_handle_ends_its_session() {
             collector
                 .records()
                 .iter()
-                .any(|record| record.message.contains("closed a view"))
+                .any(|record| record.message.starts_with("Closed "))
         },
     );
 }

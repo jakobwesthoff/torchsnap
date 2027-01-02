@@ -122,14 +122,26 @@ impl MigrationWatch {
             .ok()
             .and_then(|database| database.migrated())
         {
-            torchsnap_base::record!(
-                self.console,
-                Info,
-                "gadget.cap.sql";
-                "Migrated the database of {name} from version {} to {}",
-                migrated.from,
-                migrated.to
-            );
+            let (from, to) = (migrated.from, migrated.to);
+            if from == 0 {
+                torchsnap_base::record!(
+                    self.console,
+                    Info,
+                    "gadget.cap.sql",
+                    from = from,
+                    to = to;
+                    "Created the gadget's database at version {to}"
+                );
+            } else {
+                torchsnap_base::record!(
+                    self.console,
+                    Info,
+                    "gadget.cap.sql",
+                    from = from,
+                    to = to;
+                    "Migrated the gadget's database from version {from} to {to}"
+                );
+            }
         }
         if !state.written {
             return;

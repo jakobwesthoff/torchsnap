@@ -82,7 +82,6 @@ impl Gadget for CalculatorGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        info!("Calculator enabled");
         Ok((CalculatorGadget, Cmd::none()))
     }
 

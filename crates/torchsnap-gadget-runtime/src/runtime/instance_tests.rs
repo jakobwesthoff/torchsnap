@@ -487,13 +487,13 @@ fn a_view_answer_that_is_an_error_is_the_views_answer_and_a_failed_operation() {
     assert!(
         written
             .iter()
-            .any(|line| line.contains("could not open a view")),
+            .any(|line| line.starts_with("Could not open the view list")),
         "{written:?}"
     );
     assert!(
         written
             .iter()
-            .any(|line| line.contains("could not update a view")),
+            .any(|line| line.starts_with("Could not update a view")),
         "{written:?}"
     );
 }
@@ -518,7 +518,10 @@ fn describing_the_views_of_a_trapped_instance_fails_and_names_the_gadget() {
         .expect_err("a trapped instance answers no call");
 
     let written = messages(&collector);
-    for text in ["could not describe its views", "could not close a view"] {
+    for text in [
+        "Could not read the gadget's views",
+        "Could not close a view",
+    ] {
         assert!(
             written.iter().any(|line| line.contains(text)),
             "{written:?}"
@@ -573,4 +576,71 @@ fn a_limit_of_whole_seconds_reads_in_seconds_and_any_other_in_milliseconds() {
     assert_eq!(describe_duration(Duration::from_secs(30)), "30 s");
     assert_eq!(describe_duration(Duration::from_millis(300)), "300 ms");
     assert_eq!(describe_duration(Duration::from_millis(1500)), "1500 ms");
+}
+
+// ---- what a call's record says ------------------------------
+
+/// The record of the call whose target is `target`.
+fn record_of(
+    collector: &torchsnap_base::console::Collector,
+    target: &str,
+) -> std::sync::Arc<torchsnap_base::console::Record> {
+    collector
+        .records()
+        .into_iter()
+        .find(|record| record.target == target)
+        .unwrap_or_else(|| panic!("no {target} record"))
+}
+
+fn field_text(record: &torchsnap_base::console::Record, name: &str) -> Option<String> {
+    record
+        .fields
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.to_string())
+}
+
+#[test]
+fn a_gadget_that_lists_no_view_says_so_on_trace() {
+    let (_runtime, instance, collector) = enabled(MINIMAL);
+    instance.ui_describe().expect("the call does not trap");
+
+    let record = record_of(&collector, "gadget.ui.describe");
+    assert_eq!(record.level, Level::Trace);
+    assert_eq!(field_text(&record, "count").as_deref(), Some("0"));
+    assert_eq!(field_text(&record, "views"), None);
+}
+
+#[test]
+fn the_records_of_a_view_name_it_from_its_open_to_its_close() {
+    let (_runtime, instance, collector) = enabled(VIEWS);
+    instance.ui_describe().expect("the call does not trap");
+    instance
+        .ui_open(SessionId(1), &open_request("list"))
+        .expect("the call does not trap")
+        .expect("the view opens");
+    instance
+        .ui_update(SessionId(1), &[], &HostView::default())
+        .expect("the call does not trap")
+        .expect("the view updates");
+    instance
+        .ui_close(SessionId(1), CallClass::Quick)
+        .expect("the view closes");
+
+    let described = record_of(&collector, "gadget.ui.describe");
+    assert_eq!(described.level, Level::Debug);
+    assert!(
+        field_text(&described, "views").is_some_and(|views| views.contains("list")),
+        "{:?}",
+        described.fields
+    );
+    for target in ["gadget.ui.open", "gadget.ui.update", "gadget.ui.close"] {
+        let record = record_of(&collector, target);
+        assert_eq!(record.level, Level::Debug, "{target}");
+        assert_eq!(
+            field_text(&record, "view").as_deref(),
+            Some("list"),
+            "{target}"
+        );
+    }
 }

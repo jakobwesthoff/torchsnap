@@ -112,6 +112,49 @@ fn one_table() -> Vec<String> {
 }
 
 #[test]
+fn an_update_of_the_database_names_both_versions_and_the_open_its_size() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let limit = std::time::Duration::from_secs(10);
+    let (bridge, _collector, _timers) =
+        migrating_bridge(tmp.path(), one_table(), limit, |_timers, _cut| {});
+    Gadget::enable(&bridge).expect("enables");
+    bridge.disable();
+
+    let mut migrations = one_table();
+    migrations.push("CREATE TABLE tags (name TEXT);".to_owned());
+    let (bridge, collector, _timers) =
+        migrating_bridge(tmp.path(), migrations, limit, |_timers, _cut| {});
+    Gadget::enable(&bridge).expect("enables with the new migration");
+
+    let records = collector.records();
+    let migrated = records
+        .iter()
+        .find(|record| record.target == "gadget.cap.sql")
+        .expect("the update is recorded");
+    assert_eq!(migrated.level, Level::Info);
+    assert_eq!(
+        migrated.message,
+        "Migrated the gadget's database from version 1 to 2"
+    );
+    assert_eq!(
+        migrated.fields,
+        [
+            ("from".to_owned(), torchsnap_base::console::Value::Int(1)),
+            ("to".to_owned(), torchsnap_base::console::Value::Int(2)),
+        ]
+    );
+    let opened = records
+        .iter()
+        .find(|record| record.target == "gadget.database")
+        .expect("the open is recorded");
+    assert_eq!(opened.level, Level::Debug);
+    let keys: Vec<&str> = opened.fields.iter().map(|(key, _)| key.as_str()).collect();
+    // The cap of this bridge has no host notes, so it reads no size.
+    assert_eq!(keys, ["path", "limit_bytes"]);
+    bridge.disable();
+}
+
+#[test]
 fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector, _timers) = migrating_bridge(
@@ -131,7 +174,10 @@ fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
         "{records:?}"
     );
     assert_eq!(records[1].0, Level::Info);
-    assert!(records[1].1.starts_with("Migrated "), "{records:?}");
+    assert!(
+        records[1].1.starts_with("Created the gadget's database "),
+        "{records:?}"
+    );
     assert_eq!(records[2].0, Level::Info);
     assert!(records[2].1.contains("opened after"), "{records:?}");
     assert_eq!(
@@ -170,7 +216,7 @@ fn an_open_that_migrated_writes_one_record_in_the_gadgets_migration_thread() {
         migration_records(&collector),
         [(
             Level::Info,
-            "Migrated the database of Lifecycle-only Test Gadget from version 0 to 1".to_owned()
+            "Created the gadget's database at version 1".to_owned()
         )]
     );
     assert_eq!(
@@ -265,7 +311,10 @@ fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
     for note in &messages[..2] {
         assert!(note.contains("migrations have run for"), "{messages:?}");
     }
-    assert!(messages[2].starts_with("Migrated "), "{messages:?}");
+    assert!(
+        messages[2].starts_with("Created the gadget's database "),
+        "{messages:?}"
+    );
     assert!(messages[3].contains("opened after"), "{messages:?}");
     bridge.disable();
 }
@@ -288,7 +337,10 @@ fn migrations_that_end_in_time_write_only_their_record_even_when_a_timer_fires_l
         .map(|(_, message)| message)
         .collect();
     assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].starts_with("Migrated "), "{messages:?}");
+    assert!(
+        messages[0].starts_with("Created the gadget's database "),
+        "{messages:?}"
+    );
     bridge.disable();
 }
 

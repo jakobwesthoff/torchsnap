@@ -653,7 +653,6 @@ impl Gadget for EmojiPickerGadget {
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Never>), String> {
         let catalogue = Arc::new(Catalogue::new(parse_emoji_data()));
-        info!("Emoji picker enabled");
         Ok((EmojiPickerGadget { catalogue }, Cmd::none()))
     }
 

@@ -259,7 +259,6 @@ impl Gadget for OpenUrlGadget {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        info!("Open URL enabled");
         let gadget = OpenUrlGadget {
             looked_up: HashMap::new(),
             pending: None,
