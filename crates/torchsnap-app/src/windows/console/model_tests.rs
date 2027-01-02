@@ -663,6 +663,31 @@ fn the_crash_mark_is_written_after_the_note_was_displayed(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn the_crash_note_is_taken_and_marked_on_the_pool(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    fake.set_crash_note(note());
+    let gadgets = cx.update(|cx| {
+        on_test_executor(cx);
+        let settings = settings_model(FakeSettings::new([]), cx);
+        gadgets_model(FakeGadgets::new(Vec::new()), settings, cx)
+    });
+    cx.set_global(AppPool::deferred());
+    let port: Arc<dyn ConsolePort> = fake.clone();
+    let _model = cx.new(|cx| ConsoleModel::new(port, gadgets, cx));
+    fake.send(vec![crash_record()], 0);
+    cx.run_until_parked();
+    assert_eq!(fake.taken_notes(), 0, "the job waits for a thread");
+
+    run_deferred_jobs();
+    cx.run_until_parked();
+    assert_eq!(fake.taken_notes(), 1);
+    assert_eq!(fake.seen(), [], "the mark waits for a thread");
+
+    run_deferred_jobs();
+    assert_eq!(fake.seen(), [note()]);
+}
+
+#[gpui::test]
 fn the_crash_mark_is_written_once_whatever_arrives_next(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     fake.set_crash_note(note());

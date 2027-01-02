@@ -1154,7 +1154,7 @@ fn the_harness_fails_a_test_when_a_catalog_action_cannot_be_decoded_again() {
 }
 
 #[test]
-#[should_panic(expected = "fail")]
+#[should_panic(expected = "returned a fail next to")]
 fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effect() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
@@ -1162,7 +1162,7 @@ fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effec
 }
 
 #[test]
-#[should_panic(expected = "fail")]
+#[should_panic(expected = "returned a fail next to")]
 fn the_harness_fails_a_test_when_a_shortcut_shows_a_message_next_to_another_effect() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
