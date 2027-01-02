@@ -28,6 +28,8 @@ Amended by [137. Judge effects in one place and answer the launcher with a type]
 
 Amended by [133. Let every gadget read and transform pictures in the host](0133-let-every-gadget-read-and-transform-pictures-in-the-host.md): a transformation of a picture is one more kind of request, on the pool that decodes pictures.
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the effect `show-message` is called `fail`, and a shortcut honours it.
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

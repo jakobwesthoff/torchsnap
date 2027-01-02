@@ -16,6 +16,8 @@ Amended by [34. Bind every key from key tables with a column per system and draw
 
 Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md): an action reaches the gadget only as an event of `gadget-events.update`, as the older interfaces are gone.
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the host ends an action's call and records its failure, and a slot without an action or an entry that is gone answers that nothing ran.
+
 ## Context
 
 A result entry needs more than one action: a file offers open, copy path and

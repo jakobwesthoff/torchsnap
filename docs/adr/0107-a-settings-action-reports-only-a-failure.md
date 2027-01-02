@@ -8,6 +8,8 @@ Accepted
 
 Amends [15. Settings pages are data, gadget settings are declared in the manifest and a gadget's view can stand on its page](0015-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest-and-a-gadget-s-view-can-stand-on-its-page.md)
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the `fail` of a settings action is the `Err` of its call, and the host records it.
+
 ## Context
 
 ADR 15 gives a native gadget's settings action a `notice` in its reply,

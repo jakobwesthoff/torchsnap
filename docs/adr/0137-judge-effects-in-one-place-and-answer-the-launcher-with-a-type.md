@@ -8,6 +8,8 @@ Accepted
 
 Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): a failure is the `Err` and no longer a case of `ActionAnswer`, a shortcut honours `fail`, and the host judges settings actions too.
+
 ## Context
 
 A gadget answers its calls with effects, such as `dismiss` or `open-view`.

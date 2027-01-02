@@ -543,9 +543,10 @@ The command then goes to the gadget's `execute`. The gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget answers with effects, such as `open-view`, and the host carries out
 its own share of them, such as opening Settings. The launcher gets one
-answer: keep open, dismiss or open a view. A `fail` is the action's
-failure, and the launcher gets it as an error with the gadget's text, as it
-does when the call itself failed.
+answer: keep open, dismiss, open a view, or that nothing ran, as the entry is
+gone or has no action in that slot. A `fail` is the action's failure, and the
+launcher gets it as an error with the gadget's text, as it does when the call
+itself failed.
 
 Every call that the user started ends in `EffectHandler::finish`, in
 `effects.rs` of `torchsnap-gadget-host`: the action of a row or of the inline

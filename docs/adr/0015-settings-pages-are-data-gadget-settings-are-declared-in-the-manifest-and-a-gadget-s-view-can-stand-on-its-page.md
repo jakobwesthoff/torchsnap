@@ -16,6 +16,8 @@ Amended by [107. A settings action reports only a failure](0107-a-settings-actio
 
 Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-a-wasm-component.md): every gadget's page comes from its manifest, and no gadget answers a settings action from code of the app.
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the effect is called `fail`, and the host judges the effects of a settings action.
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

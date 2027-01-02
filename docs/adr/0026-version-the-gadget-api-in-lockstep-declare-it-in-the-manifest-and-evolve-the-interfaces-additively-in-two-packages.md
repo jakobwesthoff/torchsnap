@@ -24,6 +24,8 @@ Amended by [96. Name where an icon comes from by its type on the wire, in the ma
 
 Amended by [116. Hand large content to gadgets as blobs](0116-hand-large-content-to-gadgets-as-blobs.md): the interface `blobs` hands large content to gadgets and needs no permission, and the gadget API moves from 0.18 to 0.19.
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the effect `show-message` is called `fail`, and the gadget API moves from 0.19 to 0.20.
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

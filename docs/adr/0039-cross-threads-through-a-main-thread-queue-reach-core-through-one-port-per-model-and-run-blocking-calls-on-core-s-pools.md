@@ -24,6 +24,8 @@ Amended by [106. List and open applications and settings panes through one inter
 
 Amended by [142. Place each module of the app by who uses it, with one layout for every window](0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md): `LauncherJobs` and `OpenerJobs` are services in `services/`, not structs in `models/`.
 
+Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): every port call that takes its time blocks and runs on a `BlockingPool`, and work the user asked for is awaited in a detached task.
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is

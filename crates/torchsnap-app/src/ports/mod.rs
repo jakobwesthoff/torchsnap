@@ -6,8 +6,11 @@
 //! take and return plain data and core data types, never a GPUI type, so
 //! adapters and fakes need no `App`.
 //!
-//! A call that runs a gadget's action takes the proof that the user asked
-//! for it, [`activation::UserActivation`].
+//! A call that runs an action of a view or of a gadget's settings page takes
+//! the proof that the user asked for it, [`activation::UserActivation`].
+//!
+//! A port call that takes its time blocks its caller, so the model or service
+//! that makes it runs it on a `BlockingPool`.
 
 pub mod activation;
 pub mod console;
