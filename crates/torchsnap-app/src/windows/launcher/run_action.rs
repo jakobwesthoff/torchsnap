@@ -6,14 +6,14 @@
 //! it from running, the job that runs it and what its answer does to the
 //! launcher.
 
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Task, Window};
 use torchsnap_base::settings::keys as setting_keys;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::Slot;
 
 use super::view::same_row;
 use super::{CHANGE_DELAY, FooterLine, Launcher, confirm, gadget_view, lifecycle, slots};
-use crate::ports::launcher::{Action, ActionAnswer, InlineView, SourcedEntry};
+use crate::ports::launcher::{Action, ActionAnswer, InlineView, NothingRan, SourcedEntry};
 
 /// What an action runs on: a row, or the inline view in the showing the
 /// key press meant.
@@ -67,12 +67,29 @@ impl Runnable {
     }
 }
 
+/// What became of running an action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RunOutcome {
+    /// The host's answer, or `NothingRan` from the launcher, when the row
+    /// is gone or changed since it was drawn or the slot holds no action.
+    Answered(ActionAnswer),
+    /// The action failed, for the reason the footer names.
+    Failed(String),
+    /// The action is destructive, so a question opened in its place.
+    AskedFirst,
+    /// An earlier question still waits for its answer.
+    ConfirmationWaits,
+    /// What the action was meant for changed a moment ago. The footer asks
+    /// to press again.
+    ChangedJustNow,
+}
+
 impl Launcher {
     pub(super) fn run_slot(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.selected_runnable() else {
             return;
         };
-        self.run(target, slot, window, cx);
+        self.run(target, slot, window, cx).detach();
     }
 
     /// Whether `target` changed under the selection less than
@@ -94,17 +111,22 @@ impl Launcher {
     /// Runs `slot` of `target`, unless it changed just now or a
     /// confirmation waits. A destructive action of a row asks first while
     /// the user has that on.
+    ///
+    /// The task answers with what became of it. Dropping the task drops
+    /// what the answer does to the launcher as well, so a caller that does
+    /// not wait for it detaches it.
     pub(super) fn run(
         &mut self,
         target: Runnable,
         slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<RunOutcome> {
+        let nothing_ran = |why| Task::ready(RunOutcome::Answered(ActionAnswer::NothingRan(why)));
         // While a confirmation waits its buttons answer; no key or click
         // below it runs anything.
         if self.confirm.is_some() {
-            return;
+            return Task::ready(RunOutcome::ConfirmationWaits);
         }
         // A row runs only as it reads now. A click runs what the frame
         // under the pointer drew, so a row that went or changed since then
@@ -117,7 +139,7 @@ impl Launcher {
                     .and_then(|at| self.results.row(at));
                 match (current, &target.shown) {
                     (Some(current), Some(shown)) if same_row(shown, &current) => Some(current),
-                    _ => return,
+                    _ => return nothing_ran(NothingRan::Gone),
                 }
             }
             Address::Inline { .. } => None,
@@ -128,11 +150,11 @@ impl Launcher {
             .find(|action| action.slot == slot)
             .cloned()
         else {
-            return;
+            return nothing_ran(NothingRan::EmptySlot);
         };
         if self.changed_just_now(&target, cx) {
             self.refuse_changed(cx);
-            return;
+            return Task::ready(RunOutcome::ChangedJustNow);
         }
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
@@ -151,60 +173,68 @@ impl Launcher {
                 },
                 cx,
             );
-            return;
+            return Task::ready(RunOutcome::AskedFirst);
         }
-        self.execute(target, slot, window, cx);
+        self.execute(target, slot, window, cx)
     }
 
-    /// Runs `slot` of `target` on core's blocking pool. A failure shows in
-    /// the footer.
+    /// Runs `slot` of `target` on core's blocking pool, which takes the job
+    /// before this returns. A failure shows in the footer.
     ///
-    /// The task is not owned by the launcher: an action that moved focus
-    /// away has already hidden the launcher when its result arrives, and
-    /// the result still has to apply. Only what acts on a launcher
-    /// (`Dismiss`) checks that the window it started in is still the open
-    /// one; the footer line goes through the view, which is gone by
-    /// then.
+    /// The launcher does not own the task: an action that moved focus away
+    /// has already hidden the launcher when its result arrives, and the
+    /// result still has to apply. Only what acts on a launcher (`Dismiss`)
+    /// checks that the window it started in is still the open one. The
+    /// footer line goes through the view, which is gone by then.
     pub(super) fn execute(
         &mut self,
         target: Runnable,
         slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<RunOutcome> {
         self.footer_line = None;
         let jobs = lifecycle::services(cx).jobs.clone();
         let origin = window.window_handle();
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
         let stamp = lifecycle::interaction(cx).bump();
+        let job = match &target.address {
+            Address::Row { entry } => jobs.execute(entry, slot, stamp, cx),
+            Address::Inline { owner, key, serial } => {
+                jobs.execute_inline(owner, key, *serial, slot, stamp, cx)
+            }
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(job) = cx.update(|_, cx| match &target.address {
-                Address::Row { entry } => jobs.execute(entry, slot, stamp, cx),
-                Address::Inline { owner, key, serial } => {
-                    jobs.execute_inline(owner, key, *serial, slot, stamp, cx)
+            let answer = match job.await {
+                Ok(answer) => answer,
+                Err(error) => {
+                    let reason = error.to_string();
+                    let line = FooterLine::error(format!("{} failed: {reason}", target.title));
+                    torchsnap_ui::released::ignore_released(
+                        this.update(cx, |this, cx| this.show_footer(line, cx)),
+                    );
+                    return RunOutcome::Failed(reason);
                 }
-            }) else {
-                // The window closed before the job started.
-                return;
             };
-            let footer_line = match job.await {
-                Ok(ActionAnswer::Dismiss) => {
+            match &answer {
+                ActionAnswer::Dismiss => {
                     // Deferred, since `update` runs inside an update of the
                     // very window that a dismiss has to update.
-                    return torchsnap_ui::released::ignore_released(cx.update(|_, cx| {
+                    torchsnap_ui::released::ignore_released(cx.update(|_, cx| {
                         cx.defer(move |cx| lifecycle::dismiss_if_current(origin, cx));
                     }));
                 }
-                Ok(ActionAnswer::KeepOpen | ActionAnswer::NothingRan(_)) => return,
-                Ok(ActionAnswer::OpenView(request)) => {
+                ActionAnswer::KeepOpen | ActionAnswer::NothingRan(_) => {}
+                ActionAnswer::OpenView(request) => {
                     // A view an action asks for is its own gadget's.
                     let gadget = match &target.address {
                         Address::Row { entry } => entry.gadget.clone(),
                         Address::Inline { owner, .. } => owner.clone(),
                     };
-                    let request = gadget_view::stack::RequestedView::of(gadget, request);
-                    return torchsnap_ui::released::ignore_released(this.update_in(
+                    let request =
+                        gadget_view::stack::RequestedView::of(gadget, request.clone());
+                    torchsnap_ui::released::ignore_released(this.update_in(
                         cx,
                         |this, window, cx| {
                             // The view would take the place of what the
@@ -225,12 +255,8 @@ impl Launcher {
                         },
                     ));
                 }
-                Err(message) => format!("{} failed: {message}", target.title),
-            };
-            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.show_footer(FooterLine::error(footer_line), cx)
-            }));
+            }
+            RunOutcome::Answered(answer)
         })
-        .detach();
     }
 }

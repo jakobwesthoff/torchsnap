@@ -16,8 +16,10 @@ use super::tests::{
     backend, entry, executed, held_searches, launcher, launcher_with_rows, send, type_query,
 };
 use super::*;
-use crate::ports::launcher::Action;
+use crate::ports::launcher::{Action, ActionAnswer, NothingRan};
 use crate::windows::launcher::CHANGE_DELAY;
+use crate::windows::launcher::run_action::RunOutcome;
+use futures::FutureExt as _;
 
 // =========================================================
 // Fixtures
@@ -365,27 +367,32 @@ fn a_click_on_a_row_under_the_question_runs_nothing(cx: &mut TestAppContext) {
     assert!(action_focused(&launcher, cx));
 }
 
-/// Runs `slot` of `row` as a click on a frame that drew it does.
+/// Runs `slot` of `row` as a click on a frame that drew it does, and
+/// answers with what became of it.
 fn click_row(
     launcher: &Entity<Launcher>,
     row: &SourcedEntry,
     slot: Slot,
     cx: &mut VisualTestContext,
-) {
+) -> RunOutcome {
     let target = Runnable::row(row);
-    launcher.update_in(cx, |launcher, window, cx| {
-        launcher.run(target, slot, window, cx);
+    let run = launcher.update_in(cx, |launcher, window, cx| {
+        launcher.run(target, slot, window, cx)
     });
     cx.run_until_parked();
+    run.now_or_never().expect("the run is over")
 }
+
+const GONE: RunOutcome = RunOutcome::Answered(ActionAnswer::NothingRan(NothingRan::Gone));
 
 #[gpui::test]
 fn a_click_on_a_row_that_is_gone_runs_nothing(cx: &mut TestAppContext) {
     let backend = backend(vec![note(0, "alpha")]);
     let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
 
-    click_row(&launcher, &note(3, "drawn before"), Slot::Delete, cx);
+    let outcome = click_row(&launcher, &note(3, "drawn before"), Slot::Delete, cx);
 
+    assert_eq!(outcome, GONE);
     assert!(executed(&backend).is_empty(), "a row that is gone ran");
     assert!(!waiting(&launcher, cx));
 }
@@ -397,13 +404,63 @@ fn a_click_on_a_row_drawn_before_it_changed_runs_nothing(cx: &mut TestAppContext
     // The frame drew alpha before its Delete became destructive.
     let drawn = entry(0, "alpha", &[Slot::Primary, Slot::Delete]);
 
-    click_row(&launcher, &drawn, Slot::Delete, cx);
+    let outcome = click_row(&launcher, &drawn, Slot::Delete, cx);
 
+    assert_eq!(outcome, GONE);
     assert!(
         executed(&backend).is_empty(),
         "the click ran the changed row without asking"
     );
     assert!(!waiting(&launcher, cx));
+}
+
+#[gpui::test]
+fn a_slot_without_an_action_runs_nothing(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+
+    let outcome = click_row(&launcher, &empty_trash(), Slot::Delete, cx);
+
+    let empty = ActionAnswer::NothingRan(NothingRan::EmptySlot);
+    assert_eq!(outcome, RunOutcome::Answered(empty));
+    assert!(executed(&backend).is_empty());
+}
+
+#[gpui::test]
+fn a_destructive_action_says_that_it_asked_and_then_that_it_waits(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+
+    let first = click_row(&launcher, &note(0, "alpha"), Slot::Delete, cx);
+    let second = click_row(&launcher, &note(0, "alpha"), Slot::Primary, cx);
+
+    assert_eq!(first, RunOutcome::AskedFirst);
+    assert_eq!(second, RunOutcome::ConfirmationWaits);
+    assert!(executed(&backend).is_empty());
+}
+
+#[gpui::test]
+fn a_row_that_changed_just_now_says_so_and_runs_nothing(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (launcher, cx) = held_notes(&port, cx);
+    let changed = entry(0, "alpha", &[Slot::Primary]);
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: ResultSource::Gadget { id: gid("test") },
+            entries: hits::answered(vec![changed.clone(), note(1, "beta")]),
+        },
+        cx,
+    );
+
+    let outcome = click_row(&launcher, &changed, Slot::Primary, cx);
+
+    assert_eq!(outcome, RunOutcome::ChangedJustNow);
+    assert_eq!(port.executed().len(), 0);
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some(CHANGED_NOTICE.to_owned())
+    );
 }
 
 #[gpui::test]

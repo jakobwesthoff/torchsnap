@@ -177,7 +177,8 @@ impl Launcher {
                         }
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(Runnable::row(&clicked), Slot::Primary, window, cx);
+                        this.run(Runnable::row(&clicked), Slot::Primary, window, cx)
+                            .detach();
                     }))
             })
             .collect();
@@ -287,7 +288,8 @@ impl Launcher {
                 }
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.run(clicked.clone(), Slot::Primary, window, cx);
+                this.run(clicked.clone(), Slot::Primary, window, cx)
+                    .detach();
             }))
     }
 

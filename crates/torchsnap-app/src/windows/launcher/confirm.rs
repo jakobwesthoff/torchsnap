@@ -418,7 +418,8 @@ impl Launcher {
                 self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
             }
             ConfirmTarget::Row(entry) => {
-                self.execute(Runnable::row(&entry), confirmation.slot, window, cx);
+                self.execute(Runnable::row(&entry), confirmation.slot, window, cx)
+                    .detach();
             }
         }
         cx.notify();

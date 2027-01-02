@@ -27,12 +27,16 @@ use torchsnap_ui::theme::Theme;
 
 use super::*;
 use crate::ports::launcher::{Action, ActionAnswer, NothingRan, ViewRequest};
+use crate::services::app_pool::AppPool;
+use crate::services::launcher_jobs::LauncherJobs;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;
+use crate::test_support::pools::run_deferred_jobs;
 use crate::windows::launcher::bindings;
 use crate::windows::launcher::icon_cache::IconState;
 use crate::windows::launcher::lifecycle::LauncherServices;
+use crate::windows::launcher::run_action::RunOutcome;
 
 /// What a probe's `execute` does.
 #[derive(Clone)]
@@ -140,13 +144,18 @@ fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
 /// letting the executor run anything. The action starts as a confirmed
 /// or checked one does: the probe's row is in no result list.
 fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
+    run_action(handle, cx).detach();
+}
+
+/// [`start_action`], with what becomes of the action.
+fn run_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) -> Task<RunOutcome> {
     cx.update(|cx| {
         handle
             .update(cx, |launcher, window, cx| {
                 launcher.execute(Runnable::row(&action_entry()), Slot::Primary, window, cx)
             })
-            .expect("the window exists");
-    });
+            .expect("the window exists")
+    })
 }
 
 /// Resolves when `ready` holds for the launcher after a notification.
@@ -733,6 +742,81 @@ fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppCont
 
     let footer = cx.update(|cx| second.read(cx).expect("open").footer_text());
     assert_eq!(footer, None);
+}
+
+// =========================================================
+// What the caller of an action learns
+// =========================================================
+
+#[gpui::test]
+async fn the_hosts_answer_reaches_the_caller(cx: &mut TestAppContext) {
+    for answer in [
+        ActionAnswer::KeepOpen,
+        ActionAnswer::Dismiss,
+        ActionAnswer::OpenView(ViewRequest::named("history")),
+        ActionAnswer::NothingRan(NothingRan::Gone),
+    ] {
+        let (port, _seen) = probe(Outcome::Return(answer.clone()));
+        setup(port, true, cx);
+        let handle = open(cx);
+
+        let outcome = run_action(handle, cx).await;
+
+        assert_eq!(outcome, RunOutcome::Answered(answer));
+    }
+}
+
+#[gpui::test]
+async fn a_failure_reaches_the_caller_and_the_footer(cx: &mut TestAppContext) {
+    let (port, _seen) = probe(Outcome::Fail);
+    setup(port, true, cx);
+    let handle = open(cx);
+
+    let outcome = run_action(handle, cx).await;
+
+    assert_eq!(outcome, RunOutcome::Failed("boom".to_owned()));
+    let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
+    assert_eq!(footer.as_deref(), Some("Action failed: boom"));
+}
+
+#[gpui::test]
+async fn a_failure_reaches_the_caller_when_the_window_is_gone(cx: &mut TestAppContext) {
+    let (port, _seen) = probe(Outcome::Fail);
+    setup(port, true, cx);
+    let handle = open(cx);
+
+    let run = run_action(handle, cx);
+    cx.update(lifecycle::dismiss);
+    cx.run_until_parked();
+    assert_eq!(launcher_windows(cx), 0);
+
+    assert_eq!(run.await, RunOutcome::Failed("boom".to_owned()));
+}
+
+/// The window may close right after the key press. An action that waited
+/// for the next turn of the executor would be lost with it.
+#[gpui::test]
+fn the_pool_has_the_job_before_the_run_returns(cx: &mut TestAppContext) {
+    let (port, _seen) = probe(Outcome::Return(ActionAnswer::KeepOpen));
+    let jobs = LauncherJobs::with_pools(
+        port.clone(),
+        AppPool::deferred().0,
+        AppPool::test_executor().0,
+    );
+    setup_with(
+        port.clone(),
+        move |mut window| {
+            window.jobs = jobs;
+            window
+        },
+        cx,
+    );
+    let handle = open(cx);
+
+    let _run = run_action(handle, cx);
+    run_deferred_jobs();
+
+    assert_eq!(port.executed().len(), 1);
 }
 
 #[gpui::test]
