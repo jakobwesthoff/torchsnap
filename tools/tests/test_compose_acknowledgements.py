@@ -164,5 +164,23 @@ class ComposeTest(unittest.TestCase):
         ):
             self.assertIn((REPO / path).read_text().strip(), text, path)
 
+    def test_every_licence_file_the_notices_name_is_in_the_file_as_text(self):
+        """Somebody with an installed app has no checkout, so a path of the
+        repository alone gives them no licence."""
+        out = self.scratch / "default.txt"
+        result = subprocess.run(
+            [str(TOOL), "--out", str(out), "--rust-crates", str(self.scratch / "rust-crates")],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = " ".join(out.read_text().split())
+        notices = (REPO / "THIRD-PARTY-NOTICES").read_text()
+        named = [path for path in re.findall(r"\(([\w.-]+(?:/[\w.-]+)+)\)", notices) if (REPO / path).is_file()]
+        self.assertIn("crates/torchsnap-ui/src/theme/radix/LICENSE", named)
+        missing = [path for path in named if " ".join((REPO / path).read_text().split()) not in text]
+        self.assertEqual(missing, [])
+
+
 if __name__ == "__main__":
     unittest.main()

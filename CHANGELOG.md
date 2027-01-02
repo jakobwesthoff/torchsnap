@@ -90,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A start with `TORCHSNAP_TEST_INSTANCE` but without `TORCHSNAP_PROFILE_DIR`
   is refused also while your own Torchsnap runs. It no longer hands that
   Torchsnap the launch, which opened or closed its launcher.
+- The "Acknowledgements" file in Settings holds the licence texts of the emoji
+  data and of the colour scales. It only named where they lie in the source
+  code.
 
 ## [0.19.0-beta.2] - 2026-12-31
 
