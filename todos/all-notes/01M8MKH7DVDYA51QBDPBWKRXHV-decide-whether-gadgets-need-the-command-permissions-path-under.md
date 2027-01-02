@@ -20,14 +20,14 @@ The checks that guard it:
 
 - Matching (`crates/torchsnap-gadget-services/src/gadget_source/argv_matcher.rs`, `position_matches`): the argument must be absolute and contain no `..` component. Then `path_safety::canonical_under_root` resolves symlinks along the deepest existing part of the path and requires the result to lie under the canonical root. A dangling symlink on the path is refused, so is any I/O failure. A path that fails any step does not match, and the call is denied as matching no rule.
 - Load time (`check_rule_locations` in `crates/torchsnap-gadget-services/src/caps/command/writable_areas.rs`, and manifest validation): the root and the paths in fixed values must not lie in an area the gadget can write (the app data directory, every gadget's `gadget-home/<id>/`, installed packages, the host's stores). A manifest root with `${gadget-data}` or `..` is rejected.
-- Call time (`command/mod.rs`, around the `path_under_arguments` loop): the path the call passes must not lie in or contain those writable areas either, checked by `WritableAreas::deny_touching`.
+- Call time (`command/command_cap.rs`, around the `path_under_arguments` loop): the path the call passes must not lie in or contain those writable areas either, checked by `WritableAreas::deny_touching`.
 - Install review: the rule is shown, and `any-string` positions are marked "Any arguments".
 
 The reason for the writable-area checks: a file the gadget wrote must not reach a program as configuration (a `.git/config`, a dotfile), because that would turn a harmless command into one that runs gadget-chosen code. The same checks exist for `cwd` and `env`, which is why they are counted together, about 8 100 lines of code and tests serve the whole model (`command.rs`, since split into `caps/command/`, 1626 plus tests 2999 in the `caps` module of `torchsnap-gadget-services`, `argv_matcher.rs` 401 plus 588, `path_safety.rs` 309 plus 412, the manifest side 814 plus 800, counted 2026-11-29). Nothing bundled uses `path-under`: the only command rule is awake's (`osascript`, one `literal`, one `regex`).
 
 ## What the per-rule limits are
 
-A rule may carry `timeout-ms-max`, `max-output-bytes` and `max-stdin-bytes` (`RuleBounds` in `argv_matcher.rs`). A call chooses its own `timeout_ms` and `max_output_bytes` in `CommandOptions`; the host clamps them (`resolve_timeout_ms`, `resolve_max_output_bytes` in `command/mod.rs`):
+A rule may carry `timeout-ms-max`, `max-output-bytes` and `max-stdin-bytes` (`RuleBounds` in `argv_matcher.rs`). A call chooses its own `timeout_ms` and `max_output_bytes` in `CommandOptions`; the host clamps them (`resolve_timeout_ms`, `resolve_max_output_bytes` in `command/command_cap.rs`):
 
 - Defaults: 10 s and 4 MiB per stream. Host maxima: 30 minutes and 64 MiB.
 - A rule's `timeout-ms-max` and `max-output-bytes` lower the maxima for calls matching that rule. A call asking for more is clamped, not refused.

@@ -38,10 +38,10 @@ on demand. The one constraint is `validate_domain`
 leading or trailing dots. That rules out full URLs, ports, and IPv6 literals. But a
 **bare IPv4 literal or internal hostname passes** (`169.254.169.254`,
 `192.168.1.1`, `127.0.0.1`, `localhost`, `metadata.google.internal`).
-The production `url_for_path` (`mod.rs`, around line 308) builds `https://{domain}/`.
+The production `url_for_path` (`service.rs`) builds `https://{domain}/`.
 
 ## SSRF reach
-The service's `Http` client (`WebsiteMetadataService::new`, `mod.rs` around line 273; checked again 2026-12-05) is built via
+The service's `Http` client (`WebsiteMetadataService::new`, `service.rs`; checked again 2026-12-05) is built via
 `Http::builder()` with no `dns_resolver`, no redirect policy, and no
 scheme restriction. It is the same wrapper type as the HTTP capability, with
 no IP filtering on either.
@@ -50,7 +50,7 @@ no IP filtering on either.
   `fetch_page_metadata` (`crates/torchsnap-gadget-services/src/network/website_metadata/fetch.rs`) GETs
   `https://{domain}/`. Two signals flow back to the gadget via
   `LookupResult`. A **reachability oracle** (`Unreachable`, `ReachableNoData`, or `Hit`,
-  from `fetch_and_cache_inner` in `mod.rs`) lets a gadget port-scan or host-scan internal **HTTPS**
+  from `fetch_and_cache_inner` in `service.rs`) lets a gadget port-scan or host-scan internal **HTTPS**
   services by iterating bare hosts, with no victim and no attacker page. There is also a **partial read**: an internal
   HTML endpoint's `<title>`, `<meta description>`, and OG tags are
   extracted (`extract_metadata` in `crates/torchsnap-gadget-services/src/network/website_metadata/metadata.rs`) and returned to the gadget in
