@@ -463,8 +463,14 @@ fn a_denied_statement_is_recorded_with_the_text_the_gadget_gets() {
 
     let records = failures(&collector, "gadget.cap.sql");
     assert_eq!(records.len(), 2);
-    assert_eq!(records[0].message, format!("execute failed: {executed}"));
-    assert_eq!(records[1].message, format!("query failed: {queried}"));
+    assert_eq!(
+        records[0].message,
+        format!("Could not complete sql execute: {executed}")
+    );
+    assert_eq!(
+        records[1].message,
+        format!("Could not complete sql query: {queried}")
+    );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));
 }
@@ -487,8 +493,14 @@ fn a_handle_the_table_does_not_know_is_recorded_for_both_calls() {
 
     assert!(executed.starts_with("resolve SQL handle: "), "{executed}");
     let records = failures(&collector, "gadget.cap.sql");
-    assert_eq!(records[0].message, format!("execute failed: {executed}"));
-    assert_eq!(records[1].message, format!("query failed: {queried}"));
+    assert_eq!(
+        records[0].message,
+        format!("Could not complete sql execute: {executed}")
+    );
+    assert_eq!(
+        records[1].message,
+        format!("Could not complete sql query: {queried}")
+    );
 }
 
 // ─── what the host collects and how long it takes ─────
@@ -928,7 +940,10 @@ fn a_vacuum_of_a_handle_the_table_does_not_know_is_refused_and_recorded() {
     assert!(refused.starts_with("resolve SQL handle: "), "{refused}");
     let records = failures(&collector, "gadget.cap.sql");
     assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(records[0].message, format!("vacuum failed: {refused}"));
+    assert_eq!(
+        records[0].message,
+        format!("Could not complete sql vacuum: {refused}")
+    );
 }
 
 // =========================================================
@@ -1047,7 +1062,10 @@ fn a_batch_failure_is_recorded_with_the_text_the_gadget_gets() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        format!("execute-batch failed: {}", text_of(failure.error))
+        format!(
+            "Could not complete sql execute-batch: {}",
+            text_of(failure.error)
+        )
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
 }

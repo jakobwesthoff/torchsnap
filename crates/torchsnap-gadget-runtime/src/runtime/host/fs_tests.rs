@@ -35,7 +35,7 @@ async fn a_path_that_is_not_absolute_is_refused_as_before_and_recorded() {
     let records = failures(&collector, "gadget.cap.filesystem");
     assert_eq!(
         records[0].message,
-        "read_file failed: invalid path: must be absolute"
+        "Could not complete filesystem read_file: invalid path: must be absolute"
     );
 }
 
@@ -50,7 +50,10 @@ async fn a_missing_file_is_not_found_as_before_and_recorded() {
 
     assert!(matches!(error, Wit::NotFound), "{error:?}");
     let records = failures(&collector, "gadget.cap.filesystem");
-    assert_eq!(records[0].message, "read_file failed: not found");
+    assert_eq!(
+        records[0].message,
+        "Could not complete filesystem read_file: not found"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -64,7 +67,10 @@ async fn a_metadata_call_for_a_missing_file_is_recorded() {
 
     assert!(matches!(error, Wit::NotFound), "{error:?}");
     let records = failures(&collector, "gadget.cap.filesystem");
-    assert_eq!(records[0].message, "metadata failed: not found");
+    assert_eq!(
+        records[0].message,
+        "Could not complete filesystem metadata: not found"
+    );
 }
 
 use super::super::super::limits::GuestExport;
@@ -505,7 +511,9 @@ mod pick {
         let records = failures(&collector, "gadget.cap.filesystem");
         assert_eq!(records.len(), 1);
         assert!(
-            records[0].message.starts_with("pick_file failed"),
+            records[0]
+                .message
+                .starts_with("Could not complete filesystem pick_file"),
             "{records:?}"
         );
     }

@@ -20,6 +20,7 @@ use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work, request_thread};
+use super::write_cap_failure;
 
 const TARGET: &str = "gadget.cap.dark-mode";
 
@@ -43,12 +44,11 @@ impl Host for GadgetState {
                     Err(_) => Err("the system did not answer".to_owned()),
                 };
                 if let Err(why) = &outcome {
-                    console.with_thread(request_thread(request)).write(
-                        torchsnap_base::console::Level::Warn,
+                    write_cap_failure(
+                        &console.with_thread(request_thread(request)),
                         TARGET,
-                        format!("set failed: {why}"),
-                        Vec::new(),
-                        None,
+                        "set",
+                        why,
                     );
                 }
                 Outcome::DarkMode(outcome.map_err(DarkModeError::Failed))

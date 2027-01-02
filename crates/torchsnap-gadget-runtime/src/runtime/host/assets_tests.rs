@@ -70,7 +70,10 @@ fn a_path_that_leaves_the_gadget_is_refused_as_before_and_recorded() {
     let Wit::InvalidPath(why) = error else {
         panic!("expected InvalidPath, got {error:?}");
     };
-    assert_eq!(the_record(&collector), format!("read failed: {why}"));
+    assert_eq!(
+        the_record(&collector),
+        format!("Could not complete assets read: {why}")
+    );
 }
 
 #[test]
@@ -84,7 +87,10 @@ fn a_state_without_a_source_answers_io_error_as_before_and_records_it() {
         matches!(&error, Wit::Other(why) if why == "gadget source not set"),
         "{error:?}"
     );
-    assert_eq!(the_record(&collector), "read failed: gadget source not set");
+    assert_eq!(
+        the_record(&collector),
+        "Could not complete assets read: gadget source not set"
+    );
 }
 
 #[test]
@@ -95,7 +101,10 @@ fn a_missing_asset_is_not_found_as_before_and_recorded() {
     let error = state.read("missing.bin".into()).expect_err("no such asset");
 
     assert!(matches!(error, Wit::NotFound), "{error:?}");
-    assert_eq!(the_record(&collector), "read failed: not found");
+    assert_eq!(
+        the_record(&collector),
+        "Could not complete assets read: not found"
+    );
 }
 
 #[test]
@@ -113,7 +122,10 @@ fn a_failing_existence_check_keeps_its_chain_in_the_record() {
         matches!(&error, Wit::Io(why) if why == "the index is gone"),
         "{error:?}"
     );
-    assert_eq!(the_record(&collector), "read failed: the index is gone");
+    assert_eq!(
+        the_record(&collector),
+        "Could not complete assets read: the index is gone"
+    );
 }
 
 #[test]
@@ -131,7 +143,10 @@ fn a_failing_read_is_recorded_under_the_read_call() {
         matches!(&error, Wit::Io(why) if why == "the disk is gone"),
         "{error:?}"
     );
-    assert_eq!(the_record(&collector), "read failed: the disk is gone");
+    assert_eq!(
+        the_record(&collector),
+        "Could not complete assets read: the disk is gone"
+    );
 }
 
 #[test]
@@ -148,9 +163,14 @@ fn an_exists_call_records_a_failing_check_and_a_refused_path() {
 
     let records = failures(&collector, "gadget.cap.assets");
     assert_eq!(records.len(), 2);
-    assert_eq!(records[0].message, "exists failed: the index is gone");
+    assert_eq!(
+        records[0].message,
+        "Could not complete assets exists: the index is gone"
+    );
     assert!(
-        records[1].message.starts_with("exists failed: "),
+        records[1]
+            .message
+            .starts_with("Could not complete assets exists: "),
         "{}",
         records[1].message
     );
@@ -181,6 +201,6 @@ fn an_exists_call_without_a_source_answers_io_error_and_records_it() {
     );
     assert_eq!(
         the_record(&collector),
-        "exists failed: gadget source not set"
+        "Could not complete assets exists: gadget source not set"
     );
 }

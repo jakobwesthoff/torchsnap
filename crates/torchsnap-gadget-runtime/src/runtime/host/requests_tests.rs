@@ -131,7 +131,7 @@ fn a_denied_http_start_reaches_the_log_file_while_the_console_is_off() {
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(records[0].target, HTTP_TARGET);
     assert!(
-        records[0].message.contains("start failed"),
+        records[0].message.contains("Could not complete http start"),
         "{:?}",
         records[0]
     );

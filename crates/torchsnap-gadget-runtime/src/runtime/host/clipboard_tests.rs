@@ -284,7 +284,7 @@ fn a_failed_write_reaches_the_gadget_as_before_and_the_host_keeps_the_chain() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "write failed: clipboard backend failure: write to the clipboard: pasteboard busy"
+        "Could not complete clipboard write: clipboard backend failure: write to the clipboard: pasteboard busy"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));
@@ -336,7 +336,7 @@ fn a_write_without_a_recent_user_action_is_denied_and_writes_nothing() {
     assert_eq!(records.len(), 2);
     assert_eq!(
         records[0].message,
-        "write failed: permission denied: needs a user action"
+        "Could not complete clipboard write: permission denied: needs a user action"
     );
 }
 

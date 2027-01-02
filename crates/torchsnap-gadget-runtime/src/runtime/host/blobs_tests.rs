@@ -94,7 +94,7 @@ fn a_read_gives_up_to_the_limit_and_names_it_past_that() {
             .iter()
             .map(|r| r.message.as_str())
             .collect::<Vec<_>>(),
-        ["read_at failed: too large: one read gives at most 16777216 bytes"]
+        ["Could not complete blobs read_at: too large: one read gives at most 16777216 bytes"]
     );
 }
 

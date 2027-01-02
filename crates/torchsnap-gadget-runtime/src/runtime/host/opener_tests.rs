@@ -53,7 +53,7 @@ fn a_failing_backend_reaches_the_gadget_as_before_and_the_host_keeps_the_chain()
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "open_url failed: backend failure: no handler"
+        "Could not complete opener open_url: backend failure: no handler"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));
@@ -72,7 +72,7 @@ fn a_path_the_backend_refuses_names_its_call() {
     let records = failures(&collector, "gadget.cap.opener");
     assert_eq!(
         records[0].message,
-        "open_path failed: backend failure: path refused"
+        "Could not complete opener open_path: backend failure: path refused"
     );
 }
 
@@ -92,7 +92,7 @@ fn a_scheme_the_manifest_does_not_allow_is_denied_and_recorded() {
     let records = failures(&collector, "gadget.cap.opener");
     assert_eq!(
         records[0].message,
-        format!("open_url failed: permission denied: {message}")
+        format!("Could not complete opener open_url: permission denied: {message}")
     );
 }
 
@@ -113,7 +113,7 @@ fn a_url_that_does_not_parse_records_the_parse_error() {
     let records = failures(&collector, "gadget.cap.opener");
     assert_eq!(
         records[0].message,
-        "open_url failed: invalid URL: relative URL without a base"
+        "Could not complete opener open_url: invalid URL: relative URL without a base"
     );
 }
 
@@ -130,7 +130,7 @@ fn a_reveal_the_backend_refuses_names_its_call() {
     let records = failures(&collector, "gadget.cap.opener");
     assert_eq!(
         records[0].message,
-        "reveal_path failed: backend failure: reveal refused"
+        "Could not complete opener reveal_path: backend failure: reveal refused"
     );
 }
 
@@ -157,8 +157,14 @@ fn a_relative_path_reaches_the_gadget_as_a_backend_failure_without_the_path() {
         "{reveal:?}"
     );
     let records = failures(&collector, "gadget.cap.opener");
-    assert_eq!(records[0].message, "open_path failed: relative path");
-    assert_eq!(records[1].message, "reveal_path failed: relative path");
+    assert_eq!(
+        records[0].message,
+        "Could not complete opener open_path: relative path"
+    );
+    assert_eq!(
+        records[1].message,
+        "Could not complete opener reveal_path: relative path"
+    );
 }
 
 // =========================================================
@@ -263,7 +269,7 @@ fn a_refused_open_is_recorded_with_its_reason() {
 
     assert_eq!(
         failures(&collector, "gadget.cap.opener")[0].message,
-        "open_url failed: permission denied: needs a user action"
+        "Could not complete opener open_url: permission denied: needs a user action"
     );
 }
 

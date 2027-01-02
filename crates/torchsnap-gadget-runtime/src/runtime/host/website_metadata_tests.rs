@@ -304,7 +304,7 @@ async fn an_invalid_domain_is_recorded_with_the_domain() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "lookup failed: invalid domain: https://example.com"
+        "Could not complete website-metadata lookup: invalid domain: https://example.com"
     );
 }
 

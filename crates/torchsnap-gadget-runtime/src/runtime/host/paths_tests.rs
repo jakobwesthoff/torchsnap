@@ -25,7 +25,7 @@ fn an_unknown_variable_reaches_the_gadget_as_before_and_is_recorded() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "resolve failed: unknown variable `${nope}`"
+        "Could not complete path-resolver resolve: unknown variable `${nope}`"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));
@@ -45,7 +45,7 @@ fn an_unterminated_reference_is_recorded() {
     assert!(
         records[0]
             .message
-            .starts_with("resolve failed: unterminated"),
+            .starts_with("Could not complete path-resolver resolve: unterminated"),
         "{}",
         records[0].message
     );

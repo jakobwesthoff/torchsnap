@@ -13,7 +13,7 @@ use super::super::test_support::{
 use super::*;
 use crate::runtime::clock::FakeClock;
 use crate::runtime::requests::{Completion, RequestAccess, RequestOwner, RequestTable};
-use torchsnap_base::console::Collector;
+use torchsnap_base::console::{Collector, ToValue as _};
 use torchsnap_gadget_services::caps::SystemActionsCap;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 
@@ -103,7 +103,16 @@ fn an_action_without_its_grant_is_denied_and_recorded() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "start failed: permission denied: restart not granted"
+        "Could not complete system-actions start: permission denied: restart not granted"
+    );
+    assert_eq!(
+        records[0].fields,
+        [
+            ("service", "system-actions"),
+            ("call", "start"),
+            ("reason", "permission denied: restart not granted"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_value()))
     );
     assert_eq!(records[0].op, Some(OP));
 }
@@ -208,7 +217,8 @@ fn a_failed_action_reaches_the_gadget_in_the_systems_words_and_is_recorded() {
     assert!(
         failures(&harness.collector, TARGET)
             .iter()
-            .any(|record| record.message == "empty-trash failed: the Finder refused")
+            .any(|record| record.message
+                == "Could not complete system-actions empty-trash: the Finder refused")
     );
 }
 

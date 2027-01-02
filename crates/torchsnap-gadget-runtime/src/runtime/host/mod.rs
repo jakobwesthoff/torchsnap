@@ -45,6 +45,7 @@ use std::fmt::Display;
 use std::time::{Duration, Instant};
 
 use torchsnap_base::blob::ReadBounds;
+use torchsnap_base::console::Log;
 use torchsnap_base::error::Chain;
 
 use super::GadgetState;
@@ -52,6 +53,23 @@ use super::GadgetState;
 /// How long work of the host may run when no call is running, which a
 /// guest cannot reach.
 const NO_CALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The record of a capability call that failed. The console shows no record's
+/// target, so the text names the service, which is the target's last part.
+/// `log` is a handle of the gadget's console, with the operation and threads
+/// the record belongs to.
+pub(super) fn write_cap_failure(log: &Log, target: &'static str, call: &str, error: &dyn Display) {
+    let service = target.strip_prefix("gadget.cap.").unwrap_or(target);
+    torchsnap_base::record!(
+        log,
+        Warn,
+        target,
+        service = service,
+        call = call,
+        reason = error.to_string();
+        "Could not complete {service} {call}: {error}"
+    );
+}
 
 impl GadgetState {
     /// The bounds of host work for the running call: it ends when the call
@@ -83,8 +101,7 @@ impl GadgetState {
     /// message, so the cause chain exists nowhere else. The record
     /// belongs to the gadget and to the operation that is calling it.
     pub(crate) fn log_cap_error(&self, target: &'static str, call: &str, error: &dyn Display) {
-        let log = self.console.with_op(self.current_op);
-        torchsnap_base::record!(log, Warn, target; "{call} failed: {error}");
+        write_cap_failure(&self.console.with_op(self.current_op), target, call, error);
     }
 
     /// Passes `result` on and records its error with its whole chain.

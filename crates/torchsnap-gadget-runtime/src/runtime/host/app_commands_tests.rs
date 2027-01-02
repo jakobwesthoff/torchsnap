@@ -84,7 +84,7 @@ fn a_command_without_its_grant_is_denied_and_recorded() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "open_settings failed: permission denied: open-settings not granted"
+        "Could not complete app-commands open_settings: permission denied: open-settings not granted"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));

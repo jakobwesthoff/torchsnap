@@ -135,7 +135,7 @@ fn a_failed_change_reaches_the_gadget_in_the_systems_words_and_is_recorded() {
     assert!(
         failures(&harness.collector, TARGET)
             .iter()
-            .any(|record| record.message == "set failed: not allowed")
+            .any(|record| record.message == "Could not complete dark-mode set: not allowed")
     );
 }
 
