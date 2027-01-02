@@ -10,7 +10,10 @@
 // What these steps have to say about a gadget lives in `gadget_status`.
 // =========================================================
 
+use crate::GadgetHost;
 use std::sync::atomic::{AtomicBool, Ordering};
+use torchsnap_base::settings::enabled_key;
+use torchsnap_gadget_manifest::GadgetId;
 
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetMessage};
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatusStore;
@@ -64,7 +67,7 @@ fn shown_reason(error: &anyhow::Error) -> String {
 /// `active` set, so `running` may come out set for an instance that is
 /// gone; the slot's `restart_due` says so. Returns whether `enable()`
 /// failed.
-pub(super) fn start_gadget(
+pub(crate) fn start_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -103,7 +106,7 @@ fn start_with(
 
 /// [`start_gadget`] for a gadget that did not run: it starts without what
 /// an earlier run left to say and with its places in the image pool free.
-pub(super) fn start_anew(
+pub(crate) fn start_anew(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -125,7 +128,7 @@ pub(super) fn start_anew(
 /// it started. Turning a crashed gadget on drops the note of its crash, and
 /// a gadget that starts or stops starts over without the problems it
 /// reported.
-pub(super) fn apply_enabled_setting(
+pub(crate) fn apply_enabled_setting(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -164,7 +167,7 @@ fn retry_allowed(stored: Option<&serde_json::Value>) -> anyhow::Result<()> {
 /// the gadget off between the first read and the dispatch, the `true`
 /// dispatched here would otherwise leave a gadget running whose switch
 /// is off.
-pub(super) fn retry_with(
+pub(crate) fn retry_with(
     stored: impl Fn() -> Option<serde_json::Value>,
     dispatch: impl Fn(bool),
 ) -> anyhow::Result<()> {
@@ -178,6 +181,24 @@ pub(super) fn retry_with(
     Ok(())
 }
 
+impl GadgetHost {
+    /// Start a gadget again that failed to start or that its crashes turned
+    /// off, the way switching it on does (`retry_with`). Blocks while
+    /// `enable()` runs, unless another change to the gadget is being
+    /// delivered: then it returns at once, and that delivery starts the
+    /// gadget once it is done.
+    pub fn retry_enable(&self, gadget_id: &GadgetId) -> anyhow::Result<()> {
+        if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
+            anyhow::bail!("unknown gadget source: {gadget_id}");
+        }
+        let key = enabled_key(gadget_id);
+        retry_with(
+            || self.store.get(&key),
+            |on| self.apply_setting_change(&key, serde_json::Value::Bool(on)),
+        )
+    }
+}
+
 #[cfg(test)]
-#[path = "lifecycle_tests.rs"]
+#[path = "start_stop_tests.rs"]
 mod tests;
