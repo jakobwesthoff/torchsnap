@@ -8,7 +8,7 @@ tags: [cleanup]
 ---
 # Look at the file structure of every crate outside the app
 
-Each crate of the root workspace gets a look at how its files and folders are arranged, one crate at a time, so that somebody who searches for a thing finds it at the first try. `crates/torchsnap-app` was looked at on 2027-01-01 and has its own order. `crates/torchsnap-gadget-host` has a todo of its own (see Relations) and comes first, directly after the app. For every other crate the question is open whether anything needs to change. Agree on the result for a crate before moving its files.
+Each crate of the root workspace gets a look at how its files and folders are arranged, one crate at a time, so that somebody who searches for a thing finds it at the first try. `crates/torchsnap-app` and `crates/torchsnap-gadget-host` were looked at on 2027-01-01 and have their own order. For every other crate the question is open whether anything needs to change. Agree on the result for a crate before moving its files.
 
 ## What to judge by
 
@@ -43,7 +43,3 @@ From folder lists and the heads of some files, read on 2027-01-01. The bodies we
 
 - Which crates are worth a change at all? For some the answer may be that they are fine.
 - Is one look per crate enough, or does one of them need a split of its large files as well?
-
-## Relations
-
-- Relates to: [Split the gadget host's lib.rs into one file per responsibility](01KR3AKQVMTXDN037M7XJKQ820-split-the-gadget-hosts-lib-rs-into-one-file-per-responsibility.md), the first crate to look at
