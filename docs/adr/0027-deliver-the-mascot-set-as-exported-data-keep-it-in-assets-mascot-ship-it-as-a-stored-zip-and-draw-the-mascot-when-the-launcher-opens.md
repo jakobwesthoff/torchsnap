@@ -1,4 +1,4 @@
-# 27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens
+# 27. Deliver the mascot set as exported data, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens
 
 Date: 2026-09-29
 
@@ -14,9 +14,8 @@ Amended by [29. Ship the app icon as an Icon Composer asset catalog](0029-ship-t
 
 ## Context
 
-The mascot set is made and changed in the torchsnap-mascot repository, which
-exports it. A fresh checkout of this repository builds without that
-repository.
+The mascot set is drawn and exported outside this repository. A fresh
+checkout builds with the exported files alone.
 
 A bundle that holds the mascot set as 1878 WebP files and three data files
 has every one of them in its code seal on macOS, and installers and AppImages
@@ -24,8 +23,8 @@ for Linux and Windows handle thousands of files poorly.
 
 ## Decision
 
-The mascot set is made and changed in torchsnap-mascot, and a hand edit of
-its files here is overwritten by the next export. Per mascot the data holds
+The mascot set is drawn and exported outside this repository, and a hand edit
+of its files here is overwritten by the next export. Per mascot the data holds
 `alt`, `nsfw`, `character`, `group`, `occasions`, `ground_anchor` (the `x` and
 `y` of the point where the figure stands, as fractions of the image) and
 `box_left`. `place` in `crates/torchsnap-app/src/windows/launcher/parts/mascot.rs`
@@ -37,11 +36,8 @@ sits on the card edge. A missing anchor counts as bottom centre.
 
 The mascot set lives in `assets/mascot/`:
 
-- `snappy-*.webp`, `mascots.json` and `mascot-groups.json` are exported
-  there by torchsnap-mascot (`tools/export.py`, whose default layout is
-  `assets`; `--layout legacy` writes the former places). They stay
-  tracked and are never edited by hand. The default prevents a mascot
-  export from recreating `public/` and `src/` in a checkout.
+- `snappy-*.webp`, `mascots.json` and `mascot-groups.json` are written
+  there by the export. They are tracked and never edited by hand.
 - `occasions.json` sits there too and is compiled into the binary.
 - `timezone-coordinates.json` sits there as well. It is not exported:
   `just asset-timezone-data` generates it locally from the system's

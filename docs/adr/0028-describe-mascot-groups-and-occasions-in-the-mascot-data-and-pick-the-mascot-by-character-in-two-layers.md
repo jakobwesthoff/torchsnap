@@ -6,7 +6,7 @@ Date: 2026-09-30
 
 Accepted
 
-Amends [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-from-torchsnap-mascot-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
+Amends [27. Deliver the mascot set as exported data, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-as-exported-data-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
 ## Context
 
@@ -25,14 +25,14 @@ description.
 
 ## Decision
 
-**Groups and occasions are data.** torchsnap-mascot keeps the groups in
-`groups.json`: per group id a `label`, a `description` for the settings and
-`seasonal`. Its export writes the file as `mascot-groups.json` next to
-`mascots.json`. A seasonal group holds the mascots that are the occasion itself
-(a pumpkin, Santa, an Easter bunny), which show only on their occasion. A mascot
-of any group may name seasonal groups in `occasions`: it shows all year in its
-own group and also joins the boost of each occasion it names. A seasonal mascot
-may name another occasion, which is how the Horror mascots join Halloween.
+**Groups and occasions are data.** The export writes the groups as
+`mascot-groups.json` next to `mascots.json`: per group id a `label`, a
+`description` for the settings and `seasonal`. A seasonal group holds the
+mascots that are the occasion itself (a pumpkin, Santa, an Easter bunny),
+which show only on their occasion. A mascot of any group may name seasonal
+groups in `occasions`: it shows all year in its own group and also joins the
+boost of each occasion it names. A seasonal mascot may name another occasion,
+which is how the Horror mascots join Halloween.
 `pools.rs` builds the pools from each mascot's `group` and `occasions`, the
 groups' `seasonal` flag and `occasions.json`: every group that is not seasonal
 joins the all-year pool, and an occasion's pool holds its seasonal group plus
@@ -41,7 +41,7 @@ express: each occasion's condition (the date windows, Easter, the full moon at
 night). A test fails when a mascot names a group that is not in the data or an
 occasion that is not a seasonal group.
 
-**Characters.** torchsnap-mascot's `mascots.json` gives every mascot a
+**Characters.** The exported `mascots.json` gives every mascot a
 required `character`: the costume a viewer recognises, with all its
 variants. Its value is the key of one of the character's variants, and
 the export sends it with the other per-mascot fields.
@@ -97,7 +97,7 @@ Rejected:
 
 - A share when alone, turned into a relative weight in code: 99%
   becomes a weight of 9900, 100% cannot be written, and overlaps are
-  hard to read. This is what the old weights did.
+  hard to read.
 - The all-year pool gets the rest, scaled down when the active shares
   exceed 100%: on an overlap the all-year pool drops to 0%, and a 99%
   FullMoon ends up at about 66%.
@@ -127,7 +127,7 @@ characters.
 
 Changing a share or the order of the occasions is an edit of
 `occasions.json` and needs no export. A new seasonal group in
-torchsnap-mascot needs an entry there, and a new kind of timing needs a
+the exported data needs an entry there, and a new kind of timing needs a
 condition in `conditions.rs`. Tests fail when a seasonal group has no
 occasion, an occasion names an unregistered condition or a group that is
 not seasonal, or a registered condition is unused.

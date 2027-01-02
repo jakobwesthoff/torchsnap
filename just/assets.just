@@ -11,8 +11,8 @@
 # downloads on every run.
 #
 # The mascot images and their data in assets/mascot/ (`mascots.json`,
-# `mascot-groups.json`) come from the torchsnap-mascot repository
-# (`just export <torchsnap checkout>` there) and are tracked as they are.
+# `mascot-groups.json`) are drawn and exported outside this repository and
+# are tracked as the export writes them.
 # `timezone-coordinates.json` in the same folder is not exported: the
 # `asset-timezone-data` recipe generates it locally from `zone.tab`.
 

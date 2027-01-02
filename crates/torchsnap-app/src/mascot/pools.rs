@@ -5,7 +5,7 @@
 //! Mascot data and the pools the draw picks from.
 //!
 //! The mascots come from `mascots.json` and their groups from
-//! `mascot-groups.json`, both written by the torchsnap-mascot export.
+//! `mascot-groups.json`, both written by the export of the mascot set.
 //! The pools are built from each mascot's `group` and `occasions` and
 //! the entries of `occasions.json`: every group that is not seasonal
 //! joins the all-year pool, and an occasion's pool holds its seasonal
