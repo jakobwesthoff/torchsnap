@@ -498,6 +498,41 @@ fn running_the_inline_hands_its_command_to_the_gadget_that_drew_it() {
 }
 
 #[test]
+fn running_an_action_of_an_inline_view_is_recorded_by_its_key() {
+    let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
+    let mut fixture = fixture();
+    let collector = torchsnap_base::console::Collector::new(true);
+    fixture.host.set_console(collector.log());
+    let links = fixture.add_gadget_of_kind(
+        Arc::clone(&gadget) as Arc<dyn Gadget>,
+        GadgetSourceKind::User,
+    );
+    *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
+    fixture.host.initialize_and_start();
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    let host = Arc::new(fixture.host);
+    let (received, _) = search_messages(&host, "q");
+    let serial = last_inline_serial(&received).expect("an inline was sent");
+
+    host.execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
+        .expect("runs");
+
+    let ran: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.execute")
+        .map(|record| (record.level, record.message.to_string()))
+        .collect();
+    assert_eq!(
+        ran,
+        [(
+            torchsnap_base::console::Level::Debug,
+            "Ran an action of the inline view answer".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
     let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
     let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);

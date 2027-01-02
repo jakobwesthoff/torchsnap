@@ -171,6 +171,16 @@ impl EntryStore {
             .ok_or(InlineUnresolved::EmptySlot)
     }
 
+    /// The title of the row at `address`, while a search holds it.
+    pub fn title(&self, address: &EntryRef) -> Option<String> {
+        let inner = self.inner.read().expect("entry store not poisoned");
+        inner
+            .batches
+            .iter()
+            .rev()
+            .find_map(|(_, hits)| hits.find(address).map(|at| hits.row(at).title.to_owned()))
+    }
+
     /// The command of the action in `slot` of the row `address`. A row
     /// that two sources hold reads as in the batch that came last.
     pub fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, Unresolved> {

@@ -356,6 +356,44 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
 }
 
 #[test]
+fn activating_an_item_is_recorded_by_the_view_and_not_by_the_item() {
+    let (fixture, collector) = views_fixture(&["views-gadget"]);
+    let host = &fixture.host;
+    let (session, _messages, version, tree) = open_notes(host);
+
+    assert!(host.activate_view(
+        &gid("views-gadget"),
+        session,
+        version,
+        &item_path(&tree, "milk"),
+        Slot::Primary,
+        stamp_now()
+    ));
+
+    let ran: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.execute")
+        .map(|record| {
+            let keys: Vec<_> = record
+                .fields
+                .iter()
+                .map(|(key, _)| key.to_string())
+                .collect();
+            (record.level, record.message.to_string(), keys)
+        })
+        .collect();
+    assert_eq!(
+        ran,
+        [(
+            torchsnap_base::console::Level::Debug,
+            "Ran an item of the view list".to_owned(),
+            vec!["view".to_owned(), "slot".to_owned()]
+        )]
+    );
+}
+
+#[test]
 fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
     let (fixture, _collector) = views_fixture(&["collection-gadget", "views-gadget"]);
     let host = &fixture.host;

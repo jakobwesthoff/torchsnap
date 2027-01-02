@@ -83,8 +83,14 @@ fn execute_with(
         .host
         .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .expect("executes");
-    // The collector's first record announces the console itself.
-    let records = collector.records().into_iter().skip(1).collect();
+    // The collector's first record announces the console itself, and the
+    // record of the run says nothing about the effects.
+    let records = collector
+        .records()
+        .into_iter()
+        .skip(1)
+        .filter(|record| !record.message.starts_with("Ran the entry "))
+        .collect();
     (fixture.services.calls(), answer, records)
 }
 

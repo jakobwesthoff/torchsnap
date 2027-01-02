@@ -21,6 +21,8 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod problems_tests;
 #[cfg(test)]
+mod records_tests;
+#[cfg(test)]
 mod refresh_tests;
 #[cfg(test)]
 mod search_tests;

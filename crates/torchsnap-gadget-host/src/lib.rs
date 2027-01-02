@@ -36,7 +36,7 @@ use anyhow::Context as _;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
-use torchsnap_base::console::{Collector, Log};
+use torchsnap_base::console::{Collector, Level, Log, Operation, urls_without_secrets};
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::coalescing_dispatcher::CoalescingDispatcher;
 use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
@@ -1866,6 +1866,14 @@ impl GadgetHost {
         self.refresh.begin(generation, Arc::clone(&sink));
         let on_results: &dyn ResultSink = &*sink;
 
+        // Opened here, so its duration is the search's. Nothing is kept
+        // while nobody takes a Debug record, as a search runs per keystroke.
+        let record = || {
+            self.console
+                .wants(Level::Debug)
+                .then(|| self.console.op("host.search"))
+        };
+
         if query.is_empty() {
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
@@ -1906,6 +1914,7 @@ impl GadgetHost {
             let order = self.search_order(generation);
             let console = self.console.clone();
             let searched_gadget = source.clone();
+            let record = record();
             let response = torchsnap_base::runtime::spawn_blocking(move || {
                 call_in_search(&console, &searched_gadget, "search", || {
                     gadget.search(&stripped, Some(&prefix_for_search), order)
@@ -1924,6 +1933,7 @@ impl GadgetHost {
                 None => Arc::new(Hits::answered(Vec::new())),
             };
 
+            let rows = entries.len();
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
                     source: result_source.clone(),
@@ -1946,6 +1956,9 @@ impl GadgetHost {
                 "the receiver may be gone",
             );
             drop(keystroke);
+            if let Some(record) = record {
+                finish_search_record(record, query, Some(&prefix_owned), 1, rows);
+            }
             return;
         }
 
@@ -1958,8 +1971,10 @@ impl GadgetHost {
         //
         // Held until the batch is sent: a catalog that changes meanwhile is
         // matched again after it, and not dropped for want of a record.
+        let record = record();
         let keystroke = self.refresh.keystroke(&ResultSource::Catalog);
         let catalog_results = Arc::new(self.match_catalogs(query).await);
+        let mut rows = catalog_results.len();
 
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
@@ -2020,6 +2035,8 @@ impl GadgetHost {
             self.finish_inline(generation, on_results);
         }
 
+        let asked = join_set.len();
+
         // Drain the JoinSet — each completed task yields one
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
@@ -2044,6 +2061,7 @@ impl GadgetHost {
             // batch, so nothing it sent before is evicted or replaced.
             if sends_a_batch(&response) {
                 let entries = self.ranked_rows(generation, &source, response, RowOrder::Merged);
+                rows += entries.len();
 
                 // Always emit; a gadget going from results to empty
                 // relies on this message to evict its prior entries.
@@ -2069,6 +2087,9 @@ impl GadgetHost {
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
         );
+        if let Some(record) = record {
+            finish_search_record(record, query, None, asked, rows);
+        }
     }
 
     /// One more gadget of the fan-out that may offer an inline view
@@ -2220,6 +2241,16 @@ impl GadgetHost {
             .flat_map(|views| views.iter())
             .find(|view| view.name == activated.view)
             .is_some_and(|view| view.record_frecency);
+        // By the view alone: the items of the clipboard history are named
+        // by what was copied.
+        torchsnap_base::record!(
+            self.console.for_gadget(gadget.as_str()),
+            Debug,
+            "gadget.execute",
+            view = activated.view.as_str(),
+            slot = format!("{slot:?}");
+            "Ran an item of the view {}", activated.view
+        );
         if let Some(key) = view_frecency_key(&activated, slot, records) {
             let frecency = Arc::clone(&self.frecency);
             let entry = EntryRef::new(gadget.clone(), key);
@@ -2445,7 +2476,24 @@ impl GadgetHost {
             }
         };
 
-        self.run_command(source, &command, stamp)
+        // Read before the command runs, which may replace the rows.
+        let title = self
+            .console
+            .wants(Level::Debug)
+            .then(|| self.entry_store.title(entry))
+            .flatten();
+        let answer = self.run_command(source, &command, stamp)?;
+        if let Some(title) = title {
+            torchsnap_base::record!(
+                self.console.for_gadget(source.as_str()),
+                Debug,
+                "gadget.execute",
+                entry = urls_without_secrets(item_id.as_str()),
+                slot = format!("{slot:?}");
+                "Ran the entry {}", urls_without_secrets(&title)
+            );
+        }
+        Ok(answer)
     }
 
     /// Hand `command` to `source`'s gadget and carry out what it answers.
@@ -2498,7 +2546,16 @@ impl GadgetHost {
                 return Ok(ActionAnswer::KeepOpen);
             }
         };
-        self.run_command(source, &command, stamp)
+        let answer = self.run_command(source, &command, stamp)?;
+        torchsnap_base::record!(
+            self.console.for_gadget(source.as_str()),
+            Debug,
+            "gadget.execute",
+            entry = key,
+            slot = format!("{slot:?}");
+            "Ran an action of the inline view {key}"
+        );
+        Ok(answer)
     }
 
     /// The tree of a stats item of `source`'s settings page. Every gadget's
@@ -2766,6 +2823,25 @@ fn resolve_and_record_use(
         frecency.record(entry);
     }
     Ok(command)
+}
+
+/// End the one record of a search: what was typed and what came of it.
+/// A URL in the typed text is cut as everywhere in a record.
+fn finish_search_record(
+    record: Operation,
+    query: &str,
+    prefix: Option<&str>,
+    gadgets: usize,
+    rows: usize,
+) {
+    record.field("query", urls_without_secrets(query));
+    if let Some(prefix) = prefix {
+        record.field("prefix", prefix);
+    }
+    record.field("gadgets", gadgets);
+    record.field("rows", rows);
+    let plural = if gadgets == 1 { "" } else { "s" };
+    record.finish_at(Level::Debug, format!("Searched {gadgets} gadget{plural}"));
 }
 
 // =========================================================
