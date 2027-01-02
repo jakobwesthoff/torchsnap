@@ -17,7 +17,7 @@ Reproduced on 2026-12-12 in an XFCE 4.20 VM (Fedora 45) with a test owner that r
 
 ## Fix in Torchsnap, built and tested
 
-`X11Clipboard::hand_off` in `crates/torchsnap-clipboard/src/linux/x11/mod.rs` took the clipboard over from GPUI before its hand-off, all within the one deadline `hand_off` gets:
+`X11Clipboard::hand_off` in `crates/torchsnap-clipboard/src/linux/x11/clipboard.rs` took the clipboard over from GPUI before its hand-off, all within the one deadline `hand_off` gets:
 
 1. Read the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` on a short, read-only connection. Without a manager there is nothing to do.
 2. When the owner is not the crate's own window, ask X-Resource (`res_query_client_ids` with `LocalClientPID`) for the owner's process and compare it with `std::process::id()`. A match is GPUI's window.
