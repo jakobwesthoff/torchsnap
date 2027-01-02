@@ -142,7 +142,7 @@ pub enum Progress {
 //
 // `Display` names what failed and never prints a cause. The window's
 // sentence comes from `sentence()`. `detail()` adds the technical cause, for
-// copying and for the log.
+// copying.
 
 /// The part of an update that went wrong, as the window and the control
 /// commands name it.

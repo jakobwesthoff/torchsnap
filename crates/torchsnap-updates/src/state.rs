@@ -58,7 +58,9 @@ use serde_json::Value;
 pub use super::backend::FailedStep;
 use torchsnap_base::error::SharedError;
 
-use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend, update_thread};
+use super::backend::{
+    CheckContext, CheckOutcome, InstallError, Offer, Progress, UpdateBackend, update_thread,
+};
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
 use super::{marker, schedule};
@@ -646,7 +648,9 @@ impl UpdateMachine {
                 needs_macos: format_macos(needs),
             },
             Err(e) => {
-                log::error!(reason:% = e.detail(); "Could not check for updates: {}", e.detail());
+                // The chain, not `detail()`: a record is one line.
+                let reason = torchsnap_base::error::Chain(&e).to_string();
+                log::error!(reason = reason.as_str(); "Could not check for updates: {reason}");
                 CheckEnd::Failed(SharedError::new(e))
             }
         };
@@ -786,9 +790,15 @@ impl UpdateMachine {
                 InstallOutcome::Installed
             }
             Err(e) => {
+                // A place the app cannot be replaced in has no cause of its
+                // own, and its sentence says why.
+                let reason = match &e {
+                    InstallError::Location(problem) => problem.message().to_owned(),
+                    _ => torchsnap_base::error::Chain(&e).to_string(),
+                };
                 log::error!(
-                    thread = thread.as_str(), version:% = version, reason:% = e.detail();
-                    "Could not install the update to {version}: {}", e.detail()
+                    thread = thread.as_str(), version:% = version, reason = reason.as_str();
+                    "Could not install the update to {version}: {reason}"
                 );
                 let step = e.step();
                 let failed = Phase::Failed {

@@ -2000,10 +2000,16 @@ fn a_failed_check_has_no_version_and_so_no_thread() {
     let records = records_of_level(log::Level::Error, || rig.machine.run_check(Trigger::Manual));
 
     assert_eq!(records.len(), 1, "{records:?}");
-    assert!(
-        records[0]
-            .message
-            .starts_with("Could not check for updates")
+    assert_eq!(
+        records[0].message,
+        "Could not check for updates: the update feed is unreachable: the transfer failed: dns"
+    );
+    assert_eq!(
+        records[0].fields,
+        [(
+            "reason".to_owned(),
+            "the update feed is unreachable: the transfer failed: dns".to_owned()
+        )]
     );
     assert!(records[0].threads.is_empty());
 }
@@ -2043,12 +2049,42 @@ fn a_failed_install_is_in_the_thread_of_its_update_and_has_no_restart() {
 
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].level, log::Level::Error);
+    assert_eq!(
+        records[0].message,
+        "Could not install the update to 0.12.0: the update could not be verified: bad"
+    );
     assert!(
-        records[0]
-            .message
-            .starts_with("Could not install the update")
+        records[0].fields.contains(&(
+            "reason".to_owned(),
+            "the update could not be verified: bad".to_owned()
+        )),
+        "{records:?}"
     );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+// The error of a place the app cannot be replaced in has no cause of its
+// own, and its sentence is what says why.
+#[test]
+fn a_failed_install_over_the_place_of_the_app_records_why() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    rig.script_install(Err(InstallError::Location(LocationProblem::DiskImage)));
+
+    let records = records_of_level(log::Level::Error, || {
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].message,
+        format!(
+            "Could not install the update to 0.12.0: {}",
+            LocationProblem::DiskImage.message()
+        )
+    );
+    assert!(!records[0].message.contains('\n'), "{}", records[0].message);
 }
 
 #[test]
