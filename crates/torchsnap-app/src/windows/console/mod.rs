@@ -9,9 +9,9 @@
 //! under it on demand. The window exists only while collection is on and
 //! closes when it stops.
 
+mod components;
 mod keys;
 pub mod model;
-mod rows;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,9 +41,10 @@ use torchsnap_ui::scroll::{
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
+use self::components::rows;
+pub use self::components::rows::ClockZone;
 pub use self::keys::bindings;
 use self::model::{ConsoleEvent, ConsoleModel, RecordSelectionMove};
-pub use self::rows::ClockZone;
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;

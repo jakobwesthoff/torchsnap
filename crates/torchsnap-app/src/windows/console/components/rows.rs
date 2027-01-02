@@ -31,10 +31,10 @@ use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use crate::tokens::AppColors;
 
-use super::model::{ConsoleModel, Details};
+use crate::windows::console::model::{ConsoleModel, Details};
 
 /// The row at `index` of the visible list.
-pub(super) fn row(
+pub(in crate::windows::console) fn row(
     model: &Entity<ConsoleModel>,
     columns: &Entity<ColumnLayout>,
     zone: ClockZone,
@@ -87,7 +87,7 @@ pub(super) fn row(
 
 /// The text colour of a level, which also paints the row's left edge and
 /// tints the level's filter pill.
-pub(super) fn level_color(colors: &AppColors, level: Level) -> gpui::Hsla {
+pub(in crate::windows::console) fn level_color(colors: &AppColors, level: Level) -> gpui::Hsla {
     match level {
         Level::Error => colors.log_error,
         Level::Warn => colors.log_warn,
@@ -98,17 +98,18 @@ pub(super) fn level_color(colors: &AppColors, level: Level) -> gpui::Hsla {
 }
 
 /// The diameter of the dot before a source's name.
-pub(super) const SOURCE_DOT: f32 = 8.0;
+pub(in crate::windows::console) const SOURCE_DOT: f32 = 8.0;
 /// The space between that dot and the name.
 pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
 /// The room the dot takes at the start of a source cell. The Source column
 /// reserves it, so the header's title stands over the names.
-pub(super) const SOURCE_LEAD: gpui::Pixels = gpui::px(SOURCE_DOT + SOURCE_DOT_GAP);
+pub(in crate::windows::console) const SOURCE_LEAD: gpui::Pixels =
+    gpui::px(SOURCE_DOT + SOURCE_DOT_GAP);
 
 /// The colour of the dot before a source's name. A gadget takes the colour
 /// of its position among the gadgets seen. The host is not one of them and
 /// gets a neutral dot, so that its name still lines up with the others.
-pub(super) fn source_dot_color(
+pub(in crate::windows::console) fn source_dot_color(
     palette: &Colors,
     colors: &AppColors,
     position: Option<usize>,
@@ -119,7 +120,7 @@ pub(super) fn source_dot_color(
 /// The fill of a row: the selection's while the keyboard has it selected,
 /// so it reads as marked in either theme, the hover fill while the pointer
 /// is over it, and none otherwise, which leaves the window's surface.
-pub(super) fn row_background(
+pub(in crate::windows::console) fn row_background(
     palette: &Colors,
     selected: bool,
     hovered: bool,
@@ -210,19 +211,19 @@ fn duration_color(
 }
 
 /// The width of the colour stripe at a row's left edge.
-pub(super) const ROW_STRIPE: f32 = 2.0;
+pub(in crate::windows::console) const ROW_STRIPE: f32 = 2.0;
 /// The padding between the stripe or the window edge and the cells.
 const ROW_PAD: f32 = 12.0;
 /// Where the cells of a row start and how far apart they are, which the
 /// header above the list takes as well.
-pub(super) const INSETS: ColumnInsets = ColumnInsets {
+pub(in crate::windows::console) const INSETS: ColumnInsets = ColumnInsets {
     leading: px(ROW_STRIPE + ROW_PAD),
     gap: px(8.0),
 };
 
 /// The step of the row's text. The column widths are measured at its size,
 /// so the row and the measurement have to take the same one.
-pub(super) const ROW_TEXT: TextSize = TextSize::Sm;
+pub(in crate::windows::console) const ROW_TEXT: TextSize = TextSize::Sm;
 
 /// `INFO` as `Info`, so a reader says a word instead of spelling capitals.
 fn level_word(level: Level) -> String {
@@ -247,7 +248,7 @@ fn row_accessible(record: &Record, zone: &TimeZone) -> Accessible {
 }
 
 /// The text of [`row_accessible`].
-pub(super) fn row_label(record: &Record, zone: &TimeZone) -> String {
+pub(in crate::windows::console) fn row_label(record: &Record, zone: &TimeZone) -> String {
     let mut parts = vec![
         level_word(record.level),
         clock(record, zone),
@@ -274,7 +275,7 @@ pub(super) fn row_label(record: &Record, zone: &TimeZone) -> String {
 }
 
 /// The chip of a detail toggles its row's details.
-pub(super) fn detail_accessible(name: &str, expanded: bool) -> Accessible {
+pub(in crate::windows::console) fn detail_accessible(name: &str, expanded: bool) -> Accessible {
     Accessible::labelled(Role::Button, format!("{name} details")).expanded(expanded)
 }
 
