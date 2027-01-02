@@ -78,9 +78,9 @@ pub(super) fn system() -> Result<SystemSource, String> {
     })
 }
 
-/// Other systems draw no app or pane icon and have no system commands, so
-/// no picture that shows one can be made there.
-#[cfg(not(target_os = "macos"))]
+/// The scenes show the apps, settings pages and system commands of macOS,
+/// so Linux can make none of them.
+#[cfg(target_os = "linux")]
 pub(super) fn system() -> Result<SystemSource, String> {
     Err("this system is not macOS".to_owned())
 }

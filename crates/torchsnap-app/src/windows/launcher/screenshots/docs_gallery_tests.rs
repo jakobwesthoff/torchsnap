@@ -356,7 +356,7 @@ fn the_icon_log_keeps_the_first_failure() {
     assert!(failure.contains("/second.app"), "{failure}");
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn only_macos_offers_the_systems_icons() {
     let refusal = super::system_fixture::system()
@@ -551,7 +551,7 @@ fn a_scene_whose_icon_cannot_be_drawn_fails_naming_the_app() {
     assert!(why.contains("Ghostty.app"), "{why}");
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn the_search_scene_is_skipped_on_this_system() {
     let prepared = rows::prepare(&rows::SEARCH, super::system_fixture::system());

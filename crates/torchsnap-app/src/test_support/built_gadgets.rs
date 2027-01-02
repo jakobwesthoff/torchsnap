@@ -388,16 +388,10 @@ fn replace_edges(
     Ok(())
 }
 
-#[cfg(unix)]
 fn make_executable(program: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
         .context("make the fake osascript executable")
-}
-
-#[cfg(not(unix))]
-fn make_executable(_program: &Path) -> anyhow::Result<()> {
-    anyhow::bail!("the fake osascript runs on Unix systems only")
 }
 
 #[cfg(test)]
