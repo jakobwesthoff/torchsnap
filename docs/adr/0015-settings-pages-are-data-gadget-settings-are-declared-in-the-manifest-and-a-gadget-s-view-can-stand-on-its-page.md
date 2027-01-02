@@ -248,8 +248,8 @@ the SDK's test harness checks it when a test starts the gadget.
 - The commands of a tree's actionables reach the view as `Event::Msg`. The
   settings actions of `action` items stay for the fixed items.
 - The settings page draws the tree with the renderer, owner, keyboard state
-  and `ViewSelectionMove` of the launcher, which live in `views/` of the app
-  and reach their window through the `ViewHandler` trait. A view's tab stops
+  and `ViewSelectionMove` of the launcher, which live in
+  `components/gadget_view/` of the app and reach their window through the `ViewHandler` trait. A view's tab stops
   are tab stops of the page: Tab moves through them among the page's own
   controls, the arrows move the selection of the focused tab group, and
   Return or Space runs the primary action.

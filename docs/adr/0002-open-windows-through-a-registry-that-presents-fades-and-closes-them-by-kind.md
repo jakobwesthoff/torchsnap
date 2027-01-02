@@ -172,7 +172,7 @@ and the window may still open. While the launcher is being created it is
 not visible to the session: a hide or dismiss in that turn does nothing and
 the launcher appears, and a second hotkey press shows it instead of
 toggling it off. When the welcome window's creation fails after
-`welcome::maybe_open` got `Ok`, the welcome stays pending, and the first
+`windows::welcome::lifecycle::maybe_open` got `Ok`, the welcome stays pending, and the first
 automatic update check waits until the next start.
 
 The platform calls, the fade and the count land on later executor turns

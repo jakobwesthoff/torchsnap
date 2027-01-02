@@ -107,7 +107,7 @@ commands gadget has the subtitle "Look for a new version of Torchsnap",
 the icon `arrow-path`, the keywords `update`, `upgrade` and `new version`,
 and the primary action "Check". It returns `HostEffect::CheckForUpdates`,
 which the host hands to `ShellServices::check_for_updates`. The app's
-adapter posts `crate::update::check_for_updates`, the function the tray
+adapter posts `crate::app::update::check_for_updates`, the function the tray
 item calls, to the main thread.
 
 The update state machine drives an `UpdateBackend` trait (`check`,

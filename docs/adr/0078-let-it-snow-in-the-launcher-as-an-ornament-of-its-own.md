@@ -29,7 +29,7 @@ own elements. The snow knows Snappy only as a picture with a place to stand,
 so any figure works, and the card by its width and corner radius.
 
 It snows from December to February, in the southern hemisphere from June to
-August. The time zone tells the hemisphere, by the table in `crate::location`
+August. The time zone tells the hemisphere, by the table in `crate::services::location`
 that the seasonal mascots use as well. An unknown place counts as north. A
 switch in Settings under Appearance, on by default, turns it off. With Reduce
 Motion it never snows.

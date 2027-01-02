@@ -32,7 +32,7 @@ and distribution packages may follow. The compile helper is found next
 to the executable (`Program::bundled`), on every system.
 
 The app picks the platform implementation by target in one place,
-`crates/torchsnap-app/src/platform.rs`. The library crates are also
+`crates/torchsnap-app/src/app/platform.rs`. The library crates are also
 checked for Windows in CI and by `just check-portable`; the app crate is
 not.
 
