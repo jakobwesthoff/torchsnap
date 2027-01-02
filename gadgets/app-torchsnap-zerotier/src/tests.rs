@@ -637,7 +637,20 @@ fn the_messages_of_the_tasks_survive_the_json_the_host_carries_them_in() {
 fn merging_the_saved_networks_needs_a_path_variable() {
     let _gadget = start_without_token();
     let error = merge_saved_networks().expect_err("no path variable");
-    assert!(error.contains("saved_networks"), "{error}");
+    assert_eq!(
+        error,
+        "resolve saved_networks path: unknown variable `xdg-config`"
+    );
+}
+
+#[test]
+fn a_missing_file_of_saved_networks_is_named_in_words() {
+    let _gadget = start_without_token();
+    Fakes::current().set_path_variable("xdg-config", "/config");
+
+    let error = merge_saved_networks().expect_err("no file");
+
+    assert_eq!(error, "read: not found");
 }
 
 #[test]

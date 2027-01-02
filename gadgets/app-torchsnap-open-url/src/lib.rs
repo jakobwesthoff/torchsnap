@@ -199,7 +199,7 @@ async fn look_up(domain: String) -> Command {
             Some(Site::Unreachable)
         }
         Err(error) => {
-            error!(domain = domain, reason = format!("{error:?}").as_str(); "Could not look up the website {domain}: {error:?}");
+            error!(domain = domain, reason = error.to_string(); "Could not look up the website {domain}: {error}");
             Some(Site::Unreachable)
         }
     };

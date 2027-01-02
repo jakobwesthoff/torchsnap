@@ -212,8 +212,10 @@ fn a_failed_status_write_is_logged_as_a_warning_with_its_cause() {
         records[0].level,
         torchsnap_gadget_sdk::logging::Level::Warn
     ));
-    assert!(records[0].message.contains("clear the download flag"));
-    assert!(records[0].message.contains("disk on fire"));
+    assert_eq!(
+        records[0].message,
+        "Could not clear the download flag: disk on fire"
+    );
 }
 
 #[test]

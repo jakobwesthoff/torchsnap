@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or three records of one failure.
 - Bangs no longer reports the import of its bundled database as done when the
   import failed.
+- A gadget's error message says the error in words, such as "the request timed
+  out" in the note about a failed refresh of the bang database, instead of
+  showing code such as `Failed(TimedOut)`.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

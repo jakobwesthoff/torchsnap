@@ -4,6 +4,7 @@
 
 use super::*;
 
+use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 use torchsnap_gadget_sdk::website_metadata::CacheEntry;
 
@@ -308,7 +309,11 @@ fn a_lookup_the_host_refuses_is_logged_and_counts_as_unreachable() {
         Err(WebsiteMetadataError::Other("no grant".into())),
     );
     assert_eq!(cmd.effects(), [Effect::RerunQuery]);
-    assert_eq!(error_records(), 1);
+    let errors = Fakes::current().take_messages(Level::Error);
+    assert_eq!(
+        errors,
+        ["Could not look up the website example.com: no grant"]
+    );
     assert!(testing::query(&gadget, "example.com").0.is_nothing());
 }
 

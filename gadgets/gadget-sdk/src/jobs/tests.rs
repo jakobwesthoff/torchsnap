@@ -458,6 +458,42 @@ fn the_slice_decides_how_many_units_of_work_a_chunk_does() {
 // =========================================================
 
 #[test]
+fn an_end_reason_reads_as_words() {
+    let read = |reason: EndReason| reason.to_string();
+
+    assert_eq!(read(EndReason::Cancelled), "it was cancelled");
+    assert_eq!(read(EndReason::Failed("boom".into())), "boom");
+    assert_eq!(
+        read(EndReason::Interrupted { attempts: 1 }),
+        "the gadget stopped during it 1 time"
+    );
+    assert_eq!(
+        read(EndReason::Interrupted { attempts: 3 }),
+        "the gadget stopped during it 3 times"
+    );
+}
+
+#[test]
+fn a_refused_wait_between_two_chunks_ends_the_job_with_the_host_s_words() {
+    let mut gadget = runner();
+    testing::Fakes::current().refuse_next_start(
+        testing::RequestKind::Sleep,
+        crate::StartError::Busy("no room".to_owned()),
+    );
+
+    send(&mut gadget, Msg::Start(Cursor::counting_to(100)));
+
+    assert_eq!(
+        ended(&mut gadget),
+        [JobOutcome::Ended(EndReason::Failed(
+            "the job could not wait between two chunks: request not started: \
+             the host is busy: no room"
+                .into()
+        ))]
+    );
+}
+
+#[test]
 fn a_failing_step_rolls_its_chunk_back_and_the_clean_up_runs() {
     let mut gadget = runner();
     let cursor = Cursor {

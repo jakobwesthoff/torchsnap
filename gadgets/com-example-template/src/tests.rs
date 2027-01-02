@@ -216,6 +216,7 @@ fn the_prefix_shows_the_query_as_a_row() {
 // ----- the settle task -----------------------------------
 
 use std::time::Duration;
+use torchsnap_gadget_sdk::StartError;
 use torchsnap_gadget_sdk::testing::RequestKind;
 
 fn row_titles(gadget: &testing::TestGadget<TemplateGadget>, query: &str) -> Vec<String> {
@@ -249,6 +250,20 @@ fn a_search_behind_the_prefix_starts_one_timer_and_shows_the_settled_row_after_i
     assert!(
         testing::pending().is_empty(),
         "a settled query waits for nothing"
+    );
+}
+
+#[test]
+fn a_timer_the_host_refuses_is_a_warning_in_words() {
+    let gadget = started();
+    let _ = Fakes::current().take_logs();
+    Fakes::current().refuse_next_start(RequestKind::Sleep, StartError::Busy("no room".to_owned()));
+
+    let _ = row_titles(&gadget, "hello");
+
+    assert_eq!(
+        Fakes::current().take_messages(Level::Warn),
+        ["Could not run the settle timer: request not started: the host is busy: no room"]
     );
 }
 

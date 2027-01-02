@@ -244,7 +244,7 @@ async fn drive<J: Job>(launch: Launch<J>, pacing: Pacing, notifiers: Vec<Notifie
         // The only await: no transaction is open here.
         if let Err(error) = time::sleep(pacing.pause).await {
             return JobOutcome::Ended(EndReason::Failed(format!(
-                "the job could not wait between two chunks: {error:?}"
+                "the job could not wait between two chunks: {error}"
             )));
         }
     }

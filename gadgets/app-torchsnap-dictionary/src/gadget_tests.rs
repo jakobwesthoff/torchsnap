@@ -121,6 +121,24 @@ fn a_file_that_is_no_word_list_keeps_the_old_data_and_records_the_failure() {
 }
 
 #[test]
+fn the_record_of_an_import_without_data_names_the_failure_in_its_words() {
+    let mut gadget = started();
+    let fakes = testing::Fakes::current();
+
+    pick(&mut gadget, "other.txt", b"just some text\n");
+    let _ = fakes.take_messages(torchsnap_gadget_sdk::logging::Level::Warn);
+    finish_tasks(&mut gadget);
+
+    assert_eq!(
+        fakes.take_messages(torchsnap_gadget_sdk::logging::Level::Warn),
+        [format!(
+            "Ended the dictionary import without data: {}",
+            failure().expect("recorded")
+        )]
+    );
+}
+
+#[test]
 fn the_import_action_opens_the_file_panel_for_txt_and_gz_and_starts_no_job() {
     let mut gadget = started();
 

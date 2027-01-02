@@ -436,7 +436,7 @@ async fn refresh_from_network() -> Result<(), String> {
 
     let response = http::fetch(request)
         .await
-        .map_err(|e| format!("fetch bang.js: {e:?}"))?;
+        .map_err(|e| format!("fetch bang.js: {e}"))?;
     if response.status < 200 || response.status >= 300 {
         return Err(format!("DuckDuckGo returned HTTP {}", response.status));
     }
@@ -449,7 +449,7 @@ async fn refresh_from_network() -> Result<(), String> {
 
 fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
     let bytes = assets::read(BUNDLED_BANG_PATH)
-        .map_err(|e| format!("read bundled `{BUNDLED_BANG_PATH}`: {e:?}"))?;
+        .map_err(|e| format!("read bundled `{BUNDLED_BANG_PATH}`: {e}"))?;
     let body =
         String::from_utf8(bytes).map_err(|e| format!("bundled bang.json is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;

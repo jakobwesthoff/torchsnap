@@ -140,11 +140,9 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
         Some("Built-in fallback")
     );
     let warned = Fakes::current().take_messages(Level::Warn);
-    assert!(
-        warned
-            .iter()
-            .any(|message| message.contains("refresh") && message.contains("fetch bang.js")),
-        "{warned:?}"
+    assert_eq!(
+        warned,
+        ["The task `refresh` failed: fetch bang.js: the request timed out"]
     );
 }
 
@@ -237,11 +235,9 @@ fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
         panic!("one record of the failed import, and none of a success: {records:?}");
     };
     assert_eq!(record.level, Level::Error);
-    assert!(
-        record
-            .message
-            .starts_with("Could not import the bundled bang database: "),
-        "{record:?}"
+    assert_eq!(
+        record.message,
+        "Could not import the bundled bang database: read bundled `assets/bang.json`: not found"
     );
     assert_eq!(record.fields[0].key, "reason", "{record:?}");
     assert!(testing::query(&gadget, "!x rust").0.is_nothing());
@@ -451,7 +447,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         matches!(
             cmd.effects().as_slice(),
             [Effect::ReportProblem(text)]
-                if text.starts_with("Refreshing the bang database failed: fetch bang.js")
+                if text == "Refreshing the bang database failed: fetch bang.js: the request timed out"
         ),
         "{cmd:?}"
     );
