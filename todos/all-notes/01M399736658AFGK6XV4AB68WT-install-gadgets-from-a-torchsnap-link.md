@@ -43,7 +43,7 @@ double-click steps.
 
 - **macOS.** The scheme is registered by `CFBundleURLTypes` in
   `packaging/macos/Info.plist.in` (today the file only declares
-  `CFBundleDocumentTypes`, ADR 0018). Registration cannot happen at
+  `CFBundleDocumentTypes`, ADR 36). Registration cannot happen at
   runtime, so a link works only for the bundled app in `/Applications`. The
   URL reaches the app the way an opened archive does: `register` in
   `crates/torchsnap-app/src/bridge/open_intake.rs` hands the URLs of
@@ -84,11 +84,11 @@ above on 2026-11-20.
 
 ## Trust and security points for the ADR
 
-- **ADR 0019 asks for this.** It defers signing and names "a
-  distribution channel beyond direct download" as a revisit trigger.
-  Its other trigger, network and filesystem imports, has already
-  fired: the HTTP (ADR 0020) and command (ADR 0021) APIs exist. The
-  ADR for this feature has to revisit ADR 0019, not route around it.
+- **ADR 41 asks for this.** It leaves gadget archives unsigned for now
+  and takes the question up again when gadgets reach users in another
+  way than by direct download. An install link, and the gadget directory
+  it may come from, is such a way. The ADR for this feature has to
+  revisit ADR 41, not route around it.
 - **Any web page can fire the link.** Browsers ask the first time,
   and many offer "always allow" for the site. After that, a page can
   trigger installs without a click. So the review dialog is

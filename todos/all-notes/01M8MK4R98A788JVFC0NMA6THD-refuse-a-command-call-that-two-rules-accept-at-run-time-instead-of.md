@@ -8,14 +8,14 @@ tags: [gpui-rewrite, review-finding, simplification, security, capabilities]
 ---
 # Refuse a command call that two rules accept at run time instead of guessing rule overlap from the manifest
 
-ADR 0021 (WASM plugin command API) refuses a manifest in which two `[[permissions.command]]` rules for one binary could accept the same call, so that a permission decision never depends on rule order. The check works on the rule shapes before any call and cannot compare `glob`, `regex` or `path-under`, so it assumes those always overlap. The one gadget that runs commands had to fold its three scripts into one anchored regex alternation because of it. Counting the matching rules when a call is made gives the same guarantee exactly, with no false positives and almost no code.
+ADR 44 (WASM plugin command API) refuses a manifest in which two `[[permissions.command]]` rules for one binary could accept the same call, so that a permission decision never depends on rule order. The check works on the rule shapes before any call and cannot compare `glob`, `regex` or `path-under`, so it assumes those always overlap. The one gadget that runs commands had to fold its three scripts into one anchored regex alternation because of it. Counting the matching rules when a call is made gives the same guarantee exactly, with no false positives and almost no code.
 
 ## Finding
 
 - `gadgets/gadget-manifest/src/permissions/command.rs`: `validate_rules` calls `detect_command_rule_overlap` (around 418-440), `argv_shapes_can_overlap` (from 444), `fixed_compatible_with_rest_rule` (487-504), `unwrap_rest` (506-511) and `position_overlaps` (526-544), which returns `true` for any pair that involves a pattern. About 150 lines with their doc comments; 16 mentions in `command_tests.rs`; `PermissionError::OverlappingRules` in `error.rs:217`; two pinned texts in `crates/torchsnap-gadget-host/src/error_texts.rs` (`two_command_rules_that_can_accept_the_same_call`, `the_second_rule_carries_its_own_index`).
 - The runtime matcher already scans the rules: `crates/torchsnap-gadget-services/src/gadget_source/argv_matcher.rs`, `matches` "return the first rule that accepts", which is correct only because the manifest check ran.
 - The cost to an author: `gadgets/app-torchsnap-awake/manifest.toml` lines 20-41 explain that "an `enum` rule for the fixed status/stop scripts plus a `regex` rule for the parameterized start script cannot coexist. Everything is folded into one anchored alternation instead." The resulting rule is one regex of about 600 characters that the install review shows to the user.
-- Docs: ADR 0021 (lines 104-107: "If two rules accept the same `(binary, argv)`, the manifest fails to load"), https://docs.torchsnap.app/development/manifest/#overlap-detection.
+- Docs: ADR 44 ("When two rules of a manifest could accept the same call, the manifest does not load"), https://docs.torchsnap.app/development/manifest/#overlap-detection.
 
 ## Why it is worth less than it costs
 
@@ -29,7 +29,7 @@ What is lost: the author learns of an ambiguous pair when the call is made (in t
 
 ## Effort and risk
 
-Small. Check the command permission tests in `gadget-manifest` and the `caps` module of `torchsnap-gadget-services`, the pinned error texts in `torchsnap-gadget-host/src/error_texts.rs`, the awake manifest tests (`backend/amphetamine_tests.rs` asserts the pattern), ADR 0021 (WASM plugin command API; amend with a new ADR) and the gadget development guide.
+Small. Check the command permission tests in `gadget-manifest` and the `caps` module of `torchsnap-gadget-services`, the pinned error texts in `torchsnap-gadget-host/src/error_texts.rs`, the awake manifest tests (`backend/amphetamine_tests.rs` asserts the pattern), ADR 44 (WASM plugin command API; amend with a new ADR) and the gadget development guide.
 
 ## To assess
 

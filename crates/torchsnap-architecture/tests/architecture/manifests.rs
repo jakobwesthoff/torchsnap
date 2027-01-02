@@ -82,7 +82,7 @@ fn only_the_control_test_recipe_builds_with_window_screenshot() {
 
 /// The crate that checks the tree of an untrusted gadget. It is the
 /// host's: a gadget's dependency tree for `wasm32-wasip2` holds no
-/// validator, and a gadget cannot name a validator type (ADR 50).
+/// validator, and a gadget cannot name a validator type (ADR 129).
 const HOST_SIDE_CRATE: &str = "torchsnap-gadget-ui-host";
 
 /// How a manifest names the host's side of gadget UI: the dependency lines

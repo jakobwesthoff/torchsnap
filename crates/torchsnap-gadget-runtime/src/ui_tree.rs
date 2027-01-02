@@ -147,7 +147,7 @@ pub(crate) fn convert_answer(
         }
         Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
             Ok(inline) => {
-                // Launchable icons are drawn in rows only (ADR 106).
+                // Launchable icons are drawn in rows only (ADR 182).
                 let inline_grants = IconGrants {
                     launchables: None,
                     ..*grants

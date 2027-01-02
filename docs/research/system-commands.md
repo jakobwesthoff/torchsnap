@@ -18,8 +18,8 @@ that we did not repeat. Numbers in brackets refer to the sources at the end.
 System Commands is a WASM gadget that ships with the app. It knows the entries
 and their texts. For most of the work it uses the host's interface
 `system-actions`, which lists what this computer offers and starts one action
-(ADR 99). Toggle Dark / Light Mode uses the interface `dark-mode`, which reads
-the mode and sets it (ADR 103). The app's adapter
+(ADR 177). Toggle Dark / Light Mode uses the interface `dark-mode`, which reads
+the mode and sets it (ADR 179). The app's adapter
 (`crates/torchsnap-app/src/adapters/system.rs`) calls one of five platform
 services for each command:
 
@@ -283,12 +283,12 @@ here:
 - The install review would show command lines instead of "restart the computer".
 
 So the host has an interface for them, as it has one for the app's own commands
-(ADR 97). An action can wait for a person, for longer than a call into a gadget
-may run, so the gadget starts it and takes the result later (ADR 44).
+(ADR 176). An action can wait for a person, for longer than a call into a gadget
+may run, so the gadget starts it and takes the result later (ADR 108).
 
 ## 5. Structure
 
-ADR 99 and 103 record the gadget and its two interfaces, and ADR 101 and 102 how
+ADR 177 and ADR 179 record the gadget and its two interfaces, and ADR 178 how
 Linux picks the way of each command. `docs/development.md` says under "Linux
 desktops" where a new desktop's ways go.
 

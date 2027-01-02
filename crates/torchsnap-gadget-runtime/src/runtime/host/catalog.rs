@@ -9,8 +9,8 @@
 // instance. It is open to every gadget and allowed from every export.
 // A tree the host refuses never traps the call: it is a record in the
 // gadget's console, not a crash, so a bad publish cannot turn a gadget
-// into a crash loop. A tree whose lift passes the hostcall fuel (ADR
-// 0037) fails the call like any other lift. The call's own budgets bound
+// into a crash loop. A tree whose lift passes the hostcall fuel
+// (ADR 112) fails the call like any other lift. The call's own budgets bound
 // how often it can publish.
 // =========================================================
 

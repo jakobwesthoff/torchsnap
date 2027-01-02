@@ -1,4 +1,4 @@
-# Lints of ADR 0033 for this crate. Clippy reads the clippy.toml next to
+# Lints of ADR 79 for this crate. Clippy reads the clippy.toml next to
 # the manifest of the crate it checks, also when run from the workspace
 # root.
 disallowed-methods = [

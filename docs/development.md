@@ -109,13 +109,13 @@ system you're on:
 1. It copies the gadgets listed in `gadgets/bundled.toml` into
    `target/bundled-gadgets/` (`just stage-bundled-gadgets`). An archive
    whose content didn't change stays untouched, so a bundle build without
-   a changed gadget doesn't recompile the app (ADR 31).
+   a changed gadget doesn't recompile the app (ADR 73).
 2. It builds the release binary and the helpers.
 3. It puts the bundle together and checks it with `tools/verify-bundle`.
 
 On macOS you get `target/bundle/Torchsnap.app`, unsigned. Signing is
 covered in [releasing.md](releasing.md#signing-macos-builds). On Linux
-you get the install prefix `target/bundle/torchsnap/` (ADR 0065), and
+you get the install prefix `target/bundle/torchsnap/` (ADR 149), and
 `just tarball` packs it.
 
 If `just bundle` refuses its build directory on macOS, here's why. It
@@ -220,7 +220,7 @@ A few things to know about these recipes:
 ### Why nextest
 
 We run the workspace tests under [cargo-nextest](https://nexte.st)
-(ADR 0051), through `tools/nextest`. nextest runs the tests of all
+(ADR 130), through `tools/nextest`. nextest runs the tests of all
 executables side by side, where `cargo test` goes through them one after
 the other. On a four-core Linux machine that took the whole suite from
 80 s down to 67 s.
@@ -472,7 +472,7 @@ the targets in `SHIPPED_TARGETS`. Only normal dependencies count, not
 dev-dependencies or build-dependencies. What each crate may not reach
 is the table `CRATE_RULES` in
 [`tests/architecture/dependencies.rs`](../crates/torchsnap-architecture/tests/architecture/dependencies.rs),
-and ADR 86 names the borders it keeps.
+and ADR 77 names the borders it keeps.
 
 So `torchsnap-app` is the only crate that sees the host logic, the
 platform and the UI together, and calls into the operating system go
@@ -533,8 +533,8 @@ The [app's README](../crates/torchsnap-app/README.md) introduces the other
 folders.
 
 > [!NOTE]
-> [ADR 142](adr/0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md)
-> records the layout and what each folder holds.
+> [ADR 213](adr/0213-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md)
+> gives the rule that says where a module goes, and the reasons for it.
 
 ## Lints
 
@@ -588,13 +588,13 @@ workspace.
 
 ## Errors
 
-ADR 0041 sets how errors are built: `thiserror` types at crate
+ADR 103 sets how errors are built: `thiserror` types at crate
 boundaries, and `anyhow` inside a crate. A `?` on an error from another
 crate, the standard library or the operating system gets a `.context()`
 that names the step. A `?` on a function of our own code gets one only
 when the caller knows something the callee does not, such as which file
-or which gadget (ADR 87). A few rules come on top, about how a failure is
-worded and where the chain of causes shows up.
+or which gadget. A few rules come on top, about how a failure is worded
+and where the chain of causes shows up.
 
 A failure is told in three kinds of text, and each has its own form:
 
@@ -606,7 +606,7 @@ A failure is told in three kinds of text, and each has its own form:
   `Could not change the network: no ZeroTier token is configured`. It has no
   full stop and no names from the code. Where "Could not" reads wrong, write a
   plain sentence such as `The gadget is turned off`. The launcher puts the
-  entry's title or the gadget's name in front (ADR 145).
+  entry's title or the gadget's name in front (ADR 216).
 - **The reason** is what `.context()` and the `Display` of an error type hold.
   It names the step in lower case and in the simple present, so that it
   completes "while attempting to ...": `open the database`. A state such as
@@ -868,13 +868,13 @@ So a message says what came of something, not only that a call ran:
 ### Rules for a new record
 
 What reaches the log file, `torchsnap.log`, follows a few rules
-(ADR 0040). They matter whenever you write a log record.
+(ADR 98). They matter whenever you write a log record.
 
 By default the file gets every `warn` and `error` record of the host and
 of the gadgets, also while the developer console is off. The setting
 `log_file.level` changes the lowest level it takes. The record of a start,
 `Started Torchsnap <version>`, is in the file at every level but `off`, so
-you know which version wrote it (ADR 0140).
+you know which version wrote it (ADR 211).
 
 Records of what a user did often hold a URL, and a URL often holds a key or
 a token. Pass such a text through `console::urls_without_secrets`, and
@@ -892,7 +892,7 @@ place that writes to the file takes its text from these two functions.
 
 An operation is one call, with its records. A thread groups the records
 of one thing that spans several calls, such as a gadget's request, an
-open view, an install or an update (ADR 0037). The file line shows them
+open view, an install or an update (ADR 88). The file line shows them
 as one field, `thread=request:12,session:3`. To put a record in a thread,
 write through `Log::with_thread(key)` or `Operation::with_thread(key)`
 with a `ThreadKey`. A crate that only uses the `log` crate writes
@@ -972,7 +972,7 @@ what works.
 
 The app compiles for macOS and Linux. Its code branches on
 `cfg(target_os = "macos")` and `cfg(target_os = "linux")`, with no
-branch for other systems (ADR 65). The crates of the host logic,
+branch for other systems (ADR 151). The crates of the host logic,
 `torchsnap-platform` and `torchsnap-clipboard` also compile on Windows,
 and a CI job checks that. So a dependency or an import that only exists
 on Unix shows up early.
@@ -990,7 +990,7 @@ resume. The tests of the code that uses the fake cover the rest.
 On Linux, a service can work differently from one desktop to the next.
 To keep that from spreading through the code, one function chooses:
 `linux::build` in `linux/mod.rs` is the only place that picks a Linux
-implementation (ADR 68). It reads what the desktop session offers from
+implementation (ADR 156). It reads what the desktop session offers from
 a `LinuxSession` (`linux/session.rs`), built once at start. It holds
 facts such as the programs on `PATH` and the names that programs hold on
 the session's D-Bus. Each
@@ -1039,7 +1039,7 @@ which of the three it is.
 | `Clipboard` | split | `DataControlClipboard` (Wayland with data-control), `X11Clipboard` (X11, and Xwayland on other Wayland desktops), `Unsupported` |
 
 The two clipboards, and the one of macOS, live in
-[`torchsnap-clipboard`](../crates/torchsnap-clipboard/README.md) (ADR 74),
+[`torchsnap-clipboard`](../crates/torchsnap-clipboard/README.md) (ADR 164),
 so the check of the session is a function in `linux/clipboard.rs` and not
 a `from_session` of theirs.
 
@@ -1070,7 +1070,7 @@ turns both answers into GPUI calls.
 On macOS, the launcher is a pop-up that AppKit places. On Wayland, it's
 a dialog without a parent, which the desktop places, and the app only
 sizes it. GNOME, for example, centres it. On X11, it's the same kind of
-dialog, and the app moves it to the monitor under the pointer (ADR 68).
+dialog, and the app moves it to the monitor under the pointer (ADR 158).
 
 On Wayland, GPUI learns which display the window is on only once the
 window is shown. So the registry fits the window again when its display
@@ -1201,7 +1201,7 @@ All windows of the app open and close through one registry,
   Quitting closes every window without asking.
 
 The auxiliary windows, such as Settings or the console, draw a title bar
-of their own in Torchsnap's look, on every system (ADR 67). We do that
+of their own in Torchsnap's look, on every system (ADR 155). We do that
 for two reasons. First, the windows look the same everywhere. Second,
 some desktops draw no frame around a window at all. GNOME, for example,
 doesn't offer the Wayland protocol through which a window asks the
@@ -1251,7 +1251,7 @@ and `View` in `torchsnap-base` are the example to follow.
 
 ## Accessibility
 
-We aim for best effort (ADR 0038). These are the rules the code follows
+We aim for best effort (ADR 90). These are the rules the code follows
 today, and new UI code follows them too.
 
 - GPUI reports an element to the screen reader only when it has an id
@@ -1280,7 +1280,7 @@ today, and new UI code follows them too.
 ## Helper processes
 
 Some work shouldn't run in the app's own process, such as compiling a
-gadget's component. It runs in a helper process (ADR 63). The generic
+gadget's component. It runs in a helper process (ADR 146). The generic
 part is `torchsnap_base::helper`, whose module docs describe the wire
 format and the supervisor. The one helper today,
 `torchsnap-helper-compile`, compiles one component per process.
@@ -1404,7 +1404,7 @@ lists:
    that the lists name it.
 
 The mascots are the exception to one file per line. A bundle holds them
-as the single file `mascots.pack` (ADR 27), which `just stage-mascot-pack`
+as the single file `mascots.pack` (ADR 67), which `just stage-mascot-pack`
 builds from `assets/mascot/`, and `just bundle` runs that first. A debug
 build outside a bundle reads `assets/mascot/` directly, so a changed
 mascot file needs no pack build there.
@@ -1414,7 +1414,7 @@ mascot file needs no pack build there.
 Every bundle ships the licences of the Rust crates it contains.
 `just stage-rust-licences` writes them: it fetches the crates of both
 workspaces, then runs cargo-about through `tools/generate-licences`
-(ADR 42). `just bundle` runs it before its build. `just install`
+(ADR 104). `just bundle` runs it before its build. `just install`
 installs the cargo-about version pinned in
 `packaging/licences/cargo-about-version`.
 

@@ -23,8 +23,9 @@ reconsider it some day.
 Without the chip the gadget UI design relies on these protections: the
 search field, the frame and the footer are drawn only by the host;
 gadget UI has no masked or secret input fields; gadgets use the host's
-tones only, no own colours; no key caps in gadget content; a gadget's
-messages show in the footer with the gadget's name in front. ADR 0035 records these rules, most of them under "Trust", and that there is no gadget chip.
+tones only, no own colours; a gadget's messages show in the footer with
+the gadget's name in front. ADR 83 records these rules, and that no label
+says which gadget a view belongs to.
 
 ## Options
 

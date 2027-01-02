@@ -69,7 +69,7 @@ impl LinuxPackage {
 /// The name of the file a user of `target` downloads.
 fn file_name(target: UpdateTarget) -> String {
     match target {
-        // The one disk image is that of Apple silicon (ADR 24).
+        // The one disk image is that of Apple silicon (ADR 52).
         UpdateTarget::Mac { .. } => "Torchsnap.dmg".to_owned(),
         UpdateTarget::Linux { arch, package } => {
             let arch = Architecture::name(arch);

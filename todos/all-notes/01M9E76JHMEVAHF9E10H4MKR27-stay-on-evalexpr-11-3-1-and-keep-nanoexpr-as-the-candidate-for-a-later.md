@@ -8,7 +8,7 @@ tags: [dependencies]
 ---
 # Stay on evalexpr 11.3.1 and keep nanoexpr as the candidate for a later switch
 
-The calculator gadget (`gadgets/app-torchsnap-calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 0036 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive. The essentials are below.
+The calculator gadget (`gadgets/app-torchsnap-calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 86 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive. The essentials are below.
 
 ## Decisions
 
@@ -56,7 +56,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ### Files a switch touches
 
-`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/eval.rs`, `src/tests.rs`, the gadget's README, `CHANGELOG.md` at the repository root, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
+`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/eval.rs`, `src/tests.rs`, the gadget's README, `CHANGELOG.md` at the repository root, `gadgets/Cargo.lock`, ADR 86 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
 
 ## Alternatives that fell out
 
@@ -68,7 +68,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ## Fallbacks
 
-- Vendor evalexpr 11.3.1 as a workspace member such as `gadgets/evalexpr-mit/`: 4,941 lines, MIT (Copyright 2019 Sebastian Schmidt), no dependencies with default features off, builds for wasip2 today. Behaviour stays identical, effort about half a day, and we own every bug. Keep its `LICENSE` and the MIT header on every file. `AGENTS.md` demands an MPL-2.0 header on every source file, so the rule needs an explicit exemption for vendored third-party code. The pin test and ADR 0036 change to "the vendored `LICENSE` is MIT". nanoexpr can be vendored the same way (4.2k lines) if its maintainer goes quiet.
+- Vendor evalexpr 11.3.1 as a workspace member such as `gadgets/evalexpr-mit/`: 4,941 lines, MIT (Copyright 2019 Sebastian Schmidt), no dependencies with default features off, builds for wasip2 today. Behaviour stays identical, effort about half a day, and we own every bug. Keep its `LICENSE` and the MIT header on every file. `AGENTS.md` demands an MPL-2.0 header on every source file, so the rule needs an explicit exemption for vendored third-party code. The pin test and ADR 86 change to "the vendored `LICENSE` is MIT". nanoexpr can be vendored the same way (4.2k lines) if its maintainer goes quiet.
 - Our own parser: a tokenizer, a Pratt parser and an f64 tree walk, about 400 to 500 lines plus 300 lines of tests, about two days. It gives exact control of error texts and semantics (including `200 + 15%` as `230`) and no dependency, but we own every bug. The right answer only if the nanoexpr glue grows beyond the estimate.
 
 ## Not checked

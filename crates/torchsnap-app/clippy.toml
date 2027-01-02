@@ -1,4 +1,4 @@
-# Lints of ADR 0033 for this crate. Clippy reads the clippy.toml next to
+# Lints of ADR 79 for this crate. Clippy reads the clippy.toml next to
 # the manifest of the crate it checks, also when run from the workspace
 # root.
 disallowed-methods = [
@@ -10,7 +10,7 @@ disallowed-methods = [
     { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks a thread; MainThread::ask_deferred, under ask, is the one exception" },
     { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
     { path = "gpui::Window::remove_window", reason = "windows leave through shell::registry, which keeps its list of open windows true" },
-    { path = "torchsnap_app::ports::activation::UserActivation::from_user_input", reason = "only the launcher's and a settings page's key and click handlers prove a user ran an action (ADR 0005, 0015)" },
+    { path = "torchsnap_app::ports::activation::UserActivation::from_user_input", reason = "only the launcher's and a settings page's key and click handlers prove a user ran an action (ADR 6, ADR 169)" },
     { path = "torchsnap_base::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call" },
 ]
 

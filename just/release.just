@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Releases are built, signed, notarized and published from a developer
-# Mac, so no signing credentials ever reach GitHub (ADR 0024).
+# Mac, so no signing credentials ever reach GitHub (ADR 52).
 # A release takes two steps:
 #
 #   just release-build <version>    checks, builds and stages the DMG
@@ -426,7 +426,7 @@ release-check-gadget-api:
 
             # What this release may change is judged against the copy the last
             # release shipped; before 1.0 a new minor is a hard cut that needs
-            # no entries in the list (ADR 26). A tag from before the copy existed has none: the
+            # no entries in the list (ADR 65). A tag from before the copy existed has none: the
             # copy of the commit that added it stands in, so a copy overwritten
             # together with a break cannot hide the break.
             previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
@@ -591,7 +591,7 @@ release-publish version:
     } >> "$notes"
 
     # A pre-release must not become "latest": the website's download link
-    # points at the latest release's Torchsnap.dmg (ADR 0024).
+    # points at the latest release's Torchsnap.dmg (ADR 52).
     if [[ "$version" == *-* ]]; then
         release_kind=(--prerelease --latest=false)
     else
@@ -625,7 +625,7 @@ release-publish version:
         fi
 
         # torchsnap.app serves the latest release.json as the update feed
-        # and only picks up a new one when it is rebuilt (ADR 0025).
+        # and only picks up a new one when it is rebuilt (ADR 59).
         gh workflow run deploy.yml -R "{{ WEBSITE_REPO }}" \
             || fail "published, but could not start the {{ WEBSITE_REPO }} deploy; start it by hand"
         echo "Started the {{ WEBSITE_REPO }} deploy; waiting for {{ RELEASE_FEED_URL }} to serve v$version."

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Build the Linux app icon from the app icon's SVG (ADR 0029). The
+# Build the Linux app icon from the app icon's SVG (ADR 71). The
 # source is the full-bleed SVG of the candidate that `app_icon` in
 # `just/assets.just` names, the same candidate the macOS icon compiles
 # from. `just app-icon-linux` passes it.
@@ -23,7 +23,7 @@
 #   <N>x<N>/apps/app.torchsnap.png     the same drawing rendered at N px
 #
 # The PNGs come from `rsvg-convert` (librsvg, `brew install librsvg`),
-# the only tool needed besides Python. Like the macOS icon (ADR 0030)
+# the only tool needed besides Python. Like the macOS icon (ADR 72)
 # the outputs are tracked and the tool is not pinned: a different librsvg
 # draws the edges slightly differently, so run it when the icon changes,
 # not on every build.

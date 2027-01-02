@@ -18,7 +18,7 @@ What this step would decide and add:
 - New events `input-changed` and `visibility-changed`, a `set-input` effect, the `form` node with its field records, timers held while a panel is hidden.
 - `WindowId` carrying data (`crates/torchsnap-app/src/shell/spec.rs` and `shell/registry.rs`) and an install-review line for windows.
 
-Constraints that stay: no masked or secret fields in gadget UI today, a secret is a `secret` setting drawn and stored by the host on the Settings page; the host alone draws the query field, frame and footer; Settings pages stay data drawn from the manifest, and a gadget's view stands on one only as its `view` item (ADR 0015).
+Constraints that stay: no masked or secret fields in gadget UI today, a secret is a `secret` setting drawn and stored by the host on the Settings page; the host alone draws the query field, frame and footer; Settings pages stay data drawn from the manifest, and a gadget's view stands on one only as its `view` item (ADR 30).
 
 ## Decisions
 

@@ -14,7 +14,7 @@ When the installed version of a gadget was made for another gadget API than the 
 Read in the code at `883bf3ef`, not reproduced in the app:
 
 - `gadgets/gadget-manifest/src/lib.rs`: `Manifest::parse` returns a header-only manifest (no `storage`, no `permissions`) when `check_gadget_api()` fails, that is for a manifest of another API.
-- `decide_install` and `sql_migration_count` in `crates/torchsnap-install/src/decision.rs`: `previous` is the installed manifest as registered or pending. `sql_migration_count(previous)` is 0 for a header-only manifest, so the check "incoming declares fewer storage migrations than the installed one" (ADR 0018) never refuses. A newer version with fewer migrations than the installed database then installs, and the gadget fails to open its database after the restart.
+- `decide_install` and `sql_migration_count` in `crates/torchsnap-install/src/decision.rs`: `previous` is the installed manifest as registered or pending. `sql_migration_count(previous)` is 0 for a header-only manifest, so the check "incoming declares fewer storage migrations than the installed one" (ADR 38) never refuses. A newer version with fewer migrations than the installed database then installs, and the gadget fails to open its database after the restart.
 - The replace review (`review.rs`, `permission_items` with `previous`) compares against no permissions: all incoming permissions show as Added, none as Removed. This asks for more consent than needed, so it is not a consent gap, but the summary misleads.
 
 ## Suggested fix

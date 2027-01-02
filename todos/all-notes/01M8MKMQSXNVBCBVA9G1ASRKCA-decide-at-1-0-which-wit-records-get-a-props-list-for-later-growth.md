@@ -9,7 +9,7 @@ tags: [gpui-rewrite, api-design]
 ---
 # Decide at 1.0 which WIT records get a props list for later growth
 
-ADR 0026 (evolve the gadget interfaces additively) planned that every WIT record that may grow ends in `props: list<prop>`, a list of named, untyped values, so that a 1.x host can add data that a gadget built against an older 1.x minor ignores. Before 1.0 every minor is a hard cut, so the lists bought nothing, and the first real data went into them as untyped strings (the visible range of a collection, the dropped image keys). They were removed from API 0.12 on 2026-11-30, and that data now travels in typed fields (`collection-state.visible`, `host-state.images-missing`).
+ADR 32 (follow one set of rules for names and shapes in the gadget API) planned that every WIT record that may grow ends in `props: list<prop>`, a list of named, untyped values, so that a 1.x host can add data that a gadget built against an older 1.x minor ignores. Before 1.0 every minor is a hard cut, so the lists bought nothing, and the first real data went into them as untyped strings (the visible range of a collection, the dropped image keys). They were removed from API 0.12 on 2026-11-30, and that data now travels in typed fields (`collection-state.visible`, `host-state.images-missing`).
 
 The idea stays for 1.0: when the packages freeze their shape, decide whether a props list (or another growth mechanism) goes onto the records that are meant to grow, and which records those are. It needs a discussion again then; whether the idea is the right one is open.
 
@@ -17,7 +17,7 @@ The idea stays for 1.0: when the packages freeze their shape, decide whether a p
 
 - `interface tree` held `variant value { text, int, float, flag, texts, ints, floats, data }` and `record prop { name: string, value: value }`; 22 records ended in `props: list<prop>` (15 in `torchsnap-gadget.wit`, 7 in `deps/host/host.wit`), and `close-info` held nothing else.
 - The extension record (`ui-types.extension`) keeps the same eight value kinds for its arguments as `extension-arg` and `extension-value`; that is the shape a props list would take again.
-- ADR 0026 and ADR 0016 ("No property lists before 1.0") record the current rule: before 1.0 new data takes typed fields.
+- ADR 32 ("Places to grow") records the current rule: before 1.0 new data takes typed fields.
 
 ## Questions for the discussion
 

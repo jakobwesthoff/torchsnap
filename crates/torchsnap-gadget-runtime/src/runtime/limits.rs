@@ -13,9 +13,9 @@
 // Past its slow time the host reports it in the gadget's console and
 // on its card and goes on waiting; past its limit the call is stopped.
 // That is a crash: the host starts the gadget again, and turns it off
-// at its fourth crash within an hour (ADR 115). The limit is a
+// at its fourth crash within an hour (ADR 186). The limit is a
 // backstop for a call that has very likely hung. A teardown call has
-// the one limit that a turn-off and a quit wait for (ADR 44). A
+// the one limit that a turn-off and a quit wait for (ADR 109). A
 // gadget's VACUUM counts towards neither time, except in a teardown
 // call (`call_clock.rs`).
 // =========================================================
@@ -27,7 +27,7 @@ use wasmtime::ResourceLimiter;
 /// The time a gadget has to save, clean up and finish when it is turned off
 /// or the app quits. It is the limit of a [`CallClass::Teardown`] call, the
 /// wait that a turn-off gives a running call before it is cut, and the
-/// deadline the quit shares between all gadgets: one promise (ADR 44).
+/// deadline the quit shares between all gadgets: one promise (ADR 109).
 pub const TEARDOWN_LIMIT: Duration = Duration::from_secs(10);
 
 /// The most host memory the blobs that services hand to one instance may

@@ -5,7 +5,7 @@
 # The source is relative to the repository root and may be a file, a
 # directory (copied recursively) or a glob. A glob copies its matches
 # into the destination directory. The destination is relative to the
-# prefix, so `share/torchsnap` is the resource directory of ADR 65 and
+# prefix, so `share/torchsnap` is the resource directory of ADR 149 and
 # its names are those of `Contents/Resources` in the macOS bundle
 # (`packaging/macos/resources.manifest`, which lists the same files
 # without the icons of the app bundle). A source that does not exist, or
@@ -17,10 +17,10 @@
 # Staged by `just stage-bundled-gadgets` from gadgets/bundled.toml.
 target/bundled-gadgets/*.torchsnap share/torchsnap/gadgets
 
-# The mascot set as one archive (ADR 0027).
+# The mascot set as one archive (ADR 67).
 target/mascot/mascots.pack share/torchsnap/mascots.pack
 
-# The emoji font of the Linux install (ADR 0065) and its licence.
+# The emoji font of the Linux install (ADR 150) and its licence.
 assets/fonts/TorchsnapEmoji.ttf share/torchsnap/fonts/TorchsnapEmoji.ttf
 assets/fonts/NotoColorEmoji-OFL.txt share/torchsnap/licenses/NotoColorEmoji-OFL.txt
 

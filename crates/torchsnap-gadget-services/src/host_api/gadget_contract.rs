@@ -8,16 +8,16 @@
 // The trait the host drives a gadget through, and the types
 // around it. The bridge of `torchsnap-gadget-runtime`
 // implements it for every gadget, and tests implement it for
-// their fakes (ADR 123).
+// their fakes (ADR 197).
 //
-// Search asks a gadget for two things (ADR 8). `entries()` is
+// Search asks a gadget for two things (ADR 15). `entries()` is
 // a finite list that the host matches with `ui::Matcher`.
 // `search()` gets the query and returns results that carry
 // their scores, for a gadget that makes its answer from what
 // the user types. A query that starts with one of the
 // gadget's `search_prefixes()` goes to that gadget alone.
 //
-// Every action's command is an opaque string (ADR 6). The
+// Every action's command is an opaque string (ADR 10). The
 // bridge passes the component's command strings through, and
 // its `entries()` is the catalog the component published.
 // `Gadget` is object-safe, so the host holds each gadget as an

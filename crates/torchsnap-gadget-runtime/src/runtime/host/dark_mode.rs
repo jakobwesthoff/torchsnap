@@ -8,10 +8,10 @@
 // Thin bridge layer converting between WIT types and the
 // native `DarkModeCap` capability. The grant is the whole
 // check: unlike an action of `system-actions`, a change needs
-// no recent user action (ADR 103), so a gadget can switch by
+// no recent user action (ADR 179), so a gadget can switch by
 // the time of day.
 //
-// A set is a request (ADR 44): the system may wait for the
+// A set is a request (ADR 108): the system may wait for the
 // user's consent for longer than a guest call may run.
 // =========================================================
 

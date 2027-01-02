@@ -108,7 +108,7 @@ pub struct Manifest {
     #[serde(default)]
     pub query: QueryDef,
 
-    /// The gadget's settings page from `[settings-page]` (ADR 15),
+    /// The gadget's settings page from `[settings-page]` (ADR 28),
     /// checked against `[settings]` and `[shortcuts]` by `parse`.
     #[serde(skip)]
     pub settings_page: Option<crate::page::SettingsPage>,

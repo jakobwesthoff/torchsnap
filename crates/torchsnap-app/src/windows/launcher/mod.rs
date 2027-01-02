@@ -66,7 +66,7 @@ fn full_page_card(notice: f32, rows: usize) -> f32 {
 }
 
 /// The window's height before it is placed on a screen: room for a card
-/// with a full page of rows, which is the size of ADR 11.
+/// with a full page of rows, which is the size of ADR 22.
 fn unplaced_window_height() -> f32 {
     CARD_TOP_OFFSET + full_page_card(0.0, PAGE_SIZE) + SHADOW_PADDING
 }

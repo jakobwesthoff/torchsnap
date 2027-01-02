@@ -92,7 +92,7 @@ pub enum NothingRan {
 // Entry Types
 //
 // An entry's actions sit in the UI kit's fixed slots, and the
-// slot alone decides how the user runs an action (ADR 6). Each
+// slot alone decides how the user runs an action (ADR 10). Each
 // action carries a command: a gadget-defined string the host
 // stores with the entry and hands back to the gadget's
 // `execute()`.

@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The text rule of the log file (ADR 0040): every
-//! piece of a file line that a gadget can influence goes through
-//! [`file_text`], so one record stays one line and one record cannot take
-//! more than its share of the file. The text itself is written as it is,
-//! URLs included.
+//! The text rule of the log file (ADR 100): every piece of a file line
+//! that a gadget can influence goes through [`file_text`], so one record
+//! stays one line and one record cannot take more than its share of the
+//! file. The text itself is written as it is, URLs included.
 
 use super::record::cut_middle;
 

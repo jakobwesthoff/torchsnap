@@ -7,13 +7,13 @@ tags: [gpui-rewrite, testing, ci]
 ---
 # Compare the screenshot references with a one-step channel tolerance
 
-The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 0014) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and the rule is decided. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-12-26).
+The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 26) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and the rule is decided. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-12-26).
 
 ## Measured and decided
 
 Run on a second Mac on 2026-11-17 (Apple M1, macOS 27.0 26A428, Xcode 27.0, at `663c8ff6`; the reference machine is an M4 Pro on macOS 27.0.1). The torchsnap-ui suite matched all 214 references exactly. The torchsnap-app suite matched 24 of 25; `welcome-welcome-light` differed in 2 of 1 331 200 pixels by one channel step each (248 against 247, x 352 and 927, y 719), antialiasing. 
 
-The rule is for the macOS references. The Linux ones are drawn with lavapipe, whose pixels are the same on every machine (ADR 73), and stay exact. It does not make the macOS references hold on GitHub's runner, where macOS 26.7.3 draws glyph edges up to 110 steps differently (trial run, 2026-12-22).
+The rule is for the macOS references. The Linux ones are drawn with lavapipe, whose pixels are the same on every machine (ADR 136), and stay exact. It does not make the macOS references hold on GitHub's runner, where macOS 26.7.3 draws glyph edges up to 110 steps differently (trial run, 2026-12-22).
 
 Decided on 2026-11-17: every macOS reference compares with a channel tolerance of 1 and a pixel fraction of 0, so a pixel counts as equal when no channel differs by more than one step.
 

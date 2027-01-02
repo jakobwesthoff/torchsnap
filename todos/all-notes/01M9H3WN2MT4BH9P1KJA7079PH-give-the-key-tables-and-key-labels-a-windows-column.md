@@ -8,7 +8,7 @@ tags: [windows, ux]
 ---
 # Give the key tables and key labels a Windows column
 
-ADR 0034 keeps keys in tables with one column per system, a macOS one and a Linux one. `Keys::on(os)` in `crates/torchsnap-ui/src/key_table.rs` gives every system other than macOS the Linux key, so Windows would run on the Linux column unchanged. The labels have a macOS and a Linux form as well (`Modifier::labels` in `crates/torchsnap-ui/src/keys.rs`: `⌃` or `Ctrl`, `⌘` or `Super`), and every system but macOS gets the Linux one, so Windows would show `Super` for its Windows key.
+ADR 80 keeps keys in tables with one column per system, a macOS one and a Linux one. `Keys::on(os)` in `crates/torchsnap-ui/src/key_table.rs` gives every system other than macOS the Linux key, so Windows would run on the Linux column unchanged. The labels have a macOS and a Linux form as well (`Modifier::labels` in `crates/torchsnap-ui/src/keys.rs`: `⌃` or `Ctrl`, `⌘` or `Super`), and every system but macOS gets the Linux one, so Windows would show `Super` for its Windows key.
 
 ## Scope
 

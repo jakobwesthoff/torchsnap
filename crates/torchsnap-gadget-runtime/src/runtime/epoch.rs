@@ -152,7 +152,7 @@ impl CallBudget {
 
     /// Makes all of the running call's time count, whatever it does. A
     /// teardown call keeps to its limit, since a turn-off and a quit wait
-    /// no longer than that (ADR 44).
+    /// no longer than that (ADR 109).
     pub(crate) fn forbid_hold(&mut self) {
         self.hold_forbidden = true;
     }

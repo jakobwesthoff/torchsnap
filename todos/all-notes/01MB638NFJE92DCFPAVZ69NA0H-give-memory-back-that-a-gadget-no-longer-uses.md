@@ -21,7 +21,7 @@ Today there is little to gain. On 2026-12-05 each gadget that ships with Torchsn
 
 ## Two ways
 
-**Start the gadget again while it is idle.** A new instance starts with fresh memory. The restart after a crash exists already (ADR 115). A restart for memory would come once the gadget has grown past a threshold and nothing runs in it: no open view, no task.
+**Start the gadget again while it is idle.** A new instance starts with fresh memory. The restart after a crash exists already (ADR 186). A restart for memory would come once the gadget has grown past a threshold and nothing runs in it: no open view, no task.
 
 - What the gadget keeps only in memory is lost.
 - The host has to be sure that the gadget is idle.

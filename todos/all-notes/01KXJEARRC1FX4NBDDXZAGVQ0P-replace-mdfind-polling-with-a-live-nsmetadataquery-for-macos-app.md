@@ -256,7 +256,7 @@ trait and keep their current mechanism.
 - The gadget's module comment and `README.md`.
 - CHANGELOG entry.
 - Decide whether this warrants an ADR. The project records decisions as
-  ADRs, e.g. 0018 and 0035.
+  ADRs, e.g. ADR 35 and ADR 83.
 
 ## Alternatives considered
 

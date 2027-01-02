@@ -650,7 +650,7 @@ impl BatchError {
 }
 
 /// What the host's call may take of the lifted rows of one call. The host
-/// stops a guest whose call passes 48 MiB of lifted data (ADR 0045), so a
+/// stops a guest whose call passes 48 MiB of lifted data (ADR 112), so a
 /// batch is split well below that.
 const BATCH_CALL_BYTES: usize = 8 * 1024 * 1024;
 

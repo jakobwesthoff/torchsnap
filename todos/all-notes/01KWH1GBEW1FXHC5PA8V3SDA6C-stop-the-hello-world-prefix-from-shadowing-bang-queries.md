@@ -12,7 +12,7 @@ The hello-world demo gadget claims `!` as the prefix of its echo view, so any qu
 
 Two in-tree gadgets claim the same trigger character with incompatible mechanisms:
 
-- hello-world has no search prefix (`Gadget::PREFIXES` is empty), but its `EchoView` declares `const PREFIX: Option<&'static str> = Some("!")` (`gadgets/app-torchsnap-hello-world/src/lib.rs`, around line 134), which the host reads from the view list. Prefix routing is exclusive (ADR 0008) and covers view prefixes as well: the longest matching prefix of the query decides, and a view prefix routes the query to the view (`best_prefix` and `route_of` in `crates/torchsnap-gadget-host/src/search/prefixes.rs`).
+- hello-world has no search prefix (`Gadget::PREFIXES` is empty), but its `EchoView` declares `const PREFIX: Option<&'static str> = Some("!")` (`gadgets/app-torchsnap-hello-world/src/lib.rs`, around line 134), which the host reads from the view list. Prefix routing is exclusive (ADR 15) and covers view prefixes as well: the longest matching prefix of the query decides, and a view prefix routes the query to the view (`best_prefix` and `route_of` in `crates/torchsnap-gadget-host/src/search/prefixes.rs`).
 - The bangs gadget declares no prefix and detects `!bang` tokens anywhere in the query (`find_bang_token` in `gadgets/app-torchsnap-bangs/src/lib.rs`). Leading-bang syntax is supported and tested: `find_bang_token_leading` asserts that `"!g rust wasm"` resolves the `g` trigger.
 
 With both gadgets enabled, any query beginning with `!` routes exclusively to hello-world, so `!g rust wasm` opens hello-world's echo view instead of a bang search. The mid-query form (`rust !g wasm`) still works, which makes the breakage look intermittent.
@@ -22,7 +22,7 @@ The prefix rules (`prefix_owners` in `crates/torchsnap-gadget-host/src/search/pr
 ## Impact
 
 - Release bundles are unaffected: `gadgets/bundled.toml` lists the gadgets that ship, and hello-world is not among them.
-- Every debug build is affected: the dev discovery root loads every directory under `gadgets/` (ADR 0018), so hello-world is present, and if enabled it starves bangs of its primary syntax.
+- Every debug build is affected: the dev discovery root loads every directory under `gadgets/` (ADR 35), so hello-world is present, and if enabled it starves bangs of its primary syntax.
 - A user who installs hello-world as a `.torchsnap` archive gets the conflict in a release build.
 
 ## Suggested fix

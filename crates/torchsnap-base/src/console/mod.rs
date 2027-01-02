@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Collection of log records for the dev console, held only while the
-//! console setting is on (ADR 0037).
+//! console setting is on (ADR 87).
 
 mod collector;
 mod detail;

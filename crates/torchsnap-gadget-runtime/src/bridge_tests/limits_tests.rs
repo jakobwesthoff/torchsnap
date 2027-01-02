@@ -48,7 +48,7 @@ fn looping_bridge() -> (Arc<WasmGadgetBridge>, Causes) {
 }
 
 /// A turn-off, an uninstall, an update and a quit give a gadget the same
-/// time (ADR 44), so a running call is waited for as long as a gadget may
+/// time (ADR 109), so a running call is waited for as long as a gadget may
 /// take to tear down.
 #[test]
 fn a_disable_waits_for_a_running_call_as_long_as_a_teardown_may_take() {

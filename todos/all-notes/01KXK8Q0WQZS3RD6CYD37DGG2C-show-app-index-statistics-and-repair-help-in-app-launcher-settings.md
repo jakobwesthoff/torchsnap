@@ -83,7 +83,7 @@ alone can silently break the index that app discovery depends on.
 
 ## Where it goes
 
-Settings pages are data (ADR 0015). The page is declared in
+Settings pages are data (ADR 28). The page is declared in
 `gadgets/app-torchsnap-launcher/manifest.toml`, and `FoundView` in
 `gadgets/app-torchsnap-launcher/src/lib.rs` draws the line below the button. The time
 display can join that line. A `note` item carries the help text.

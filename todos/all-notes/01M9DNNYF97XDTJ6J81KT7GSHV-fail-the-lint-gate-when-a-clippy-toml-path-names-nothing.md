@@ -20,7 +20,7 @@ afterwards.
 
 ## Why it matters
 
-The `disallowed-types` list of the app carries the ADR 0033 rule that
+The `disallowed-types` list of the app carries the ADR 93 rule that
 only `adapters/` may name a core handle (`GadgetHost`,
 `FileSettingsStore`, `IconCache` and others). Moving one of these types
 or its module silently drops that rule.

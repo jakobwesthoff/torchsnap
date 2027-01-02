@@ -145,7 +145,7 @@ impl WasmRuntime {
         // SAFETY: the callers pass a file of the compile cache, which the
         // app writes from `precompile`'s output for this engine config.
         // The bytes are not checked: whoever else can write there already
-        // runs code as the user (ADR 113).
+        // runs code as the user (ADR 184).
         unsafe { Component::deserialize_file(&self.engine, path) }
             .map_err(into_anyhow)
             .context("deserialize compiled component")

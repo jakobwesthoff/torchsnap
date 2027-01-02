@@ -18,8 +18,8 @@ Settings, so a clash between two gadgets is something the user resolves.
 ## Today
 
 - Search prefixes come from code: `Gadget::PREFIXES`, a list, reported by
-  `query.describe` (`gadgets/gadget-sdk/src/gadget.rs`; ADR 0047). A manifest
-  with `[gadget] prefixes` is refused (ADR 0047). A gadget can already
+  `query.describe` (`gadgets/gadget-sdk/src/gadget.rs`; ADR 121). A manifest
+  with `[gadget] prefixes` is refused (ADR 121). A gadget can already
   declare several search prefixes.
 - A view has at most one prefix, `View::PREFIX`
   (`gadgets/gadget-ui/src/view.rs`).
@@ -29,10 +29,10 @@ Settings, so a clash between two gadgets is something the user resolves.
 - The bundled gadgets' prefixes are a table in `gadgets/bundled.toml`,
   reserved whether or not those gadgets run. A gadget that does not ship may
   not claim a prefix that starts with a bundled one (`check_against_bundled`);
-  it is refused after its start and torn down (ADR 0047).
+  it is refused after its start and torn down (ADR 121).
 - Two running gadgets with the same prefix: `prefix_owners`
   (`crates/torchsnap-gadget-host/src/search/prefixes.rs`) gives it to a bundled gadget,
-  then to the one that started first (ADR 0044, "Prefixes"). The loser keeps
+  then to the one that started first (ADR 121). The loser keeps
   its other prefixes.
 - `claimed_prefixes` reads only the gadget's search prefixes and its views;
   no setting changes them.

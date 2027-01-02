@@ -2,7 +2,7 @@
 
 Torchsnap's clipboard on macOS and Linux: watch the clipboard, read the
 formats the clipboard history keeps, and write them back. It depends on
-no other `torchsnap-*` crate and on no GPUI crate (ADR 74).
+no other `torchsnap-*` crate and on no GPUI crate (ADR 164).
 `torchsnap-platform` wraps its backends in the service the app calls.
 
 ## How it works

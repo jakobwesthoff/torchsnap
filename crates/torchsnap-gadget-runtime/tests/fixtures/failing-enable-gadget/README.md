@@ -3,7 +3,7 @@
 Test-only WASM gadget whose guest `lifecycle::enable` returns `Err`. Used by
 the bridge tests in `crates/torchsnap-gadget-runtime/src/bridge_tests/`
 to drive the
-"guest enable() failed → bridge drops the instance" path (see ADR 0017).
+"guest enable() failed → bridge drops the instance" path (see ADR 34).
 
 ## How the failure surfaces
 

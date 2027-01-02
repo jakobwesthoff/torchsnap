@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # cargo-nextest runs the workspace's tests (ADR 0051); a prebuilt
+      # cargo-nextest runs the workspace's tests (ADR 130); a prebuilt
       # one here saves `just install` building it.
       - uses: taiki-e/install-action@v2
         with:
@@ -71,12 +71,12 @@ jobs:
 
       # Also installs the cargo-about version pinned in packaging/licences,
       # which `just bundle-smoke` uses to collect the Rust crates' licence
-      # texts (ADR 0042).
+      # texts (ADR 104).
       - run: just install
 
       # The macOS references do not hold here: the runner's macOS draws
       # the edges of glyphs differently from the Mac that made them.
-      # `visual` compares the Linux ones (ADR 73).
+      # `visual` compares the Linux ones (ADR 136).
       - run: just fullcycle
         env:
           NEXTEST_PROFILE: without-screenshots

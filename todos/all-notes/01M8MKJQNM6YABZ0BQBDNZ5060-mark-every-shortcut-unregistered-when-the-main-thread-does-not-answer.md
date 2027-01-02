@@ -30,7 +30,7 @@ What is lost: an unchanged key briefly shows "may not be registered" after a han
 
 ## Effort and risk
 
-Small. Check the reactor tests in `crates/torchsnap-gadget-host/src/shortcuts_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 0044 (run a gadget's calls on a lane) and `docs/gadget-host.md`, "Global shortcuts", whose last paragraph describes the unanswered case).
+Small. Check the reactor tests in `crates/torchsnap-gadget-host/src/shortcuts_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 96 (register global shortcuts again after a round whose outcome is unknown) and `docs/gadget-host.md`, "Global shortcuts", whose last paragraph describes the unanswered case).
 
 ## To assess
 

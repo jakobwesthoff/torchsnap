@@ -19,7 +19,7 @@ The log file of a packaged app keeps ten generations: the current file, `.1` as 
 - `compress_pending`, `compress_step`, `step` (lines 299-375) deflate the staging file 64 KiB at a time into a temp file, guard both names against planted links, rename the result to `.2.gz` and clean up after a failure. `open_file` picks up a staging file a previous run left.
 - `Renamer` (line 130) and `CompressionWatcher` (line 145) each have one production implementation and exist as test seams for failing renames and for looking at the compression between steps.
 - The writer loop (`writer_loop`, line 592) calls a compression step whenever its queue is empty.
-- ADR 0040 records the layout (lines 90-100).
+- ADR 99 records the layout.
 
 By default the file takes `warn` and `error` only (`crates/torchsnap-app/src/logging/log.rs`, module doc).
 
@@ -39,14 +39,14 @@ Not part of this finding but worth the same look: the stack budget of the same f
 
 ## Effort and risk
 
-Small to medium: `file_log.rs`, its tests, ADR 0040 (amendment), the user docs that name the files. At the first start after the change, old `.gz` generations stay on disk unless a one-time cleanup removes them; decide whether to remove them.
+Small to medium: `file_log.rs`, its tests, ADR 99 (amendment), the user docs that name the files. At the first start after the change, old `.gz` generations stay on disk unless a one-time cleanup removes them; decide whether to remove them.
 
 ## To assess
 
 - How much log does a real installation write per week at the default level? The `~/Library/Logs/Torchsnap/` of a real installation answers this.
-- Was the ten-file layout asked for (ADR 0040), or chosen by the implementer?
+- Was the ten-file layout asked for (ADR 99), or chosen by the implementer?
 
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium.
-- Holds. Add a one-time cleanup of old `.gz` generations. Open: whether the ten-file layout was asked for (ADR 0040); if it was, it stays. The ADR text does not say, so raise it when 01M8MJZV33J7B5ZVCX4VHE9EFH-evaluate-whether-warning-and-error-records-need-a-call-stack-at-all.md (call stacks on records) is evaluated.
+- Holds. Add a one-time cleanup of old `.gz` generations. Open: whether the ten-file layout was asked for (ADR 99); if it was, it stays. The ADR text does not say, so raise it when 01M8MJZV33J7B5ZVCX4VHE9EFH-evaluate-whether-warning-and-error-records-need-a-call-stack-at-all.md (call stacks on records) is evaluated.

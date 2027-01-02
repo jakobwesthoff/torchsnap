@@ -5,7 +5,7 @@
 # The files that go into the bundle of every platform: the mascot pack,
 # the licence texts and the acknowledgements.
 
-# The mascot pack `tools/bundle-app` copies into the bundle (ADR 0027).
+# The mascot pack `tools/bundle-app` copies into the bundle (ADR 67).
 # `packaging/macos/resources.manifest` names the same path.
 MASCOT_PACK := "target/mascot/mascots.pack"
 
@@ -15,7 +15,7 @@ stage-mascot-pack:
     tools/build-mascot-pack assets/mascot "{{ MASCOT_PACK }}"
 
 # The Rust crates' licence texts as one file, shipped as
-# `licenses/Rust-crates.txt` (ADR 0042). `packaging/macos/resources.manifest`
+# `licenses/Rust-crates.txt` (ADR 104). `packaging/macos/resources.manifest`
 # names the same path.
 RUST_LICENCES := "target/licences/rust-crates.txt"
 
@@ -58,7 +58,7 @@ stage-rust-licences:
     tools/generate-licences --out "{{ RUST_LICENCES }}" {{ if os() == "linux" { LINUX_LICENCE_ARGS } else { "" } }}
 
 # The notices and licence texts of the bundle as one file, shipped as
-# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0042).
+# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 105).
 # `packaging/macos/resources.manifest` names the same path. The separate
 # licence files ship as well.
 ACKNOWLEDGEMENTS := "target/acknowledgements/ACKNOWLEDGEMENTS.txt"

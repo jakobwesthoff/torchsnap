@@ -4,7 +4,7 @@
 
 //! The launcher as a borderless pop-up that AppKit places on the screen
 //! under the cursor and makes key without activating the app, so the app
-//! the user came from stays active (ADR 0011).
+//! the user came from stays active (ADR 2).
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSWindowAnimationBehavior, NSWindowButton};
@@ -46,7 +46,7 @@ impl OverlayWindow for MacPanelOverlay {
         let window = ns_window(window, "OverlayWindow::prepare")?;
         window.setHasShadow(false);
         // AppKit's default animation fades a closed window out over about
-        // 170 ms. The launcher is closed on every hide (ADR 0002), so it
+        // 170 ms. The launcher is closed on every hide (ADR 2), so it
         // would linger that long after each one.
         window.setAnimationBehavior(NSWindowAnimationBehavior::None);
         window.setHidesOnDeactivate(false);

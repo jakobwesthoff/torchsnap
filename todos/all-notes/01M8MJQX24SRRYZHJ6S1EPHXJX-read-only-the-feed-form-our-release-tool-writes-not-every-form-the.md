@@ -10,14 +10,14 @@ tags: [gpui-rewrite, review-finding, simplification, security]
 
 The update feed parser of `torchsnap-updates` was ported from `tauri-plugin-updater` and accepts every spelling that plugin accepted. Torchsnap's feed is written by one tool of this repository, `tools/release-feed`, in one form. The other forms are dead input: nothing produces them, and a feed that used them would be a mistake worth an error.
 
-## Changes a decision
+## What the ADR leaves open
 
-ADR 0025 (Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux) lists the checks of the client. Step 2 begins "The feed parses as the plugin parses it" and allows a leading `v` and "the static `platforms` form or the dynamic top-level one". Step 5 verifies the signature "as the plugin does it".
+ADR 60 (Check an update in a fixed order before anything installed is touched) lists the checks of the client. Its second check asks that the feed is readable and names a newer version, and its sixth that the signed version is the one in the feed. It does not say which spellings of a feed are readable. That decision stands in the code: `feed.rs` follows the plugin and takes a leading `v` and both forms, `platforms` and the top-level `url` and `signature`. `verify.rs` compares the versions as the plugin does.
 
 - What it wanted: the new client should accept every feed an installed 0.16 accepts, while the client was ported.
 - What it costs today: see "Why it is worth less than it costs".
 - What would be lost: a change of the feed's form would need a new client first.
-- The amending ADR would say: "The client reads the one form that `tools/release-feed` writes: `version` as semver without a `v`, and `platforms` with `darwin-<arch>` and `linux-<arch>`. What the release tools write stays readable for the installed releases that update through the Tauri plugin."
+- No ADR has to change, as ADR 60 leaves the spellings open. The rule goes into the module docs of `feed.rs`: the client reads the one form that `tools/release-feed` writes, `version` as semver without a `v`, and `platforms` with `darwin-<arch>` and `linux-<arch>`. What the release tools write stays readable for the installed releases that update through the Tauri plugin.
 
 ## Finding
 
@@ -27,7 +27,7 @@ ADR 0025 (Deliver updates through a signed feed on torchsnap.app, with an own cl
 - `Targets` (lines 84-87, `Dynamic` at 86) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (from line 176), which "serves every platform".
 - `Feed::decide` tries `darwin-<arch>-app` and then `darwin-<arch>` on a Mac. On Linux it tries `linux-<arch>` only (`UpdateTarget::feed_keys`, `target.rs`).
 
-`tools/release-feed` writes `version` as plain semver and `platforms` with the key `darwin-aarch64` (`PLATFORM`) and a `linux-<arch>` entry for each staged Linux build (`x86_64` and `aarch64`, ADR 0079), each with `url` and `signature`. `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.
+`tools/release-feed` writes `version` as plain semver and `platforms` with the key `darwin-aarch64` (`PLATFORM`) and a `linux-<arch>` entry for each staged Linux build (`x86_64` and `aarch64`, ADR 160), each with `url` and `signature`. `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.
 
 The module docs give the reason for the port: installed 0.16.x apps read the same feed with the plugin. That binds what `tools/release-feed` must write so the old apps can update. It does not bind what the new app must accept.
 

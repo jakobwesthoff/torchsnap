@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Manifest parse leniency silently hides author mistakes
 
-Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. ADR 0009 covers the other cases: unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
+Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. ADR 18 and ADR 38 cover the other cases: unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
 
 ## Problem
 
@@ -33,9 +33,9 @@ A manifest key the host does not know is treated in three ways today, depending 
 
 The warnings have their own channel with three consumers that each have to remember to print them: the host's loader (`crates/torchsnap-gadget-host/src/loading/loader.rs`), the author tool (`tools/cargo-torchsnap/src/lib.rs`, `build` and `bundle_built`) and the SDK's test harness (`start_from_with` in `gadgets/gadget-sdk/src/testing/driver.rs`).
 
-The reason for tolerating an unknown key was a manifest written for a newer host. That case is gone: a manifest that declares another `api` is judged by its header alone ("nothing past the header is read for it", `Manifest::parse`), and before 1.0 every minor is a hard cut (ADR 0026). So a manifest that reaches the full parse is for this host's API, and a key this host does not know in it is a typo.
+The reason for tolerating an unknown key was a manifest written for a newer host. That case is gone: a manifest that declares another `api` is judged by its header alone ("nothing past the header is read for it", `Manifest::parse`), and before 1.0 every minor is a hard cut (ADR 63). So a manifest that reaches the full parse is for this host's API, and a key this host does not know in it is a typo.
 
-Proposal: one rule for every table, refuse (`deny_unknown_fields`), with the key and the table named. Refuse a `max-size` past the cap with the cap named. Delete `unknown_keys`, `unknown_key_warnings`, `max_size_warning`, `max_size_past_the_cap` and the three consumers' printing. Item 1 of this todo is then solved by the same rule. ADR 0009 needs an amendment.
+Proposal: one rule for every table, refuse (`deny_unknown_fields`), with the key and the table named. Refuse a `max-size` past the cap with the cap named. Delete `unknown_keys`, `unknown_key_warnings`, `max_size_warning`, `max_size_past_the_cap` and the three consumers' printing. Item 1 of this todo is then solved by the same rule. ADR 18 needs an amendment.
 
 What would be lost: a gadget with a harmless extra key stops loading until its author removes the key, and a gadget that asks for more database than a later, lower cap allows stops loading instead of running with less. Both are author errors with a clear message.
 
@@ -46,4 +46,4 @@ To assess: does any bundled gadget or fixture carry a key that only warns today?
 Two more points for the proposal to refuse everywhere (and to refuse a `max-size` past the cap):
 
 - The warning depends on two hand-kept lists, `ROOT_KEYS` and `GADGET_KEYS` (`gadgets/gadget-manifest/src/lib.rs`), that must follow the field names of `Manifest` and `GadgetMeta` by hand. A field added without its list entry warns about a key the host does read. `deny_unknown_fields` removes the lists along with the warning.
-- The docs site's manifest page (https://docs.torchsnap.app/development/manifest/) explains the three policies to authors ("does not stop the gadget from loading ... Keys inside the other tables are not checked this way; `[permissions]` and `[settings-page]` refuse an unknown key"). With one rule it becomes one sentence. A table from the 0.11 model such as `[frontend]` (ADR 0035, build gadget UI from layout primitives) is then refused too, which the hard cut of ADR 0026 (every minor of the gadget API before 1.0 is a hard cut) allows; check the bundled manifests and the fixtures under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `gadgets/released-api/manifests/fixtures/` before switching.
+- The docs site's manifest page (https://docs.torchsnap.app/development/manifest/) explains the three policies to authors ("does not stop the gadget from loading ... Keys inside the other tables are not checked this way; `[permissions]` and `[settings-page]` refuse an unknown key"). With one rule it becomes one sentence. A table from the 0.11 model such as `[frontend]` (ADR 83, build gadget UI from layout primitives) is then refused too, which the hard cut of ADR 63 (every minor of the gadget API before 1.0 is a hard cut) allows; check the bundled manifests and the fixtures under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `gadgets/released-api/manifests/fixtures/` before switching.

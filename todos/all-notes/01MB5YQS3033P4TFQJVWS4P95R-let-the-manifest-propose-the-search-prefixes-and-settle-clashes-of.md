@@ -14,7 +14,7 @@ A gadget names its search prefixes, such as `=` for the calculator, in its code,
 
 **Prefixes**
 
-- They come from `Gadget::PREFIXES` and `View::PREFIX`, and a manifest with `[gadget] prefixes` is refused (ADR 0047, which gives no reason for choosing the code).
+- They come from `Gadget::PREFIXES` and `View::PREFIX`, and a manifest with `[gadget] prefixes` is refused (ADR 121, which gives no reason for choosing the code).
 - The prefixes of the bundled gadgets stand a second time in the table `[prefixes]` of `gadgets/bundled.toml`, so that the host can reserve them before those gadgets run. Tests keep both in step.
 - A gadget from elsewhere that claims a bundled prefix runs its start first and is refused afterwards.
 - The host knows no prefixes of a gadget that is off, so Settings cannot show them and the install review cannot warn of a clash.

@@ -127,7 +127,7 @@ Open questions for the design discussion:
   search, or a manual "grant access" button in Settings?
 - Decided on 2026-11-20: consent for a privileged host service is a
   manifest permission shown in the install review, for every gadget. The
-  permission for clipboard changes works this way (ADR 0120).
+  permission for clipboard changes works this way (ADR 191).
 
 ### Tests and docs (required before merge)
 

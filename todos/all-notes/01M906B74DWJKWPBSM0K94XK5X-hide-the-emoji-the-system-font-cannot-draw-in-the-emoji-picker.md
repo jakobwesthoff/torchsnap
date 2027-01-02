@@ -22,6 +22,6 @@ The host checks the system's emoji font, and the picker leaves out what the font
 
 ## Suggested approach
 
-On macOS CoreText says whether a font has glyphs for a string (`CTFontGetGlyphsForCharacters` for single code points; for a ZWJ sequence, whether a line lays it out as one glyph). A host call takes the gadget's emoji strings once per session and answers which ones the system draws; the picker drops the others from its catalogue. Windows needs the same check against its emoji font. Linux needs none, since the app draws emoji there from the font it ships, "Torchsnap Emoji" (ADR 0065), unless it prefers an installed font one day.
+On macOS CoreText says whether a font has glyphs for a string (`CTFontGetGlyphsForCharacters` for single code points; for a ZWJ sequence, whether a line lays it out as one glyph). A host call takes the gadget's emoji strings once per session and answers which ones the system draws; the picker drops the others from its catalogue. Windows needs the same check against its emoji font. Linux needs none, since the app draws emoji there from the font it ships, "Torchsnap Emoji" (ADR 150), unless it prefers an installed font one day.
 
 The shape of the call (a capability with its permission, or part of the gadget's environment) is settled with the implementation.

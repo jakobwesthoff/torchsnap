@@ -155,7 +155,7 @@ fn alerts_isolated(test_instance: &anyhow::Result<bool>) -> bool {
 }
 
 /// Sets how `application` starts, before its run loop does. On macOS that
-/// is the Accessory policy: no Dock icon and no menu bar (ADR 0004).
+/// is the Accessory policy: no Dock icon and no menu bar (ADR 5).
 /// `init` then shows the app as Regular for a moment so
 /// window managers attach to it. Elsewhere `application` starts as it is.
 /// Only macOS has an activation policy to hold back: on Linux, GPUI's
@@ -194,7 +194,7 @@ pub fn command_profile(home: &Path) -> CommandProfile {
 
 /// The platform crate's implementation for the system the app is built
 /// for. The app picks one by target here and nowhere else, for exactly
-/// macOS and Linux: it is not built for other systems (ADR 65).
+/// macOS and Linux: it is not built for other systems (ADR 151).
 #[cfg(target_os = "macos")]
 mod native {
     use std::path::{Path, PathBuf};

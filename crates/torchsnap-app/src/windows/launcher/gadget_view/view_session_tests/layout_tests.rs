@@ -30,7 +30,7 @@ fn lone_empty_state_view(actions: Actions<String>) -> Arc<ViewTree> {
 }
 
 // =========================================================
-// The view's height: its content's, at most the area (ADR 49)
+// The view's height: its content's, at most the area (ADR 127)
 // =========================================================
 
 /// `children` in a column whose root asks for the whole area.

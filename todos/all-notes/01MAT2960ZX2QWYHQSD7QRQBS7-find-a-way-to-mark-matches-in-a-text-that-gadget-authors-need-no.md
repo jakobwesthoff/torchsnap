@@ -16,7 +16,7 @@ A gadget marks the matched characters of a text with a list of UTF-16 offsets. W
 
 ## Today
 
-- The wire carries `highlights`, `title_highlights` and `subtitle_highlights`: strictly ascending UTF-16 code unit offsets, one per unit of each highlighted character. ADR 0050 describes them as the positions the host scores with. The unit was chosen for JavaScript string indexing, which is gone.
+- The wire carries `highlights`, `title_highlights` and `subtitle_highlights`: strictly ascending UTF-16 code unit offsets, one per unit of each highlighted character. The unit was chosen for JavaScript string indexing, which is gone.
 - `Matcher::highlights(shown)` in `gadgets/gadget-ui` answers the offsets for the exact string a row draws. A gadget that marks something else uses `highlight::chars` or `highlight::range`, or counts itself.
 - An author can pass offsets that belong to another text, such as the uncleaned title. The encoder drops offsets outside the text, the host refuses others as a bad value, and offsets that fit by chance mark the wrong characters.
 - `highlight_ranges` in `crates/torchsnap-ui/src/primitive/text.rs` turns the offsets into the byte ranges GPUI takes.
@@ -41,6 +41,6 @@ A first impression, not a decision: option 1 fits the wish best, since it needs 
 - The size and speed of option 1 for a long list, measured.
 - What the text field, copying and screen readers take from a text in pieces.
 
-A change needs a new version of the gadget API with a rebuild of all gadgets, an ADR that amends ADR 0050, `docs/spec/gadget-ui.md`, `CHANGELOG.md`, and in torchsnap-docs `development/search.mdx`, `development/ui-kit/text.mdx` and `collections.mdx`. The tree travels as JSON, so the check of the released API copy does not notice the change, and the version has to be raised by hand. The text field keeps its UTF-16 code, which the platform's text services require.
+A change needs a new version of the gadget API with a rebuild of all gadgets, an ADR that amends ADR 128, `docs/spec/gadget-ui.md`, `CHANGELOG.md`, and in torchsnap-docs `development/search.mdx`, `development/ui-kit/text.mdx` and `collections.mdx`. The tree travels as JSON, so the check of the released API copy does not notice the change, and the version has to be raised by hand. The text field keeps its UTF-16 code, which the platform's text services require.
 
 Effort: medium.

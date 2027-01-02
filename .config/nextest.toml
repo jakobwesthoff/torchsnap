@@ -1,4 +1,4 @@
-# The settings of cargo-nextest for the root workspace (ADR 0051).
+# The settings of cargo-nextest for the root workspace (ADR 130).
 
 # The screenshot tests: every story of `torchsnap-ui`'s `visual` test
 # executable and the window scenes of `torchsnap-app`
@@ -23,7 +23,7 @@ priority = 100
 
 # The profile for a machine that cannot hold the references: it leaves
 # the screenshot tests out. CI uses it on macOS, where the runner draws
-# glyph edges differently from the Mac that made the references (ADR 73).
+# glyph edges differently from the Mac that made the references (ADR 136).
 # `tools/nextest run --profile without-screenshots ...`
 [profile.without-screenshots]
 default-filter = 'not (binary(visual) | test(screenshots) | test(under_a_parent))'

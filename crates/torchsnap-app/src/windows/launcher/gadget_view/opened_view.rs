@@ -562,7 +562,7 @@ impl OpenedView {
     }
 
     /// Whether running the selected stop at `now` is held back, as what it
-    /// shows may have changed under the user's key (the dwell, ADR 5). Only a
+    /// shows may have changed under the user's key (the dwell, ADR 7). Only a
     /// change the user did not cause counts: an update the gadget made on
     /// its own, less than [`CHANGE_DELAY`] ago, with no input of
     /// theirs since. It holds while the selected stop reads or runs

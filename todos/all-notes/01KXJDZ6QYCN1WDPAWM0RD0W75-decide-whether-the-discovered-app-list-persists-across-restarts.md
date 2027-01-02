@@ -52,16 +52,17 @@ Consequences of the partial result:
 
 ## Proposal to evaluate
 
-Persist the last-known-good application list across restarts (the
-gadget API has file and SQL storage, see ADR 0010), serve it immediately at startup, and reconcile with live
-discovery once results arrive. Possibly attach a lifetime or TTL to the
-persisted list.
+Persist the last-known-good application list across restarts in the
+gadget's SQL database (ADR 19), serve it immediately at startup, and
+reconcile with live discovery once results arrive. Possibly attach a
+lifetime or TTL to the persisted list.
 
 ## Open questions
 
 - Do we want persistence at all, or is fixing startup readiness alone
   (see the related options below) sufficient?
-- Storage form: the gadget's SQL storage or a file in its home.
+- Storage form: which tables the list takes in the gadget's database. A
+  file is no option, as a gadget cannot write files.
 - Lifetime semantics: a hard TTL after which the persisted list is
   discarded, or stale-while-revalidate (always serve, replace when a
   trusted discovery completes)?

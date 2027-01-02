@@ -9,7 +9,7 @@ tags: [security]
 
 A gadget's id comes from the manifest inside its archive, and uninstalling looks for the file by that id. A hand-placed `old-id.torchsnap` that holds the id `new-id` therefore loads and cannot be uninstalled for good. Placing it needs same-user write access to the app data directory, so the impact is low, and it is a correctness and robustness gap.
 
-The id itself is checked: the loader refuses a gadget of the User root under the id of a bundled gadget, whether or not the bundled copy loads, and under the old id of a renamed gadget (`check_allowed` in `crates/torchsnap-gadget-host/src/loading/loader.rs`, ADR 0072).
+The id itself is checked: the loader refuses a gadget of the User root under the id of a bundled gadget, whether or not the bundled copy loads, and under the old id of a renamed gadget (`check_allowed` in `crates/torchsnap-gadget-host/src/loading/loader.rs`, ADR 163).
 
 ## Problem
 

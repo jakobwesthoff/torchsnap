@@ -10,7 +10,7 @@ When an image file (PNG, JPEG and so on) is copied in Finder, macOS puts the fil
 
 ## Current behaviour
 
-The gadget stores every format of a copy, so a Finder copy holds `files` (the paths) and `image` (the file-type icon) side by side, and pasting the entry restores both as Finder offered them. `files` ranks above `image` (`Excerpt::primary_format` and `describe` in `gadgets/app-torchsnap-clipboard-manager/src/describe.rs`), so the list row names the files. The detail pane shows a file icon beside the paths (`src/detail.rs` of the gadget) and not the stored picture, and a files entry gets no preview (`src/record.rs`, ADR 134).
+The gadget stores every format of a copy, so a Finder copy holds `files` (the paths) and `image` (the file-type icon) side by side, and pasting the entry restores both as Finder offered them. `files` ranks above `image` (`Excerpt::primary_format` and `describe` in `gadgets/app-torchsnap-clipboard-manager/src/describe.rs`), so the list row names the files. The detail pane shows a file icon beside the paths (`src/detail.rs` of the gadget) and not the stored picture, and a files entry gets no preview (`src/record.rs`, ADR 205).
 
 ## Proposal
 

@@ -18,11 +18,11 @@ later (2026-12-11) whether Torchsnap can prevent it.
 
 - The launcher opens as a GPUI `WindowKind::Dialog` without a parent:
   `DialogOverlay` on Wayland (`crates/torchsnap-platform/src/linux/overlay.rs`,
-  ADR 0068) and `X11Overlay` on X11
-  (`crates/torchsnap-platform/src/linux/x11_overlay.rs`, ADR 0068). On
+  ADR 158) and `X11Overlay` on X11
+  (`crates/torchsnap-platform/src/linux/x11_overlay.rs`, ADR 158). On
   X11, `gpui_platform_linux` 0.3.0 sets `_NET_WM_WINDOW_TYPE_DIALOG` for
   it (`src/linux/x11/window.rs`), and the window managers tried
-  give such a dialog a taskbar entry. The VM checks of ADR 0068 still saw
+  give such a dialog a taskbar entry. The VM checks of ADR 158 still saw
   the entry with client decorations.
 - Not checked on GNOME: GNOME has no taskbar by default, but the dash
   and the overview may still list the window.

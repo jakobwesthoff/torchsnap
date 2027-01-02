@@ -10,7 +10,7 @@
 // of each kind. The check of `open` for a recent user action
 // is here, as for the opener.
 //
-// A list is a request (ADR 44): a scan of the system can take
+// A list is a request (ADR 108): a scan of the system can take
 // longer than a guest call may run. It follows no user action
 // and lends no stamp. An open blocks like a call of the
 // opener.

@@ -5,7 +5,7 @@
 //! Where the launcher window goes, in AppKit's global coordinates (points,
 //! origin at the bottom left of the primary screen, y growing upwards).
 //!
-//! The rule (ADR 0011):
+//! The rule (ADR 22):
 //! the window centred horizontally on the work area of the screen under
 //! the cursor (which the macOS overlay's `work_area` picks), the card's top
 //! edge a quarter of the work area's height below the work area's top, but

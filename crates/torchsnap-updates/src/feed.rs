@@ -18,7 +18,7 @@
 //!   and as `linux-<arch>` on Linux (see [`UpdateTarget`]).
 //! - Only a newer release needs an entry for this platform.
 //!
-//! `min_macos` is Torchsnap's own field (ADR 0025): a newer release that
+//! `min_macos` is Torchsnap's own field (ADR 60): a newer release that
 //! needs a newer macOS is reported, never offered. The plugin ignores
 //! it.
 

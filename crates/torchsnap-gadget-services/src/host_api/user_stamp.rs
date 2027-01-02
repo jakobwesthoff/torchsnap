@@ -27,7 +27,7 @@ impl UserStamp {
     pub const TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
     /// How long after an interaction a gadget may open a URL or a path,
-    /// reveal a path or write to the clipboard (ADR 77).
+    /// reveal a path or write to the clipboard (ADR 169).
     pub const ACTIVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
 
     pub fn is_alive(&self, now: std::time::Instant) -> bool {

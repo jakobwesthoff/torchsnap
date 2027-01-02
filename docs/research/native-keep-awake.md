@@ -262,7 +262,7 @@ makes up no tick that fell into sleep, so a tick due while the Mac sleeps
 is skipped. The cron scheduler this section first examined (at `82df0c9`,
 `scheduler_loop` in `src-tauri/src/wasm/bridge.rs`, read wall time once
 per iteration and waited with `tokio::time::sleep`) skipped such fires the
-same way and is gone from the manifest since ADR 0056. The session timer
+same way and is gone from the manifest since ADR 137. The session timer
 counts wall time (section 9).
 
 ---
@@ -371,8 +371,8 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | # | Compartment | What it needs | Platform-specific | Can a WASM gadget do it today? |
 |---|---|---|---|---|
 | C1 | Wake lock | Acquire and release a "system" or "display" level with a reason string | Yes (section 3, 5) | No host API |
-| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0056; the cron schedules of ADR 0016 are gone) |
-| C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0017); host must own release |
+| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 137) |
+| C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 34); host must own release |
 | C4 | Status | Active, level, remaining, kind | Partly (OS-timed remaining time on macOS) | Only through a host API |
 | C5 | Mode change | Switch display level inside a running session | Release and re-acquire, or two locks | Through C1 |
 | C6 | Activity simulation (jiggle) | Idle detection, periodic synthetic input, the OS permission flow | Yes (section 4) | No host API; no sub-minute timers |
@@ -401,31 +401,30 @@ does not block them later.
   permission parser, `wasm/bridge.rs`,
   `crates/torchsnap-gadget-host/src/capabilities.rs`,
   `wasm/interface_gate.rs`, the SDK, test fixtures,
-  the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/) and an ADR (ADR 0019 calls each new WIT
+  the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/) and an ADR (ADR 39 calls each new WIT
   interface "an ADR-worthy decision"). A WIT `resource` with host-side
   state also needs a `with:` mapping in `wasm/bindings.rs` and, if its
   handles are tracked, a list on `GadgetState` in `wasm/runtime/state.rs`
   (as `sql_handle_reps`). New interfaces are gated by default.
 - A WASM instance lives from `enable()` to `disable()`. Disable drops the
-  store and all guest state (ADR 0017, `bridge.rs` disable path).
+  store and all guest state (ADR 34, `bridge.rs` disable path).
 - A failed guest call poisons the component: wasmtime 49 marks the store as
   trapped, and every later call fails with `Trap::CannotEnterComponent`.
   The bridge tears the instance down at once and the host turns the gadget
-  off (ADR 0012); the guest's `disable()` does not run on that instance.
+  off (ADR 186); the guest's `disable()` does not run on that instance.
 - `clear_caps` (`wasm/runtime/instance.rs`) is the only cleanup hook that
   runs synchronously at disable before the store is freed, and it only
   knows SQL handles. The host's resource `drop` (when the guest drops a
   handle) and dropping the store's `ResourceTable` also release resource
   entries. The only WIT `resource` today is `sql-storage.sql-handle`.
 - A WASM gadget's `Sub::every` timer runs at 50 ms at the shortest
-  (ADR 0056; the cron schedules with their one-minute minimum, ADR 0016,
-  are gone), and a gadget cannot push to the UI on its own.
+  (ADR 137), and a gadget cannot push to the UI on its own.
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.
 - The decision log of `docs/strategy/Selfcontained-Gadget-System.md` (at
   `82df0c9`, row of 2026-04-05) keeps gadgets native
   when they need "deep platform APIs or host operations", and plans to
   remove the native gadget system once the rest is converted.
-- Platform code follows ADR 0002: a trait per concern under
+- Platform code at `82df0c9` has a trait per concern under
   `src-tauri/src/platform/`, a `macos/` and a `fallback/` implementation,
   `Platform*` aliases in `platform/mod.rs`.
 
@@ -474,7 +473,7 @@ gadget (WASM)        launcher logic, session policy, holds wake-lock handle
 caps/power.rs        WakeLockService: per-gadget lock table, deadlines,
                      release on drop / disable / trap / exit
    │
-platform/            PowerManagement trait (ADR 0002)
+platform/            PowerManagement trait
    ├─ macos/         IOPMAssertionCreateWithDescription / Release
    └─ fallback/      every call returns Unsupported
 ```
@@ -498,8 +497,8 @@ platform/            PowerManagement trait (ADR 0002)
   the store drop all release it without a new list), or the service tracks
   handle reps like `sql_handle_reps`.
 - Release on trap (proposal): when a guest call fails, the service
-  releases that gadget's locks, or the host turns the gadget off (which ADR
-  0012 has it do, section 7.1). A bounded
+  releases that gadget's locks, or the host turns the gadget off (which
+  ADR 186 has it do, section 7.1). A bounded
   OS timeout on macOS is a second safety net, with the same sleep caveat.
   Without one of these, a trapped gadget's infinite lock stays held with no
   launcher entry to end it until the gadget is disabled or Torchsnap quits
@@ -642,7 +641,7 @@ Still open:
 
 - Torchsnap at `82df0c9`: `gadgets/awake/`, `src-tauri/src/wasm/`,
   `src-tauri/src/caps/`, `src-tauri/src/platform/`,
-  `src-tauri/Entitlements.plist`, ADRs 0002, 0016, 0017, 0019,
+  `src-tauri/Entitlements.plist`, `docs/adr/`,
   `docs/strategy/Selfcontained-Gadget-System.md`.
 - wasmtime 49.0.0 sources (`src/runtime/component/func.rs`,
   `src/runtime/component/store.rs`).

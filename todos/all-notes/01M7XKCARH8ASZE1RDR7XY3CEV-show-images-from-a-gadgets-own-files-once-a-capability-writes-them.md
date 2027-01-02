@@ -26,10 +26,10 @@ Refused: a symlink inside `files/`, a path that reaches `sql/storage.sqlite3` th
 
 ## Decisions
 
-- Decided 2026-11-20: the file source and the `files/` root are not built with these launcher views, since nothing can write files there. ADR 0048, "Draw large collections, grids, details and images in launcher views", names the source as deferred until a capability writes gadget files.
+- Decided 2026-11-20: the file source and the `files/` root are not built with these launcher views, since nothing can write files there. ADR 123, "Draw images in a view from bytes the gadget sends or ships", names the source as deferred until a capability writes gadget files.
 
 ## Revisit when
 
-First ask whether the source is still wanted: a gadget can show a picture it keeps as a blob (`ImageSource::Blob`, ADR 0121).
+First ask whether the source is still wanted: a gadget can show a picture it keeps as a blob (`ImageSource::Blob`, ADR 192).
 
 A capability lets a WASM gadget write files into its own data directory.

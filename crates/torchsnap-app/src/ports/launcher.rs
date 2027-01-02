@@ -117,7 +117,7 @@ impl SourcedEntry {
     }
 }
 
-/// The one gadget-drawn view above the rows (ADR 0035). It is a stop of
+/// The one gadget-drawn view above the rows (ADR 84). It is a stop of
 /// the selection like a row, with its own actions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineView {

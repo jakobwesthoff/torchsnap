@@ -168,9 +168,9 @@ pub struct Launcher {
     pub(super) searching: bool,
     pub(super) search: Option<ActiveSearch>,
     /// The footer's line in place of the hints: an error for the last
-    /// action that did not run to an end, `<title>: <sentence>` (ADR
-    /// 0006), a view's trouble, or a gadget's message; a warning for a key press
-    /// that was dropped because what it meant had just changed.
+    /// action that did not run to an end, `<title>: <sentence>`
+    /// (ADR 216), a view's trouble, or a gadget's message; a warning for a key
+    /// press that was dropped because what it meant had just changed.
     pub(super) footer_line: Option<FooterLine>,
     /// When a refresh last changed the row that is selected, so an Enter
     /// meant for the old row does not run the new one.

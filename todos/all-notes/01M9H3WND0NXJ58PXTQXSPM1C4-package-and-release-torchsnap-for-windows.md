@@ -9,7 +9,7 @@ tags: [windows]
 ---
 # Package and release Torchsnap for Windows
 
-Torchsnap is packaged for macOS (`packaging/macos/`, `just/macos.just`, `tools/bundle-app`, `tools/verify-bundle`, `tools/build-dmg`, `tools/notarize`) and for Linux (`packaging/linux/`, `just/linux.just`, ADR 70). `just/bundle.just` gathers the resources both share. Nothing exists for Windows. The release is a local run of `just release-build` and `just release-publish` (ADR 0024). `packaging/helpers.toml` lists the helper executables with a code signing identifier each, a macOS notion.
+Torchsnap is packaged for macOS (`packaging/macos/`, `just/macos.just`, `tools/bundle-app`, `tools/verify-bundle`, `tools/build-dmg`, `tools/notarize`) and for Linux (`packaging/linux/`, `just/linux.just`, ADR 160). `just/bundle.just` gathers the resources both share. Nothing exists for Windows. The release is a local run of `just release-build` and `just release-publish` (ADR 52). `packaging/helpers.toml` lists the helper executables with a code signing identifier each, a macOS notion.
 
 ## What Windows needs
 

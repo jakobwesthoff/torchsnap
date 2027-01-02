@@ -310,7 +310,7 @@ async fn handle_connection(
                 // thread (`on_main_thread`) or while waiting for an
                 // answer. On the blocking pool such a wait holds none of
                 // the runtime's workers, which async commands such as the
-                // launcher's search run on (ADR 32).
+                // launcher's search run on (ADR 91).
                 let registry = Arc::clone(&registry);
                 let host = Arc::clone(&host);
                 let dispatched = torchsnap_base::runtime::spawn_blocking(move || {

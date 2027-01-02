@@ -13,9 +13,9 @@ The image pool protects the app from a picture whose decode never ends. To keep 
 ## Finding
 
 - `crates/torchsnap-gadget-services/src/images/image_pool.rs` (1117 lines) and `image_pool_tests.rs` (1544 lines): `GADGET_PLACES` (2), `MAX_WAITING_PER_SOURCE` (8), `MAX_PENDING` (64), `MAX_HUNG` (6), `HUNG_THRESHOLD` (15 s), `START_GRACE` (2 s), `DecodeSource` with per-source queues, `ImageDecodeError::TimedOut { hung }`, the replacement threads, `check_overdue`, `places_freed`, `watch_gadget` with the `Pictures` notes `ONE_PICTURE_HANGS`, `TWO_PICTURES_HANG`, `PICTURES_HUNG_ENDED`, and a `PoolClock` for tests.
-- A gadget's picture transforms (ADR 133) run on the same pool, in the gadget's share: `crates/torchsnap-gadget-services/src/images/transform_job.rs`, `transform_on`, called from `crates/torchsnap-gadget-runtime/src/runtime/host/images.rs`. Their sources may have 16384 pixels a side, 64 megapixels and 256 MiB of decoded pixels, and on a slow computer a large one can decode for more than 15 s; the pool then counts it as hanging.
+- A gadget's picture transforms (ADR 204) run on the same pool, in the gadget's share: `crates/torchsnap-gadget-services/src/images/transform_job.rs`, `transform_on`, called from `crates/torchsnap-gadget-runtime/src/runtime/host/images.rs`. Their sources may have 16384 pixels a side, 64 megapixels and 256 MiB of decoded pixels, and on a slow computer a large one can decode for more than 15 s; the pool then counts it as hanging.
 - Callers that carry the model further: `crates/torchsnap-app/src/bridge/call.rs` (around 251-293: `places_freed`, `check_overdue`), `services/decode_job.rs` (`JobProbe`), `services/launcher_jobs.rs`, `models/gadgets.rs`, `test_support/gate.rs` (holds `MAX_PENDING` jobs), `crates/torchsnap-gadget-services/src/network/website_metadata/favicon_store.rs` (its own `DECODE_TIMEOUT` and stall handling, "never decoded again in the process"), `crates/torchsnap-gadget-host/src/lifecycle/slot.rs` (`apply_queued`) and `lifecycle/start_stop.rs` (`start_anew`) (the pool is handed into the start records).
-- ADR 0039 (run gadget, untrusted-input and opener calls on core's blocking pools), "The image pool" and the icon and favicon paragraphs (lines 84-147) and Consequences (153-175): roughly 90 lines that describe the shares, the grace, the replacements and the two notes.
+- ADR 95 (decode untrusted pictures on a pool of their own that gives up a hung decoder): roughly 90 lines that describe the shares, the grace, the replacements and the two notes.
 
 ## Why it is worth less than it costs
 
@@ -31,7 +31,7 @@ What is lost: a gadget with one bad picture shows no pictures at all until it re
 
 ## Effort and risk
 
-Medium: the pool's tests are large and pin the current states. Check the launcher's and Settings' icon paths and the favicon store, the `Pictures` host note, and ADR 0039 (run gadget, untrusted-input and opener calls on core's blocking pools; amend with a new ADR). The app-side queue in the related todo should be decided together, since both change what a refusal means.
+Medium: the pool's tests are large and pin the current states. Check the launcher's and Settings' icon paths and the favicon store, the `Pictures` host note, and ADR 95 (decode untrusted pictures on a pool of their own that gives up a hung decoder; amend with a new ADR). The app-side queue in the related todo should be decided together, since both change what a refusal means.
 
 ## To assess
 
@@ -43,7 +43,7 @@ Medium: the pool's tests are large and pin the current states. Check the launche
 
 - Verdict: refine. Effort: medium.
 - Two views: one refuses a source after one overdue decode, the other asks whether a hung state is needed at all. The second view is stronger as the first step: measure the worst decode the limits allow, as proposed. If it stays far below 15 s, a plain pool with a semaphore and the waiters' deadline is enough; if not, the per-source refusal is the middle.
-- The measurement has to include the picture transforms of gadgets: ADR 133 accepts that a large one passes 15 s on a slow computer. A refusal per source then has to spare them, or a slow computer loses a gadget's pictures without any fault.
+- The measurement has to include the picture transforms of gadgets: ADR 204 accepts that a large one passes 15 s on a slow computer. A refusal per source then has to spare them, or a slow computer loses a gadget's pictures without any fault.
 - Do together with 01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md; if 01M8MKFYYFBJXYK3JAQAN64Y3S-reconsider-refusing-svg-pictures-from-outside-the-app-instead-of.md removes untrusted SVG, the worst case shrinks further.
 
 ## Relations

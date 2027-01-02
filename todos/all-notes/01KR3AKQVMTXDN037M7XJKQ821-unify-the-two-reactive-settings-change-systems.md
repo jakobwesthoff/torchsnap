@@ -19,7 +19,7 @@ Settings changes flow through two separate reactive pathways, both fed by one di
 
 2. **`CoalescingDispatcher`**: per-gadget queue behind one mutex
    for gadget `setting_changed()` callbacks. The caller that finds no drain
-   running drains the queue, one handler per slot (ADR 0013 fixed the lost
+   running drains the queue, one handler per slot (ADR 25 fixed the lost
    wakeup there). Has its own dedup
    logic (same key = latest value; different keys = preserve
    chronological ordering).
@@ -60,7 +60,7 @@ change therefore passes two coalescing layers.
 
 A unified bus has to keep what the dispatcher does beyond coalescing:
 it orders the `Enabled` switch against the gadget's own settings and
-serializes start and disable per slot (ADR 0013). The lane only exists
+serializes start and disable per slot (ADR 25). The lane only exists
 while a WASM gadget runs.
 
 ## Target shape

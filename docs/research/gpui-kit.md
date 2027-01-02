@@ -239,7 +239,7 @@ The verdict changes when one of these happens:
 
 We looked at the Kit twice in November 2026. On the 15th we ported a few
 components to version 0.8.1 as a trial, and on the 24th we reviewed version
-0.11.0. We decided against it (ADR 33). These were the reasons:
+0.11.0. We decided against it (ADR 78). These were the reasons:
 
 | Reason in November | Today |
 |---|---|
@@ -252,10 +252,9 @@ components to version 0.8.1 as a trial, and on the 24th we reviewed version
 
 The trial also moved the search input to the Kit. Our part shrank from 1,109 to
 about 240 lines, but keys had to be bound again, pasting needed a hook, and the
-placeholder's colour could not be matched. ADR 33 names neither of the two gaps
-of section 2.
+placeholder's colour could not be matched.
 
-The decision in ADR 33 stays as it is.
+The decision in ADR 78 stays as it is.
 
 ## 10. Not checked
 

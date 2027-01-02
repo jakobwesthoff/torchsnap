@@ -1207,7 +1207,7 @@ pub(super) fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestCo
 }
 
 // =========================================================
-// The view's height: its content's, at most the area (ADR 49)
+// The view's height: its content's, at most the area (ADR 127)
 // =========================================================
 
 /// The greatest height of the view's area: a full page of result rows.

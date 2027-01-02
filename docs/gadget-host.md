@@ -508,7 +508,7 @@ skipped.
 
 The host never cancels a search. A gadget's call can't be stopped halfway
 without losing the gadget: a call that the host stops poisons the
-component's store and ends the instance (ADR 45). So an older search runs
+component's store and ends the instance (ADR 111). So an older search runs
 to its end, and the newer one keeps its rows apart by generation.
 
 `CurrentSearch` drops its rows and its inline view for their old
@@ -608,7 +608,7 @@ checks in the host imports.
 
 Without a recent stamp the call fails with `denied`, and the gadget's console
 gets a warning. A timer, a sleep, a setting change and a copy have no
-stamp, so a gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 77).
+stamp, so a gadget can't open browser tabs or quit Torchsnap while nobody uses it (ADR 169).
 
 ### Dark mode
 
@@ -624,7 +624,7 @@ same gadget with `busy`.
 > [!NOTE]
 > Setting dark mode is the exception to the 30 seconds above. It needs the
 > permission but no user action, so a gadget can switch by the time of day
-> (ADR 103).
+> (ADR 179).
 
 ### Pictures
 
@@ -639,7 +639,7 @@ gadget's lane.
 
 A turn-off of the gadget ends the wait for a transformation. A job that no
 thread has taken never runs. A running one stops before its next step, but a
-decode or an encode that has begun runs to its end (ADR 133).
+decode or an encode that has begun runs to its end (ADR 204).
 
 ### Applications and settings panes
 
@@ -652,7 +652,7 @@ A list is a request, as a system action is. Each one reads the system again,
 and one gadget can have one list of each kind under way. The answer comes
 before the icons are drawn. A row shows a glyph until its picture is there,
 and each picture that arrives has the host match the catalog the gadget
-published again (ADR 104).
+published again (ADR 180).
 
 The gadget gets no system name to act on. Each entry has an `id`, a hash of
 the system's name for it, and a reference for its icon. `PlatformLaunchables`

@@ -10,7 +10,7 @@
 // of each action and whether the computer offers it. The check
 // for a recent user action is here, as for the opener.
 //
-// A start is a request (ADR 44): the action may wait for the
+// A start is a request (ADR 108): the action may wait for the
 // user's consent for longer than a guest call may run.
 // =========================================================
 

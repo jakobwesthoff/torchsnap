@@ -569,7 +569,7 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {
-        // The host's CoalescingDispatcher (ADR 0013) has
+        // The host's CoalescingDispatcher (ADR 25) has
         // already deduplicated rapid same-key writes by the
         // time we get here. Re-encode the JSON value as a
         // string for the WIT crossing — same encoding as
@@ -598,7 +598,7 @@ impl Gadget for WasmGadgetBridge {
         });
     }
 
-    /// Sends the press to the guest's `gadget-events.update` (ADR 15) and
+    /// Sends the press to the guest's `gadget-events.update` (ADR 208) and
     /// returns the effects it answers with.
     fn handle_shortcut(
         &self,

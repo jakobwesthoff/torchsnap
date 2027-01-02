@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The developer console window (ADR 0037).
+//! The developer console window (ADR 87).
 //!
 //! A column: two toolbar rows of fixed height, then the list, which takes
 //! the rest. A row shows its whole line, and a record with details expands

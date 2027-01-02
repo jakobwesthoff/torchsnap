@@ -9,7 +9,7 @@ tags: [simplification, cleanup]
 ---
 # Merge the trait Gadget, the bridge and CapRequest into one shape for WASM gadgets
 
-The host still talks to a gadget through shapes that were made for two kinds of gadgets: native ones, compiled into the app, and WASM components. Only WASM gadgets are left (ADR 0123), so these shapes can become one, made for WASM gadgets alone. Three analyses of 2026-12-31 looked for what native gadgets left behind and found the two parts below.
+The host still talks to a gadget through shapes that were made for two kinds of gadgets: native ones, compiled into the app, and WASM components. Only WASM gadgets are left (ADR 197), so these shapes can become one, made for WASM gadgets alone. Three analyses of 2026-12-31 looked for what native gadgets left behind and found the two parts below.
 
 ## Decisions
 
@@ -41,7 +41,7 @@ One function in the bridge writes the list from the manifest, and `build_provisi
 3. Does this happen together with the one run state of a gadget? Its variant D splits the same trait.
 4. Before version 1.0 or after it?
 
-The result needs a new ADR, as ADR 0123 keeps the trait.
+The result needs a new ADR, as ADR 197 keeps the trait.
 
 ## Relations
 

@@ -18,8 +18,8 @@ which translates into compiled-code RAM. Independent of binary size,
 each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
-are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 63). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
-only the component model, `Strategy::Cranelift` (ADR 17),
+are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 147). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
+only the component model, `Strategy::Cranelift` (ADR 33),
 `wasm_wide_arithmetic(true)`, `epoch_interruption(true)` and
 `wasm_backtrace_details(Disable)`; wasmtime is 52 with
 `default-features = false` and the features `async`, `component-model` and
@@ -101,7 +101,7 @@ Default: enabled. Confirm explicitly that it is on. It copy-on-
 write maps the initial memory image from the precompiled artifact
 on disk, so multiple instances of the same gadget share pages.
 Particularly relevant given the existing on-disk compile cache
-(`CachedComponent`, ADR 0017). Verify:
+(`CachedComponent`, ADR 33). Verify:
 
 ```rust
 debug_assert!(config.memory_init_cow_enabled()); // pseudo: check actual API
@@ -121,7 +121,7 @@ config.cranelift_opt_level(wasmtime::OptLevel::SpeedAndSize);
 ```
 
 This knob configures the Cranelift backend, which `engine_config()`
-selects (ADR 17). ADR 0017 records that under Cranelift, without the
+selects (ADR 33). In an older measurement under Cranelift, without the
 file-backed cache, dropping to `OptLevel::None` moved idle RSS only from
 242.4 MB to 227.5 MB. The knob moves the engine hash, so it belongs in
 `engine_config()`.
@@ -135,7 +135,7 @@ change without profile data.
 ### `epoch_interruption` / `consume_fuel`
 
 `epoch_interruption` is on and relied on: the call deadline and
-the cut of a call when a gadget is turned off (ADR 0044) both work
+the cut of a call when a gadget is turned off (ADR 109) both work
 through the epoch. `consume_fuel` is off (the store's hostcall fuel,
 `set_hostcall_fuel`, is a different setting that bounds what one lift
 copies). Nothing to change here; keep `consume_fuel` off explicitly if
@@ -189,7 +189,7 @@ on `wasm32-wasip2`.
   are worth doing. Order: do the binary-size work first (it
   multiplies through every running instance), then revisit this
   with smaller modules in hand to recompute the RAM floor.
-- ADR 0017: file-backed WASM compile cache, which interacts
+- ADR 33: file-backed WASM compile cache, which interacts
   with `memory_init_cow`.
 
 ## Relations

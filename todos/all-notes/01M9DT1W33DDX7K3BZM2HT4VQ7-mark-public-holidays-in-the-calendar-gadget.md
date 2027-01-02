@@ -65,7 +65,7 @@ nothing that Python `holidays` or Jollyday lack under MIT or Apache.
   regenerate, review and release, because the year window must move.
   German names exist for 8 of 250 countries only.
 - **C, a network API (Nager, OpenHolidays):** always current, 0 KB, but
-  needs `permissions.http` (ADR 0020), a cache and offline behaviour,
+  needs `permissions.http` (ADR 42), a cache and offline behaviour,
   and sends IP, country and year to a third party. It goes against the aim of not talking to the system.
 
 ## Assessment (2026-12-09, not decided)

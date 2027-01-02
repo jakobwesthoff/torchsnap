@@ -53,7 +53,7 @@
   `just lint`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
-- The crates of the root workspace keep their direction (ADR 0033, 0086):
+- The crates of the root workspace keep their direction (ADR 77):
   `crates/torchsnap-architecture/` checks which crate may
   depend on which and which modules of the app may name which.
 - `mod.rs` and the `lib.rs` of a library crate hold docs, `mod` and `use`
@@ -105,7 +105,7 @@ their assets, and commit messages.
 
 | Bad | Good |
 |---|---|
-| `held back (R3's dwell)` | `held back (the dwell, ADR 5)` |
+| `held back (R3's dwell)` | `held back (the dwell, ADR 7)` |
 | `The ratios pin the decision (asqr round 144)` | `The ratios are pinned, so a palette change shows here` |
 | `Jakob, round 131: not now, keep it for later` | `Decided: not now, as no gadget needs it yet` |
 | `Found by a reviewer: the file is read twice` | `The file is read twice` |
@@ -150,23 +150,23 @@ config.
 
 - Every gadget we release is a WASM component. We ship no native gadget, which
   is one whose code is compiled into the app. When a gadget needs something the
-  gadget API cannot do yet, extend the API (ADR 0128).
+  gadget API cannot do yet, extend the API (ADR 197).
 - Build with plain `cargo build --release` in `gadgets/`;
   `gadgets/.cargo/config.toml` sets the default target `wasm32-wasip2`.
   `cargo-component` is not used; do not add it or recipes that need it.
 - `wit_bindgen::generate!` lives in `gadgets/gadget-sdk/`. Gadgets use
   `use torchsnap_gadget_sdk::prelude::*;` and `define_gadget!(MyGadget)`.
 - Only ids listed in `gadgets/bundled.toml` ship in the app. Unlisted
-  gadgets under `gadgets/<id>/` still load in debug builds (ADR 0018).
-- SQLite files use the `.sqlite3` extension (ADR 0010).
+  gadgets under `gadgets/<id>/` still load in debug builds (ADR 35).
+- SQLite files use the `.sqlite3` extension (ADR 19).
 - A gadget has no `frontend/` folder and no TypeScript SDK. The
-  `[frontend]` tables of a manifest are ignored (ADR 0035).
+  `[frontend]` tables of a manifest are ignored (ADR 83).
 
 ## Generated assets
 
 - The mascot set is drawn and exported outside this repository. Never edit
   `assets/mascot/*.webp`, `mascots.json` or `mascot-groups.json` by hand,
-  as the next export overwrites them (ADR 0027, 0028).
+  as the next export overwrites them (ADR 67, ADR 69).
 - A new mascot file type that the app reads must be added to
   `tools/build-mascot-pack` and to the pack check in
   `tools/verify-bundle`.
@@ -176,7 +176,7 @@ config.
   commit what the recipe writes.
 - Outputs of tools whose version the repository pins are built, not
   tracked. Outputs of unpinned tools are tracked with their sources. A
-  guideline, decided per case (ADR 0030).
+  guideline, decided per case (ADR 72).
 - The repository has no script that calls an image model.
 - Provenance in tracked files carries dates only, no times of day.
 
@@ -203,7 +203,7 @@ Record decisions in `docs/adr/`:
 - Link changed ADRs both ways, below the status: `Amends [N. Title](file)`
   in the new one, `Amended by [N. Title](file): <what changed>.` in the old
   one. The text after the link is half a sentence in the same line. It says
-  what of the old ADR no longer holds, or what the new one adds (ADR 0127).
+  what of the old ADR no longer holds, or what the new one adds (ADR 1).
 - An ADR of which nothing is left gets the status `Superseded` and the link
   `Superseded by [N. Title](file)`. The new one links it with `Supersedes`.
 - Write these links by hand. `adrs link`, `adrs new --link` and
@@ -220,7 +220,7 @@ Follow `docs/releasing.md`, "Making a release", step by step. On top of
 it:
 
 - Releases are made locally on the maintainer's Mac, never from CI. No
-  signing secret goes to GitHub (ADR 0024).
+  signing secret goes to GitHub (ADR 52).
 - Never print or read the updater key or its password
   (`TORCHSNAP_UPDATER_KEY_PATH` and `TORCHSNAP_UPDATER_KEY_PASSWORD` in
   `release.env`).

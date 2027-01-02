@@ -9,7 +9,7 @@
 //! the app. The launcher is a panel: the platform's `OverlayWindow`
 //! decides how it opens and shows, and on macOS it becomes key without
 //! activating the app, so the app the user came from stays active
-//! (ADR 0011).
+//! (ADR 2).
 
 use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,

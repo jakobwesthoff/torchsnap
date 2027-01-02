@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Torchsnap.app and everything made from it: the bundle (ADR 0024), its
+# Torchsnap.app and everything made from it: the bundle (ADR 54), its
 # signature and notarization, the styled DMG and the debug bundle that
 # `fullcycle` checks.
 
@@ -99,10 +99,10 @@ bundle-smoke: bundle-resources
     tools/verify-bundle target/bundle-smoke/Torchsnap.app --check-helpers
 
 # Signing and notarization of the Torchsnap.app that `just bundle` makes
-# (ADR 0024). Each step is a recipe that depends on the one before it, so
+# (ADR 53). Each step is a recipe that depends on the one before it, so
 # `just notarized-bundle` builds, signs and notarizes. The bundle stays
-# unsigned when none of them runs, which keeps lldb able to attach (ADR
-# 0024). `APPLE_SIGNING_IDENTITY` defaults to `-`, an ad-hoc signature
+# unsigned when none of them runs, which keeps lldb able to attach
+# (ADR 53). `APPLE_SIGNING_IDENTITY` defaults to `-`, an ad-hoc signature
 # that Gatekeeper does not trust and Apple does not notarize.
 # Credentials and their variables: `tools/notarize`.
 #
@@ -114,7 +114,7 @@ bundle-smoke: bundle-resources
 # `just --set BUNDLE_OUT <dir>` points the recipes at another bundle, and
 # `--no-deps` keeps them from building it.
 
-# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 0017, then verify it (macOS)
+# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 33, then verify it (macOS)
 [macos]
 signed-bundle: bundle
     #!/usr/bin/env bash
@@ -164,7 +164,7 @@ notarized-bundle: signed-bundle
     ditto -c -k --keepParent "$app" "$zip"
     tools/with-release-env tools/notarize "$zip" --staple "$app"
 
-# The styled DMG of the bundle (ADR 0024). The layout is in
+# The styled DMG of the bundle (ADR 55). The layout is in
 # `packaging/macos/dmg-settings.py`; `tools/build-dmg` runs dmgbuild
 # through uv. It copies whatever state the bundle is in, so `signed-dmg`
 # builds it after `notarized-bundle`.

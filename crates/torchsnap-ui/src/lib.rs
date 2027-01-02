@@ -4,7 +4,7 @@
 
 //! Torchsnap's GPUI components and theme. Imports no other Torchsnap
 //! crate but the Markdown parser `torchsnap_markdown` and
-//! `torchsnap_ui_kit`, the gadget UI it draws (ADR 0033).
+//! `torchsnap_ui_kit`, the gadget UI it draws (ADR 77).
 //! Components are controlled, take every user-facing string as a
 //! parameter and read colours and sizes from the theme.
 

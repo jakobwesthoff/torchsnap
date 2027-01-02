@@ -56,7 +56,7 @@ fn packaging_lines(path: &str) -> Vec<String> {
 }
 
 /// The Linux bundle keeps the resource names below `share/torchsnap`
-/// (ADR 65), the emoji font included.
+/// (ADR 149), the emoji font included.
 fn linux_path(name: ResourceName) -> String {
     format!("share/torchsnap/{}", name.bundle_path())
 }

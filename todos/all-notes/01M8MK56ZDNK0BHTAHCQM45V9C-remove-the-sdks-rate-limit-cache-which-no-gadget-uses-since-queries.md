@@ -44,8 +44,8 @@ Small. The API snapshot in `gadgets/released-api/` is about the WIT, not the Rus
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. zerotier's tests use `DEFAULT_TTL` in six places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type; adjust those.
+- Holds. zerotier's tests use `DEFAULT_TTL` in six places. `docs/research/native-keep-awake.md` names the type; adjust it.
 
 ## Checked in the code on 2026-11-29
 
-`gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type too.
+`gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places. `docs/research/native-keep-awake.md` names the type too.

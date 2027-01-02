@@ -693,7 +693,7 @@ view_site_tests! {
     docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
 }
 
-/// The pictures of the view's height (ADR 49), which run the launcher over
+/// The pictures of the view's height (ADR 127), which run the launcher over
 /// the gadget itself and land in the gallery directory.
 macro_rules! view_height_tests {
     ($($test:ident => $scene:expr),+ $(,)?) => {

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the launcher's footer shows: the key hints of the selected entry
-//! ([`FooterState`]), or one line in their place ([`FooterLine`], ADR 6).
+//! ([`FooterState`]), or one line in their place ([`FooterLine`], ADR 11).
 //! Both turn into the `HintBar` of the ui crate, which draws them.
 
 use gpui::{OperatingSystem, SharedString};

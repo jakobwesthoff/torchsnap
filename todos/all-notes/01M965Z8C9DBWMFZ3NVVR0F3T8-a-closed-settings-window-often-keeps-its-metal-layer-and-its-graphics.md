@@ -64,8 +64,8 @@ Both type-check for macOS, and clippy is clean on the one for `main`. Neither ha
 
 GPUI had not fixed this on 2027-01-01. A search of its issue tracker for `CAMetalLayer`, `CATransaction` and `presentDrawable` found no report. Between GPUI 0.2.2 and 0.3.0 lay almost 14 months, so waiting for a release can take long.
 
-- **Report it with a pull request and wait.** Once the fix is merged, ADR 0033 allows taking GPUI's `main` through `[patch.crates-io]`, for all GPUI crates together.
-- **Use a fork until then.** A public fork of GPUI has a branch with the published 0.3.0 plus this fix, and the root `Cargo.toml` names its commit in `[patch.crates-io]`. That costs one line here. It needs an ADR, as ADR 0033 provides only for fixes that GPUI's `main` has. This was the recommendation on 2027-01-01, together with the report.
+- **Report it with a pull request and wait.** Once the fix is merged, ADR 78 allows taking GPUI's `main` through `[patch.crates-io]`, for all GPUI crates together.
+- **Use a fork until then.** A public fork of GPUI has a branch with the published 0.3.0 plus this fix, and the root `Cargo.toml` names its commit in `[patch.crates-io]`. That costs one line here. It needs an ADR, as ADR 78 provides only for fixes that GPUI's `main` has. This was the recommendation on 2027-01-01, together with the report.
 - **Keep a copy of the crate in this repository.** It works, as the measured builds did it that way, but adds about 7000 lines of foreign code.
 - **Apply a patch file at build time.** Cargo cannot do it ([rust-lang/cargo#4648](https://github.com/rust-lang/cargo/issues/4648)), so a tool such as `patch-crate` would have to run before every build, in the CI and for everybody who builds Torchsnap.
 - **Work around it in Torchsnap.** Tasks that flush the worker threads after a close left nothing behind in 16 closes. Torchsnap cannot choose which threads get them, so a stuck layer stays possible.

@@ -14,8 +14,8 @@ The launcher holds two implementations of "a list of entries the user selects, s
 
 Only the whole proposal does. The smaller step (one tree per page) changes none.
 
-- ADR 35 (Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results) puts the inline view "in its own frame above the result list and not part of it", and lets the page's rows give room to the frame's measured height. That kept a gadget's frame apart from the rows. It costs the measuring, a page size that changes with it and a selection that walks over two things.
-- ADR 49 (Let the layout engine size everything drawn inside the window) names the result list's page size as one of the numbers that stay computed in code, and `page_rows` is on the allowlist of `crates/torchsnap-architecture/tests/architecture/geometry.rs` for it.
+- ADR 84 (Show one inline view of a gadget above the results) puts the inline view into a frame of its own above the result list. The frame is as high as its content needs, and the result list gets the rest of the height. That kept a gadget's frame apart from the rows. It costs the measuring, a page size that changes with it and a selection that walks over two things.
+- ADR 126 (Let the layout engine size everything drawn inside the window) names the result list's page size as one of the numbers that stay computed in code, and `page_rows` is on the allowlist of `crates/torchsnap-architecture/tests/architecture/geometry.rs` for it.
 - An amending ADR would say that the results take the room the inline view leaves, as a view's list does, and whether the inline view is a header of the list or a stop before it. Lost would be a page of rows known before layout, so the first frame needs a check for flicker. The rules on score, permission, serial and the 400 ms stay.
 
 These decisions are worth changing only for the whole. The smaller step brings part of the gain without them.
@@ -88,7 +88,7 @@ would remove as well:
   in the card's column (flex grow, minimum height 0, as a view's
   `virtual_list` does) needs no measurement: the inline frame takes its
   height and the list shows what fits under it, in the same frame. That
-  is the direction ADR 49 (let the layout engine size
+  is the direction ADR 126 (let the layout engine size
   everything drawn inside the window) already took for views.
 - So the inline view's place in the walk, which the todo names as the
   open design question, has a second reason to be settled: it decides

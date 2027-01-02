@@ -15,7 +15,7 @@ Every open of a URL or a path, and every reveal in Finder, runs `/usr/bin/open` 
 - `crates/torchsnap-platform/src/unix/open_runner.rs` (277 lines, tests 649 on 2026-12-26) starts the program, polls it every 10 ms, kills its process group at the limit and reaps it. macOS and Linux share it: `macos/opener.rs` (70 lines) runs `open(1)` through it, `linux/opener.rs` the desktop's opener.
 - `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs` and `crates/torchsnap-gadget-services/src/host_api/host.rs`, with `OPEN_TIMEOUT` (30 s) at `host.rs`; passed through `SystemServices::open_*`, `crates/torchsnap-gadget-services/src/caps/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host_api/host_testing.rs` of `torchsnap-gadget-services`) and the headless example. The link opener of the guest lane has a limit of its own, `LINK_OPEN_TIMEOUT` (10 s, `crates/torchsnap-gadget-runtime/src/guest_lane.rs`).
 - The guest side: `opener.rs` and `launchables.rs` in `crates/torchsnap-gadget-runtime/src/runtime/host/` build the limit from the call's deadline (its start plus its limit) and the abort flag, and turn a cut or a passed deadline into a trap (`opened`). The wait counts as wall time like any other time in the call.
-- The app side: `crates/torchsnap-app/src/services/opener_jobs.rs` (135 lines, tests 371) runs every opener call of a window on the blocking pool so the wait holds no GPUI thread (ADR 0039, run gadget, untrusted-input and opener calls of windows on core's blocking pools).
+- The app side: `crates/torchsnap-app/src/services/opener_jobs.rs` (135 lines, tests 371) runs every opener call of a window on the blocking pool so the wait holds no GPUI thread (ADR 94, run blocking port calls on a pool the caller names).
 
 ## Why it is worth less than it costs
 
@@ -31,7 +31,7 @@ The gain is limited, since the kill and poll code serves Linux as well.
 
 ## Effort and risk
 
-Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency of the platform crate (`crates/torchsnap-platform/Cargo.toml:34`; `macos/icons.rs` and `application_lookup.rs` use `NSWorkspace`), so no new crate; the open question is the main thread: `NSWorkspace` open calls are documented as thread-safe, but check on the supported macOS versions (`packaging/macos/min-macos`). Check the opener tests (they drive a fake `open` program today), the WASM opener tests in `crates/torchsnap-gadget-runtime/src/runtime/host/opener_tests.rs`, ADR 0039 and ADR 0045 (bound what a gadget guest may use, "Time in the host"), which both describe the open(1) wait.
+Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency of the platform crate (`crates/torchsnap-platform/Cargo.toml:34`; `macos/icons.rs` and `application_lookup.rs` use `NSWorkspace`), so no new crate; the open question is the main thread: `NSWorkspace` open calls are documented as thread-safe, but check on the supported macOS versions (`packaging/macos/min-macos`). Check the opener tests (they drive a fake `open` program today), the WASM opener tests in `crates/torchsnap-gadget-runtime/src/runtime/host/opener_tests.rs`, ADR 97 and ADR 111 (bound a gadget's calls by one deadline and report slow ones), which both describe the open(1) wait.
 
 ## To assess
 
@@ -44,7 +44,7 @@ Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency o
 - Verdict: refine. Effort: medium. Mac-only.
 - `objc2-app-kit` with `NSWorkspace` is already a dependency.
 - What needs work first: the todo's own check (an unresponsive SMB share) must run on a Mac before any code changes, and Linux keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
-- Depends on: Mac access (todo 01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-macos-what-the-work-on-linux-left-for-it.md). The call's time limit is wall time since ADR 0045, so this work touches no compute clock and no ceiling.
+- Depends on: Mac access (todo 01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-macos-what-the-work-on-linux-left-for-it.md). The call's time limit is wall time since ADR 111, so this work touches no compute clock and no ceiling.
 
 ## Relations
 

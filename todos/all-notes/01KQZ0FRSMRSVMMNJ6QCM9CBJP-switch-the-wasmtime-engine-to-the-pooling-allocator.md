@@ -21,8 +21,8 @@ allocator makes no attempt to reuse memory across disable/re-enable cycles:
 every `instantiate()` allocates fresh, and `disable()` frees everything back to
 the OS (which may or may not actually reclaim it due to allocator fragmentation).
 
-With the compile cache (ADR 0017, `CachedComponent`; the
-engine compiles with Cranelift in the compile helper since ADR 63 and 17), the
+With the compile cache (ADR 33, `CachedComponent`; the engine compiles
+with Cranelift in the compile helper since ADR 147 and ADR 33), the
 `torchsnap` process idle RSS is ~52 MB, only ~7 MB above the pre-WASM
 baseline. The remaining overhead is primarily per-instance Store allocations,
 not compiled code. The pooling allocator would reduce this further but the
@@ -39,7 +39,7 @@ on total guest memory consumption.
 
 ### Configuration
 
-Add `PoolingAllocationConfig` to the engine configuration. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 63). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise.
+Add `PoolingAllocationConfig` to the engine configuration. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 147). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise.
 The allocation strategy matters only where instances are created, the app;
 whether it moves the engine hash decides whether it goes into
 `engine_config()` or into `WasmRuntime::with_limits` on top of it. Key
@@ -59,7 +59,7 @@ pool.table_elements(10_000);
 The exact numbers need empirical tuning against the current gadget set.
 They also have to agree with the per-store memory budget
 (`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
-`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 0045): a pool
+`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 112): a pool
 whose `max_memory_size` is below the budget refuses growth the limiter
 would allow, and the bounds tests (`crates/torchsnap-gadget-runtime/src/runtime/bounds_tests.rs`) pin
 the limiter's numbers.
@@ -71,7 +71,7 @@ the limiter's numbers.
   when configured on the `Engine`.
 - `WasmGadgetBridge::disable_by()`: dropping the `Store` returns the instance
   slot to the pool instead of freeing to the OS. Re-enabling reuses a slot.
-  A store left behind by a call that ignored the cut (ADR 0044) keeps its
+  A store left behind by a call that ignored the cut (ADR 109) keeps its
   slot until that call ends.
 - The pooling allocator uses `mmap` + `mprotect` to reserve virtual address
   space up front. On macOS this is cheap (virtual != physical).

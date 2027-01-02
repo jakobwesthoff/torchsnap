@@ -91,7 +91,7 @@ impl WasmGadgetBridge {
     }
 
     fn start_up(&self) -> anyhow::Result<()> {
-        // Settings show the error under the gadget's switch (ADR 12). The
+        // Settings show the error under the gadget's switch (ADR 23). The
         // user gets what they can do about it, and the versions go to the
         // log for the gadget's developer.
         self.manifest

@@ -23,11 +23,11 @@ Three things look alike and are not part of this. What `tools/release-feed` and 
 
 ## Changes a decision
 
-ADR 0003 (Keep settings in one store that announces every change, and migrate old keys while the file is read) says how a migration is removed and not when. ADR 0072 (Give the gadgets of Torchsnap ids under its domain and move their state to the new ids once at start) says the move "runs at every start" and "The old ids stay refused", with no end.
+ADR 4 (Rename old settings keys while the file is read) says how a migration is removed and not when. ADR 163 (Give the gadgets of Torchsnap ids under its domain and move their state to the new ids at start) says that the move runs at every start and that the old ids stay reserved, with no end.
 
 - **What it costs today.** Little: a few hundred lines with their tests, and one more thing to respect in every change of the settings store or the gadget state.
 - **What would be lost.** The feed offers only the newest release. A user who jumps from an old release past the end starts with default settings for the renamed keys and finds the gadgets' data unused under the old ids. The usage history of their applications and system settings no longer ranks anything. Without the deletion, the old clipboard history of such a user stays on disk with every copy in it, and nothing shows or removes it.
-- **The amending ADR would say:** "Code that upgrades a profile of an older release names that release and stays until 1.0. The commit that prepares 1.0 deletes the settings migrations of 0.16, the gadget id move, the move of the usage history, the deletion of the old clipboard history and the refusal of the old ids. A migration written later names its last release when it is written." That ADR would amend ADR 122 too.
+- **The amending ADR would say:** "Code that upgrades a profile of an older release names that release and stays until 1.0. The commit that prepares 1.0 deletes the settings migrations of 0.16, the gadget id move, the move of the usage history, the deletion of the old clipboard history and the refusal of the old ids. A migration written later names its last release when it is written." That ADR would amend ADR 193 too.
 
 ## To decide
 

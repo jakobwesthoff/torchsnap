@@ -85,7 +85,7 @@ impl GadgetState {
     }
 
     /// Refuses a call that does not answer a recent user interaction, which
-    /// an open, a clipboard write, an app command and a system action need (ADR 77). The
+    /// an open, a clipboard write, an app command and a system action need (ADR 169). The
     /// error is the reason the gadget reads.
     pub(crate) fn require_user_action(&self) -> Result<(), String> {
         let now = Instant::now();

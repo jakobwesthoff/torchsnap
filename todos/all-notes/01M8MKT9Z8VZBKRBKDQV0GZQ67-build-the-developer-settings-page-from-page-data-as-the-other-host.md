@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Build the Developer settings page from page data as the other host pages are
 
-The settings window builds a page in one of two ways. Appearance, Frecency and Website metadata are data: a `SettingsPage` of sections and items that `PageView` draws, the same way a gadget's page is drawn (ADR 15 at HEAD, "Settings pages are data"). General, Gadgets and Developer are hand-written views. For Developer the hand-written form holds nothing the data form lacks: a choice, a button, a line of text and two switches, in 288 lines with a host trait, a global to swap it in tests and a view entity of its own.
+The settings window builds a page in one of two ways. Appearance, Frecency and Website metadata are data: a `SettingsPage` of sections and items that `PageView` draws, the same way a gadget's page is drawn (ADR 28). General, Gadgets and Developer are hand-written views. For Developer the hand-written form holds nothing the data form lacks: a choice, a button, a line of text and two switches, in 288 lines with a host trait, a global to swap it in tests and a view entity of its own.
 
 ## Finding
 

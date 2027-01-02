@@ -8,7 +8,7 @@ tags: [windows, rendering]
 ---
 # Show emoji and pick fonts on Windows
 
-Inter and the mono face are embedded and registered by `crates/torchsnap-ui/src/assets.rs`, so text does not depend on system fonts. Emoji do on macOS. On Linux the app ships its own bitmap font, "Torchsnap Emoji", because GPUI draws no COLRv1 glyphs (ADR 0065). The emoji picker lists every emoji of its emojibase data, and the todo about hiding what the system font cannot draw covers Windows too. Whether GPUI's Windows backend draws colour emoji is not known.
+Inter and the mono face are embedded and registered by `crates/torchsnap-ui/src/assets.rs`, so text does not depend on system fonts. Emoji do on macOS. On Linux the app ships its own bitmap font, "Torchsnap Emoji", because GPUI draws no COLRv1 glyphs (ADR 150). The emoji picker lists every emoji of its emojibase data, and the todo about hiding what the system font cannot draw covers Windows too. Whether GPUI's Windows backend draws colour emoji is not known.
 
 ## Questions
 

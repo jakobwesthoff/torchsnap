@@ -23,7 +23,7 @@ The only tests of the real binary, the control-channel tests, are `#[ignore]`d a
 ## Decisions
 
 - 2026-11-17: the control tests stay a manual `just test-control` run when needed, with no VM and no local gate. This todo holds the CI job for later.
-- 2026-12-22: the screenshot tests are not part of this todo. CI compares the Linux references as the general layout check, the detailed macOS comparison runs locally on a Mac (ADR 73).
+- 2026-12-22: the screenshot tests are not part of this todo. CI compares the Linux references as the general layout check, the detailed macOS comparison runs locally on a Mac (ADR 136).
 
 ## Done when
 

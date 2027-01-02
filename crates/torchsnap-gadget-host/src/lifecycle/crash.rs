@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What follows a crash of a gadget: it is started again, as often as ADR 115
+//! What follows a crash of a gadget: it is started again, as often as ADR 186
 //! allows, and then turned off.
 
 use crate::GadgetHost;

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `ConsolePort` over core's `Collector`, the logger's `RecordSink`, and
-//! the `console` step of the start, which builds the collector (ADR 37).
+//! the `console` step of the start, which builds the collector (ADR 87).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

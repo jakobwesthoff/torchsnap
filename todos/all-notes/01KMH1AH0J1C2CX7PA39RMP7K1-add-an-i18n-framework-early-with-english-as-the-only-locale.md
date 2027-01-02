@@ -47,7 +47,7 @@ and error messages in
 
 1. Evaluate the candidates: build a small proof of concept with
    2 or 3 options, including how a component such as `Button` takes a
-   translated label and how accessibility names (ADR 0038) are translated
+   translated label and how accessibility names (ADR 90) are translated
    with it
 2. Pick one and integrate into the project
 3. Extract all hardcoded English strings into translation keys

@@ -8,7 +8,7 @@
 //! ends it when the gadget goes off or the page is left. While the gadget
 //! does not run, as during its start, the item shows nothing and asks again
 //! at the next change of the page's source. A view of a crashed gadget ends
-//! with a line that says so and is not opened again (ADR 115). When the
+//! with a line that says so and is not opened again (ADR 186). When the
 //! crash turns the gadget off, the page closes its views, and it opens new
 //! ones once the gadget starts again.
 //!

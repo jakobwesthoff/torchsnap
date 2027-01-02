@@ -38,16 +38,16 @@ Checked on 2026-11-20:
 - Gadget code runs when the host calls one of its exports. That
   includes `gadget-events.update`, which the host also calls when a
   request the gadget started finishes or a timer it subscribed to fires
-  (ADR 0044). A gadget can wait in a task with
+  (ADR 107). A gadget can wait in a task with
   `time::sleep(duration)` (`gadgets/gadget-sdk/src/time.rs`) or keep a
   `Sub::every` timer, and its code runs again when that ends. WASM
-  gadgets still cannot push to the frontend on their own (the `messaging` interface is gone, ADR 0047).
+  gadgets still cannot push to the frontend on their own, as the `messaging` interface is gone.
 
 ## The timing problem
 
 Discussed on 2026-10-03, before gadgets had tasks and timers. A `notification`
 import by itself is no problem, since a gadget calling a host function
-is not a push in the sense of the removed `messaging` interface (ADR 0047). The difficulty for the awake use
+is not a push in the sense of the removed `messaging` interface. The difficulty for the awake use
 case was when to call it: the session deadline fires while none of the
 gadget's exports is running.
 
@@ -66,7 +66,7 @@ Three ways were discussed then:
   notifications.
 - **(c) Expiry export.** A new guest export such as `on-lock-expired`.
 
-Tasks and timers (ADR 0044) add a fourth that makes (a) and (c) unnecessary: the gadget starts a
+Tasks and timers (ADR 108) add a fourth that makes (a) and (c) unnecessary: the gadget starts a
 task that sleeps until the session deadline (or a timer), and its
 `update` then checks the lock and calls `notify`. Whether a sleep that
 spans a system sleep ends on time is not checked. Preferred route now: a
@@ -80,7 +80,7 @@ that.
   lists the Notifications permission for its end-of-timer note.
 - Shape of the call: title and body at least; whether a gadget icon,
   sound or click action belongs in it.
-- A new WIT interface needs an ADR (ADR 0019). Since ADR 0026 it would
+- A new WIT interface needs an ADR (ADR 39). Since ADR 63 it would
   go into the `torchsnap:host` package, and the interface gate
   (`crates/torchsnap-gadget-runtime/src/interface_gate.rs`) needs its
   permission rule.
@@ -89,7 +89,7 @@ that.
 
 - 2026-10-03: the native keep-awake work ships without an end-of-session notice, and this API is evaluated separately.
 
-A failed gadget enable shows in Settings (ADR 0012) but raises no toast or notification. That would be host UI, not a gadget API, but it would share the host side with this API.
+A failed gadget enable shows in Settings (ADR 23) but raises no toast or notification. That would be host UI, not a gadget API, but it would share the host side with this API.
 
 ## Revisit when
 

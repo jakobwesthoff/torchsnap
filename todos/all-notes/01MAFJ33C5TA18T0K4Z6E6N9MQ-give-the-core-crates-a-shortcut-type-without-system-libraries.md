@@ -18,7 +18,7 @@ libraries were taken out of the core crates.
 `crates/torchsnap-gadget-services/src/host_api/shortcuts.rs` re-exports
 `HotKey` as `Shortcut`. With `global-hotkey` 0.11.0 come `objc2-app-kit` on
 macOS and `x11rb` on Linux (`cargo tree -p global-hotkey --target all`,
-2026-12-26). ADR 33 wants system frameworks to come in through
+2026-12-26). ADR 77 wants system frameworks to come in through
 `torchsnap-platform` and the app only. The architecture test does not see
 this case, as it bans `objc2*` for the core family as a direct dependency
 only.
@@ -49,7 +49,7 @@ On macOS `security-framework` and `core-foundation` stay in core through
 ## Decisions
 
 - 2026-12-22: the shortcut type stays as it is for now, as the change
-  gains little more than a stricter rule (ADR 76). A cleaner solution stays an
+  gains little more than a stricter rule (ADR 168). A cleaner solution stays an
   option for the future and is built when we find one that needs little code.
 
 ## Revisit when

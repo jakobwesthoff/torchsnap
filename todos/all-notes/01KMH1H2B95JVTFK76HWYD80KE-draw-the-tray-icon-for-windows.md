@@ -7,7 +7,7 @@ tags: [windows]
 ---
 # Draw the tray icon for Windows
 
-Torchsnap's visual identity exists: the app icon (ADR 0029), the macOS tray template, the mascot set, the favicons and OpenGraph image of torchsnap.app and the docs site, the README banner and a custom social preview of the GitHub repository. Still missing: a Windows tray icon. The Linux tray icon belongs to the StatusNotifierItem tray todo.
+Torchsnap's visual identity exists: the app icon (ADR 71), the macOS tray template, the mascot set, the favicons and OpenGraph image of torchsnap.app and the docs site, the README banner and a custom social preview of the GitHub repository. Still missing: a Windows tray icon. The Linux tray icon belongs to the StatusNotifierItem tray todo.
 
 ## Scope
 
@@ -16,7 +16,7 @@ Torchsnap's visual identity exists: the app icon (ADR 0029), the macOS tray temp
 ## Done when
 
 - The tray icon exists and the Windows tray implementation uses it.
-- Generated assets follow the repository's asset rules (ADR 0030).
+- Generated assets follow the repository's asset rules (ADR 72).
 
 ## Revisit when
 

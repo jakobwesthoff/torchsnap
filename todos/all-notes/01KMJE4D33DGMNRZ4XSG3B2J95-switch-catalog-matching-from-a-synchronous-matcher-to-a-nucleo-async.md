@@ -24,7 +24,7 @@ todo worried about.
 The gadget API rebuild (WASM gadgets publish their catalog instead of
 answering `entries()` per keystroke) keeps this synchronous match, now over
 the published lists. A WASM gadget's catalog holds up to 20,000 entries
-(ADR 105). The match cost
+(ADR 181). The match cost
 per keystroke was named as an unmeasured risk of that design. A
 long-lived `Nucleo<T>` fed on publish would fit that model: entries are
 injected when a gadget publishes, not re-read per query.

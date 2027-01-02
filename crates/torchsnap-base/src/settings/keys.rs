@@ -213,7 +213,7 @@ impl From<crate::console::Level> for FileLevel {
 }
 
 setting_key!(
-    /// What the log file records (ADR 0040, ADR 0026).
+    /// What the log file records (ADR 98).
     LogFileLevel,
     "log_file.level",
     FileLevel,

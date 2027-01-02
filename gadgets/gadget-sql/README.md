@@ -92,7 +92,7 @@ together with every crate above it.
   `src/overrides.rs` explain why each layer of rules exists.
 - [torchsnap-storage](../../crates/torchsnap-storage/README.md) holds the
   host's side: the gadget's database, its worker thread and its limits.
-- [ADR 117](../../docs/adr/0117-overwrite-deleted-content-in-gadget-databases.md)
+- [ADR 188](../../docs/adr/0188-overwrite-deleted-content-in-gadget-databases.md)
   says where deleted content can still remain for a while.
 - `gadgets/gadget-sdk/src/testing/host.rs` is the SDK's fake, which opens
   its connection with the same steps.

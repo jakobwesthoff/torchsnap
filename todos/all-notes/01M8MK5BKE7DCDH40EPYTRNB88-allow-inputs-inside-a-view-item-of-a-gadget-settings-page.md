@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design]
 # Allow inputs inside a view item of a gadget settings page
 
 A gadget settings page has an item type `view` that shows a tree of
-primitives through a settings session like a launcher view (ADR 0015). Its
+primitives through a settings session like a launcher view (ADR 30). Its
 first version takes only actionables. Decided on
 2026-11-29: inputs inside such an item (`input`, `slider`, the select
 component) come after it as this follow-up. The first version is the

@@ -27,7 +27,7 @@ Confirmed in a VM and in the Mutter source on 2026-12-11:
 ## Options for later
 
 - XWayland fallback: on a Wayland compositor without `xdg_wm_dialog_v1`, start through X11, where `X11Overlay` places the window itself. Needs the backend chosen before GPUI starts (GPUI's choice decides `LinuxSession.display`), detecting the missing global before a window exists, and renders blurred at fractional scale. A first try with `WAYLAND_DISPLAY` unset showed no launcher; not investigated.
-- A transparent window the size of the work area, which the cascade places at the origin, with the card centred inside. Changes the launcher layout (ADR 11 sizes the window to its card) and needs clicks outside the card handled.
+- A transparent window the size of the work area, which the cascade places at the origin, with the card centred inside. Changes the launcher layout (ADR 22 sizes the window to its card) and needs clicks outside the card handled.
 
 ## Revisit when
 

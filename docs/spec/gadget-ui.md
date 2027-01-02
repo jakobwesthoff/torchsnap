@@ -2,7 +2,7 @@
 
 This specification describes the gadget UI: a small set of layout
 primitives that the host renders, and components built from them that
-host and gadgets share. ADR 0035 records the decision. The host, the SDK
+host and gadgets share. ADR 83 records the decision. The host, the SDK
 and the bundled gadgets implement it.
 
 ## Structure
@@ -99,7 +99,7 @@ next frame.
   the element is drawn in consecutive frames and drops it after. For a
   scrolling `div`, a list, a grid and a tab group the id is the view
   session and the node's key path, the keys of its keyed ancestors and
-  its own key (ADR 0048): a new tree that moves unkeyed nodes around one,
+  its own key (ADR 124): a new tree that moves unkeyed nodes around one,
   such as a banner that appears above it, keeps its scroll offset, its
   focus and, for a list or grid, the rest it scrolled to and the width of
   its widest row. The host refuses two scrolling `div`s, tab groups,
@@ -900,14 +900,14 @@ of a `div` or `child` of an actionable.
 - Every wire type refuses unknown fields (`deny_unknown_fields`). A row
   of a search answer or a catalog ignores a field it does not know, but
   its actions refuse one, as an actionable's do. A gadget
-  for a newer API is already refused at load (ADR 0026), and dropping a
-  field is a break the released-API check reports (ADR 0026).
-- The types use no `#[serde(flatten)]` (ADR 0050).
+  for a newer API is already refused at load (ADR 64), and dropping a
+  field is a break the released-API check reports (ADR 65).
+- The types use no `#[serde(flatten)]` (ADR 128).
 
 ## Versioning
 
 The primitives are part of the gadget API and carry its version: both
-WIT packages, the SDK and `api` in the manifest (ADR 0026). The host
+WIT packages, the SDK and `api` in the manifest (ADR 63). The host
 refuses a gadget built for another minor version at load.
 
 The released-API check compares the WIT and the manifest schema with the
@@ -915,7 +915,7 @@ copy of the last release in `gadgets/released-api/`; its README explains
 the rules. The tree has no generated vocabulary and no check against a
 released copy.
 
-Before 1.0 a new minor is a hard cut (ADR 0026): across it the check asks
+Before 1.0 a new minor is a hard cut (ADR 63): across it the check asks
 for no entries in `accepted-breaks.toml`.
 
 ## Planned

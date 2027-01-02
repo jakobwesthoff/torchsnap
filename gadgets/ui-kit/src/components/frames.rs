@@ -238,7 +238,7 @@ pub fn column<A>(column: Column<A>) -> Primitive<A> {
 }
 
 /// `content` in a view that takes the launcher's whole view area, however
-/// little it holds (ADR 49). Without it a view is as tall as its content.
+/// little it holds (ADR 127). Without it a view is as tall as its content.
 ///
 /// It is shorthand for a plain `div` and nothing else, so you can write that
 /// `div` yourself. It sets:

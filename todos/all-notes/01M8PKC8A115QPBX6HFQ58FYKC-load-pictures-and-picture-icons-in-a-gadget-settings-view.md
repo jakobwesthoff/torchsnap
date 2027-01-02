@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design]
 ---
 # Load pictures and picture icons in a gadget settings view
 
-A `view` item on a gadget's settings page (built in `f273b128`, ADR 0015) draws a tree through a settings session, but its `image` nodes and picture icons stay empty: the page does not load them. ADR 0015 lists it under Consequences ("A settings view loads no pictures"), and the page passes empty picture sets to the owner (`FramePictures::default()` and `IconPictures::default()` in `crates/torchsnap-app/src/windows/settings/page_view/view_item.rs`). Decided on 2026-11-30: record the gap and do not build it until a gadget needs it.
+A `view` item on a gadget's settings page (built in `f273b128`, ADR 30) draws a tree through a settings session, but its `image` nodes and picture icons stay empty: the page does not load them. ADR 30 names it among the things a view can do less on a settings page, and the page passes empty picture sets to the owner (`FramePictures::default()` and `IconPictures::default()` in `crates/torchsnap-app/src/windows/settings/page_view/view_item.rs`). Decided on 2026-11-30: record the gap and do not build it until a gadget needs it.
 
 ## Proposal
 
@@ -17,7 +17,7 @@ Load a settings view's pictures through the same path the launcher uses. The lau
 ## Done when
 
 - A settings view shows its `image` nodes and picture icons, with the failure, loading and size behaviour of the launcher's, in tests and a screenshot story.
-- ADR 0015's consequence and the guide's note ("the view is not told ... loads no pictures") are updated.
+- ADR 30 and the guide's note that the pictures of a view on the page do not load are updated.
 
 ## Decisions
 

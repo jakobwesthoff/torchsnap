@@ -1,5 +1,5 @@
 # The root workspace of Torchsnap: the app, its crates and its tools, with
-# a fixed dependency direction (ADR 0033). `gadgets/` is a workspace of
+# a fixed dependency direction (ADR 77). `gadgets/` is a workspace of
 # its own with its own lockfile; the core fixture crates are standalone
 # wasm crates, each with an empty `[workspace]` of its own,
 # that `just build-test-fixtures` builds one by one.

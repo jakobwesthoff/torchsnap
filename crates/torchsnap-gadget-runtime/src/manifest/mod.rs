@@ -7,7 +7,7 @@
 //
 // The `manifest.toml` of every gadget: its schema and every
 // check that reads it live in `torchsnap-gadget-manifest`,
-// which the SDK's test harness calls too (ADR 0009). This
+// which the SDK's test harness calls too (ADR 17). This
 // module keeps what only the host does with a manifest: the
 // prefix rules for a gadget's code and finding the manifest
 // error in a failed load.

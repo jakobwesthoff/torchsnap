@@ -9,10 +9,10 @@ tags: [linux]
 # Install updates in place on Linux
 
 Torchsnap updates itself on macOS through an own client of the feed at
-`https://torchsnap.app/updates/latest.json` (ADR 0025). On Linux it only
+`https://torchsnap.app/updates/latest.json` (ADR 59). On Linux it only
 checks, and offers the download of the release file that fits the install
-(ADR 141). The feed has a
-signed `linux-x86_64` entry that points at the AppImage (ADR 70,
+(ADR 212). The feed has a
+signed `linux-x86_64` entry that points at the AppImage (ADR 160,
 `tools/release-feed`), and the client reads it (`UpdateTarget::Linux` in
 `crates/torchsnap-updates/src/target.rs`). What is missing is the install:
 `UpdateTarget::installs` is false on Linux, and

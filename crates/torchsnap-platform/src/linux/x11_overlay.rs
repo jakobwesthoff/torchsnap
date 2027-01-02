@@ -5,7 +5,7 @@
 //! The launcher as a dialog on X11, which the app places itself: unlike
 //! Mutter, xfwm4 and KWin on X11 leave a dialog where the client puts it,
 //! and an X client may move its window. The frame the app computes (the
-//! rule of ADR 0011) is applied through `ConfigureWindow`; GPUI sizes the
+//! rule of ADR 22) is applied through `ConfigureWindow`; GPUI sizes the
 //! window, as it does for [`super::overlay::DialogOverlay`].
 //!
 //! GPUI names the whole X screen, which spans every monitor, as the

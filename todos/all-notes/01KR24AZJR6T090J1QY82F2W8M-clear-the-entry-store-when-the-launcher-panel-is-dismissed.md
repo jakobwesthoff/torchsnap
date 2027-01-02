@@ -18,7 +18,7 @@ What remains is in the core host. `CurrentSearch`
 (`crates/torchsnap-gadget-host/src/search/current_search.rs`) holds what belongs to
 the search on screen. Its `EntryStore` (`search/entry_store.rs`) keeps the
 rows, one `Hits` per source, so the host can turn the chosen row's slot into
-its command (ADR 0006), and beside it stands the winning inline view
+its command (ADR 10), and beside it stands the winning inline view
 (`search/inline_view.rs`). `CurrentSearch::begin` replaces all of it at the
 start of the next search.
 
@@ -46,6 +46,6 @@ meaningful memory, such as large command payloads or a replaced catalog.
 
 ## Related
 
-- ADR 0006 (`docs/adr/0006-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md`):
+- ADR 10 (`docs/adr/0010-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md`):
   per-slot commands on each entry's actions, stored in the entry
   store.

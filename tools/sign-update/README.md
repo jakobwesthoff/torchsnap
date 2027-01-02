@@ -1,7 +1,7 @@
 # torchsnap-sign-update
 
 Signs the update archive of a release the way `tauri signer sign` does,
-so an installed app checks it with the updater it already has (ADR 0024).
+so an installed app checks it with the updater it already has (ADR 56).
 
 ## How it works
 
@@ -41,4 +41,4 @@ password.
 - `src/main.rs`: the flags.
 - `src/lib.rs`: `sign_update` and `generate_test_key`.
 - `docs/releasing.md`, "Making a release": the release order.
-- ADR 0024: the choice of a repository tool on the minisign crate.
+- ADR 56: the choice of a repository tool on the minisign crate.

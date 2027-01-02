@@ -126,8 +126,8 @@ app-icon-compile:
     oxipng -o max --strip safe --quiet "$out/app-icon-1024.png"
     echo "Compiled {{ app_icon }} into $out."
 
-# The DMG background in `assets/dmg-background/` (see its README, ADR
-# 30) is tracked and not part of `assets`: its picture comes from an
+# The DMG background in `assets/dmg-background/` (see its README,
+# ADR 72) is tracked and not part of `assets`: its picture comes from an
 # image model, and `sips` and `tiffutil`, which make the TIFF from it,
 # come with macOS in whatever version it has.
 
@@ -139,7 +139,7 @@ dmg-background:
 
 # The README banner in `assets/readme-banner/` (see its README) is
 # tracked and not part of `assets`: a browser and ImageMagick render it,
-# in whatever version is installed (ADR 30). `CHROMIUM` names another
+# in whatever version is installed (ADR 72). `CHROMIUM` names another
 # Chromium-based browser.
 
 # Render the README banner in assets/readme-banner/ from its HTML (needs a Chromium-based browser)
@@ -250,7 +250,7 @@ ensure-bang-data:
 
 # The Linux icon is the app icon in a rounded square with a margin.
 # Its outputs in `packaging/linux/icons/` are tracked like the macOS
-# icon (ADR 30), and rebuilding needs `rsvg-convert` (librsvg).
+# icon (ADR 72), and rebuilding needs `rsvg-convert` (librsvg).
 
 # Rebuild the Linux app icon (SVG and PNG sizes) in packaging/linux/icons/ from the app icon
 app-icon-linux:

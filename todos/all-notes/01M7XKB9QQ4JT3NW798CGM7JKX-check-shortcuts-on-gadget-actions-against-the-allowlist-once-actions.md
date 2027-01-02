@@ -17,9 +17,9 @@ Deferred while planning launcher views with lists driven by gadget sessions (202
   - The validator accepts only combinations with Cmd, Ctrl or Alt held, the rule of `Modifiers::guards_typing` (`crates/torchsnap-ui/src/keys.rs`), which is `pub(crate)` today, so a validator outside that crate needs it opened. Shift alone does not count.
   - Refused: an app key of `crates/torchsnap-app/src/app/keymap.rs` (`app_keys()`: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
   - At most 16 per surface, active only while the surface shows.
-  - Footer and action menu draw a shortcut from the same validated value (ADR 0034).
+  - Footer and action menu draw a shortcut from the same validated value (ADR 80).
   - A refused shortcut drops the shortcut, not the action.
-- ADR 0005, "Run launcher views as gadget sessions" (renumbered by the consolidation of 2026-12-05), records the decisions of the launcher views.
+- ADR 6, "Run launcher views as gadget sessions", records the decisions of the launcher views.
 
 ## Proposal
 

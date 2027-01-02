@@ -34,7 +34,7 @@ depends on.
 ![The crates of the root workspace in layers, with the crates of gadgets/ they depend on](docs/development/crates.svg)
 
 [docs/development.md](docs/development.md) says what each crate holds and
-how the layers may depend on each other (ADR 0033 and 0086). The
+how the layers may depend on each other (ADR 77). The
 architecture tests in `crates/torchsnap-architecture` hold the table of
 which crate may depend on which. They fail when a crate depends on one it
 must not, and they run with every `just test`.
@@ -127,7 +127,7 @@ and the visual tests.
 ## Releases
 
 The maintainer builds, signs and publishes releases on a Mac, not on CI
-(ADR 0024). [docs/releasing.md](docs/releasing.md) has the setup and the
+(ADR 52). [docs/releasing.md](docs/releasing.md) has the setup and the
 steps.
 
 ## License

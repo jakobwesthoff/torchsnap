@@ -14,7 +14,7 @@ A gadget that needs more than 256 MiB of memory for a task cannot get it: every 
 
 `GuestLimits` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs` sets `memory_bytes` to 256 MiB for all gadgets, and `GuestLimiter` charges every growth of a gadget's memory against it. When a growth is refused, Rust's allocator in the gadget aborts, so the call fails and the gadget counts as crashed.
 
-Large content rarely needs a higher limit. The host hands it to the gadget as a blob, a reference to bytes that stay in the host, such as a copied picture. Such blobs have a bound of their own, 1 GiB for each gadget. Only a blob that the gadget makes itself counts against the 256 MiB (ADR 116).
+Large content rarely needs a higher limit. The host hands it to the gadget as a blob, a reference to bytes that stay in the host, such as a copied picture. Such blobs have a bound of their own, 1 GiB for each gadget. Only a blob that the gadget makes itself counts against the 256 MiB (ADR 187).
 
 ## Proposal
 
@@ -28,7 +28,7 @@ memory = "512 MiB"   # 256 MiB without it
 - The install review names a limit above 256 MiB, and an update that raises it counts as a changed permission.
 - `GuestLimits` is one value for the whole runtime today (`engine.rs`). The memory limit becomes a value of each gadget.
 
-An ADR amends ADR 45, which sets the 256 MiB. The manifest page of torchsnap-docs gets the key.
+An ADR amends ADR 112, which sets the 256 MiB. The manifest page of torchsnap-docs gets the key.
 
 ## Decisions
 

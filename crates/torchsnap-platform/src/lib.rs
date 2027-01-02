@@ -7,7 +7,7 @@
 //! that refuses every call (`unsupported`). The Linux implementations in
 //! `linux` cover a part of them. An implementation macOS and Linux share
 //! lives in `unix`. Depends on neither GPUI nor a crate of
-//! the core family (ADR 0033).
+//! the core family (ADR 77).
 //!
 //! The services come in two bundles, by the thread they may run on:
 //!

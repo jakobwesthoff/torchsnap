@@ -10,7 +10,7 @@ the crates of `gadgets/` they depend on, with the normal dependencies
 between them. Graphviz's `dot` lays it out, and this script draws a band
 behind the crates of each part of Torchsnap. It writes the DOT source
 and the SVG into the given directory. The repository does not pin
-Graphviz, so the SVG is committed next to the DOT source (ADR 30).
+Graphviz, so the SVG is committed next to the DOT source (ADR 72).
 
 Usage:
   python3 -I tools/draw-crates docs/development

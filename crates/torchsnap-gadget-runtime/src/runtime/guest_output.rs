@@ -10,7 +10,7 @@
 // the gadget id, origin `Guest`, the operation is the guest call that
 // printed. The terminal of the host is not involved, so a bundled app
 // loses nothing, and a write to a full pipe cannot hold a call past its
-// ceiling (ADR 0045).
+// ceiling (ADR 111).
 //
 // stdout is a debug record per line and stderr a warn record, which the
 // collector also mirrors to the log file and, in debug builds, to the

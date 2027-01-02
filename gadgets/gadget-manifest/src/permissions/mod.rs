@@ -23,8 +23,8 @@
 // a per-position argv constraint vocabulary (literal, enum,
 // glob, regex, path-under, any-string, rest). Argv
 // constraints validate the *shape* of invocations; they do
-// not constrain what a binary does once invoked. See ADR
-// 0021 for the full trust-model rationale.
+// not constrain what a binary does once invoked. See
+// ADR 44 for the full trust-model rationale.
 // =========================================================
 
 use std::collections::BTreeSet;

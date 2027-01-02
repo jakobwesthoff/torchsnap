@@ -32,7 +32,7 @@ Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
 - A stamp lends itself to the requests it caused for
   `UserStamp::TTL`, 30 minutes
   (`crates/torchsnap-gadget-services/src/host_api/user_stamp.rs`); an open or
-  a clipboard write only for 30 s (`ACTIVATION_WINDOW`, ADR 77).
+  a clipboard write only for 30 s (`ACTIVATION_WINDOW`, ADR 169).
 
 ## Goal
 

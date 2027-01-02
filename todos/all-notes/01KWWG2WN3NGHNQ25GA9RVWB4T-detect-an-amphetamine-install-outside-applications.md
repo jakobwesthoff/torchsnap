@@ -28,9 +28,9 @@ Host-side, a bundle-identifier-to-path resolution exists
 (`MacApplicationLookup::path_for_identifier` in
 `crates/torchsnap-platform/src/macos/application_lookup.rs`, via
 LaunchServices), and it is not exposed to gadgets. The `Icon::App` entry-icon
-variant (ADR 0014) returns no resolution outcome to the guest. With
+variant (ADR 175) returns no resolution outcome to the guest. With
 `launchables = ["application"]` under `[permissions]` a gadget can list the
-installed applications with their names and paths (ADR 0106). It gets no bundle
+installed applications with their names and paths (ADR 182). It gets no bundle
 identifier from that.
 
 Decided 2026-07-06: fixing the probe is out of scope for the app-icon
@@ -48,5 +48,5 @@ resolution path.
   channel, location-independent
 - `crates/torchsnap-platform/src/macos/application_lookup.rs`: existing
   bundle-id to path resolution, not exposed to gadgets as a query
-- `docs/adr/0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md`: `Icon::App` entry
+- `docs/adr/0175-name-where-an-icon-comes-from-by-its-type-on-the-wire-in-the-manifest-and-in-the-host.md`: `Icon::App` entry
   icon variant; resolution outcome is not observable by the guest

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, ux]
 ---
 # Let the launcher drop in from slightly above and grow into place
 
-The question of 2026-11-17 was whether the launcher could, besides its fade (ADR 0002, `torchsnap-ui::motion`, ~80 ms in, ~100 ms out), move in from a little higher up and start a little smaller than its final size, the "drop in" Spotlight and Raycast use. Decided: keep it as a possible future tweak, not built now.
+The question of 2026-11-17 was whether the launcher could, besides its fade (ADR 171, `torchsnap-ui::motion`, ~80 ms in, ~100 ms out), move in from a little higher up and start a little smaller than its final size, the "drop in" Spotlight and Raycast use. Decided: keep it as a possible future tweak, not built now.
 
 ## What is possible
 

@@ -27,9 +27,9 @@ What depends on real files today (read in the code, 2026-12-30):
 
 - `FaviconStore::resolve` returns a path, which `icon_bytes_of` in `crates/torchsnap-app/src/adapters/launcher.rs` reads.
 - `disk_usage`, `cleanup` and `clear` of `favicon_store.rs` walk files.
-- ADR 0010 says that binary data does not belong in SQLite. The change needs an ADR that amends it.
+- ADR 21 says that the host keeps cached pictures as files and not in its databases. The change needs an ADR that amends it.
 
-Clearing the cache or shortening its retention then leaves free pages in the database. The host's own databases refuse a `VACUUM` today: SQLite attaches a temporary database for it, and the confinement of ADR 0010 refuses every attach. `torchsnap_gadget_sql::vacuum::vacuum` already lifts that for one statement on a gadget's database and could serve `SqlStorage` too.
+Clearing the cache or shortening its retention then leaves free pages in the database. The host's own databases refuse a `VACUUM` today: SQLite attaches a temporary database for it, and the confinement of ADR 20 refuses every attach. `torchsnap_gadget_sql::vacuum::vacuum` already lifts that for one statement on a gadget's database and could serve `SqlStorage` too.
 
 ## Open questions
 

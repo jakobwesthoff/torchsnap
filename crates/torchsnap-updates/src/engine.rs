@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `FeedBackend`: the update backend over Torchsnap's own feed
-//! (ADR 0025).
+//! (ADR 59).
 //!
 //! Check: fetch the feed, parse it, decide with `feed.rs`. Install, in
 //! an order where everything before the swap touches nothing installed:
@@ -45,7 +45,7 @@ use super::verify;
 /// keeps that file equal to the key releases up to 0.16 trust.
 pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../../packaging/updater/pubkey.txt");
 
-/// The feed installed apps read (ADR 0025).
+/// The feed installed apps read (ADR 59).
 pub const FEED_URL: &str = "https://torchsnap.app/updates/latest.json";
 
 /// Points the updater at another feed, for testing an update against a

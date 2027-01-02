@@ -13,7 +13,7 @@
 //!   GPUI's or wasmtime's debug output does not fill the ring.
 //! - the log file, in release builds: the records of every target from the
 //!   level of `log_file.level` up, by default `warn`, whether the console
-//!   is on or not (ADR 0040, [`crate::logging::file_log`]).
+//!   is on or not (ADR 98, [`crate::logging::file_log`]).
 //!
 //! The collector lives in core. This module only knows [`RecordSink`],
 //! which the console adapter implements

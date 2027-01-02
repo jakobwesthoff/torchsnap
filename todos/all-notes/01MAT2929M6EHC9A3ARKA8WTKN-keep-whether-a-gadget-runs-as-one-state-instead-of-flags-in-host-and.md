@@ -33,7 +33,7 @@ What that costs:
 - `running` can be true for an instance that is gone, when a crash hits during a start. `restart_due` exists to say so (`start_gadget` in `lifecycle/start_stop.rs`).
 - `start_with` in `lifecycle/start_stop.rs` has to write `running` before it reads `enabled`. A long comment guards that order.
 - A call that finds no instance has to guess whether that is normal or a bug of the host (`log_dispatched_while_disabled` in `bridge/mod.rs`).
-- `restart_due` exists for the automatic restart after a crash (ADR 0115). That rule was paid for with one more flag.
+- `restart_due` exists for the automatic restart after a crash (ADR 186). That rule was paid for with one more flag.
 
 **The cause** is the trait `Gadget`. It describes a gadget that exists whether or not it runs, and mixes three things: facts of the manifest (`id`, `shortcuts`), control (`enable`, `disable`, `begin_shutdown`), and calls that only a running gadget can answer (`search`, `execute`, `views`). So "I don't run" has to be a possible answer of every call. That fits gadgets that are compiled into the app, which Torchsnap does not ship. Every gadget has an instance exactly while it runs.
 
@@ -189,7 +189,7 @@ The host creates the run before it starts it, so a cut and a catalog search can 
 2. If it is still the current run, the host moves its state to `Due`, or to `Off` after too many crashes. A report of an old run changes nothing.
 3. `Due` queues a start, which creates a new run with fresh flags.
 
-`running`, `restart_due`, `crashed`, `starting` and `start_failed` go, with the reset of `abort_requested`, the guess about an empty slot and open windows 1 to 4. A caller can then hold a run that has ended and has to handle its error. Every test gadget changes, and a new ADR amends 0012, 0115 and 0123.
+`running`, `restart_due`, `crashed`, `starting` and `start_failed` go, with the reset of `abort_requested`, the guess about an empty slot and open windows 1 to 4. A caller can then hold a run that has ended and has to handle its error. Every test gadget changes, and a new ADR amends ADR 23, ADR 186 and ADR 197.
 
 Risk medium to high in the runtime's part, low elsewhere.
 

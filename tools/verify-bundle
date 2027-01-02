@@ -8,8 +8,8 @@
 #
 # Always:
 # - Info.plist: identity, executable, icons, `LSUIElement`, and the
-#   registration of `.torchsnap` files (ADR 18) and the app icon
-#   (ADR 29).
+#   registration of `.torchsnap` files (ADR 36) and the app icon
+#   (ADR 71).
 # - The executable and each helper of `packaging/helpers.toml` exist in
 #   `Contents/MacOS`, nothing else is there, and each is arm64 only with
 #   a `minos` that equals `LSMinimumSystemVersion` and
@@ -22,12 +22,12 @@
 # - `mascots.pack`, when present, is a zip of stored entries that holds
 #   the three data files and exactly the images `mascots.json` implies.
 # - The app's part of `licenses/Rust-crates.txt` names the SQLite crates
-#   (ADR 42).
+#   (ADR 104).
 # - No `._*` file anywhere in the bundle.
 #
 # With `--signed`: the signature verifies deeply and strictly, the
 # hardened runtime flag is set and the two entitlements the gadget
-# runtime needs are present (ADR 0017). Each helper has its own
+# runtime needs are present (ADR 33). Each helper has its own
 # signature with the identifier of its table row, the hardened runtime
 # and no entitlements.
 # With `--check-helpers`: the app's hidden `--check-helpers` mode passes:
@@ -40,7 +40,7 @@
 # release binary carries the maintainer's home path into every download
 # otherwise. Nor do they hold
 # `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
-# `test-update-trust` feature has (ADR 0025).
+# `test-update-trust` feature has (ADR 62).
 #
 # With `--platform linux` it checks the install prefix that
 # `tools/bundle-app --platform linux` assembles, `torchsnap/`:

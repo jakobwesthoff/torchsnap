@@ -4,7 +4,7 @@
 
 # Quality gates and tests of the root Cargo workspace: the host crates,
 # `torchsnap-platform`, `torchsnap-markdown`, `torchsnap-ui` and
-# `torchsnap-app` (ADR 0033).
+# `torchsnap-app` (ADR 77).
 # `quality.just` hangs each recipe into its aggregate, so `just fullcycle`
 # runs them next to the gadget gates.
 
@@ -17,7 +17,7 @@
 # the tests' skip of a gadget without a build into a failure, so a build
 # step that left nothing behind cannot pass as a run that loaded no gadget.
 
-# The workspace's tests run under cargo-nextest (ADR 0051), which runs
+# The workspace's tests run under cargo-nextest (ADR 130), which runs
 # the tests of all test executables side by side instead of one
 # executable after another. `tools/nextest` leaves kache's test runner out
 # for it. nextest runs no doctests, so cargo runs those after it. Every
@@ -214,7 +214,7 @@ docs-gallery-web: stage-bundled-gadgets
 # The crate picture of the README and docs/development.md: the crates in
 # bands, from `cargo metadata`, laid out by Graphviz's `dot`. The
 # repository does not pin Graphviz, so its SVG is tracked with the DOT
-# source (ADR 30).
+# source (ADR 72).
 
 # Redraw the crate picture in docs/development/ (needs Graphviz)
 docs-crate-pictures:

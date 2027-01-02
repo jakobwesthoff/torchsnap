@@ -22,5 +22,5 @@ The history stores the value in the column `source_app` of `clipboard_entries` (
 ## Implementation outline
 
 - `list_entries` and `entry` (`gadgets/app-torchsnap-clipboard-manager/src/history.rs`) select the column.
-- Show it with the `Icon::App(bundle_id)` variant of the ui kit (`gadgets/ui-kit/src/icon.rs`, ADR 0014), which the host resolves to the app's icon through the icon cache. It needs the `app-icons` permission in the gadget's manifest. The row's icon is chosen in `gadgets/app-torchsnap-clipboard-manager/src/view.rs` (`format_icon`).
+- Show it with the `Icon::App(bundle_id)` variant of the ui kit (`gadgets/ui-kit/src/icon.rs`, ADR 175), which the host resolves to the app's icon through the icon cache. It needs the `app-icons` permission in the gadget's manifest. The row's icon is chosen in `gadgets/app-torchsnap-clipboard-manager/src/view.rs` (`format_icon`).
 - Fall back to the content-type icon when no source app is known.

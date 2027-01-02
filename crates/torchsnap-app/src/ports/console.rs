@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `ConsolePort`, the console window's way into core's collector
-//! (ADR 0037).
+//! (ADR 87).
 
 use futures::stream::BoxStream;
 use std::sync::Arc;
