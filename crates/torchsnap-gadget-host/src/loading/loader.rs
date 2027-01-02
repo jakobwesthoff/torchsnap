@@ -89,7 +89,7 @@ pub fn load_gadgets(
     console: &torchsnap_base::console::Log,
     source_registry: &mut GadgetSources,
     app_data_dir: &std::path::Path,
-    resource_dir: Option<&std::path::Path>,
+    bundled_gadgets: Option<&std::path::Path>,
     prov_ctx: &crate::ProvisioningContext,
     compiler: torchsnap_gadget_runtime::runtime::Compiler,
 ) -> anyhow::Result<usize> {
@@ -105,7 +105,7 @@ pub fn load_gadgets(
             app_data_dir,
             prov_ctx,
         ),
-        resource_dir,
+        bundled_gadgets,
     )
 }
 
@@ -113,10 +113,10 @@ pub fn load_gadgets(
 /// of a fixture gadget in the context's bundled list.
 fn load_gadgets_with(
     mut ctx: GadgetLoadContext<'_>,
-    resource_dir: Option<&std::path::Path>,
+    bundled_gadgets: Option<&std::path::Path>,
 ) -> anyhow::Result<usize> {
     let console = ctx.console;
-    let roots = enumerate_search_roots(resource_dir, ctx.app_data_dir);
+    let roots = enumerate_search_roots(bundled_gadgets, ctx.app_data_dir);
 
     let mut loaded_ids: std::collections::HashSet<GadgetId> = std::collections::HashSet::new();
     let mut count: usize = 0;

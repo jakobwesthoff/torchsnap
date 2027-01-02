@@ -11,10 +11,10 @@
 //
 // Three roots are considered, in precedence order:
 //
-// 1. **System** — `<resource_dir>/gadgets/`, populated by
-//    `tools/bundle-app` from the `target/bundled-gadgets/`
-//    staging dir. Only gadgets listed in
-//    `gadgets/bundled.toml` end up here.
+// 1. **System**: the folder of the bundled gadgets, which
+//    the app passes in. `tools/bundle-app` fills it from the
+//    `target/bundled-gadgets/` staging dir. Only gadgets
+//    listed in `gadgets/bundled.toml` end up here.
 // 2. **Dev** — `<CARGO_MANIFEST_DIR>/../../gadgets/` in debug
 //    builds. Tags gadgets `GadgetSourceKind::Dev` so the
 //    Gadgets settings page can badge them accordingly.
@@ -43,8 +43,8 @@ use std::path::{Path, PathBuf};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 /// Build the ordered list of `(kind, path)` roots the loader
-/// should scan. Caller passes the resolved `resource_dir` and
-/// `app_data_dir`; the dev path is inlined from
+/// should scan. Caller passes the folder of the bundled gadgets
+/// and `app_data_dir`; the dev path is inlined from
 /// `CARGO_MANIFEST_DIR` and only appears in debug builds.
 ///
 /// Missing directories are simply omitted — a release build
@@ -53,19 +53,18 @@ use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 /// possibly shorter root list. The caller treats an empty
 /// root list as "no gadgets to load" rather than an error.
 pub fn enumerate_search_roots(
-    resource_dir: Option<&Path>,
+    bundled_gadgets: Option<&Path>,
     app_data_dir: &Path,
 ) -> Vec<(GadgetSourceKind, PathBuf)> {
     let mut roots: Vec<(GadgetSourceKind, PathBuf)> = Vec::new();
 
     // System: gadgets bundled into the app's resources at build
-    // time. Release builds always expose a resource_dir; debug
-    // builds may not have one, in which case System is absent.
-    if let Some(res) = resource_dir {
-        let res_gadgets = res.join("gadgets");
-        if res_gadgets.is_dir() {
-            roots.push((GadgetSourceKind::System, res_gadgets));
-        }
+    // time. Release builds always have them; debug builds may
+    // not, in which case System is absent.
+    if let Some(bundled) = bundled_gadgets
+        && bundled.is_dir()
+    {
+        roots.push((GadgetSourceKind::System, bundled.to_path_buf()));
     }
 
     // Dev: repo-relative gadget sources. Debug builds only —

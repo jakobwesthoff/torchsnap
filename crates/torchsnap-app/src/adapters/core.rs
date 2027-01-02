@@ -72,14 +72,14 @@ struct OpenedStore(Option<anyhow::Result<(AppDirs, Arc<dyn SettingsStore>)>>);
 
 impl Global for OpenedStore {}
 
-/// Where bundled (System) gadgets come from: the resource directory of
-/// the platform, when it holds a `gadgets/` directory. A binary outside an
-/// install has none unless `TORCHSNAP_RESOURCE_DIR` names one.
-fn gadget_resource_dir(resources: &dyn Resources) -> Option<PathBuf> {
-    let dir = resources.resource_dir()?;
-    dir.join(ResourceName::Gadgets.bundle_path())
-        .is_dir()
-        .then_some(dir)
+/// The folder of the bundled (System) gadgets, when the resource directory
+/// of the platform holds one. A binary outside an install has none unless
+/// `TORCHSNAP_RESOURCE_DIR` names one.
+fn bundled_gadgets_dir(resources: &dyn Resources) -> Option<PathBuf> {
+    let dir = resources
+        .resource_dir()?
+        .join(ResourceName::Gadgets.bundle_path());
+    dir.is_dir().then_some(dir)
 }
 
 /// The started core: the ports the models use and core's shutdown for
@@ -302,7 +302,7 @@ pub fn start(
     let own_dirs = dirs.own_dirs();
     let command_profile = crate::app::platform::command_profile(&dirs.home_dir);
     let bundle = Arc::clone(&platform.bundle);
-    let resource_dir = gadget_resource_dir(platform.resources.as_ref());
+    let bundled_gadgets = bundled_gadgets_dir(platform.resources.as_ref());
     let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
     let app_lookup = Arc::new(PlatformAppLookup::new(
         Arc::clone(&platform.applications),
@@ -368,7 +368,7 @@ pub fn start(
         &collector.log(),
         &mut sources,
         &app_data_dir,
-        resource_dir.as_deref(),
+        bundled_gadgets.as_deref(),
         &context,
         torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     ) {

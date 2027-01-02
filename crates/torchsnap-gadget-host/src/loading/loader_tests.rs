@@ -398,7 +398,7 @@ fn install_minimal_for(root: &Path, folder: &str, platforms: &str) {
     .expect("write manifest");
 }
 
-/// Scans `<dir>/resources` (System) and `<dir>` (User) as if the app ran
+/// Scans `<dir>/resources/gadgets` (System) and `<dir>` (User) as if the app ran
 /// on `system`, with `minimal-gadget` listed as a bundled id.
 fn load_on(
     fixture: &mut Fixture,
@@ -423,7 +423,7 @@ fn load_on(
         &fixture.context,
     );
     ctx.system = system;
-    load_gadgets_with(ctx, Some(&resources)).expect("scan succeeds");
+    load_gadgets_with(ctx, Some(&resources.join("gadgets"))).expect("scan succeeds");
 }
 
 #[test]
@@ -652,7 +652,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
         &quiet_console(),
         &mut GadgetSources::new(),
         fixture.dir.path(),
-        Some(&resources),
+        Some(&resources.join("gadgets")),
         &fixture.context,
         torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
@@ -666,7 +666,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
 
 // ---- reserved bundled ids -------------------------------
 
-/// Loads from `<dir>/resources` (System) and `<dir>` (User) with
+/// Loads from `<dir>/resources/gadgets` (System) and `<dir>` (User) with
 /// `minimal-gadget` listed as a bundled id.
 fn load_with_minimal_gadget_bundled(
     fixture: &mut Fixture,
@@ -692,7 +692,7 @@ fn load_with_minimal_gadget_bundled(
             fixture.dir.path(),
             &fixture.context,
         ),
-        Some(&resources),
+        Some(&resources.join("gadgets")),
     )
 }
 
@@ -1277,7 +1277,7 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
         &quiet_console(),
         &mut GadgetSources::new(),
         fixture.dir.path(),
-        Some(&resources),
+        Some(&resources.join("gadgets")),
         &fixture.context,
         torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
@@ -1450,7 +1450,7 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
         &log,
         &mut GadgetSources::new(),
         fixture.dir.path(),
-        Some(&resources),
+        Some(&resources.join("gadgets")),
         &fixture.context,
         torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )

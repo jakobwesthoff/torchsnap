@@ -182,18 +182,16 @@ fn enumerate_returns_empty_when_no_roots_exist() {
 }
 
 #[test]
-fn enumerate_includes_system_when_resource_gadgets_exists() {
+fn enumerate_includes_system_when_the_bundled_folder_exists() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let resource = tmp.path().join("res");
-    let resource_gadgets = resource.join("gadgets");
-    std::fs::create_dir_all(&resource_gadgets).expect("mkdir");
+    let bundled = tmp.path().join("bundled");
+    std::fs::create_dir_all(&bundled).expect("mkdir");
     let app_data = tmp.path().join("app-data");
     std::fs::create_dir_all(&app_data).expect("mkdir");
 
-    let roots = enumerate_search_roots(Some(&resource), &app_data);
-    let kinds: Vec<GadgetSourceKind> = roots.iter().map(|(k, _)| *k).collect();
+    let roots = enumerate_search_roots(Some(&bundled), &app_data);
     assert!(
-        kinds.contains(&GadgetSourceKind::System),
+        roots.contains(&(GadgetSourceKind::System, bundled)),
         "System root missing from {roots:?}"
     );
 }
@@ -220,12 +218,12 @@ fn enumerate_includes_user_when_app_data_gadgets_exists() {
 #[test]
 fn enumerate_orders_system_before_user() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let resource = tmp.path().join("res");
-    std::fs::create_dir_all(resource.join("gadgets")).expect("mkdir");
+    let bundled = tmp.path().join("bundled");
+    std::fs::create_dir_all(&bundled).expect("mkdir");
     let app_data = tmp.path().join("app-data");
     std::fs::create_dir_all(app_data.join("gadgets")).expect("mkdir");
 
-    let roots = enumerate_search_roots(Some(&resource), &app_data);
+    let roots = enumerate_search_roots(Some(&bundled), &app_data);
     let system_idx = roots
         .iter()
         .position(|(k, _)| *k == GadgetSourceKind::System);
@@ -235,17 +233,15 @@ fn enumerate_orders_system_before_user() {
 }
 
 #[test]
-fn enumerate_skips_system_when_resource_dir_lacks_gadgets_subdir() {
+fn enumerate_skips_system_when_the_bundled_folder_is_missing() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let resource = tmp.path().join("res");
-    std::fs::create_dir_all(&resource).expect("mkdir");
-    // resource/gadgets is intentionally absent.
+    let bundled = tmp.path().join("bundled");
     let app_data = tmp.path().join("app-data");
     std::fs::create_dir_all(&app_data).expect("mkdir");
 
-    let roots = enumerate_search_roots(Some(&resource), &app_data);
+    let roots = enumerate_search_roots(Some(&bundled), &app_data);
     assert!(
         roots.iter().all(|(k, _)| *k != GadgetSourceKind::System),
-        "System should not be included when res/gadgets is missing"
+        "System should not be included when its folder is missing"
     );
 }

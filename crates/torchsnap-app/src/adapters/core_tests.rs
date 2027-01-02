@@ -351,12 +351,13 @@ fn the_core_shutdown_removes_the_control_socket() {
 }
 
 #[test]
-fn the_resource_dir_needs_a_gadgets_directory() {
+fn the_bundled_gadgets_need_their_folder_in_the_resource_dir() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let fake = torchsnap_platform::fake::Fake::new();
-    assert_eq!(gadget_resource_dir(&fake), None, "no resource dir");
+    assert_eq!(bundled_gadgets_dir(&fake), None, "no resource dir");
     fake.state().resource_dir = Some(tmp.path().to_owned());
-    assert_eq!(gadget_resource_dir(&fake), None, "no gadgets inside");
-    std::fs::create_dir(tmp.path().join("gadgets")).expect("create gadgets");
-    assert_eq!(gadget_resource_dir(&fake), Some(tmp.path().to_owned()));
+    assert_eq!(bundled_gadgets_dir(&fake), None, "no gadgets inside");
+    let gadgets = tmp.path().join("gadgets");
+    std::fs::create_dir(&gadgets).expect("create gadgets");
+    assert_eq!(bundled_gadgets_dir(&fake), Some(gadgets));
 }
