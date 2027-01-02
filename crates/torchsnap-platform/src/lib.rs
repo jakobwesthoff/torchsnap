@@ -529,8 +529,9 @@ pub enum OverlayCreation {
     /// A pop-up that opens hidden and unfocused; the platform places and
     /// shows it (macOS).
     Popup,
-    /// A dialog that opens shown and focused (Linux). The compositor
-    /// places it on Wayland; on X11 the platform moves it.
+    /// A dialog that opens shown and focused, without a frame from the window
+    /// manager (Linux). The compositor places it on Wayland; on X11 the
+    /// platform moves it.
     Dialog,
 }
 

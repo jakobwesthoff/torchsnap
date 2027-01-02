@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{
-    TestAppContext, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point, px,
-    size,
+    TestAppContext, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind,
+    WindowOptions, point, px, size,
 };
 use torchsnap_platform::{OverlayCreation, Placed, Rect};
 
@@ -20,6 +20,7 @@ fn assert_launcher_options_of_a_popup(options: &WindowOptions) {
     };
     assert_eq!(bounds.origin, point(px(0.), px(0.)));
     assert!(options.titlebar.is_none());
+    assert_eq!(options.window_decorations, None);
     assert_eq!(options.kind, WindowKind::PopUp);
     assert_eq!(
         options.window_background,
@@ -47,6 +48,8 @@ fn a_dialog_opens_shown_and_focused_and_keeps_the_launchers_own_options(cx: &mut
     assert_eq!(options.kind, WindowKind::Dialog);
     assert!(options.focus);
     assert!(options.show);
+    // The launcher draws its own frame and asks the window manager for none.
+    assert_eq!(options.window_decorations, Some(WindowDecorations::Client));
     assert_eq!(options.window_bounds, base_bounds);
     assert!(options.titlebar.is_none());
     assert_eq!(

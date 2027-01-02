@@ -7,7 +7,7 @@
 //! and what it does after; this module only carries those values into
 //! GPUI's types and back.
 
-use gpui::{App, Window, WindowKind, WindowOptions, px, size};
+use gpui::{App, Window, WindowDecorations, WindowKind, WindowOptions, px, size};
 use torchsnap_platform::{OverlayCreation, Placed, Rect};
 
 /// The launcher's own options with what the overlay's opening needs.
@@ -20,6 +20,10 @@ pub fn window_options(mut options: WindowOptions, creation: &OverlayCreation) ->
         }
         OverlayCreation::Dialog => {
             options.kind = WindowKind::Dialog;
+            // Without this GPUI asks the window manager for server-side
+            // decorations, and xfwm4 and KWin draw a title bar and border
+            // around the launcher.
+            options.window_decorations = Some(WindowDecorations::Client);
             options.focus = true;
             options.show = true;
         }
