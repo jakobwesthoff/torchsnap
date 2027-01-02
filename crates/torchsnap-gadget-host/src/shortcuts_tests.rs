@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::keys::GlobalShortcut;
 
 fn request(settings_key: &str, label: &str, combo: Option<&str>) -> ShortcutRequest<&'static str> {
@@ -216,4 +217,139 @@ fn the_subscribers_of_the_problem_store_wake_only_when_the_problems_differ() {
     assert_eq!(*problems.borrow_and_update(), missing);
     store.replace(missing);
     assert!(!problems.has_changed().expect("the store lives"));
+}
+
+// -------------------------------------------------------
+// Recorder accelerators
+//
+// The shortcut recorder writes these accelerator strings to
+// the settings store and `register_all_shortcuts` parses
+// them into `Shortcut`s. Shortcut planning finds collisions
+// by comparing parsed shortcuts with `==`, so every combo the
+// recorder can produce must parse, and combos that differ
+// only in a modifier must stay distinct.
+// -------------------------------------------------------
+
+/// Non-modifier keys as the shortcut recorder spells them in an accelerator:
+/// `A`, not `KeyA`.
+const RECORDER_KEYS: &[&str] = &[
+    "A",
+    "K",
+    "Z",
+    "0",
+    "5",
+    "9",
+    "Space",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Delete",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "Minus",
+    "Equal",
+    "BracketLeft",
+    "BracketRight",
+    "Backslash",
+    "Semicolon",
+    "Quote",
+    "Backquote",
+    "Comma",
+    "Period",
+    "Slash",
+    "F1",
+    "F12",
+    "F13",
+    "F24",
+];
+
+/// Modifier tokens in the order the shortcut recorder writes them.
+fn recorder_modifiers() -> [(&'static str, global_hotkey::hotkey::Modifiers); 4] {
+    use global_hotkey::hotkey::Modifiers;
+    [
+        ("Control", Modifiers::CONTROL),
+        ("Alt", Modifiers::ALT),
+        ("Shift", Modifiers::SHIFT),
+        ("Super", Modifiers::META),
+    ]
+}
+
+#[test]
+fn every_modifier_combination_the_recorder_writes_parses_into_a_distinct_shortcut() {
+    use global_hotkey::hotkey::Modifiers;
+
+    let modifiers = recorder_modifiers();
+    let mut parsed: Vec<(String, Shortcut)> = Vec::new();
+
+    // Each bit of `mask` picks one modifier, so 0..16 covers every
+    // subset from no modifier to all four.
+    for mask in 0u8..16 {
+        let chosen: Vec<_> = modifiers
+            .iter()
+            .enumerate()
+            .filter(|(bit, _)| mask & (1 << bit) != 0)
+            .map(|(_, modifier)| *modifier)
+            .collect();
+        let expected_mods = chosen
+            .iter()
+            .fold(Modifiers::empty(), |acc, (_, flag)| acc | *flag);
+
+        for key in RECORDER_KEYS {
+            let accelerator = chosen
+                .iter()
+                .map(|(token, _)| *token)
+                .chain(std::iter::once(*key))
+                .collect::<Vec<_>>()
+                .join("+");
+            let shortcut = accelerator
+                .parse::<Shortcut>()
+                .unwrap_or_else(|e| panic!("{accelerator} should parse: {e}"));
+            assert_eq!(shortcut.mods, expected_mods, "modifiers of {accelerator}");
+            parsed.push((accelerator, shortcut));
+        }
+    }
+
+    for (i, (a_name, a)) in parsed.iter().enumerate() {
+        for (b_name, b) in parsed.iter().skip(i + 1) {
+            assert_ne!(a, b, "{a_name} and {b_name} must be different shortcuts");
+        }
+    }
+}
+
+#[test]
+fn ctrl_and_cmd_stay_different_shortcuts() {
+    let ctrl = "Control+K".parse::<Shortcut>().expect("Control+K parses");
+    let cmd = "Super+K".parse::<Shortcut>().expect("Super+K parses");
+    assert_ne!(ctrl, cmd);
+}
+
+// Shortcuts saved before the recorder wrote `Super` and `Control`
+// use `CommandOrControl`, which keeps meaning Cmd on macOS.
+#[cfg(target_os = "macos")]
+#[test]
+fn saved_command_or_control_shortcuts_still_mean_cmd_on_macos() {
+    let saved = "CommandOrControl+Shift+Space"
+        .parse::<Shortcut>()
+        .expect("the saved accelerator parses");
+    let recorded = "Shift+Super+Space"
+        .parse::<Shortcut>()
+        .expect("the recorded accelerator parses");
+    assert_eq!(saved, recorded);
+}
+
+#[test]
+fn every_function_key_the_recorder_accepts_parses() {
+    for n in 1..=24 {
+        let accelerator = format!("F{n}");
+        assert!(
+            accelerator.parse::<Shortcut>().is_ok(),
+            "{accelerator} should parse"
+        );
+    }
 }

@@ -166,3 +166,7 @@ impl GadgetHost {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "crash_tests.rs"]
+mod tests;

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::LoadFailure;
 use std::path::Path;
 
 use super::*;
@@ -1468,4 +1469,52 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
             .message
             .contains("registered from an earlier folder")
     );
+}
+
+// ---- LoadFailure -----------------------------------------
+
+#[test]
+fn a_load_failure_reason_is_the_root_cause_not_the_loader_steps() {
+    let error = anyhow::anyhow!("manifest.toml is not valid")
+        .context("read the manifest")
+        .context("build the gadget");
+
+    let failure = LoadFailure::new("Weather".to_owned(), "/gadgets/weather".into(), error);
+
+    assert_eq!(failure.reason(), "manifest.toml is not valid");
+}
+
+#[test]
+fn a_load_failure_reason_is_one_trimmed_line() {
+    let error = anyhow::anyhow!("  TOML parse error at line 1\n  | broken\n");
+
+    let failure = LoadFailure::new("Weather".to_owned(), "/gadgets/weather".into(), error);
+
+    assert_eq!(failure.reason(), "TOML parse error at line 1");
+}
+
+#[test]
+fn a_load_failure_reason_of_an_empty_message_is_empty() {
+    let failure = LoadFailure::new(
+        "Weather".to_owned(),
+        "/gadgets/weather".into(),
+        anyhow::anyhow!(""),
+    );
+
+    assert_eq!(failure.reason(), "");
+}
+
+#[test]
+fn a_load_failure_keeps_the_whole_chain_and_the_typed_cause() {
+    let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+    let error = anyhow::Error::new(io).context("open the archive");
+
+    let failure = LoadFailure::new(
+        "notes.tsgadget".to_owned(),
+        "/gadgets/notes.tsgadget".into(),
+        error,
+    );
+
+    assert_eq!(failure.error.to_string(), "open the archive: no such file");
+    assert!(torchsnap_base::error::find_source::<std::io::Error>(&**failure.error).is_some());
 }

@@ -382,3 +382,7 @@ fn finish_search_record(
     let plural = if gadgets == 1 { "" } else { "s" };
     record.finish_at(Level::Debug, format!("Searched {gadgets} gadget{plural}"));
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;

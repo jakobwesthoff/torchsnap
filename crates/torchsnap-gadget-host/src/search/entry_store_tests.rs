@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::search::Unresolved;
+use crate::test_support::mock_gadget::store_with_entry;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -343,5 +345,44 @@ fn a_row_with_the_inlines_key_is_a_different_entry() {
     assert_eq!(
         store.inline_command(&gid("calc"), "answer", 7, Slot::Primary),
         Ok("inline-command".to_owned())
+    );
+}
+
+#[test]
+fn the_command_in_the_slot_of_a_row_is_found() {
+    let store = store_with_entry(
+        Actions::new()
+            .primary("Join", "join".to_string())
+            .copy("copy".to_string()),
+    );
+    assert_eq!(
+        store.command(&address("gadget-a", "e1"), Slot::Copy),
+        Ok("copy".to_string())
+    );
+    assert_eq!(
+        store.command(&address("gadget-a", "e1"), Slot::Primary),
+        Ok("join".to_string())
+    );
+}
+
+#[test]
+fn an_empty_slot_is_reported() {
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
+    assert_eq!(
+        store.command(&address("gadget-a", "e1"), Slot::Delete),
+        Err(Unresolved::EmptySlot)
+    );
+}
+
+#[test]
+fn an_unknown_row_is_reported() {
+    let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
+    assert_eq!(
+        store.command(&address("gadget-a", "missing"), Slot::Primary),
+        Err(Unresolved::UnknownEntry)
+    );
+    assert_eq!(
+        store.command(&address("gadget-b", "e1"), Slot::Primary),
+        Err(Unresolved::UnknownEntry)
     );
 }

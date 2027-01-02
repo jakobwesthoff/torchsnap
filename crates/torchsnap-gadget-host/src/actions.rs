@@ -183,3 +183,7 @@ pub(crate) fn resolve_and_record_use(
     }
     Ok(command)
 }
+
+#[cfg(test)]
+#[path = "actions_tests.rs"]
+mod tests;

@@ -4,8 +4,10 @@
 
 //! The effects of an executed action.
 
-use super::super::tests::{MockGadget, keep_answer, scored_entry};
 use crate::test_support::host_fixture::*;
+use crate::test_support::mock_gadget::MockGadget;
+use crate::test_support::mock_gadget::keep_answer;
+use crate::test_support::mock_gadget::scored_entry;
 use std::sync::Arc;
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};

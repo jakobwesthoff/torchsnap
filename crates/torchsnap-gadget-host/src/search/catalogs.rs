@@ -136,3 +136,7 @@ impl FrecencyTarget for UsedHit<'_> {
         *self.score = self.score.saturating_add(bonus);
     }
 }
+
+#[cfg(test)]
+#[path = "catalogs_tests.rs"]
+mod tests;

@@ -4,9 +4,11 @@
 
 //! Which gadgets a search asks and what comes of their answers.
 
-use super::super::tests::{MockGadget, rows_only, scored_entry};
 use crate::Route;
 use crate::test_support::host_fixture::*;
+use crate::test_support::mock_gadget::MockGadget;
+use crate::test_support::mock_gadget::rows_only;
+use crate::test_support::mock_gadget::scored_entry;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};

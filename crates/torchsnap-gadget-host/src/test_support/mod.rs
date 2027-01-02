@@ -5,3 +5,5 @@
 //! The test gadgets and fixtures several modules of the host's tests share.
 
 pub(crate) mod host_fixture;
+pub(crate) mod mock_gadget;
+pub(crate) mod recording_gadget;

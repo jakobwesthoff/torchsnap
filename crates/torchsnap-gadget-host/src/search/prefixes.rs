@@ -179,3 +179,7 @@ pub(crate) fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixCl
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "prefixes_tests.rs"]
+mod tests;

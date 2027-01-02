@@ -443,3 +443,7 @@ pub(crate) fn find_dispatch_target<'a>(
     }
     Ok(slot)
 }
+
+#[cfg(test)]
+#[path = "slot_tests.rs"]
+mod tests;

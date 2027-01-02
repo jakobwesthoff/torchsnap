@@ -5,10 +5,10 @@
 //! The views of a gadget and its settings page, driven through the host. The
 //! views are those of the runtime's fixture components.
 
-use super::super::tests::MockGadget;
 use crate::GadgetHost;
 use crate::test_support::host_fixture::*;
 use crate::test_support::host_fixture::{collecting_fixture, fixture_source, register_on};
+use crate::test_support::mock_gadget::MockGadget;
 use crate::views::view_frecency_key;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -352,7 +352,7 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
         "the view heard its action"
     );
     // The write goes to the blocking pool, so it lands after the call.
-    super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
+    crate::test_support::recording_gadget::wait_until("the frecency write of the item", || {
         host.frecency
             .top_items(&gid("views-gadget"), Some("list"), 10)
             .iter()
@@ -426,7 +426,7 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
 
     // Both writes go to the blocking pool; once the one that is due has
     // landed, the one that is not due had its chance to as well.
-    super::super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
+    crate::test_support::recording_gadget::wait_until("the frecency write of the item", || {
         host.frecency
             .top_items(&gid("views-gadget"), Some("list"), 10)
             .iter()

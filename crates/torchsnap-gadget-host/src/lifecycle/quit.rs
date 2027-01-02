@@ -121,3 +121,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "quit_tests.rs"]
+mod tests;

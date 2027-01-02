@@ -2,7 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::lifecycle::{GadgetSlot, SlotChange};
+use crate::settings_dispatch::{deliver_setting_change, route_setting_key};
+use crate::test_support::recording_gadget::{RecordingGadget, fixture, setting};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use std::sync::Mutex;
 
@@ -182,4 +188,146 @@ fn an_announced_change_reaches_the_notifier_watchers() {
         tokio::time::timeout(Duration::from_secs(5), watch.changed()).await
     });
     assert_eq!(changed.expect("the change arrived in time"), Some(true));
+}
+
+#[test]
+fn an_enabled_key_routes_to_the_gadgets_switch() {
+    assert_eq!(
+        route_setting_key("enabled.clipboard"),
+        Some((gid("clipboard"), SlotChange::Enabled))
+    );
+}
+
+#[test]
+fn a_gadget_key_routes_to_its_relative_setting() {
+    assert_eq!(
+        route_setting_key("gadgets.clipboard.retention_days"),
+        Some((gid("clipboard"), setting("retention_days")))
+    );
+}
+
+#[test]
+fn a_gadget_key_splits_at_the_first_dot_after_the_gadget_id() {
+    assert_eq!(
+        route_setting_key("gadgets.clipboard.history.limit"),
+        Some((gid("clipboard"), setting("history.limit")))
+    );
+}
+
+#[test]
+fn a_gadget_key_without_a_setting_routes_nowhere() {
+    assert_eq!(route_setting_key("gadgets.clipboard"), None);
+}
+
+#[test]
+fn a_key_outside_the_gadget_namespaces_routes_nowhere() {
+    assert_eq!(route_setting_key("global_shortcut"), None);
+}
+
+#[test]
+fn a_key_whose_gadget_id_breaks_the_id_rule_routes_nowhere() {
+    for key in [
+        "enabled.",
+        "enabled.Not An Id",
+        "enabled.-edge-",
+        "gadgets..volume",
+        "gadgets.Not An Id.volume",
+        "gadgets.../etc.volume",
+    ] {
+        assert_eq!(route_setting_key(key), None, "{key}");
+    }
+}
+
+// ---------------------------------------------------
+// deliver_setting_change
+// ---------------------------------------------------
+
+/// Two running slots, for gadgets `first` and `second`.
+fn two_slots() -> (Vec<GadgetSlot>, Arc<RecordingGadget>, Arc<RecordingGadget>) {
+    let first = fixture(
+        RecordingGadget {
+            id: gid("first"),
+            ..RecordingGadget::default()
+        },
+        true,
+    )
+    .already_running();
+    let second = fixture(
+        RecordingGadget {
+            id: gid("second"),
+            ..RecordingGadget::default()
+        },
+        true,
+    )
+    .already_running();
+    let (first_gadget, second_gadget) = (Arc::clone(&first.gadget), Arc::clone(&second.gadget));
+    let slots = [first.slot, second.slot]
+        .into_iter()
+        .map(|slot| Arc::into_inner(slot).expect("the fixture holds the only reference"))
+        .collect();
+    (slots, first_gadget, second_gadget)
+}
+
+#[test]
+fn a_change_goes_to_the_slot_of_its_gadget() {
+    let (slots, first, second) = two_slots();
+
+    deliver_setting_change(&slots, "gadgets.second.theme", json!("dark"));
+    deliver_setting_change(&slots, "enabled.first", json!(false));
+
+    assert_eq!(first.disables.load(Ordering::SeqCst), 1);
+    assert!(
+        first
+            .setting_changes
+            .lock()
+            .expect("not poisoned")
+            .is_empty()
+    );
+    assert_eq!(second.disables.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        *second.setting_changes.lock().expect("not poisoned"),
+        [("theme".to_string(), json!("dark"))]
+    );
+}
+
+#[test]
+fn a_change_for_a_gadget_id_that_breaks_the_id_rule_is_ignored() {
+    let (slots, first, second) = two_slots();
+
+    deliver_setting_change(&slots, "enabled.First", json!(false));
+    deliver_setting_change(&slots, "gadgets.Not An Id.theme", json!("dark"));
+    deliver_setting_change(&slots, "gadgets..theme", json!("dark"));
+
+    for gadget in [first, second] {
+        assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+        assert!(
+            gadget
+                .setting_changes
+                .lock()
+                .expect("not poisoned")
+                .is_empty()
+        );
+    }
+    assert!(slots.iter().all(GadgetSlot::is_active));
+}
+
+#[test]
+fn a_change_for_no_registered_gadget_is_ignored() {
+    let (slots, first, second) = two_slots();
+
+    deliver_setting_change(&slots, "gadgets.ghost.theme", json!("dark"));
+    deliver_setting_change(&slots, "enabled.ghost", json!(false));
+    deliver_setting_change(&slots, "global_shortcut", json!("Cmd+Space"));
+
+    for gadget in [first, second] {
+        assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+        assert!(
+            gadget
+                .setting_changes
+                .lock()
+                .expect("not poisoned")
+                .is_empty()
+        );
+    }
+    assert!(slots.iter().all(GadgetSlot::is_active));
 }

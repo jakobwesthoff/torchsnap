@@ -5,7 +5,9 @@
 //! The helpers and doubles that several modules of these tests share.
 
 use crate::lifecycle::{SlotLinks, build_slot};
-use crate::tests::{rows_of, rows_only, scored_entry};
+use crate::test_support::mock_gadget::rows_of;
+use crate::test_support::mock_gadget::rows_only;
+use crate::test_support::mock_gadget::scored_entry;
 use crate::{GadgetHost, ProvisioningContext};
 use std::path::Path;
 use std::sync::Arc;

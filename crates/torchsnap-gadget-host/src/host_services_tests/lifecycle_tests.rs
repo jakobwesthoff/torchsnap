@@ -4,12 +4,12 @@
 
 //! Registered gadgets: their start and their crash.
 
-use super::super::tests::MockGadget;
-use super::super::tests::setting_dispatch::wait_until;
 use crate::GadgetHost;
 pub(super) use crate::search::prefixes::find_prefix_match;
 use crate::test_support::host_fixture::registered_from;
 use crate::test_support::host_fixture::*;
+use crate::test_support::mock_gadget::MockGadget;
+use crate::test_support::recording_gadget::wait_until;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use torchsnap_base::settings::notifier::SettingsNotifier;

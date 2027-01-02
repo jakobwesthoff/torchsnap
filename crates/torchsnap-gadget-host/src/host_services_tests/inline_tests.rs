@@ -4,10 +4,11 @@
 
 //! Inline views.
 
-use super::super::tests::{MockGadget, rows_only};
 use crate::GadgetHost;
 use crate::lifecycle::SlotChange;
 use crate::test_support::host_fixture::*;
+use crate::test_support::mock_gadget::MockGadget;
+use crate::test_support::mock_gadget::rows_only;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
