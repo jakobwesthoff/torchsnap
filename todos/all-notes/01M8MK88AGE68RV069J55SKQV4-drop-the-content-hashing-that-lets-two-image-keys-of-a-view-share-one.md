@@ -21,7 +21,7 @@ When a view call brings image bytes, the runtime's intake hashes every new buffe
 - `Hasher = fn(&[u8]) -> [u8; 32]`, the `hash` field and `with_hasher`: an injectable hash so a test can force a collision.
 - What already settles a key's identity without the index: `IntakeState::sent` keeps, per key, the buffer a call sent and the one handed on. A resend of the same allocation is taken as is, and other bytes under a known key replace its picture and warn once.
 
-The launcher then hashes again: `crates/torchsnap-app/src/views/content_images.rs`, `Digests::of`, blake3 over the buffer by its address, for the decode cache's key.
+The launcher then hashes again: `crates/torchsnap-app/src/windows/launcher/gadget_view/content_images.rs`, `Digests::of`, blake3 over the buffer by its address, for the decode cache's key.
 
 ## Why it is worth less than it costs
 

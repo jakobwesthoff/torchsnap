@@ -48,8 +48,7 @@ What speaks against deleting A:
 The [attached list](_assets/01MAYASRHCM067HD79STJD2AEE-decide-which-layout-tests-stay-beside-the-visual-tests/layout-tests-audit.md) names every test of A, B and C with its picture or its
 missing state. The tests were sorted by hand and about 80 pictures opened. Not
 every test was compared with its picture, so check a test before deleting
-it. The list is from 2026-12-28. Six of its tests are gone since, and the tests
-under `shared/launcher_parts/` are now in `windows/launcher/parts/`.
+it. The list is from 2026-12-28. Six of its tests are gone since.
 
 ## Options
 

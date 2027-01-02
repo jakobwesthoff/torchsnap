@@ -9,9 +9,9 @@ Extend the in-app key bindings into a general-purpose keybind system that suppor
 
 ## What exists
 
-- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding (`all_bindings`). The fixed keys are `KeyTable`s with one column per system: `app_keys()`, `text_field_keys()` and one `keys()` per window (ADR 0034). Only the launcher and the console add bindings made at run time. A key the UI shows is drawn from the same constants.
+- One in-app binding table: `crates/torchsnap-app/src/app/keymap.rs` installs every binding (`all_bindings`). The fixed keys are `KeyTable`s with one column per system: `app_keys()`, `text_field_keys()` and one `keys()` per window (ADR 0034). Only the launcher and the console add bindings made at run time. A key the UI shows is drawn from the same constants.
 - The shortcut recorder (`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) and the shortcut sections of the settings pages: the global launcher shortcut on General, and the shortcut items a gadget declares on its own page (`crates/torchsnap-app/src/windows/settings/pages/gadget.rs`).
-- Global OS shortcuts in `crates/torchsnap-gadget-host/src/shortcuts.rs` and `crates/torchsnap-app/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
+- Global OS shortcuts in `crates/torchsnap-gadget-host/src/shortcuts.rs` and `crates/torchsnap-app/src/models/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
 
 What remains is user overrides for the in-app keys, the conflict rules for gadget shortcuts and a gadget API for in-app keys.
 
@@ -43,7 +43,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
   action model? ADR 0006 fixes them per action slot (`primary` Enter,
   `secondary` Cmd+Enter, `copy` Cmd+C, `reveal` Cmd+Shift+R, `delete`
   Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
-  window (`keys()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
+  window (`keys()` in `crates/torchsnap-app/src/windows/launcher/keys.rs`,
   one `slot_*` key context per slot, with the keys in
   `crates/torchsnap-app/src/windows/launcher/slots.rs`). User
   rebinding would change that table.

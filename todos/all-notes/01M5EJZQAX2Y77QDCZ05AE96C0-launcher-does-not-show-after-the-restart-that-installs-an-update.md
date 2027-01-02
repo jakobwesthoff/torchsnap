@@ -13,12 +13,12 @@ After an in-app update, Torchsnap restarts into the new version and is meant to 
 ## How it is meant to work in the GPUI app
 
 - The update state machine writes the marker file into the app data directory (`marker::write` in `crates/torchsnap-updates/src/state.rs`, file logic and tests in `marker.rs`) after the install and before the relaunch.
-- At start step 20 (`crates/torchsnap-app/src/start.rs`), `update::take_marker` in `crates/torchsnap-app/src/update/mod.rs` consumes the marker and shows the launcher through the registry's launcher control. Tests cover the marker consumption and the show.
+- At start step 20 (`crates/torchsnap-app/src/app/start.rs`), `update::take_marker` in `crates/torchsnap-app/src/app/update/updater.rs` consumes the marker and shows the launcher through the registry's launcher control. Tests cover the marker consumption and the show.
 
 ## Leads to check, none verified
 
 - The marker never reaches the new start: a write failure only goes to the log (`log::warn!`), or the new process looks in a different data directory.
-- The show happens but is undone at once: the app is not frontmost right after the relaunch, so the launcher gets a focus loss, and focus loss hides the launcher (`crates/torchsnap-app/src/windows/launcher/mod.rs`, "Focus loss hides the launcher").
+- The show happens but is undone at once: the app is not frontmost right after the relaunch, so the launcher gets a focus loss, and focus loss hides the launcher (`crates/torchsnap-app/src/windows/launcher/view.rs`, "Focus loss hides the launcher").
 
 ## Suggested next step
 

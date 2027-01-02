@@ -11,7 +11,7 @@ tags: [gpui-rewrite, memory]
 
 The settings emblem's picture loads through GPUI's `use_asset` (decided
 2026-11-24, done on 2026-11-30): `EmblemPicture` in
-`crates/torchsnap-app/src/windows/settings/pages/emblem.rs` makes one
+`crates/torchsnap-app/src/windows/settings/components/emblem.rs` makes one
 picture per rim, size and scale for the whole app. What is left is the proposal below, which is not decided. The names and line numbers below
 were brought up to the code on 2026-12-05.
 

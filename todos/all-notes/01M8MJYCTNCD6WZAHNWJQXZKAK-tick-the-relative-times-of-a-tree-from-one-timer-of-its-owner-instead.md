@@ -30,7 +30,7 @@ The case is "a relative time stays current while the view stays open". That need
 ## Proposal
 
 - `time::render` formats every style from `owner.now()` and returns text. `LiveTime` goes.
-- The owner of a tree redraws once a minute while its tree holds a relative time. For the launcher: one task in `OpenedView` (and one for the inline view), started when a tree with a relative time is taken up (`tree.walk` already runs per tree for the icons, `views::owner::tree_icons`), which calls `cx.notify()` every 60 seconds. The settings stats tree and the result rows hold no relative time today.
+- The owner of a tree redraws once a minute while its tree holds a relative time. For the launcher: one task in `OpenedView` (and one for the inline view), started when a tree with a relative time is taken up (`tree.walk` already runs per tree for the icons, `components::gadget_view::owner::tree_icons`), which calls `cx.notify()` every 60 seconds. The settings stats tree and the result rows hold no relative time today.
 - Simplest variant: `TreeElement` itself asks for the redraw with one keyed timer for the whole tree when its walk met a relative time, so no owner has to remember it.
 
 What it loses: nothing a user sees. All relative times of a view then change in the same frame, which is the better look.

@@ -137,7 +137,7 @@ portal backends behave without the registration is not checked.
 The recorder of the X11 path needs a key capture with names for Linux key
 codes: `KeyCapture::key_name` returns `None` in
 `crates/torchsnap-platform/src/unsupported/key_capture.rs`, and
-`PlatformKeySource` in `crates/torchsnap-app/src/shell/key_source.rs` asks
+`PlatformKeySource` in `crates/torchsnap-app/src/services/key_source.rs` asks
 it for the physical key. The table belongs next to the capture in
 `torchsnap-platform`, and the stub goes with it. On Wayland the portal owns
 the binding, so the recorder and its capture are not needed there.

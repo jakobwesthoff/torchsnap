@@ -9,7 +9,7 @@ The host's entry store keeps the last search session's entries after the launche
 
 ## Context
 
-The GPUI launcher (`crates/torchsnap-app/src/windows/launcher/session.rs`)
+The GPUI launcher (`crates/torchsnap-app/src/windows/launcher/lifecycle.rs`)
 clears its query on dismiss, then fades the window out and closes it
 (`fade::close_faded`). The launcher's own result list therefore does
 not survive a dismiss.
@@ -37,7 +37,7 @@ launcher is gone.
 
 Have the host forget the rows and the inline view when the launcher is
 dismissed. This
-needs a host call that the dismiss path in `session.rs` (`dismiss`)
+needs a host call that the dismiss path in `lifecycle.rs` (`dismiss`)
 makes. A plain hide does not clear it, as a hide keeps the query and so
 the results the entries belong to.
 

@@ -31,7 +31,7 @@ A single warm icon takes about 0.012 ms to read as a file and 0.021 ms from SQLi
 ## What changes
 
 - `CachedIcon` holds a path today and staleness uses the file's time. Both need a new form.
-- `LauncherJobs` in `crates/torchsnap-app/src/models/launcher_jobs.rs` loads cached icons on several threads, while `SqlStorage` has one connection behind a lock. One connection is enough for the few rows on screen.
+- `LauncherJobs` in `crates/torchsnap-app/src/services/launcher_jobs.rs` loads cached icons on several threads, while `SqlStorage` has one connection behind a lock. One connection is enough for the few rows on screen.
 - The old icon files are deleted. They are a cache and are drawn again.
 
 ## Relations

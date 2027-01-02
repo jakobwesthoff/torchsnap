@@ -12,7 +12,7 @@ The log file of a packaged app keeps ten generations: the current file, `.1` as 
 
 ## Finding
 
-`crates/torchsnap-app/src/file_log.rs` (753 lines; `file_log_tests.rs` 1 136 lines, 67 lines of them name compression, staging or the two traits):
+`crates/torchsnap-app/src/logging/file_log.rs` (753 lines; `file_log_tests.rs` 1 136 lines, 67 lines of them name compression, staging or the two traits):
 
 - `MAX_BYTES` 5 MiB per file, `KEPT_FILES` 10 (lines 38-44).
 - `rotate` (lines 270-296) shifts `.2.gz`...`.9.gz` one up with a resumable counter (`shift_left`), moves `.1` to a staging name (`.compress`), then renames the current file. `staged` and `pending` flags make a rotation that failed half way continue where it stopped.
@@ -21,7 +21,7 @@ The log file of a packaged app keeps ten generations: the current file, `.1` as 
 - The writer loop (`writer_loop`, line 592) calls a compression step whenever its queue is empty.
 - ADR 0040 records the layout (lines 90-100).
 
-By default the file takes `warn` and `error` only (`crates/torchsnap-app/src/log.rs`, module doc).
+By default the file takes `warn` and `error` only (`crates/torchsnap-app/src/logging/log.rs`, module doc).
 
 ## Why it is worth less than it costs
 

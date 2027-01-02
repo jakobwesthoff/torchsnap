@@ -14,14 +14,14 @@ Every other port of `torchsnap-app` has one fake in `test_support/` that its tes
 
 Implementations of `LauncherPort` (`crates/torchsnap-app/src/ports/launcher.rs`, five required methods) in test code, with the length of the `impl` block (2026-12-27):
 
-- `windows/launcher/tests.rs`: `TestBackend` (72), `TwoGadgetBackend` (56), `HeldSearches` (46)
-- `windows/launcher/view_session_tests/support.rs`: `ViewPort`
+- `windows/launcher/view_tests.rs`: `TestBackend` (72), `TwoGadgetBackend` (56), `HeldSearches` (46)
+- `windows/launcher/gadget_view/view_session_tests/support.rs`: `ViewPort`
 - `windows/launcher/inline_tests.rs`: `InlinePort` (62)
 - `windows/launcher/jobs_tests.rs`: `Probe` (56)
-- `windows/launcher/session_tests.rs`: `EmptyPort` (38)
+- `windows/launcher/lifecycle_tests.rs`: `EmptyPort` (38)
 - `windows/launcher/screenshots.rs`: `FixtureBackend` (51), `InlineFixtureBackend` (46), `ViewFixtureBackend` (62)
 - `windows/launcher/screenshots/docs_gallery/rows.rs`: `RowsBackend` (55)
-- `models/launcher_jobs_tests.rs`: `Unreachable` (40), `HungIcons` (58), `SomeHung` (52)
+- `services/launcher_jobs_tests.rs`: `Unreachable` (40), `HungIcons` (58), `SomeHung` (52)
 - `adapters/launcher_window_tests.rs`: `CorePort` (87)
 
 Together about 860 lines of `impl` blocks, before the structs and their constructors. `EmptyPort` shows the shape: 38 lines to say "finds nothing": `execute` and `execute_inline` return `KeepOpen`, `icon_bytes` `None`, `open_view` `Err(Closed)`. A new required method of the trait means fifteen edits.
@@ -33,7 +33,7 @@ The calls of an open view are not part of this. `test_support/views.rs` holds on
 - its module doc: "A stand-in launcher port over the real system but without the host crates. It searches the installed apps ... and answers the way the host does: a catalog batch first, then a slower "query gadget" batch from another thread";
 - it has its own `fuzzy_match`, `url_encode`, `APP_DIRS` over `/Applications`, and `std::thread::sleep` in its search thread;
 - its tests check that matcher, the URL encoding and the streaming order of the mock itself;
-- users: `views/content_images_tests.rs` builds it seven times through `port()` only to have some port for `LauncherJobs::new`. No binary, example or doc names it.
+- users: `windows/launcher/gadget_view/content_images_tests.rs` builds it seven times through `port()` only to have some port for `LauncherJobs::new`. No binary, example or doc names it.
 
 ## Why it is worth less than it costs
 
@@ -43,7 +43,7 @@ Each hand-written port exists because a test needs one behaviour: searches that 
 
 One `FakeLauncher` in `test_support/`, built like the other fakes: defaults that do nothing, a builder or setters for what a test scripts (the search answer per query or a held search, icon bytes or a hang, the view a prefix opens, the answer of `execute`), and a recorded call list, with `ViewRecorder` for the views. The fifteen types become constructor calls plus the two or three that need real custom logic, as closures handed to the fake.
 
-Delete `MockLauncher` and its tests; `content_images_tests.rs` takes the fake. The helper `app_icon` of `mock_launcher.rs` moves to another file of `test_support/`, as the launcher's tests, the screenshot scenes and `models/launcher_jobs_tests.rs` call it.
+Delete `MockLauncher` and its tests; `content_images_tests.rs` takes the fake. The helper `app_icon` of `mock_launcher.rs` moves to another file of `test_support/`, as the launcher's tests, the screenshot scenes and `services/launcher_jobs_tests.rs` call it.
 
 A cheaper first step if the fake is too much at once: give the no-op methods default bodies in a test-only helper trait or a macro, so each fake states only what it changes.
 

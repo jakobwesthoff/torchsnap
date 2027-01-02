@@ -17,7 +17,7 @@ Seen in the macOS references on 2026-12-01.
 
 - The sentence is built in `crates/torchsnap-app/src/models/login_item.rs` (`failure_sentence`, around line 90: `format!("Launch at login could not be changed: {error}")`) and again in `login_error` in `crates/torchsnap-app/src/windows/settings/pages/general.rs`, shown by the Welcome window and the General page.
 - `{error}` is a `PlatformError::failed(operation, detail)` of `crates/torchsnap-platform`, whose text starts with the operation name, here `LoginItem::set_enabled`. The fake in `crates/torchsnap-platform/src/fake/mod.rs` (`record`) supplies "set to fail by the test". A real macOS failure would show the same operation name with the system's detail.
-- Other places show a platform error the same way, for example `SingleInstance::acquire failed: ...` (`crates/torchsnap-app/src/single_instance_tests.rs` shows the text).
+- Other places show a platform error the same way, for example `SingleInstance::acquire failed: ...` (`crates/torchsnap-app/src/app/single_instance_tests.rs` shows the text).
 
 ## To discuss
 
@@ -37,11 +37,11 @@ In short:
 ### Where the text is made today
 
 - Launch at login: `failure_sentence` in `crates/torchsnap-app/src/models/login_item.rs`, and the same sentence again in `crates/torchsnap-app/src/windows/settings/pages/general.rs`.
-- Through the `Display` of `PortError`: the save bar in `windows/settings/mod.rs`, the description of the notice in `windows/launcher/notice_bar.rs`, and the stats and action errors of a settings page in `windows/settings/page_view/stats.rs` and `actions.rs` (all in `crates/torchsnap-app/src/`).
+- Through the `Display` of `PortError`: the save bar in `windows/settings/view.rs`, the description of the notice in `windows/launcher/components/notice_bar.rs`, and the stats and action errors of a settings page in `windows/settings/page_view/stats.rs` and `actions.rs` (all in `crates/torchsnap-app/src/`).
 - Update window: `InstallError::sentence` in `crates/torchsnap-updates/src/backend.rs` puts the cause into the sentences for `Staging` and `Replace`. `failure_sentence` in `crates/torchsnap-updates/src/lib.rs` falls back to `{error:#}`.
 - Install dialog: `Body::Failed` in `crates/torchsnap-app/src/windows/settings/install/modal.rs` shows the `format!("{e:#}")` of `crates/torchsnap-install/src/queue.rs`.
 - A gadget that did not start: `shown_reason` in `crates/torchsnap-gadget-host/src/lifecycle/start_stop.rs` falls back to `{error:#}` when the gadget gave no message of its own.
-- The app did not start: `failure_line` in `crates/torchsnap-app/src/start.rs`.
+- The app did not start: `failure_line` in `crates/torchsnap-app/src/app/start.rs`.
 
 ### Order of work for C
 

@@ -29,7 +29,7 @@ label is kept for compatibility only, which is no reason to keep it.
   `crates/torchsnap-app/tests/control.rs` (lines 344 to 454 use `main`).
 - On the side, in the same registry: `created` and `counted`
   (`shell/registry.rs` lines 72 to 76, 329 to 330) feed `created_count`
-  (line 647), which only `windows/update/tests.rs` lines 684 and 697
+  (line 647), which only `windows/update/view_tests.rs` lines 684 and 697
   read.
 
 ## Why it is worth less than it costs

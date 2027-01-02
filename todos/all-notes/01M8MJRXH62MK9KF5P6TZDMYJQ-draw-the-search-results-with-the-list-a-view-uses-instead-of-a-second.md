@@ -26,20 +26,20 @@ The result list's own machinery, in `crates/torchsnap-app/src/windows/launcher/`
 
 - `results.rs` (339 lines): `ListState` with the 8-row window (`visible`, `move_by`, `wheel`, `scroll`, `follow`, `set_page_size`, lines 91 to 235), `HoverGate` (241 to 276), `rows_in` and `page_target` (283 to 323).
 - `results_panel.rs` (377 lines): `ResultsPanel`, the `ResultRows` scroll source that turns scrollbar offsets back into rows (44 to 69), one `ResultRow` built per visible row with its own pointer and click listeners (121 to 156).
-- `windows/launcher/parts/result_row.rs` (223 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
-- `mod.rs`: `list`, `row_steps`, `hover`, `stop: Stop`, `user_moved`, `rows_changed_at`, `inline_changed_at`, `remembered_row` (lines 339 to 388); `on_scroll` and `scroll_rows` (1242 to 1260); `page_rows`, `apply_card_height`, `inline_height`, `measured_inline` (1414 to 1504); `same_row`, `Runnable`, `Address` (158 to 270).
-- `actions.rs`: `move_selection` and `page_selection` (287 to 344) beside `move_view_selection`.
+- `components/result_row.rs` (in `src/`) (223 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
+- `view.rs`: `list`, `row_steps`, `hover`, `stop: Stop`, `user_moved`, `rows_changed_at`, `inline_changed_at`, `remembered_row`; `on_scroll` and `scroll_rows`; `page_rows`, `apply_card_height`, `inline_height`, `measured_inline`; `same_row`. `mod.rs`: `Runnable`, `Address`.
+- `keys.rs`: `move_selection` and `page_selection`, beside `move_view_selection` in `gadget_view/opened_view.rs`.
 - `confirm.rs`: `ConfirmTarget::Row` beside `ConfirmTarget::ViewActionable`.
 
-The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyboard` (selection by key, reveal generations), `primitive/collection.rs` and `primitive/lines.rs` (rows, wheel steps, scrollbar, rest), `views/keyboard.rs`, `view.rs` (`in_dwell`, `point_view`, `run_view_slot`).
+The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyboard` (selection by key, reveal generations), `primitive/collection.rs` and `primitive/lines.rs` (rows, wheel steps, scrollbar, rest), `components/gadget_view/keyboard.rs` (in `src/`), `gadget_view/opened_view.rs` (`in_dwell`, `point_view`, `run_view_slot`).
 
-Branches on which of the two shows: `actions.rs` 275, 366; `mod.rs` 1545, 1606, 1620, 1635; `view_panel.rs`/`results_panel.rs` footers; `request_visible_icons` (1747 to 1773) gathers icons three ways.
+Branches on which of the two shows: `keys.rs`; `view.rs`; `view_panel.rs`/`results_panel.rs` footers; `request_visible_icons` gathers icons three ways.
 
-The pointer rule is the same in both: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs`), so a key press is not undone by a tiny move inside the row, and `Launcher::point_view` (`view.rs:970`) now asks a `HoverGate<String>` the same way.
+The pointer rule is the same in both: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs`), so a key press is not undone by a tiny move inside the row, and `Launcher::point_view` (`gadget_view/opened_view.rs`) now asks a `HoverGate<String>` the same way.
 
 ## Why it is worth less than it costs
 
-Two list implementations exist because the result list came first and the views came later with the primitives. Nothing about a result row needs its own list: it is drawn with the kit's `list_entry` already, 56 points high, selected by key. The cost is about 900 lines of product code for the result side, its tests (`results_tests.rs`, `row_confirm_tests.rs` 512 lines, large parts of `tests.rs` and `inline_tests.rs`), and the rule that every launcher feature is built and tested twice: the dwell, the confirmation, the footer, the active option for assistive technology, the icons.
+Two list implementations exist because the result list came first and the views came later with the primitives. Nothing about a result row needs its own list: it is drawn with the kit's `list_entry` already, 56 points high, selected by key. The cost is about 900 lines of product code for the result side, its tests (`results_tests.rs`, `row_confirm_tests.rs` 512 lines, large parts of `view_tests.rs` and `inline_tests.rs`), and the rule that every launcher feature is built and tested twice: the dwell, the confirmation, the footer, the active option for assistive technology, the icons.
 
 ## Proposal
 
@@ -77,12 +77,11 @@ would remove as well:
 - The inline frame's height is read back from the layout
   (`results_panel.rs` line 228, `InlineFrame::on_measure`, calls
   `Launcher::measured_inline`), kept as `InlineMeasure { owner, key, height }`
-  (`windows/launcher/mod.rs` lines 209 to 215), and turned into a page
+  (`windows/launcher/view.rs`), and turned into a page
   size: `inline_height` falls back to `MAX_CARD_HEIGHT` until the view is
-  measured (lines 1417 to 1428), `page_rows` subtracts it from the card
-  (1461 to 1478), `apply_card_height` sets the page (1501 to 1506), and a
-  changed height redraws once more (1432 to 1449). `show_inline` drops a
-  measure that belongs to another view (974 to 980).
+  measured , `page_rows` subtracts it from the card,
+  `apply_card_height` sets the page, and a changed height redraws once
+  more. `show_inline` drops a measure that belongs to another view.
 - All of that exists because the result list is a page of whole rows
   sized by arithmetic: the launcher must know how many rows fit beside
   the inline frame before it draws them. A list that takes the room left
@@ -107,4 +106,4 @@ would remove as well:
 
 ## If the whole is rejected (2026-12-26)
 
-Then give the results a type of their own beside `OpenedView`. These fields of `Launcher` mean something only while no view shows: `results`, `list`, `row_steps`, `inline`, `stop`, `user_moved`, `hover`, `search`, `searching`, `rows_changed_at`, `inline_changed_at`, `remembered_row`, `search_activation`, `inline_measure`, `inline_report` and `inline_drawn_images`. `open_view_with` resets only `search`, `searching`, `results` and `inline` of them. A `SearchResults` struct makes it plain what belongs together. Do not do it before this todo is decided, since the whole proposal removes about half of these fields. A move of `page_rows` out of `mod.rs` also needs its entry in the allowlist changed.
+Then give the results a type of their own beside `OpenedView`. These fields of `Launcher` mean something only while no view shows: `results`, `list`, `row_steps`, `inline`, `stop`, `user_moved`, `hover`, `search`, `searching`, `rows_changed_at`, `inline_changed_at`, `remembered_row`, `search_activation`, `inline_measure`, `inline_report` and `inline_drawn_images`. `open_view_with` resets only `search`, `searching`, `results` and `inline` of them. A `SearchResults` struct makes it plain what belongs together. Do not do it before this todo is decided, since the whole proposal removes about half of these fields. A move of `page_rows` out of `view.rs` also needs its entry in the allowlist changed.

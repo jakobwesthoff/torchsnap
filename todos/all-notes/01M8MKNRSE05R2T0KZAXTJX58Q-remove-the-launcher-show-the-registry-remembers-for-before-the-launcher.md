@@ -15,7 +15,7 @@ The window registry keeps a flag, `show_when_registered`, for a show of the laun
 - `crates/torchsnap-app/src/shell/registry.rs`: `Registry::show_when_registered`, `register_launcher_control` running the remembered show, `show_launcher_when_ready` with the comment "The hotkey and the control channel can fire during start, before the launcher window is registered, and neither should lose the show."
 - Three callers (read on 2026-12-26):
   - `ControlHost::show` (`crates/torchsnap-app/src/adapters/control_host.rs`), through `self.ask(..)`, which posts a job to `MainThread`'s queue (`bridge/main_thread.rs`). A foreground task drains the queue, and a foreground task runs only when the main thread is back in its run loop.
-  - `single_instance::deliver_to` (`crates/torchsnap-app/src/single_instance.rs`), for a second start with `--show-launcher`. `platform.rs` posts it to the same queue (`on_launch`).
+  - `single_instance::deliver_to` (`crates/torchsnap-app/src/app/single_instance.rs`), for a second start with `--show-launcher`. `platform.rs` posts it to the same queue (`on_launch`).
   - `single_instance::start_with`, for `--show-launcher` on the first start. It runs in the `command_line` step, which `start::run` calls after `windows`.
 - `start::run` (`start.rs`) is one synchronous function called from GPUI's run closure (`main.rs`). The control server starts in the `core` step and the launcher registers in the `windows` step of the same call, so no queued job runs between them.
 - The hotkey does not use the flag at all: `actions::show_launcher` (`actions.rs:102-106`) and the tray (`tray.rs:270-273`) read `launcher_control` and do nothing without it. The other control commands answer "the launcher is not ready yet" (`control_host.rs`, around line 149).

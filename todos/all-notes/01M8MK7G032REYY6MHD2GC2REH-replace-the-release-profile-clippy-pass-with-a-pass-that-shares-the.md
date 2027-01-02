@@ -18,7 +18,7 @@ tags: [gpui-rewrite, review-finding, testing, tooling, performance]
   - `crates/torchsnap-platform/src/resources.rs`: two definitions of `checkout_root()`, the release one returns `None`.
   - `crates/torchsnap-gadget-host/src/loading/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
   - `crates/torchsnap-platform/src/resources_tests.rs`: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. No recipe runs tests in the release profile, so this test never runs.
-  - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/log.rs`, `file_log.rs`, `torchsnap-base/src/console/collector.rs`), which compiles both sides in both profiles.
+  - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/logging/log.rs`, `file_log.rs`, `torchsnap-base/src/console/collector.rs`), which compiles both sides in both profiles.
 - The gate-savings todo `01M8AF42Z9NQCB0A08BPD0290C` records the workaround (skip the pass by the diff) for the gate scripts on Linux and on macOS, each with its own rule to maintain.
 
 ## Why it is worth less than it costs

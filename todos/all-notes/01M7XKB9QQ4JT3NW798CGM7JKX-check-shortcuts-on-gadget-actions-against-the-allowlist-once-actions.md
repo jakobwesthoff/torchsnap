@@ -15,7 +15,7 @@ Deferred while planning launcher views with lists driven by gadget sessions (202
 - The view vocabulary gives actions no shortcut. Items, inlines and the empty state have the six action slots with fixed host keys. Views therefore deliver slot keys only, not the allowlist that was decided. Nothing can break that decision meanwhile, since no gadget can name a key.
 - The rule:
   - The validator accepts only combinations with Cmd, Ctrl or Alt held, the rule of `Modifiers::guards_typing` (`crates/torchsnap-ui/src/keys.rs`), which is `pub(crate)` today, so a validator outside that crate needs it opened. Shift alone does not count.
-  - Refused: an app key of `crates/torchsnap-app/src/keymap.rs` (`app_keys()`: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
+  - Refused: an app key of `crates/torchsnap-app/src/app/keymap.rs` (`app_keys()`: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
   - At most 16 per surface, active only while the surface shows.
   - Footer and action menu draw a shortcut from the same validated value (ADR 0034).
   - A refused shortcut drops the shortcut, not the action.

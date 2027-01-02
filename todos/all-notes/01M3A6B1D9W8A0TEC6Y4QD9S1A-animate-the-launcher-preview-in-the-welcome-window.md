@@ -8,7 +8,7 @@ tags: [ux]
 ---
 # Animate the launcher preview in the welcome window
 
-The first page of the welcome window shows a still picture of the launcher (`crates/torchsnap-app/src/windows/welcome/preview.rs`): the query "gho", two results with the matched letters highlighted, Snappy on top. It is built from the launcher's own parts (`Card`, `search_row`, `ResultRow`, `LauncherMascot`) and fades in with the page (`fade_step` in `pages.rs`). It is to be animated later; for 0.12.0 the still picture was enough (decided 2026-09-24 after testing the first welcome window).
+The first page of the welcome window shows a still picture of the launcher (`crates/torchsnap-app/src/windows/welcome/components/preview.rs`): the query "gho", two results with the matched letters highlighted, Snappy on top. It is built from the launcher's own parts (`Card`, `search_row`, `ResultRow`, `LauncherMascot`) and fades in with the page (`fade_step` in `view.rs`). It is to be animated later; for 0.12.0 the still picture was enough (decided 2026-09-24 after testing the first welcome window).
 
 ## Starting point
 
@@ -27,7 +27,7 @@ moved on, with the queries `gho`, `zen`, a URL and `pulp fiction !g`.
 - Reduced motion keeps the still picture; `reduce_motion` is read from the
   platform (`crates/torchsnap-ui/src/theme/mod.rs`) and the welcome pages
   already honour it (test `reduce_motion_shows_a_page_in_place_at_once` in
-  `crates/torchsnap-app/src/windows/welcome/tests.rs`).
+  `crates/torchsnap-app/src/windows/welcome/view_tests.rs`).
 
 ## Revisit when
 

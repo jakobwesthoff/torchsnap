@@ -12,7 +12,7 @@ Several guards that keep a gadget or another user from redirecting a read or a w
 
 ## Where
 
-- `crates/torchsnap-app/src/crash.rs` and `crates/torchsnap-app/src/file_log.rs` open the crash report and the log with `O_NOFOLLOW`, so a link planted at the file's name is refused.
+- `crates/torchsnap-app/src/logging/crash.rs` and `crates/torchsnap-app/src/logging/file_log.rs` open the crash report and the log with `O_NOFOLLOW`, so a link planted at the file's name is refused.
 - `crates/torchsnap-base/src/fs_read.rs` refuses a symlink in the path when the app reads a file that a gadget or an archive names (`open_without_symlinks`). Its version for systems other than Unix follows links.
 - `crates/torchsnap-install/src/staging.rs` opens a gadget archive with `O_NONBLOCK`, so a special file in its place does not hang the copy. `crates/torchsnap-updates/src/extract.rs` sets file modes of the unpacked update, and without Unix permissions every call that would set a mode fails and `extract` reports it. `tools/cargo-torchsnap/src/pack.rs` reads the executable bit when packing.
 - `crates/torchsnap-platform/src/unix/single_instance.rs` creates the run directory with mode 0700 (see the single instance todo).

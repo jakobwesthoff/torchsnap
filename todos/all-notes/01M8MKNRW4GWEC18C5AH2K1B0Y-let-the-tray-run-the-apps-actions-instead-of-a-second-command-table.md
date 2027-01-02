@@ -12,9 +12,9 @@ The app's commands (open the launcher, the settings, the console, check for upda
 
 ## Finding
 
-- `crates/torchsnap-app/src/actions.rs`: `actions!(app, [Quit, CloseWindow, Minimize, OpenLauncher, OpenSettings, ShowAbout, OpenConsole, CheckForUpdates, ..])` and their handlers in `init` (from line 45).
-- `crates/torchsnap-app/src/tray.rs`: the ids `OPEN_LAUNCHER`, `CHECK_UPDATES`, `SETTINGS`, `DEVELOPER_TOOLS`, `QUIT` (39 to 43), `enum TrayAction` (line 56), `action_for` (105), and `run` (324), which calls `registry::open(..)`, `update::check_for_updates` and `app_state::quit` itself. The two copies take different routes to the same call: the tray's "Open Launcher" goes through `registry::open(OpenRequest::Launcher)`, the action through `launcher_control(cx).show`, which is `session::show` and calls `registry::open` too.
-- `crates/torchsnap-app/src/dock.rs`: `enum Command` (line 34) with 17 variants and `Command::action` (55) mapping each to a boxed GPUI action, `Entry`, `Section`, `menu_bar` (120), `dock_menu` (170), which exist so the menus can be compared in tests without GPUI's `Menu` type.
+- `crates/torchsnap-app/src/app/actions.rs`: `actions!(app, [Quit, CloseWindow, Minimize, OpenLauncher, OpenSettings, ShowAbout, OpenConsole, CheckForUpdates, ..])` and their handlers in `init` (from line 45).
+- `crates/torchsnap-app/src/app/tray.rs`: the ids `OPEN_LAUNCHER`, `CHECK_UPDATES`, `SETTINGS`, `DEVELOPER_TOOLS`, `QUIT` (39 to 43), `enum TrayAction` (line 56), `action_for` (105), and `run` (324), which calls `registry::open(..)`, `update::check_for_updates` and `app_state::quit` itself. The two copies take different routes to the same call: the tray's "Open Launcher" goes through `registry::open(OpenRequest::Launcher)`, the action through `launcher_control(cx).show`, which is `lifecycle::show` and calls `registry::open` too.
+- `crates/torchsnap-app/src/app/dock.rs`: `enum Command` (line 34) with 17 variants and `Command::action` (55) mapping each to a boxed GPUI action, `Entry`, `Section`, `menu_bar` (120), `dock_menu` (170), which exist so the menus can be compared in tests without GPUI's `Menu` type.
 - The labels are shared through constants of `tray.rs` (`OPEN_LAUNCHER_LABEL` and so on), except the Dock menu's, which repeats them without the ellipsis (`dock.rs:171-177`).
 
 ## Why it is worth less than it costs

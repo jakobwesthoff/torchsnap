@@ -16,7 +16,7 @@ Several texts name macOS concepts that Linux does not have. The todo on the Find
 
 ## Scope
 
-- Welcome: "lives in your menu bar" (`INTRO` in `crates/torchsnap-app/src/windows/welcome/pages.rs`). The first Linux release has no tray, so the sentence is wrong there.
+- Welcome: "lives in your menu bar" (`INTRO` in `crates/torchsnap-app/src/windows/welcome/words.rs`). The first Linux release has no tray, so the sentence is wrong there.
 - Update window: "needs macOS", "This Mac cannot take the update" (`windows/update/words.rs`, around lines 111 to 113 and 143).
 - Welcome: the demo search shows macOS apps and paths (`/Applications/Ghostty.app`), seen in a GNOME VM on 2026-12-10.
 - App Launcher on Linux: an app row's subtitle is the full path of its `.desktop` file, where macOS shows the app bundle's path. Seen in a GNOME VM on 2026-12-11.

@@ -11,7 +11,7 @@ On Linux the app never reduces motion: the launcher always fades in (80 ms) and 
 
 ## Goal
 
-The app reads "Reduce motion" through `SystemAppearance` in `crates/torchsnap-platform/src/lib.rs` (`reduce_motion`, `watch_reduce_motion`), held as `Platform::appearance` and applied by `sync_reduce_motion` in `crates/torchsnap-app/src/platform.rs`. macOS answers from `NSWorkspace.accessibilityDisplayShouldReduceMotion` (`crates/torchsnap-platform/src/macos/appearance.rs`). Linux takes the `Unsupported` implementation, which always answers `false` and never calls back. A Linux `SystemAppearance` closes the gap; nothing above the platform crate changes.
+The app reads "Reduce motion" through `SystemAppearance` in `crates/torchsnap-platform/src/lib.rs` (`reduce_motion`, `watch_reduce_motion`), held as `Platform::appearance` and applied by `sync_reduce_motion` in `crates/torchsnap-app/src/app/platform.rs`. macOS answers from `NSWorkspace.accessibilityDisplayShouldReduceMotion` (`crates/torchsnap-platform/src/macos/appearance.rs`). Linux takes the `Unsupported` implementation, which always answers `false` and never calls back. A Linux `SystemAppearance` closes the gap; nothing above the platform crate changes.
 
 ## Proposal
 

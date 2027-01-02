@@ -14,7 +14,7 @@ ADR 0065 gave the resource lookup two layouts, `InstallLayout::APP_BUNDLE` and `
 
 - A Windows install layout for the resource lookup, so a release build finds the bundled gadgets, the mascot pack and the acknowledgements. The compile helper is found next to the executable on every system (`Program::bundled`).
 - A rule for each directory of `AppDirs`: config, data, cache, the log directory and the run directory of ADR 0066. Which of the Windows known folders each takes is not decided.
-- A Windows branch in `crates/torchsnap-app/src/platform.rs`.
+- A Windows branch in `crates/torchsnap-app/src/app/platform.rs`.
 
 ## Revisit when
 

@@ -19,11 +19,11 @@ The launcher draws its mascot for the moment it opens. Beside that, a second pat
 - The subscription to `SettingChanged` for the three mascot keys (from line 176), kept in the global.
 - `PreparedMascot::file_size` and `random` (lines 51 to 55) exist so `plan` and `reconcile` can compare the held mascot with the settings and the screen scale.
 
-`crates/torchsnap-app/src/windows/launcher/mod.rs`: `apply_mascot_settings` (line 699), `set_mascot` (711), which drops the replaced image from the window's atlas.
+`crates/torchsnap-app/src/windows/launcher/view.rs`: `apply_mascot_settings`, `set_mascot`, which drops the replaced image from the window's atlas.
 
 Caller of the path: the settings subscription.
 
-Why the user cannot reach it: the launcher dismisses on deactivation (`mod.rs`, `observe_window_activation` at line 491), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
+Why the user cannot reach it: the launcher dismisses on deactivation (`view.rs`, `observe_window_activation`), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
 
 ## Why it is worth less than it costs
 

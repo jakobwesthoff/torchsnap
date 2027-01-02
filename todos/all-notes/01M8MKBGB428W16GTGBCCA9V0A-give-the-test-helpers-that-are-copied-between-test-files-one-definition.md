@@ -21,8 +21,8 @@ Counted with `rg` over the test files on 2026-11-29:
 - `test_runtime()` four times and `test_caps()` three times inside `torchsnap-gadget-runtime` (`bridge_tests/support.rs`, `interface_gate_tests.rs`, `runtime/cached_component_tests.rs`, `runtime/tests.rs`).
   `ProvisionedCaps` derives `Default`, so a copy that grants little needs no shared definition: a literal with `..Default::default()` does.
 - `make_fifo(path)` in `torchsnap-gadget-services/src/caps/filesystem_tests.rs`, `torchsnap-gadget-services/src/caps/command/child_tests.rs` and `torchsnap-gadget-services/src/gadget_source/source_tests.rs`.
-- A key source for the shortcut recorder that does nothing (`pause_hotkeys`, `resume_hotkeys`, `physical_code`, `physical_key`): `torchsnap-ui/src/controls/shortcut_recorder_tests.rs`, `torchsnap-ui/tests/visual/stories/shortcut_recorder.rs`, `torchsnap-app/src/shared/shortcut_section_tests.rs`, `torchsnap-app/src/windows/settings/pages/general_tests.rs`.
-- Waiting for a thread with a limit (added 2026-12-26): in crates that ban `Receiver::recv_timeout` in `clippy.toml`, each such wait in a test carries an `#[expect(clippy::disallowed_methods, reason = "...")]` of four lines, for example five in `crates/torchsnap-app/src/file_log_tests.rs`. A script found at least 16 sites.
+- A key source for the shortcut recorder that does nothing (`pause_hotkeys`, `resume_hotkeys`, `physical_code`, `physical_key`): `torchsnap-ui/src/controls/shortcut_recorder_tests.rs`, `torchsnap-ui/tests/visual/stories/shortcut_recorder.rs`, `torchsnap-app/src/components/shortcut_section_tests.rs`, `torchsnap-app/src/windows/settings/pages/general_tests.rs`.
+- Waiting for a thread with a limit (added 2026-12-26): in crates that ban `Receiver::recv_timeout` in `clippy.toml`, each such wait in a test carries an `#[expect(clippy::disallowed_methods, reason = "...")]` of four lines, for example five in `crates/torchsnap-app/src/logging/file_log_tests.rs`. A script found at least 16 sites.
 
 GPUI input helpers, counted by function body on 2026-12-26 in `torchsnap-ui` and `torchsnap-app`:
 

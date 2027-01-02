@@ -33,16 +33,16 @@ Found by a search on 2026-11-24, not yet read:
 - `crates/torchsnap-ui/src/image.rs`: `ImageCache`, the bounded cache
   for lists; its module doc gives GPUI's missing eviction as the reason
   it exists. Its users: launcher icons
-  (`crates/torchsnap-app/src/shared/icons.rs`,
+  (`crates/torchsnap-app/src/windows/launcher/icon_cache.rs`,
   `IconCache`) and content pictures
-  (`crates/torchsnap-app/src/views/content_images.rs`).
+  (`crates/torchsnap-app/src/windows/launcher/gadget_view/content_images.rs`).
 - Other `img()` calls: `crates/torchsnap-ui/src/primitive/image.rs`, `crates/torchsnap-ui/src/primitive/icon.rs`,
   `crates/torchsnap-ui/src/icon.rs`,
-  `crates/torchsnap-app/src/windows/welcome/mod.rs`,
-  `crates/torchsnap-app/src/windows/launcher/parts/launcher_mascot.rs`.
+  `crates/torchsnap-app/src/windows/welcome/view.rs`,
+  `crates/torchsnap-app/src/components/launcher_mascot.rs`.
 - Background work with a redraw afterwards:
-  `crates/torchsnap-app/src/models/launcher_jobs.rs`,
-  `crates/torchsnap-app/src/windows/launcher/view.rs`,
+  `crates/torchsnap-app/src/services/launcher_jobs.rs`,
+  `crates/torchsnap-app/src/windows/launcher/gadget_view/opened_view.rs`,
   `crates/torchsnap-app/src/windows/settings/sources/host.rs`,
   `crates/torchsnap-app/src/models/gadgets.rs`.
 
@@ -63,4 +63,4 @@ A list of places with a verdict each; a refactor todo for each place
 that should move.
 
 The settings emblem already loads its picture through `use_asset` (`EmblemPicture` in
-`crates/torchsnap-app/src/windows/settings/pages/emblem.rs`), which shows the form.
+`crates/torchsnap-app/src/windows/settings/components/emblem.rs`), which shows the form.

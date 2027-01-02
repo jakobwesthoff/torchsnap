@@ -53,7 +53,7 @@ measured on.
 - Look at the other per-frame copies of the same kind while there:
   labels turned into `String` for accessibility in the renderer
   (`overlay.rs` line 75) and in the launcher's per-frame reads
-  (`view.rs` lines 313, 347).
+  (`gadget_view/opened_view.rs` lines 313, 347).
 - Alternative: leave it until a profile shows it. The renderer's own
   per-frame work (owner maps, stop walks; see the todos on `ViewOwner`
   and the stop walk) likely costs more.

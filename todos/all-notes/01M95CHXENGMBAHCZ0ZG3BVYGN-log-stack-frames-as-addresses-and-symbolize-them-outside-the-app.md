@@ -16,7 +16,7 @@ At the first warning or error, the log file writer resolves the record's stack i
 
 Measured on 2026-12-05 on an Apple M4 Pro with macOS 27.0.1, release build of `84e764b6`, as `phys_footprint`.
 
-The first WARN or ERROR record makes the log file writer resolve a stack. gimli then keeps one block of 6160 KB, which `heap` shows until the process ends. It costs the same with every gadget off. The step came with `7f924b831` ("Write the stack of warnings of Torchsnap's own code to the log file"): warm idle +5 MB, launcher open +16 MB. A prototype that passed `Box::new(|_| String::new())` instead of `Stack::text` to the writer in `crates/torchsnap-app/src/file_log.rs`, on top of other prototype changes, brought the warm idle median from 37.7 to 32.8 MB.
+The first WARN or ERROR record makes the log file writer resolve a stack. gimli then keeps one block of 6160 KB, which `heap` shows until the process ends. It costs the same with every gadget off. The step came with `7f924b831` ("Write the stack of warnings of Torchsnap's own code to the log file"): warm idle +5 MB, launcher open +16 MB. A prototype that passed `Box::new(|_| String::new())` instead of `Stack::text` to the writer in `crates/torchsnap-app/src/logging/file_log.rs`, on top of other prototype changes, brought the warm idle median from 37.7 to 32.8 MB.
 
 ## Downsides
 

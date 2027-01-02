@@ -12,7 +12,7 @@ A `view` item on a gadget's settings page (built in `f273b128`, ADR 0015) draws 
 
 ## Proposal
 
-Load a settings view's pictures through the same path the launcher uses. The launcher decodes pictures through its port (`crates/torchsnap-app/src/views/content_images.rs`, `ContentImages`), reports the boxes the owner drew (`FrameReport::images`) and gives the owner the decoded pictures per frame. The settings page needs the same loop: report the image boxes of each view item, ask for the pictures at that size, hand them back as `FramePictures` and `IconPictures`. The launcher's port is where the decoding goes through today, so the page needs a port of its own or a share of it, with the decode limits and the pool the launcher's pictures use.
+Load a settings view's pictures through the same path the launcher uses. The launcher decodes pictures through its port (`crates/torchsnap-app/src/windows/launcher/gadget_view/content_images.rs`, `ContentImages`), reports the boxes the owner drew (`FrameReport::images`) and gives the owner the decoded pictures per frame. The settings page needs the same loop: report the image boxes of each view item, ask for the pictures at that size, hand them back as `FramePictures` and `IconPictures`. The launcher's port is where the decoding goes through today, so the page needs a port of its own or a share of it, with the decode limits and the pool the launcher's pictures use.
 
 ## Done when
 

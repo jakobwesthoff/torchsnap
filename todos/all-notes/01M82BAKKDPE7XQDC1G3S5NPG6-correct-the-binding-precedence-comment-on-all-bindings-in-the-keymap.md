@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Correct the binding precedence comment on all_bindings in the keymap
 
-The doc comment on `all_bindings` (`crates/torchsnap-app/src/keymap.rs`)
+The doc comment on `all_bindings` (`crates/torchsnap-app/src/app/keymap.rs`)
 says: "Of two bindings with the same keystroke at the same context depth,
 the one installed later wins, so window keys come after the global ones."
 The first half is GPUI's rule. The second half suggests that a window key

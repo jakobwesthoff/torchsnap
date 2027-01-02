@@ -32,7 +32,7 @@ A single gadget that fails to load or enable is already visible:
   "<name> could not be compiled: <reason>" (`CachedComponent`).
 
 The launcher's notices are computed by `notices` in
-`crates/torchsnap-app/src/windows/launcher/notice_bar.rs` (checked on
+`crates/torchsnap-app/src/windows/launcher/components/notice_bar.rs` (checked on
 2026-12-27). Each gadget with a problem has a notice of its own. Up to
 three show as rows; with more, the third row reads "and N more".
 

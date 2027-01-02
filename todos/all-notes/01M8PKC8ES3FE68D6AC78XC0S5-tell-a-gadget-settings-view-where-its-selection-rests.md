@@ -12,7 +12,7 @@ A launcher view learns where the selection rests (the selected row or item) and 
 
 ## Proposal
 
-Send the view the selection the way the launcher does, as an event of the settings session when the selection of a tab group in the view's tree moves. The launcher's path is the view owner's `Selection` (`crates/torchsnap-app/src/views/owner.rs`) and the session events it sends; read them first to find what the view receives there and what a settings view without a query can use of it. Decide in the work whether the event carries the path of the selected actionable, an index, or a key the gadget put on the node.
+Send the view the selection the way the launcher does, as an event of the settings session when the selection of a tab group in the view's tree moves. The launcher's path is the view owner's `Selection` (`crates/torchsnap-app/src/components/gadget_view/owner.rs`) and the session events it sends; read them first to find what the view receives there and what a settings view without a query can use of it. Decide in the work whether the event carries the path of the selected actionable, an index, or a key the gadget put on the node.
 
 ## Done when
 

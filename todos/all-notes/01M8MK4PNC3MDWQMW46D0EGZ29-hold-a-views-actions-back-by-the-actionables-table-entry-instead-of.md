@@ -12,17 +12,17 @@ When a gadget changes what the selected entry of its view shows or runs just bef
 
 ## Finding
 
-`crates/torchsnap-app/src/windows/launcher/view.rs` (the line numbers below are from 2026-11-29 and have drifted by 10 to 70 lines; find items by name. On 2026-12-05 `user_input` is at 457, `in_dwell` at 499, `node_at` at 540):
+`crates/torchsnap-app/src/windows/launcher/gadget_view/opened_view.rs` (the line numbers below are from 2026-11-29 and have drifted by 10 to 70 lines; find items by name. On 2026-12-05 `user_input` is at 457, `in_dwell` at 499, `node_at` at 540):
 
 - State in `OpenedView`: `painted: Option<(u64, Arc<ViewTree>)>` (line 207) beside `tree` (164), `selected_changed: Option<(String, Instant)>` (212), `last_change: Option<(Instant, bool)>` (215), `input_at` (217), `host_moved` (221).
 - `OpenedView::paint` (395 to 418) runs from `Launcher::render` through `paint_view` (1656). For each new version it finds the selected node in the tree painted before and in the new one with `node_at` and compares them (`node_at(&before.tree, &host) != node_at(&tree.tree, &host)`, line 413).
 - `node_at` (468 to 515): a recursive walk that rebuilds the path string of every node on the way and matches all twelve primitive kinds. `Primitive: PartialEq` then compares the whole subtree, texts and looks included.
 - `in_dwell` (428 to 441) combines `host_moved`, `last_change`, `selected_changed` and `input_at`.
 - `host_moved` is set in three places (1161, 1191, 1394) and cleared by `user_input` (388), which nine handlers call.
-- The confirmation: `ConfirmTarget::ViewActionable { version, path, shown: Primitive }` holds a clone of the actionable's subtree (1481 to 1487, with a default `div` when the node is not found), and `confirmation_holds_on_painted` (1678 to 1690) and the update handler (1167 to 1182) compare it against new trees with `node_at` again.
-- The result list's version of the same rule is two fields and one function: `rows_changed_at`, `inline_changed_at` and `same_row` (`mod.rs:170-176, 381-388, 1064-1075`), which compares source, id, title, subtitle and actions.
+- The confirmation: `ConfirmTarget::ViewActionable { version, path, shown: Primitive }` holds a clone of the actionable's subtree (1481 to 1487, with a default `div` when the node is not found), and `confirmation_holds_on_painted` (in `confirm.rs`) and the update handler (1167 to 1182) compare it against new trees with `node_at` again.
+- The result list's version of the same rule is two fields and one function: `rows_changed_at`, `inline_changed_at` and `same_row` (in the launcher's `view.rs`), which compares source, id, title, subtitle and actions.
 
-The host's table: `ViewTree::actions.actionables` maps a host path to an entry with the actionable's `key`, `label`, `actions` and `disabled` (`view.rs:295-301` reads it; `tree.actions.action(host, slot)` at 1441). The host runs the command its table holds for the version and path, never the tree's (`ViewOwner` in `views/owner.rs`).
+The host's table: `ViewTree::actions.actionables` maps a host path to an entry with the actionable's `key`, `label`, `actions` and `disabled` (`opened_view.rs:295-301` reads it; `tree.actions.action(host, slot)` at 1441). The host runs the command its table holds for the version and path, never the tree's (`ViewOwner` in `components/gadget_view/owner.rs`).
 
 ## Why it is worth less than it costs
 

@@ -27,8 +27,8 @@ is the kit's 4 point sliding bar.
 | `dialog` (`controls.rs` lines 253 to 398) drawn by `primitive/overlay.rs` | `overlay/modal.rs` (317 lines) with `FocusTrap` | two dialog frames and two button rows; the overlay already borrows `modal::frame` and `modal::scrim` |
 
 Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`, `windows/settings/pages/gadget.rs` (the "Always on" badge) and `layout/permission_list.rs`; `ProgressBar` in
-`windows/update/body.rs` lines 100 to 115 and
-`windows/launcher/view_panel.rs` line 151 (the view's busy bar);
+`windows/update/components/body.rs` lines 100 to 115 and
+`windows/launcher/components/view_panel.rs` line 151 (the view's busy bar);
 `Button` in the welcome, update, settings and console windows and the launcher's notice; `Modal` in
 `windows/settings/install/modal.rs` line 98.
 
@@ -83,7 +83,7 @@ decision. Check the accessibility of each: the host `ProgressBar` sets
 
 The twins should not stay as two looks. For the host's own windows, the direction can be weighed differently.
 
-Drawing a single badge or bar through `TreeElement` costs more than it looks. Each `TreeElement` builds a tree, an `Rc<dyn TreeOwner>`, a `Context` per node and a path string per node in every frame, and the renderer gives a text no accessibility node of its own (`windows/launcher/parts/result_row.rs`, `accessible`: "The renderer gives the entry's texts no accessibility node, so the label spells out both lines"). The launcher's result list shows where that leads: eight one-entry trees with eight owners per page (todo `01M8MJRXH62MK9KF5P6TZDMYJQ`). A settings page with a tree per badge, per bar and per button would repeat that in every window.
+Drawing a single badge or bar through `TreeElement` costs more than it looks. Each `TreeElement` builds a tree, an `Rc<dyn TreeOwner>`, a `Context` per node and a path string per node in every frame, and the renderer gives a text no accessibility node of its own (`components/result_row.rs`, `accessible`: "The renderer gives the entry's texts no accessibility node, so the label spells out both lines"). The launcher's result list shows where that leads: eight one-entry trees with eight owners per page (todo `01M8MJRXH62MK9KF5P6TZDMYJQ`). A settings page with a tree per badge, per bar and per button would repeat that in every window.
 
 So the rule can be split by size:
 

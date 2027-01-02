@@ -30,7 +30,7 @@ What is lost: nothing a user sees. The watchers would each hold a broadcast rece
 
 ## Effort and risk
 
-Small to medium. Check the console, control, frecency and website metadata tests that drive the notifier directly, and the start order in `crates/torchsnap-app/src/start.rs`/`adapters/core.rs` (the early console exists before the store is fully set up; check that the store exists by then).
+Small to medium. Check the console, control, frecency and website metadata tests that drive the notifier directly, and the start order in `crates/torchsnap-app/src/app/start.rs`/`adapters/core.rs` (the early console exists before the store is fully set up; check that the store exists by then).
 
 ## To assess
 

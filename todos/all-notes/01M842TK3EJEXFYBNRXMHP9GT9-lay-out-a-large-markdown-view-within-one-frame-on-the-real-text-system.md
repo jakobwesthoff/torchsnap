@@ -21,7 +21,7 @@ round of work, with the ways open (2026-11-23).
   is not parsed again (`crates/torchsnap-gadget-runtime/src/view_markdown.rs`).
 - The launcher's owner hands the parsed `Document` to the renderer by
   the node's path (`document` in
-  `crates/torchsnap-app/src/views/owner.rs`).
+  `crates/torchsnap-app/src/components/gadget_view/owner.rs`).
 - The renderer's `markdown` (`crates/torchsnap-ui/src/primitive/markdown.rs`)
   builds a `MarkdownView` (`crates/torchsnap-ui/src/markdown/view.rs`,
   a `RenderOnce` element) from it in every frame that draws the tree, so

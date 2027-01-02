@@ -26,7 +26,7 @@ Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
   through `crates/torchsnap-app/src/windows/launcher/gadget_effects.rs`
   (`apply`), only while the launcher is visible and only with the stamp
   of the latest interaction (`InteractionCounter`,
-  `crates/torchsnap-app/src/interaction.rs`). A `show-message` there
+  `crates/torchsnap-app/src/services/interaction.rs`). A `show-message` there
   already shows in the footer with the gadget's name. Once the action
   has dismissed, the effects of the finished task are dropped.
 - A stamp lends itself to the requests it caused for

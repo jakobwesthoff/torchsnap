@@ -12,14 +12,14 @@ The launcher asks the image pool for every picture a frame drew. The pool runs t
 
 ## Finding
 
-`crates/torchsnap-app/src/views/content_images.rs` (447 lines on 2026-12-05; line numbers below are from 2026-11-29, find the items by name):
+`crates/torchsnap-app/src/windows/launcher/gadget_view/content_images.rs` (447 lines on 2026-12-05; line numbers below are from 2026-11-29, find the items by name):
 
 - `want` (lines 249 to 285) submits every picture the frame lacks.
 - The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-gadget-services/src/images/image_pool.rs`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
-- The refusal path: `ContentLoad::Unavailable` (`models/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `view.rs`, around line 1269), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
+- The refusal path: `ContentLoad::Unavailable` (`services/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `gadget_view/opened_view.rs`, around line 1269), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
 - The pool also runs a gadget's picture transforms (ADR 133, `crates/torchsnap-gadget-services/src/images/transform_job.rs`, `transform_on`) in the same `DecodeSource::Gadget` share, so they take the same running and waiting places.
 - The pixel throttle: `MAX_GADGET_PIXELS_PER_SECOND = 32_000_000` (55), `second` and `next_second` (163 to 166), `take_pixels` (331 to 359) with a one-second timer that notifies again.
-- The result icons have the same loop in another shape: `IconLoad::Unavailable`, `icons_to_ask_again`, `icon_tasks` (`windows/launcher/mod.rs:406-418, 1778-1807, 1845-1857`), with the comment "notifying would only ask again at once".
+- The result icons have the same loop in another shape: `IconLoad::Unavailable`, `icons_to_ask_again`, `icon_tasks` (`windows/launcher/view.rs`), with the comment "notifying would only ask again at once".
 - The cache budget (`MAX_GADGET_CACHE_BYTES`, 64 MiB per gadget) is a third bound and is not part of this finding.
 
 ## Why it is worth less than it costs
@@ -40,12 +40,12 @@ What it loses: the explicit per-second ceiling. A gadget that changes thirty pic
 
 ## First step: the row icons in a type of their own
 
-`ContentImages` already keeps the state of content pictures. The row icons have no such type: `icons`, `icon_tasks` and `icons_to_ask_again` are fields of `Launcher`, and `request_visible_icons`, `load_icon` and `start_icon_task` are about 135 lines of `windows/launcher/mod.rs`. Move them into `RowIcons` in `windows/launcher/row_icons.rs`, with `request(visible)` and `picture(icon, pixels)`. The queue then replaces the inside of two types of the same shape.
+`ContentImages` already keeps the state of content pictures. The row icons have no such type: `icons`, `icon_tasks` and `icons_to_ask_again` are fields of `Launcher`, and `request_visible_icons`, `load_icon` and `start_icon_task` are about 135 lines of `windows/launcher/view.rs`. Move them into `RowIcons` in `windows/launcher/row_icons.rs`, with `request(visible)` and `picture(icon, pixels)`. The queue then replaces the inside of two types of the same shape.
 
 - `row_icon` in `results_panel.rs` draws the fallback for an icon that waits to be asked again. `icon_pictures` in `view_panel.rs` does not look at that set. Choose one rule and test it.
 - The tasks run with the window (`spawn_in`), so `RowIcons` becomes an entity or takes a callback.
-- About eight places in `tests.rs` and ten in `jobs_tests.rs` read the fields.
-- `IconLoad` and `ContentLoad` in `models/launcher_jobs.rs` say nearly the same. Look at them once both types exist.
+- About eight places in `view_tests.rs` and ten in `jobs_tests.rs` read the fields.
+- `IconLoad` and `ContentLoad` in `services/launcher_jobs.rs` say nearly the same. Look at them once both types exist.
 
 ## Effort and risk
 

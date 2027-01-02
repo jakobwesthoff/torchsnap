@@ -40,8 +40,8 @@ understandability and cleanliness first, then by size.
   `shell::spec::centered_options` (update, console). Bindings, services
   and init differ per window and stay there.
 - Later (checked 2026-12-01): the gadget view code is split into separate files and lives under
-  `crates/torchsnap-app/src/windows/launcher/` (`view.rs`, `view_stack.rs`
-  and others) and `crates/torchsnap-app/src/views/`; `shared/gadget_view`
+  `crates/torchsnap-app/src/windows/launcher/gadget_view/` (`opened_view.rs`, `stack.rs`
+  and others) and `crates/torchsnap-app/src/components/gadget_view/`; `shared/gadget_view`
   is gone (`402b0aae2`).
 
 ## Remaining (sizes are estimates)
@@ -58,16 +58,16 @@ understandability and cleanliness first, then by size.
   save failure's wording and retry rule sit in two windows. The launcher
   notice has its own look (one line, cut text), so the merge is a style.
 - A timed "Copied" feedback helper (about 100 lines, S): console
-  `mod.rs` hand-rolls what `CopyButton` does, and the launcher, the mascot
+  `view.rs` hand-rolls what `CopyButton` does, and the launcher, the mascot
   overlay and `page_view` repeat the "show for N ms then hide" timer.
-  The console has two such timers, `copy_all` and `confirm_record_copy` in `windows/console/mod.rs`. `CopyButton::new` takes its text when it is built, so "Copy all" can only use it once it takes a function that makes the text on the click.
+  The console has two such timers, `copy_all` and `confirm_record_copy` in `windows/console/view.rs`. `CopyButton::new` takes its text when it is built, so "Copy all" can only use it once it takes a function that makes the text on the click.
 - Smaller items (about 150 lines together, S): one `Services` build for
   the settings pages, the login item read and its error wording on
   `LoginItemModel` (welcome and General say the same thing in different
   words), the `install_fixture` and `AppState` setup that the welcome
   and settings screenshot tests repeat (about 40 test lines).
-  `PlatformKeySource::new` is built from the same three parts in `windows/welcome/mod.rs`, `windows/settings/pages/general.rs` and `windows/settings/pages/gadget.rs`. A constructor `PlatformKeySource::from_app(cx)` in `shell/key_source.rs` covers all three.
-- The launcher: `Launcher` in `windows/launcher/mod.rs` has many fields. No window-scoped model is needed for them. The cuts below each land alone, and in this order no code moves twice (2026-12-26, read in the code and not tried):
+  `PlatformKeySource::new` is built from the same three parts in `windows/welcome/view.rs`, `windows/settings/pages/general.rs` and `windows/settings/pages/gadget.rs`. A constructor `PlatformKeySource::from_app(cx)` in `services/key_source.rs` covers all three.
+- The launcher: `Launcher` in `windows/launcher/view.rs` has many fields. No window-scoped model is needed for them. The cuts below each land alone, and in this order no code moves twice (2026-12-26, read in the code and not tried):
   1. [Let the launcher hand its footer to the hint bar without the wrapper types in between](01M8MKVKPB3BWZ7MTC74X5MQA7-let-the-launcher-hand-its-footer-to-the-hint-bar-without-the-wrapper.md)
   2. [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md), whose first step moves the row icons out of `Launcher`
   3. Decide [Draw the search results with the list a view uses instead of a second list in the launcher](01M8MJRXH62MK9KF5P6TZDMYJQ-draw-the-search-results-with-the-list-a-view-uses-instead-of-a-second.md), then [Fit the launcher's page and ask for its icons where the content changes instead of in an observer of itself](01M8MKNRQ2A08BPF4Z5XPCK7E8-fit-the-launchers-page-and-ask-for-its-icons-where-the-content-changes.md)

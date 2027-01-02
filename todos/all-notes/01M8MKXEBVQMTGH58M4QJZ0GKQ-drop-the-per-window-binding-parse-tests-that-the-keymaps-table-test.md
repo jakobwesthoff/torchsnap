@@ -12,9 +12,9 @@ The update and settings windows each have a test `the_bindings_parse` that build
 
 ## Finding
 
-- `crates/torchsnap-app/src/windows/update/tests.rs` : `the_bindings_parse` asserts that `keys().bindings(gpui::OperatingSystem::Mac).len()` is 4, with the comment "`KeyBinding::new` panics on a keystroke it cannot parse."
-- `crates/torchsnap-app/src/windows/settings/tests.rs`: the same with 2.
-- `crates/torchsnap-app/src/keymap.rs`, `all_bindings(os, cx)`: the app and text field keys and those of the launcher, console, settings, welcome and update windows and the modal. `crates/torchsnap-app/src/keymap_tests.rs`, `every_binding_of_the_table_parses_on_every_system`, builds it for macOS and Linux, and `no_two_bindings_share_a_keystroke_and_context_on_any_system` walks it.
+- `crates/torchsnap-app/src/windows/update/view_tests.rs` : `the_bindings_parse` asserts that `keys().bindings(gpui::OperatingSystem::Mac).len()` is 4, with the comment "`KeyBinding::new` panics on a keystroke it cannot parse."
+- `crates/torchsnap-app/src/windows/settings/view_tests.rs`: the same with 2.
+- `crates/torchsnap-app/src/app/keymap.rs`, `all_bindings(os, cx)`: the app and text field keys and those of the launcher, console, settings, welcome and update windows and the modal. `crates/torchsnap-app/src/app/keymap_tests.rs`, `every_binding_of_the_table_parses_on_every_system`, builds it for macOS and Linux, and `no_two_bindings_share_a_keystroke_and_context_on_any_system` walks it.
 - The neighbouring window-contract tests are a different kind and stay: `every_binding_has_a_handler` (each window, with its focus handle, through `shell::testing::assert_bindings_have_handlers`) and `a_closed_window_releases_its_root`.
 
 ## Why it is worth less than it costs
