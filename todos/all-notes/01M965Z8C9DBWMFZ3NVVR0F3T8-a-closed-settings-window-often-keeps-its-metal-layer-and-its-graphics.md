@@ -1,14 +1,14 @@
 ---
-title: "A closed settings window sometimes keeps its Metal layer and up to 52 MB of graphics memory"
+title: "A closed settings window often keeps its Metal layer and its graphics memory"
 kind: bug
 component: ui
 status: needs-discussion
 origin: review
 tags: [memory, rendering, macos]
 ---
-# A closed settings window sometimes keeps its Metal layer and up to 52 MB of graphics memory
+# A closed settings window often keeps its Metal layer and its graphics memory
 
-After the settings window closes, the app often keeps one `CAMetalLayer` alive with 1 to 3 of its IOSurfaces (17.5, 35 or 52 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it. Found and investigated on 2026-12-06 on a Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix. The measurements were made with GPUI from zed 2ef6b6b and not repeated on GPUI 0.3.0, whose code for this reads the same.
+After the settings window closes, the app often keeps one `CAMetalLayer` alive with its IOSurfaces (17 to 111 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it in most cases. Found and investigated on 2026-12-06 on a Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix. The fault is the same on GPUI 0.3.0: measured again on 2027-01-01, 12 of 32 closes kept the memory. All details below come from the investigation in December, with GPUI from zed 2ef6b6b.
 
 ## Measurement
 
@@ -18,6 +18,14 @@ Test instance on a throw-away profile, warm start, `window.open {"id":"settings"
 - Update window: 0 of 3 stuck, freed after 1 s. Launcher (`show`, `dismiss`): 8 of 8 freed within 1 s.
 - Welcome window: not affected; it refuses `window.close` (`{"closed":false}`) until its last page.
 - A clean close still ends 11 to 14 MB above the idle before the open (51 to 54 against 38 to 40 MB).
+
+Measured again on 2027-01-01 (same Mac and macOS, release bundle of `14b56ee81`, GPUI 0.3.0, 4 warm instances of 8 closes, window open for 4 s; stuck means IOSurface above 0 at 12 s after the close):
+
+- 12 of 32 closes stuck (4, 4, 2 and 2 of 8), against 9 of 32 in December for the unchanged build. Small differences between the two say nothing, as the rate swings that much from instance to instance.
+- A stuck close kept 60 to 111 MB, more than the 17 to 52 MB of December. Why the surfaces are larger was not looked into. Two instances ended with a stuck close, and both still held all of it 60 s later.
+- The memory can add up: once a second close stuck while the first was still held, 194 MB together.
+- Opening the settings again freed the older surfaces in most tries.
+- A clean close dropped the surfaces after 5.4 to 6.5 s, in 4 closes at once. Of those that took longer, the footprint then stood at 48 to 59 MB, against 33 to 35 MB before the first open.
 
 ## What is established
 
