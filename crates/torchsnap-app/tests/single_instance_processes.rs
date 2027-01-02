@@ -268,6 +268,30 @@ fn a_start_whose_socket_path_is_too_long_exits_one_and_says_why() {
     assert!(!deep.exists(), "a refused start creates nothing");
 }
 
+#[test]
+fn a_test_instance_without_a_profile_exits_one_and_creates_nothing() {
+    // Every directory the run directory can be derived from lies in an
+    // empty folder, so a start that got through would not reach the
+    // user's Torchsnap.
+    let home = Profile::new();
+    let start = helper("guard", &home.0, "")
+        .env_remove("TORCHSNAP_PROFILE_DIR")
+        .env("TORCHSNAP_TEST_INSTANCE", "1")
+        .env("HOME", &home.0)
+        .env("XDG_RUNTIME_DIR", home.0.join("runtime"))
+        .env("XDG_DATA_HOME", home.0.join("data"))
+        .output()
+        .expect("the start runs");
+
+    assert_eq!(start.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&start.stderr);
+    assert!(stderr.contains("without TORCHSNAP_PROFILE_DIR"), "{stderr}");
+    let created = std::fs::read_dir(&home.0)
+        .expect("the folder exists")
+        .count();
+    assert_eq!(created, 0, "a refused start creates nothing");
+}
+
 /// A profile directory for this test, with the run directory the
 /// processes keep their sockets in, removed on drop. It lies in `/tmp`,
 /// whose short path leaves room for the socket paths below it.

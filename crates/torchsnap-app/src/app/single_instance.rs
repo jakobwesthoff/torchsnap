@@ -13,16 +13,21 @@
 //! what a gadget's shortcut does. A plain second launch toggles the
 //! launcher, as the launcher shortcut does.
 //!
+//! A test instance without a profile of its own is refused before any of
+//! this, so it reaches no running instance.
+//!
 //! A first start puts its paths into the install queue as well, and does
 //! what `--show-launcher` and `--trigger` ask for unless the welcome opened.
 //! A plain first start shows nothing: the login item, the relaunch after
 //! an update and "Restart now" all start the app that way.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::App;
+use torchsnap_base::app_dirs::test_instance_from_env;
 use torchsnap_base::error::Chain;
-use torchsnap_platform::{ForwardedLaunch, InstanceRole, SingleInstance};
+use torchsnap_platform::{ForwardedLaunch, InstanceRole, PlatformResult, SingleInstance};
 
 use crate::bridge::open_intake::{self, OpenIntake};
 use crate::shell::registry;
@@ -186,7 +191,35 @@ fn guard_reporting(
 
 /// The guard for this process, over the real endpoint.
 pub fn guard() -> Option<i32> {
-    let service = match crate::app::platform::single_instance() {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    guard_process(
+        test_instance_from_env(),
+        crate::app::platform::single_instance,
+        std::env::args().skip(1).collect(),
+        cwd,
+        &mut report,
+    )
+}
+
+/// [`guard`] with what it reads from the process given: `test_instance` is
+/// what [`test_instance_from_env`] returned, and `endpoint` resolves the
+/// single-instance service.
+///
+/// A refused test instance ends here, before `endpoint` runs: claiming the
+/// endpoint creates the run directory and can hand this launch to the
+/// Torchsnap of the user.
+fn guard_process(
+    test_instance: anyhow::Result<bool>,
+    endpoint: impl FnOnce() -> PlatformResult<Arc<dyn SingleInstance>>,
+    args: Vec<String>,
+    cwd: PathBuf,
+    report: &mut dyn FnMut(&str),
+) -> Option<i32> {
+    if let Err(refused) = test_instance {
+        report(&format!("{refused:#}"));
+        return Some(1);
+    }
+    let service = match endpoint() {
         Ok(service) => service,
         Err(error) => {
             report(&format!(
@@ -196,8 +229,7 @@ pub fn guard() -> Option<i32> {
             return Some(1);
         }
     };
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    guard_with(&*service, std::env::args().skip(1).collect(), cwd)
+    guard_reporting(&*service, args, cwd, report)
 }
 
 #[cfg(test)]

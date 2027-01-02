@@ -5,6 +5,8 @@
 use std::cell::Cell;
 
 use gpui::TestAppContext;
+use torchsnap_base::app_dirs::test_instance;
+use torchsnap_platform::PlatformError;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
@@ -343,4 +345,100 @@ fn a_failed_acquire_stops_the_start_instead_of_running_a_second_instance() {
     let code = guard_with(&*fake.platform().single_instance, vec![], "/".into());
     assert_eq!(code, Some(1));
     assert_eq!(fake.calls(), ["SingleInstance::acquire"]);
+}
+
+// =========================================================
+// The guard of the process
+// =========================================================
+
+/// What [`guard_process`] returns and prints for `checked`, with an
+/// endpoint that belongs to `fake`.
+fn guarded_process(checked: anyhow::Result<bool>, fake: &Fake) -> (Option<i32>, Vec<String>) {
+    let mut lines = Vec::new();
+    let code = guard_process(
+        checked,
+        || Ok(fake.platform().single_instance),
+        vec![],
+        "/".into(),
+        &mut |line| lines.push(line.to_owned()),
+    );
+    (code, lines)
+}
+
+#[test]
+fn a_test_instance_without_a_profile_is_refused_before_the_endpoint_is_touched() {
+    // Another instance runs, so a start that got as far as the endpoint
+    // would hand it the launch and toggle its launcher.
+    let fake = Fake::new();
+    fake.state().instance_role = InstanceRole::Secondary;
+
+    let (code, lines) = guarded_process(test_instance(None, Some("1".as_ref())), &fake);
+
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        lines,
+        ["TORCHSNAP_TEST_INSTANCE is set (\"1\") without TORCHSNAP_PROFILE_DIR"]
+    );
+    assert_eq!(fake.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn a_test_instance_on_a_profile_claims_the_endpoint() {
+    let fake = Fake::new();
+
+    let (code, lines) = guarded_process(
+        test_instance(Some(Path::new("/tmp/profile")), Some("1".as_ref())),
+        &fake,
+    );
+
+    assert_eq!(code, None);
+    assert_eq!(lines, Vec::<String>::new());
+    assert_eq!(fake.calls(), ["SingleInstance::acquire"]);
+}
+
+#[test]
+fn a_test_instance_on_a_profile_hands_its_arguments_to_the_running_instance() {
+    let fake = Fake::new();
+    fake.state().instance_role = InstanceRole::Secondary;
+
+    let code = guard_process(
+        test_instance(Some(Path::new("/tmp/profile")), Some("1".as_ref())),
+        || Ok(fake.platform().single_instance),
+        vec!["a.tgz".into()],
+        "/".into(),
+        &mut |line| panic!("nothing to report, got {line}"),
+    );
+
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        fake.calls(),
+        [
+            "SingleInstance::acquire",
+            "SingleInstance::forward [\"a.tgz\"]"
+        ]
+    );
+}
+
+#[test]
+fn an_endpoint_that_cannot_be_resolved_stops_the_start_and_says_why() {
+    let mut lines = Vec::new();
+
+    let code = guard_process(
+        Ok(false),
+        || {
+            Err(PlatformError::Unsupported {
+                operation: "SingleInstance",
+            })
+        },
+        vec![],
+        "/".into(),
+        &mut |line| lines.push(line.to_owned()),
+    );
+
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        lines,
+        ["cannot claim the single-instance endpoint: \
+                 SingleInstance is not supported on this platform"]
+    );
 }
