@@ -87,7 +87,7 @@ impl ResourceLookup {
         // acknowledgements and has no other place to take them from, so the
         // log names the directory it lacks.
         if let Some(dir) = lookup.missing_install_dir() {
-            log::warn!("the install has no resource directory at {}", dir.display());
+            log::warn!(path:% = dir.display(); "Found no resource directory of the install at {}", dir.display());
         }
         lookup
     }

@@ -65,7 +65,7 @@ fn watch_loop(
             Ended::Stopped => return,
             Ended::Broken(error) => error,
         };
-        log::warn!("the X connection of the clipboard watch broke: {error}; reconnecting");
+        log::warn!(reason:% = error; "Lost the X connection of the clipboard watch: {error}. Connecting again.");
         match reconnect(wake) {
             Some(connected) => session = connected,
             None => return,
@@ -82,19 +82,21 @@ fn reconnect(wake: &Wake) -> Option<WatchSession> {
             Ok(true) => return None,
             Ok(false) => {}
             Err(error) => {
-                log::error!("wait to reconnect the clipboard watch: {error}; the watch ends");
+                log::error!(reason:% = error; "Could not wait to reconnect the clipboard watch: {error}. The watch ended.");
                 return None;
             }
         }
         match WatchSession::connect() {
             Ok(session) => {
-                log::warn!("the clipboard watch is connected again; changes in the gap are lost");
+                log::warn!("Connected the clipboard watch again; changes in the gap are lost");
                 return Some(session);
             }
-            Err(error) => log::warn!("reconnect the clipboard watch: {error}"),
+            Err(error) => {
+                log::warn!(reason:% = error; "Could not reconnect the clipboard watch: {error}")
+            }
         }
     }
-    log::error!("the clipboard watch could not reconnect to the X server; the watch ends");
+    log::error!("Could not reconnect the clipboard watch to the X server. The watch ended.");
     None
 }
 
@@ -181,7 +183,7 @@ impl WatchSession {
             if let Some(change) = pending.take() {
                 // The owner is gone, or cleared the selection.
                 if change.owner == x11rb::NONE {
-                    log::debug!("the clipboard has no owner");
+                    log::debug!("Passed over a clipboard change: the clipboard has no owner");
                     continue;
                 }
                 *sequence += 1;
@@ -198,7 +200,7 @@ impl WatchSession {
                     Ok(Some(captured)) => delivery.deliver(*sequence, captured),
                     Ok(None) => {}
                     Err(CaptureEnd::Superseded) => {
-                        log::debug!("clipboard change {sequence} was replaced while it was read");
+                        log::debug!(change = *sequence; "Passed over clipboard change {sequence}: it was replaced while it was read");
                     }
                     Err(CaptureEnd::Stopped) => return Ended::Stopped,
                     Err(CaptureEnd::Broken(error)) => return Ended::Broken(error),

@@ -617,7 +617,7 @@ fn a_refused_swap_is_logged_in_the_thread_of_its_update() {
     assert!(
         errors[0]
             .message
-            .starts_with("failed to install the update")
+            .starts_with("Could not swap the app bundle: ")
     );
     assert_eq!(errors[0].threads, [THREAD]);
 }

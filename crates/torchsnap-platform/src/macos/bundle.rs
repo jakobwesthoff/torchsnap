@@ -596,13 +596,13 @@ impl BundleInstaller for MacBundleInstaller {
         self.check_install(staged, bundle)
             .map_err(|source| PlatformError::failed(INSTALL, source))?;
         swap_bundle(bundle, staged).map_err(|error| {
-            log::error!(thread = thread; "failed to install the update: {error}");
+            log::error!(thread = thread, reason:% = error; "Could not swap the app bundle: {error}");
             swap_failure(INSTALL, error)
         })?;
 
         // The update is in place, and a failed touch does not change that.
         if let Err(error) = touch(bundle) {
-            log::warn!(thread = thread; "could not touch {}: {error}", bundle.display());
+            log::warn!(thread = thread, path:% = bundle.display(), reason:% = error; "Could not touch {}: {error}", bundle.display());
         }
         Ok(())
     }

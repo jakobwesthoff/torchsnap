@@ -135,7 +135,7 @@ pub fn reopen(cx: &mut App) {
         section: Some(Destination::Gadgets.id().to_owned()),
     };
     if let Err(error) = registry::open(request, cx) {
-        log::warn!("failed to reopen Settings after the restart: {error}");
+        log::warn!(reason:% = error; "Could not open Settings again after the restart: {error}");
     }
 }
 

@@ -56,13 +56,13 @@ impl KeySource for PlatformKeySource {
     fn pause_hotkeys(&self) {
         if let Err(error) = self.hotkeys.pause() {
             log::warn!(
-                "cannot pause the global shortcuts while recording: {}",
+                reason:% = Chain(&error); "Could not pause the global shortcuts while recording: {}",
                 Chain(&error)
             );
         }
         if let Err(error) = self.capture.begin() {
             log::warn!(
-                "cannot capture physical key codes while recording: {}",
+                reason:% = Chain(&error); "Could not capture physical key codes while recording: {}",
                 Chain(&error)
             );
         }
@@ -83,7 +83,7 @@ impl KeySource for PlatformKeySource {
             Ok(resumed) => {
                 for (key, error) in &resumed.refused {
                     log::warn!(
-                        "cannot register the global shortcut {key} after recording: {}",
+                        shortcut:% = key, reason:% = Chain(error); "Could not register the global shortcut {key} after recording: {}",
                         Chain(error)
                     );
                 }
@@ -91,7 +91,7 @@ impl KeySource for PlatformKeySource {
             }
             Err(error) => {
                 log::warn!(
-                    "cannot resume the global shortcuts after recording: {}",
+                    reason:% = Chain(&error); "Could not resume the global shortcuts after recording: {}",
                     Chain(&error)
                 );
                 self.shortcuts.reregister();

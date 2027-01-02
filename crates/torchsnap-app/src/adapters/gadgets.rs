@@ -50,7 +50,7 @@ pub(crate) fn describe(
         .into_iter()
         .filter_map(|(id, source)| {
             let Some(manifest) = manifests.get(&id) else {
-                log::warn!("the gadget {id} has no description, so Settings does not list it");
+                log::warn!(gadget:% = id; "Left a gadget out of Settings: it has no description");
                 return None;
             };
             Some(GadgetDescription {
@@ -79,7 +79,7 @@ fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
         GadgetIcon::Data(url) => {
             return gadget_icon::data_url_bytes(url).or_else(|| {
                 log::warn!(
-                    "the icon of the gadget is no base64 image data URL within the size limit"
+                    "Could not use the icon of a gadget: it is no base64 image data URL within the size limit"
                 );
                 None
             });
@@ -90,7 +90,7 @@ fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
     // beyond it fails instead of filling memory.
     source
         .read_file_capped(path, gadget_icon::MAX_FILE_BYTES as u64)
-        .inspect_err(|error| log::warn!("reading the icon file {path} failed: {error:#}"))
+        .inspect_err(|error| log::warn!(path:% = path, reason:% = format_args!("{error:#}"); "Could not read the icon file {path}: {error:#}"))
         .ok()
 }
 

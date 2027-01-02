@@ -58,7 +58,9 @@ fn a_picture_that_does_not_decode_is_logged_with_the_cause() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].level, log::Level::Debug);
     assert!(
-        records[0].message.starts_with("an image did not decode: "),
+        records[0]
+            .message
+            .starts_with("Could not decode an image: "),
         "{}",
         records[0].message
     );

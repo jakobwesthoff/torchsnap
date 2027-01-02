@@ -112,7 +112,7 @@ impl Drop for OwnerThread {
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
-            log::error!("the X11 clipboard owner thread panicked");
+            log::error!("Could not end the clipboard owner: its X11 thread panicked");
         }
     }
 }
@@ -269,7 +269,7 @@ impl Owner {
         match self.serve(wake, shared) {
             Ok(()) => {}
             Err(error) => log::warn!(
-                "the X connection of the clipboard owner broke: {error}; its content is gone"
+                reason:% = error; "Lost the X connection of the clipboard owner: {error}. Its content is gone."
             ),
         }
         shared.mark_ended();
@@ -291,7 +291,7 @@ impl Owner {
                 let running = transfer.deadline > now;
                 if !running {
                     log::debug!(
-                        "drop a stalled INCR transfer of target {} to window {}: {} of {} bytes sent",
+                        target = transfer.target, window = transfer.requestor, sent = transfer.offset, bytes = transfer.data.len(); "Dropped a stalled INCR transfer of target {} to window {}: {} of {} bytes sent",
                         transfer.target,
                         transfer.requestor,
                         transfer.offset,
@@ -372,7 +372,7 @@ impl Owner {
             // Another client claimed with a later time in between; its
             // content is the newer copy, and stays.
             Ok(_) => {
-                log::warn!("another X client took the clipboard while Torchsnap claimed it");
+                log::warn!("Could not claim the clipboard: another X client took it meanwhile");
                 self.stored = None;
                 shared.report(Ok(()));
             }
@@ -395,7 +395,7 @@ impl Owner {
     /// selection another client owns by now, is done at once.
     fn start_hand_off(&mut self, shared: &OwnerShared) -> Result<(), ConnectionError> {
         let Some(stored) = &self.stored else {
-            log::debug!("no hand-off: the owner holds no clipboard content");
+            log::debug!("Skipped the hand-off of the clipboard: its owner holds no content");
             shared.report(Ok(()));
             return Ok(());
         };
@@ -405,7 +405,7 @@ impl Owner {
                 .reply(),
         )?;
         if !owner.is_ok_and(|owner| owner.owner == self.window) {
-            log::debug!("no hand-off: another client took the clipboard");
+            log::debug!("Skipped the hand-off of the clipboard: another client took it");
             shared.report(Ok(()));
             return Ok(());
         }
@@ -464,9 +464,11 @@ impl Owner {
             {
                 self.hand_off_waiting = false;
                 if notify.property == x11rb::NONE {
-                    log::warn!("the clipboard manager did not save the clipboard");
+                    log::warn!(
+                        "Could not have the clipboard saved: the clipboard manager did not save it"
+                    );
                 } else {
-                    log::debug!("the clipboard manager saved the clipboard");
+                    log::debug!("Handed the clipboard to the clipboard manager, which saved it");
                 }
                 shared.report(Ok(()));
             }

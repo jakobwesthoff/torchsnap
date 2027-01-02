@@ -293,7 +293,10 @@ impl GadgetInstaller {
         relaunch: impl FnOnce() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         if let Err(e) = archive_ops::write_reopen_marker(&self.paths) {
-            log::warn!("failed to leave the reopen marker for Settings: {e:#}");
+            log::warn!(
+                reason:% = format_args!("{e:#}");
+                "Could not note that Settings opens again after the restart: {e:#}"
+            );
         }
         relaunch().context("relaunch to apply the gadget changes")
     }
@@ -418,7 +421,8 @@ fn uninstall_with(
     // worth a trace.
     if !removal.archive_removed && !removal.directory_removed {
         log::warn!(
-            "uninstall of `{gadget_id}` found neither `{}` nor `{}`",
+            gadget = gadget_id.as_str();
+            "Found nothing to uninstall: neither `{}` nor `{}` exists",
             paths.archive(gadget_id).display(),
             paths.directory(gadget_id).display()
         );

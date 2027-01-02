@@ -386,7 +386,9 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     *host.open_url_error.lock().expect("not poisoned") = Some("no browser".into());
     let failed = std::thread::scope(|scope| {
         let waiter = scope.spawn(|| {
-            next_record_matching(&collector, |record| record.message.contains("did not open"))
+            next_record_matching(&collector, |record| {
+                record.message.starts_with("Could not open a view's link")
+            })
         });
         sessions
             .open_link(id, version, "/#0/md/#0", 0, user())

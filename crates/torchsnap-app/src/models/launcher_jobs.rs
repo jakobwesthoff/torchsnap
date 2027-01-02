@@ -193,22 +193,22 @@ impl LauncherJobs {
                 Decoded::Done(Err(why)) => {
                     match why {
                         Some(why) => {
-                            log::warn!("a picture of the gadget {owner} is not drawn: {why}");
+                            log::warn!(gadget:% = owner, reason:% = why; "Could not draw a picture of the gadget: {why}");
                         }
-                        None => log::debug!("a picture of the gadget {owner} is gone"),
+                        None => log::debug!(gadget:% = owner; "Skipped a picture of the gadget: it is gone"),
                     }
                     ContentLoad::Failed
                 }
                 Decoded::Failed(failure) => {
                     log::warn!(
-                        "decoding a picture of the gadget {owner} failed: {}",
+                        gadget:% = owner, reason:% = Chain(&failure); "Could not decode a picture of the gadget: {}",
                         Chain(&failure)
                     );
                     ContentLoad::Failed
                 }
                 Decoded::Overran => {
                     log::warn!(
-                        "decoding a picture of the gadget {owner} did not end; it is not decoded again"
+                        gadget:% = owner; "Gave up decoding a picture of the gadget: it did not end. It is not decoded again."
                     );
                     ContentLoad::Failed
                 }
@@ -259,15 +259,15 @@ impl LauncherJobs {
                 Decoded::Done(Some(image)) => IconLoad::Ready(image),
                 Decoded::Done(None) => IconLoad::Failed,
                 Decoded::Failed(failure) => {
-                    log::warn!("loading an icon failed: {}", Chain(&failure));
+                    log::warn!(reason:% = Chain(&failure); "Could not load an icon: {}", Chain(&failure));
                     IconLoad::Failed
                 }
                 Decoded::Overran => {
-                    log::warn!("decoding an icon did not end; the picture is not decoded again");
+                    log::warn!("Gave up decoding an icon: it did not end. The picture is not decoded again.");
                     IconLoad::Failed
                 }
                 Decoded::Unavailable => {
-                    log::warn!("the image pool did not decode an icon in time");
+                    log::warn!("Could not decode an icon in time: the image pool is busy");
                     IconLoad::Unavailable
                 }
             }

@@ -125,8 +125,7 @@ fn load_gadgets_with(
                     "gadget.load",
                     path = path,
                     source = format!("{source_kind:?}");
-                    "Skipped {} at {}: already loaded from an earlier root",
-                    gadget_id,
+                    "Skipped the gadget at {}: one with its id is registered from an earlier folder",
                     path.display()
                 );
                 continue;
@@ -173,7 +172,7 @@ fn load_gadgets_with(
                     version = version,
                     source = format!("{source_kind:?}"),
                     path = path;
-                    "Skipped {gadget_id} {version}: it runs on {} only",
+                    "Skipped version {version} of the gadget: it runs on {} only",
                     in_words(platforms)
                 );
                 continue;

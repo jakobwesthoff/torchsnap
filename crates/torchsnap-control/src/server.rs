@@ -63,7 +63,8 @@ fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
 fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     if SocketId::of(path).is_some() {
         log::info!(
-            "control: a socket file is at {}, taking it over",
+            path:% = path.display();
+            "Took over the socket file found at {}",
             path.display()
         );
         torchsnap_base::best_effort::remove_file(path);
@@ -75,7 +76,8 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
         .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
     if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
         log::warn!(
-            "control: cannot restrict {} to its owner: {e}",
+            path:% = path.display(), reason:% = e;
+            "Could not restrict the control socket {} to its owner: {e}",
             path.display()
         );
     }
@@ -165,7 +167,7 @@ async fn serve(
                     Ok((stream, _addr)) => {
                         let peer = stream.peer_cred().map(|cred| cred.uid());
                         if let Err(reason) = check_peer(peer, service.owner) {
-                            log::warn!("control: refused a connection, {reason}");
+                            log::warn!(reason:% = reason; "Refused a control connection: {reason}");
                             continue;
                         }
                         let registry = Arc::clone(&service.registry);
@@ -176,7 +178,7 @@ async fn serve(
                         });
                     }
                     Err(e) => {
-                        log::warn!("control: accept error: {e}");
+                        log::warn!(reason:% = e; "Could not accept a control connection: {e}");
                     }
                 }
             }

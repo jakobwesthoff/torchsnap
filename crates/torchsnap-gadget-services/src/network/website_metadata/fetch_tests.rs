@@ -38,3 +38,37 @@ fn a_failed_request_keeps_its_chain_as_the_source_of_the_fetch_error() {
         "HTTP request failed: send the request: connection refused"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_favicon_is_recorded_without_the_query_of_its_url() {
+    let server = httpmock::MockServer::start();
+    server.mock(|when, then| {
+        when.path("/favicon.png");
+        then.status(200)
+            .header("content-type", "image/png")
+            .body([0x1f, 0x8b, 0x08, 0x00]);
+    });
+    let url = format!("{}/favicon.png?token=secret", server.base_url());
+
+    // `Http::send` blocks on the runtime, which a worker thread may not.
+    let records = tokio::task::spawn_blocking(move || {
+        let http = Http::builder().build().expect("the client builds");
+        torchsnap_test_support::log_capture::capture(|| {
+            let fetched = fetch_favicon_image(&http, &url);
+            assert!(matches!(fetched, Err(FetchError::NotImage { .. })));
+        })
+    })
+    .await
+    .expect("the fetch ends");
+
+    let record = records
+        .iter()
+        .find(|record| record.message.starts_with("Refused the favicon at "))
+        .expect("the refusal is recorded");
+    assert!(
+        record.message.contains("/favicon.png"),
+        "{}",
+        record.message
+    );
+    assert!(!format!("{record:?}").contains("secret"), "{record:?}");
+}

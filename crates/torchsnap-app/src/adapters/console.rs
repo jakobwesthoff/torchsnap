@@ -58,7 +58,7 @@ impl CoreConsole {
         }
         let report = std::fs::read_to_string(&crash_file).unwrap_or_else(|error| {
             log::warn!(
-                "cannot read the crash report {}: {error}",
+                path:% = crash_file.display(), reason:% = error; "Could not read the crash report {}: {error}",
                 crash_file.display()
             );
             String::new()
@@ -84,7 +84,7 @@ impl CoreConsole {
 
     fn mark_crash_seen_now(&self, note: &CrashNote) {
         if let Err(error) = std::fs::write(self.dir.join(SEEN_FILE), &note.stamp) {
-            log::warn!("{SEEN_FILE} cannot be written: {error}");
+            log::warn!(file = SEEN_FILE, reason:% = error; "Could not write {SEEN_FILE}: {error}");
         }
     }
 }
@@ -232,7 +232,7 @@ pub fn start(cx: &mut App) {
         return;
     };
     if let Err(error) = super::core::start_runtime(cx) {
-        log::error!("the console cannot start: {error:#}");
+        log::error!(reason:% = format_args!("{error:#}"); "Could not start the developer console: {error:#}");
         return;
     }
     install(&dir, store.as_ref(), cx);

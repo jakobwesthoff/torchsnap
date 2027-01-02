@@ -120,7 +120,7 @@ pub fn shutdown(cx: &mut App) {
     if let Some(settings) = settings
         && let Err(error) = settings.update(cx, |settings, _| settings.flush_blocking())
     {
-        log::error!("the last settings changes were not saved: {error}");
+        log::error!(reason:% = error; "Could not save the last settings changes: {error}");
     }
     if let Some(on_quit) = on_quit {
         on_quit();
@@ -129,7 +129,7 @@ pub fn shutdown(cx: &mut App) {
     platform.clipboard.hand_off(CLIPBOARD_HAND_OFF_LIMIT);
     if let Err(error) = platform.single_instance.release() {
         log::warn!(
-            "the single-instance endpoint stays behind: {}",
+            reason:% = Chain(&error); "Could not release the single-instance endpoint, which stays behind: {}",
             Chain(&error)
         );
     }

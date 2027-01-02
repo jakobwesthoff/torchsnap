@@ -207,7 +207,6 @@ impl WasmGadgetBridge {
                 .console
                 .with_op(op.id())
                 .with_thread(ThreadKey::new(ThreadKind::Migration, &self.slot.gadget_id)),
-            gadget_name: self.slot.gadget_name.clone(),
             state: Mutex::default(),
         });
         watch.arm(self.migration_notices.first);

@@ -94,7 +94,7 @@ pub fn open_store(resources: &dyn Resources) -> Option<Arc<MascotStore>> {
     match MascotStore::open(&path) {
         Ok(store) => Some(Arc::new(store)),
         Err(error) => {
-            log::warn!("the mascot set is unreadable: {}", Chain(&error));
+            log::warn!(reason:% = Chain(&error); "Could not read the mascot set: {}", Chain(&error));
             None
         }
     }

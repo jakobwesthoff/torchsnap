@@ -145,7 +145,7 @@ impl PlatformLaunchables {
             .name(format!("list-{}", kind.name()))
             .spawn(move || launchables.list(kind, icon_drawn, answer))
         {
-            log::warn!("cannot start to list the {} kind: {error}", kind.name());
+            log::warn!(kind = kind.name(), reason:% = error; "Could not start to list the {} kind: {error}", kind.name());
         }
         receiver
     }
@@ -182,7 +182,7 @@ impl PlatformLaunchables {
         let found = match self.scan(kind) {
             Ok(found) => found,
             Err(error) => {
-                log::warn!("listing the {} kind failed: {}", kind.name(), Chain(&error));
+                log::warn!(kind = kind.name(), reason:% = Chain(&error); "Could not list the {} kind: {}", kind.name(), Chain(&error));
                 discard(
                     answer.send(Err(HostError::Launchables(error.into()))),
                     "the gadget may be gone",

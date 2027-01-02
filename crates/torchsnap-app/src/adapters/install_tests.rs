@@ -474,7 +474,7 @@ fn a_start_that_cannot_delete_the_old_history_warns_and_goes_on() {
         panic!("one warning, got {warnings:?}");
     };
     assert!(
-        warning.starts_with("failed to delete the old clipboard history: remove ")
+        warning.starts_with("Could not delete the clipboard history of earlier versions: remove ")
             && warning.contains(&stuck.display().to_string()),
         "{warning}"
     );

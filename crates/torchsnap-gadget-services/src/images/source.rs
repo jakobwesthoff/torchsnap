@@ -26,7 +26,7 @@ pub(crate) fn catching_panics<T>(
         torchsnap_base::panics::recovering(work)
     }))
     .unwrap_or_else(|_| {
-        log::warn!("images: a picture made its decoder panic");
+        log::warn!("Could not decode a picture: its decoder panicked");
         Err(ImageError::Other("the decoder failed".to_owned()))
     })
 }

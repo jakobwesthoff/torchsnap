@@ -226,7 +226,7 @@ impl SqlStorageCap {
             notes.console(),
             Warn,
             "gadget.cap.sql";
-            "The gadget's database takes {} MiB, more than the {} its manifest allows. It \
+            "Found the gadget's database at {} MiB, more than the {} its manifest allows. It \
              keeps its data, but writes that need more room fail with \"database or disk is \
              full\" until the gadget deletes rows and runs VACUUM.",
             taken.div_ceil(MIB),

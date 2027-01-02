@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The developer console and the log file follow what you do: at level Debug
   they name each search with the typed text, the entry you ran, each clipboard
   copy that arrived and what Clipboard did with it, what an HTTP request came
-  back with and how many old entries a clean-up deleted. No record holds what
-  you copied, and URLs lose the part after `?`.
+  back with and how many old entries a clean-up deleted. None of the records
+  about the clipboard holds what you copied, and the URLs in the records of a
+  search, an entry you ran and an HTTP request lose the part after `?`.
 - The log file names the Torchsnap version at every start, at every level but
   off. An update check that finds nothing new says so.
 
@@ -22,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The messages in the developer console and the log file say what came of a
   call, such as "Handled a clipboard copy" for a gadget that took in what you
   copied. Names, counts and reasons also stand as fields of their records.
+  The messages are worded alike: they start with a verb in the past tense, and
+  a failure starts with "Could not". Gadgets no longer write a line of their
+  own when they are turned on or off, as Torchsnap records both.
 
 ### Fixed
 

@@ -27,7 +27,7 @@ fn an_icon_with_an_unreadable_header_is_logged_with_the_cause() {
     assert_eq!(records.len(), 1, "{records:?}");
     let message = &records[0].message;
     assert!(
-        message.starts_with("the header of an icon file is unreadable: "),
+        message.starts_with("Could not read the header of an icon file: "),
         "{message}"
     );
     assert!(!message.trim_end().ends_with(": "), "{message}");

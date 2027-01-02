@@ -56,7 +56,10 @@ impl OpenerJobs {
     /// Opens `url` in the handler the system names.
     pub fn open_url(&self, url: &str, cx: &App) -> Task<Result<(), SharedError>> {
         let url = url.to_owned();
-        let failure = format!("cannot open {url}");
+        let failure = format!(
+            "Could not open {}",
+            torchsnap_base::console::urls_without_secrets(&url)
+        );
         self.run(cx, failure, move |opener, limit| {
             opener.open_url(&url, &limit)
         })
@@ -65,7 +68,7 @@ impl OpenerJobs {
     /// Opens the file at `path` in the application the system names.
     pub fn open_path(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
         let path = path.to_owned();
-        let failure = format!("cannot open {}", path.display());
+        let failure = format!("Could not open {}", path.display());
         self.run(cx, failure, move |opener, limit| {
             opener.open_path(&path, &limit)
         })
@@ -74,7 +77,7 @@ impl OpenerJobs {
     /// Shows `path` in Finder.
     pub fn reveal_path(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
         let path = path.to_owned();
-        let failure = format!("cannot show {}", path.display());
+        let failure = format!("Could not show {}", path.display());
         self.run(cx, failure, move |opener, limit| {
             opener.reveal_path(&path, &limit)
         })
@@ -85,7 +88,7 @@ impl OpenerJobs {
     /// the file of a log is created only with its first line.
     pub fn reveal_nearest(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
         let path = path.to_owned();
-        let failure = format!("cannot show {}", path.display());
+        let failure = format!("Could not show {}", path.display());
         // The lookup touches the disk, so it runs inside the job, and it
         // shares the job's time with the reveal.
         self.run(cx, failure, move |opener, limit| {
@@ -123,7 +126,9 @@ impl OpenerJobs {
                 Err(lost) => Err(SharedError::from(anyhow::Error::from(lost))),
             };
             if let Err(error) = &result {
-                log::warn!("{failure}: {error}");
+                // The error can name the URL again.
+                let reason = torchsnap_base::console::urls_without_secrets(&error.to_string());
+                log::warn!(reason = reason.as_str(); "{failure}: {reason}");
             }
             result
         })

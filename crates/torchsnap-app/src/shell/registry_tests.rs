@@ -102,7 +102,7 @@ fn a_window_that_fails_to_open_logs_the_cause_of_the_failure(cx: &mut TestAppCon
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "the Settings window did not open: the display is asleep"
+        "Could not open the window: the Settings window did not open: the display is asleep"
     );
 }
 
@@ -1438,7 +1438,7 @@ fn a_failed_creation_is_logged_and_its_waiters_hear_open_failed(cx: &mut TestApp
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "the Settings window did not open: the display is asleep"
+        "Could not open the window: the Settings window did not open: the display is asleep"
     );
     assert_eq!(
         *heard.borrow(),

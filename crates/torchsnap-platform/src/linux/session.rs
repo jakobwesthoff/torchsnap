@@ -173,7 +173,7 @@ fn bus_names(address: &str) -> BTreeSet<String> {
             .context("read the names on the session bus")
     });
     names.unwrap_or_else(|error: anyhow::Error| {
-        log::warn!("cannot tell which services the session runs: {error:#}");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not tell which services the session runs: {error:#}");
         BTreeSet::new()
     })
 }
@@ -208,7 +208,7 @@ fn logind_offers() -> Option<LogindOffers> {
         })
     });
     offers
-        .inspect_err(|error| log::info!("logind offers nothing: {error:#}"))
+        .inspect_err(|error| log::debug!(reason:% = format_args!("{error:#}"); "Used nothing of logind, as it offers nothing: {error:#}"))
         .ok()
 }
 

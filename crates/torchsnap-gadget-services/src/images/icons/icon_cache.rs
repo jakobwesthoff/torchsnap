@@ -56,7 +56,7 @@ pub fn source_changed_at(path: &Path) -> Option<SystemTime> {
         .and_then(|metadata| changed_at(&metadata))
         .inspect_err(|error| {
             log::debug!(
-                "read the change time of {}: {error}; a cached icon counts as current",
+                path:% = path.display(), reason:% = error; "Could not read the change time of {}, so a cached icon counts as current: {error}",
                 path.display()
             );
         })
@@ -173,7 +173,7 @@ impl IconCache {
                 let webp_bytes = match icon_processing::process_icon(image) {
                     Ok(bytes) => bytes,
                     Err(e) => {
-                        log::warn!("process icon for cache key {}: {e:#}", &**key);
+                        log::warn!(key = &**key, reason:% = format_args!("{e:#}"); "Could not process the icon for cache key {}: {e:#}", &**key);
                         return None;
                     }
                 };
@@ -181,14 +181,14 @@ impl IconCache {
                 match gadget_storage.store(key, &webp_bytes, ICON_EXT) {
                     Ok(()) => Some(CachedIcon(gadget_storage.resolve(key, ICON_EXT))),
                     Err(e) => {
-                        log::warn!("write icon cache: {e:#}");
+                        log::warn!(key = &**key, reason:% = format_args!("{e:#}"); "Could not write the icon cache: {e:#}");
                         None
                     }
                 }
             }
             Ok(None) => None,
             Err(e) => {
-                log::warn!("extract icon for cache key {}: {e:#}", &**key);
+                log::warn!(key = &**key, reason:% = format_args!("{e:#}"); "Could not extract the icon for cache key {}: {e:#}", &**key);
                 None
             }
         }
@@ -210,7 +210,7 @@ impl IconCache {
                 && let Err(error) = gadget_storage.delete(&key, &ext)
             {
                 // Best effort: an icon that stays is only a leftover file.
-                log::debug!("icon cache: remove an unused icon of {gadget_id}: {error:#}");
+                log::debug!(gadget:% = gadget_id, reason:% = format_args!("{error:#}"); "Could not remove an unused icon from the cache: {error:#}");
             }
         }
     }

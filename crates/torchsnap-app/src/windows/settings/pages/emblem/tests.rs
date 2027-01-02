@@ -360,7 +360,7 @@ fn a_failing_opener_is_logged_and_the_link_stays(cx: &mut TestAppContext) {
         records.iter().any(|record| record.level == log::Level::Warn
             && record
                 .message
-                .starts_with("cannot open https://torchsnap.app/")),
+                .starts_with("Could not open https://torchsnap.app/")),
         "{records:?}"
     );
 }

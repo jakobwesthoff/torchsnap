@@ -15,6 +15,7 @@
 use std::time::Duration;
 
 use thiserror::Error;
+use torchsnap_base::console::urls_without_secrets;
 use url::Url;
 
 use super::metadata::{self, FaviconImageData, PageMetadata};
@@ -195,9 +196,11 @@ pub fn fetch_favicon_image(http: &Http, favicon_url: &str) -> Result<FaviconImag
     // visible instead of being silently cached.
     if let Some(encoding) = looks_compressed(&bytes) {
         log::warn!(
-            "favicon at {favicon_url} looks {encoding}-compressed \
-             (server content-type: {server_content_type:?}); \
-             rejecting to avoid caching unreadable bytes"
+            url = urls_without_secrets(favicon_url).as_str(), encoding = encoding,
+            content_type:? = server_content_type;
+            "Refused the favicon at {}: it looks {encoding}-compressed (server content-type: \
+             {server_content_type:?}), so its bytes are unreadable",
+            urls_without_secrets(favicon_url)
         );
         return Err(FetchError::NotImage {
             content_type: server_content_type,

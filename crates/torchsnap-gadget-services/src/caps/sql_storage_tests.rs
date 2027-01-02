@@ -170,7 +170,7 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
     assert_eq!(
         warnings,
         [format!(
-            "The gadget's database takes {taken} MiB, more than the 1 MiB its manifest \
+            "Found the gadget's database at {taken} MiB, more than the 1 MiB its manifest \
                  allows. It keeps its data, but writes that need more room fail with \
                  \"database or disk is full\" until the gadget deletes rows and runs VACUUM."
         )]

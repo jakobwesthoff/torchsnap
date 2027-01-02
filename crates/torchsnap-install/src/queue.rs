@@ -117,7 +117,10 @@ fn decide(
     // The review says what the user can do. The versions are for the
     // gadget's developer.
     if let Err(mismatch) = manifest.check_gadget_api() {
-        log::warn!(thread = request.thread().as_str(); "{gadget_id}: {mismatch}");
+        log::warn!(
+            thread = request.thread().as_str(), gadget = gadget_id.as_str(), reason:% = mismatch;
+            "Refused the archive: {mismatch}"
+        );
     }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
@@ -280,7 +283,7 @@ impl InstallQueue {
         let Some(path) = archive_path(input, cwd) else {
             // The text names no path: it can hold what a person dropped or
             // typed, and a warning reaches the log file.
-            log::warn!("ignoring an install input that is not a .torchsnap file");
+            log::warn!("Ignored an install input that is not a .torchsnap file");
             return Submitted::Ignored;
         };
 
@@ -343,8 +346,8 @@ impl InstallQueue {
         let outcome = context.staging.stage(&source_path).map(|staged| {
             let gadget = &staged.manifest().gadget;
             log::info!(
-                thread = id.thread().as_str(), gadget = gadget.id.as_str();
-                "staged the archive of {} {}", gadget.id, gadget.version
+                thread = id.thread().as_str(), gadget = gadget.id.as_str(), version:% = gadget.version;
+                "Staged the archive of version {}", gadget.version
             );
             let decision = {
                 let pending = context.installer.lock_pending();
@@ -354,8 +357,8 @@ impl InstallQueue {
             // review has not passed.
             if !matches!(decision, InstallDecision::Reject { .. }) {
                 log::info!(
-                    thread = id.thread().as_str(), gadget = gadget.id.as_str();
-                    "the review of {} {} passed", gadget.id, gadget.version
+                    thread = id.thread().as_str(), gadget = gadget.id.as_str(), version:% = gadget.version;
+                    "Accepted the review of version {}", gadget.version
                 );
             }
             let review = build_review(staged.manifest(), &source_path, provenance, &decision);
@@ -377,8 +380,8 @@ impl InstallQueue {
             })),
             Err(e) => {
                 log::warn!(
-                    thread = id.thread().as_str();
-                    "staging the archive failed: {e:#}"
+                    thread = id.thread().as_str(), reason:% = format_args!("{e:#}");
+                    "Could not stage the archive: {e:#}"
                 );
                 RequestState::Failed(format!("{e:#}"))
             }
@@ -424,9 +427,8 @@ impl InstallQueue {
         if let Ok(installed) = &result {
             context.installer.publish(&pending);
             log::info!(
-                thread = id.thread().as_str(), gadget = installed.id.as_str();
-                "installed {} {}, which starts after the next restart",
-                installed.id, installed.version
+                thread = id.thread().as_str(), gadget = installed.id.as_str(), version:% = installed.version;
+                "Installed version {}, which starts after the next restart", installed.version
             );
         }
         drop(pending);
@@ -434,8 +436,9 @@ impl InstallQueue {
         if let Err(e) = &result {
             let gadget = &staged.manifest().gadget;
             log::warn!(
-                thread = id.thread().as_str(), gadget = gadget.id.as_str();
-                "installing {} {} failed: {e:#}", gadget.id, gadget.version
+                thread = id.thread().as_str(), gadget = gadget.id.as_str(), version:% = gadget.version,
+                reason:% = format_args!("{e:#}");
+                "Could not install version {}: {e:#}", gadget.version
             );
         }
         // Either way the request gives up its staged archive, which
@@ -507,7 +510,10 @@ fn add_request(
         return None;
     }
     let id = InstallRequestId::new(ulid::Ulid::generate().to_string().to_lowercase());
-    log::info!(thread = id.thread().as_str(); "queued {} for review", path.display());
+    log::info!(
+        thread = id.thread().as_str(), path:% = path.display();
+        "Queued {} for review", path.display()
+    );
     requests.push(Request {
         id: id.clone(),
         origin,

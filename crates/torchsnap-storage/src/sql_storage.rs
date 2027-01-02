@@ -530,8 +530,8 @@ fn run_migrations(
         let stem = db_path.file_stem().unwrap_or_default().to_string_lossy();
         let thread = ThreadKey::new(ThreadKind::Migration, stem).to_string();
         log::info!(
-            thread = thread.as_str();
-            "migrated the database {} from version {from} to {to}",
+            thread = thread.as_str(), path:% = db_path.display(), from = from, to = to;
+            "Migrated the database {} from version {from} to {to}",
             db_path.display()
         );
     }

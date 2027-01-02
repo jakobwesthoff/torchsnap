@@ -302,7 +302,7 @@ impl SettingsModel {
             Err((default, wrong)) => {
                 if self.logged_wrong_types.borrow_mut().insert(wrong.key) {
                     log::warn!(
-                        "setting {} holds {}, which is not of its type; using the default",
+                        setting:% = wrong.key, found:% = wrong.found; "Used the default of the setting {}: it holds {}, which is not of its type",
                         wrong.key,
                         wrong.found
                     );
@@ -703,7 +703,7 @@ impl SettingsModel {
         }
         match failure {
             Some(error) => {
-                log::error!("saving the settings failed: {error}");
+                log::error!(reason:% = error; "Could not save the settings: {error}");
                 if lost {
                     self.keep_unsent(&batch);
                 }
@@ -754,7 +754,7 @@ impl SettingsModel {
         match item {
             Broadcast::Item(change) => self.apply_change(change, cx),
             Broadcast::Lagged(missed) => {
-                log::warn!("settings: missed {missed} changes, reloading all entries");
+                log::warn!(missed = missed; "Reloaded all settings after missing {missed} changes");
                 self.reload(cx);
             }
         }

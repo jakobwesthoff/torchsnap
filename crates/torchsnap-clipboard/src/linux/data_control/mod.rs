@@ -110,7 +110,7 @@ fn watch_loop(mut watcher: Watcher, delivery: &Arc<Delivery>) {
             // The handle cancelled the watcher.
             Ok(None) => return,
             Err(error) => {
-                log::error!("watch the data-control clipboard: {error}; the watch ends");
+                log::error!(reason:% = error; "Could not watch the data-control clipboard: {error}. The watch ended.");
                 return;
             }
         };
@@ -198,7 +198,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
         let read = offer
             .receive(PASSWORD_HINT_TYPE)
             .map_err(|error| {
-                log::debug!("receive the password hint: {error}");
+                log::debug!(reason:% = error; "Could not receive the password hint: {error}");
                 ReadFailure::Refused
             })
             .and_then(|pipe| {
@@ -220,13 +220,13 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
         .filter_map(|(format, mime)| match offer.receive(&mime) {
             Ok(pipe) => Some((format, mime, pipe)),
             Err(error) => {
-                log::warn!("receive {mime} of clipboard change {sequence}: {error}");
+                log::warn!(mime = mime, change = sequence, reason:% = error; "Could not receive {mime} of clipboard change {sequence}: {error}");
                 None
             }
         })
         .collect();
     if pipes.is_empty() {
-        log::debug!("clipboard change {sequence} offers no format the history keeps");
+        log::debug!(change = sequence; "Passed over clipboard change {sequence}: it offers no format the history keeps");
         return;
     }
 
@@ -250,11 +250,11 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
                 .collect();
             match change_from_reads(reads) {
                 Some(change) => delivery.deliver(sequence, change),
-                None => log::debug!("clipboard change {sequence}: no format could be read"),
+                None => log::debug!(change = sequence; "Passed over clipboard change {sequence}: no format could be read"),
             }
         });
     if let Err(error) = started {
-        log::warn!("start the reader of clipboard change {sequence}: {error}; the change is lost");
+        log::warn!(change = sequence, reason:% = error; "Could not start the reader of clipboard change {sequence}: {error}. The change is lost.");
     }
 }
 
@@ -268,11 +268,11 @@ fn change_from_reads(
         .filter_map(|(format, read)| match read {
             Ok(content) => Some(content),
             Err(ReadFailure::Refused) => {
-                log::debug!("the {format:?} answer was empty or invalid; the format is missing");
+                log::debug!(format:? = format; "Left out the format {format:?} of the clipboard: its answer was empty or invalid");
                 None
             }
             Err(failure) => {
-                log::warn!("read {format:?} from the clipboard: {failure}; the format is missing");
+                log::warn!(format:? = format, reason:% = failure; "Could not read the format {format:?} of the clipboard: {failure}. The copy goes on without it.");
                 None
             }
         })

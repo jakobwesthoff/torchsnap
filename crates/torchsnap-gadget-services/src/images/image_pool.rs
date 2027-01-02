@@ -668,7 +668,7 @@ impl Scheduler {
             *free_turns += 1;
         } else if !self.replacement_limit_logged.swap(true, Ordering::SeqCst) {
             log::warn!(
-                "{MAX_HUNG} picture decodes hang; the next hung decode keeps its thread's turn"
+                hung = MAX_HUNG; "Reached {MAX_HUNG} hung picture decodes; the next one keeps its thread's turn"
             );
         }
         let ShareKey::Source(DecodeSource::Gadget(gadget)) = key else {

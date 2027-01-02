@@ -34,14 +34,12 @@ pub(crate) fn hint_is_secret(value: &[u8]) -> bool {
 pub(crate) fn hint_conceals(read: &Result<Vec<u8>, ReadFailure>) -> bool {
     match read {
         Ok(value) if value.is_empty() => {
-            log::warn!(
-                "read the password hint: it came back empty; the change counts as concealed"
-            );
+            log::warn!("Counted the copy as secret: the password hint came back empty");
             true
         }
         Ok(value) => hint_is_secret(value),
         Err(failure) => {
-            log::warn!("read the password hint: {failure}; the change counts as concealed");
+            log::warn!(reason:% = failure; "Could not read the password hint: {failure}. The copy counts as secret.");
             true
         }
     }

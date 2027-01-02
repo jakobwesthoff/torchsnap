@@ -107,24 +107,26 @@ impl Clipboard for X11Clipboard {
         let step = match look_at_owners(thread.window()) {
             Ok(step) => step,
             Err(error) => {
-                log::warn!("look for the clipboard manager: {error}");
+                log::warn!(reason:% = error; "Could not look for the clipboard manager: {error}");
                 return;
             }
         };
         match step {
             HandOffStep::HandOff => {}
             HandOffStep::NoManager => {
-                log::debug!("no hand-off: no clipboard manager runs");
+                log::debug!("Skipped the hand-off of the clipboard: no clipboard manager runs");
                 return;
             }
             HandOffStep::NotOurs => {
-                log::debug!("no hand-off: the clipboard is not the owner thread's");
+                log::debug!("Skipped the hand-off of the clipboard: it is not Torchsnap's");
                 return;
             }
         }
         match thread.send(Command::HandOff, deadline) {
-            Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
-            Err(error) => log::warn!("hand the clipboard to the clipboard manager: {error}"),
+            Ok(()) => log::debug!("Ended the hand-off to the clipboard manager"),
+            Err(error) => {
+                log::warn!(reason:% = error; "Could not hand the clipboard to the clipboard manager: {error}")
+            }
         }
     }
 }

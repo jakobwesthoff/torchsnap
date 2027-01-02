@@ -47,7 +47,9 @@ pub(crate) fn capture_change(
         ends_capture(conversion.read(conversion.atoms.TARGETS, &TARGETS_READ_LIMITS, pending))?
             .map(|answer| atoms_of(&answer));
     if targets_cleared(&targets) {
-        log::debug!("the clipboard was cleared: its owner offers no targets");
+        log::debug!(
+            "Passed over a clipboard change: its owner offers no targets, as after a clear"
+        );
         return Ok(None);
     }
     let offered = offered_names(
@@ -180,17 +182,17 @@ pub(crate) fn capture_offer(
                     break;
                 }
                 Err(ReadFailure::Refused) => {
-                    log::debug!("{mime} was refused or invalid; try the next type of {format:?}");
+                    log::debug!(mime:% = mime, format:? = format; "Skipped {mime}, which was refused or invalid, for the next type of {format:?}");
                 }
                 Err(failure) => {
-                    log::warn!("read {format:?} as {mime}: {failure}; the format is missing");
+                    log::warn!(format:? = format, mime:% = mime, reason:% = failure; "Could not read the format {format:?} as {mime}: {failure}. The copy goes on without it.");
                     break;
                 }
             }
         }
     }
     if contents.is_empty() {
-        log::debug!("no format of the clipboard change could be read");
+        log::debug!("Passed over a clipboard change: no format could be read");
         return Ok(None);
     }
     Ok(Some(ClipboardChange { contents, origin }))

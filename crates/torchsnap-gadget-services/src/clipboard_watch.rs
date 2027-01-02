@@ -168,7 +168,7 @@ impl ClipboardWatchService {
             names.join(", ")
         });
         let Some(copy) = SharedChange::of(change, self.file_list_bound) else {
-            log::warn!("a clipboard copy without a format a gadget can take is not reported");
+            log::debug!("Passed over a clipboard copy: it has no format a gadget can take");
             return;
         };
         let bytes = copy
@@ -204,7 +204,7 @@ impl ClipboardWatchService {
         for missed_by in pushed.missed_by {
             let gadgets: Vec<&str> = missed_by.iter().map(GadgetId::as_str).collect();
             log::warn!(
-                "a waiting clipboard copy was dropped to keep within the bound, missed by: {}",
+                gadgets = gadgets.join(", ").as_str(); "Dropped a waiting clipboard copy to stay within the bound; missed by: {}",
                 gadgets.join(", ")
             );
         }
@@ -304,13 +304,13 @@ impl SharedItem {
                     .map(|path| path.to_str())
                     .collect::<Option<Vec<_>>>()
                 else {
-                    log::warn!("copied files are left out, as one path is not UTF-8");
+                    log::warn!("Left out the copied files: one path is not UTF-8");
                     return None;
                 };
                 let list = encode_paths(&paths);
                 if list.len() as u64 > file_list_bound {
                     log::warn!(
-                        "copied files are left out, as their list is over {} MiB",
+                        bytes = list.len() as u64, limit = file_list_bound; "Left out the copied files: their list is over {} MiB",
                         file_list_bound / (1024 * 1024)
                     );
                     return None;

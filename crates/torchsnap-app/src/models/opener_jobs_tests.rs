@@ -119,7 +119,7 @@ async fn a_refusing_opener_answers_with_its_error_and_logs_it(cx: &mut TestAppCo
         record.level == log::Level::Warn
             && record
                 .message
-                .starts_with("cannot open https://torchsnap.app/: ")
+                .starts_with("Could not open https://torchsnap.app/: ")
     }));
 }
 
@@ -141,7 +141,7 @@ async fn a_lost_job_never_calls_the_opener_and_is_logged(cx: &mut TestAppContext
     assert!(
         records
             .iter()
-            .any(|record| { record.message == "cannot show /tmp/a: a background task failed" })
+            .any(|record| { record.message == "Could not show /tmp/a: a background task failed" })
     );
 }
 
@@ -368,4 +368,55 @@ async fn the_app_pool_puts_the_call_on_the_test_executor(cx: &mut TestAppContext
         .try_recv()
         .expect("the opener ran before the job answered");
     assert_eq!(thread, std::thread::current().id());
+}
+
+/// An opener whose failure names the address it was given, as the system's
+/// opener does with the command it ran.
+struct EchoingOpener;
+
+impl Opener for EchoingOpener {
+    fn open_url(&self, url: &str, _: &OpenLimit) -> PlatformResult<()> {
+        Err(PlatformError::failed(
+            "open the URL",
+            format!("no handler for {url}"),
+        ))
+    }
+
+    fn open_path(&self, _: &Path, _: &OpenLimit) -> PlatformResult<()> {
+        Ok(())
+    }
+
+    fn reveal_path(&self, _: &Path, _: &OpenLimit) -> PlatformResult<()> {
+        Ok(())
+    }
+}
+
+#[gpui::test]
+async fn a_failed_open_is_recorded_with_its_cause_and_without_the_query(cx: &mut TestAppContext) {
+    let jobs = OpenerJobs::with_pool(Arc::new(EchoingOpener), BlockingPool::TEST_EXECUTOR);
+
+    let mut task = None;
+    let records = crate::test_support::log_capture::logged_during(|| {
+        task = Some(cx.update(|cx| jobs.open_url("https://torchsnap.app/docs?token=secret", cx)));
+        cx.run_until_parked();
+    });
+    task.expect("the call started")
+        .await
+        .expect_err("the opener refuses");
+
+    let warning = records
+        .iter()
+        .find(|record| record.level == log::Level::Warn)
+        .expect("the failure is recorded");
+    assert!(
+        warning
+            .message
+            .starts_with("Could not open https://torchsnap.app/docs: ")
+            && warning
+                .message
+                .contains("no handler for https://torchsnap.app/docs"),
+        "{}",
+        warning.message
+    );
+    assert!(!format!("{records:?}").contains("secret"), "{records:?}");
 }

@@ -49,7 +49,7 @@ pub(crate) fn wake_pair() -> io::Result<(Wake, Waker)> {
 impl Waker {
     pub(crate) fn wake(&self) {
         if let Err(error) = (&self.socket).write_all(&[1]) {
-            log::debug!("wake a clipboard thread: {error}; it has ended already");
+            log::debug!(reason:% = error; "Could not wake a clipboard thread, which ended already: {error}");
         }
     }
 }

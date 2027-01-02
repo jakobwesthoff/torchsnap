@@ -176,7 +176,7 @@ impl InstallModel {
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.unloading.remove(&path);
                 if let Some(error) = error {
-                    log::warn!("{failure}: {error}");
+                    log::warn!(reason:% = error; "{failure}: {error}");
                     this.error = Some(error);
                 }
                 cx.notify();
@@ -232,8 +232,8 @@ impl InstallModel {
         let job = self.pool.run(cx, move || port.confirm(&id));
         cx.spawn(async move |_, _| match job.await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => log::warn!("the install was refused: {error}"),
-            Err(error) => log::warn!("the install did not run: {error}"),
+            Ok(Err(error)) => log::warn!(reason:% = error; "Could not install the gadget: the install was refused: {error}"),
+            Err(error) => log::warn!(reason:% = error; "Could not run the install: {error}"),
         })
         .detach();
     }
@@ -266,7 +266,7 @@ impl InstallModel {
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| match outcome {
                 Ok(()) => cx.emit(RestartStarted),
                 Err(error) => {
-                    log::warn!("the restart failed: {error}");
+                    log::warn!(reason:% = error; "Could not restart: {error}");
                     this.restarting = false;
                     this.error = Some(error);
                     cx.notify();
@@ -300,7 +300,7 @@ impl InstallModel {
         cx.spawn(async move |this, cx| {
             let Err(error) = job.await else { return };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                log::warn!("{failure}: {error}");
+                log::warn!(reason:% = error; "{failure}: {error}");
                 this.error = Some(error);
                 cx.notify();
             }));

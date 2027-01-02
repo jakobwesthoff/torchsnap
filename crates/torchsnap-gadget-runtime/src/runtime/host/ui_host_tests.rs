@@ -24,7 +24,7 @@ fn a_notify_without_a_lane_is_dropped_and_recorded() {
     assert_eq!(records[0].level, Level::Debug);
     assert_eq!(
         records[0].message,
-        "the gadget has no lane yet, the notify is dropped"
+        "Dropped a notify(): the gadget takes no events yet"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));

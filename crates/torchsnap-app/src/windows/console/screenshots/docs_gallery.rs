@@ -57,10 +57,11 @@ fn by_the_gadget(record: Arc<Record>) -> Arc<Record> {
     Arc::new(record)
 }
 
-/// The session the picture shows, oldest first.
+/// The session the picture shows, oldest first. Every record is one that
+/// Torchsnap or the bundled gadget writes, with its fields and threads.
 fn docs_records() -> Vec<Arc<Record>> {
-    let request = ThreadKey::new(ThreadKind::Request, 12);
-    let session = ThreadKey::new(ThreadKind::Session, 3);
+    let request = ThreadKey::new(ThreadKind::Request, 1);
+    let timer = ThreadKey::new(ThreadKind::Timer, "retention-cleanup");
     let at = |seq: u64| START + seq / 3;
     vec![
         record(
@@ -68,54 +69,64 @@ fn docs_records() -> Vec<Arc<Record>> {
             at(1),
             Level::Info,
             None,
-            "Torchsnap started",
-            &[("version", "0.17.0"), ("profile", "default")],
+            "Started Torchsnap 0.19.0",
+            &[("version", "0.19.0"), ("os", "macos"), ("arch", "aarch64")],
         ),
-        by_the_gadget(record(
-            2,
-            at(2),
-            Level::Info,
-            Some("calculator"),
-            "Calculator enabled",
+        detailed(
+            record(
+                2,
+                at(2),
+                Level::Info,
+                Some("calculator"),
+                "Enabled the gadget",
+                &[],
+            ),
+            Some(3_200),
+            Some(1),
             &[],
-        )),
+        ),
         detailed(
             record(
                 3,
                 at(3),
-                Level::Debug,
-                Some("calculator"),
-                "Evaluated the expression",
-                &[("expression", "42+23"), ("result", "65")],
+                Level::Info,
+                Some("bangs"),
+                "Enabled the gadget",
+                &[],
             ),
-            Some(180),
-            Some(4),
-            std::slice::from_ref(&session),
+            Some(193_900),
+            Some(2),
+            &[],
         ),
         detailed(
             record(
                 4,
                 at(4),
                 Level::Debug,
-                Some("calculator"),
-                "Saved the history entry",
-                &[("entries", "128")],
+                Some("bangs"),
+                "Received status 503 for GET https://duckduckgo.com/bang.js",
+                &[
+                    ("method", "GET"),
+                    ("url", "https://duckduckgo.com/bang.js"),
+                    ("status", "503"),
+                    ("took", "212.0 ms"),
+                ],
             ),
-            Some(9_400),
-            Some(4),
-            &[session],
+            None,
+            Some(2),
+            std::slice::from_ref(&request),
         ),
         detailed(
             by_the_gadget(record(
                 5,
                 at(5),
-                Level::Info,
+                Level::Warn,
                 Some("bangs"),
-                "Bangs enabled (imported the bundled bang list)",
-                &[("bangs", "14215")],
+                "Could not refresh the bang database: DuckDuckGo returned HTTP 503",
+                &[("reason", "DuckDuckGo returned HTTP 503")],
             )),
-            Some(193_900),
-            Some(5),
+            None,
+            Some(3),
             &[],
         ),
         detailed(
@@ -123,76 +134,60 @@ fn docs_records() -> Vec<Arc<Record>> {
                 6,
                 at(6),
                 Level::Debug,
-                Some("open-url"),
-                "Fetched the page title",
-                &[("url", "https://torchsnap.app"), ("title", "Torchsnap")],
+                Some("bangs"),
+                "Handled the answer to a request",
+                &[("events", "completed")],
             ),
-            Some(212_000),
-            Some(7),
-            std::slice::from_ref(&request),
-        ),
-        detailed(
-            record(
-                7,
-                at(7),
-                Level::Warn,
-                Some("open-url"),
-                "The favicon is larger than the 64 KiB limit, so it was not stored",
-                &[("url", "https://torchsnap.app"), ("size", "71 KiB")],
-            ),
-            None,
-            Some(7),
+            Some(1_400),
+            Some(3),
             &[request],
         ),
         detailed(
-            record(
+            by_the_gadget(record(
+                7,
+                at(7),
+                Level::Debug,
+                Some("calculator"),
+                "Deleted 612 entries older than 30 days",
+                &[("entries", "612"), ("days", "30")],
+            )),
+            None,
+            Some(4),
+            &[],
+        ),
+        detailed(
+            by_the_gadget(record(
                 8,
                 at(8),
-                Level::Info,
-                None,
-                "Search finished",
-                &[("query", "ca"), ("results", "12")],
-            ),
-            Some(38_000),
-            Some(9),
+                Level::Error,
+                Some("calculator"),
+                "Could not clean up the history: vacuum: database or disk is full",
+                &[("reason", "vacuum: database or disk is full")],
+            )),
+            None,
+            Some(4),
             &[],
         ),
         detailed(
             record(
                 9,
                 at(9),
-                Level::Error,
-                Some("bangs"),
-                "Could not download the bang list",
-                &[
-                    ("url", "https://duckduckgo.com/bang.js"),
-                    ("error", "connection timed out"),
-                ],
-            ),
-            Some(5_002_000),
-            Some(11),
-            &[],
-        ),
-        by_the_gadget(record(
-            10,
-            at(10),
-            Level::Info,
-            Some("bangs"),
-            "Kept the bundled bang list",
-            &[("bangs", "14215")],
-        )),
-        detailed(
-            record(
-                11,
-                at(11),
                 Level::Debug,
                 Some("calculator"),
-                "Evaluated the expression",
-                &[("expression", "sqrt(2)"), ("result", "1.41421356")],
+                "Handled the timer retention-cleanup",
+                &[("events", "tick retention-cleanup")],
             ),
-            Some(120),
-            Some(12),
-            &[],
+            Some(48_000),
+            Some(4),
+            &[timer],
+        ),
+        record(
+            10,
+            at(10),
+            Level::Debug,
+            Some("open-url"),
+            "Ran the entry torchsnap.app",
+            &[("entry", "torchsnap.app"), ("slot", "Primary")],
         ),
     ]
 }
@@ -223,7 +218,7 @@ fn console_picture(appearance: WindowAppearance) -> RgbaImage {
             handle
                 .update(cx, |console, _, cx| {
                     console.model.update(cx, |model, cx| {
-                        for _ in 0..7 {
+                        for _ in 0..5 {
                             model.select(RecordSelectionMove::Next, 10, cx);
                         }
                     });

@@ -774,10 +774,7 @@ fn a_stuck_operation_warn_reaches_the_file_too() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].target, "gadget.execute");
     assert_eq!(records[0].gadget.as_deref(), Some("g"));
-    assert!(
-        records[0].message.contains("is still running after"),
-        "{records:?}"
-    );
+    assert!(records[0].message.contains("has run for"), "{records:?}");
 }
 
 // ---- which guest records a gadget is asked for ---------------
@@ -859,7 +856,7 @@ fn turning_on_allocates_the_buffer_and_says_so_in_one_record() {
     let held = collector.records();
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].target, "console.enabled");
-    assert_eq!(held[0].message, "Collecting records from now on");
+    assert_eq!(held[0].message, "Started collecting records");
 }
 
 #[test]
@@ -1068,7 +1065,7 @@ async fn the_first_read_is_the_history_and_later_reads_are_what_came_after() {
     let mut subscription = collector.subscribe().expect("on");
     let first = subscription.next(100).await.expect("history");
     let messages: Vec<_> = first.records.iter().map(|r| r.message.as_str()).collect();
-    assert_eq!(messages, ["Collecting records from now on", "one"]);
+    assert_eq!(messages, ["Started collecting records", "one"]);
     collector.push(record(Level::Warn, "two"));
     let second = subscription.next(100).await.expect("live");
     assert_eq!(second.records.len(), 1);
@@ -1086,10 +1083,7 @@ async fn records_of_every_level_come_back_in_arrival_order() {
     let mut subscription = collector.subscribe().expect("on");
     let batch = subscription.next(100).await.expect("history");
     let messages: Vec<_> = batch.records.iter().map(|r| r.message.as_str()).collect();
-    assert_eq!(
-        messages,
-        ["Collecting records from now on", "a", "b", "c", "d"]
-    );
+    assert_eq!(messages, ["Started collecting records", "a", "b", "c", "d"]);
 }
 
 #[test]
@@ -1289,7 +1283,7 @@ fn an_operation_open_for_five_seconds_is_reported_once_with_its_op() {
     assert!(
         warns[0]
             .message
-            .contains("gadget.task for hello-world is still running after")
+            .contains("gadget.task for hello-world has run for")
     );
 }
 
@@ -1327,7 +1321,7 @@ fn when_stuck() -> Instant {
 fn still_running(seen: &SeenRecords) -> Vec<FileRecord> {
     taken(seen)
         .into_iter()
-        .filter(|r| r.message.contains("is still running after"))
+        .filter(|r| r.message.contains("has run for"))
         .collect()
 }
 

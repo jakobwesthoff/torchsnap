@@ -100,7 +100,7 @@ fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
     assert!(
         warnings[0]
             .message
-            .starts_with("settings: save the seeded defaults: save the settings to "),
+            .starts_with("Could not save the default settings: save the settings to "),
         "{}",
         warnings[0].message
     );

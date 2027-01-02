@@ -112,7 +112,7 @@ pub fn store(db: &SqlStorage, entry: &CacheEntry<'_>) {
         ],
     ) {
         log::warn!(
-            "website metadata: cache the entry of {}: {error:#}",
+            domain:% = entry.domain, reason:% = format_args!("{error:#}"); "Could not cache the website entry of {}: {error:#}",
             entry.domain
         );
     }
@@ -129,7 +129,7 @@ pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Option<Vec<String>> {
          WHERE fetched_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
         &[SqlValue::from(format!("-{ttl_days} days"))],
     ) {
-        log::warn!("website metadata: delete the expired entries: {error:#}");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not delete the expired website entries: {error:#}");
     }
 
     // Collect remaining favicon keys for cleanup validation.
@@ -139,7 +139,7 @@ pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Option<Vec<String>> {
         |row| Ok(row.get::<String>(0).unwrap_or_default()),
     )
     .inspect_err(|error| {
-        log::warn!("website metadata: list the favicon keys still in use: {error:#}");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not list the favicon keys still in use: {error:#}");
     })
     .ok()
 }

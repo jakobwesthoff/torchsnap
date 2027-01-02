@@ -296,7 +296,7 @@ impl Shared {
             (&stream).write_all(format!("{REPLY_OK}\n").as_bytes())
         })();
         if let Err(error) = handled {
-            log::warn!("single instance: a connection failed: {error}");
+            log::warn!(reason:% = error; "Could not handle a connection of another instance: {error}");
         }
     }
 }
@@ -386,7 +386,11 @@ pub(crate) fn attached(sinks: &PlatformSinks) -> Arc<dyn SingleInstance> {
             instance
         }
         Err(error) => {
-            log::error!("{:#}", anyhow::Error::new(error));
+            let error = anyhow::Error::new(error);
+            log::error!(
+                reason:% = format_args!("{error:#}");
+                "Could not start the single-instance endpoint: {error:#}"
+            );
             Arc::new(Unsupported)
         }
     }
@@ -446,7 +450,7 @@ impl UnixSingleInstance {
                     match stream {
                         Ok(stream) => {
                             if let Err(reason) = check_peer(peer_uid(&stream), owner) {
-                                log::warn!("single instance: refused a connection, {reason:#}");
+                                log::warn!(reason:% = format_args!("{reason:#}"); "Refused a connection of another instance: {reason:#}");
                                 continue;
                             }
                             let shared = shared.clone();
@@ -454,7 +458,7 @@ impl UnixSingleInstance {
                             // the accept loop must not wait for it.
                             thread::spawn(move || shared.serve_connection(stream));
                         }
-                        Err(error) => log::warn!("single instance: accept failed: {error}"),
+                        Err(error) => log::warn!(reason:% = error; "Could not accept a connection of another instance: {error}"),
                     }
                 }
             })
@@ -469,7 +473,7 @@ impl UnixSingleInstance {
 impl Drop for UnixSingleInstance {
     fn drop(&mut self) {
         if let Err(error) = self.release_endpoint() {
-            log::debug!("single instance: {error:#}");
+            log::debug!(reason:% = format_args!("{error:#}"); "Could not release the single-instance endpoint: {error:#}");
         }
     }
 }
@@ -550,7 +554,7 @@ impl UnixSingleInstance {
         // The accept loop sleeps in `accept`; a connection wakes it to see
         // the flag, so it connects before the endpoint goes.
         if let Err(error) = UnixStream::connect(&self.endpoint) {
-            log::debug!("cannot wake the accept loop: {error}");
+            log::debug!(reason:% = error; "Could not wake the accept loop: {error}");
         }
         let removed = match fs::remove_file(&self.endpoint) {
             Ok(()) => Ok(()),

@@ -139,7 +139,10 @@ pub static MONO_FONT_FACES: [FontFace; 4] = [
 /// system font stands in.
 pub fn init(cx: &mut App) {
     if let Err(error) = load_fonts(cx) {
-        log::warn!("{error:#}; the system font stands in");
+        log::warn!(
+            reason:% = format_args!("{error:#}");
+            "Could not load the fonts, so the system font stands in: {error:#}"
+        );
     }
 }
 

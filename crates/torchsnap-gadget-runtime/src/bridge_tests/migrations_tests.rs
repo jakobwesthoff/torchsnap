@@ -169,17 +169,17 @@ fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
     let records = migration_records(&collector);
     assert_eq!(records.len(), 3, "{records:?}");
     assert_eq!(records[0].0, Level::Info);
-    assert!(
-        records[0].1.contains("migrations have run for"),
-        "{records:?}"
-    );
+    assert!(records[0].1.contains("Ran the migrations"), "{records:?}");
     assert_eq!(records[1].0, Level::Info);
     assert!(
         records[1].1.starts_with("Created the gadget's database "),
         "{records:?}"
     );
     assert_eq!(records[2].0, Level::Info);
-    assert!(records[2].1.contains("opened after"), "{records:?}");
+    assert!(
+        records[2].1.contains("Opened the gadget's database after"),
+        "{records:?}"
+    );
     assert_eq!(
         migration_threads(&collector),
         vec![["migration:lifecycle-only-gadget"]; 3]
@@ -309,13 +309,16 @@ fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
         .collect();
     assert_eq!(messages.len(), 4, "{messages:?}");
     for note in &messages[..2] {
-        assert!(note.contains("migrations have run for"), "{messages:?}");
+        assert!(note.contains("Ran the migrations"), "{messages:?}");
     }
     assert!(
         messages[2].starts_with("Created the gadget's database "),
         "{messages:?}"
     );
-    assert!(messages[3].contains("opened after"), "{messages:?}");
+    assert!(
+        messages[3].contains("Opened the gadget's database after"),
+        "{messages:?}"
+    );
     bridge.disable();
 }
 
@@ -398,7 +401,7 @@ fn migrations_that_panic_leave_no_record_armed() {
 }
 
 #[test]
-fn migrations_past_their_limit_close_with_a_warning() {
+fn migrations_past_their_limit_end_in_the_error_of_the_open_alone() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector, _timers) = migrating_bridge(
         tmp.path(),
@@ -413,10 +416,13 @@ fn migrations_past_their_limit_close_with_a_warning() {
 
     Gadget::enable(&bridge).expect_err("the migration never ends");
 
+    // The notice that the migrations ran long, and no record of `cap.sql`
+    // about the failure: the operation of the open says it.
     let records = migration_records(&collector);
-    let closing = records.last().expect("a closing record");
-    assert_eq!(closing.0, Level::Warn, "{records:?}");
-    assert!(closing.1.contains("failed after"), "{records:?}");
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].0, Level::Info);
+    let open = record_saying(&collector, "gadget.database", "Could not open");
+    assert_eq!(open.level, Level::Error);
     assert_eq!(
         migration_threads(&collector),
         vec![["migration:lifecycle-only-gadget"]; records.len()]

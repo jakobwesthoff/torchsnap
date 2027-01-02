@@ -62,7 +62,7 @@ fn a_link_click_the_host_refuses_is_dropped_and_logged(cx: &mut TestAppContext) 
     let dropped: Vec<&str> = records
         .iter()
         .map(|record| record.message.as_str())
-        .filter(|message| message.contains("the host did not open link"))
+        .filter(|message| message.contains("Did not open link"))
         .collect();
     assert_eq!(dropped.len(), 1, "{dropped:?}");
     assert!(

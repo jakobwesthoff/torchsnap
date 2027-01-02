@@ -402,7 +402,7 @@ fn a_cleanup_that_cannot_delete_a_file_logs_the_cause_at_debug() {
         .collect();
     assert_eq!(debug.len(), 1, "{records:?}");
     assert!(
-        debug[0].starts_with("website metadata: remove an orphaned favicon: delete "),
+        debug[0].starts_with("Could not remove an orphaned favicon: delete "),
         "{}",
         debug[0]
     );
@@ -423,7 +423,7 @@ fn clearing_the_favicons_logs_a_file_that_cannot_be_deleted_at_debug() {
         .collect();
     assert_eq!(debug.len(), 1, "{records:?}");
     assert!(
-        debug[0].starts_with("website metadata: remove a cached favicon: delete "),
+        debug[0].starts_with("Could not remove a cached favicon: delete "),
         "{}",
         debug[0]
     );

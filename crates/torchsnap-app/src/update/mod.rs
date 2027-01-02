@@ -60,13 +60,13 @@ pub fn verify_mode() -> Option<i32> {
 /// backend.
 pub fn init(cx: &mut App) {
     let Some((data_dir, settings_store)) = crate::adapters::core::started_store(cx) else {
-        log::error!("core did not start, so there is no update model");
+        log::error!("Could not set up updates: the core did not start");
         return;
     };
     let platform = cx.global::<AppState>().platform.clone();
     let pending = follow_pending_changes(cx);
     let backend = feed_backend(&platform).unwrap_or_else(|error| {
-        log::error!("the updater is unavailable: {}", Chain(&error));
+        log::error!(reason:% = Chain(&error); "Could not set up the updater: {}", Chain(&error));
         Arc::new(UnavailableBackend::new(error))
     });
     let port = Arc::new(CoreUpdate::new(
@@ -116,7 +116,7 @@ pub fn try_model(cx: &App) -> Option<Entity<UpdateModel>> {
 pub fn check_for_updates(cx: &mut App) {
     match try_model(cx) {
         Some(model) => model.update(cx, |model, cx| model.check_now(cx)),
-        None => log::warn!("there is no update model, so no check for updates can start"),
+        None => log::warn!("Could not check for updates: there is no update model"),
     }
 }
 
@@ -164,7 +164,7 @@ pub fn take_marker(cx: &mut App) {
 fn show_launcher(cx: &mut App) {
     match registry::launcher_control(cx) {
         Some(launcher) => (launcher.show)(cx),
-        None => log::warn!("the launcher is not registered, so it stays hidden after the update"),
+        None => log::warn!("Could not show the launcher after the update: it is not registered"),
     }
 }
 

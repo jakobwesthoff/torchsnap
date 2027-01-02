@@ -198,7 +198,7 @@ fn watch_loop(start_count: isize, stop: &StopSignal, delivery: &Delivery) {
             // `clearContents`, as a password manager does after its
             // timeout, raises the count and leaves nothing to read.
             if reads_content(&origin) && contents.is_empty() {
-                log::debug!("no format of the pasteboard change could be read");
+                log::debug!("Passed over a pasteboard change: no format could be read");
                 return;
             }
             sequence += 1;
@@ -219,7 +219,7 @@ fn read_pasteboard() -> Vec<ClipContent> {
             MAX_CHANGE_BYTES,
         ),
         Err(error) => {
-            log::warn!("open the pasteboard: {error}");
+            log::warn!(reason:% = error; "Could not open the pasteboard: {error}");
             Vec::new()
         }
     }
@@ -265,8 +265,9 @@ fn read_contents(
             contents.push(content);
         }
         None => log::warn!(
-            "the {:?} of the pasteboard is {bytes} bytes and {bytes_left} are left of \
-             {max_bytes}; the format is missing",
+            format:? = content.format(), bytes = bytes, bytes_left = bytes_left, limit = max_bytes;
+            "Left out the format {:?} of the pasteboard: it has {bytes} bytes and {bytes_left} are \
+             left of {max_bytes}",
             content.format()
         ),
     };

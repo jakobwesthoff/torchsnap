@@ -513,7 +513,7 @@ impl Collector {
                 Level::Info,
                 Origin::Host,
                 "console.enabled",
-                "Collecting records from now on",
+                "Started collecting records",
             );
             self.push_locked(&mut state, note);
         } else {
@@ -761,7 +761,7 @@ impl Collector {
                 Origin::Host,
                 target.clone(),
                 format!(
-                    "{target}{subject} is still running after {} s",
+                    "{target}{subject} has run for {} s so far",
                     open_for.as_secs()
                 ),
             );

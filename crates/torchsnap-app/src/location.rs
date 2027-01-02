@@ -30,7 +30,7 @@ impl TimezoneCoordinates {
     /// zone has a location.
     pub fn of(store: &MascotStore) -> Self {
         Self::read(store).unwrap_or_else(|error| {
-            log::warn!("no locations of time zones: {error:#}");
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not read the locations of the time zones: {error:#}");
             Self::default()
         })
     }

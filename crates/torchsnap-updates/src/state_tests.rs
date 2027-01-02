@@ -1963,7 +1963,10 @@ fn a_check_that_finds_an_update_says_so_in_the_thread_of_that_update() {
     let records = records_of_level(log::Level::Info, || rig.machine.run_check(Trigger::Manual));
 
     assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(records[0].message, "the update check found version 0.12.0");
+    assert_eq!(
+        records[0].message,
+        "Checked for updates: found version 0.12.0"
+    );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
 
@@ -1997,7 +2000,11 @@ fn a_failed_check_has_no_version_and_so_no_thread() {
     let records = records_of_level(log::Level::Error, || rig.machine.run_check(Trigger::Manual));
 
     assert_eq!(records.len(), 1, "{records:?}");
-    assert!(records[0].message.starts_with("update check failed"));
+    assert!(
+        records[0]
+            .message
+            .starts_with("Could not check for updates")
+    );
     assert!(records[0].threads.is_empty());
 }
 
@@ -2018,7 +2025,7 @@ fn a_successful_install_ends_with_the_restart_in_the_thread_of_its_update() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "restarting to finish the update to 0.12.0"
+        "Installed the update; restarting to finish it, version 0.12.0"
     );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
@@ -2039,7 +2046,7 @@ fn a_failed_install_is_in_the_thread_of_its_update_and_has_no_restart() {
     assert!(
         records[0]
             .message
-            .starts_with("installing the update failed")
+            .starts_with("Could not install the update")
     );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
@@ -2100,7 +2107,7 @@ fn an_install_that_stopped_unexpectedly_is_in_the_thread_of_its_update() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "the update install stopped unexpectedly"
+        "Could not finish installing the update: it stopped unexpectedly"
     );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
@@ -2119,7 +2126,7 @@ fn a_skip_that_cannot_be_saved_warns_in_the_thread_of_the_skipped_update() {
     assert!(
         records[0]
             .message
-            .starts_with("failed to save updates.skipped_version")
+            .starts_with("Could not save updates.skipped_version")
     );
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
@@ -2137,7 +2144,7 @@ fn a_last_check_that_cannot_be_saved_warns_in_no_thread() {
     assert!(
         records[0]
             .message
-            .starts_with("failed to save updates.last_check")
+            .starts_with("Could not save updates.last_check")
     );
     assert!(records[0].threads.is_empty());
 }

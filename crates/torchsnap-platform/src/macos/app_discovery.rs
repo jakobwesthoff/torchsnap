@@ -181,7 +181,9 @@ fn apps_from_bundle_paths(paths: &[PathBuf]) -> Vec<DiscoveredApp> {
         match try_discover_app(path) {
             Ok(app) => apps.push(app),
             // One unreadable bundle must not abort the whole discovery.
-            Err(error) => log::warn!("skipping {}: {error:#}", path.display()),
+            Err(error) => {
+                log::warn!(path:% = path.display(), reason:% = format_args!("{error:#}"); "Skipped the application {}: {error:#}", path.display())
+            }
         }
     }
 
@@ -282,13 +284,13 @@ fn output_within(command: &mut Command, limit: Duration) -> anyhow::Result<Outpu
     // A child that exited on its own between the last poll and now
     // cannot be killed, which is the outcome wanted.
     if let Err(error) = child.kill() {
-        log::debug!("{program} was not killed: {error}");
+        log::debug!(program:% = program, reason:% = error; "Could not kill {program}: {error}");
     }
     let (reaped_tx, reaped_rx) = mpsc::channel();
     let waited_for = program.clone();
     thread::spawn(move || {
         if let Err(error) = child.wait() {
-            log::warn!("cannot wait for {waited_for} to exit: {error}");
+            log::warn!(program:% = waited_for, reason:% = error; "Could not wait for {waited_for} to exit: {error}");
         }
         #[expect(
             clippy::let_underscore_must_use,
@@ -297,7 +299,7 @@ fn output_within(command: &mut Command, limit: Duration) -> anyhow::Result<Outpu
         let _ = reaped_tx.send(());
     });
     if reaped_rx.recv_timeout(REAP_GRACE).is_err() {
-        log::warn!("{program} was still running {REAP_GRACE:?} after it was killed");
+        log::warn!(program:% = program; "Gave up waiting for {program}, still running {REAP_GRACE:?} after it was killed");
     }
 
     anyhow::bail!("{program} did not finish within {limit:?}")

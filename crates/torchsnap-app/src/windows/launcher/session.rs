@@ -145,7 +145,7 @@ fn follows_a_focus_loss(cx: &mut App) -> bool {
         platform.overlay.focus_loss_toggle_grace()
     });
     log::debug!(
-        "a toggle came {} ms after a focus loss hid the launcher; the grace is {} ms",
+        since_hide_ms = since_hide.as_millis() as u64, grace_ms = grace.as_millis() as u64; "Got a toggle {} ms after a focus loss hid the launcher, where {} ms count as the same press",
         since_hide.as_millis(),
         grace.as_millis()
     );

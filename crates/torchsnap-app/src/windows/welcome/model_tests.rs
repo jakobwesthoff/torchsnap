@@ -218,7 +218,7 @@ fn a_login_item_that_cannot_be_read_counts_as_off_and_is_logged(cx: &mut TestApp
     assert!(
         error
             .message
-            .starts_with("reading launch at login failed: "),
+            .starts_with("Could not read launch at login: "),
         "{}",
         error.message
     );

@@ -263,8 +263,8 @@ fn dispatch_shortcut(effects: &EffectHandler, target: &ShortcutTarget) {
                     effects.console.for_gadget(gadget_id.as_str()),
                     Error,
                     "gadget.shortcut",
-                    shortcut = shortcut_id;
-                    "Shortcut {shortcut_id} of {gadget_id} failed: {e:#}"
+                    shortcut = shortcut_id, reason = format!("{e:#}");
+                    "Could not run the shortcut {shortcut_id}: {e:#}"
                 );
             }
         },
@@ -576,8 +576,8 @@ impl GadgetSlot {
                 torchsnap_base::record!(
                     self.console.for_gadget(self.gadget.id().as_str()),
                     Error,
-                    "gadget.setting";
-                    "The host panicked in a call of the gadget while handling a settings change ({change:?}): {}",
+                    "gadget.setting", change = format!("{change:?}");
+                    "Torchsnap panicked in a call of the gadget while it handled a settings change ({change:?}): {}",
                     torchsnap_base::panics::panic_message(payload.as_ref())
                 );
             }
@@ -829,8 +829,8 @@ async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver
             Err(error) => torchsnap_base::record!(
                 host.console(),
                 Warn,
-                "shortcuts.register";
-                "A shortcut registration failed: {error}"
+                "shortcuts.register", reason = error.to_string();
+                "Could not register a global shortcut: {error}"
             ),
         }
     }
@@ -1445,7 +1445,7 @@ impl GadgetHost {
                 self.console.for_gadget(gadget_id.as_str()),
                 Debug,
                 "gadget.search";
-                "Dropped a refresh of {gadget_id}: the search on screen did not ask it"
+                "Dropped a refresh of the gadget: the search on screen did not ask it"
             );
             return;
         };
@@ -1719,8 +1719,8 @@ impl GadgetHost {
                 torchsnap_base::record!(
                     self.console,
                     Warn,
-                    "shortcuts.register";
-                    "Shortcuts not registered: {error}"
+                    "shortcuts.register", reason = error.to_string();
+                    "Could not register the global shortcuts: {error}"
                 );
                 self.keep_unchanged_shortcut_problems(requested, &error, &mut problems);
                 Registration::Unanswered
@@ -1732,8 +1732,8 @@ impl GadgetHost {
                 self.console,
                 Warn,
                 "shortcuts.register",
-                key = settings_key;
-                "Shortcut {settings_key} is not registered: {problem:?}"
+                key = settings_key, reason = format!("{problem:?}");
+                "Did not register the shortcut {settings_key}: {problem:?}"
             );
         }
         self.shortcut_problems.replace(problems);
@@ -1825,8 +1825,8 @@ impl GadgetHost {
             torchsnap_base::record!(
                 self.console,
                 Warn,
-                "shortcuts.trigger";
-                "Nothing to trigger: no active gadget \"{gadget_id}\" has a shortcut \"{shortcut_id}\""
+                "shortcuts.trigger", gadget_id = gadget_id.to_string(), shortcut = shortcut_id.to_string();
+                "Found nothing to trigger: no active gadget \"{gadget_id}\" has a shortcut \"{shortcut_id}\""
             );
             return;
         };
@@ -2448,8 +2448,8 @@ impl GadgetHost {
                         self.console.for_gadget(source.as_str()),
                         Warn,
                         "gadget.execute",
-                        entry = item_id.as_str();
-                        "Entry '{item_id}' of {source} is not recorded for frecency: the prefix `view:` of a key is reserved for the items of views"
+                        entry = urls_without_secrets(item_id.as_str());
+                        "Did not record the use of the entry {}: the prefix `view:` of a key is reserved for the items of views", urls_without_secrets(item_id.as_str())
                     );
                 }
                 command
@@ -2459,8 +2459,8 @@ impl GadgetHost {
                     self.console.for_gadget(source.as_str()),
                     Debug,
                     "gadget.execute",
-                    entry = item_id.as_str();
-                    "Entry '{item_id}' of {source} is not among the rows of the search, nothing ran: a refresh may have taken it off"
+                    entry = urls_without_secrets(item_id.as_str());
+                    "Ran nothing: the entry {} is not among the rows of the search, as a refresh may have taken it off", urls_without_secrets(item_id.as_str())
                 );
                 return Ok(ActionAnswer::KeepOpen);
             }
@@ -2469,8 +2469,9 @@ impl GadgetHost {
                     self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
-                    entry = item_id.as_str();
-                    "Entry '{item_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
+                    entry = urls_without_secrets(item_id.as_str()),
+                    slot = format!("{slot:?}");
+                    "Ran nothing: the entry {} has no action in slot {slot:?} (bug: the UI should only offer filled slots)", urls_without_secrets(item_id.as_str())
                 );
                 return Ok(ActionAnswer::KeepOpen);
             }
@@ -2531,7 +2532,7 @@ impl GadgetHost {
                     Debug,
                     "gadget.execute",
                     entry = key;
-                    "The inline view '{key}' of {source} is not the one on screen any more, nothing ran"
+                    "Ran nothing: the inline view {key} is not the one on screen any more"
                 );
                 return Ok(ActionAnswer::KeepOpen);
             }
@@ -2540,8 +2541,9 @@ impl GadgetHost {
                     self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
-                    entry = key;
-                    "The inline view '{key}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
+                    entry = key,
+                    slot = format!("{slot:?}");
+                    "Ran nothing: the inline view {key} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
                 return Ok(ActionAnswer::KeepOpen);
             }
@@ -2723,8 +2725,8 @@ fn call_in_search<T>(
         torchsnap_base::record!(
             console.for_gadget(gadget.as_str()),
             Error,
-            "gadget.search";
-            "The host panicked in a call of the gadget, {call}(): {}",
+            "gadget.search", call = call;
+            "Torchsnap panicked in a call of the gadget, {call}(): {}",
             torchsnap_base::panics::panic_message(payload.as_ref())
         );
     })
@@ -2741,8 +2743,8 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
         torchsnap_base::record!(
             slot.console.for_gadget(slot.gadget.id().as_str()),
             Error,
-            "gadget.disable";
-            "The host panicked in a call of the gadget, {call}(), while the app quit: {}",
+            "gadget.disable", call = call;
+            "Torchsnap panicked in a call of the gadget, {call}(), while it quit: {}",
             torchsnap_base::panics::panic_message(payload.as_ref())
         );
     }

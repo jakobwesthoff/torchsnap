@@ -65,7 +65,9 @@ impl Conversion<'_> {
         let answer = self.transfer(window, target, limits, pending);
         match self.connection.destroy_window(window) {
             Ok(cookie) => cookie.ignore_error(),
-            Err(error) => log::debug!("destroy a requestor window: {error}"),
+            Err(error) => {
+                log::debug!(reason:% = error; "Could not destroy a requestor window: {error}")
+            }
         }
         answer
     }
@@ -193,7 +195,7 @@ fn reply_failure(error: ReplyError) -> ReadFailure {
     match error {
         ReplyError::ConnectionError(error) => ReadFailure::XConnection(error),
         ReplyError::X11Error(error) => {
-            log::debug!("the X server refused a clipboard read: {error:?}");
+            log::debug!(reason:? = error; "Could not read the clipboard: the X server refused: {error:?}");
             ReadFailure::Refused
         }
     }

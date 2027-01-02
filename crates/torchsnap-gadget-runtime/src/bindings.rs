@@ -224,7 +224,7 @@ pub(crate) fn outcome_of(
             Warn,
             "gadget.effect",
             count = dropped_extensions;
-            "Dropped {dropped_extensions} effect(s) that ask for extensions this host does not know, the first of kind `{}`",
+            "Dropped effects that ask for extensions this host does not know: {dropped_extensions}, the first of kind `{}`",
             torchsnap_base::console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
         );
     }

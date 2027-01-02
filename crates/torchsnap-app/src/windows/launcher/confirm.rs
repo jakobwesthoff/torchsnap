@@ -461,7 +461,7 @@ impl Launcher {
         let ran = open.session.activate(version, &path, slot, activation);
         if !ran {
             log::debug!(
-                "the host dropped the confirmed activation of {path} in view session {}",
+                path:% = path, thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped the confirmed activation of {path} in open view {}",
                 id.0
             );
         }

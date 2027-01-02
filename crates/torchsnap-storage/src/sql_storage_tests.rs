@@ -59,7 +59,7 @@ fn an_open_that_migrates_says_from_which_version_to_which_in_the_files_thread() 
     assert_eq!(
         records[0].message,
         format!(
-            "migrated the database {} from version 1 to 2",
+            "Migrated the database {} from version 1 to 2",
             db_path.display()
         )
     );

@@ -299,7 +299,7 @@ impl FaviconStore {
             if !valid_set.contains(&*key)
                 && let Err(error) = self.storage.delete(&key, &ext)
             {
-                log::debug!("website metadata: remove an orphaned favicon: {error:#}");
+                log::debug!(reason:% = format_args!("{error:#}"); "Could not remove an orphaned favicon: {error:#}");
             }
         }
     }
@@ -314,7 +314,7 @@ impl FaviconStore {
         self.websites.lock().expect("websites not poisoned").clear();
         for (key, ext, _meta) in self.storage.entries() {
             if let Err(error) = self.storage.delete(&key, &ext) {
-                log::debug!("website metadata: remove a cached favicon: {error:#}");
+                log::debug!(reason:% = format_args!("{error:#}"); "Could not remove a cached favicon: {error:#}");
             }
         }
     }
@@ -385,17 +385,17 @@ impl FaviconStore {
             Err(ImageDecodeError::TimedOut { hung: true }) => {
                 // These bytes hang the decoder: leave them undecoded.
                 self.remember_hung(key);
-                log::warn!("website metadata: a favicon hangs the decoder");
+                log::warn!("Could not store a favicon: it hangs the decoder");
                 return Decoded::Hung;
             }
             Err(ImageDecodeError::TimedOut { hung: false }) => {
                 self.stall();
-                log::warn!("website metadata: a favicon waited too long for the image pool");
+                log::warn!("Could not store a favicon: it waited too long for the image pool");
                 return Decoded::Unavailable;
             }
             Err(ImageDecodeError::Refused) => {
                 self.stall();
-                log::warn!("website metadata: the image pool is full");
+                log::warn!("Could not store a favicon: the image pool is full");
                 return Decoded::Unavailable;
             }
             // A panic in the decoder is a property of these bytes, not
@@ -465,7 +465,7 @@ impl FaviconStore {
                 })
             }
             Err(e) => {
-                log::warn!("write favicon {}.{}: {e:#}", &**key, ext);
+                log::warn!(key = &**key, reason:% = format_args!("{e:#}"); "Could not write the favicon {}.{}: {e:#}", &**key, ext);
                 None
             }
         }

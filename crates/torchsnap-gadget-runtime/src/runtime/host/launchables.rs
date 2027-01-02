@@ -99,7 +99,7 @@ impl Host for GadgetState {
                     console.with_thread(request_thread(request)).write(
                         torchsnap_base::console::Level::Warn,
                         TARGET,
-                        format!("listing the {} kind failed: {why}", kind.name()),
+                        format!("Could not list the {} kind: {why}", kind.name()),
                         Vec::new(),
                         None,
                     );

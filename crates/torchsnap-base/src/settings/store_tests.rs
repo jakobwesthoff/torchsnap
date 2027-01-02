@@ -681,7 +681,7 @@ fn the_record_of_a_migrated_file_is_in_the_settings_migration_thread() {
 
     let migrated: Vec<_> = records
         .iter()
-        .filter(|record| record.message.starts_with("migrated the settings"))
+        .filter(|record| record.message.starts_with("Migrated the settings"))
         .collect();
     assert_eq!(migrated.len(), 1, "{records:?}");
     assert_eq!(migrated[0].threads, ["migration:settings"]);

@@ -230,7 +230,7 @@ fn stop_program(mut child: Child, name: &str, stop: Stop) -> anyhow::Result<Ende
     // cannot have passed to another process.
     if unsafe { libc::killpg(group, libc::SIGKILL) } != 0 {
         // The program may have exited on its own since the last look.
-        log::debug!("{name} was not killed: {}", std::io::Error::last_os_error());
+        log::debug!(program:% = name, reason:% = std::io::Error::last_os_error(); "Could not kill {name}: {}", std::io::Error::last_os_error());
     }
 
     match child.try_wait() {
@@ -264,11 +264,11 @@ fn reap_in_background(mut child: Child, name: &str) {
         .name("torchsnap-open-reaper".into())
         .spawn(move || {
             if let Err(error) = child.wait() {
-                log::warn!("cannot wait for an open that is no longer waited for: {error}");
+                log::warn!(reason:% = error; "Could not wait for an open that nobody waits for any more: {error}");
             }
         });
     if let Err(error) = spawned {
-        log::warn!("cannot start a thread to reap {name}, which stays a zombie: {error}");
+        log::warn!(program:% = name, reason:% = error; "Could not start a thread to reap {name}, which stays a zombie: {error}");
     }
 }
 

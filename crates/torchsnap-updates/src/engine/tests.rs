@@ -661,7 +661,7 @@ fn a_read_only_volume_that_cannot_be_told_from_a_disk_image_gets_the_neutral_sen
     assert_eq!(
         warnings,
         [
-            "the volume of /Volumes/Torchsnap/Torchsnap.app cannot be told from a disk image, \
+            "Could not tell the volume of /Volumes/Torchsnap/Torchsnap.app from a disk image, \
              so it counts as none: the volume of the app cannot be read: diskutil failed"
         ]
     );
@@ -754,7 +754,7 @@ fn a_volume_that_cannot_be_read_counts_as_writable_and_the_check_logs_why() {
     assert_eq!(
         warnings,
         [
-            "the volume of /Volumes/SSD/Applications/Torchsnap.app cannot be read, \
+            "Could not read the volume of /Volumes/SSD/Applications/Torchsnap.app, \
              so it counts as writable: the volume of the app cannot be read: statfs failed"
         ]
     );
@@ -867,9 +867,9 @@ fn probes_that_fail_count_as_a_pass_and_log_why() {
     assert_eq!(
         warnings,
         [
-            "the rights to /Applications/Torchsnap.app cannot be read, so they count as given: \
+            "Could not read the rights to /Applications/Torchsnap.app, so they count as given: \
              the volume of the app cannot be read: access failed",
-            "the volume of /Applications/Torchsnap.app cannot be asked about the swap, so it \
+            "Could not ask the volume of /Applications/Torchsnap.app about the swap, so it \
              counts as able: the volume of the app cannot be read: statfs failed",
         ]
     );
@@ -1736,11 +1736,11 @@ fn an_install_says_when_the_download_and_the_swap_are_done() {
         infos,
         [
             (
-                format!("downloaded the update archive of {size} bytes").as_str(),
+                format!("Downloaded the update archive of {size} bytes").as_str(),
                 thread.as_slice()
             ),
             (
-                "installed version 0.17.0 at /Applications/Torchsnap.app",
+                "Installed version 0.17.0 at /Applications/Torchsnap.app",
                 thread.as_slice()
             ),
         ]
@@ -1764,7 +1764,7 @@ fn an_install_that_fails_to_verify_says_it_downloaded_and_nothing_more() {
     assert!(
         records[0]
             .message
-            .starts_with("downloaded the update archive")
+            .starts_with("Downloaded the update archive")
     );
 }
 
@@ -1799,7 +1799,7 @@ fn a_failed_swap_says_the_download_but_not_the_install() {
     assert!(
         records[0]
             .message
-            .starts_with("downloaded the update archive")
+            .starts_with("Downloaded the update archive")
     );
 }
 

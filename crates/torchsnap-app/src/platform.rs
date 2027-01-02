@@ -47,13 +47,15 @@ pub fn init(cx: &mut App) {
                 let action = single_instance::route(&launch);
                 main_thread.post(move |cx| single_instance::deliver(action, cx));
             }
-            None => log::warn!("a forwarded launch arrived before the main thread queue"),
+            None => {
+                log::warn!("Dropped a forwarded launch that arrived before the main thread queue")
+            }
         }),
         // The status item calls from inside an AppKit callback, so the
         // click only queues its work for the foreground.
         on_tray: Arc::new(move |event| match &main_thread {
             Some(main_thread) => main_thread.post(move |cx| tray::handle(event, cx)),
-            None => log::warn!("a tray event arrived before the main thread queue"),
+            None => log::warn!("Dropped a tray event that arrived before the main thread queue"),
         }),
     };
     let (platform, mut main_thread) = native::build(&sinks, cx);
@@ -107,11 +109,11 @@ fn register_emoji_font(
     register: impl FnOnce(&std::path::Path) -> gpui::Result<()>,
 ) {
     let Some(path) = resources.resolve(torchsnap_platform::ResourceName::EmojiFont) else {
-        log::warn!("the install has no emoji font, so emoji draw as blank space");
+        log::warn!("Found no emoji font in the install, so emoji draw as blank space");
         return;
     };
     if let Err(error) = register(&path) {
-        log::warn!("{error:#}, so emoji draw as blank space");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not register the emoji font, so emoji draw as blank space: {error:#}");
     }
 }
 
@@ -224,7 +226,7 @@ mod native {
     pub(super) fn build(sinks: &PlatformSinks, _cx: &App) -> (Platform, MainThreadPlatform) {
         let platform = torchsnap_platform::macos::platform(sinks);
         let main_thread = torchsnap_platform::macos::main_thread(sinks).unwrap_or_else(|error| {
-            log::error!("{}", Chain(&error));
+            log::error!(reason:% = Chain(&error); "Could not set up the main thread: {}", Chain(&error));
             MainThreadPlatform::unsupported()
         });
         (platform, main_thread)
@@ -314,7 +316,7 @@ pub fn watch_reduce_motion(
     main_thread: Option<MainThread>,
 ) {
     let Some(main_thread) = main_thread else {
-        log::warn!("Reduce motion cannot be followed without the main thread queue");
+        log::warn!("Could not follow Reduce motion without the main thread queue");
         return;
     };
     let read_on_the_foreground = {

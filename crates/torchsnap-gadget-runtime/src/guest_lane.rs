@@ -242,7 +242,6 @@ impl GuestTarget {
         if described.is_empty() {
             return;
         }
-        let name = self.instance.gadget_name();
         let described = described.join(", ");
         // The warning is one of the records of each request whose
         // completion the gadget could not take, and of each timer whose
@@ -262,7 +261,7 @@ impl GuestTarget {
             Warn,
             "gadget.lane",
             error = message;
-            "{name} could not take its event ({described}): {message}"
+            "Could not handle {described}: {message}"
         );
     }
 
@@ -439,15 +438,17 @@ pub(crate) fn open_view_link(
             cancel: None,
         };
         if let Err(error) = opener.open_url(&url, &limit) {
-            console.write(
-                Level::Warn,
+            use torchsnap_base::console::urls_without_secrets;
+            let url = urls_without_secrets(&url);
+            // The error can name the URL again.
+            let reason = urls_without_secrets(&torchsnap_base::error::Chain(&error).to_string());
+            torchsnap_base::record!(
+                console,
+                Warn,
                 "gadget.ui",
-                format!(
-                    "A view's link {url} did not open: {}",
-                    torchsnap_base::error::Chain(&error)
-                ),
-                Vec::new(),
-                None,
+                url = url,
+                reason = reason;
+                "Could not open a view's link {url}: {reason}"
             );
         }
     });
@@ -582,7 +583,7 @@ impl LaneTarget for GuestTarget {
                 torchsnap_base::record!(
                     console,
                     Warn,
-                    "gadget.lane";
+                    "gadget.lane", seconds = seconds, reason = message.to_string();
                     "{what} answered with an error after {seconds:.1} s, \
                      when its caller had stopped waiting: {message}"
                 );
@@ -604,7 +605,7 @@ impl LaneTarget for GuestTarget {
         torchsnap_base::record!(
             console,
             Warn,
-            "gadget.lane";
+            "gadget.lane", seconds = seconds, applied = list(&applied).to_string(), dropped = list(&dropped).to_string();
             "{what} answered after {seconds:.1} s, when its caller had stopped waiting; \
              applied: {}; dropped: {}",
             list(&applied),

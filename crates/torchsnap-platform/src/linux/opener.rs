@@ -81,7 +81,7 @@ impl Opener for XdgOpener {
             )),
             Err(ShowItemsFailure::Unavailable(error)) => {
                 log::debug!(
-                    "the file manager cannot show {}, opening its folder: {error:#}",
+                    path:% = path.display(), reason:% = format_args!("{error:#}"); "Could not show {} in the file manager, so opened its folder: {error:#}",
                     path.display()
                 );
                 let folder = path.parent().unwrap_or(path);

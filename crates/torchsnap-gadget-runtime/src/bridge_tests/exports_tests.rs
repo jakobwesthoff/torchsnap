@@ -160,11 +160,15 @@ fn a_background_event_for_a_component_without_gadget_events_warns_by_gadget_and_
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
-    let warned = warnings(&collector);
-    let name = &bridge.slot.gadget_id;
+    let warned: Vec<String> = collector
+        .records()
+        .iter()
+        .filter(|record| record.level == torchsnap_base::console::Level::Warn)
+        .filter(|record| record.gadget.as_deref() == Some(bridge.slot.gadget_id.as_str()))
+        .map(|record| record.message.clone())
+        .collect();
     assert!(
-        warned.iter().any(|message| message.contains(name.as_str())
-            && message.contains("setting")
+        warned.iter().any(|message| message.contains("setting")
             && message.contains("theme")
             && message.contains("gadget-events")),
         "a warning names the gadget, the event and the missing export: {warned:?}"

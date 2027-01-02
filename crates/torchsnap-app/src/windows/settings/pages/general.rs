@@ -124,7 +124,7 @@ impl GeneralHost for AppHost {
 
     fn show_welcome(&self, cx: &mut App) {
         if let Err(error) = registry::open(OpenRequest::Welcome, cx) {
-            log::warn!("cannot open the welcome window: {error:?}");
+            log::warn!(reason:? = error; "Could not open the welcome window: {error:?}");
         }
     }
 

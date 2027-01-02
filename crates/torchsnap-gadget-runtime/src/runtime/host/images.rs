@@ -139,7 +139,7 @@ impl Host for GadgetState {
                     console.with_thread(request_thread(request)).write(
                         Level::Warn,
                         TARGET,
-                        format!("transforming a picture failed: {why}"),
+                        format!("Could not transform a picture: {why}"),
                         Vec::new(),
                         None,
                     );

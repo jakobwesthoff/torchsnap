@@ -767,7 +767,7 @@ pub fn attach_file(dir: &Path) {
                 LOGGER.refresh_max_level();
             }
         }
-        Err(error) => log::warn!("the log file cannot be started: {error}"),
+        Err(error) => log::warn!(reason:% = error; "Could not start the log file: {error}"),
     }
 }
 
@@ -799,7 +799,9 @@ pub fn attach_file_in_app_logs(identifier: &str) {
     }
     match torchsnap_base::app_dirs::AppDirs::resolve(identifier) {
         Ok(dirs) => attach_file(&dirs.log_dir),
-        Err(error) => log::warn!("the log file cannot be placed: {error:#}"),
+        Err(error) => {
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not place the log file: {error:#}")
+        }
     }
 }
 

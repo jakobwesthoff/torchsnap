@@ -89,7 +89,7 @@ fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
     assert!(
         records[0]
             .message
-            .starts_with("cannot open the icon file /this/file/does/not/exist.png: "),
+            .starts_with("Could not open the icon file /this/file/does/not/exist.png: "),
         "{}",
         records[0].message
     );

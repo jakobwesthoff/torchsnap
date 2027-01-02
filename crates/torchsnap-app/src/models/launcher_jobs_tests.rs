@@ -719,18 +719,16 @@ async fn a_lost_picture_job_fails_with_a_warning_naming_the_gadget(cx: &mut Test
     let records = crate::test_support::log_capture::logged_during(|| cx.run_until_parked());
 
     assert!(matches!(task.await, ContentLoad::Failed));
-    let warnings: Vec<&str> = records
+    let warnings: Vec<_> = records
         .iter()
         .filter(|record| record.level == log::Level::Warn)
-        .map(|record| record.message.as_str())
         .collect();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings.len(), 1, "{records:?}");
+    assert_eq!(warnings[0].field("gadget"), "notes");
+    let message = &warnings[0].message;
     assert!(
-        warnings[0].contains("decoding a picture of the gadget notes failed"),
-        "{warnings:?}"
+        message.contains("Could not decode a picture of the gadget"),
+        "{message}"
     );
-    assert!(
-        warnings[0].contains("a background task failed"),
-        "{warnings:?}"
-    );
+    assert!(message.contains("a background task failed"), "{message}");
 }

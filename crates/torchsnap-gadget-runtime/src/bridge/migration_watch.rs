@@ -39,7 +39,6 @@ pub(super) struct MigrationWatch {
     pub(super) timers: Arc<dyn crate::runtime::lane::Timers>,
     /// Puts each record into the gadget's migration thread.
     pub(super) console: Log,
-    pub(super) gadget_name: String,
     pub(super) state: Mutex<MigrationNoticeState>,
 }
 
@@ -97,9 +96,9 @@ impl MigrationWatch {
         torchsnap_base::record!(
             self.console,
             Info,
-            "gadget.cap.sql";
-            "Opening the database of {}: its migrations have run for {} s",
-            self.gadget_name,
+            "gadget.cap.sql",
+            seconds = self.started.elapsed().as_secs();
+            "Ran the migrations of the gadget's database for {} s so far",
             self.started.elapsed().as_secs()
         );
         self.arm_locked(&mut state, self.every);
@@ -116,7 +115,6 @@ impl MigrationWatch {
         if let Some(armed) = state.armed.take() {
             armed.cancel();
         }
-        let name = &self.gadget_name;
         if let Some(migrated) = opened
             .as_ref()
             .ok()
@@ -151,21 +149,17 @@ impl MigrationWatch {
             Ok(_) => torchsnap_base::record!(
                 self.console,
                 Info,
-                "gadget.cap.sql";
-                "The database of {name} opened after {took:.1} s"
+                "gadget.cap.sql", seconds = took;
+                "Opened the gadget's database after {took:.1} s"
             ),
             Err(_) if cut => torchsnap_base::record!(
                 self.console,
                 Info,
-                "gadget.cap.sql";
-                "Stopped the migrations of {name} after {took:.1} s: Torchsnap quit"
+                "gadget.cap.sql", seconds = took;
+                "Stopped the migrations of the gadget's database after {took:.1} s: Torchsnap quit"
             ),
-            Err(error) => torchsnap_base::record!(
-                self.console,
-                Warn,
-                "gadget.cap.sql";
-                "Opening the database of {name} failed after {took:.1} s: {error:#}"
-            ),
+            // The operation of the open records the failure.
+            Err(_) => {}
         }
     }
 }

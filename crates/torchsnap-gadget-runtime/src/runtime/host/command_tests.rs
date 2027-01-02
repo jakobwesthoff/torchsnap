@@ -56,7 +56,7 @@ fn a_command_that_ran_writes_a_trace_record() {
     let records = audit(&collector);
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].level, Level::Trace);
-    assert_eq!(records[0].message, "ran /bin/pwd");
+    assert_eq!(records[0].message, "Ran /bin/pwd");
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert!(records[0].duration.is_some());
     assert_eq!(field(&records[0], "binary"), "/bin/pwd");
@@ -150,7 +150,7 @@ fn a_command_with_incomplete_output_writes_a_warn_record_that_says_so() {
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(
         records[0].message,
-        "/bin/sh incomplete-output: a process it started still held the output pipes"
+        "Could not run /bin/sh, incomplete-output: a process it started still held the output pipes"
     );
     assert_eq!(field(&records[0], "status"), "incomplete-output");
     assert_eq!(field(&records[0], "exit"), "0");
@@ -180,7 +180,7 @@ fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operatio
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(
         records[0].message,
-        "/bin/ls denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        "Could not run /bin/ls, denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
     );
     assert_eq!(field(&records[0], "status"), "denied");
     assert_eq!(

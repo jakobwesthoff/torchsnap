@@ -28,7 +28,7 @@ fn a_leftover_that_cannot_be_removed_is_logged_with_the_cause() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        format!("cannot remove {}: {os_error}", target.display())
+        format!("Could not remove {}: {os_error}", target.display())
     );
 }
 

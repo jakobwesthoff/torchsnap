@@ -169,7 +169,7 @@ fn open_gadget_settings(_: &mut Window, cx: &mut App) {
         section: Some("gadgets".to_owned()),
     };
     if let Err(error) = registry::open(request, cx) {
-        log::warn!("failed to open the Gadgets settings: {error}");
+        log::warn!(reason:% = error; "Could not open the Gadgets settings: {error}");
     }
     // A Settings window that is already key does not take the key from the
     // launcher, so nothing else hides it.

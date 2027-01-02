@@ -65,7 +65,7 @@ impl Observer {
     fn on_workspace_center(on_change: Arc<dyn Fn() + Send + Sync>) -> Self {
         let center = NSWorkspace::sharedWorkspace().notificationCenter();
         let block = RcBlock::new(move |_notification| {
-            log::debug!("the system's accessibility display options changed");
+            log::debug!("Followed a change of the accessibility display options");
             on_change();
         });
         // SAFETY: the name is AppKit's own constant. No object filter and

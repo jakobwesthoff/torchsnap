@@ -71,7 +71,7 @@ impl DesktopEntries {
             let file = match DesktopEntry::from_path(&path, Some(&self.languages)) {
                 Ok(file) => file,
                 Err(error) => {
-                    log::debug!("skipping the desktop file {}: {error}", path.display());
+                    log::debug!(path:% = path.display(), reason:% = error; "Skipped the desktop file {}: {error}", path.display());
                     continue;
                 }
             };

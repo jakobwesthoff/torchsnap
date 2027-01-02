@@ -86,8 +86,8 @@ fn run_dispatch(
             }
             Err(RecvError::Lagged(skipped)) => {
                 log::warn!(
-                    "settings: dispatch fell behind and missed {skipped} changes, \
-                     applying the current value of every key"
+                    missed = skipped;
+                    "Handed every gadget the current value of each setting after missing {skipped} changes"
                 );
                 for (key, value) in store.entries() {
                     guarded("a settings change", &key, || apply(&key, value));
@@ -109,10 +109,13 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
         // `None` as key-value would read as the gadget "null".
         match super::route_setting_key(key) {
             Some((gadget, _)) => log::error!(
-                gadget = gadget.as_str();
-                "settings: {what} panicked while handling `{key}`: {message}"
+                gadget = gadget.as_str(), setting:% = key, reason:% = message;
+                "Could not handle the change of `{key}`, as {what} panicked: {message}"
             ),
-            None => log::error!("settings: {what} panicked while handling `{key}`: {message}"),
+            None => log::error!(
+                setting:% = key, reason:% = message;
+                "Could not handle the change of `{key}`, as {what} panicked: {message}"
+            ),
         }
     }
 }

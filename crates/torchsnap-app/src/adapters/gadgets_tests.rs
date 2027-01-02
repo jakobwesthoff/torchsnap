@@ -591,5 +591,5 @@ fn a_gadget_without_a_description_is_logged() {
         panic!("one record: {records:?}");
     };
     assert_eq!(record.level, log::Level::Warn);
-    assert!(record.message.contains("forgotten"), "{}", record.message);
+    assert_eq!(record.field("gadget"), "forgotten", "{record:?}");
 }

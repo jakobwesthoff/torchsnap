@@ -63,7 +63,8 @@ fn file_level(stored: Option<&serde_json::Value>) -> Option<Level> {
         Ok(level) => level.level(),
         Err((level, wrong)) => {
             log::warn!(
-                "the setting {} holds {}, which is no log level: using {}",
+                setting:% = wrong.key, found:% = wrong.found, used = level.label();
+                "Used {2} for the setting {0}: it holds {1}, which is no log level",
                 wrong.key,
                 wrong.found,
                 level.label()

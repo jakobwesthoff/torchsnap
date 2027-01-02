@@ -298,7 +298,7 @@ impl PageView {
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
         let ran = session.activate(version, &ui_tree_path, slot, activation);
         if !ran {
-            log::debug!("the host dropped the action at {ui_tree_path} of version {version}");
+            log::debug!(path:% = ui_tree_path, version = version; "Dropped the action at {ui_tree_path} of version {version}");
         }
     }
 

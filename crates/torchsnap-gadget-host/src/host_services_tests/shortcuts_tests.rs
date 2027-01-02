@@ -178,15 +178,15 @@ fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
 
     assert_eq!(
         unknown("others", "open", true),
-        r#"Nothing to trigger: no active gadget "others" has a shortcut "open""#
+        r#"Found nothing to trigger: no active gadget "others" has a shortcut "open""#
     );
     assert_eq!(
         unknown("things", "close", true),
-        r#"Nothing to trigger: no active gadget "things" has a shortcut "close""#
+        r#"Found nothing to trigger: no active gadget "things" has a shortcut "close""#
     );
     assert_eq!(
         unknown("things", "open", false),
-        r#"Nothing to trigger: no active gadget "things" has a shortcut "open""#
+        r#"Found nothing to trigger: no active gadget "things" has a shortcut "open""#
     );
 }
 

@@ -171,7 +171,7 @@ impl Global for Shown {}
 impl Shown {
     fn set_developer_tools(&self, visible: bool) {
         if let Err(error) = self.tray.set_visible(DEVELOPER_TOOLS, visible) {
-            log::warn!("{}", Chain(&error));
+            log::warn!(reason:% = Chain(&error); "Could not show or hide Developer Tools in the tray menu: {}", Chain(&error));
         }
     }
 }
@@ -181,13 +181,13 @@ impl Shown {
 pub fn init(cx: &mut App) {
     match MainThreadPlatform::current() {
         Some(platform) => install(platform.tray, cx),
-        None => log::error!("the tray cannot start: no main-thread platform"),
+        None => log::error!("Could not start the tray: there is no main-thread platform"),
     }
 }
 
 pub(crate) fn install(tray: Rc<dyn Tray>, cx: &mut App) {
     if let Err(error) = tray.show(ICON_PNG, menu()) {
-        log::error!("{}", Chain(&error));
+        log::error!(reason:% = Chain(&error); "Could not show the tray: {}", Chain(&error));
         return;
     }
     tray_id(cx).set(tray.id());
@@ -264,7 +264,7 @@ pub fn sync(view: TrayView, cx: &mut App) {
     if previous.check_label() != view.check_label()
         && let Err(error) = shown.tray.set_label(CHECK_UPDATES, &view.check_label())
     {
-        log::warn!("{}", Chain(&error));
+        log::warn!(reason:% = Chain(&error); "Could not relabel the update item of the tray menu: {}", Chain(&error));
     }
     if previous.developer_tools != view.developer_tools {
         shown.set_developer_tools(view.developer_tools);
@@ -283,7 +283,7 @@ pub fn deactivate(cx: &mut App) {
     };
     for id in ALL_ITEMS {
         if let Err(error) = shown.tray.set_visible(id, false) {
-            log::warn!("{}", Chain(&error));
+            log::warn!(reason:% = Chain(&error); "Could not hide an item of the tray menu: {}", Chain(&error));
         }
     }
     cx.global_mut::<Shown>().deactivated = true;
@@ -306,7 +306,7 @@ pub fn handle(event: TrayEvent, cx: &mut App) {
         }
         TrayEvent::MenuItem { id } => match action_for(&id) {
             Some(action) => run(action, cx),
-            None => log::warn!("the tray reported an unknown menu item {id}"),
+            None => log::warn!(item:% = id; "Ignored an unknown menu item of the tray: {id}"),
         },
     }
 }

@@ -147,8 +147,8 @@ impl GadgetEffectSink for EffectHandler {
                     torchsnap_base::record!(
                         self.console.for_gadget(gadget_id.as_str()),
                         Debug,
-                        "gadget.effect";
-                        "Dropped the {} effect: its interaction is over (no live stamp)",
+                        "gadget.effect", effect = effect.name();
+                        "Dropped the {} effect: the user did something since",
                         effect.name()
                     );
                 }

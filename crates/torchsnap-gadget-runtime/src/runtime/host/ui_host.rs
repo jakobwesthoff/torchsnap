@@ -18,7 +18,7 @@ impl bindings::torchsnap::gadget::ui_host::Host for GadgetState {
         let session = session.map(torchsnap_gadget_services::host_api::views::SessionId);
         if !(self.notify)(session, &message) {
             let log = self.console.with_op(self.current_op);
-            torchsnap_base::record!(log, Debug, "gadget.ui"; "the gadget has no lane yet, the notify is dropped");
+            torchsnap_base::record!(log, Debug, "gadget.ui"; "Dropped a notify(): the gadget takes no events yet");
         }
     }
 }

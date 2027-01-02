@@ -68,7 +68,7 @@ fn search_errors(collector: &Collector) -> Vec<(Option<String>, String)> {
 fn panic_record(gadget: &str, call: &str) -> (Option<String>, String) {
     (
         Some(gadget.to_owned()),
-        format!("The host panicked in a call of the gadget, {call}(): gadget bug in {call}"),
+        format!("Torchsnap panicked in a call of the gadget, {call}(): gadget bug in {call}"),
     )
 }
 

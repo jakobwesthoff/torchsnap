@@ -77,7 +77,9 @@ fn an_unreadable_crash_report_is_logged_with_the_cause_and_still_noted() {
         .find(|record| record.level == log::Level::Warn)
         .unwrap_or_else(|| panic!("a warning about the report: {records:?}"));
     assert!(
-        warning.message.starts_with("cannot read the crash report "),
+        warning
+            .message
+            .starts_with("Could not read the crash report "),
         "{}",
         warning.message
     );

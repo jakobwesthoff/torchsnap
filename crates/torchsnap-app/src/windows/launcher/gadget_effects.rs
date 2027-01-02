@@ -24,7 +24,7 @@ use super::session;
 /// they are doing now.
 pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
     if !session::is_visible(cx) {
-        log::debug!("dropped the effects of {gadget_id}: the launcher is hidden");
+        log::debug!(gadget:% = gadget_id; "Dropped the effects of a call: the launcher is hidden");
         return;
     }
     let latest = session::interaction(cx).current();
@@ -35,12 +35,12 @@ pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect
             Effect::ShowMessage(text) if current => show_message(gadget_id, text, cx),
             Effect::Dismiss | Effect::ShowMessage(_) => {
                 log::debug!(
-                    "dropped the {} of {gadget_id}: the user did something since",
+                    gadget:% = gadget_id, effect = effect.name(); "Dropped the {} effect: the user did something since",
                     effect.name()
                 );
             }
             other => log::warn!(
-                "dropped the {} effect of {gadget_id}: the launcher honours no more of a background call",
+                gadget:% = gadget_id, effect = other.name(); "Dropped the {} effect: the launcher takes no such effect of a background call",
                 other.name()
             ),
         }

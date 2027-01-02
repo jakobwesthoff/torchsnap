@@ -195,7 +195,7 @@ fn decode_bounded(
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     reader.limits(limits);
     reader.decode().map_err(|error| {
-        log::debug!("an image did not decode: {error}");
+        log::debug!("Could not decode an image: {error}");
         match error {
             image::ImageError::Limits(_) => DecodeRefusal::TooLarge,
             _ => DecodeRefusal::Undecodable,
@@ -230,7 +230,7 @@ pub fn decode_box(
     let rgba = match format {
         ImageFormat::Svg => {
             let tree = parse_untrusted_svg(bytes).map_err(|refusal| {
-                log::warn!("an SVG image is not drawn: {refusal}");
+                log::warn!("Could not draw an SVG image: {refusal}");
                 DecodeRefusal::Undecodable
             })?;
             let size = tree.size();
@@ -407,7 +407,7 @@ fn parse_untrusted_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
 
 fn rasterise_untrusted_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
     let tree = parse_untrusted_svg(bytes)
-        .inspect_err(|refusal| log::warn!("an SVG image is not drawn: {refusal}"))
+        .inspect_err(|refusal| log::warn!("Could not draw an SVG image: {refusal}"))
         .ok()?;
     render_tree(&tree, pixel_size, MAX_UNTRUSTED_RASTER_SIDE)
 }
@@ -415,7 +415,7 @@ fn rasterise_untrusted_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage>
 fn rasterise_trusted_svg(bytes: &'static [u8], pixel_size: u32) -> Option<RenderImage> {
     let options = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(bytes, &options, &svg_resolvers())
-        .inspect_err(|error| log::warn!("an SVG of the app does not parse: {error}"))
+        .inspect_err(|error| log::warn!("Could not parse an SVG of the app: {error}"))
         .ok()?;
     render_tree(&tree, pixel_size, MAX_RASTER_SIDE)
 }

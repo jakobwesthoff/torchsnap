@@ -621,8 +621,8 @@ impl UpdateMachine {
         let end = match self.config.backend.check(&self.config.context) {
             Ok(CheckOutcome::Available(offer)) => {
                 log::info!(
-                    thread = update_thread(&offer.version).as_str();
-                    "the update check found version {}", offer.version
+                    thread = update_thread(&offer.version).as_str(), version:% = offer.version;
+                    "Checked for updates: found version {}", offer.version
                 );
                 CheckEnd::Found {
                     available: Box::new(available_from_offer(
@@ -646,7 +646,7 @@ impl UpdateMachine {
                 needs_macos: format_macos(needs),
             },
             Err(e) => {
-                log::error!("update check failed: {}", e.detail());
+                log::error!(reason:% = e.detail(); "Could not check for updates: {}", e.detail());
                 CheckEnd::Failed(SharedError::new(e))
             }
         };
@@ -660,7 +660,7 @@ impl UpdateMachine {
 
     /// End the check that stopped without an answer.
     fn abandon_check(&self, now_unix_seconds: i64) {
-        log::error!("the update check stopped unexpectedly");
+        log::error!("Could not finish the update check: it stopped unexpectedly");
         let error = SharedError::from(anyhow::anyhow!("the update check stopped unexpectedly"));
         self.end_check(CheckEnd::Failed(error), None, now_unix_seconds);
     }
@@ -677,10 +677,10 @@ impl UpdateMachine {
         };
         match version {
             Some(version) => log::error!(
-                thread = update_thread(&version).as_str();
-                "the update install stopped unexpectedly"
+                thread = update_thread(&version).as_str(), version:% = version;
+                "Could not finish installing the update: it stopped unexpectedly"
             ),
-            None => log::error!("the update install stopped unexpectedly"),
+            None => log::error!("Could not finish installing the update: it stopped unexpectedly"),
         }
         let failed = Phase::Failed {
             step: FailedStep::Download,
@@ -768,8 +768,8 @@ impl UpdateMachine {
                 // so the new process finds it however quickly it starts.
                 if let Err(e) = marker::write(&self.config.data_dir) {
                     log::warn!(
-                        thread = thread.as_str();
-                        "failed to write the show-launcher marker: {e:#}"
+                        thread = thread.as_str(), reason:% = format_args!("{e:#}");
+                        "Could not write the show-launcher marker: {e:#}"
                     );
                 }
                 self.config.backend.relaunch()
@@ -780,15 +780,15 @@ impl UpdateMachine {
         match result {
             Ok(()) => {
                 log::info!(
-                    thread = thread.as_str();
-                    "restarting to finish the update to {version}"
+                    thread = thread.as_str(), version:% = version;
+                    "Installed the update; restarting to finish it, version {version}"
                 );
                 InstallOutcome::Installed
             }
             Err(e) => {
                 log::error!(
-                    thread = thread.as_str();
-                    "installing the update failed: {}", e.detail()
+                    thread = thread.as_str(), version:% = version, reason:% = e.detail();
+                    "Could not install the update to {version}: {}", e.detail()
                 );
                 let step = e.step();
                 let failed = Phase::Failed {
@@ -886,8 +886,11 @@ impl UpdateMachine {
         if let Err(e) = self.config.settings.save() {
             let cause = torchsnap_base::error::Chain(&e);
             match thread {
-                Some(thread) => log::warn!(thread = thread; "failed to save {key}: {cause}"),
-                None => log::warn!("failed to save {key}: {cause}"),
+                Some(thread) => log::warn!(
+                    thread = thread, key = key, reason:% = cause;
+                    "Could not save {key}: {cause}"
+                ),
+                None => log::warn!(key = key, reason:% = cause; "Could not save {key}: {cause}"),
             }
         }
         // The settings mirror of the app only hears of a change through

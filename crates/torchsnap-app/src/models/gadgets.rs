@@ -461,7 +461,7 @@ impl GadgetsModel {
         // The host records why `enable()` failed; an error before that
         // (an unknown gadget, a failed job) is shown in its place.
         if let Some(error) = error {
-            log::warn!("retrying gadget {id} failed: {error}");
+            log::warn!(gadget:% = id, reason:% = error; "Could not start a gadget again: {error}");
             let status = self.status.entry(id).or_default();
             if status.start_failure().is_none() {
                 status.not_running = Some(NotRunning::FailedToStart(error));

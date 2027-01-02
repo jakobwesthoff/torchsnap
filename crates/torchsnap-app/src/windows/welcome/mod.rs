@@ -268,7 +268,7 @@ fn load_mascot(size: f32, window: &Window, cx: &App) -> Option<Arc<RenderImage>>
     match mascot::decode(&store, &name, false) {
         Ok(image) => Some(image),
         Err(error) => {
-            log::warn!("the welcome shows no mascot: {error:#}");
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not show the mascot in the welcome window: {error:#}");
             None
         }
     }

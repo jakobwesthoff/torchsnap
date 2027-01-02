@@ -269,11 +269,11 @@ pub fn init(cx: &mut App) {
         return;
     }
     let Some(platform) = MainThreadPlatform::current() else {
-        log::error!("the Dock setting cannot be followed: no main-thread platform");
+        log::error!("Could not follow the Dock setting: there is no main-thread platform");
         return;
     };
     let Some(settings) = tray::settings_model(cx) else {
-        log::error!("the Dock setting cannot be followed: no settings model");
+        log::error!("Could not follow the Dock setting: there is no settings model");
         return;
     };
     start(platform.activation, settings, cx);

@@ -296,8 +296,8 @@ fn read_entries(path: &std::path::Path) -> Result<BTreeMap<String, Value>, Entri
     if !migrated.is_empty() {
         let thread = ThreadKey::new(ThreadKind::Migration, "settings").to_string();
         log::info!(
-            thread = thread.as_str();
-            "migrated the settings in {}: {}",
+            thread = thread.as_str(), path:% = path.display(), migrations = migrated.join(", ").as_str();
+            "Migrated the settings in {}: {}",
             path.display(),
             migrated.join(", ")
         );

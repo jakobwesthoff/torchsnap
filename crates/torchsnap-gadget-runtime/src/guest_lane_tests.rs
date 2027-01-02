@@ -41,6 +41,7 @@ fn an_event_with_a_caller_has_no_label() {
 // ----- markdown links ---------------------------------------------------
 
 use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::host::HostError;
 use torchsnap_gadget_services::host_api::views::LinkRefused;
 
 /// Views whose opener takes `schemes` and reports each opened URL.
@@ -107,6 +108,54 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
         "a gadget without the opener permission opens no link"
     );
     assert!(opened.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_open_of_a_link_is_recorded_without_the_query_of_its_url() {
+    let opener = OpenerCap::from_closures(
+        OpenerPermissionsDef {
+            schemes: vec!["https".to_owned()],
+            open_path: false,
+            reveal_path: false,
+        },
+        Box::new(|url, _| Err(HostError::OpenUrl(format!("no browser for {url}").into()))),
+        Box::new(|_, _| Ok(())),
+        Box::new(|_, _| Ok(())),
+    );
+    let views = ViewTrees {
+        opener: Some(Arc::new(opener)),
+        ..ViewTrees::new(gid("test-gadget"))
+    };
+    let collector = Collector::new(true);
+
+    open_view_link(
+        &views,
+        &collector.log(),
+        &link("https://torchsnap.app/docs?token=secret"),
+    )
+    .expect("granted");
+
+    // The open runs on the blocking pool.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let record = loop {
+        let found = collector
+            .records()
+            .into_iter()
+            .find(|record| record.message.starts_with("Could not open a view's link"));
+        if let Some(found) = found {
+            break found;
+        }
+        assert!(std::time::Instant::now() < deadline, "no record came");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert!(
+        record
+            .message
+            .contains("no browser for https://torchsnap.app/docs"),
+        "{}",
+        record.message
+    );
+    assert!(!format!("{record:?}").contains("secret"), "{record:?}");
 }
 
 // ----- the warnings and records of a view's tree ---------------------------

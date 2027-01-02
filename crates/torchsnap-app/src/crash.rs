@@ -325,7 +325,9 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
 pub fn install_in_log_dir(identifier: &str) {
     match torchsnap_base::app_dirs::AppDirs::resolve(identifier) {
         Ok(dirs) => install(dirs.log_dir),
-        Err(error) => log::warn!("crash.log cannot be written: {error:#}"),
+        Err(error) => {
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not set up crash.log: {error:#}")
+        }
     }
 }
 

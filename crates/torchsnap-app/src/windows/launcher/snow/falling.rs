@@ -181,7 +181,7 @@ fn spot(
     if let Err(error) =
         window.paint_svg(place, "snow/spot.svg".into(), Some(SPOT), rest, colour, cx)
     {
-        log::debug!("a snowflake is not drawn: {error:#}");
+        log::debug!(reason:% = format_args!("{error:#}"); "Could not draw a snowflake: {error:#}");
     }
 }
 

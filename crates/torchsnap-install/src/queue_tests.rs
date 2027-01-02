@@ -735,7 +735,7 @@ fn a_queued_request_says_so_in_its_own_thread() {
         records,
         [(
             log::Level::Info,
-            format!("queued {} for review", archive.display()),
+            format!("Queued {} for review", archive.display()),
             thread_of(&id),
             None
         )]
@@ -763,7 +763,7 @@ fn requests_buffered_before_the_start_say_so_when_the_start_queues_them() {
         records,
         [(
             log::Level::Info,
-            format!("queued {} for review", archive.display()),
+            format!("Queued {} for review", archive.display()),
             thread_of(&ids[0]),
             None
         )]
@@ -818,13 +818,13 @@ fn staging_and_a_passed_review_are_written_in_the_thread_of_the_request() {
         [
             (
                 log::Level::Info,
-                "staged the archive of weather 1.0.0".to_owned(),
+                "Staged the archive of version 1.0.0".to_owned(),
                 thread_of(&id),
                 weather.clone()
             ),
             (
                 log::Level::Info,
-                "the review of weather 1.0.0 passed".to_owned(),
+                "Accepted the review of version 1.0.0".to_owned(),
                 thread_of(&id),
                 weather
             ),
@@ -842,12 +842,14 @@ fn a_refused_review_writes_the_staging_but_no_passed_review() {
 
     let messages: Vec<_> = records.iter().map(|record| record.1.as_str()).collect();
     assert_eq!(
-        messages.iter().filter(|m| m.starts_with("staged")).count(),
+        messages.iter().filter(|m| m.starts_with("Staged")).count(),
         1,
         "{messages:?}"
     );
     assert!(
-        !messages.iter().any(|m| m.contains("passed")),
+        !messages
+            .iter()
+            .any(|m| m.starts_with("Accepted the review")),
         "{messages:?}"
     );
     assert!(
@@ -855,9 +857,9 @@ fn a_refused_review_writes_the_staging_but_no_passed_review() {
         "every record of the request is in its thread: {records:?}"
     );
     assert!(
-        records
-            .iter()
-            .any(|record| record.0 == log::Level::Warn && record.1.starts_with("weather: ")),
+        records.iter().any(|record| record.0 == log::Level::Warn
+            && record.1.starts_with("Refused the archive: ")
+            && record.3.as_deref() == Some("weather")),
         "the mismatch warning is among them: {records:?}"
     );
 }
@@ -875,7 +877,7 @@ fn an_archive_that_cannot_be_staged_warns_in_the_thread_of_the_request() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].0, log::Level::Warn);
     assert!(
-        records[0].1.starts_with("staging the archive failed: "),
+        records[0].1.starts_with("Could not stage the archive: "),
         "{records:?}"
     );
     assert_eq!(records[0].2, thread_of(&id));
@@ -896,7 +898,7 @@ fn a_confirmed_install_writes_its_result_in_the_thread_of_the_request() {
         records,
         [(
             log::Level::Info,
-            "installed weather 1.0.0, which starts after the next restart".to_owned(),
+            "Installed version 1.0.0, which starts after the next restart".to_owned(),
             thread_of(&id),
             Some("weather".to_owned())
         )]
@@ -920,7 +922,7 @@ fn a_confirm_that_fails_warns_in_the_thread_of_the_request() {
     assert_eq!(records[0].0, log::Level::Warn);
     assert!(
         records[0].1.starts_with(
-            "installing weather 2.0.0 failed: the installed state of `weather` changed"
+            "Could not install version 2.0.0: the installed state of `weather` changed"
         ),
         "{records:?}"
     );

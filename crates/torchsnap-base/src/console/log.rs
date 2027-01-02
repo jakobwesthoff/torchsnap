@@ -215,7 +215,7 @@ impl Log {
 ///
 /// ```ignore
 /// record!(log, Info, "gadget.load", version = v, source = kind; "Loaded {id} {v}");
-/// record!(log, Warn, "settings.read"; "Cannot read the settings file");
+/// record!(log, Warn, "settings.read"; "Could not read the settings file");
 /// ```
 #[macro_export]
 macro_rules! record {

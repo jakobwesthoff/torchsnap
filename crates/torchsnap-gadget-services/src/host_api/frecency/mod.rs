@@ -190,7 +190,7 @@ impl FrecencyStore {
                     return AfterRun::Stop;
                 };
                 if let Err(error) = store.sweep_old_events() {
-                    log::warn!("frecency: sweep the old events: {error:#}");
+                    log::warn!(reason:% = format_args!("{error:#}"); "Could not remove the old usage events: {error:#}");
                 }
                 AfterRun::Again
             },
@@ -227,7 +227,7 @@ impl FrecencyStore {
                 SqlValue::from(now),
             ],
         ) {
-            log::warn!("frecency: record a usage event: {error:#}");
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not record a usage event: {error:#}");
         }
 
         // Prune oldest events beyond the per-item cap.
@@ -246,7 +246,7 @@ impl FrecencyStore {
                 SqlValue::from(MAX_EVENTS_PER_ITEM),
             ],
         ) {
-            log::warn!("frecency: prune the usage events: {error:#}");
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not trim the usage events: {error:#}");
         }
     }
 
@@ -332,7 +332,7 @@ impl FrecencyStore {
                 |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
             )
             .unwrap_or_else(|error| {
-                log::warn!("frecency: read the events of a gadget: {error:#}");
+                log::warn!(gadget:% = gadget_id, reason:% = format_args!("{error:#}"); "Could not read the usage events of a gadget: {error:#}");
                 Vec::new()
             });
 
@@ -410,7 +410,7 @@ impl FrecencyStore {
             .filter_map(|(id, count)| match GadgetId::new(&id) {
                 Ok(id) => Some((id, count as u64)),
                 Err(error) => {
-                    log::warn!("frecency: skip the events of the gadget id `{id}`: {error}");
+                    log::warn!(id = id.as_str(), reason:% = error; "Skipped the usage events of the gadget id `{id}`: {error}");
                     None
                 }
             })
@@ -551,7 +551,7 @@ impl FrecencyStore {
                 Ok((row.get::<String>(0)?, row.get::<i64>(1)?))
             })
             .unwrap_or_else(|error| {
-                log::warn!("frecency: read the events of the items: {error:#}");
+                log::warn!(reason:% = format_args!("{error:#}"); "Could not read the usage events of the items: {error:#}");
                 Vec::new()
             });
 

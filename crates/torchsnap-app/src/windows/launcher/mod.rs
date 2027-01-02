@@ -1183,7 +1183,7 @@ impl Launcher {
                             // more input, each an interaction of its own,
                             // leaves the request unanswered.
                             if session::interaction(cx).current() != stamp.value {
-                                log::debug!("dropped a late open-view of {}", request.view);
+                                log::debug!(view:% = request.view; "Dropped a late request to open the view {}: the user did something since", request.view);
                                 return;
                             }
                             this.open_requested_view(

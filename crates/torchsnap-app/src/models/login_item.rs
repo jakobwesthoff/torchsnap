@@ -99,7 +99,7 @@ impl LoginItemModel {
             let result = job.await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let enabled = flatten(result).unwrap_or_else(|error| {
-                    log::error!("reading launch at login failed: {error:#}");
+                    log::error!(reason:% = format_args!("{error:#}"); "Could not read launch at login: {error:#}");
                     false
                 });
                 this.state = State::Settled(enabled);
@@ -125,7 +125,7 @@ impl LoginItemModel {
                 match flatten(result) {
                     Ok(()) => this.state = State::Settled(enabled),
                     Err(error) => {
-                        log::error!("changing launch at login failed: {error:#}");
+                        log::error!(reason:% = format_args!("{error:#}"); "Could not change launch at login: {error:#}");
                         this.state = State::Settled(before);
                         this.error = Some(SharedError::from(error));
                     }

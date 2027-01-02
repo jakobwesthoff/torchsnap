@@ -24,7 +24,7 @@ enum Route {
 /// a focused window.
 pub(super) fn from_session(session: &LinuxSession) -> Option<Arc<dyn Clipboard>> {
     let route = route(session, DataControlClipboard::check_available);
-    log::info!("this session's clipboard: {route:?}");
+    log::info!(route:? = route; "Chose how to watch the clipboard: {route:?}");
     match route? {
         Route::DataControl => Some(Arc::new(Backend(DataControlClipboard::new()))),
         Route::X11(server) => Some(Arc::new(Backend(X11Clipboard::new(server)))),
@@ -41,7 +41,7 @@ fn route(
         DisplayServer::Wayland => match check_data_control() {
             Ok(()) => Some(Route::DataControl),
             Err(error) => {
-                log::debug!("clipboard: no data-control: {error}");
+                log::debug!(reason:% = error; "Could not use data-control for the clipboard: {error}");
                 session.x11_display.then_some(Route::X11(XServer::Xwayland))
             }
         },

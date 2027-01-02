@@ -125,7 +125,8 @@ impl SettingsInit {
         // run on, so it is a warning.
         if let Err(error) = store.save() {
             log::warn!(
-                "settings: save the seeded defaults: {}",
+                reason:% = crate::error::Chain(&error);
+                "Could not save the default settings: {}",
                 crate::error::Chain(&error)
             );
         }

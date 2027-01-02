@@ -50,7 +50,7 @@ impl Delivery {
             && newest > sequence
         {
             log::debug!(
-                "drop clipboard change {sequence}: the newer change {newest} was delivered already"
+                change = sequence, newer = newest; "Dropped clipboard change {sequence}: the newer change {newest} was already delivered"
             );
             return;
         }

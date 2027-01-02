@@ -260,6 +260,23 @@ fn each_of_the_two_marks_arrives_as_its_own() {
 }
 
 #[test]
+fn a_copy_in_no_format_a_gadget_takes_is_only_a_debug_record() {
+    let rig = rig();
+    let _listener = rig.listen("first");
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        rig.host.copy(change(Vec::new()));
+    });
+
+    let passed_over: Vec<_> = records
+        .iter()
+        .filter(|record| record.message.contains("no format a gadget can take"))
+        .map(|record| record.level)
+        .collect();
+    assert_eq!(passed_over, [log::Level::Debug], "{records:?}");
+}
+
+#[test]
 fn a_list_of_files_past_its_bound_is_left_out() {
     const BOUND: u64 = 8;
     let rig = rig_with_bounds(MAX_CHANGE_BYTES, BOUND);
@@ -299,7 +316,7 @@ fn a_list_of_files_past_its_bound_is_left_out() {
     assert_eq!(
         warnings,
         [format!(
-            "copied files are left out, as their list is over {named} MiB"
+            "Left out the copied files: their list is over {named} MiB"
         )]
     );
 }
@@ -408,7 +425,7 @@ fn the_log_line_of_a_dropped_copy_names_the_gadget_that_misses_it() {
         .collect();
     assert_eq!(
         dropped,
-        ["a waiting clipboard copy was dropped to keep within the bound, missed by: still-waits"]
+        ["Dropped a waiting clipboard copy to stay within the bound; missed by: still-waits"]
     );
 }
 

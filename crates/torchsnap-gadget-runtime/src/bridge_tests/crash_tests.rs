@@ -288,7 +288,7 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
         .into_iter()
         .find(|record| record.target == "gadget.crash")
         .expect("the crash is written");
-    assert_eq!(record.message, "Trapping-Calls Test Gadget crashed");
+    assert_eq!(record.message, "Noticed a crash of the gadget");
 }
 
 #[test]
@@ -328,10 +328,7 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
     assert_eq!(crashes.len(), 1, "one crash record");
     let record = &crashes[0];
     assert_eq!(record.level, Level::Error);
-    assert_eq!(
-        record.message,
-        "Trapping-Calls Test Gadget crashed and was turned off"
-    );
+    assert_eq!(record.message, "Turned the gadget off after it crashed");
     let field = |name: &str| {
         record
             .fields

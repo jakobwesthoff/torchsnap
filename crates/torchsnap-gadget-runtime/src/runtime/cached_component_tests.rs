@@ -701,7 +701,9 @@ fn a_corrupt_cache_writes_a_warn_record_about_the_gadget() {
     let records = written(&collector);
     let warn = records
         .iter()
-        .find(|r| r.level == Level::Warn && r.message.contains("corrupt compile cache"))
+        .find(|r| {
+            r.level == Level::Warn && r.message.contains("the compile cache entry is damaged")
+        })
         .unwrap_or_else(|| panic!("expected a warn record, got {records:#?}"));
     assert_eq!(warn.gadget.as_deref(), Some("minimal-gadget"));
     let done = records.last().expect("the compile record");

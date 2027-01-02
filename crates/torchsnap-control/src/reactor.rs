@@ -46,7 +46,8 @@ fn start_server(
         Ok(()) => Some(server),
         Err(e) => {
             log::error!(
-                "control: failed to open {}: {e}",
+                path:% = host.socket_path().display(), reason:% = e;
+                "Could not open the control socket {}: {e}",
                 host.socket_path().display()
             );
             None

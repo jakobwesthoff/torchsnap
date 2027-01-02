@@ -207,7 +207,9 @@ impl UpdateModel {
             }
             // The machine put the reason into the phase.
             Ok(InstallOutcome::Failed | InstallOutcome::NothingToInstall) => {}
-            Err(error) => log::error!("the update install did not finish: {error}"),
+            Err(error) => {
+                log::error!(reason:% = error; "Could not finish installing the update: {error}")
+            }
         })
         .detach();
     }
@@ -253,7 +255,7 @@ impl UpdateModel {
         let task = self.pool.run(cx, job);
         cx.spawn(async move |_, _| {
             if let Err(error) = task.await {
-                log::error!("the update {what} did not finish: {error}");
+                log::error!(step:% = what, reason:% = error; "Could not finish the update {what}: {error}");
             }
         })
         .detach();

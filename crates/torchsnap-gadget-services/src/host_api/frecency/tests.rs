@@ -570,13 +570,13 @@ fn a_usage_event_that_cannot_be_written_logs_both_statements() {
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(
         warnings[0]
-            .starts_with("frecency: record a usage event: execute SQL statement: no such table"),
+            .starts_with("Could not record a usage event: execute SQL statement: no such table"),
         "{}",
         warnings[0]
     );
     assert!(
         warnings[1]
-            .starts_with("frecency: prune the usage events: execute SQL statement: no such table"),
+            .starts_with("Could not trim the usage events: execute SQL statement: no such table"),
         "{}",
         warnings[1]
     );
@@ -597,12 +597,12 @@ fn scores_that_cannot_be_read_log_the_failed_query_and_read_as_zero() {
     assert!(for_gadget.is_empty());
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     for (warning, what) in warnings.iter().zip([
-        "read the events of the items",
-        "read the events of a gadget",
+        "read the usage events of the items",
+        "read the usage events of a gadget",
     ]) {
         assert!(
             warning.starts_with(&format!(
-                "frecency: {what}: prepare SQL query: no such table"
+                "Could not {what}: prepare SQL query: no such table"
             )),
             "{warning}"
         );

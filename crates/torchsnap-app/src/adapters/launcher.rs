@@ -193,11 +193,11 @@ fn read_limited(path: impl AsRef<Path>) -> Option<Vec<u8>> {
     let path = path.as_ref();
     let mut bytes = Vec::new();
     std::fs::File::open(path)
-        .inspect_err(|error| log::debug!("cannot open the icon file {}: {error}", path.display()))
+        .inspect_err(|error| log::debug!(path:% = path.display(), reason:% = error; "Could not open the icon file {}: {error}", path.display()))
         .ok()?
         .take(gadget_icon::MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
-        .inspect_err(|error| log::debug!("cannot read the icon file {}: {error}", path.display()))
+        .inspect_err(|error| log::debug!(path:% = path.display(), reason:% = error; "Could not read the icon file {}: {error}", path.display()))
         .ok()?;
     Some(bytes)
 }
@@ -216,7 +216,7 @@ fn gadget_asset_bytes(
     source
         .read_file_capped(path, gadget_icon::MAX_FILE_BYTES as u64)
         .inspect_err(|error| {
-            log::warn!("reading the icon file {path} of {gadget} failed: {error:#}");
+            log::warn!(gadget:% = gadget, path:% = path, reason:% = format_args!("{error:#}"); "Could not read the icon file {path}: {error:#}");
         })
         .ok()
 }
@@ -341,7 +341,7 @@ impl ViewHandle for CoreView {
         ) {
             Ok(_) => true,
             Err(refused) => {
-                log::debug!("the host did not open link {index} of {path}: {refused}");
+                log::debug!(index = index, path:% = path, reason:% = refused; "Did not open link {index} of {path}: {refused}");
                 false
             }
         }

@@ -104,8 +104,8 @@ fn a_panic_on_a_gadget_setting_is_logged_at_that_gadget() {
     assert_eq!(record.level, log::Level::Error);
     assert_eq!(
         record.message,
-        "settings: the gadget host panicked while handling \
-         `gadgets.clipboard.polling_interval`: gadget bug"
+        "Could not handle the change of `gadgets.clipboard.polling_interval`, \
+         as the gadget host panicked: gadget bug"
     );
     assert_eq!(record.gadget.as_deref(), Some("clipboard"));
 }
@@ -137,7 +137,7 @@ fn falling_behind_is_a_host_record() {
 
     let behind: Vec<_> = records
         .iter()
-        .filter(|record| record.message.contains("fell behind"))
+        .filter(|record| record.message.contains("after missing"))
         .collect();
     assert_eq!(behind.len(), 1, "{records:?}");
     assert_eq!(behind[0].gadget, None);

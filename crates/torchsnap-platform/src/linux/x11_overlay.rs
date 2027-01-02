@@ -76,7 +76,9 @@ impl OverlayWindow for X11Overlay {
     /// only gives the scale; the monitors come from the X server.
     fn work_area(&self, display: Option<Rect>) -> Option<Rect> {
         let screen = read_screen_geometry()
-            .inspect_err(|error| log::warn!("reading the X11 monitors failed: {error}"))
+            .inspect_err(
+                |error| log::warn!(reason:% = error; "Could not read the X11 monitors: {error}"),
+            )
             .ok()?;
         let area = work_area_under_pointer(&screen.monitors, screen.pointer, screen.desktop)?;
         let scale = scale_of(screen.width_in_pixels, display);

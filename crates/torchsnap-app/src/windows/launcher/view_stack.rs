@@ -96,7 +96,7 @@ pub fn show_with_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App
 fn open_shortcut_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
     let Some(handle) = session::launcher_window(cx) else {
         log::warn!(
-            "the view {} of {gadget} found no launcher window to show in",
+            gadget:% = gadget, view:% = request.view; "Could not show the view {}: there is no launcher window",
             request.view
         );
         return;

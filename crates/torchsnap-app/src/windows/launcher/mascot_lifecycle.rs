@@ -147,7 +147,7 @@ impl Global for MascotLifecycle {}
 /// export the launcher shows no mascot.
 pub fn init(store: Option<Arc<MascotStore>>, time_zones: Arc<TimezoneCoordinates>, cx: &mut App) {
     let Some(store) = store else {
-        log::warn!("no mascots: the export is not in the resources");
+        log::warn!("Could not show mascots: their export is not in the resources");
         return;
     };
     let models = models(cx);
@@ -174,7 +174,7 @@ pub(super) fn start(
     let data = match MascotData::load(&store) {
         Ok(data) => Arc::new(data),
         Err(error) => {
-            log::warn!("no mascots: {error:#}");
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not show mascots: {error:#}");
             return;
         }
     };
@@ -363,7 +363,7 @@ fn decode(
             decode_time,
         )),
         Err(error) => {
-            log::warn!("mascot {variant}: {error:#}");
+            log::warn!(variant:% = variant, reason:% = format_args!("{error:#}"); "Could not decode the mascot {variant}: {error:#}");
             None
         }
     }

@@ -281,7 +281,7 @@ pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
         .ok_or(ShellError::NotRegistered(id))?;
     let result = open(request, cx);
     if let Err(error) = &result {
-        log::warn!("{}", Chain(error));
+        log::warn!(reason:% = Chain(error); "Could not open the window: {}", Chain(error));
     }
     result
 }
@@ -431,7 +431,7 @@ fn finish_open<W: WindowSpec>(
 
     cx.update(|cx| {
         if let Err(error) = &outcome {
-            log::warn!("{}", Chain(error));
+            log::warn!(reason:% = Chain(error); "Could not open the window: {}", Chain(error));
         }
         // The request goes through `open` whatever the outcome: to the
         // open window as its reopen, or as a new open.
@@ -598,7 +598,7 @@ fn place_panel<W: WindowSpec>(
     let placed = match platform.overlay.place(raw, frame) {
         Ok(placed) => placed,
         Err(error) => {
-            log::warn!("{}", Chain(&error));
+            log::warn!(reason:% = Chain(&error); "Could not place the panel: {}", Chain(&error));
             return cx.update(|cx| {
                 if !is_open_window::<W>(handle, cx) {
                     return Err(ShellError::NotOpen(W::ID));
@@ -665,7 +665,7 @@ fn refit_panel<W: WindowSpec>(
         return;
     }
     if let Err(error) = place_panel(handle, platform, cx) {
-        log::warn!("{}", Chain(&error));
+        log::warn!(reason:% = Chain(&error); "Could not place the panel again: {}", Chain(&error));
     }
 }
 

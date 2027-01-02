@@ -35,7 +35,10 @@ fn log_unless_missing(action: &str, path: &Path, result: io::Result<()>) {
     if let Err(error) = result
         && error.kind() != io::ErrorKind::NotFound
     {
-        log::debug!("cannot {action} {}: {error}", path.display());
+        log::debug!(
+            action = action, path:% = path.display(), reason:% = error;
+            "Could not {action} {}: {error}", path.display()
+        );
     }
 }
 

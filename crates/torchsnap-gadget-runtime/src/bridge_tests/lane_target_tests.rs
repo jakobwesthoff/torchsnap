@@ -144,11 +144,11 @@ fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_re
         warned,
         [
             format!(
-                "Dropped 2 {} effect(s) of a background call: they have no meaning there",
+                "Dropped the {} effect of a background call, 2 in all: they have no meaning there",
                 Effect::CloseView.name()
             ),
             format!(
-                "Dropped 1 {} effect(s) of a background call: they have no meaning there",
+                "Dropped the {} effect of a background call, 1 in all: they have no meaning there",
                 Effect::Select("row".into()).name()
             ),
         ]
@@ -659,7 +659,7 @@ fn the_dropped_effects_of_a_view_call_are_one_record_per_kind() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "Dropped 2 dismiss effect(s) of a view's rebuild: they have no meaning there"
+        "Dropped the dismiss effect of a view's rebuild, 2 in all: they have no meaning there"
     );
     assert_eq!(records[0].op, Some(op));
     assert_eq!(records[0].threads, [session_thread(session.0)]);

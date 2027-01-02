@@ -388,7 +388,7 @@ fn dropped_effects_write_one_warn_per_kind_with_the_count() {
     let line = |count: i64, name: &str| {
         (
             format!(
-                "Dropped {count} {name} effect(s) of a background call: \
+                "Dropped the {name} effect of a background call, {count} in all: \
                  they have no meaning there"
             ),
             vec![

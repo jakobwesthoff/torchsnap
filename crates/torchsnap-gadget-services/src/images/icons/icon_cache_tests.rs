@@ -77,7 +77,7 @@ fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
         .collect();
     assert_eq!(debug.len(), 1, "{records:?}");
     assert!(
-        debug[0].starts_with("icon cache: remove an unused icon of weather: delete "),
+        debug[0].starts_with("Could not remove an unused icon from the cache: delete "),
         "{}",
         debug[0]
     );

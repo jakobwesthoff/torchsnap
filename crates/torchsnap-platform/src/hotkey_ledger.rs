@@ -128,7 +128,7 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
     /// show it as working. Any other key waits for `resume` to judge it.
     pub fn replace(&mut self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         for error in self.unregister_live() {
-            log::warn!("cannot unregister an old global shortcut: {error}");
+            log::warn!(reason:% = error; "Could not unregister an old global shortcut: {error}");
         }
         if self.paused {
             self.refused.retain(|refusal| {
@@ -238,7 +238,7 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
                     // failed (a media key whose event tap did not start),
                     // and then refuses it as registered for good.
                     if let Err(unregister) = self.registrar.unregister(binding.accelerator) {
-                        log::debug!("cannot unregister a refused global shortcut: {unregister}");
+                        log::debug!(reason:% = unregister; "Could not unregister a refused global shortcut: {unregister}");
                     }
                     let cause: crate::Cause = match error {
                         // The crate's text holds the debug form of the

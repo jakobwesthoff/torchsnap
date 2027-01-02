@@ -464,8 +464,9 @@ fn a_sleep_then_dismiss_in_a_call_without_user_events_is_dropped_with_a_record()
     assert_eq!(effects, [], "a sleep never lends a stamp");
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
-        rig.records().iter().any(|line| line
-            .contains("Dropped 1 dismiss effect(s) of a view's update without a user event")),
+        rig.records().iter().any(|line| line.contains(
+            "Dropped the dismiss effect of a view's update without a user event, 1 in all"
+        )),
         "{:?}",
         rig.records()
     );
@@ -531,7 +532,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
             && rig
                 .records()
                 .iter()
-                .any(|line| line.contains("Dropped 1 select effect(s)"))
+                .any(|line| line.contains("Dropped the select effect"))
     });
     let ViewMessage::Update { effects, .. } = answered else {
         unreachable!("matched above");

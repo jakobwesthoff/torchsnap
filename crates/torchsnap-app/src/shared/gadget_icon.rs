@@ -94,7 +94,7 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
 /// record for a file that fails one.
 pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
     if bytes.len() > MAX_FILE_BYTES {
-        log::warn!("an icon file of {} bytes is over the limit", bytes.len());
+        log::warn!(bytes = bytes.len(); "Refused an icon file of {} bytes, which is over the limit", bytes.len());
         return None;
     }
     let format = match image::guess_format(bytes) {
@@ -110,7 +110,7 @@ pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
             });
         }
         _ => {
-            log::warn!("an icon file is no PNG, WebP, ICO, JPEG, GIF or SVG image");
+            log::warn!("Refused an icon file that is no PNG, WebP, ICO, JPEG, GIF or SVG image");
             return None;
         }
     };
@@ -123,12 +123,12 @@ pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
     let (width, height) = match dimensions {
         Ok(dimensions) => dimensions,
         Err(error) => {
-            log::warn!("the header of an icon file is unreadable: {error}");
+            log::warn!(reason:% = error; "Could not read the header of an icon file: {error}");
             return None;
         }
     };
     if width > MAX_SIDE || height > MAX_SIDE {
-        log::warn!("an icon of {width}x{height} pixels is over the limit");
+        log::warn!(width = width, height = height; "Refused an icon of {width}x{height} pixels, which is over the limit");
         return None;
     }
     Some(IconBytes {

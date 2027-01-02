@@ -70,7 +70,7 @@ impl AppLookup for PlatformAppLookup {
         match self.applications.path_for_identifier(identifier) {
             Ok(path) => path.map(|path| path.to_string_lossy().into_owned()),
             Err(error) => {
-                log::debug!("cannot look up the application {identifier}: {error}");
+                log::debug!(application:% = identifier, reason:% = error; "Could not look up the application {identifier}: {error}");
                 None
             }
         }
@@ -141,7 +141,7 @@ impl PlatformSystemActions {
         }
         self.dark_mode
             .is_enabled()
-            .inspect_err(|error| log::warn!("{}", Chain(error)))
+            .inspect_err(|error| log::warn!(reason:% = Chain(error); "Could not read the dark mode: {}", Chain(error)))
             .ok()
     }
 
@@ -196,7 +196,7 @@ fn on_a_thread(
             // The launcher shows the cause. The operation is a name of our
             // code, which only the log needs.
             let outcome = work().map_err(|error| {
-                log::warn!("{}", Chain(&error));
+                log::warn!(task:% = name, reason:% = Chain(&error); "Could not run {name}: {}", Chain(&error));
                 wrap(error.into_cause())
             });
             torchsnap_base::best_effort::discard(
@@ -207,7 +207,7 @@ fn on_a_thread(
     // The closure that held the sender is gone with a failed spawn, so
     // the receiver reports that no answer comes.
     if let Err(error) = spawned {
-        log::error!("cannot start a thread for {}: {error}", name);
+        log::error!(task:% = name, reason:% = error; "Could not start a thread for {}: {error}", name);
     }
     receiver
 }

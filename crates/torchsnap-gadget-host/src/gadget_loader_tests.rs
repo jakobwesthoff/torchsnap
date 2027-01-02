@@ -442,13 +442,14 @@ fn a_gadget_that_does_not_run_here_is_skipped_with_an_info_record_and_no_failure
     let skipped: Vec<_> = collector
         .records()
         .into_iter()
-        .filter(|record| record.message.starts_with("Skipped minimal-gadget"))
+        .filter(|record| record.gadget.as_deref() == Some("minimal-gadget"))
+        .filter(|record| record.message.starts_with("Skipped version"))
         .collect();
     assert_eq!(skipped.len(), 1);
     assert_eq!(skipped[0].level, torchsnap_base::console::Level::Info);
     assert_eq!(
         skipped[0].message,
-        "Skipped minimal-gadget 0.0.0: it runs on macOS only"
+        "Skipped version 0.0.0 of the gadget: it runs on macOS only"
     );
 }
 
@@ -1465,6 +1466,6 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
     assert!(
         skipped[0]
             .message
-            .contains("already loaded from an earlier root")
+            .contains("registered from an earlier folder")
     );
 }

@@ -122,7 +122,7 @@ pub fn paths_from_urls(urls: &[String]) -> Vec<PathBuf> {
                 // Only the scheme is named: the rest of a URL can hold what a
                 // person typed, and a warning reaches the log file.
                 log::warn!(
-                    "ignored an opened URL that is not a file ({})",
+                    scheme:% = scheme_of(url); "Ignored an opened URL that is not a file ({})",
                     scheme_of(url)
                 );
                 None

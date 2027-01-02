@@ -96,7 +96,7 @@ impl MacSystemSettings {
                 Ok(None) => {}
                 // One broken extension must not hide the other panes.
                 Err(error) => {
-                    log::warn!("skipping settings extension {}: {error:#}", path.display());
+                    log::warn!(path:% = path.display(), reason:% = format_args!("{error:#}"); "Skipped the settings extension {}: {error:#}", path.display());
                 }
             }
         }
@@ -182,7 +182,7 @@ fn loctable_name(loctable_path: &Path, language: &str) -> Option<String> {
         Err(error) => {
             if loctable_path.exists() {
                 log::debug!(
-                    "the loctable {} is unreadable, falling back to the plist names: {error}",
+                    path:% = loctable_path.display(), reason:% = error; "Could not read the loctable {}, so used the plist names: {error}",
                     loctable_path.display()
                 );
             }

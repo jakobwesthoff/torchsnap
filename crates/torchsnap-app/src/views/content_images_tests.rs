@@ -258,15 +258,20 @@ fn bytes_that_are_no_picture_fail_once_with_a_warning(cx: &mut TestAppContext) {
         Some("failed")
     );
     assert_eq!(decodes.dispatched(), 1);
-    let warnings: Vec<&str> = records
+    let warned: Vec<_> = records
         .iter()
         .filter(|record| record.level == log::Level::Warn)
+        .collect();
+    let gadgets: Vec<&str> = warned.iter().map(|record| record.field("gadget")).collect();
+    assert_eq!(gadgets, ["notes"]);
+    let warnings: Vec<&str> = warned
+        .iter()
         .map(|record| record.message.as_str())
         .collect();
     assert_eq!(
         warnings,
         [
-            "a picture of the gadget notes is not drawn: the bytes are no PNG, WebP, ICO, JPEG, GIF or SVG picture"
+            "Could not draw a picture of the gadget: the bytes are no PNG, WebP, ICO, JPEG, GIF or SVG picture"
         ]
     );
 }

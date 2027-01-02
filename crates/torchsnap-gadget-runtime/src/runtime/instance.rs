@@ -309,7 +309,7 @@ impl WasmGadgetInstance {
                     Err(error) => torchsnap_base::record!(
                         state.console,
                         Warn,
-                        "gadget.cap.sql";
+                        "gadget.cap.sql", reason = format!("{error:#}");
                         "Could not roll back the SQL transaction the gadget left open: {error:#}"
                     ),
                 }
@@ -622,10 +622,6 @@ impl WasmGadgetInstance {
         self.exports.gadget_events.is_some()
     }
 
-    pub(crate) fn gadget_name(&self) -> &str {
-        self.console.gadget().unwrap_or("gadget")
-    }
-
     /// Take the store mutex for one guest call of `op`.
     ///
     /// The call's time limit starts here, once the mutex is held: the wait
@@ -873,25 +869,13 @@ impl WasmGadgetInstance {
             )
             .map_err(|trap| call.trapped(&op, "call the gadget's stats()", trap));
         drop(call);
+        op.field("item", item);
         match &result {
-            Ok(Ok(_)) => op.finish_at(
-                Level::Debug,
-                format!("{} answered stats for \"{item}\"", self.gadget_name()),
-            ),
-            Ok(Err(message)) => op.fail(
-                format!(
-                    "{} could not answer stats for \"{item}\"",
-                    self.gadget_name()
-                ),
-                message,
-            ),
-            Err(error) => op.fail(
-                format!(
-                    "{} could not answer stats for \"{item}\"",
-                    self.gadget_name()
-                ),
-                error,
-            ),
+            Ok(Ok(_)) => op.finish_at(Level::Debug, format!("Read the statistics \"{item}\"")),
+            Ok(Err(message)) => {
+                op.fail(format!("Could not read the statistics \"{item}\""), message)
+            }
+            Err(error) => op.fail(format!("Could not read the statistics \"{item}\""), error),
         }
         result
     }
@@ -1295,10 +1279,7 @@ impl WasmGadgetInstance {
                 Ok(Some(crate::bindings::lift_search_response(response)))
             }
             Err(error) => {
-                op.fail(
-                    format!("{} failed to answer a search", self.gadget_name()),
-                    &error,
-                );
+                op.fail("Could not answer the search", &error);
                 Err(error)
             }
         }

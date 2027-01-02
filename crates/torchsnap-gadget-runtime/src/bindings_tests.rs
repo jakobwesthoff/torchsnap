@@ -311,7 +311,7 @@ fn several_dropped_extensions_make_one_record_with_the_count_and_the_first_kind(
     let records = extension_records(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
     let message = &records[0].message;
-    assert!(message.contains("Dropped 3 effect(s)"), "{message}");
+    assert!(message.contains("this host does not know: 3,"), "{message}");
     assert!(message.contains("`a`"), "{message}");
     assert!(!message.contains("`b`"), "{message}");
 }

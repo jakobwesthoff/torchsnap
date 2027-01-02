@@ -269,7 +269,7 @@ fn a_failed_cache_write_logs_the_domain_and_the_cause() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
         warnings[0].starts_with(
-            "website metadata: cache the entry of example.test: execute SQL statement: no such table"
+            "Could not cache the website entry of example.test: execute SQL statement: no such table"
         ),
         "{}",
         warnings[0]
@@ -290,14 +290,14 @@ fn a_failed_eviction_logs_both_statements_and_has_no_favicon_keys() {
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(
         warnings[0].starts_with(
-            "website metadata: delete the expired entries: execute SQL statement: no such table"
+            "Could not delete the expired website entries: execute SQL statement: no such table"
         ),
         "{}",
         warnings[0]
     );
     assert!(
         warnings[1].starts_with(
-            "website metadata: list the favicon keys still in use: prepare SQL query: no such table"
+            "Could not list the favicon keys still in use: prepare SQL query: no such table"
         ),
         "{}",
         warnings[1]

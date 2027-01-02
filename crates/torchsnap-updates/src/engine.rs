@@ -213,8 +213,8 @@ impl FeedBackend {
         *known.entry(bundle.to_path_buf()).or_insert_with(|| {
             self.swap.volume_is_disk_image(bundle).unwrap_or_else(|error| {
                 log::warn!(
-                    thread = thread;
-                    "the volume of {} cannot be told from a disk image, so it counts as none: {}",
+                    thread = thread, path:% = bundle.display(), reason:% = Chain(&error);
+                    "Could not tell the volume of {} from a disk image, so it counts as none: {}",
                     bundle.display(),
                     Chain(&error)
                 );
@@ -245,8 +245,8 @@ impl FeedBackend {
                     .volume_is_read_only(bundle)
                     .unwrap_or_else(|error| {
                         log::warn!(
-                            thread = thread;
-                            "the volume of {} cannot be read, so it counts as writable: {}",
+                            thread = thread, path:% = bundle.display(), reason:% = Chain(&error);
+                            "Could not read the volume of {}, so it counts as writable: {}",
                             bundle.display(),
                             Chain(&error)
                         );
@@ -259,8 +259,8 @@ impl FeedBackend {
                     .bundle_is_writable(bundle)
                     .unwrap_or_else(|error| {
                         log::warn!(
-                            thread = thread;
-                            "the rights to {} cannot be read, so they count as given: {}",
+                            thread = thread, path:% = bundle.display(), reason:% = Chain(&error);
+                            "Could not read the rights to {}, so they count as given: {}",
                             bundle.display(),
                             Chain(&error)
                         );
@@ -270,8 +270,8 @@ impl FeedBackend {
             || {
                 self.swap.volume_can_swap(bundle).unwrap_or_else(|error| {
                     log::warn!(
-                        thread = thread;
-                        "the volume of {} cannot be asked about the swap, so it counts as able: {}",
+                        thread = thread, path:% = bundle.display(), reason:% = Chain(&error);
+                        "Could not ask the volume of {} about the swap, so it counts as able: {}",
                         bundle.display(),
                         Chain(&error)
                     );
@@ -386,8 +386,8 @@ impl UpdateBackend for FeedBackend {
             })?
             .body;
         log::info!(
-            thread = thread.as_str();
-            "downloaded the update archive of {} bytes", archive.len()
+            thread = thread.as_str(), version:% = version, bytes = archive.len();
+            "Downloaded the update archive of {} bytes", archive.len()
         );
         progress(Progress::Verifying);
         verify::verify_archive(&archive, &target.signature, &self.public_key, &version)
@@ -428,8 +428,8 @@ impl UpdateBackend for FeedBackend {
                 other => InstallError::Replace(Box::new(other)),
             })?;
         log::info!(
-            thread = thread.as_str();
-            "installed version {version} at {}", bundle.display()
+            thread = thread.as_str(), version:% = version, path:% = bundle.display();
+            "Installed version {version} at {}", bundle.display()
         );
         Ok(())
     }

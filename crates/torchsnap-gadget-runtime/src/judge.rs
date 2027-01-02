@@ -76,7 +76,7 @@ impl Dropped {
                 "gadget.effect",
                 effect = *name,
                 count = *count as u64;
-                "Dropped {count} {name} effect(s) of {call}: {why}"
+                "Dropped the {name} effect of {call}, {count} in all: {why}"
             );
         }
     }

@@ -182,7 +182,7 @@ fn open_store_in(
         open_settings_or_recover(&dirs.app_config_dir).context("open the settings store")?;
     if let Some(recovered) = &recovered {
         log::warn!(
-            "settings.json was damaged ({}); it was moved to {} and the settings start on their defaults",
+            reason:% = recovered.error, path:% = recovered.moved_to.display(); "Moved the damaged settings.json to {1} and started on the default settings: {0}",
             recovered.error,
             recovered.moved_to.display()
         );
@@ -373,7 +373,7 @@ pub fn start(
         &context,
         torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     ) {
-        log::error!("gadgets failed to load: {error:#}");
+        log::error!(reason:% = format_args!("{error:#}"); "Could not load the gadgets: {error:#}");
     }
     host.initialize_and_start();
     let host = Arc::new(host);

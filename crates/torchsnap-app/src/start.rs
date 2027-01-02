@@ -177,7 +177,7 @@ impl StartSteps for AppStart {
                 true
             }
             Err(error) => {
-                log::error!("the core did not start: {error:#}");
+                log::error!(reason:% = format_args!("{error:#}"); "Could not start the core: {error:#}");
                 self.failure = Some(failure_line(&error));
                 false
             }
@@ -332,12 +332,12 @@ fn report_failed_start(
     match alerts {
         Some(alerts) => {
             if let Err(error) = alerts.show(alert) {
-                log::warn!("the start failure could not be shown: {}", Chain(&error));
+                log::warn!(reason:% = Chain(&error); "Could not show the start failure: {}", Chain(&error));
                 flush();
             }
         }
         None => {
-            log::warn!("the start failure could not be shown: no alert service");
+            log::warn!("Could not show the start failure: there is no alert service");
             flush();
         }
     }

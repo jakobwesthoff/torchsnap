@@ -88,7 +88,7 @@ pub fn check_context(platform: &Platform) -> CheckContext {
             // A Mac whose version cannot be read must not be told that no
             // release fits it, so it counts as newer than any `min_macos`.
             log::warn!(
-                "the macOS version is unknown, updates are not held back: {}",
+                reason:% = Chain(&error); "Could not read the macOS version, so updates are not held back: {}",
                 Chain(&error)
             );
             (u32::MAX, 0, 0)

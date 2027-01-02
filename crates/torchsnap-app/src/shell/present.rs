@@ -96,7 +96,7 @@ pub fn call_native(
     match call(platform, handle) {
         Ok(()) => true,
         Err(error) => {
-            log::warn!("{}", Chain(&error));
+            log::warn!(reason:% = Chain(&error); "Could not call the native window: {}", Chain(&error));
             false
         }
     }

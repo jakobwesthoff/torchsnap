@@ -131,7 +131,7 @@ impl Drop for SpawnDirs {
                 self.console,
                 Warn,
                 "gadget.cap.command",
-                path = self.root;
+                path = self.root, reason = e.to_string();
                 "Could not remove the spawn directory \"{}\": {e}",
                 self.root.display()
             );

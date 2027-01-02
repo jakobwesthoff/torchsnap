@@ -245,8 +245,8 @@ pub(super) fn emit_command_audit(
     // A failed call says why in its message. The fields, `argv` included,
     // go to the console and the log file as they are.
     let message = match &error {
-        Some(error) => format!("{binary} {status_label}: {error}"),
-        None => format!("ran {binary}"),
+        Some(error) => format!("Could not run {binary}, {status_label}: {error}"),
+        None => format!("Ran {binary}"),
     };
     let mut fields = vec![
         ("binary".to_string(), Value::Text(binary.to_string())),

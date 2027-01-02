@@ -770,7 +770,7 @@ impl Launcher {
         let session = match opened {
             Ok(session) => session,
             Err(refused) => {
-                log::warn!("the view {view} of {gadget} did not open: {refused:?}");
+                log::warn!(gadget:% = gadget, view:% = view, reason:? = refused; "Could not open the view {view}: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let line = FooterLine::from_gadget(
                     &name,
@@ -1128,7 +1128,7 @@ impl Launcher {
         };
         if !open.session.dismiss(version, path, activation) {
             log::debug!(
-                "the host dropped the dismiss of {path} in view session {}",
+                path:% = path, thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, session.0).to_string().as_str(); "Dropped the dismiss of {path} in open view {}",
                 session.0
             );
         }
@@ -1205,7 +1205,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id() == id) else {
-            log::debug!("dropped a message of the closed view session {}", id.0);
+            log::debug!(thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped a message of the closed view {}", id.0);
             return;
         };
         let gadget = open.session.gadget().clone();
@@ -1358,7 +1358,7 @@ impl Launcher {
         for effect in effects {
             let Some(open) = self.view.as_ref().filter(|open| open.session.id() == id) else {
                 log::debug!(
-                    "dropped the {} of the closed view session {}",
+                    effect = effect.name(), thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped the {} effect of the closed view {}",
                     effect.name(),
                     id.0
                 );
@@ -1408,7 +1408,7 @@ impl Launcher {
                     );
                 }
                 other => log::debug!(
-                    "dropped the {} of {gadget}'s view: the user did something since",
+                    gadget:% = gadget, effect = other.name(); "Dropped the {} effect of a view: the user did something since",
                     other.name()
                 ),
             }
@@ -1441,7 +1441,9 @@ impl Launcher {
                 self.input
                     .update(cx, |input, cx| input.set_text("", window, cx));
             }
-            other => log::debug!("dropped a view's close to {other:?}: the user moved on"),
+            other => {
+                log::debug!(to:? = other; "Dropped a view's close to {other:?}: the user moved on")
+            }
         }
     }
 
@@ -1478,7 +1480,7 @@ impl Launcher {
         let stop = target.stop_key_path.as_deref();
         if !open.keyboard.keyboard.select_key(stop, &target.key) {
             log::debug!(
-                "a view's select named {} in {stop:?}, which it does not show",
+                key:% = target.key, stop:? = stop; "Could not select {} in {stop:?}: the view does not show it",
                 target.key
             );
             return;
@@ -1597,7 +1599,7 @@ impl Launcher {
             .activate(version, ui_tree_path, slot, activation);
         if !ran {
             log::debug!(
-                "the host dropped the activation of {ui_tree_path} in view session {}",
+                path:% = ui_tree_path, thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped the activation of {ui_tree_path} in open view {}",
                 id.0
             );
         }
@@ -1644,7 +1646,7 @@ impl Launcher {
         };
         if !open.session.open_link(version, path, index, activation) {
             log::debug!(
-                "the host did not open link {index} of {path} in view session {}",
+                index = index, path:% = path, thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, open.session.id().0).to_string().as_str(); "Did not open link {index} of {path} in open view {}",
                 open.session.id().0
             );
         }

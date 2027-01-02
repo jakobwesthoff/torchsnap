@@ -1218,7 +1218,8 @@ impl Drop for GuestDatabase {
             .recv_timeout(CLOSE_TIMEOUT);
         if matches!(exited, Err(mpsc::RecvTimeoutError::Timeout)) {
             log::warn!(
-                "a gadget's database did not close within {} ms; its thread is left to end",
+                waited_ms = CLOSE_TIMEOUT.as_millis() as u64;
+                "Stopped waiting for a gadget's database to close after {} ms; its thread ends on its own",
                 CLOSE_TIMEOUT.as_millis()
             );
         }

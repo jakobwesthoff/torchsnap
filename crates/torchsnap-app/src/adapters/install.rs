@@ -98,7 +98,7 @@ impl ProvenanceSource for PlatformProvenance {
             referrer_url,
             downloaded_by,
         } = self.downloads.origin(archive).unwrap_or_else(|error| {
-            log::debug!("cannot read where {} came from: {error}", archive.display());
+            log::debug!(path:% = archive.display(), reason:% = error; "Could not read where {} came from: {error}", archive.display());
             None
         })?;
         Some(Provenance {
@@ -136,21 +136,25 @@ pub fn run_startup(
     let paths = InstallPaths::new(app_data_dir, app_cache_dir);
     match process_uninstall_markers(&paths, settings) {
         Ok(removed) if !removed.is_empty() => {
-            log::info!("finished the uninstall of {}", removed.join(", "));
+            log::info!(gadgets = removed.join(", ").as_str(); "Removed the files of the uninstalled gadgets {}", removed.join(", "));
         }
         Ok(_) => {}
-        Err(error) => log::warn!("failed to finish an uninstall: {error:#}"),
+        Err(error) => {
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not finish an uninstall: {error:#}")
+        }
     }
     match move_renamed_gadgets(&paths, settings) {
         Ok(moved) if !moved.is_empty() => {
             let moved: Vec<&str> = moved.iter().map(GadgetId::as_str).collect();
             log::info!(
-                "moved the state of the renamed gadgets {}",
+                gadgets = moved.join(", ").as_str(); "Moved the data of the renamed gadgets {} to their new ids",
                 moved.join(", ")
             );
         }
         Ok(_) => {}
-        Err(error) => log::warn!("failed to move the state of a renamed gadget: {error:#}"),
+        Err(error) => {
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not move the data of a renamed gadget: {error:#}")
+        }
     }
     // After the move, which brings a history under an old id to the new one.
     match delete_native_clipboard_history(&paths) {
@@ -159,14 +163,16 @@ pub fn run_startup(
             "Deleted the clipboard history of earlier versions: the Clipboard gadget now keeps its own"
         ),
         Ok(false) => {}
-        Err(error) => log::warn!("failed to delete the old clipboard history: {error:#}"),
+        Err(error) => {
+            log::warn!(reason:% = format_args!("{error:#}"); "Could not delete the clipboard history of earlier versions: {error:#}")
+        }
     }
     let reopen_settings = take_reopen_marker(&paths).unwrap_or_else(|error| {
-        log::warn!("failed to take the reopen marker: {error:#}");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not read the note that Settings opens again: {error:#}");
         false
     });
     if let Err(error) = StagingArea::new(app_cache_dir.join(STAGING_DIR)).sweep() {
-        log::warn!("failed to clear the install staging directory: {error:#}");
+        log::warn!(reason:% = format_args!("{error:#}"); "Could not clear the install staging directory: {error:#}");
     }
     Startup { reopen_settings }
 }

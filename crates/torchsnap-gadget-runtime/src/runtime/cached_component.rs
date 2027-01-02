@@ -229,8 +229,11 @@ impl CachedComponent {
                     self.console.write(
                         Level::Warn,
                         "gadget.compile",
-                        format!("corrupt compile cache, recompiling: {e:#}"),
-                        Vec::new(),
+                        format!("Compiling again, as the compile cache entry is damaged: {e:#}"),
+                        vec![(
+                            "reason".to_string(),
+                            torchsnap_base::console::Value::Text(format!("{e:#}")),
+                        )],
                         None,
                     );
                     torchsnap_base::best_effort::remove_file(&cache_path);
@@ -380,7 +383,7 @@ fn prune_stale_entries(cache_dir: &Path, keep_filename: &str, console: &Log) {
             console.write(
                 Level::Warn,
                 "gadget.compile",
-                format!("failed to prune stale cache entry `{name_str}`: {e}"),
+                format!("Could not remove the outdated compile cache entry `{name_str}`: {e}"),
                 vec![(
                     "entry".to_string(),
                     torchsnap_base::console::Value::Text(name_str.to_string()),

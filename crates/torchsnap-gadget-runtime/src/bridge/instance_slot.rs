@@ -375,8 +375,7 @@ impl InstanceSlot {
                 "gadget.crash",
                 cause = cause,
                 trap = trap;
-                "{} crashed and was turned off",
-                self.gadget_name
+                "Turned the gadget off after it crashed"
             );
         } else {
             torchsnap_base::record!(
@@ -385,8 +384,7 @@ impl InstanceSlot {
                 "gadget.crash",
                 cause = cause,
                 trap = trap;
-                "{} crashed",
-                self.gadget_name
+                "Noticed a crash of the gadget"
             );
         }
         true

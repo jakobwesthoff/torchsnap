@@ -166,7 +166,7 @@ fn a_failed_list_reaches_the_gadget_in_the_hosts_words_and_is_recorded() {
     assert!(
         failures(&harness.collector, TARGET)
             .iter()
-            .any(|record| record.message == "listing the application kind failed: no folders")
+            .any(|record| record.message == "Could not list the application kind: no folders")
     );
 }
 

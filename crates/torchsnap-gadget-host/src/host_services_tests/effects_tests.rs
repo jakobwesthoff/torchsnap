@@ -138,7 +138,11 @@ fn running_a_row_in_the_prefix_of_the_views_warns_that_it_is_not_recorded() {
 
     let warns: Vec<_> = records
         .iter()
-        .filter(|record| record.message.contains("not recorded for frecency"))
+        .filter(|record| {
+            record
+                .message
+                .contains("Did not record the use of the entry")
+        })
         .collect();
     assert_eq!(warns.len(), 1, "{records:#?}");
     assert_eq!(warns[0].level, torchsnap_base::console::Level::Warn);
@@ -152,9 +156,9 @@ fn opening_the_settings_of_a_row_in_the_prefix_of_the_views_warns_of_nothing() {
     let records = records_of_executing("view:picker:a", Slot::OpenSettings);
 
     assert!(
-        records
-            .iter()
-            .all(|record| !record.message.contains("not recorded for frecency")),
+        records.iter().all(|record| !record
+            .message
+            .contains("Did not record the use of the entry")),
         "{records:#?}"
     );
 }
@@ -178,7 +182,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(
-        records[0].message.contains("'missing'"),
+        records[0].message.contains("the entry missing "),
         "{}",
         records[0].message
     );
@@ -368,4 +372,56 @@ fn the_drop_records_of_a_result_action_join_the_operation_of_the_call_that_answe
         .collect();
     assert_eq!(drops.len(), 1, "{drops:?}");
     assert_eq!(drops[0].op, op);
+}
+
+// A key of a row can be the address the row opens, so a record that names
+// the entry must leave out what may be a token.
+
+const KEY_WITH_TOKEN: &str = "https://torchsnap.app/?token=secret";
+
+/// The record that starts with `start` names the address of the entry and
+/// not its query.
+fn assert_names_the_entry_without_the_query(
+    records: &[Arc<torchsnap_base::console::Record>],
+    start: &str,
+) {
+    let record = records
+        .iter()
+        .find(|record| record.message.starts_with(start))
+        .unwrap_or_else(|| panic!("no record starts with {start}: {records:#?}"));
+    assert!(
+        record.message.contains("https://torchsnap.app/"),
+        "{}",
+        record.message
+    );
+    assert!(!format!("{record:?}").contains("secret"), "{record:?}");
+}
+
+#[test]
+fn the_record_of_a_use_not_recorded_leaves_out_the_query_of_the_entry() {
+    let records = records_of_executing(&format!("view:{KEY_WITH_TOKEN}"), Slot::Primary);
+
+    assert_names_the_entry_without_the_query(&records, "Did not record the use of the entry ");
+}
+
+#[test]
+fn the_record_of_a_slot_without_an_action_leaves_out_the_query_of_the_entry() {
+    let records = records_of_executing(KEY_WITH_TOKEN, Slot::Delete);
+
+    assert_names_the_entry_without_the_query(&records, "Ran nothing: the entry ");
+}
+
+#[test]
+fn the_record_of_an_entry_that_is_gone_leaves_out_the_query_of_its_key() {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+
+    fixture
+        .host
+        .execute(&address("gadget-a", KEY_WITH_TOKEN), Slot::Primary, None)
+        .expect("executes");
+
+    assert_names_the_entry_without_the_query(&collector.records(), "Ran nothing: the entry ");
 }

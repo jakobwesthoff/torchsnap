@@ -44,7 +44,7 @@ impl BundleSwap for PlatformBundleSwap {
         // executable) is for the log; the window only needs to know the
         // copy is not an installed app.
         self.installer.locate().map_err(|error| {
-            log::debug!("the running copy is not in a bundle: {}", Chain(&error));
+            log::debug!(reason:% = Chain(&error); "Found the running copy outside a bundle: {}", Chain(&error));
             SwapError::NotInBundle
         })
     }

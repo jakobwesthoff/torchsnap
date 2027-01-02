@@ -36,12 +36,12 @@ pub fn spawn(session: &LinuxSession) -> Watched<String> {
         .name("torchsnap-icon-theme".into())
         .spawn(move || {
             if let Err(error) = async_io::block_on(follow(&address, &setter)) {
-                log::info!("the icon theme stays {FALLBACK_THEME}: {error:#}");
+                log::info!(theme = FALLBACK_THEME, reason:% = format_args!("{error:#}"); "Kept the icon theme {FALLBACK_THEME}: {error:#}");
                 setter.unavailable();
             }
         });
     if let Err(error) = spawned {
-        log::warn!("cannot start the thread that reads the icon theme: {error}");
+        log::warn!(reason:% = error; "Could not start the thread that reads the icon theme: {error}");
     }
     theme
 }
@@ -73,10 +73,12 @@ async fn follow(address: &str, setter: &WatchedSetter<String>) -> anyhow::Result
     while let Some(change) = changes.next().await {
         match change {
             Ok(theme) => setter.deliver(theme),
-            Err(error) => log::warn!("the portal sent an icon theme that is no text: {error}"),
+            Err(error) => {
+                log::warn!(reason:% = error; "Ignored an icon theme of the portal that is no text: {error}")
+            }
         }
     }
-    log::debug!("the portal stopped sending icon theme changes");
+    log::debug!("Stopped following the icon theme: the portal stopped sending changes");
     Ok(())
 }
 

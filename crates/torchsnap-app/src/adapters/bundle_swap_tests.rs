@@ -48,7 +48,7 @@ fn a_failed_locate_logs_why_the_copy_is_not_in_a_bundle() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
         records[0].message,
-        "the running copy is not in a bundle: \
+        "Found the running copy outside a bundle: \
              BundleInstaller::locate failed: not inside an app bundle"
     );
 }
