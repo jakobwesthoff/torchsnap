@@ -7,7 +7,6 @@
 use crate::GadgetHost;
 use crate::lifecycle::GadgetSlot;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, PrefixClaim};
 
@@ -118,7 +117,7 @@ fn prefix_owners(
     let rank = |index: usize| {
         let slot = &slots[index];
         let bundled = slot.is_bundled();
-        let order = match slot.start_order.load(Ordering::SeqCst) {
+        let order = match slot.start_order() {
             0 => u64::MAX,
             order => order,
         };
@@ -128,7 +127,7 @@ fn prefix_owners(
     let mut owners: std::collections::BTreeMap<String, (usize, PrefixTarget)> =
         std::collections::BTreeMap::new();
     for (index, slot) in slots.iter().enumerate() {
-        if !slot.is_active() {
+        if !slot.is_enabled() {
             continue;
         }
         for (prefix, target) in claimed_prefixes(slot) {
@@ -149,7 +148,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
     let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
         return Vec::new();
     };
-    if !slots[own].is_active() {
+    if !slots[own].is_enabled() {
         return Vec::new();
     }
     let owners = prefix_owners(slots);

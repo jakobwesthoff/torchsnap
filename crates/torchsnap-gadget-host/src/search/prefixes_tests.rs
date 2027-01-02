@@ -7,7 +7,6 @@ use crate::lifecycle::GadgetSlot;
 use crate::search::prefixes::{find_prefix_match, prefix_claims, route_of};
 use crate::test_support::mock_gadget::{MockGadget, gadget_slots, test_slot};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
@@ -108,8 +107,8 @@ fn of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix() {
         kind_slot("later", &["!"], GadgetSourceKind::User),
         kind_slot("earlier", &["!"], GadgetSourceKind::User),
     ];
-    slots[1].start_order.store(1, Ordering::SeqCst);
-    slots[0].start_order.store(2, Ordering::SeqCst);
+    slots[1].mark_start_order(1);
+    slots[0].mark_start_order(2);
 
     let (gadget, _) = find_prefix_match(&slots, "!x").expect("someone owns it");
 
@@ -221,7 +220,7 @@ fn a_disabled_gadget_routes_no_view() {
         &[("list", Some("v "))],
         GadgetSourceKind::User,
     )];
-    slots[0].enabled.store(false, Ordering::SeqCst);
+    slots[0].mark_enabled(false);
 
     assert_eq!(route_of(&slots, "v milk"), Route::Plain);
 }
@@ -258,8 +257,8 @@ fn two_gadgets_with_one_view_prefix_route_to_the_one_enabled_first() {
         view_slot("later", &[], &[("a", Some("!"))], GadgetSourceKind::User),
         view_slot("earlier", &[], &[("b", Some("!"))], GadgetSourceKind::User),
     ];
-    slots[1].start_order.store(1, Ordering::SeqCst);
-    slots[0].start_order.store(2, Ordering::SeqCst);
+    slots[1].mark_start_order(1);
+    slots[0].mark_start_order(2);
 
     assert_eq!(route_of(&slots, "!x"), view_route("earlier", "b", "!"));
     assert_eq!(
@@ -328,7 +327,7 @@ fn the_loser_of_a_prefix_lists_it_with_the_gadget_that_owns_it() {
 #[test]
 fn a_gadget_that_is_off_or_unknown_lists_no_prefixes() {
     let slots = vec![kind_slot("calc", &["="], GadgetSourceKind::System)];
-    slots[0].enabled.store(false, Ordering::SeqCst);
+    slots[0].mark_enabled(false);
 
     assert!(claims(&slots, "calc").is_empty());
     assert!(claims(&slots, "nobody").is_empty());

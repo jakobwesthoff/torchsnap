@@ -375,7 +375,7 @@ impl GadgetHost {
             return;
         }
         let Some(gadget) = self
-            .active_slot(gadget_id)
+            .enabled_slot(gadget_id)
             .map(|slot| Arc::clone(&slot.gadget))
         else {
             return;

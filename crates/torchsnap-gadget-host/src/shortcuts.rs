@@ -310,7 +310,7 @@ impl GadgetHost {
             target: ShortcutTarget::Launcher,
         }];
 
-        for slot in self.slots.iter().filter(|slot| slot.is_active()) {
+        for slot in self.slots.iter().filter(|slot| slot.is_enabled()) {
             let gadget_id = slot.gadget.id().clone();
             for decl in slot.gadget.shortcuts() {
                 let settings_key = gadget_setting_key(&gadget_id, &decl.settings_key);
@@ -341,7 +341,7 @@ impl GadgetHost {
         let declaring = self
             .slots
             .iter()
-            .filter(|slot| slot.is_active() && slot.gadget.id().as_str() == gadget_id)
+            .filter(|slot| slot.is_enabled() && slot.gadget.id().as_str() == gadget_id)
             .find(|slot| {
                 let declared = slot.gadget.shortcuts();
                 declared.iter().any(|shortcut| shortcut.id == shortcut_id)

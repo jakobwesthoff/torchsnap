@@ -357,7 +357,7 @@ pub(crate) fn fixture_logging_to(gadget: RecordingGadget, active: bool, console:
         },
     )
     .expect("the gadget is there already");
-    slot.enabled.store(active, Ordering::SeqCst);
+    slot.mark_enabled(active);
     Fixture {
         slot: Arc::new(slot),
         gadget,
@@ -371,7 +371,7 @@ pub(crate) fn fixture_logging_to(gadget: RecordingGadget, active: bool, console:
 impl Fixture {
     /// The gadget started earlier: its `enable()` returned.
     pub(crate) fn already_running(self) -> Self {
-        self.slot.running.store(true, Ordering::SeqCst);
+        self.slot.mark_running();
         self
     }
 

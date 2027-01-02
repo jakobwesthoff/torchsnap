@@ -20,7 +20,7 @@ impl GadgetHost {
         let gadgets: Vec<Arc<dyn Gadget>> = self
             .slots
             .iter()
-            .filter(|s| s.is_active())
+            .filter(|s| s.is_enabled())
             .map(|s| Arc::clone(&s.gadget))
             .collect();
         let frecency = self.frecency.clone();

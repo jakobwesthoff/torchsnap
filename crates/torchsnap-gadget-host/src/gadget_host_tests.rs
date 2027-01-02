@@ -8,7 +8,6 @@ use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::recording_gadget::wait_until;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -133,8 +132,8 @@ fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> Ga
         Arc::new(MockGadget::new("app-torchsnap-calculator").with_prefixes(&["="])),
         GadgetSourceKind::Dev,
     );
-    fixture.host.slots[0].start_order.store(1, Ordering::SeqCst);
-    fixture.host.slots[1].start_order.store(2, Ordering::SeqCst);
+    fixture.host.slots[0].mark_start_order(1);
+    fixture.host.slots[1].mark_start_order(2);
     fixture
         .host
         .set_bundled_dev_ids(listed.iter().map(|id| gid(id)).collect());
@@ -221,7 +220,7 @@ fn the_start_switches_on_the_gadgets_the_user_cannot_turn_off_and_no_other() {
     let active: Vec<_> = host
         .slots
         .iter()
-        .filter(|slot| slot.is_active())
+        .filter(|slot| slot.is_enabled())
         .map(|slot| slot.gadget.id().to_string())
         .collect();
     assert_eq!(active, ["fixed"]);

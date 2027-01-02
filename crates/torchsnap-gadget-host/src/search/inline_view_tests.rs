@@ -284,7 +284,7 @@ fn inline_host(
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     for slot in &host.slots {
-        slot.running.store(true, Ordering::SeqCst);
+        slot.mark_running();
     }
     let host = TestHost {
         host,
@@ -340,7 +340,7 @@ fn lines_while_a_slow_gadget_answers(quick: MockGadget) -> Vec<String> {
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     for slot in &host.slots {
-        slot.running.store(true, Ordering::SeqCst);
+        slot.mark_running();
     }
     let (entered, release) = slow.hold_next_search();
     let (sink, received, arrived) = collecting_sink();
@@ -606,7 +606,7 @@ fn running_an_action_of_an_inline_view_is_recorded_by_its_key() {
     );
     *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
     fixture.host.initialize();
-    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    fixture.host.slots[0].mark_running();
     let host = Arc::new(fixture.host);
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");

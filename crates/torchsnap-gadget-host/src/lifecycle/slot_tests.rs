@@ -282,7 +282,7 @@ fn switching_a_running_gadget_off_stops_it_and_signals_the_shortcut_reactor() {
     f.slot.submit(SlotChange::Enabled, json!(false));
 
     assert_eq!(f.disables(), 1);
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(f.take_shortcut_signals(), 1);
 }
 
@@ -293,7 +293,7 @@ fn switching_a_stopped_gadget_on_starts_it_and_signals_the_shortcut_reactor() {
     f.slot.submit(SlotChange::Enabled, json!(true));
 
     assert_eq!(f.enables(), 1);
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
     assert_eq!(f.take_shortcut_signals(), 1);
 }
 
@@ -304,7 +304,7 @@ fn an_enabled_value_that_is_not_a_bool_counts_as_on() {
     f.slot.submit(SlotChange::Enabled, json!("yes"));
 
     assert_eq!(f.enables(), 1);
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn a_failed_start_is_recorded_with_the_hosts_failures() {
 
     f.slot.submit(SlotChange::Enabled, json!(true));
 
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(
         f.status
             .enable_failures()
@@ -393,7 +393,7 @@ fn a_switch_off_while_the_gadget_starts_stops_it_afterwards() {
 
     assert_eq!(f.enables(), 1);
     assert_eq!(f.disables(), 1);
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
 }
 
 /// Why the gadget of `f` does not run, as its status says it.
@@ -477,7 +477,7 @@ fn a_retry_that_lands_while_a_setting_is_delivered_starts_the_gadget() {
     drainer.join().expect("the drainer finishes");
 
     assert_eq!(f.enables(), 1);
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
     assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
 }
 
@@ -493,7 +493,7 @@ fn a_switch_off_that_lands_while_a_setting_is_delivered_stops_the_gadget() {
     drainer.join().expect("the drainer finishes");
 
     assert_eq!(f.disables(), 1);
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
 }
 
@@ -508,7 +508,7 @@ fn a_gadget_setting_named_like_the_switch_stays_a_setting() {
     control.release();
     drainer.join().expect("the drainer finishes");
 
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
     assert_eq!(f.disables(), 0);
     assert_eq!(
         f.setting_changes(),
@@ -597,7 +597,7 @@ fn a_failed_start_is_recorded_and_signals_the_reactor() {
 
     f.slot.start();
 
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(f.status.enable_failures().len(), 1);
     assert_eq!(f.take_shortcut_signals(), 1);
 }

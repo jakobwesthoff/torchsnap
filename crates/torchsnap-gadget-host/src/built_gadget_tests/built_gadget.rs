@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 use crate::GadgetHost;
 use crate::test_support::host_fixture::*;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_base::console::Level;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
@@ -121,7 +120,7 @@ fn wait_until_started(host: &GadgetHost, gadget: Built) {
         .find(|slot| slot.gadget.id() == &id)
         .expect("the gadget is registered");
     let started = Instant::now();
-    while !slot.running.load(Ordering::SeqCst) {
+    while !slot.is_running() {
         if let Some(reason) = host.status.enable_failures().get(gadget.id) {
             panic!(
                 "{id} did not start: {reason}. Its build may be older than the host. \

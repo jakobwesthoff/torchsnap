@@ -344,7 +344,7 @@ pub(crate) fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
         .map(|p| {
             let enabled = p.enabled;
             let slot = test_slot(Arc::new(p), GadgetSourceKind::System);
-            slot.enabled.store(enabled, Ordering::Relaxed);
+            slot.mark_enabled(enabled);
             slot
         })
         .collect()

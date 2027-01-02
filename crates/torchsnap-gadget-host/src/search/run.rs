@@ -67,7 +67,7 @@ impl GadgetHost {
         }
 
         if let Some((gadget, prefix)) = find_prefix_match(&self.slots, query) {
-            // Note: prefix match already checked is_active() internally
+            // Note: prefix match already checked is_enabled() internally
             let stripped = query[prefix.len()..].to_string();
             let source = gadget.id().clone();
             let prefix_owned = prefix;
@@ -178,7 +178,7 @@ impl GadgetHost {
             // A gadget that answers only through its prefixes and views
             // takes no part in the search without a prefix: it gets no
             // call, and nothing waits for it.
-            if !slot.is_active() || !slot.gadget.answers_root_query() {
+            if !slot.is_enabled() || !slot.gadget.answers_root_query() {
                 continue;
             }
 

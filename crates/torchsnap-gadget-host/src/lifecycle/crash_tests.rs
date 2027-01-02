@@ -25,7 +25,7 @@ fn the_first_three_crashes_ask_for_a_restart() {
         f.restart();
     }
 
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
     assert_eq!(f.enables(), 3);
     assert_eq!(f.disables(), 0, "a crashed instance is already gone");
     assert!(f.status.crashes().is_empty(), "no notice");
@@ -42,7 +42,7 @@ fn crashes_older_than_an_hour_do_not_count() {
     assert!(!f.crash_answer("unreachable"));
 
     f.restart();
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn turning_the_gadget_on_again_starts_the_count_of_crashes_at_zero() {
     assert!(!f.crash_answer("unreachable"), "it is started again");
 
     f.restart();
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn a_gadget_turned_off_before_its_restart_stays_off() {
 
     assert_eq!(f.enables(), 0);
     assert_eq!(f.disables(), 0);
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn a_restart_that_fails_shows_as_a_failed_start() {
 
     f.restart();
 
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(f.status.enable_failures().len(), 1);
     assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
 }
@@ -174,7 +174,7 @@ fn a_fourth_crash_within_the_hour_turns_the_gadget_off() {
 
     f.crash("call the gadget's search(): wasm trap: unreachable");
 
-    assert!(!f.slot.is_active());
+    assert!(!f.slot.is_enabled());
     assert_eq!(
         f.status.crashes().get("recorder").map(String::as_str),
         Some("call the gadget's search(): wasm trap: unreachable")
@@ -259,7 +259,7 @@ fn switching_a_crashed_gadget_on_clears_the_note_and_starts_it_again() {
 
     f.slot.submit(SlotChange::Enabled, json!(true));
 
-    assert!(f.slot.is_active());
+    assert!(f.slot.is_enabled());
     assert_eq!(f.enables(), 1);
     assert!(f.status.crashes().is_empty());
 }
@@ -294,7 +294,7 @@ mod through_a_host {
                 .map(String::as_str),
             Some("wasm trap: unreachable")
         );
-        assert!(!fixture.host.slots.iter().any(|slot| slot.is_active()));
+        assert!(!fixture.host.slots.iter().any(|slot| slot.is_enabled()));
         assert_eq!(
             fixture.store.get("enabled.crasher"),
             Some(serde_json::json!(true))

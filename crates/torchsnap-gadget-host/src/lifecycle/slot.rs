@@ -69,7 +69,7 @@ pub(crate) struct GadgetSlot {
     /// Updated by the host when `enabled.<id>` changes in the
     /// settings store. Shared via Arc so `enable()` tasks can
     /// self-disable on failure without blocking the host.
-    pub(crate) enabled: Arc<AtomicBool>,
+    pub(super) enabled: Arc<AtomicBool>,
 
     /// Serializes and deduplicates settings change dispatch for
     /// this gadget. Both `enabled.<id>` changes and
@@ -88,7 +88,7 @@ pub(crate) struct GadgetSlot {
     /// followed. `enabled` only says it is meant to run, and is already
     /// set before the first start, so `running` decides whether a start
     /// or a `disable()` is due.
-    pub(crate) running: Arc<AtomicBool>,
+    pub(super) running: Arc<AtomicBool>,
 
     /// Set by a crash that asks for a restart: the instance is gone, whatever
     /// `running` says, since a start the crash hit may set it afterwards. A
@@ -102,7 +102,7 @@ pub(crate) struct GadgetSlot {
     /// Where this gadget stands in the order the running gadgets started
     /// in, 0 while it does not run. Two gadgets that claim the same
     /// prefix: the one that started first keeps it.
-    pub(crate) start_order: AtomicU64,
+    pub(super) start_order: AtomicU64,
 
     /// The place a launch reserved for this gadget in slot order, 0 when
     /// none is reserved. `start_order` takes it when the start succeeds,
@@ -144,10 +144,46 @@ impl GadgetSlot {
         )
     }
 
-    /// Whether this gadget is currently active. The host owns
-    /// this flag — gadgets never manage their own enabled state.
-    pub(crate) fn is_active(&self) -> bool {
+    /// Whether the gadget's switch is on. The host owns the switch, and a
+    /// gadget never sets it itself.
+    pub(crate) fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Whether the gadget runs: its `enable()` returned and no `disable()`
+    /// or crash followed.
+    pub(crate) fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    /// Takes the switch as the settings hold it, before the gadgets start.
+    /// A later change of the switch goes through [`Self::submit`].
+    pub(crate) fn set_switch_at_launch(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Where this gadget stands in the order the running gadgets started
+    /// in, 0 while it does not run.
+    pub(crate) fn start_order(&self) -> u64 {
+        self.start_order.load(Ordering::SeqCst)
+    }
+
+    // A test puts a slot into a state without delivering the change that
+    // leads there.
+
+    #[cfg(test)]
+    pub(crate) fn mark_enabled(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_running(&self) {
+        self.running.store(true, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_start_order(&self, order: u64) {
+        self.start_order.store(order, Ordering::SeqCst);
     }
 
     /// Records whether the gadget runs after a change was applied, and
@@ -406,11 +442,11 @@ impl GadgetHost {
             .is_some_and(GadgetSlot::is_bundled)
     }
 
-    /// The slot of the gadget `id`, while the gadget runs.
-    pub(crate) fn active_slot(&self, id: &GadgetId) -> Option<&GadgetSlot> {
+    /// The slot of the gadget `id`, while its switch is on.
+    pub(crate) fn enabled_slot(&self, id: &GadgetId) -> Option<&GadgetSlot> {
         self.slots
             .iter()
-            .find(|slot| slot.gadget.id() == id && slot.is_active())
+            .find(|slot| slot.gadget.id() == id && slot.is_enabled())
     }
 
     /// Queues `change` for the gadget at `index` and applies it on the
@@ -438,7 +474,7 @@ pub(crate) fn find_dispatch_target<'a>(
         .iter()
         .find(|s| s.gadget.id() == source)
         .ok_or_else(|| anyhow::anyhow!("unknown gadget source: {source}"))?;
-    if !slot.is_active() {
+    if !slot.is_enabled() {
         anyhow::bail!("gadget `{source}` is disabled");
     }
     Ok(slot)

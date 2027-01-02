@@ -137,7 +137,7 @@ impl GadgetHost {
         // nothing. Read under the inline lock: either the withdrawal of the
         // stopped gadget comes after and takes the offer out, or it came
         // before and the switch reads as off here.
-        let offer = offer.filter(|_| self.active_slot(source).is_some());
+        let offer = offer.filter(|_| self.enabled_slot(source).is_some());
         state.pool.offer(source, offer);
         let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
         if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {

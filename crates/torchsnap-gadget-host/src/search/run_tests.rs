@@ -7,7 +7,6 @@ use crate::search::run::process_gadget_response;
 use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::mock_gadget::{rows_only, scored_entry};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, Mutex};
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::entry as address;
@@ -56,7 +55,7 @@ fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
     let gadget = Arc::new(gadget.with_search_response(rows_only(vec![scored_entry("row", 100)])));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize();
-    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    fixture.host.slots[0].mark_running();
     (fixture, gadget)
 }
 
@@ -75,7 +74,7 @@ fn running_host(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
     }
     fixture.host.initialize();
     for slot in &fixture.host.slots {
-        slot.running.store(true, Ordering::SeqCst);
+        slot.mark_running();
     }
     (fixture, collector)
 }
@@ -201,7 +200,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
     fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
-    host.slots[0].running.store(true, Ordering::SeqCst);
+    host.slots[0].mark_running();
     let (sink, received, _arrived) = collecting_sink();
     torchsnap_base::runtime::block_on(host.search("anything", sink));
     titles(&received)
@@ -276,7 +275,7 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
     fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
-    host.slots[0].running.store(true, Ordering::SeqCst);
+    host.slots[0].mark_running();
 
     let _ = search_messages(&host, "plain");
     torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("recorder")));
@@ -345,7 +344,7 @@ fn a_query_routed_to_a_view_calls_no_search() {
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize();
-    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    fixture.host.slots[0].mark_running();
 
     assert_eq!(
         fixture.host.route("v milk"),
@@ -427,7 +426,7 @@ fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecenc
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.host.initialize();
-    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    fixture.host.slots[0].mark_running();
     // One use each, moments ago, gives both the same bonus.
     fixture.host.frecency.record(&address("notes", "yak"));
     fixture.host.frecency.record(&address("notes", "beta"));
@@ -454,7 +453,7 @@ fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
     fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);
     fixture.host.initialize();
     for slot in &fixture.host.slots {
-        slot.running.store(true, Ordering::SeqCst);
+        slot.mark_running();
     }
 
     let (sink, received, _arrived) = collecting_sink();
@@ -473,7 +472,6 @@ mod records {
     use crate::test_support::host_fixture::*;
     use crate::test_support::mock_gadget::{MockGadget, rows_only, scored_entry};
     use std::sync::Arc;
-    use std::sync::atomic::Ordering;
     use torchsnap_base::console::{Collector, Level};
     use torchsnap_gadget_manifest::test_support::entry as address;
     use torchsnap_gadget_manifest::test_support::gid;
@@ -491,7 +489,7 @@ mod records {
         }
         fixture.host.initialize();
         for slot in &fixture.host.slots {
-            slot.running.store(true, Ordering::SeqCst);
+            slot.mark_running();
         }
         (fixture, collector)
     }

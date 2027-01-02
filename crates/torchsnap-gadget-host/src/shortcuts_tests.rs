@@ -358,7 +358,6 @@ mod through_a_host {
     use crate::GadgetHost;
     use crate::shortcuts::{LAUNCHER_SHORTCUT_LABEL, run_shortcut_reactor};
     use crate::test_support::host_fixture::*;
-    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc;
     use torchsnap_base::console::Collector;
@@ -431,9 +430,7 @@ mod through_a_host {
             id: gid("things"),
             on_press: Mutex::new(None),
         }));
-        fixture.host.slots[0]
-            .enabled
-            .store(false, Ordering::Relaxed);
+        fixture.host.slots[0].mark_enabled(false);
 
         fixture.host.register_all_shortcuts();
 
@@ -537,9 +534,7 @@ mod through_a_host {
     fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
         let unknown = |gadget: &str, shortcut: &str, active: bool| {
             let (fixture, collector) = fixture_with_a_shortcut();
-            fixture.host.slots[0]
-                .enabled
-                .store(active, Ordering::Relaxed);
+            fixture.host.slots[0].mark_enabled(active);
             fixture.host.trigger_shortcut(gadget, shortcut);
             assert!(fixture.services.calls().is_empty());
             let records = trigger_lines(&collector);

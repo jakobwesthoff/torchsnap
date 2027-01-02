@@ -373,7 +373,7 @@ mod through_a_host {
         fixture.host.initialize();
         let host = Arc::new(fixture.host);
         host.refresh.bind(Arc::downgrade(&host));
-        host.slots[0].running.store(true, Ordering::SeqCst);
+        host.slots[0].mark_running();
         let (sink, received, arrived) = collecting_sink();
         torchsnap_base::runtime::block_on(host.search(query, Arc::clone(&sink)));
         let host = TestHost {
@@ -496,7 +496,7 @@ mod through_a_host {
     #[test]
     fn a_refresh_for_a_gadget_that_is_off_is_dropped() {
         let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
-        host.slots[0].enabled.store(false, Ordering::SeqCst);
+        host.slots[0].mark_enabled(false);
 
         torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
@@ -522,7 +522,7 @@ mod through_a_host {
         fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
         let host = Arc::new(fixture.host);
         host.refresh.bind(Arc::downgrade(&host));
-        host.slots[0].running.store(true, Ordering::SeqCst);
+        host.slots[0].mark_running();
         let open = Arc::new(AtomicBool::new(true));
         let still_open = Arc::clone(&open);
         let sink: Arc<dyn ResultSink> = Arc::new(
@@ -581,7 +581,7 @@ mod through_a_host {
         fixture.host.initialize();
         let host = Arc::new(fixture.host);
         host.refresh.bind(Arc::downgrade(&host));
-        host.slots[0].running.store(true, Ordering::SeqCst);
+        host.slots[0].mark_running();
         // The refresh starts on a runtime task of its own, so only a held
         // search shows whether it may start before the search sent `Done`.
         let (sink, received, arrived) =
@@ -746,7 +746,7 @@ mod through_a_host {
         let host = Arc::new(fixture.host);
         let (console_sink, received, _arrived) = collecting_sink();
         host.refresh.bind(Arc::downgrade(&host));
-        host.slots[0].running.store(true, Ordering::SeqCst);
+        host.slots[0].mark_running();
 
         announce(&sink_slot);
         torchsnap_base::runtime::block_on(host.refresh_run(&ResultSource::Catalog));

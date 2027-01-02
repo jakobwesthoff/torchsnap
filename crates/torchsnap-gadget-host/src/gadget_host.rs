@@ -11,7 +11,7 @@ use crate::ProvisioningContext;
 use crate::lifecycle::{BundledDevIds, GadgetSlot, SlotChange, SlotLinks, build_slot};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 
 use anyhow::Context as _;
@@ -289,7 +289,7 @@ impl GadgetHost {
                 .get(&switch)
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            slot.enabled.store(enabled, Ordering::Relaxed);
+            slot.set_switch_at_launch(enabled);
         }
 
         // -------------------------------------------------------
@@ -345,12 +345,12 @@ impl GadgetHost {
         // are handed out here, in the order the loader listed the gadgets:
         // of two gadgets that claim one prefix, the earlier slot owns it.
         for slot in &self.slots {
-            if slot.enabled.load(Ordering::Relaxed) {
+            if slot.is_enabled() {
                 slot.reserve_launch_rank();
             }
         }
         for index in 0..self.slots.len() {
-            if !self.slots[index].enabled.load(Ordering::Relaxed) {
+            if !self.slots[index].is_enabled() {
                 continue;
             }
             self.queue_change(index, SlotChange::Start, serde_json::Value::Null);

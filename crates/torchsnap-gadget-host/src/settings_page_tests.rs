@@ -4,7 +4,6 @@
 
 use crate::test_support::host_fixture::*;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionOutcome;
@@ -140,7 +139,7 @@ fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
         .expect_err("unknown");
     assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
 
-    host.slots[0].enabled.store(false, Ordering::SeqCst);
+    host.slots[0].mark_enabled(false);
     let off = host.stats(&gid("pager"), "totals").expect_err("off");
     assert_eq!(off.to_string(), "gadget `pager` is disabled");
     let off = host

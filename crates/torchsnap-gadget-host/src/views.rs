@@ -6,7 +6,6 @@
 
 use crate::GadgetHost;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
@@ -16,7 +15,7 @@ impl GadgetHost {
     /// Whether it routes to the view is `route`'s to say: another gadget
     /// may hold the same prefix.
     pub fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
-        let slot = self.active_slot(gadget)?;
+        let slot = self.enabled_slot(gadget)?;
         slot.gadget
             .views()
             .iter()
@@ -29,7 +28,7 @@ impl GadgetHost {
         &self,
         gadget: &GadgetId,
     ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
-        let slot = self.active_slot(gadget)?;
+        let slot = self.enabled_slot(gadget)?;
         slot.gadget.view_sessions()
     }
 
@@ -45,7 +44,7 @@ impl GadgetHost {
         torchsnap_gadget_services::host_api::views::OpenRefused,
     > {
         use torchsnap_gadget_services::host_api::views::OpenRefused;
-        let slot = self.active_slot(gadget).ok_or(OpenRefused::Closed)?;
+        let slot = self.enabled_slot(gadget).ok_or(OpenRefused::Closed)?;
         // A run that ends gives up its sessions before the views it listed,
         // so the sessions are asked for first.
         let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
@@ -56,7 +55,7 @@ impl GadgetHost {
             .any(|view| view.name == request.view)
         {
             // A gadget describes its views while it starts.
-            return Err(if slot.running.load(Ordering::SeqCst) {
+            return Err(if slot.is_running() {
                 OpenRefused::NoSuchView(request.view)
             } else {
                 OpenRefused::Closed

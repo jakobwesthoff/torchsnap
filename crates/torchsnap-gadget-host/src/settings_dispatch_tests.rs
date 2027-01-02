@@ -308,7 +308,7 @@ fn a_change_for_a_gadget_id_that_breaks_the_id_rule_is_ignored() {
                 .is_empty()
         );
     }
-    assert!(slots.iter().all(GadgetSlot::is_active));
+    assert!(slots.iter().all(GadgetSlot::is_enabled));
 }
 
 #[test]
@@ -329,5 +329,5 @@ fn a_change_for_no_registered_gadget_is_ignored() {
                 .is_empty()
         );
     }
-    assert!(slots.iter().all(GadgetSlot::is_active));
+    assert!(slots.iter().all(GadgetSlot::is_enabled));
 }
