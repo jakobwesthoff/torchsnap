@@ -3064,6 +3064,24 @@ fn change_the_selected_row(port: &FakeLauncher, vcx: &mut VisualTestContext) {
     );
 }
 
+/// The pointer rests on the row that changes, so no move goes before the
+/// click.
+#[gpui::test]
+fn a_click_on_a_row_that_just_changed_runs_nothing(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (launcher, vcx) = launcher_with_rows(&port, cx);
+    change_the_selected_row(&port, vcx);
+
+    vcx.simulate_click(row_point(0), gpui::Modifiers::none());
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed().len(), 0);
+    assert_eq!(
+        launcher.read_with(vcx, |launcher, _| launcher.footer_text()),
+        Some(CHANGED_NOTICE.to_owned())
+    );
+}
+
 #[gpui::test]
 fn the_action_runs_at_once_after_the_user_moved_the_selection(cx: &mut TestAppContext) {
     let port = held_searches();
