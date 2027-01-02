@@ -153,7 +153,9 @@ come from the Radix tables and stay the same under an installed theme.
 - Some contrast pairs fall short of their WCAG floor with these steps:
   the placeholder on the surface (3.7:1 in light, 4.2:1 in dark), white on
   accent 9 and on danger 9, the accent text of the light theme (4.395:1 on
-  the surface, 3.553:1 on the accent at 20 %), the amber `warning` as
+  the surface, 3.553:1 on the accent at 20 %), the text of an accent button
+  of the kind `Tinted` in light (3.987:1 at rest, 3.186:1 pressed), which
+  keeps the text step as it reads well there, the amber `warning` as
   text, and the green `success` text on the light selection and on the
   light `surface_subtle`. The contrast tests in `theme/colors_tests.rs` pin each
   such pair with its ratio, so any change to it shows there.

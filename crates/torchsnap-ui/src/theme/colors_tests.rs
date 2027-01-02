@@ -319,12 +319,12 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 /// each has now. They stay below by decision: the placeholder is fainter
 /// than read text, as Radix Themes sets it on step 10; white on the solid
 /// accent and danger steps is Radix's contrast colour there; the amber
-/// `warning` is a fill colour, not a text one. The green success text on
-/// the light selection and on the light card is open, as is the light
-/// accent text (orange step 11): 4.395 on the surface
-/// down to 3.553 on the 20 % tint, and on the fills of a tinted button, as
-/// that kind takes the text step of a badge. A pair that reaches its floor must not
-/// be listed, and a listed one must keep its ratio, so a change to either
+/// `warning` is a fill colour, not a text one; the text of a tinted button
+/// takes the text step of a badge, which reads well on its fills. The green
+/// success text on the light selection and on the light card is open, as is
+/// the light accent text (orange step 11): 4.395 on the surface down to
+/// 3.553 on the 20 % tint. A pair that reaches its floor must not be
+/// listed, and a listed one must keep its ratio, so a change to either
 /// shows here.
 const KNOWN_MISSES: &[(&str, f32)] = &[
     ("light placeholder on surface", 3.695),
