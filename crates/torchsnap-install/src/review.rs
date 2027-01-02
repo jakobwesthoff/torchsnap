@@ -54,6 +54,8 @@ pub enum Permission {
     FilesystemRead {
         pattern: String,
     },
+    /// Asking the user for a file and reading the one they choose.
+    FilesystemPick,
     Clipboard,
     /// Hearing of every copy the user makes, with its content.
     ClipboardWatch,
@@ -256,7 +258,7 @@ fn declared_permissions(
 }
 
 /// The grants that carry a rule: command rules, HTTP origins, opener
-/// schemes and filesystem patterns.
+/// schemes and what the gadget may read from the disk.
 fn parametric_permissions(declared: &PermissionsDef, permissions: &mut Vec<Permission>) {
     for rule in &declared.command {
         permissions.push(Permission::Command {
@@ -308,6 +310,9 @@ fn parametric_permissions(declared: &PermissionsDef, permissions: &mut Vec<Permi
             permissions.push(Permission::FilesystemRead {
                 pattern: pattern.clone(),
             });
+        }
+        if filesystem.pick {
+            permissions.push(Permission::FilesystemPick);
         }
     }
 }
@@ -364,6 +369,7 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::OpenerScheme { .. }
         | Permission::OpenerRevealPath
         | Permission::FilesystemRead { .. }
+        | Permission::FilesystemPick
         | Permission::Clipboard
         | Permission::WebsiteMetadata
         // It draws above the results without the user naming the gadget.

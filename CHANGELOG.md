@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A command that a gadget runs is ended as soon as it writes more than its
   limit. One that kept running after that held the gadget's call until the
   timeout.
+- The review of a gadget and the gadget's page in Settings show that a gadget
+  can ask you for a file to read, as the line "Can read files you choose" under
+  "Files".
 - "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
   login", take effect also when you close Settings right after the click while
   Torchsnap is busy.

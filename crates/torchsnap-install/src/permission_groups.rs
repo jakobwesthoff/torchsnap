@@ -343,6 +343,11 @@ fn describe(item: &PermissionItem, platform: Platform) -> Described<'_> {
             plain(item, format!("read {}", shorten_path(pattern))),
             Some(pattern.as_str()),
         ),
+        Permission::FilesystemPick => (
+            GroupId::Files,
+            plain(item, "Can read files you choose"),
+            None,
+        ),
         Permission::OpenerScheme { scheme } => (
             GroupId::Links,
             plain(item, format!("{scheme}: links")),

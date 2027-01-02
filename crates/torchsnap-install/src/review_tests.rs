@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
+use crate::permission_groups::{Platform, group_permissions};
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::permissions::{AppCommand, LaunchableKind, SystemAction};
 use torchsnap_gadget_manifest::test_support::gid;
@@ -144,6 +145,7 @@ const EVERYTHING: &str = r#"
 
         [permissions.filesystem]
         read = ["${home}/.config/weather/*"]
+        pick = true
 
         [[permissions.command]]
         binary = "/usr/bin/mdfind"
@@ -231,6 +233,7 @@ fn every_permission_becomes_its_own_item() {
             &Permission::FilesystemRead {
                 pattern: "${home}/.config/weather/*".to_string()
             },
+            &Permission::FilesystemPick,
             &Permission::Clipboard,
             &Permission::ClipboardWatch,
             &Permission::WebsiteMetadata,
@@ -249,6 +252,43 @@ fn every_permission_becomes_its_own_item() {
             &Permission::Launchables(LaunchableKind::SettingsPane),
         ]
     );
+}
+
+/// A gadget that only asks the user for a file declares no `read` pattern,
+/// so `pick` is its one line in the review.
+#[test]
+fn asking_for_a_file_is_an_item_of_its_own() {
+    let incoming = manifest("1.0.0", "[permissions.filesystem]\npick = true");
+
+    let (items, _) = permission_items(&incoming, None);
+    let groups = group_permissions(&items, &[], Platform::Linux);
+
+    let lines: Vec<(&str, &str)> = groups
+        .iter()
+        .flat_map(|group| {
+            group
+                .entries
+                .iter()
+                .map(|entry| (group.title, entry.text.as_str()))
+        })
+        .collect();
+    assert_eq!(lines, [("Files", "Can read files you choose")]);
+    assert_eq!(items[0].severity, Severity::Notice);
+}
+
+#[test]
+fn an_update_that_starts_to_ask_for_files_has_a_new_permission() {
+    let installed = manifest("1.0.0", "[permissions.filesystem]\nread = [\"/tmp/*\"]");
+    let incoming = manifest(
+        "1.1.0",
+        "[permissions.filesystem]\nread = [\"/tmp/*\"]\npick = true",
+    );
+
+    let (items, removed) = permission_items(&incoming, Some(&installed));
+
+    let changes: Vec<Change> = items.iter().map(|item| item.change).collect();
+    assert_eq!(changes, [Change::Unchanged, Change::Added]);
+    assert!(removed.is_empty());
 }
 
 #[test]
@@ -455,6 +495,7 @@ fn severity_follows_the_documented_rules() {
             },
             Severity::Notice,
         ),
+        (Permission::FilesystemPick, Severity::Notice),
         (Permission::Clipboard, Severity::Notice),
         (Permission::ClipboardWatch, Severity::Warning),
         (Permission::WebsiteMetadata, Severity::Notice),
