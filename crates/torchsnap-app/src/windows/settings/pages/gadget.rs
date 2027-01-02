@@ -42,10 +42,10 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
 use crate::single_instance;
 use crate::windows::settings::Settings;
+use crate::windows::settings::components::page_frame::SettingsPage;
 use crate::windows::settings::gadget_state::{
     ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,
 };
-use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
 use crate::windows::settings::sources::gadget::GadgetSource;
 

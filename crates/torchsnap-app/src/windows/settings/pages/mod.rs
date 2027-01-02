@@ -5,7 +5,6 @@
 //! The hand-written settings pages.
 
 pub mod developer;
-pub mod emblem;
 pub mod gadget;
 pub mod gadgets;
 pub mod general;

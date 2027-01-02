@@ -98,7 +98,7 @@ fn box_height() -> f32 {
 }
 
 /// How far the owl rises, in points.
-pub(super) fn lift_points() -> f32 {
+pub(in crate::windows::settings) fn lift_points() -> f32 {
     LIFT * OWL.3 * scale()
 }
 
@@ -286,7 +286,7 @@ impl EmblemLink {
 
     /// The handle a test follows through the tab order.
     #[cfg(test)]
-    pub(super) fn focus_handle(&self) -> &FocusHandle {
+    pub(in crate::windows::settings) fn focus_handle(&self) -> &FocusHandle {
         &self.focus
     }
 

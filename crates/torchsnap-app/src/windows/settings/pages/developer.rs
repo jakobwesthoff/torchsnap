@@ -31,7 +31,7 @@ use torchsnap_ui::theme;
 
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
-use crate::windows::settings::page_frame::SettingsPage;
+use crate::windows::settings::components::page_frame::SettingsPage;
 
 use super::super::Settings;
 

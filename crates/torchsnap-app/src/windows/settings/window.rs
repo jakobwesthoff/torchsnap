@@ -52,7 +52,7 @@ impl WindowSpec for Settings {
         let gadgets = self.gadgets.read(cx).gadgets();
         serde_json::json!({
             "section": self.destination(cx).id(),
-            "sections": super::navigation::order(gadgets)
+            "sections": super::components::sidebar::order(gadgets)
                 .iter()
                 .map(super::Destination::id)
                 .collect::<Vec<_>>(),

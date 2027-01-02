@@ -280,7 +280,7 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         rule: "G4",
-        file: "torchsnap-app/src/windows/settings/pages/emblem.rs",
+        file: "torchsnap-app/src/windows/settings/components/emblem.rs",
         what: "render",
         reason: "the owl's rise is an animation: its progress times the rise",
     },

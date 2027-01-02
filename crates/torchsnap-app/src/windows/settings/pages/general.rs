@@ -61,10 +61,10 @@ use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;
 use crate::tray::QUIT_LABEL;
-use crate::windows::settings::page_frame::SettingsPage;
+use crate::windows::settings::components::page_frame::SettingsPage;
 
 use super::super::Settings;
-use super::emblem::EmblemLink;
+use crate::windows::settings::components::emblem::EmblemLink;
 
 /// The About section's description of the acknowledgements.
 const ACKNOWLEDGEMENTS_DESCRIPTION: &str = "The licences of the software Torchsnap is built from.";

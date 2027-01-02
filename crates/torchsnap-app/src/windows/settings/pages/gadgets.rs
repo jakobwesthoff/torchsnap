@@ -49,11 +49,11 @@ use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shared::gadget_icon::gadget_icon;
+use crate::windows::settings::components::page_frame::SettingsPage;
 use crate::windows::settings::gadget_state::{
     self, ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,
 };
 use crate::windows::settings::install as install_ui;
-use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::{Settings, gadgets_model};
 
 /// The width of the slot after the switch. It is fixed so every switch

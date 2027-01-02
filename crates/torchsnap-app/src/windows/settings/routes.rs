@@ -9,7 +9,7 @@
 
 use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Window};
 
-use super::page_frame::SettingsPage;
+use super::components::page_frame::SettingsPage;
 use super::pages::host_pages::{self, HostPage};
 use super::{Destination, Settings, pages};
 

@@ -11,10 +11,10 @@ use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::IconStep;
 
-use super::{Destination, Settings};
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shared::gadget_icon::gadget_icon;
+use crate::windows::settings::{Destination, Settings};
 
 /// The element id of the sidebar.
 pub const SIDEBAR_ID: &str = "settings-nav";

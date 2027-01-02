@@ -37,10 +37,9 @@ use crate::shell::chrome::window_chrome;
 use crate::shell::registry;
 use crate::shell::spec::WindowId;
 
+mod components;
 mod destination;
 mod gadget_state;
-mod navigation;
-mod page_frame;
 mod routes;
 mod window;
 
@@ -55,6 +54,7 @@ mod tests;
 #[cfg(test)]
 mod screenshots;
 
+use components::sidebar;
 pub use destination::Destination;
 
 /// The space between two banners of a gadget's page, as between the cards
@@ -272,7 +272,7 @@ impl Render for Settings {
         let corners = Chrome::of(window, cx).corner_radii();
         let destination = self.destination(cx);
         let listed = self.gadgets.read(cx).gadgets().to_vec();
-        let sidebar = navigation::sidebar(
+        let sidebar = sidebar::sidebar(
             &destination,
             &listed,
             &self.gadgets,

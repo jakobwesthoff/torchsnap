@@ -267,7 +267,7 @@ fn without_gadgets_the_sidebar_has_no_gadgets_group(cx: &mut TestAppContext) {
         cx.debug_bounds("sidebar-item-settings-nav-website-metadata")
             .is_some()
     );
-    assert_eq!(navigation::order(&[]).len(), FIXED_ITEMS);
+    assert_eq!(sidebar::order(&[]).len(), FIXED_ITEMS);
 }
 
 // =========================================================
