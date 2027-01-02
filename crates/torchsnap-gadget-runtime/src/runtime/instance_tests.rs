@@ -655,7 +655,7 @@ fn the_record_of_the_views_names_the_prefix_of_each_view_that_has_one() {
     let record = record_of(&collector, "gadget.ui.describe");
     assert_eq!(
         record.message,
-        "Read the gadget's views: list (prefix v ), plain"
+        "Read the gadget's views: list (prefix v), plain"
     );
     assert_eq!(field_text(&record, "count").as_deref(), Some("2"));
     assert_eq!(

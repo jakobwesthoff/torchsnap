@@ -919,7 +919,7 @@ impl WasmGadgetInstance {
                 let shown: Vec<String> = views
                     .iter()
                     .map(|view| match &view.prefix {
-                        Some(prefix) => format!("{} (prefix {prefix})", view.name),
+                        Some(prefix) => format!("{} (prefix {})", view.name, prefix.trim()),
                         None => view.name.clone(),
                     })
                     .collect();
