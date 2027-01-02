@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.19.0;
+package torchsnap:gadget@0.20.0;
 
 /// The tree and the images it names.
 interface tree {
@@ -100,7 +100,21 @@ interface ui-types {
     open-view(view-request),
     /// Open the Settings window on this gadget's section.
     open-settings,
-    show-message(string),
+    /// What the call was for did not work, for the reason in the text. The
+    /// host shows it as an error:
+    ///
+    /// - of an action, in the launcher's footer, and it records it,
+    /// - of a settings action, under the action's item, and it records it,
+    /// - of a shortcut it only records it, as no launcher is open,
+    /// - of a view, in the launcher's footer, or under the item of the
+    ///   settings page that shows the view,
+    /// - of a task, in the footer, while the user action that started the
+    ///   task is recent.
+    ///
+    /// Beside a `dismiss`, an `open-view` or an `open-settings` of an action
+    /// nobody sees it, and the host records that it dropped it. Success has no
+    /// effect of its own.
+    fail(string),
     set-query(string),
     select(select-target),
     /// Ask this gadget's `query` again for the query still on screen.
@@ -190,7 +204,7 @@ interface ui-types {
     /// The launcher's window, in place of the result list.
     launcher,
     /// An item of the gadget's settings page, which has no query. The host
-    /// honours only `show-message`, `report-problem`, `clear-problem` and
+    /// honours only `fail`, `report-problem`, `clear-problem` and
     /// `rerun-query` from its calls.
     settings,
   }
@@ -454,29 +468,29 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.19.0;
-  import torchsnap:host/blobs@0.19.0;
-  import torchsnap:host/image-types@0.19.0;
-  import torchsnap:host/requests@0.19.0;
-  import torchsnap:host/images@0.19.0;
-  import torchsnap:host/clipboard-types@0.19.0;
-  import torchsnap:host/clipboard@0.19.0;
-  import torchsnap:host/clipboard-watch@0.19.0;
-  import torchsnap:host/sql-storage@0.19.0;
-  import torchsnap:host/frecency@0.19.0;
-  import torchsnap:host/settings@0.19.0;
-  import torchsnap:host/opener@0.19.0;
-  import torchsnap:host/http@0.19.0;
-  import torchsnap:host/filesystem@0.19.0;
-  import torchsnap:host/assets@0.19.0;
-  import torchsnap:host/command@0.19.0;
-  import torchsnap:host/platform@0.19.0;
-  import torchsnap:host/path-resolver@0.19.0;
-  import torchsnap:host/website-metadata@0.19.0;
-  import torchsnap:host/app-commands@0.19.0;
-  import torchsnap:host/system-actions@0.19.0;
-  import torchsnap:host/dark-mode@0.19.0;
-  import torchsnap:host/launchables@0.19.0;
+  import torchsnap:host/logging@0.20.0;
+  import torchsnap:host/blobs@0.20.0;
+  import torchsnap:host/image-types@0.20.0;
+  import torchsnap:host/requests@0.20.0;
+  import torchsnap:host/images@0.20.0;
+  import torchsnap:host/clipboard-types@0.20.0;
+  import torchsnap:host/clipboard@0.20.0;
+  import torchsnap:host/clipboard-watch@0.20.0;
+  import torchsnap:host/sql-storage@0.20.0;
+  import torchsnap:host/frecency@0.20.0;
+  import torchsnap:host/settings@0.20.0;
+  import torchsnap:host/opener@0.20.0;
+  import torchsnap:host/http@0.20.0;
+  import torchsnap:host/filesystem@0.20.0;
+  import torchsnap:host/assets@0.20.0;
+  import torchsnap:host/command@0.20.0;
+  import torchsnap:host/platform@0.20.0;
+  import torchsnap:host/path-resolver@0.20.0;
+  import torchsnap:host/website-metadata@0.20.0;
+  import torchsnap:host/app-commands@0.20.0;
+  import torchsnap:host/system-actions@0.20.0;
+  import torchsnap:host/dark-mode@0.20.0;
+  import torchsnap:host/launchables@0.20.0;
   import tree;
   import ui-types;
   import catalog;

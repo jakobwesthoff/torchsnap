@@ -5,7 +5,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.2.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 clipboard = true
@@ -21,7 +21,7 @@ migrations = [
     "migrations/001_init.sql",
 ]
 
-# The settings page the host draws (ADR 15).
+# The settings page the host draws (ADR 28).
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"

@@ -7,7 +7,7 @@ description = "Search and launch installed applications"
 version = "0.1.0"
 wasm = "app_launcher_gadget.wasm"
 icon = "heroicons:magnifying-glass"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 launchables = ["application"]

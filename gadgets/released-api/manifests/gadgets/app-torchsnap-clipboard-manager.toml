@@ -5,7 +5,7 @@ description = "Clipboard history with search and paste"
 version = "0.1.0"
 wasm = "clipboard_gadget.wasm"
 icon = "heroicons:clipboard-document-list"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 clipboard = true

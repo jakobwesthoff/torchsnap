@@ -5,7 +5,7 @@ description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
-api = "0.19"
+api = "0.20"
 
 [settings]
 greeting = "Hello from Template!"
@@ -16,7 +16,7 @@ migrations = [
     "migrations/001_init.sql",
 ]
 
-# The settings page the host draws from these tables (ADR 15). Each
+# The settings page the host draws from these tables (ADR 28). Each
 # item that stores a value names a key of `[settings]` above; the
 # `stats` item has an `id`, by which the gadget answers with the rows
 # to show (see `Gadget::stats` in `src/lib.rs`).

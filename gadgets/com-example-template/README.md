@@ -26,7 +26,7 @@ These steps turn a copy into a gadget of your own.
 
    ```sh
    rustup target add wasm32-wasip2
-   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.19.0-beta.2 cargo-torchsnap
+   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.19.0-beta.3 cargo-torchsnap
    ```
 
 2. Copy this directory to a place of your own, such as `~/src/quotes/`.
@@ -34,7 +34,7 @@ These steps turn a copy into a gadget of your own.
    with the git source the comment above them names:
 
    ```toml
-   torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.19.0-beta.2" }
+   torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.19.0-beta.3" }
    ```
 
 4. Give the gadget its own name. In `manifest.toml`, set `id`, `name`,

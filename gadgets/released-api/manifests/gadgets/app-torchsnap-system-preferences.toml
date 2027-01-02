@@ -7,7 +7,7 @@ description = "Search and open the system's settings pages"
 version = "0.1.0"
 wasm = "system_preferences_gadget.wasm"
 icon = "heroicons:cog-8-tooth"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 launchables = ["settings-pane"]

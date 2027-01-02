@@ -5,7 +5,7 @@ description = "Test-only fixture with a view that holds a link and reports a pro
 version = "0.0.0"
 wasm = "view_link_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.19"
+api = "0.20"
 
 [permissions.opener]
 schemes = ["https"]

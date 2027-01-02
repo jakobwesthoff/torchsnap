@@ -5,7 +5,7 @@ description = "DuckDuckGo bang shortcuts for quick web searches"
 version = "0.2.0"
 wasm = "bangs_gadget.wasm"
 icon = "heroicons:arrow-top-right-on-square"
-api = "0.19"
+api = "0.20"
 
 [storage.sql]
 migrations = [
@@ -22,7 +22,7 @@ schemes = ["https", "http"]
 [permissions.http]
 origins = ["https://duckduckgo.com"]
 
-# The settings page the host draws (ADR 15).
+# The settings page the host draws (ADR 28).
 [[settings-page.section]]
 title = "Database"
 [[settings-page.section.item]]

@@ -7,7 +7,7 @@ description = "Control your computer from the launcher"
 version = "0.1.0"
 wasm = "system_commands_gadget.wasm"
 icon = "heroicons:power"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 system-actions = [

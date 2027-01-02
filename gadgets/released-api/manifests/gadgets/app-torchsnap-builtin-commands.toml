@@ -7,7 +7,7 @@ description = "Quit Torchsnap, open its settings, check for updates and open the
 version = "0.1.0"
 wasm = "commands_gadget.wasm"
 icon = "heroicons:command-line"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 app-commands = ["quit", "open-settings", "check-for-updates", "open-developer-tools"]

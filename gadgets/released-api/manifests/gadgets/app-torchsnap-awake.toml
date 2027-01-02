@@ -5,7 +5,7 @@ description = "Keep the system awake. Currently macOS only, via Amphetamine."
 version = "0.2.0"
 wasm = "awake_gadget.wasm"
 icon = "heroicons:bolt"
-api = "0.19"
+api = "0.20"
 platforms = ["macos"]
 
 # Every entry shows Amphetamine's real application icon via the
@@ -36,8 +36,8 @@ read = ["/Applications/Amphetamine.app/Contents/Info.plist"]
 # separators are escaped as `\|`. The start branch pins the
 # option record's shape (`{duration:N, interval:minutes|0,
 # displaySleepAllowed:true|false}`) with `{`/`}` escaped. The
-# constraints shape the invocation surface as defense-in-depth
-# (ADR 0021); they are not a soundness boundary. The
+# pattern is binding: the gadget can run these scripts and no
+# other (ADR 44). The
 # `manifest` tests in `backend/amphetamine_tests.rs` assert this
 # pattern accepts exactly the scripts that module emits.
 [[permissions.command]]

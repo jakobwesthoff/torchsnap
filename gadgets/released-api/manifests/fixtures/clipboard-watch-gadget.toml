@@ -5,7 +5,7 @@ description = "Test-only fixture that watches the clipboard and writes down what
 version = "0.0.0"
 wasm = "clipboard_watch_gadget.wasm"
 icon = "heroicons:clipboard"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 dark-mode = true

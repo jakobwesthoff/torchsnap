@@ -9,7 +9,7 @@
 /// without its grant is refused at load. `logging`, `platform`, `assets`,
 /// `requests`, `settings`, `frecency`, `blobs` and `images` are open to every
 /// gadget.
-package torchsnap:host@0.19.0;
+package torchsnap:host@0.20.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -709,6 +709,10 @@ interface filesystem {
 /// images are stored as host-owned files; gadgets receive a
 /// reference ready to use as an icon in search results.
 ///
+/// A lookup reaches public addresses only. A domain or a redirect that
+/// leads to the user's computer or the local network is `unreachable`, and
+/// a favicon there is left out.
+///
 /// Gated by `[permissions]\nwebsite-metadata = true` in the manifest: a
 /// gadget that imports `website-metadata` without that flag is refused at
 /// load.
@@ -870,15 +874,13 @@ interface http {
 /// whose argv shapes could both accept the same call, so a permission
 /// decision can never silently depend on rule ordering.
 ///
-/// Constraints are defense-in-depth: they restrict the *shape* of
-/// invocations, not the consequences of running a binary. A gadget
-/// granted `git` will inherit whatever `git` reads from
-/// `~/.gitconfig` and `/etc/gitconfig`. Argv constraints meaningfully
-/// defend against unintentional misuse and against compositional
-/// attacks where a gadget with `http` would otherwise pull
-/// arbitrary paths from a remote response. They do not make a
-/// determined malicious gadget author safe; that is a
-/// distribution-time problem (see ADR 0019).
+/// Constraints are binding: a gadget can make no call that its rule
+/// does not allow, and this holds against a malicious author too
+/// (ADR 44). They bound the call and not the program. A gadget granted
+/// `git` gets whatever `git` does with the configuration it reads,
+/// such as `/etc/gitconfig`, so the host also bounds the working
+/// directory, the environment and the files a program finds (ADR 45,
+/// ADR 46, ADR 49).
 ///
 /// No shell. Argv goes directly to `Command::new(binary).args(args)`;
 /// there is no shell tokenization step and no `/bin/sh -c` wrapping.
@@ -909,11 +911,12 @@ interface command {
     /// the rule's argv constraints.
     args: list<string>,
     /// Working directory: an absolute path without `..` at or below the
-    /// matching rule's `cwd` root that neither lies in nor contains the
-    /// host's data directory, or `denied`. A rule without
-    /// `cwd` accepts none. When omitted, the program runs in the
-    /// rule's `cwd` root, or without one in an empty directory the host
-    /// creates for this one call and removes afterwards.
+    /// matching rule's `cwd` root that neither lies in nor contains one
+    /// of Torchsnap's own directories or the gadget's package, or
+    /// `denied`. A rule without `cwd` accepts none. When omitted, the
+    /// program runs in the rule's `cwd` root, or without one in an empty
+    /// directory the host creates for this one call and removes
+    /// afterwards.
     cwd: option<string>,
     /// Additional environment variables, layered on a minimal base:
     /// the host's locale settings and `TZ`, a fixed `PATH`, and `HOME`
@@ -1007,7 +1010,9 @@ interface blobs {
     /// The length of the content in bytes.
     size-bytes: func() -> u64;
     /// Up to `max-bytes` bytes from `offset`, at most 16 MiB: fewer only at
-    /// the end of the content, and none at or past it.
+    /// the end of the content, and none at or past it. A blob of the
+    /// gadget's own database fails with `other` while a transaction that
+    /// SQLite rolled back is not ended.
     read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, blob-error>;
   }
 }
@@ -1285,8 +1290,8 @@ interface sql-storage {
   /// Every case carries a text that names the call and gives SQLite's or
   /// the host's words, cut to 4 KiB. When the failure made SQLite roll
   /// back the transaction the statement ran in, the text says so, and
-  /// every later call but `open-blob` fails with `invalid-statement` until
-  /// the gadget ends the transaction.
+  /// every later call fails with `invalid-statement` until the gadget ends
+  /// the transaction.
   variant sql-error {
     /// The database has no room left: the disk is full, or the gadget's
     /// size bound is reached.
