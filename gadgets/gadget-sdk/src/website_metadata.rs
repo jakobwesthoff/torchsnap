@@ -216,14 +216,14 @@ fn dispatch(domain: &str) -> Metadata {
         Err(wit::WebsiteMetadataError::Other(reason)) => {
             crate::error!(
                 domain = domain, reason = reason;
-                "website-metadata lookup failed"
+                "Could not look up the website {domain}: {reason}"
             );
             Metadata::Unreachable
         }
         Err(wit::WebsiteMetadataError::InvalidDomain(reason)) => {
             crate::warn!(
                 domain = domain, reason = reason;
-                "website-metadata rejected domain as invalid"
+                "Could not look up the website {domain}: it is no valid domain ({reason})"
             );
             Metadata::Unreachable
         }

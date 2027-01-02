@@ -153,7 +153,7 @@ impl DictView {
         match read_status(&sql_storage::connection()) {
             Ok(status) => self.status = status,
             Err(error) => {
-                warn!("the dictionary status could not be read: {error}");
+                warn!(reason = error.to_string(); "Could not read the dictionary status: {error}");
                 self.status = Status::default();
             }
         }
@@ -174,7 +174,7 @@ impl DictView {
         let found = match search(&db, &self.query, SEARCH_LIMIT) {
             Ok(found) => found,
             Err(error) => {
-                warn!("the dictionary search failed: {error}");
+                warn!(reason = error.to_string(); "Could not search the dictionary: {error}");
                 return;
             }
         };
@@ -464,7 +464,7 @@ fn rows_of(
     let entries = match load_entries(&sql_storage::connection(), &ids) {
         Ok(entries) => entries,
         Err(error) => {
-            warn!("the dictionary entries could not be read: {error}");
+            warn!(reason = error.to_string(); "Could not read the dictionary entries: {error}");
             Vec::new()
         }
     };

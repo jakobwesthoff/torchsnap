@@ -180,7 +180,7 @@ impl ClipboardGadget {
             Ok(deleted) => deleted,
             Err(error) if clear.is_some() => return self.clear_stopped(&error),
             Err(error) => {
-                warn!("{error}");
+                warn!(reason = error.to_string(); "Could not delete old entries of the history: {error}");
                 0
             }
         };
@@ -223,7 +223,7 @@ impl ClipboardGadget {
             None => {
                 for step in [index::optimize(&db), history::vacuum(&db)] {
                     if let Err(error) = step {
-                        warn!("{error}");
+                        warn!(reason = error.to_string(); "Could not tidy the database: {error}");
                     }
                 }
                 Ok(())
@@ -292,7 +292,9 @@ fn record_waiting_copies() -> Cmd<Msg> {
                 previews.extend(wanted.map(preview_task));
             }
             // A copy that cannot be stored must not take the next ones with it.
-            Err(error) => warn!("store the captured clipboard entry: {error}"),
+            Err(error) => {
+                warn!(reason = error.to_string(); "Could not store a clipboard copy: {error}")
+            }
         }
     }
     if stored {

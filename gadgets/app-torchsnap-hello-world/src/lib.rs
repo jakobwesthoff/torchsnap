@@ -50,14 +50,10 @@ impl Gadget for HelloWorld {
         Ok((HelloWorld { petnames }, Cmd::none()))
     }
 
-    fn stop(self) {
-        info!("Hello World gadget disabled");
-    }
-
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
             GadgetEvent::Msg(Command::Greet) => {
-                info!("Hello from the WASM gadget");
+                info!("Ran the greeting");
                 Cmd::dismiss()
             }
             GadgetEvent::Msg(Command::CopyName(name)) => match clipboard::write(
@@ -78,7 +74,7 @@ impl Gadget for HelloWorld {
         }
 
         let results = petnames::fuzzy_search(query, &self.petnames);
-        trace!(query = query, count = results.len(); "fuzzy search over the petnames");
+        trace!(query = query, count = results.len(); "Searched the petnames");
 
         let response = if results.is_empty() {
             QueryResponse::nothing()

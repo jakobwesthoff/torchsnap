@@ -85,10 +85,6 @@ impl Gadget for CalculatorGadget {
         Ok((CalculatorGadget, Cmd::none()))
     }
 
-    fn stop(self) {
-        info!("Calculator disabled");
-    }
-
     fn subscriptions(&self) -> Vec<Sub<Command>> {
         vec![
             Sub::every(
@@ -120,7 +116,9 @@ impl Gadget for CalculatorGadget {
                     // An open calculator view may still list the rows
                     // that went.
                     Ok(()) => notify::<CalcView>(&CalcMsg::HistoryChanged),
-                    Err(failure) => error!("{failure}"),
+                    Err(failure) => {
+                        error!(reason = failure.as_str(); "Could not clean up the history: {failure}")
+                    }
                 }
                 Cmd::none()
             }
@@ -137,7 +135,7 @@ impl Gadget for CalculatorGadget {
                 },
                 other => {
                     warn!(
-                        "The settings page ran an action the calculator does not declare: {other}"
+                        action = other; "Ignored a settings action the gadget does not declare: {other}"
                     );
                     Cmd::show_message(format!("unknown settings action: {other}"))
                 }
@@ -222,7 +220,7 @@ fn copy_method(calculation: &Calculation) -> Result<(), String> {
     if history_enabled() {
         let db = sql_storage::connection();
         if let Err(e) = save_to_history(&db, calculation) {
-            torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "saving copied result to history failed");
+            torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "Could not save the copied result to the history");
         }
     }
     Ok(())

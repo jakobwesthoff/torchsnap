@@ -88,7 +88,7 @@ impl StatusView {
         match read_status(&db) {
             Ok(status) => self.status = status,
             Err(error) => {
-                warn!("the dictionary status could not be read: {error}");
+                warn!(reason = error.to_string(); "Could not read the dictionary status: {error}");
                 self.status = Status::default();
             }
         }

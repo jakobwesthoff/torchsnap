@@ -286,7 +286,7 @@ impl Job for ImportJob {
         }
         if switched {
             if let EndReason::Failed(reason) = why {
-                warn!("The dictionary import failed while removing the old data: {reason}");
+                warn!(reason = reason.to_string(); "Could not remove the old dictionary data of the import: {reason}");
             }
             return Ok(Step::Done);
         }
@@ -451,7 +451,7 @@ fn finish(
     LIVE.with_borrow_mut(|live| {
         if let Some(live) = live.take() {
             info!(
-                "The dictionary import took {} s in {} steps, the longest {} ms",
+                seconds = live.started.elapsed().as_secs(), steps = live.steps, longest_ms = live.longest_step.as_millis() as u64; "Worked on the dictionary import for {} s in {} steps, the longest {} ms",
                 live.started.elapsed().as_secs(),
                 live.steps,
                 live.longest_step.as_millis()

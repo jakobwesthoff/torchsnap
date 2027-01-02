@@ -424,7 +424,7 @@ fn two_changes_within_the_wait_clean_up_once() {
     let warnings = warnings();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(
-        warnings[0].starts_with("vacuum the database: "),
+        warnings[0].starts_with("Could not tidy the database: vacuum the database: "),
         "{warnings:?}"
     );
 }
@@ -473,11 +473,11 @@ fn a_failed_optimize_is_a_warning_and_the_vacuum_still_runs() {
     let warnings = warnings();
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(
-        warnings[0].starts_with("optimize the search index: "),
+        warnings[0].starts_with("Could not tidy the database: optimize the search index: "),
         "{warnings:?}"
     );
     assert!(
-        warnings[1].starts_with("vacuum the database: "),
+        warnings[1].starts_with("Could not tidy the database: vacuum the database: "),
         "{warnings:?}"
     );
     assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
@@ -757,7 +757,10 @@ fn a_failed_deletion_of_expired_entries_is_a_warning() {
 
     drop(testing::tick(&mut gadget, "retention"));
 
-    assert_eq!(warnings(), ["delete the oldest entries: injected"]);
+    assert_eq!(
+        warnings(),
+        ["Could not delete old entries of the history: delete the oldest entries: injected"]
+    );
     assert_eq!(shown(&settings_view(&gadget))[0], "Total entries");
 }
 
@@ -957,7 +960,7 @@ fn a_copy_that_cannot_be_stored_is_logged_and_the_next_one_is_recorded() {
     let logged = warnings();
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(
-        logged[0].starts_with("store the captured clipboard entry: ")
+        logged[0].starts_with("Could not store a clipboard copy: ")
             && logged[0].contains("injected"),
         "{logged:?}"
     );
@@ -975,7 +978,7 @@ fn a_capture_that_cannot_be_stored_names_the_store_and_keeps_the_database_error(
     let logged = warnings();
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(
-        logged[0].starts_with("store the captured clipboard entry: ")
+        logged[0].starts_with("Could not store a clipboard copy: ")
             && logged[0].contains("no such table"),
         "{logged:?}"
     );

@@ -200,7 +200,7 @@ fn paste(id: &str) -> Result<(), String> {
 fn rows(seqs: &[i64]) -> Vec<ui::Primitive<HistoryMsg>> {
     let mut entries =
         history::list_entries(&sql_storage::connection(), seqs).unwrap_or_else(|error| {
-            warn!("the rows of the history could not be read: {error}");
+            warn!(reason = error.to_string(); "Could not read the rows of the history: {error}");
             HashMap::new()
         });
     seqs.iter()

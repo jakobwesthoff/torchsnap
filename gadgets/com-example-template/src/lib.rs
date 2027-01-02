@@ -91,18 +91,18 @@ impl Gadget for TemplateGadget {
         {
             let db = sql_storage::connection();
             if let Err(e) = db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
-                warn!("recording enable timestamp failed: {e}");
+                warn!(reason = e.to_string(); "Could not record the time of the start: {e}");
             }
         }
 
         // Typed fields sit next to the message in the console.
-        info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
+        info!(greeting = greeting, verbose = verbose; "Read the settings");
         let gadget = TemplateGadget { settled: None };
         Ok((gadget, Cmd::none()))
     }
 
     fn stop(self) {
-        info!("Template gadget disabled");
+        // Torchsnap records the stop itself. Release what the gadget holds here.
     }
 
     /// The whole list of what the gadget listens to, asked for after
@@ -127,7 +127,7 @@ impl Gadget for TemplateGadget {
             // answers with `Cmd::show_message(text)`, which the
             // launcher shows as the action's error.
             GadgetEvent::Msg(Command::Demo) => {
-                info!("Executed the demo entry");
+                info!("Ran the demo entry");
                 Cmd::dismiss()
             }
             // The "Add a row" button of the settings page's view.
@@ -154,7 +154,7 @@ impl Gadget for TemplateGadget {
             // gadget that only reads its settings ignores the event.
             // The template logs it.
             GadgetEvent::SettingChanged { key, value } => {
-                info!(key = key, value = value.to_string(); "Setting `{key}` changed");
+                info!(key = key, value = value.to_string(); "Got the change of the setting `{key}`");
                 Cmd::none()
             }
 
@@ -167,8 +167,8 @@ impl Gadget for TemplateGadget {
             GadgetEvent::Msg(Command::Heartbeat) => {
                 let db = sql_storage::connection();
                 match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
-                    Ok(_) => info!("Heartbeat fired"),
-                    Err(e) => error!("Heartbeat could not record its row: insert: {e}"),
+                    Ok(_) => info!("Recorded a heartbeat"),
+                    Err(e) => error!(reason = e.to_string(); "Could not record a heartbeat: {e}"),
                 }
                 Cmd::none()
             }
@@ -177,7 +177,7 @@ impl Gadget for TemplateGadget {
             // rows a day for as long as the gadget is installed.
             GadgetEvent::Msg(Command::TrimLog) => {
                 if let Err(e) = trim_log() {
-                    error!("Log trim could not run: {e}");
+                    error!(reason = e.to_string(); "Could not trim the log table: {e}");
                 }
                 Cmd::none()
             }
@@ -189,7 +189,7 @@ impl Gadget for TemplateGadget {
             // error. This manifest declares no `action` item, so every
             // id is unknown.
             GadgetEvent::SettingsAction(action) => {
-                warn!("The settings page ran an action the template does not declare: {action}");
+                warn!(action = action.as_str(); "Ignored a settings action the template does not declare: {action}");
                 Cmd::show_message(format!("unknown settings action: {action}"))
             }
 
@@ -415,7 +415,7 @@ fn settle(query: &str) -> Cmd<Command> {
     let query = query.to_owned();
     Cmd::task("settle", async move {
         if let Err(refusal) = time::sleep(SETTLE_DELAY).await {
-            warn!("the settle timer did not run: {refusal:?}");
+            warn!(reason = format!("{refusal:?}").as_str(); "Could not run the settle timer: {refusal:?}");
         }
         Command::Settled(query)
     })

@@ -266,21 +266,6 @@ fn a_failing_clipboard_shows_the_error_as_the_host_shows_a_failed_action() {
 }
 
 #[test]
-fn stopping_the_gadget_says_so_in_the_console() {
-    let mut gadget = started();
-    testing::restart(&mut gadget).expect("restarts");
-    let messages: Vec<String> = Fakes::current()
-        .take_logs()
-        .into_iter()
-        .map(|record| record.message)
-        .collect();
-    assert!(
-        messages.iter().any(|m| m.contains("disabled")),
-        "{messages:?}"
-    );
-}
-
-#[test]
 fn petname_copies_on_enter_and_on_cmd_c() {
     let names = vec!["brave-otter".to_string()];
     let results = petnames::fuzzy_search("otter", &names);

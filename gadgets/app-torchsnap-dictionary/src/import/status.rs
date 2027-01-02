@@ -205,7 +205,7 @@ pub fn write_source(db: &SqlHandle, source: ImportSource) -> Result<(), SqlError
 /// gadget goes on, but a stale status has a cause somebody may look for.
 pub fn log_failure(what: &str, result: Result<(), SqlError>) {
     if let Err(error) = result {
-        torchsnap_gadget_sdk::warn!("The dictionary could not {what}: {error:?}");
+        torchsnap_gadget_sdk::warn!(reason = format!("{error:?}").as_str(); "Could not {what}: {error:?}");
     }
 }
 

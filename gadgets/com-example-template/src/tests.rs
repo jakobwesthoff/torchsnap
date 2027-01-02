@@ -123,7 +123,12 @@ fn a_log_trim_that_cannot_run_reports_an_error_and_does_not_panic() {
     let _ = testing::tick(&mut gadget, "trim-log");
 
     let errors = Fakes::current().take_messages(Level::Error);
-    assert!(errors.iter().any(|m| m.contains("Log trim")), "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .any(|m| m.contains("Could not trim the log table")),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -142,7 +147,12 @@ fn a_heartbeat_that_cannot_write_reports_an_error_and_does_not_panic() {
         .expect("drops");
     let _ = testing::tick(&mut gadget, "heartbeat");
     let errors = Fakes::current().take_messages(Level::Error);
-    assert!(errors.iter().any(|m| m.contains("Heartbeat")), "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .any(|m| m.contains("Could not record a heartbeat")),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -158,7 +168,7 @@ fn a_setting_change_is_logged_with_its_key() {
     assert!(cmd.effects().is_empty());
     let infos = Fakes::current().take_messages(Level::Info);
     assert!(
-        infos.iter().any(|m| m.contains("`greeting` changed")),
+        infos.iter().any(|m| m.contains("the setting `greeting`")),
         "{infos:?}"
     );
 }

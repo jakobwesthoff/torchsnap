@@ -109,15 +109,11 @@ impl Gadget for BangsGadget {
                 Cmd::run(REFRESH_TASK, refresh_from_network())
             }
             Err(e) => {
-                error!("Bangs enable: could not check SQL state: {e}");
+                error!(reason = e.to_string(); "Could not check whether the bang database is filled: {e}");
                 Cmd::none()
             }
         };
         Ok((BangsGadget, cmd))
-    }
-
-    fn stop(self) {
-        info!("Bangs disabled");
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
@@ -131,7 +127,7 @@ impl Gadget for BangsGadget {
             GadgetEvent::Msg(Command::Refreshed(Err(e))) => {
                 // The note shows only the latest failure; the record keeps
                 // each one in the log.
-                warn!("refresh failed: {e}");
+                warn!(reason = e.as_str(); "Could not refresh the bang database: {e}");
                 Cmd::report_problem(format!("Refreshing the bang database failed: {e}"))
             }
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write(
@@ -146,7 +142,7 @@ impl Gadget for BangsGadget {
                     Command::Refreshed(refresh_from_network().await)
                 }),
                 other => {
-                    warn!("The settings page ran an action bangs does not declare: {other}");
+                    warn!(action = other; "Ignored a settings action the gadget does not declare: {other}");
                     Cmd::show_message(format!("unknown settings action: {other}"))
                 }
             },

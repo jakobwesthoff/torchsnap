@@ -324,12 +324,12 @@ struct Measurement<'a> {
 
 /// The log lines that end an import and a removal.
 const IMPORT_ENDS: [&str; 2] = [
-    "The dictionary import finished",
-    "The dictionary import ended without data",
+    "Imported the dictionary",
+    "Ended the dictionary import without data",
 ];
 const REMOVAL_ENDS: [&str; 2] = [
-    "The dictionary data was removed",
-    "Removing the dictionary data failed",
+    "Removed the dictionary data",
+    "Could not remove the dictionary data",
 ];
 
 impl Measurement<'_> {
@@ -552,7 +552,7 @@ fn measure_a_full_import_of_the_real_word_list() {
     let steady = store_bytes(&database);
     snapshot(&database, "after the first import");
     println!("== first import\nwall {wall:?}");
-    for line in measurement.messages("The dictionary import took") {
+    for line in measurement.messages("Worked on the dictionary import for") {
         println!("{line}");
     }
     println!("keystrokes during it: {}", keystrokes.describe());
@@ -563,10 +563,10 @@ fn measure_a_full_import_of_the_real_word_list() {
         mib(peak)
     );
     assert_eq!(
-        measurement.messages("The dictionary import finished").len(),
+        measurement.messages("Imported the dictionary").len(),
         1,
         "the import failed: {:?}",
-        measurement.messages("The dictionary import ended")
+        measurement.messages("Ended the dictionary import without data")
     );
 
     // ---- keystrokes on the imported data --------------------
@@ -600,7 +600,7 @@ fn measure_a_full_import_of_the_real_word_list() {
     snapshot(&database, "right after the re-import's end line");
     println!("== re-import over existing data\nwall {wall:?}");
     for line in measurement
-        .messages("The dictionary import took")
+        .messages("Worked on the dictionary import for")
         .iter()
         .skip(1)
     {
@@ -617,7 +617,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         mib(peak)
     );
     assert_eq!(
-        measurement.messages("The dictionary import finished").len(),
+        measurement.messages("Imported the dictionary").len(),
         2,
         "the re-import failed"
     );
@@ -626,7 +626,11 @@ fn measure_a_full_import_of_the_real_word_list() {
     // The gadget vacuums in a task of its own once the import ended; the
     // size is read after that task logged.
     let waited = Instant::now();
-    while measurement.count_of(&["The dictionary file shrank", "Shrinking the dictionary"]) == 0 {
+    while measurement.count_of(&[
+        "Shrank the dictionary file",
+        "Could not shrink the dictionary file",
+    ]) == 0
+    {
         assert!(
             waited.elapsed() < Duration::from_secs(60),
             "the gadget's vacuum did not end"
@@ -650,7 +654,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         "== removal\nwall {wall:?}\nstore after the vacuum: {:.1} MiB",
         mib(store_bytes(&database))
     );
-    for line in measurement.messages("The dictionary removal in detail") {
+    for line in measurement.messages("Finished removing the dictionary data") {
         println!("{line}");
     }
     Gadget::disable(&bridge);

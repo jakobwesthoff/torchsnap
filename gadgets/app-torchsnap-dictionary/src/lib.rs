@@ -105,7 +105,7 @@ impl Gadget for Dictionary {
                     Ok(Some(info)) => start_file_import(info),
                     Ok(None) => Cmd::none(),
                     Err(reason) => {
-                        warn!("The file for the dictionary was not taken: {reason}");
+                        warn!(reason = reason.to_string(); "Could not take the file for the dictionary: {reason}");
                         log_failure(
                             "record why no file came",
                             record_failure(&sql_storage::connection(), &reason),
@@ -125,7 +125,7 @@ impl Gadget for Dictionary {
                 start_import(ImportSource::Download, info)
             }
             GadgetEvent::Msg(Msg::Downloaded(Err(reason))) => {
-                warn!("The dictionary download failed: {reason}");
+                warn!(reason = reason.to_string(); "Could not download the dictionary: {reason}");
                 set_downloading(false);
                 log_failure(
                     "record why the download failed",
@@ -136,9 +136,9 @@ impl Gadget for Dictionary {
             }
             GadgetEvent::Msg(Msg::ImportEnded(outcome)) => {
                 match &outcome {
-                    JobOutcome::Done => info!("The dictionary import finished"),
+                    JobOutcome::Done => info!("Imported the dictionary"),
                     JobOutcome::Ended(reason) => {
-                        warn!("The dictionary import ended without data: {reason:?}");
+                        warn!(reason = format!("{reason:?}").as_str(); "Ended the dictionary import without data: {reason:?}");
                     }
                     _ => {}
                 }
@@ -151,17 +151,21 @@ impl Gadget for Dictionary {
             }
             GadgetEvent::Msg(Msg::Vacuumed(result)) => {
                 match result {
-                    Ok(()) => debug!("The dictionary file shrank after the re-import"),
-                    Err(reason) => warn!("Shrinking the dictionary file failed: {reason}"),
+                    Ok(()) => debug!("Shrank the dictionary file after the new import"),
+                    Err(reason) => {
+                        warn!(reason = reason.to_string(); "Could not shrink the dictionary file: {reason}")
+                    }
                 }
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::RemovalEnded(report)) => {
                 match &report.result {
-                    Ok(()) => info!("The dictionary data was removed"),
-                    Err(reason) => warn!("Removing the dictionary data failed: {reason}"),
+                    Ok(()) => info!("Removed the dictionary data"),
+                    Err(reason) => {
+                        warn!(reason = reason.to_string(); "Could not remove the dictionary data: {reason}")
+                    }
                 }
-                debug!("The dictionary removal in detail: {report:?}");
+                debug!("Finished removing the dictionary data: {report:?}");
                 tell_views();
                 Cmd::none()
             }
@@ -225,7 +229,7 @@ fn start_download() -> Cmd<Msg> {
 /// when an import replaces the task.
 fn remove() -> Cmd<Msg> {
     if let Err(error) = import::deactivate(&sql_storage::connection()) {
-        warn!("Removing the dictionary data failed: {error}");
+        warn!(reason = error.to_string(); "Could not remove the dictionary data: {error}");
         return Cmd::none();
     }
     set_downloading(false);

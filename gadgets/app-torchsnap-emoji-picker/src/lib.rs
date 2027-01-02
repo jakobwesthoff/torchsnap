@@ -656,10 +656,6 @@ impl Gadget for EmojiPickerGadget {
         Ok((EmojiPickerGadget { catalogue }, Cmd::none()))
     }
 
-    fn stop(self) {
-        info!("Emoji picker disabled");
-    }
-
     // `query` keeps its default: ":" belongs to the view, and the picker
     // has no rows without it.
 }

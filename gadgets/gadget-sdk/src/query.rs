@@ -28,7 +28,7 @@ pub const MIN_KEYWORD_BYTES: usize = 3;
 
 pub(crate) fn log_dropped_entries(errors: &[String]) {
     for error in errors {
-        crate::warn!(error = error; "dropped an entry whose command could not be encoded");
+        crate::warn!(error = error; "Dropped an entry whose command could not be encoded: {error}");
     }
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn encode_response<C: Serialize>(
         if unsent > 0 {
             crate::warn!(
                 pictures = unsent;
-                "a search's inline view can't show a picture given by `ImageSource::Key`, so its placeholder shows; use `ImageSource::Asset` or `ImageSource::Blob`"
+                "Showed a placeholder: a search's inline view can't show a picture given by `ImageSource::Key`; use `ImageSource::Asset` or `ImageSource::Blob`"
             );
         }
         match torchsnap_gadget_ui::encode_inline(&inline, |command| data::encode(command)) {

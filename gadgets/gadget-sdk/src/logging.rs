@@ -12,8 +12,8 @@
 //! ```ignore
 //! use torchsnap_gadget_sdk::prelude::*;
 //!
-//! info!("Enabled with {} petnames", names.len());
-//! warn!(url = url, status = 503; "Fetch failed, keeping the cached list");
+//! info!("Read {} petnames", names.len());
+//! warn!(url = url, status = 503; "Could not fetch the list, so the cached one stays");
 //! ```
 //!
 //! The macros ask the host whether it takes a record of their level

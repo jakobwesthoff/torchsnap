@@ -386,7 +386,7 @@ impl ZeroTierGadget {
             Command::Polled(listed) => self.store_poll(listed),
             Command::Changed(outcome) => {
                 if let Err(failure) = outcome {
-                    error!("ZeroTier change failed: {failure}");
+                    error!(reason = failure.to_string(); "Could not change the ZeroTier network: {failure}");
                 }
                 // The daemon's networks differ from the list now, so read
                 // them again, and cancel the poll of before the change.

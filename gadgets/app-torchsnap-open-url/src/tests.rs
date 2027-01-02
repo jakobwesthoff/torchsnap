@@ -332,7 +332,7 @@ fn a_domain_the_host_refuses_to_fetch_is_a_warning_and_counts_as_unreachable() {
         records.iter().any(|record| matches!(
             record.level,
             torchsnap_gadget_sdk::logging::Level::Warn
-        ) && record.message.contains("rejected domain as invalid")),
+        ) && record.message.contains("it is no valid domain")),
         "{records:?}"
     );
     assert!(

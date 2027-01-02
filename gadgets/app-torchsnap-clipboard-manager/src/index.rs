@@ -97,7 +97,7 @@ pub fn overwriting<T>(
         && let Err(error) = set_overwriting(db, false)
     {
         warn!(
-            "could not turn off secure-delete for the search index, so deleting stays slow: {error}"
+            reason = error.to_string(); "Could not turn off secure-delete for the search index, so deleting stays slow: {error}"
         );
     }
     changed

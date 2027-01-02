@@ -195,11 +195,11 @@ async fn look_up(domain: String) -> Command {
     let site = match website_metadata::lookup(&domain).await {
         Ok(metadata) => Site::of(metadata),
         Err(RequestError::Rejected(StartError::InvalidArgument(reason))) => {
-            warn!(domain = domain, reason = reason; "website-metadata rejected domain as invalid");
+            warn!(domain = domain, reason = reason; "Could not look up the website {domain}: it is no valid domain ({reason})");
             Some(Site::Unreachable)
         }
         Err(error) => {
-            error!(domain = domain; "website-metadata lookup failed: {error:?}");
+            error!(domain = domain, reason = format!("{error:?}").as_str(); "Could not look up the website {domain}: {error:?}");
             Some(Site::Unreachable)
         }
     };
@@ -264,10 +264,6 @@ impl Gadget for OpenUrlGadget {
             pending: None,
         };
         Ok((gadget, Cmd::none()))
-    }
-
-    fn stop(self) {
-        info!("Open URL disabled");
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
