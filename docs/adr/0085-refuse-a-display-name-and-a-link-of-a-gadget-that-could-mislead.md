@@ -54,7 +54,9 @@ Torchsnap's release notes pass the same rule.
 
 - A gadget with a refused name is not installed. One that already lies in a
   gadget folder is not loaded, and Settings shows the reason.
-- A refused link stays in the text as plain words that can't be clicked.
+- A refused link in Markdown stays in the text as plain words that can't be
+  clicked. For one on a settings page, the host refuses the whole manifest
+  (ADR 28).
 - A gadget can't be installed under the name of an installed one, also when
   neither of them means any harm.
 - The rule for links is written by hand and not taken from a URL library. It

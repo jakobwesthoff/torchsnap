@@ -6,6 +6,8 @@ Date: 2026-03-25
 
 Accepted
 
+Amended by [217. Let programs press keys and run entries over the control channel](0217-let-programs-press-keys-and-run-entries-over-the-control-channel.md): a `run` over the control channel is not held back.
+
 ## Context
 
 The user looks at the selected entry of the launcher and presses Return to
@@ -43,10 +45,10 @@ Such a change holds the action back in two cases:
 - The change moved the selection to another entry.
 
 **In the result list**, only a refresh, which is the repeated search from
-above, holds the action back. It does so when the selected row changed. The
-inline view, the view of a gadget above the rows (ADR 84), holds it back when
-it changed, took the selection from a row, or went away while it was
-selected.
+above, holds the action back. It does so when it changed the selected row. It
+also does so when it changed the selected inline view, the view of a gadget
+above the rows (ADR 84), let that view take the selection from a row, or took
+it away while it was selected.
 
 **Once the user types, moves the selection or points at another entry**, the
 launcher holds nothing back any more, in a view and in the result list. The

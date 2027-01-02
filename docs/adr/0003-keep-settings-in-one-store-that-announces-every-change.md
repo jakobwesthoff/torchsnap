@@ -33,10 +33,10 @@ without a file.
 **One table describes the settings of the host**, which is Torchsnap
 without its gadgets. Each entry has the key, the type of the value and a
 default. The default holds while the file has no value for the key, or one
-of the wrong type. A global shortcut is the exception: with a value of the
-wrong type it counts as not set. The table is `settings/keys.rs` in
-`torchsnap-base`. The settings of a gadget are not in it, as its manifest
-declares them (ADR 28).
+of the wrong type. The launcher's global shortcut is the exception: with a
+value of the wrong type, the launcher has no shortcut. The table is
+`settings/keys.rs` in `torchsnap-base`. The settings of a gadget are not in
+it, as its manifest declares them (ADR 28).
 
 **A change is announced.** Whoever changes a value asks the store to
 announce the key. The store then sends the key with its new value to

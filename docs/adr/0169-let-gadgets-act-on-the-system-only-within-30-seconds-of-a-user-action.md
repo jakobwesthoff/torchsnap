@@ -6,6 +6,8 @@ Date: 2026-12-22
 
 Accepted
 
+Amended by [217. Let programs press keys and run entries over the control channel](0217-let-programs-press-keys-and-run-entries-over-the-control-channel.md): a `run` or a `key` over the control channel counts as a user action too.
+
 ## Context
 
 Gadgets can do things that the user notices at once, such as opening a web
