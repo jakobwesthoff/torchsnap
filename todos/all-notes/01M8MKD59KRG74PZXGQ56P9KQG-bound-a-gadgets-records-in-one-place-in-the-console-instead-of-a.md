@@ -12,7 +12,7 @@ A gadget that misbehaves on every keystroke must not flood the console or the lo
 
 ## Finding
 
-- `crates/torchsnap-base/src/console/file_limit.rs`, `FileLimiter`: per gadget, class and importance, lines and bytes per minute, with `Admit::{Admitted { resumed }, FirstDropped, Dropped}`; used by the collector for the log file only (`collector.rs`).
+- `crates/torchsnap-base/src/console/file_limit.rs`, `FileLimiter`: per gadget, class and importance, lines and bytes per minute, with `Admit::{Admitted { resumed }, FirstDropped, Dropped}`; used by the collector for the log file only (`collector.rs`). It bounds what a gadget writes and what it can cause as often as it likes: its capability calls, and the host's warnings and lower records about its answers, under `gadget.effect`, `gadget.catalog`, `gadget.lane`, `gadget.ui` and `gadget.search` (`caused_at_will`, ADR 139).
 - `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`, `HeldLines`/`HeldSince` and the record half of `limit_lines` (around 1381-1470): counts held-back footer lines per session, with singular and plural texts and "N more held back since the last record", flushed at session end and at turn-off (`end`, `end_all`). `lane.rs:299, 376, 1251` carry it.
 - What is not a log bound and stays: `crates/torchsnap-gadget-runtime/src/gadget_notes.rs`, which keeps the launcher's footer from flickering (one note per gadget per 2 s). It is UX, not log volume.
 
@@ -22,7 +22,7 @@ Each limiter is small, but each has its own window (2 s, 60 s), its own state ke
 
 ## Proposal
 
-Give the collector one bound per gadget and record target (`gadget.ui`, `gadget.catalog`, `gadget.lane`, `gadget.effect`, ...) for the in-memory console as well as the file, with one "dropped N records of <target> in the last minute" record when a window closes, built on `FileLimiter`. Remove the record bookkeeping of `HeldLines`; the producers write every record. Keep `GadgetNotes` for the footer.
+The log file has its bound (ADR 139). Give the collector one for the in-memory console too, per gadget and record target, with one "dropped N records of <target> in the last minute" record when a window closes, built on `FileLimiter`. Remove the record bookkeeping of `HeldLines`; the producers write every record. Keep `GadgetNotes` for the footer.
 
 Alternative: keep producer-side limiting but share one small `Throttle` type and one text helper, which removes the copies but not the decision at each producer.
 
@@ -34,7 +34,7 @@ Medium. Since `99f639df` (ADR 37) the console keeps one ring of 50,000 records a
 
 ## To assess
 
-- Should the in-memory console be bounded per gadget at all, on top of its overall ring of ADR 37, or only the file (the console is a developer tool that is off by default)? If only the file, the producer limiters can simply go and the file limiter already covers it.
+- Should the in-memory console be bounded per gadget at all, on top of its overall ring of ADR 37, or is the file's bound enough (the console is a developer tool that is off by default)? If it is, the producer limiters can simply go.
 
 ## Assessment (2026-11-30)
 

@@ -24,8 +24,10 @@ check of `below_root` to another form of the patterns.
 The diagnostics the comment describes were never built: a denied
 request produces `FilesystemCapError::Denied` with the fixed
 text "the path is outside the paths the gadget may use"
-(`resolve_request`) and no mention of the patterns consulted, and no
-log entry is emitted anywhere in the deny path. The message names no path on purpose, because a requested path can come from
+(`resolve_request`) and no mention of the patterns consulted. The host
+records a denied read, metadata or open call as a warning with the same
+text (`crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs`), which
+does not list the patterns either. The message names no path on purpose, because a requested path can come from
 what a person typed and the text reaches the log file.
 
 ## Impact

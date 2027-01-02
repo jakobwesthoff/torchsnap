@@ -69,7 +69,7 @@ What remains:
   2026-12-01 as too much effort for now.
 - Updates in threads (2026-12-02): in a real update run,
   check that the console shows `update:<version>` on the check, download,
-  swap, restart and swap-error records. The thread of the `could not touch`
+  swap, restart and swap-error records. The thread of the `Could not touch`
   warning is tested nowhere.
 - Control socket bound directly at its path (ADR 0032, 2026-12-03, built and tested on
   Linux only): run `just test-control` and the takeover tests on macOS.

@@ -17,7 +17,7 @@ All in `gadgets/app-torchsnap-zerotier/src/lib.rs`:
 - `current_live_state` turns a failed poll into an empty list, so `merge_live_and_known` shows each network of the history table as `KnownOnly` with a "Connect" action.
 - `failure_entry` looks only at `auth_state`, which is still `Validated`, so no "ZeroTier daemon not running" entry appears.
 - The test `a_poll_that_fails_shows_the_remembered_networks_and_asks_for_a_search_once` pins this behaviour: after a failed poll the query `home` lists `home · Connect to ZeroTier Network`.
-- Activating such a row runs `apply_change` in a task. It reads `list_networks` again, treats a failure as "not joined", and the join fails; the launcher closed at Enter, so the user only sees the `error!` record "ZeroTier change failed" in the console.
+- Activating such a row runs `apply_change` in a task. It reads `list_networks` again, treats a failure as "not joined", and the join fails; the launcher closed at Enter, so the user only sees the `error!` record "Could not change the ZeroTier network" in the console.
 
 ## Suggested fix
 
