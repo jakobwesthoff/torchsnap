@@ -58,8 +58,8 @@ pub(super) enum LimitClass {
 
 /// The targets under which the host warns about a gadget's answers: an
 /// effect or a catalog it refuses, what its lane and its view trees got
-/// wrong, and the icons of its search rows. The gadget causes these with
-/// every call it likes.
+/// wrong, and the icons of its search rows. How often they come is up to the
+/// gadget's calls.
 const ANSWER_TARGETS: [&str; 5] = [
     "gadget.effect",
     "gadget.catalog",
@@ -70,8 +70,7 @@ const ANSWER_TARGETS: [&str; 5] = [
 
 /// Whether a host record about a gadget is one the gadget can cause as
 /// often as it likes: any record of a capability call, and the warnings and
-/// lower records about its answers. Errors under [`ANSWER_TARGETS`] are
-/// failed calls, such as a trap, and stay unlimited.
+/// lower records about its answers.
 pub(super) fn caused_at_will(target: &str, level: Level) -> bool {
     target.starts_with("gadget.cap.") || (level != Level::Error && ANSWER_TARGETS.contains(&target))
 }
