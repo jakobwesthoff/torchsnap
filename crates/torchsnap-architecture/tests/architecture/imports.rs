@@ -114,19 +114,13 @@ fn is_crate_path_into(path: &[String], modules: &[&str]) -> bool {
         if first == "crate" && modules.contains(&second.as_str()))
 }
 
-/// The one module a window lends to the others: the pieces the launcher is
-/// drawn from (ADR 138). Only the spelling from `crate::` counts.
-const LAUNCHER_PARTS: &[&str] = &["crate", "windows", "launcher", "parts"];
-
 /// The paths of `file`, a file of the window `window`, that reach
 /// another window, the adapters or the bridge, as `line: path`.
 fn window_violations(window: &str, windows: &[String], file: &syn::File) -> Vec<String> {
     let mut found = Vec::new();
     for (line, path) in paths_of(file) {
-        let lent = path.len() >= LAUNCHER_PARTS.len()
-            && has_run(&path[..LAUNCHER_PARTS.len()], LAUNCHER_PARTS);
         for other in windows.iter().filter(|other| other.as_str() != window) {
-            if has_run(&path, &["windows", other]) && !lent {
+            if has_run(&path, &["windows", other]) {
                 found.push(format!("{line}: windows::{other}"));
             }
             if has_run(&path, &["super", "super", other]) {
@@ -176,12 +170,19 @@ fn no_window_imports_another_window_the_adapters_or_the_bridge() {
     assert!(violations.is_empty(), "{violations:#?}");
 }
 
+/// The folders of what several windows use.
+const SHARED_FOLDERS: &[&str] = &["src/components", "src/shared"];
+
 #[test]
-fn shared_imports_no_window_adapter_or_bridge() {
+fn shared_folders_import_no_window_adapter_or_bridge() {
     let mut violations = Vec::new();
-    for file in rust_files(&crate_dir("torchsnap-app").join("src/shared")) {
-        for found in shared_violations(&parse_rust_file(&file)) {
-            violations.push(format!("{}:{found}", file.display()));
+    for folder in SHARED_FOLDERS {
+        let files = rust_files(&crate_dir("torchsnap-app").join(folder));
+        assert!(!files.is_empty(), "{folder} holds no file");
+        for file in files {
+            for found in shared_violations(&parse_rust_file(&file)) {
+                violations.push(format!("{}:{found}", file.display()));
+            }
         }
     }
     assert!(violations.is_empty(), "{violations:#?}");
@@ -379,52 +380,18 @@ mod planted {
     }
 
     #[test]
-    fn a_window_may_name_the_launcher_parts_and_nothing_else_of_the_launcher() {
+    fn a_window_naming_the_components_of_another_window_is_caught() {
         let windows = ["launcher".to_owned(), "welcome".to_owned()];
         let violations = |text: &str| window_violations("welcome", &windows, &snippet(text));
-        for allowed in [
-            "use crate::windows::launcher::parts::LauncherMascot;",
-            "use crate::windows::launcher::parts::{mascot, search_row};",
-            "use crate::windows::{launcher::parts::mascot::MascotPlacement};",
-            "use crate::windows::launcher::parts::*;",
-            "fn f() {\n    crate::windows::launcher::parts::search_row();\n}",
-        ] {
-            assert!(violations(allowed).is_empty(), "{allowed}");
-        }
-        for refused in [
-            "use crate::windows::launcher::view::X;",
-            "use crate::windows::launcher;",
-            "use crate::windows::launcher::*;",
-            "use crate::windows::launcher::{self, parts::X};",
-            "use crate::windows::launcher::parts_of_another_kind::X;",
-        ] {
-            assert_eq!(violations(refused), ["1: windows::launcher"], "{refused}");
-        }
-        for refused in [
-            "use super::super::launcher::view::X;",
-            "use super::super::launcher::parts::X;",
-        ] {
-            assert_eq!(
-                violations(refused),
-                ["1: super::super::launcher"],
-                "{refused}"
-            );
-        }
-    }
-
-    /// Only the launcher lends pieces: a `parts` module of another window
-    /// stays its own.
-    #[test]
-    fn a_window_naming_the_parts_of_a_window_other_than_the_launcher_is_caught() {
-        let windows = ["settings".to_owned(), "welcome".to_owned()];
         assert_eq!(
-            window_violations(
-                "welcome",
-                &windows,
-                &snippet("use crate::windows::settings::parts::X;")
-            ),
-            ["1: windows::settings"]
+            violations("use crate::windows::launcher::components::LauncherFooter;"),
+            ["1: windows::launcher"]
         );
+        assert_eq!(
+            violations("use super::super::launcher::components::X;"),
+            ["1: super::super::launcher"]
+        );
+        assert!(violations("use crate::components::LauncherMascot;").is_empty());
     }
 
     /// The text rule missed a name inside a `use` group and took a window
