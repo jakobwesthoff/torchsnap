@@ -31,13 +31,14 @@ use syn::{
 };
 
 /// The source directories the rules read, below the workspace root: the app,
-/// the ui crate and the vocabulary crate whose geometry the host lays views
-/// out by.
+/// the ui crate, and the crates that describe and check what a gadget shows,
+/// whose sizes the host lays views out by.
 const SCANNED_DIRS: &[&str] = &[
     "crates/torchsnap-app/src",
     "crates/torchsnap-ui/src",
     "gadgets/gadget-ui/src",
     "gadgets/gadget-ui-host/src",
+    "gadgets/ui-kit/src",
 ];
 
 /// The calls whose argument is a size or an offset.
