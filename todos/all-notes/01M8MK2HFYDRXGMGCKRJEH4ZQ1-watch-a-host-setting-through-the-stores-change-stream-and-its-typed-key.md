@@ -14,7 +14,7 @@ A setting change reaches its watchers through two fan-outs in a row: the store's
 
 - `crates/torchsnap-base/src/settings/notifier.rs` (163 lines + `notifier_tests.rs`): `SettingsNotifier` (a `Mutex<HashMap<String, watch::Sender<Value>>>`), `watch_with_initial`, `notify`, and `SettingsWatch<T>` whose `get` panics when the value does not deserialize ("This should not happen if defaults were initialized correctly").
 - The relay: `crates/torchsnap-gadget-host/src/settings_dispatch.rs`, `spawn_settings_dispatch`, stage 1 calls `notifier.notify(key, value)` for every change.
-- The nine watches at eight `watch_with_initial` sites (counted 2026-12-26), each with an initial value it read itself and most with a raw key: `torchsnap-base/src/settings/console_start.rs` (two), `torchsnap-app/src/adapters/control_host.rs` (`watch_switch`, called for the control channel and for the view trace), `torchsnap-control/src/reactor.rs` (`"control_channel.enabled"`, while `keys::ControlChannelEnabled` exists), `torchsnap-gadget-services/src/network/website_metadata/mod.rs`, `torchsnap-gadget-services/src/host_api/frecency/mod.rs` (`"frecency.enabled"`), and two in `torchsnap-app/src/adapters/console.rs`. The last one watches plain JSON on purpose, because "a typed watch panics on a value that is no level, which would end this task".
+- The nine watches at eight `watch_with_initial` sites (counted 2026-12-26), each with an initial value it read itself and most with a raw key: `torchsnap-base/src/settings/console_start.rs` (two), `torchsnap-app/src/adapters/control_host.rs` (`watch_switch`, called for the control channel and for the view trace), `torchsnap-control/src/reactor.rs` (`"control_channel.enabled"`, while `keys::ControlChannelEnabled` exists), `torchsnap-gadget-services/src/network/website_metadata/service.rs`, `torchsnap-gadget-services/src/host_api/frecency/store.rs` (`"frecency.enabled"`), and two in `torchsnap-app/src/adapters/console.rs`. The last one watches plain JSON on purpose, because "a typed watch panics on a value that is no level, which would end this task".
 - The notifier travels as a parameter: `crates/torchsnap-app/src/adapters/core.rs` (285-402), `EarlyConsole`, `FrecencyStore::open`, `WebsiteMetadataService::new`, `start_control_server_reactor`, `follow_switches`, `console_start::start`, the headless example and `test_support/maintenance.rs`.
 - The other consumer of the same stream, the app's settings adapter (`crates/torchsnap-app/src/adapters/settings.rs:66`), reads `store.subscribe()` directly.
 
@@ -35,7 +35,7 @@ Small to medium. Check the console, control, frecency and website metadata tests
 ## To assess
 
 - Does the early console need a watch before the settings store exists? If so, that one case needs a small bridge, or the console waits for the store.
-- `blocking_changed` has one user, the website metadata TTL thread (`torchsnap-gadget-services/src/network/website_metadata/mod.rs`); the new watch needs a blocking form for it, or that thread becomes a task.
+- `blocking_changed` has one user, the website metadata TTL thread (`torchsnap-gadget-services/src/network/website_metadata/service.rs`); the new watch needs a blocking form for it, or that thread becomes a task.
 
 ## Open choice
 

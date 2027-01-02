@@ -39,9 +39,9 @@ first-subscription race window is real and invisible.
 A settings change written exactly while a subscriber wires up is
 lost, and the subsystem runs with the old value until the next
 change. The subscribers in the GPUI app (`FrecencyStore` in
-`crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, the control server in
+`crates/torchsnap-gadget-services/src/host_api/frecency/store.rs`, the control server in
 `crates/torchsnap-control/src/reactor.rs`, the website metadata service in
-`crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs`, the console's
+`crates/torchsnap-gadget-services/src/network/website_metadata/service.rs`, the console's
 followers in `crates/torchsnap-base/src/settings/console_start.rs` and
 `crates/torchsnap-app/src/adapters/console.rs`) are created during
 app start, before a window can write a setting, so no writer is

@@ -11,7 +11,7 @@ Editing an already-applied migration file changes nothing for existing databases
 The host's own stores run their migrations through `rusqlite_migration`
 (`run_migrations` in `crates/torchsnap-storage/src/sql_storage.rs`), a
 gadget's database runs them in `gadgets/gadget-sql/src/migrate.rs`,
-which `crates/torchsnap-storage/src/guest_sql/mod.rs` calls under its bounds. Both track progress solely through SQLite's `user_version` counter. It
+which `crates/torchsnap-storage/src/guest_sql/database.rs` calls under its bounds. Both track progress solely through SQLite's `user_version` counter. It
 stores no checksum of applied migration text. Consequently,
 editing an already-applied migration file changes nothing for
 existing databases: the migration index is unchanged, so the

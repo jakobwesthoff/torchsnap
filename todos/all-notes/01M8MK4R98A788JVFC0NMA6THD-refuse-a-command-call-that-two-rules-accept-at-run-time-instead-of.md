@@ -39,10 +39,10 @@ Small. Check the command permission tests in `gadget-manifest` and the `caps` mo
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. The runtime caller of `argv_matcher::matches` is `crates/torchsnap-gadget-services/src/caps/command/mod.rs` (`let Ok(rule) = ... else`); it changes with the matcher.
+- Holds. The runtime caller of `argv_matcher::matches` is `crates/torchsnap-gadget-services/src/caps/command/command_cap.rs` (`let Ok(rule) = ... else`); it changes with the matcher.
 - The install review's promise holds: the approved rules do not change, only an ambiguous call is refused. Add the SDK harness check the todo asks for, so authors meet the refusal in their own tests.
 - Depends on the decision of 01M8MKH7DVDYA51QBDPBWKRXHV-decide-whether-gadgets-need-the-command-permissions-path-under.md (the rule shape it matches); do after it. Lets awake go back to readable rules.
 
 ## Found in the check of 2026-11-29
 
-The runtime caller of `matches` that has to change too is `crates/torchsnap-gadget-services/src/caps/command/mod.rs`.
+The runtime caller of `matches` that has to change too is `crates/torchsnap-gadget-services/src/caps/command/command_cap.rs`.

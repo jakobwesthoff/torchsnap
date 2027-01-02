@@ -20,7 +20,7 @@ under the XDG directories, so an export has to read both:
   global shortcut, the gadget shortcuts and the gadgets' own settings
   under `gadgets.<id>.*` and `enabled.<id>`.
 - **Frecency data**: `frecency.sqlite3` in `app_data_dir`
-  (`FrecencyStore::open` in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`),
+  (`FrecencyStore::open` in `crates/torchsnap-gadget-services/src/host_api/frecency/store.rs`),
   the usage history that drives result ranking. Without it a fresh
   install feels like starting over.
 - **Gadget data**: each gadget's directory `gadget-home/<id>/` with its

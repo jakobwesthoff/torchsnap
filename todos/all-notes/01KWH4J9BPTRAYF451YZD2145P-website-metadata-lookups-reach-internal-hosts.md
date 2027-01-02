@@ -23,7 +23,7 @@ gadget:
   `WebsiteMetadataCap::fetch_async`
   (`crates/torchsnap-gadget-services/src/caps/website_metadata.rs`), which calls
   `WebsiteMetadataService::lookup(domain, LookupMode::Blocking)`
-  (`crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs`) on a blocking-pool thread,
+  (`crates/torchsnap-gadget-services/src/network/website_metadata/service.rs`) on a blocking-pool thread,
   then `fetch_and_cache_inner` and the fetch functions. The cache-only `lookup` fetches nothing.
 - The only callers of the fetching `lookup` are the WIT shim and tests. The two
   host actions that touch the service (`website_metadata_stats` and
@@ -34,7 +34,7 @@ gadget:
 So any installed gadget granted `website-metadata` invokes `lookup`
 with a `domain` **of its choosing**, and `website-metadata.start-fetch` fetches it
 on demand. The one constraint is `validate_domain`
-(`crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs`), which rejects `://`, `/`, `:`, whitespace, and
+(`crates/torchsnap-gadget-services/src/network/website_metadata/service.rs`), which rejects `://`, `/`, `:`, whitespace, and
 leading or trailing dots. That rules out full URLs, ports, and IPv6 literals. But a
 **bare IPv4 literal or internal hostname passes** (`169.254.169.254`,
 `192.168.1.1`, `127.0.0.1`, `localhost`, `metadata.google.internal`).

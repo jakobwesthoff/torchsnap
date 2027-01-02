@@ -34,7 +34,7 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
-keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`. There are 30 `SqlStorage::open(` call
+keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/store.rs`. There are 30 `SqlStorage::open(` call
 sites in `crates/` (counted 2026-12-31), the majority in test modules.
 
 The gadget SDK's test harness already does what this todo proposes for
@@ -128,7 +128,7 @@ Candidates, in rough order of benefit:
   `torchsnap-gadget-services`) are no candidates: the cap opens a
   `GuestDatabase`, not a `SqlStorage`.
 - The own tests in `crates/torchsnap-storage/src/sql_storage_tests.rs`.
-- `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`:
+- `crates/torchsnap-gadget-services/src/host_api/frecency/store.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`:
   check each; some may deliberately test on-disk
   behaviour.
 

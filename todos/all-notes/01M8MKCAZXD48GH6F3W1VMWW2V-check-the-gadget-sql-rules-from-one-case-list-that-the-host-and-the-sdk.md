@@ -18,15 +18,15 @@ The SDK fake: `gadgets/gadget-sdk/src/testing/host.rs`, `shared_connection` open
 
 | SDK fake (`testing/tests.rs`) | Host (`crates/torchsnap-storage/src/`) |
 | --- | --- |
-| `a_statement_of_more_than_2000_columns_is_refused` | `guest_sql/tests.rs`: `a_statement_with_more_than_2000_columns_is_refused`, `a_table_of_2000_columns_opens_and_a_statement_selects_them` |
+| `a_statement_of_more_than_2000_columns_is_refused` | `guest_sql/database_tests.rs`: `a_statement_with_more_than_2000_columns_is_refused`, `a_table_of_2000_columns_opens_and_a_statement_selects_them` |
 | `a_process_wide_pragma_is_refused` | `sql_storage_tests.rs`: `reading_a_process_wide_pragma_is_denied`, `..._through_its_table_function_is_denied` |
-| `recursive_triggers_can_be_turned_on` | `guest_sql/tests.rs`: `a_gadget_turns_recursive_triggers_on`, `a_gadget_connection_reads_recursive_triggers` |
-| `the_dbstat_table_is_refused` | `guest_sql/tests.rs`: `a_gadget_statement_refuses_reading_dbstat`, `..._a_table_of_the_dbstat_module` |
-| `json_patch_json_pretty_and_unhex_run` | `guest_sql/tests.rs`: `a_gadget_statement_runs_json_patch_json_pretty_and_unhex` |
-| `case_sensitive_like_is_refused` | `guest_sql/tests.rs`: `a_gadget_connection_refuses_case_sensitive_like` |
-| `rtreecheck_runs` | `guest_sql/tests.rs`: `a_gadget_runs_rtreecheck` |
-| `quick_check_and_integrity_check_run` | `guest_sql/tests.rs`: `a_gadget_runs_quick_check_over_a_table_and_the_whole_database` |
-| `a_statement_of_more_than_16_384_instructions_is_too_large` | `guest_sql/tests.rs`: `a_statement_below_16_384_instructions_runs_and_one_past_them_is_refused` |
+| `recursive_triggers_can_be_turned_on` | `guest_sql/database_tests.rs`: `a_gadget_turns_recursive_triggers_on`, `a_gadget_connection_reads_recursive_triggers` |
+| `the_dbstat_table_is_refused` | `guest_sql/database_tests.rs`: `a_gadget_statement_refuses_reading_dbstat`, `..._a_table_of_the_dbstat_module` |
+| `json_patch_json_pretty_and_unhex_run` | `guest_sql/database_tests.rs`: `a_gadget_statement_runs_json_patch_json_pretty_and_unhex` |
+| `case_sensitive_like_is_refused` | `guest_sql/database_tests.rs`: `a_gadget_connection_refuses_case_sensitive_like` |
+| `rtreecheck_runs` | `guest_sql/database_tests.rs`: `a_gadget_runs_rtreecheck` |
+| `quick_check_and_integrity_check_run` | `guest_sql/database_tests.rs`: `a_gadget_runs_quick_check_over_a_table_and_the_whole_database` |
+| `a_statement_of_more_than_16_384_instructions_is_too_large` | `guest_sql/database_tests.rs`: `a_statement_below_16_384_instructions_runs_and_one_past_them_is_refused` |
 
 Further SDK tests without a host twin by name (`attach_is_refused`, `a_function_takes_at_most_127_arguments`, `a_statement_takes_at_most_one_mib_of_sql`, `triggers_fire_each_other_at_most_16_deep`, `a_pragma_the_host_refuses_is_refused`, `a_function_the_host_refuses_is_refused`) check rules that `torchsnap-gadget-sql` defines and that its own 93 tests (`gadgets/gadget-sql/src/**/tests.rs`) partly cover as well.
 
@@ -55,7 +55,7 @@ Medium: a case format, two runners, about 20 cases to start from the pairs above
 
 ## The one-function view
 
-The same pairs show from the host side (the `guest_sql/tests.rs` twins of `case_sensitive_like_is_refused`, `rtreecheck_runs`, `json_patch_json_pretty_and_unhex_run`, `quick_check_and_integrity_check_run`, `recursive_triggers_can_be_turned_on`, `many_statements_in_one_call_are_refused_and_the_connection_goes_on`). The proposal can be weighed the other way round: the step named "A step further" above is the one that removes the duplication, and the case file is the fallback.
+The same pairs show from the host side (the `guest_sql/database_tests.rs` twins of `case_sensitive_like_is_refused`, `rtreecheck_runs`, `json_patch_json_pretty_and_unhex_run`, `quick_check_and_integrity_check_run`, `recursive_triggers_can_be_turned_on`, `many_statements_in_one_call_are_refused_and_the_connection_goes_on`). The proposal can be weighed the other way round: the step named "A step further" above is the one that removes the duplication, and the case file is the fallback.
 
 The rules are tested twice because they are assembled twice. `torchsnap-gadget-sql/src/policy` has 2 tests and `limits` 4, while the two assemblies above it carry about 45 and well over 50 rule tests. If one function in `torchsnap-gadget-sql` applied the whole rule set to a connection, each rule would be tested once, in the crate that owns it, against a connection that function prepared. Each side then needs one test that shows it calls the function (one refused statement is enough), and its own tests for what it adds: deadlines, abandonment and the real file on the host, per-thread state on the fake. No case format, no second runner, and no way for the two sides to differ.
 

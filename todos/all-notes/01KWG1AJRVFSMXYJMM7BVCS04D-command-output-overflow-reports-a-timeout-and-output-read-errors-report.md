@@ -11,7 +11,7 @@ The output path of `run_child_with_caps` and `read_capped` sends the wrong signa
 ## Problem
 Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24 and again at HEAD on 2026-12-05.
 The run is an awaited request (`CommandCap::start`, at
-`crates/torchsnap-gadget-services/src/caps/command/mod.rs`) and the output path is
+`crates/torchsnap-gadget-services/src/caps/command/command_cap.rs`) and the output path is
 as below.
 
 Two related defects in the output path of

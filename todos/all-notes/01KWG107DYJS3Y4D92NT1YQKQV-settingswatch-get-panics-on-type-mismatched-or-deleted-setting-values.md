@@ -21,7 +21,7 @@ pub fn get(&self) -> T {
 
 The docstring argues this should not happen if defaults were
 initialized correctly via `SettingsInit`, but `SettingsInit::ensure`
-(`crates/torchsnap-base/src/settings/mod.rs`) only fills *missing*
+(`crates/torchsnap-base/src/settings/settings_init.rs`) only fills *missing*
 keys once at startup. The claim holds for the startup defaults and
 for nothing after them.
 
@@ -49,12 +49,12 @@ panic too. This happens when:
 
 ## Impact
 Subscribers of `SettingsWatch` are long-lived background
-consumers: `FrecencyStore` (`frecency.enabled`, `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`), the control
+consumers: `FrecencyStore` (`frecency.enabled`, `crates/torchsnap-gadget-services/src/host_api/frecency/store.rs`), the control
 server (`control_channel.enabled`, `crates/torchsnap-control/src/reactor.rs`), the console's enabled flag
 (`crates/torchsnap-base/src/settings/console_start.rs`) and the website
 metadata service, whose TTL watcher is a plain thread on
 `blocking_changed` (`WebsiteMetadataService::new` in
-`crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs`). A panic inside
+`crates/torchsnap-gadget-services/src/network/website_metadata/service.rs`). A panic inside
 `changed().await` unwinds the owning tokio task; a panic inside
 `blocking_changed()` kills the dedicated background thread (e.g.
 a retention-cleanup loop). Either way the subsystem silently

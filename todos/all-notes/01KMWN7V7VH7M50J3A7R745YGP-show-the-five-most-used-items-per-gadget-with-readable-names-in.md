@@ -10,7 +10,7 @@ The Frecency page of Settings shows totals only: events, unique items, events pe
 
 ## Today (checked 2026-12-26)
 
-- `FrecencyStore::record(&EntryRef)` in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs` (an `EntryRef` names the gadget and the item) writes one row per use into `frecency_events`; no title is stored.
+- `FrecencyStore::record(&EntryRef)` in `crates/torchsnap-gadget-services/src/host_api/frecency/store.rs` (an `EntryRef` names the gadget and the item) writes one row per use into `frecency_events`; no title is stored.
 - The host records the use in `resolve_and_record_use` in `crates/torchsnap-gadget-host/src/actions.rs`, right before it runs the action. The rows come from the search's `EntryStore` (`crates/torchsnap-gadget-host/src/search/entry_store.rs`, held by `CurrentSearch`), which holds the `Hits` of each source, titles included. `EntryStore::command` returns the command of a slot only, so the title needs a second lookup with `Hits::find` and `Hits::row` (`crates/torchsnap-gadget-services/src/host_api/commands/types.rs`).
 - Items of gadget views are recorded on a second path. `GadgetHost::activate_view` (the same file) records an item's action under the key `view:<view>:<key>` (`view_frecency_key`) for a view with `record_frecency`. These items are not in the `EntryStore`, and `Activated` (`crates/torchsnap-gadget-services/src/host_api/views/mod.rs`) carries the item's key but no title.
 - Gadgets cannot record frecency themselves: the WIT `frecency` interface is read-only (`is-enabled`, `top-items`).
