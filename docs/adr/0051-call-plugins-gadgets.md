@@ -37,5 +37,10 @@ product name and stays as it is.
 
 ## Consequences
 
-The word "plugin" appears only in the names of other projects that use it,
-such as `tauri-plugin-updater`. New code and new texts say "gadget".
+New code and new texts say "gadget". In two places the word "plugin" still
+appears:
+
+- in the names of other projects that use it, such as `tauri-plugin-updater`;
+- where the documentation or the website explains to a new reader what a
+  gadget is, as in "Gadgets are the plugins that power everything Torchsnap
+  can do".
