@@ -19,12 +19,12 @@ use torchsnap_base::settings::gadget_setting_key;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
-use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
+use crate::services::interaction::InteractionCounter;
 use crate::windows::settings::page_view::{PageSource, StatsTree};
 
 pub struct GadgetSource {

@@ -13,7 +13,7 @@ use torchsnap_updates::state::Phase;
 
 use super::words::{Choice, choices, download_progress, primary, state_name, subtitle, title};
 use super::{MINIMUM_SIZE, Services, UpdateWindow, WINDOW_SIZE};
-use crate::models::opener_jobs::OpenerJobs;
+use crate::services::opener_jobs::OpenerJobs;
 use crate::shell::chrome::auxiliary_options;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};

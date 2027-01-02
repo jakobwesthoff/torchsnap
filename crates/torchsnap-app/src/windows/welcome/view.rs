@@ -41,11 +41,11 @@ use crate::app_state::{self, AppState};
 use crate::mascot::figure;
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
+use crate::services::key_source::PlatformKeySource;
 use crate::shared::shortcut_section::{
     DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec, problem_sentence,
 };
 use crate::shell::chrome::window_chrome;
-use crate::shell::key_source::PlatformKeySource;
 use crate::shell::spec::WindowId;
 use crate::shortcuts;
 

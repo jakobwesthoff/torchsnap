@@ -13,12 +13,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::location::Coordinates;
 use crate::mascot::conditions::{ConditionContext, holds};
 use crate::mascot::pools::{
     self, GroupInfo, MascotInfo as PoolInfo, ORIGINAL_MASCOT, build_mascot_pools, facts_of,
 };
 use crate::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
+use crate::services::location::Coordinates;
 use anyhow::{Context as _, Result};
 use jiff::ZonedDateTime;
 use torchsnap_base::console::format_duration;

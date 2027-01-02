@@ -52,11 +52,11 @@ use torchsnap_ui::theme;
 
 use crate::app_state::{self, AppState};
 use crate::models::login_item::LoginItemModel;
-use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
+use crate::services::key_source::PlatformKeySource;
+use crate::services::opener_jobs::OpenerJobs;
 use crate::shared::shortcut_section::{DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec};
-use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;

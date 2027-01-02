@@ -7,7 +7,6 @@
 
 pub mod chrome;
 pub mod fade;
-pub mod key_source;
 pub mod overlay;
 pub mod present;
 pub mod registry;

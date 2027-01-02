@@ -24,8 +24,8 @@ use super::noise::Noise;
 use super::paint::{self, Picture};
 use super::profile::{self, CardSnow};
 use super::{pace, season, slide};
-use crate::location::{TimezoneCoordinates, system_location};
 use crate::models::settings::SettingsModel;
+use crate::services::location::{TimezoneCoordinates, system_location};
 use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH};
 
 /// The lying snow has the same lumps at every opening, so that it grows

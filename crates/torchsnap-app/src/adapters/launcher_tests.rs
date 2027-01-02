@@ -756,7 +756,7 @@ fn launcher_on_host(
         main_thread,
         fake.platform(),
         Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
-        crate::interaction::InteractionCounter::default(),
+        crate::services::interaction::InteractionCounter::default(),
         crate::adapters::launchables::unused(&fake.platform()),
     ));
     let dirs = AppDirs {

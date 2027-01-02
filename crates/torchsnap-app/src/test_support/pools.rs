@@ -210,11 +210,11 @@ impl ManualClock {
 pub fn counted_executor_jobs(
     port: Arc<dyn crate::ports::launcher::LauncherPort>,
 ) -> (
-    crate::models::launcher_jobs::LauncherJobs,
+    crate::services::launcher_jobs::LauncherJobs,
     &'static Counting,
 ) {
     let decodes = Counting::leak(&TestExecutor);
-    let jobs = crate::models::launcher_jobs::LauncherJobs::with_pools(
+    let jobs = crate::services::launcher_jobs::LauncherJobs::with_pools(
         port,
         BlockingPool::TEST_EXECUTOR,
         decodes.blocking(),

@@ -134,8 +134,8 @@ impl FullImagePool {
     pub fn jobs(
         &self,
         port: Arc<dyn crate::ports::launcher::LauncherPort>,
-    ) -> crate::models::launcher_jobs::LauncherJobs {
-        crate::models::launcher_jobs::LauncherJobs::with_pools(
+    ) -> crate::services::launcher_jobs::LauncherJobs {
+        crate::services::launcher_jobs::LauncherJobs::with_pools(
             port,
             crate::bridge::call::BlockingPool::Core,
             self.pool.blocking(),
@@ -148,11 +148,11 @@ impl FullImagePool {
         &self,
         port: Arc<dyn crate::ports::launcher::LauncherPort>,
     ) -> (
-        crate::models::launcher_jobs::LauncherJobs,
+        crate::services::launcher_jobs::LauncherJobs,
         &'static crate::test_support::pools::Counting,
     ) {
         let decodes = crate::test_support::pools::Counting::leak(self.pool.runner());
-        let jobs = crate::models::launcher_jobs::LauncherJobs::with_pools(
+        let jobs = crate::services::launcher_jobs::LauncherJobs::with_pools(
             port,
             crate::bridge::call::BlockingPool::Core,
             decodes.blocking(),

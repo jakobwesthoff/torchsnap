@@ -132,7 +132,7 @@ fn an_unregistered_condition_never_holds() {
 // civil dusk around 18:40 and civil dawn around 06:25.
 #[test]
 fn full_moon_night_needs_the_moon_and_the_dark() {
-    let table = crate::location::TimezoneCoordinates::from_json(TABLE_JSON)
+    let table = crate::services::location::TimezoneCoordinates::from_json(TABLE_JSON)
         .expect("the shipped time zone table parses");
     let berlin = table.lookup("Europe/Berlin");
     let cases = [

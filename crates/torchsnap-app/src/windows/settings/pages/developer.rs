@@ -29,8 +29,8 @@ use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
-use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
+use crate::services::opener_jobs::OpenerJobs;
 use crate::windows::settings::components::page_frame::SettingsPage;
 
 use super::super::Settings;

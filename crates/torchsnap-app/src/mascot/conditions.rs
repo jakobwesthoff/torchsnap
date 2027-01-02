@@ -15,7 +15,7 @@ use jiff::ZonedDateTime;
 use super::holidays::{is_christmas, is_easter, is_halloween, is_new_year};
 use super::moon::full_moon_distance;
 use super::nighttime::{is_nighttime, is_twilight};
-use crate::location::Coordinates;
+use crate::services::location::Coordinates;
 
 /// What a condition may look at: the instant with its local wall clock,
 /// and the location the night checks use (`None` selects the fixed

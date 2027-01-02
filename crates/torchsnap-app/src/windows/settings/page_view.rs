@@ -39,10 +39,10 @@ use torchsnap_ui::text::text_field::TextField;
 use torchsnap_ui::theme::{self};
 
 use crate::app_state::AppState;
-use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
 pub use crate::ports::gadgets::StatsTree;
+use crate::services::opener_jobs::OpenerJobs;
 
 mod actions;
 mod fields;

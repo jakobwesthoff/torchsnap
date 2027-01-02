@@ -7,7 +7,7 @@
 //!
 //! Three states of the sky are told apart: daylight, twilight (the sun
 //! between the horizon and 6 degrees below it) and night (below that).
-//! Without a location (see `crate::location`) fixed windows apply: night
+//! Without a location (see `crate::services::location`) fixed windows apply: night
 //! from 19:00 to 06:00 and 35 minutes of twilight on the day side of each
 //! boundary.
 //!
@@ -19,7 +19,7 @@ use jiff::ZonedDateTime;
 use super::astronomy::{
     CIVIL_TWILIGHT_ALTITUDE, HourAngle, SUNSET_ALTITUDE, sun_altitude_hour_angle,
 };
-use crate::location::Coordinates;
+use crate::services::location::Coordinates;
 
 // =========================================================
 // Fallback: fixed time windows

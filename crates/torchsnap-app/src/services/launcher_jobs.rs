@@ -28,8 +28,8 @@ use torchsnap_gadget_services::images::image_pool::DecodeSource;
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
-use crate::models::decode_job::{DECODE_TIMEOUT, Decoded, within};
 use crate::ports::launcher::{LauncherPort, Picture, PostAction};
+use crate::services::decode_job::{DECODE_TIMEOUT, Decoded, within};
 use crate::shared::gadget_icon;
 use crate::shared::icons;
 

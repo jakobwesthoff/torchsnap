@@ -2484,9 +2484,9 @@ fn stamps(backend: &TestBackend) -> Vec<u64> {
     )
 }
 
-fn interactions(cx: &mut TestAppContext) -> crate::interaction::InteractionCounter {
+fn interactions(cx: &mut TestAppContext) -> crate::services::interaction::InteractionCounter {
     cx.update(|cx| {
-        cx.default_global::<crate::interaction::InteractionCounter>()
+        cx.default_global::<crate::services::interaction::InteractionCounter>()
             .clone()
     })
 }

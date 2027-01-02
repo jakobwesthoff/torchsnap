@@ -6,7 +6,7 @@
 
 use jiff::ZonedDateTime;
 
-use crate::location::Coordinates;
+use crate::services::location::Coordinates;
 
 /// December and January, or June and July south of the equator, by the
 /// local date. An unknown place counts as north.

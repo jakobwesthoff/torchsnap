@@ -20,8 +20,8 @@ use syn::{Expr, ExprCall, ExprMethodCall, ItemMod, Macro};
 /// blocking pool, and one that decodes bytes a gadget supplied onto the
 /// image pool (ADR 0039).
 ///
-/// The rule cannot be a clippy `disallowed-methods` entry: `models/` and
-/// `bridge/` call the same methods, and clippy cannot scope a ban to a
+/// The rule cannot be a clippy `disallowed-methods` entry: `models/`, `services/`
+/// and `bridge/` call the same methods, and clippy cannot scope a ban to a
 /// directory.
 const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[(
     "settings/pages/host_pages.rs",

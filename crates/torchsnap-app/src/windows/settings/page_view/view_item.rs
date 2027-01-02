@@ -44,12 +44,12 @@ use crate::components::gadget_view::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::components::gadget_view::owner::{
     FramePictures, IconPictures, Selection, ViewHandler, ViewOwner,
 };
-use crate::interaction::InteractionCounter;
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::{
     EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
 };
+use crate::services::interaction::InteractionCounter;
 
 /// The key context of a view item: its keys apply while the focus is in it.
 pub(crate) const VIEW_ITEM: &str = "SettingsViewItem";

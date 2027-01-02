@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::location::{TimezoneCoordinates, location_of};
+use crate::services::location::{TimezoneCoordinates, location_of};
 use jiff::civil::date;
 use jiff::tz::offset;
 

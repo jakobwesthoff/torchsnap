@@ -43,12 +43,12 @@ use crate::app_state::AppState;
 use crate::components::{LauncherMascot, search_row};
 use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;
-use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
-use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::launcher::{
     Hits, InlineView, PostAction, ResultSource, SearchHandle, SearchMessage, SourcedEntry,
 };
+use crate::services::launcher_jobs::IconLoad;
+use crate::services::opener_jobs::OpenerJobs;
 use crate::shared::icons::{IconCache, IconKey};
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};

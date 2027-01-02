@@ -6,7 +6,7 @@
 
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
-use crate::interaction::InteractionCounter;
+use crate::services::interaction::InteractionCounter;
 
 /// A stamp of an interaction at this moment.
 pub fn stamp() -> UserStamp {

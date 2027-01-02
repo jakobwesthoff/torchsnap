@@ -225,7 +225,7 @@ impl GadgetLauncher {
             main_thread,
             platform,
             Arc::new(HotkeyHandlers::default()),
-            crate::interaction::InteractionCounter::default(),
+            crate::services::interaction::InteractionCounter::default(),
             launchables,
         ));
         let dirs = AppDirs {

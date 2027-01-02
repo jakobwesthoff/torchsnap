@@ -28,7 +28,7 @@ use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui::theme::{self, Theme};
 use torchsnap_ui_kit::tokens::TextSize;
 
-use crate::models::opener_jobs::OpenerJobs;
+use crate::services::opener_jobs::OpenerJobs;
 use crate::tokens::AppColors;
 
 /// What the emblem opens.

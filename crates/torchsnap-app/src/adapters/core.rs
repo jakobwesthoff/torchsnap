@@ -311,7 +311,7 @@ pub fn start(
     ));
     // The launcher window counts the user's interactions, and the host
     // services judge a gadget's late effects against the same count.
-    let interactions = crate::interaction::InteractionCounter::default();
+    let interactions = crate::services::interaction::InteractionCounter::default();
     cx.set_global(interactions.clone());
     let icon_cache =
         Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));

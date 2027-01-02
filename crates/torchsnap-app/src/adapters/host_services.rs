@@ -44,7 +44,7 @@ use super::clipboard;
 use super::launchables::PlatformLaunchables;
 use super::system::PlatformSystemActions;
 use crate::bridge::main_thread::MainThread;
-use crate::interaction::InteractionCounter;
+use crate::services::interaction::InteractionCounter;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 

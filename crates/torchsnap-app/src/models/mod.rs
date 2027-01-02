@@ -6,14 +6,11 @@
 //! that lives with one window belongs to that window's module.
 
 pub mod app_pool;
-pub mod decode_job;
 pub mod gadgets;
 pub mod install;
-pub mod launcher_jobs;
 pub mod launcher_session;
 pub mod login_item;
 pub mod maintenance;
-pub mod opener_jobs;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

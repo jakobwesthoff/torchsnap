@@ -30,6 +30,10 @@ a search or a view, returns a handle to it instead (`SearchHandle`,
 `src/adapters/` implement those traits over core's handles; they're the
 only code that names them.
 
+What the windows and models use that no window redraws for, such as the
+jobs that decode a gadget's icons or the lookup of the user's rough location, is in
+`src/services/`.
+
 Core runs on its own tokio runtime, so there are two crossings between it
 and the UI. A model starts work in core with `bridge::call`, which hands
 back a GPUI `Task`. Work that starts on a core thread gets to the UI

@@ -35,11 +35,11 @@ use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::Launcher;
 use crate::app_state::models;
-use crate::location::{TimezoneCoordinates, system_location};
 use crate::mascot::data::{self, MascotData, ORIGINAL};
 use crate::mascot::figure::{self, MascotInfo, MascotMode};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::{SettingChanged, SettingsModel};
+use crate::services::location::{TimezoneCoordinates, system_location};
 use crate::shell::registry;
 
 /// The mascot the open launcher shows, already decoded.

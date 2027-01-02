@@ -25,11 +25,11 @@ use torchsnap_gadget_services::images::image_pool::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
-use crate::models::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
+use crate::services::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::shared::gadget_icon;
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
 

@@ -30,7 +30,7 @@ use gpui::Global;
 pub use self::keys::keys;
 pub use self::view::UpdateWindow;
 pub use self::window::{init, init_with};
-use crate::models::opener_jobs::OpenerJobs;
+use crate::services::opener_jobs::OpenerJobs;
 
 /// The key context of the window root.
 pub const CONTEXT: &str = "UpdateWindow";
