@@ -5,8 +5,8 @@
 //! Which gadgets a search asks and what comes of their answers.
 
 use super::super::tests::{MockGadget, rows_only, scored_entry};
-use super::support::*;
 use crate::Route;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};

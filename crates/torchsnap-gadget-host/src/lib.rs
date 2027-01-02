@@ -41,6 +41,10 @@ mod error_texts;
 mod page_error_texts;
 
 #[cfg(test)]
+mod built_gadget_tests;
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
 pub(crate) mod tests;
 
 // What the host asks of its services.

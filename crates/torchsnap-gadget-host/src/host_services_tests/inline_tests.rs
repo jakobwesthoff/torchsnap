@@ -5,9 +5,9 @@
 //! Inline views.
 
 use super::super::tests::{MockGadget, rows_only};
-use super::support::*;
 use crate::GadgetHost;
 use crate::lifecycle::SlotChange;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};

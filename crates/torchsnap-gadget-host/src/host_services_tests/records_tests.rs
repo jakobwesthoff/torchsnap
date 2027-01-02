@@ -5,7 +5,7 @@
 //! The records of what a user did: a search and the entry they ran.
 
 use super::super::tests::{MockGadget, rows_only, scored_entry};
-use super::support::*;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use torchsnap_base::console::{Collector, Level};

@@ -5,13 +5,7 @@
 //! What the host asks of its system and shell services.
 
 #[cfg(test)]
-mod app_launcher_gadget_tests;
-#[cfg(test)]
-mod built_gadget;
-#[cfg(test)]
 mod capabilities_tests;
-#[cfg(test)]
-mod commands_gadget_tests;
 #[cfg(test)]
 mod effects_tests;
 #[cfg(test)]
@@ -30,11 +24,5 @@ mod search_tests;
 mod shortcuts_tests;
 #[cfg(test)]
 mod stamps_tests;
-#[cfg(test)]
-mod support;
-#[cfg(test)]
-mod system_commands_gadget_tests;
-#[cfg(test)]
-mod system_preferences_gadget_tests;
 #[cfg(test)]
 mod views_tests;

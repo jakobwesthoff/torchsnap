@@ -5,7 +5,7 @@
 //! The problems a gadget reports.
 
 use super::super::tests::{MockGadget, keep_answer, scored_entry};
-use super::support::*;
+use crate::test_support::host_fixture::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::GadgetId;

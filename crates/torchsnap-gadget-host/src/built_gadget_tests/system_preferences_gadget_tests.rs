@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use super::built_gadget::*;
-use super::support::*;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;

@@ -4,8 +4,8 @@
 
 //! Searching a gadget again.
 
-use super::support::*;
 use crate::search;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};

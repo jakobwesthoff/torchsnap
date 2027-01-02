@@ -5,7 +5,7 @@
 //! User stamps.
 
 use super::super::tests::{keep_answer, scored_entry};
-use super::support::*;
+use crate::test_support::host_fixture::*;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_ui_kit::Actions;

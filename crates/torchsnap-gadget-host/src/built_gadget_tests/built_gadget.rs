@@ -13,19 +13,13 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::support::*;
 use crate::GadgetHost;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use torchsnap_base::console::Level;
-use torchsnap_base::console::testing::collecting_console;
-use torchsnap_base::settings::keys::GlobalShortcut;
-use torchsnap_base::settings::keys::SettingKey as _;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
-use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
-use torchsnap_gadget_runtime::runtime::{CachedComponent, Compiler, WasmRuntime};
-use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
@@ -94,80 +88,6 @@ pub(super) fn registered(
     let (source, files) = source_of(gadget)?;
     let (fixture, collector) = registered_from(source);
     Some((fixture, collector, files))
-}
-
-/// The source of the test component in the runtime's fixture folder `name`.
-pub(super) fn fixture_source(name: &str) -> Arc<dyn GadgetSource + Send + Sync> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../torchsnap-gadget-runtime/tests/fixtures")
-        .join(name);
-    Arc::new(DirectorySource::open(&folder).expect("the fixture opens"))
-}
-
-/// A fixture whose host holds the WASM gadget of `source` and nothing else,
-/// with its collector.
-pub(super) fn registered_from(
-    source: Arc<dyn GadgetSource + Send + Sync>,
-) -> (Fixture, torchsnap_base::console::Collector) {
-    let (mut fixture, collector) = collecting_fixture();
-    register_on(&mut fixture, source);
-    (fixture, collector)
-}
-
-/// A fixture without gadgets whose host writes to the returned collector.
-pub(super) fn collecting_fixture() -> (Fixture, torchsnap_base::console::Collector) {
-    let mut fixture = fixture();
-    // The app stores a global shortcut at its first start, and a host
-    // without one warns that it is missing.
-    fixture
-        .store
-        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
-    let (console, collector) = collecting_console();
-    fixture.host.set_console(console);
-    (fixture, collector)
-}
-
-/// Registers the WASM gadget of `source` on the fixture's host, as the
-/// loader registers one.
-pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + Send + Sync>) {
-    let console = fixture.host.console().clone();
-    let context = fixture.context();
-
-    let manifest = source.manifest().clone();
-    let requests = WasmGadgetBridge::cap_requests_from_manifest(&manifest, source.as_ref())
-        .expect("the capability requests resolve");
-    let runtime = Arc::new(WasmRuntime::new(Compiler::InProcess).expect("the runtime builds"));
-    let wasm = source.read_wasm().expect("the component reads");
-    let compile_cache = torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
-        let mut cached = CachedComponent::new(
-            Arc::clone(&runtime),
-            console.clone(),
-            Arc::clone(&source),
-            dir.to_path_buf(),
-        );
-        // A gadget that does not compile fails where it registers.
-        drop(cached.acquire());
-    });
-    fixture
-        .host
-        .register_with_caps::<WasmGadgetBridge, _>(
-            &manifest.gadget.id.clone(),
-            requests,
-            &context,
-            Some(source.root_path()),
-            |caps, links| {
-                WasmGadgetBridge::new(
-                    manifest,
-                    Arc::clone(&runtime),
-                    links,
-                    Arc::clone(&source),
-                    compile_cache,
-                    caps,
-                )
-            },
-            GadgetSourceKind::System,
-        )
-        .expect("the gadget registers");
 }
 
 /// A started host that holds `gadget`.

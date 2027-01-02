@@ -22,7 +22,7 @@ const LOG_PATHS: &[&str] = &[
     // The dispatch thread reports a panic in a settings reaction.
     "torchsnap-gadget-host/src/settings_dispatch.rs",
     // Says on the test run's output that a test skipped.
-    "torchsnap-gadget-host/src/host_services_tests/built_gadget.rs",
+    "torchsnap-gadget-host/src/built_gadget_tests/built_gadget.rs",
 ];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {

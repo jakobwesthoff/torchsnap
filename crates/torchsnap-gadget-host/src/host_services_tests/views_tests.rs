@@ -6,9 +6,9 @@
 //! views are those of the runtime's fixture components.
 
 use super::super::tests::MockGadget;
-use super::built_gadget::{collecting_fixture, fixture_source, register_on};
-use super::support::*;
 use crate::GadgetHost;
+use crate::test_support::host_fixture::*;
+use crate::test_support::host_fixture::{collecting_fixture, fixture_source, register_on};
 use crate::views::view_frecency_key;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

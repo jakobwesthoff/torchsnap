@@ -4,13 +4,15 @@
 
 //! The helpers and doubles that several modules of these tests share.
 
-use super::super::tests::{rows_of, rows_only, scored_entry};
 use crate::lifecycle::{SlotLinks, build_slot};
+use crate::tests::{rows_of, rows_only, scored_entry};
 use crate::{GadgetHost, ProvisioningContext};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 use tokio::sync::mpsc;
+use torchsnap_base::console::testing::collecting_console;
 use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::settings::keys::GlobalShortcut;
@@ -19,6 +21,12 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
+use torchsnap_gadget_runtime::runtime::CachedComponent;
+use torchsnap_gadget_runtime::runtime::Compiler;
+use torchsnap_gadget_runtime::runtime::WasmRuntime;
+use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionOutcome, CatalogEntry, Effect, ScoredEntry, ViewRequest,
@@ -42,9 +50,9 @@ use torchsnap_ui_kit::Actions;
 
 /// A gadget that declares one shortcut and answers its press with a
 /// fixed `ActionOutcome`.
-pub(super) struct ShortcutGadget {
-    pub(super) id: GadgetId,
-    pub(super) on_press: Mutex<Option<ActionOutcome>>,
+pub(crate) struct ShortcutGadget {
+    pub(crate) id: GadgetId,
+    pub(crate) on_press: Mutex<Option<ActionOutcome>>,
 }
 
 impl Gadget for ShortcutGadget {
@@ -87,20 +95,20 @@ impl Gadget for ShortcutGadget {
     }
 }
 
-pub(super) struct Fixture {
-    pub(super) dir: tempfile::TempDir,
-    pub(super) store: Arc<dyn SettingsStore>,
-    pub(super) services: Arc<RecordingHost>,
-    pub(super) host: GadgetHost,
+pub(crate) struct Fixture {
+    pub(crate) dir: tempfile::TempDir,
+    pub(crate) store: Arc<dyn SettingsStore>,
+    pub(crate) services: Arc<RecordingHost>,
+    pub(crate) host: GadgetHost,
 }
 
-pub(super) fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     fixture_in(tempfile::tempdir().expect("tempdir"))
 }
 
 /// A fixture over `dir`: its `settings.json`, if a run left one, is
 /// what the host reads.
-pub(super) fn fixture_in(dir: tempfile::TempDir) -> Fixture {
+pub(crate) fn fixture_in(dir: tempfile::TempDir) -> Fixture {
     let store: Arc<dyn SettingsStore> = Arc::new(
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens settings"),
@@ -128,10 +136,10 @@ pub(super) fn fixture_in(dir: tempfile::TempDir) -> Fixture {
 /// directory. The store creates that directory on a save, so a directory
 /// removed while the host lives comes back and stays in the temp
 /// directory.
-pub(super) struct TestHost {
+pub(crate) struct TestHost {
     // Declared first, so the host is dropped before its directory.
-    pub(super) host: Arc<GadgetHost>,
-    pub(super) dir: tempfile::TempDir,
+    pub(crate) host: Arc<GadgetHost>,
+    pub(crate) dir: tempfile::TempDir,
 }
 
 impl std::ops::Deref for TestHost {
@@ -143,13 +151,13 @@ impl std::ops::Deref for TestHost {
 }
 
 impl Fixture {
-    pub(super) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) -> HostLinks {
+    pub(crate) fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) -> HostLinks {
         self.add_gadget_of_kind(gadget, GadgetSourceKind::System)
     }
 
     /// Adds `gadget` in a slot of its own and returns the links the slot
     /// gave it.
-    pub(super) fn add_gadget_of_kind(
+    pub(crate) fn add_gadget_of_kind(
         &mut self,
         gadget: Arc<dyn Gadget>,
         kind: GadgetSourceKind,
@@ -177,12 +185,12 @@ impl Fixture {
 
     /// [`Fixture::add_gadget`] that keeps the gadget's effect sink in
     /// `sink`.
-    pub(super) fn add_gadget_keeping_sink(&mut self, gadget: Arc<dyn Gadget>, sink: &SinkSlot) {
+    pub(crate) fn add_gadget_keeping_sink(&mut self, gadget: Arc<dyn Gadget>, sink: &SinkSlot) {
         let links = self.add_gadget(gadget);
         *sink.lock().expect("not poisoned") = Some(links.effects);
     }
 
-    pub(super) fn context(&self) -> ProvisioningContext {
+    pub(crate) fn context(&self) -> ProvisioningContext {
         let notifier = SettingsNotifier::new();
         ProvisioningContext {
             dirs: Arc::new(dirs_below(self.dir.path())),
@@ -207,24 +215,24 @@ impl Fixture {
 // =========================================================
 
 /// A gadget that reports each `enable()`.
-pub(super) struct CrashingGadget {
-    pub(super) enables: Arc<std::sync::atomic::AtomicUsize>,
-    pub(super) enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+pub(crate) struct CrashingGadget {
+    pub(crate) enables: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
 }
 
 /// What the test keeps of a [`CrashingGadget`] the host owns.
-pub(super) struct CrashingProbe {
-    pub(super) hook: Arc<
+pub(crate) struct CrashingProbe {
+    pub(crate) hook: Arc<
         std::sync::Mutex<Option<torchsnap_gadget_services::host_api::gadget_contract::CrashHook>>,
     >,
-    pub(super) notes: Arc<
+    pub(crate) notes: Arc<
         std::sync::Mutex<Option<torchsnap_gadget_services::host_api::gadget_status::HostNotes>>,
     >,
-    pub(super) enables: Arc<std::sync::atomic::AtomicUsize>,
-    pub(super) enabled: std::sync::mpsc::Receiver<()>,
+    pub(crate) enables: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) enabled: std::sync::mpsc::Receiver<()>,
 }
 
-pub(super) fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
+pub(crate) fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
     let hook = Arc::new(std::sync::Mutex::new(None));
     let notes = Arc::new(std::sync::Mutex::new(None));
     // Both are filled where the gadget is registered.
@@ -247,7 +255,7 @@ pub(super) fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
 impl CrashingProbe {
     /// Call the hook the host installed, as the gadget does when it
     /// crashed.
-    pub(super) fn crash(&self, cause: &str) -> bool {
+    pub(crate) fn crash(&self, cause: &str) -> bool {
         let hook = self
             .hook
             .lock()
@@ -258,13 +266,13 @@ impl CrashingProbe {
     }
 
     /// Crash as often as a gadget may before the next crash turns it off.
-    pub(super) fn use_up_restarts(&self) {
+    pub(crate) fn use_up_restarts(&self) {
         for _ in 0..3 {
             self.crash("an earlier crash");
         }
     }
 
-    pub(super) fn enables(&self) -> usize {
+    pub(crate) fn enables(&self) -> usize {
         self.enables.load(Ordering::SeqCst)
     }
 }
@@ -290,7 +298,7 @@ impl Gadget for CrashingGadget {
 }
 
 /// Registers a [`CrashingGadget`] on the host of `fixture`.
-pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
+pub(crate) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
     let (gadget, probe) = crashing_gadget();
     let (hook, notes) = (Arc::clone(&probe.hook), Arc::clone(&probe.notes));
     fixture
@@ -316,8 +324,8 @@ pub(super) fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
 // =========================================================
 
 /// A gadget that writes down the stamps its calls came with.
-pub(super) struct StampGadget {
-    pub(super) seen: Arc<Mutex<Vec<String>>>,
+pub(crate) struct StampGadget {
+    pub(crate) seen: Arc<Mutex<Vec<String>>>,
 }
 
 impl Gadget for StampGadget {
@@ -374,17 +382,17 @@ impl Gadget for StampGadget {
 }
 
 /// Where a [`StampGadget`] keeps the sink the host gave it.
-pub(super) type SinkSlot = Arc<
+pub(crate) type SinkSlot = Arc<
     Mutex<Option<Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>>>,
 >;
 
-pub(super) fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
+pub(crate) fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     stamp_fixture_on(fixture())
 }
 
 /// [`stamp_fixture`] whose host writes its records to `console`, which a
 /// sink takes over when its gadget is added.
-pub(super) fn stamp_fixture_logging_to(
+pub(crate) fn stamp_fixture_logging_to(
     console: Log,
 ) -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     let mut fixture = fixture();
@@ -410,7 +418,7 @@ fn stamp_fixture_on(mut fixture: Fixture) -> (Fixture, Arc<Mutex<Vec<String>>>, 
 
 /// The sink the host gave the gadget of [`stamp_fixture`], once the
 /// host started.
-pub(super) fn started_sink(
+pub(crate) fn started_sink(
     fixture: &mut Fixture,
     sink: &SinkSlot,
 ) -> Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink> {
@@ -427,11 +435,11 @@ pub(super) fn started_sink(
 
 /// What a [`RefreshGadget`] does at its next `search`.
 #[derive(Default)]
-pub(super) struct SearchGate {
+pub(crate) struct SearchGate {
     /// Told when the call started.
-    pub(super) entered: Option<std::sync::mpsc::Sender<()>>,
+    pub(crate) entered: Option<std::sync::mpsc::Sender<()>>,
     /// The call waits for this before it answers.
-    pub(super) release: Option<std::sync::mpsc::Receiver<()>>,
+    pub(crate) release: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 impl SearchGate {
@@ -464,23 +472,23 @@ impl SearchGate {
 /// A gadget that answers every search with one entry named after how
 /// often it was asked, claims the prefix `r:` and holds the catalog a test
 /// gives it.
-pub(super) struct RefreshGadget {
-    pub(super) calls: std::sync::atomic::AtomicUsize,
-    pub(super) asked: Mutex<Vec<(String, Option<String>)>>,
-    pub(super) gate: Mutex<SearchGate>,
+pub(crate) struct RefreshGadget {
+    pub(crate) calls: std::sync::atomic::AtomicUsize,
+    pub(crate) asked: Mutex<Vec<(String, Option<String>)>>,
+    pub(crate) gate: Mutex<SearchGate>,
     /// How many of the next searches answer nothing, as a gadget that
     /// skipped them answers.
-    pub(super) silent_searches: std::sync::atomic::AtomicUsize,
+    pub(crate) silent_searches: std::sync::atomic::AtomicUsize,
     /// The titles of its catalog entries, all of which hold "weather".
-    pub(super) catalog: Mutex<Vec<String>>,
+    pub(crate) catalog: Mutex<Vec<String>>,
     /// What holds the next read of the catalog.
-    pub(super) catalog_gate: Mutex<SearchGate>,
+    pub(crate) catalog_gate: Mutex<SearchGate>,
 }
 
 impl RefreshGadget {
     /// The gadget, and the slot for its sink, which
     /// [`Fixture::add_gadget_keeping_sink`] fills.
-    pub(super) fn new() -> (Arc<Self>, SinkSlot) {
+    pub(crate) fn new() -> (Arc<Self>, SinkSlot) {
         let sink: SinkSlot = Arc::default();
         let gadget = Arc::new(Self {
             calls: std::sync::atomic::AtomicUsize::new(0),
@@ -494,16 +502,16 @@ impl RefreshGadget {
     }
 
     /// The next `count` searches answer nothing.
-    pub(super) fn answer_nothing_to(&self, count: usize) {
+    pub(crate) fn answer_nothing_to(&self, count: usize) {
         self.silent_searches.store(count, Ordering::SeqCst);
     }
 
-    pub(super) fn calls(&self) -> usize {
+    pub(crate) fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
     }
 
     /// The next `search` announces itself and waits to be released.
-    pub(super) fn hold_next_search(
+    pub(crate) fn hold_next_search(
         &self,
     ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
         SearchGate::hold(&self.gate)
@@ -511,14 +519,14 @@ impl RefreshGadget {
 
     /// The next read of the catalog announces itself and waits to be
     /// released.
-    pub(super) fn hold_next_catalog_read(
+    pub(crate) fn hold_next_catalog_read(
         &self,
     ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
         SearchGate::hold(&self.catalog_gate)
     }
 
     /// Replaces the catalog, without telling the host.
-    pub(super) fn set_catalog(&self, titles: &[&str]) {
+    pub(crate) fn set_catalog(&self, titles: &[&str]) {
         *self.catalog.lock().expect("not poisoned") =
             titles.iter().map(|title| (*title).to_owned()).collect();
     }
@@ -585,14 +593,14 @@ impl Gadget for RefreshGadget {
 }
 
 /// The rows of the gadget `id`, as a source of a search.
-pub(super) fn gadget_rows(id: &str) -> ResultSource {
+pub(crate) fn gadget_rows(id: &str) -> ResultSource {
     ResultSource::Gadget { id: gid(id) }
 }
 
 /// The messages a search sends, in order.
-pub(super) type Received = Arc<Mutex<Vec<SearchMessage>>>;
+pub(crate) type Received = Arc<Mutex<Vec<SearchMessage>>>;
 
-pub(super) fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receiver<()>) {
+pub(crate) fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receiver<()>) {
     let received: Received = Arc::default();
     let kept = Arc::clone(&received);
     let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
@@ -620,7 +628,7 @@ fn row_titles(hits: &Hits) -> String {
 
 /// The messages of a search as lines, rows and inline views alike, in
 /// the order they came.
-pub(super) fn messages_of(received: &Received) -> Vec<String> {
+pub(crate) fn messages_of(received: &Received) -> Vec<String> {
     received
         .lock()
         .expect("not poisoned")
@@ -652,7 +660,7 @@ pub(super) fn messages_of(received: &Received) -> Vec<String> {
 
 /// The row batches of a search and its end: [`messages_of`] without the
 /// lines about the inline view and notes.
-pub(super) fn titles(received: &Received) -> Vec<String> {
+pub(crate) fn titles(received: &Received) -> Vec<String> {
     messages_of(received)
         .into_iter()
         .filter(|line| !line.starts_with("inline") && !line.starts_with("note"))
@@ -663,7 +671,7 @@ pub(super) fn titles(received: &Received) -> Vec<String> {
 // What a search answer without rows means
 // =========================================================
 
-pub(super) fn entry_of(id: &str) -> ScoredEntry {
+pub(crate) fn entry_of(id: &str) -> ScoredEntry {
     ScoredEntry {
         id: ItemId::new(id),
         title: id.to_owned(),
@@ -680,7 +688,7 @@ pub(super) fn entry_of(id: &str) -> ScoredEntry {
 // Inline views
 // =========================================================
 
-pub(super) fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received, Vec<String>) {
+pub(crate) fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received, Vec<String>) {
     let (sink, received, _arrived) = collecting_sink();
     torchsnap_base::runtime::block_on(host.search(query, sink));
     let lines = messages_of(&received);
@@ -691,11 +699,11 @@ pub(super) fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received,
 // Effects of an executed action
 // =========================================================
 
-pub(super) fn outcome_of(effects: Vec<Effect>) -> ActionOutcome {
+pub(crate) fn outcome_of(effects: Vec<Effect>) -> ActionOutcome {
     ActionOutcome { effects, op: None }
 }
 
-pub(super) fn open_view(view: &str) -> Effect {
+pub(crate) fn open_view(view: &str) -> Effect {
     Effect::OpenView(ViewRequest::named(view))
 }
 
@@ -703,7 +711,7 @@ pub(super) fn open_view(view: &str) -> Effect {
 // Shortcut registration
 // =========================================================
 
-pub(super) fn press(services: &RecordingHost, key: &str) {
+pub(crate) fn press(services: &RecordingHost, key: &str) {
     let on_press = services
         .registrations
         .lock()
@@ -716,7 +724,7 @@ pub(super) fn press(services: &RecordingHost, key: &str) {
 }
 
 /// [`press_shortcut_answering`], and the fixture the press ran in.
-pub(super) fn press_shortcut_answering_in(
+pub(crate) fn press_shortcut_answering_in(
     outcome: ActionOutcome,
 ) -> (
     Vec<String>,
@@ -728,7 +736,7 @@ pub(super) fn press_shortcut_answering_in(
 
 /// [`press_shortcut_answering_in`] with `prepare` run on the host
 /// before the press.
-pub(super) fn press_shortcut_answering_after(
+pub(crate) fn press_shortcut_answering_after(
     outcome: ActionOutcome,
     prepare: impl FnOnce(&Fixture),
 ) -> (
@@ -757,4 +765,78 @@ pub(super) fn press_shortcut_answering_after(
         .filter(|record| record.target == "gadget.effect")
         .collect();
     (fixture.services.calls(), records, fixture)
+}
+
+/// The source of the test component in the runtime's fixture folder `name`.
+pub(crate) fn fixture_source(name: &str) -> Arc<dyn GadgetSource + Send + Sync> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../torchsnap-gadget-runtime/tests/fixtures")
+        .join(name);
+    Arc::new(DirectorySource::open(&folder).expect("the fixture opens"))
+}
+
+/// A fixture whose host holds the WASM gadget of `source` and nothing else,
+/// with its collector.
+pub(crate) fn registered_from(
+    source: Arc<dyn GadgetSource + Send + Sync>,
+) -> (Fixture, torchsnap_base::console::Collector) {
+    let (mut fixture, collector) = collecting_fixture();
+    register_on(&mut fixture, source);
+    (fixture, collector)
+}
+
+/// A fixture without gadgets whose host writes to the returned collector.
+pub(crate) fn collecting_fixture() -> (Fixture, torchsnap_base::console::Collector) {
+    let mut fixture = fixture();
+    // The app stores a global shortcut at its first start, and a host
+    // without one warns that it is missing.
+    fixture
+        .store
+        .set(GlobalShortcut::KEY, serde_json::json!("Alt+Space"));
+    let (console, collector) = collecting_console();
+    fixture.host.set_console(console);
+    (fixture, collector)
+}
+
+/// Registers the WASM gadget of `source` on the fixture's host, as the
+/// loader registers one.
+pub(crate) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + Send + Sync>) {
+    let console = fixture.host.console().clone();
+    let context = fixture.context();
+
+    let manifest = source.manifest().clone();
+    let requests = WasmGadgetBridge::cap_requests_from_manifest(&manifest, source.as_ref())
+        .expect("the capability requests resolve");
+    let runtime = Arc::new(WasmRuntime::new(Compiler::InProcess).expect("the runtime builds"));
+    let wasm = source.read_wasm().expect("the component reads");
+    let compile_cache = torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
+        let mut cached = CachedComponent::new(
+            Arc::clone(&runtime),
+            console.clone(),
+            Arc::clone(&source),
+            dir.to_path_buf(),
+        );
+        // A gadget that does not compile fails where it registers.
+        drop(cached.acquire());
+    });
+    fixture
+        .host
+        .register_with_caps::<WasmGadgetBridge, _>(
+            &manifest.gadget.id.clone(),
+            requests,
+            &context,
+            Some(source.root_path()),
+            |caps, links| {
+                WasmGadgetBridge::new(
+                    manifest,
+                    Arc::clone(&runtime),
+                    links,
+                    Arc::clone(&source),
+                    compile_cache,
+                    caps,
+                )
+            },
+            GadgetSourceKind::System,
+        )
+        .expect("the gadget registers");
 }

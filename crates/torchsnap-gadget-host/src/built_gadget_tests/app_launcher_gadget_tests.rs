@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::built_gadget::*;
-use super::support::*;
+use crate::test_support::host_fixture::*;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;

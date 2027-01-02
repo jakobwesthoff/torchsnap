@@ -4,8 +4,8 @@
 
 //! The capabilities built from the services.
 
-use super::support::*;
 use crate::ProvisioningContext;
+use crate::test_support::host_fixture::*;
 use std::sync::Arc;
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::GadgetId;
