@@ -331,3 +331,26 @@ fn a_change_for_no_registered_gadget_is_ignored() {
     }
     assert!(slots.iter().all(GadgetSlot::is_enabled));
 }
+
+#[test]
+fn a_gadget_that_does_not_run_gets_no_setting_change_then_or_later() {
+    let off = fixture(RecordingGadget::default(), false);
+    let slots = std::slice::from_ref(&*off.slot);
+
+    deliver_setting_change(slots, "gadgets.recorder.theme", json!("dark"));
+    assert!(off.setting_changes().is_empty());
+
+    deliver_setting_change(slots, "enabled.recorder", json!(true));
+    assert_eq!(off.enables(), 1);
+    assert!(off.setting_changes().is_empty());
+}
+
+#[test]
+fn a_gadget_that_is_switched_on_but_does_not_run_gets_no_setting_change() {
+    let stopped = fixture(RecordingGadget::default(), true);
+    let slots = std::slice::from_ref(&*stopped.slot);
+
+    deliver_setting_change(slots, "gadgets.recorder.theme", json!("dark"));
+
+    assert!(stopped.setting_changes().is_empty());
+}

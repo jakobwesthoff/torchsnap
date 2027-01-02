@@ -715,9 +715,13 @@ The slot catches a panic per change and logs it. Without that, the
 queue's drain flag would stay set, and the gadget would never hear of a
 change again.
 
-The gadget gets a setting change as a `setting-changed` event on its
+A running gadget gets a setting change as a `setting-changed` event on its
 lane. The bridge queues the event and returns without waiting for the
 gadget.
+
+The slot drops a change for a gadget that doesn't run, because a gadget
+reads its settings when it starts. A change that lands during the start
+isn't lost: it waits in the queue and arrives once the gadget runs.
 
 ## Global shortcuts
 

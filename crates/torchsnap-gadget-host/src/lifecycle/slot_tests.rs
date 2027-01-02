@@ -185,7 +185,7 @@ fn a_launch_start_keeps_what_turning_a_gadget_on_clears() {
 
 #[test]
 fn a_gadget_runs_its_setting_change_inside_a_recovery_scope() {
-    let fixture = fixture(RecordingGadget::default(), true);
+    let fixture = fixture(RecordingGadget::default(), true).already_running();
 
     fixture.slot.submit(setting("any"), json!(1));
 
@@ -209,7 +209,8 @@ fn a_panic_in_setting_changed_leaves_the_slot_delivering() {
             ..RecordingGadget::default()
         },
         true,
-    );
+    )
+    .already_running();
 
     fixture.slot.submit(setting("boom"), json!(1));
     fixture.slot.submit(setting("after"), json!(2));
@@ -233,7 +234,8 @@ fn a_panic_in_setting_changed_writes_one_error_about_its_gadget() {
         },
         true,
         collector.log(),
-    );
+    )
+    .already_running();
 
     fixture.slot.submit(setting("boom"), json!(1));
 
@@ -256,7 +258,8 @@ fn a_panic_keeps_the_rest_of_its_batch() {
             ..RecordingGadget::default()
         },
         true,
-    );
+    )
+    .already_running();
 
     // Queued together, so one drain handles all three in order.
     fixture.slot.dispatcher.enqueue(setting("boom"), json!(1));
@@ -329,7 +332,7 @@ fn a_failed_start_is_recorded_with_the_hosts_failures() {
 
 #[test]
 fn a_setting_change_reaches_the_gadget_by_its_relative_key() {
-    let mut f = fixture(RecordingGadget::default(), true);
+    let mut f = fixture(RecordingGadget::default(), true).already_running();
 
     f.slot.submit(setting("theme"), json!("dark"));
 
@@ -339,7 +342,7 @@ fn a_setting_change_reaches_the_gadget_by_its_relative_key() {
 
 #[test]
 fn setting_changes_arrive_in_the_order_they_were_made() {
-    let f = fixture(RecordingGadget::default(), true);
+    let f = fixture(RecordingGadget::default(), true).already_running();
 
     f.slot.submit(setting("theme"), json!("dark"));
     f.slot.submit(setting("limit"), json!(10));
@@ -363,7 +366,7 @@ fn setting_changes_arrive_in_the_order_they_were_made() {
 #[test]
 fn a_setting_changed_while_another_is_delivered_follows_it() {
     let (gadget, control) = RecordingGadget::default().with_setting_gate();
-    let f = fixture(gadget, true);
+    let f = fixture(gadget, true).already_running();
 
     let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
     control.wait_until_started();
@@ -462,22 +465,6 @@ fn a_setting_changed_while_the_gadget_starts_reaches_it() {
     control.release();
     drainer.join().expect("the drainer finishes");
 
-    assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
-}
-
-#[test]
-fn a_retry_that_lands_while_a_setting_is_delivered_starts_the_gadget() {
-    let (gadget, control) = RecordingGadget::default().with_setting_gate();
-    let f = fixture(gadget, false);
-
-    let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
-    control.wait_until_started();
-    f.slot.submit(SlotChange::Enabled, json!(true));
-    control.release();
-    drainer.join().expect("the drainer finishes");
-
-    assert_eq!(f.enables(), 1);
-    assert!(f.slot.is_enabled());
     assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
 }
 

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The log no longer shows a warning about a missing table `_torchsnap_jobs`
   before your first dictionary import. For gadget authors: reading the status
   of a job that never ran, or resuming it, runs no query that fails.
+- Changing a setting of a gadget that is switched off no longer writes an error
+  with "bug:" to the developer console and the log file.
 
 ## [0.19.0-beta.3] - 2027-01-02
 

@@ -327,7 +327,14 @@ impl GadgetSlot {
                             self.drop_shortcuts_of_failed_start(failed);
                         }
                     }
-                    SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
+                    SlotChange::Setting(key) => {
+                        // A gadget that does not run reads its settings when
+                        // it starts. A change made during a start waits in
+                        // the queue, so the gadget runs by now.
+                        if self.running.load(Ordering::SeqCst) {
+                            self.gadget.setting_changed(key, value.clone());
+                        }
+                    }
                 })
             }));
             self.note_start();

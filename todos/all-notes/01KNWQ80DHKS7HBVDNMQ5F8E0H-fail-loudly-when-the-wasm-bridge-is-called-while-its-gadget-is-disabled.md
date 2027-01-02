@@ -2,7 +2,6 @@
 title: "Fail loudly when the WASM bridge is called while its gadget is disabled"
 kind: bug
 component: gadget-host
-status: blocked
 ---
 # Fail loudly when the WASM bridge is called while its gadget is disabled
 
@@ -18,8 +17,4 @@ status: blocked
 
 `WasmGadgetBridge::log_dispatched_while_disabled` writes a debug record for a call on a gadget that crashed, that starts or whose last start failed, and logs an `Error` with a `bug:` prefix otherwise. It does nothing else. It is called from `run_alone` (which serves `execute`, `settings_action` and the shortcut press), `stats`, `setting_changed` and `search` (2026-11-21). The test `stats_of_a_gadget_that_is_off_is_an_error` in `crates/torchsnap-gadget-runtime/src/bridge_tests/settings_tests.rs` treats a `stats` call on an off gadget as an expected error, so that path is either reachable from Settings or has to be closed as well before the assertion can go in. Once no path can reach a disabled bridge, the `bug:` branch of the helper should become `debug_assert!(false, ...)`, or `unreachable!()` in release, so a future dispatch bug fails loudly. The debug record stays: a call can reach a gadget that crashed, that starts or whose start failed without a bug in the host.
 
-The paths into the bridge while the gadget is disabled are not closed yet. `GadgetHost::queue_setting_change` still delivers `gadgets.<id>.*` changes to a disabled slot, which logs exactly this message for every change. Fix that first.
-
-## Relations
-
-- Depends on: [Settings changes are delivered to disabled gadgets](01M5DQ9P07CV15003RN7F9M5NG-settings-changes-are-delivered-to-disabled-gadgets.md)
+The host hands a setting change only to a running gadget (`GadgetSlot::apply_queued` in `crates/torchsnap-gadget-host/src/lifecycle/slot.rs`), so a changed setting of a gadget that is off does not reach the bridge. Check the other callers before the assertion goes in.
