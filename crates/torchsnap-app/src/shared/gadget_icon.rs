@@ -11,7 +11,7 @@ use torchsnap_ui::theme::IconStep;
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::launcher::{IconBytes, IconFormat};
-use crate::shared::icons;
+use crate::services::icons;
 
 /// Which picture a gadget's icon names.
 #[derive(Debug, Clone, PartialEq, Eq)]

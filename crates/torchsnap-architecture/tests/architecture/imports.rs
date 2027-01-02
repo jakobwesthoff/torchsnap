@@ -134,12 +134,23 @@ fn window_violations(window: &str, windows: &[String], file: &syn::File) -> Vec<
     found
 }
 
-fn shared_violations(file: &syn::File) -> Vec<String> {
+/// The paths of `file` that reach one of the top `modules` of the crate,
+/// as `line: path`.
+fn paths_into(file: &syn::File, modules: &[&str]) -> Vec<String> {
     paths_of(file)
         .into_iter()
-        .filter(|(_, path)| is_crate_path_into(path, &["windows", "adapters", "bridge"]))
+        .filter(|(_, path)| is_crate_path_into(path, modules))
         .map(|(line, path)| format!("{line}: crate::{}", path[1]))
         .collect()
+}
+
+fn shared_violations(file: &syn::File) -> Vec<String> {
+    paths_into(file, &["windows", "adapters", "bridge"])
+}
+
+/// A service may use the bridge, which its jobs run their calls over.
+fn service_violations(file: &syn::File) -> Vec<String> {
+    paths_into(file, &["windows", "adapters"])
 }
 
 fn window_names() -> Vec<String> {
@@ -183,6 +194,19 @@ fn shared_folders_import_no_window_adapter_or_bridge() {
             for found in shared_violations(&parse_rust_file(&file)) {
                 violations.push(format!("{}:{found}", file.display()));
             }
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+#[test]
+fn services_import_no_window_or_adapter() {
+    let files = rust_files(&crate_dir("torchsnap-app").join("src/services"));
+    assert!(!files.is_empty(), "src/services holds no file");
+    let mut violations = Vec::new();
+    for file in files {
+        for found in service_violations(&parse_rust_file(&file)) {
+            violations.push(format!("{}:{found}", file.display()));
         }
     }
     assert!(violations.is_empty(), "{violations:#?}");
@@ -283,7 +307,6 @@ fn every_window_starts_from_the_window_root() {
 /// outside their tests, each with the reason. The list may only shrink: a
 /// new shared component takes plain data, as the ui crate's do.
 const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
-    ("icons.rs", "the cache is keyed by the port's entry icon"),
     ("gadget_icon.rs", "maps the gadget model's icons"),
     (
         "shortcut_section.rs",
@@ -462,6 +485,19 @@ mod planted {
             ["1: crate::bridge"]
         );
         assert!(shared_violations(&snippet("use crate::shared::Row;")).is_empty());
+    }
+
+    #[test]
+    fn a_service_naming_a_window_or_the_adapters_is_caught_and_the_bridge_passes() {
+        assert_eq!(
+            service_violations(&snippet("use crate::windows::launcher::Launcher;")),
+            ["1: crate::windows"]
+        );
+        assert_eq!(
+            service_violations(&snippet("use crate::{adapters::core, ports::PortError};")),
+            ["1: crate::adapters"]
+        );
+        assert!(service_violations(&snippet("use crate::bridge::call::BlockingPool;")).is_empty());
     }
 
     #[test]

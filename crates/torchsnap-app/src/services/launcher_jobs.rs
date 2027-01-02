@@ -30,8 +30,8 @@ use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 use crate::bridge::call::BlockingPool;
 use crate::ports::launcher::{LauncherPort, Picture, PostAction};
 use crate::services::decode_job::{DECODE_TIMEOUT, Decoded, within};
+use crate::services::icons;
 use crate::shared::gadget_icon;
-use crate::shared::icons;
 
 /// What loading an icon came to.
 pub enum IconLoad {

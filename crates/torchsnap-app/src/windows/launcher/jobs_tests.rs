@@ -30,7 +30,7 @@ use torchsnap_ui::theme::Theme;
 use super::*;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
-use crate::shared::icons::IconState;
+use crate::services::icons::IconState;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;

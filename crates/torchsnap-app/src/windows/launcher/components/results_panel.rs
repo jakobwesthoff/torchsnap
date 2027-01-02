@@ -26,7 +26,7 @@ use torchsnap_ui::theme;
 use super::inline_view::{self, InlineFrame};
 use crate::components::gadget_view::owner;
 use crate::components::{ResultRow, RowIcon};
-use crate::shared::icons::{IconKey, IconState};
+use crate::services::icons::{IconKey, IconState};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::inline_owner::InlineOwner;
 use crate::windows::launcher::results::{Hovered, ROW_HEIGHT};

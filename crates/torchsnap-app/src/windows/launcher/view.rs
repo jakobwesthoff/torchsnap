@@ -47,9 +47,9 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Hits, InlineView, PostAction, ResultSource, SearchHandle, SearchMessage, SourcedEntry,
 };
+use crate::services::icons::{IconCache, IconKey};
 use crate::services::launcher_jobs::IconLoad;
 use crate::services::opener_jobs::OpenerJobs;
-use crate::shared::icons::{IconCache, IconKey};
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};
 use torchsnap_base::settings::keys as setting_keys;
