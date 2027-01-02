@@ -51,7 +51,7 @@ struct AppHost;
 
 impl DeveloperHost for AppHost {
     fn log_file(&self) -> Option<PathBuf> {
-        crate::log::log_file_of_the_app()
+        crate::logging::log::log_file_of_the_app()
     }
 }
 

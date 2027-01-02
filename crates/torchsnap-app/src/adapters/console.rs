@@ -18,7 +18,7 @@ use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::settings::keys::{self, SettingKey as _};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 
-use crate::log::RecordSink;
+use crate::logging::log::RecordSink;
 use crate::ports::console::{ConsolePort, CrashNote};
 
 /// Records a subscription hands out per read. One batch is one update
@@ -51,7 +51,7 @@ impl CoreConsole {
         if !self.collector.is_enabled() {
             return None;
         }
-        let crash_file = crate::crash::crash_file(&self.dir);
+        let crash_file = crate::logging::crash::crash_file(&self.dir);
         let stamp = modified_nanos(&crash_file)?;
         if seen_nanos(&self.dir).is_some_and(|seen| seen >= stamp) {
             return None;
@@ -236,7 +236,7 @@ pub fn start(cx: &mut App) {
         return;
     }
     install(&dir, store.as_ref(), cx);
-    crate::log::record_start(env!("CARGO_PKG_VERSION"));
+    crate::logging::log::record_start(env!("CARGO_PKG_VERSION"));
 }
 
 /// Everything [`start`] does once the runtime runs.
@@ -245,15 +245,15 @@ fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
     let collector = torchsnap_base::settings::console_start::start(store, &notifier);
 
     let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
-    crate::log::attach_sink(port.clone());
-    crate::log::mirror_records(&collector);
-    crate::log::set_collecting(collector.is_enabled());
+    crate::logging::log::attach_sink(port.clone());
+    crate::logging::log::mirror_records(&collector);
+    crate::logging::log::set_collecting(collector.is_enabled());
     follow_setting(&notifier, collector.is_enabled());
-    crate::log::set_file_level_of_console(collector.file_level());
+    crate::logging::log::set_file_level_of_console(collector.file_level());
     follow_file_level(
         &notifier,
         collector.file_level(),
-        crate::log::set_file_level_of_console,
+        crate::logging::log::set_file_level_of_console,
     );
 
     cx.set_global(EarlyConsole {
@@ -278,7 +278,7 @@ fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
     );
     torchsnap_base::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
-            crate::log::set_collecting(enabled);
+            crate::logging::log::set_collecting(enabled);
         }
     });
 }

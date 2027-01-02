@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::file_log::MAX_BYTES;
+use crate::logging::file_log::MAX_BYTES;
 use crate::test_support::log_capture::stack_serial;
 use std::sync::Mutex;
 use torchsnap_base::console::Level as ConsoleLevel;
@@ -470,7 +470,7 @@ fn the_longest_real_line_costs_no_more_than_the_limit_charges() {
         stack: None,
     };
 
-    let line = record_line(&crate::file_log::timestamp(), &record);
+    let line = record_line(&crate::logging::file_log::timestamp(), &record);
 
     let charged = torchsnap_base::console::line_cost(
         &record.message,
@@ -799,8 +799,8 @@ fn a_stderr_line_names_level_target_and_message() {
 
 const SAMPLE: &str = "   0: std::backtrace::Backtrace::force_capture\n\
                           at /rustc/x/library/std/src/backtrace.rs:1:1\n\
-                          1: torchsnap_app::crash::install::{{closure}}\n\
-                          at crates/torchsnap-app/src/crash.rs:1:1\n\
+                          1: torchsnap_app::logging::crash::install::{{closure}}\n\
+                          at crates/torchsnap-app/src/logging/crash.rs:1:1\n\
                           2: std::panicking::panic_with_hook\n\
                           3: core::panicking::panic_fmt\n\
                           4: torchsnap_base::settings::dispatch::guarded\n\
@@ -902,7 +902,7 @@ fn backtrace_of(frames: &[(&str, String)]) -> String {
 /// frames print as a bare name and a position, std's as a symbol path.
 fn hook_stack(form: PathForm) -> String {
     backtrace_of(&[
-        ("{closure#0}", form.app("src/crash.rs:251:41")),
+        ("{closure#0}", form.app("src/logging/crash.rs:251:41")),
         (
             "<alloc::boxed::Box<dyn for<'a, 'b> core::ops::function::Fn<(&'a std::panic::PanicHookInfo<'b>,), Output = ()> + core::marker::Sync + core::marker::Send> as core::ops::function::Fn<(&std::panic::PanicHookInfo,)>>::call",
             format!("{STD}/alloc/src/boxed.rs:2333:9"),
@@ -942,8 +942,8 @@ fn hook_stack(form: PathForm) -> String {
 fn log_stack(form: PathForm) -> String {
     let registry = "/kache/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35";
     backtrace_of(&[
-        ("capture_for", form.app("src/log.rs:288:9")),
-        ("emit", form.app("src/log.rs:314:26")),
+        ("capture_for", form.app("src/logging/log.rs:288:9")),
+        ("emit", form.app("src/logging/log.rs:314:26")),
         (
             "log_impl<log::__private_api::GlobalLogger>",
             format!("{registry}/src/__private_api.rs:83:12"),
@@ -963,6 +963,29 @@ fn log_stack(form: PathForm) -> String {
 fn assert_first_frame(stack: &str, expected: &str) {
     let first = stack.split(" | ").next().expect("a frame");
     assert!(first.starts_with(expected), "{stack}");
+}
+
+/// The frame filter names this logger and the panic hook by symbol and by
+/// source file. Both are read from the code here, so a move of either
+/// module fails this test until the filter follows.
+#[test]
+fn the_loggers_and_the_panic_hooks_own_frames_do_not_lead_a_stack() {
+    let logger = std::any::type_name::<Logger>();
+    let hook = module_path!().replace("log::tests", "crash::install");
+    let source = |name: &str| format!("{}:1:1", file!().replace("log_tests.rs", name));
+    for (symbol, position) in [
+        (format!("{logger}::emit"), String::new()),
+        (format!("<{logger} as log::Log>::log"), String::new()),
+        (format!("{hook}::{{closure#0}}"), String::new()),
+        ("emit".to_owned(), source("log.rs")),
+        ("{closure#0}".to_owned(), source("crash.rs")),
+    ] {
+        let stack = file_stack(&backtrace_of(&[
+            (&symbol, position),
+            ("the_caller", String::new()),
+        ]));
+        assert_eq!(stack, "the_caller", "{symbol}");
+    }
 }
 
 #[test]
@@ -1046,7 +1069,7 @@ fn a_panic_stack_without_panic_with_hook_starts_at_the_panicking_code() {
     let stack = file_stack(&backtrace_of(&[
         (
             "{closure#0}",
-            PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            PathForm::CrateRelative.app("src/logging/crash.rs:251:41"),
         ),
         (
             "std::panicking::panic_handler::{closure#0}",
@@ -1073,7 +1096,7 @@ fn a_panic_stack_without_the_panic_handler_starts_at_the_panicking_code() {
     let stack = file_stack(&backtrace_of(&[
         (
             "{closure#0}",
-            PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            PathForm::CrateRelative.app("src/logging/crash.rs:251:41"),
         ),
         (
             "__rustc::rust_begin_unwind",
@@ -1096,7 +1119,7 @@ fn a_panic_stack_that_reaches_only_core_panicking_starts_at_the_panicking_code()
     let stack = file_stack(&backtrace_of(&[
         (
             "{closure#0}",
-            PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            PathForm::CrateRelative.app("src/logging/crash.rs:251:41"),
         ),
         (
             "core::panicking::panic_fmt",
@@ -1119,7 +1142,7 @@ fn log_stack_below_a_shim(closure_frame: &str) -> String {
     backtrace_of(&[
         (
             "capture_for",
-            PathForm::CrateRelative.app("src/log.rs:288:9"),
+            PathForm::CrateRelative.app("src/logging/log.rs:288:9"),
         ),
         (
             "log<(), log::__private_api::GlobalLogger>",
@@ -1142,7 +1165,7 @@ fn log_stack_below_a_shim(closure_frame: &str) -> String {
 
 #[test]
 fn a_closure_of_ours_in_its_call_once_shim_starts_the_stack() {
-    let shim = "<torchsnap_app::file_log::tests::a_line_with_a_stack_ends_with_the_text_the_writer_resolved::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
+    let shim = "<torchsnap_app::logging::file_log::tests::a_line_with_a_stack_ends_with_the_text_the_writer_resolved::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
     let stack = file_stack(&log_stack_below_a_shim(shim));
     assert_first_frame(&stack, shim);
 }
@@ -1168,7 +1191,7 @@ fn a_shim_of_std_stays_machinery_below_the_log_anchor() {
 
 #[test]
 fn a_shim_of_the_hook_closure_stays_machinery_above_the_panicking_code() {
-    let shim = "<torchsnap_app::crash::install::{closure#0} as core::ops::function::Fn<(&std::panic::PanicHookInfo,)>>::call";
+    let shim = "<torchsnap_app::logging::crash::install::{closure#0} as core::ops::function::Fn<(&std::panic::PanicHookInfo,)>>::call";
     let stack = file_stack(&backtrace_of(&[
         (shim, format!("{STD}/core/src/ops/function.rs:79:9")),
         (
@@ -1209,7 +1232,7 @@ fn a_panic_any_stack_starts_at_the_panicking_code() {
     let stack = file_stack(&backtrace_of(&[
         (
             "{closure#0}",
-            PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            PathForm::CrateRelative.app("src/logging/crash.rs:251:41"),
         ),
         (
             "std::panicking::panic_with_hook",
@@ -1243,7 +1266,10 @@ fn a_panic_any_stack_starts_at_the_panicking_code() {
 fn a_log_frame_of_a_custom_logger_is_skipped_with_the_log_crate_frames() {
     let registry = "/kache/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35";
     let stack = file_stack(&backtrace_of(&[
-        ("capture_for", PathForm::Absolute.app("src/log.rs:288:9")),
+        (
+            "capture_for",
+            PathForm::Absolute.app("src/logging/log.rs:288:9"),
+        ),
         (
             "log_impl<&Custom>",
             format!("{registry}/src/__private_api.rs:83:12"),
@@ -1849,7 +1875,7 @@ fn fields_come_before_the_stack_on_a_file_line() {
 fn a_file_line_ends_with_its_stack_after_the_message() {
     let record = Record::builder()
         .level(Level::Error)
-        .target("torchsnap_app::crash")
+        .target("torchsnap_app::logging::crash")
         .args(format_args!("panic: boom (src/x.rs:1:1)"))
         .build();
 
@@ -1857,7 +1883,7 @@ fn a_file_line_ends_with_its_stack_after_the_message() {
 
     assert_eq!(
         line,
-        "2026-11-17T21:00:00+01:00 ERROR torchsnap_app::crash: panic: boom (src/x.rs:1:1) stack=a | b=c"
+        "2026-11-17T21:00:00+01:00 ERROR torchsnap_app::logging::crash: panic: boom (src/x.rs:1:1) stack=a | b=c"
     );
 }
 
@@ -1882,7 +1908,7 @@ fn a_panic_record_is_one_error_line_with_its_stack_in_the_file() {
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(
         text.contains(
-            " ERROR torchsnap_app::crash: panic: boom\\nsecond line (src/x.rs:1:1) stack="
+            " ERROR torchsnap_app::logging::crash: panic: boom\\nsecond line (src/x.rs:1:1) stack="
         ),
         "{text}"
     );

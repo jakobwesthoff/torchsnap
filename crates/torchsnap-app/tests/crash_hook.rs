@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use torchsnap_app::crash;
+use torchsnap_app::logging::crash;
 
 const DIR_VAR: &str = "TORCHSNAP_CRASH_TEST_DIR";
 /// `worker` panics on a named thread only, anything else on the main
@@ -51,8 +51,8 @@ fn panics_when_asked() {
         "default-runtime" => on_thread("torchsnap-default-runtime", "recovered on the default"),
         "scope" => in_scope("recovered in a scope"),
         "scope-with-file" => {
-            torchsnap_app::log::init();
-            torchsnap_app::log::attach_file(Path::new(&dir));
+            torchsnap_app::logging::log::init();
+            torchsnap_app::logging::log::attach_file(Path::new(&dir));
             in_scope("recovered in a scope");
             // The hook captured the stack once and logged the panic with
             // it: the logger must not capture a second one. A failed

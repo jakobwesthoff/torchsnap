@@ -49,7 +49,7 @@ const REPORT: &str = "Torchsnap 0.16.0 crashed\n\
         backtrace:\nframe 0\n";
 
 fn write_crash(dir: &tempfile::TempDir) {
-    std::fs::write(crate::crash::crash_file(dir.path()), REPORT).expect("write");
+    std::fs::write(crate::logging::crash::crash_file(dir.path()), REPORT).expect("write");
 }
 
 fn notes(console: &CoreConsole) -> Vec<Arc<torchsnap_base::console::Record>> {
@@ -65,7 +65,7 @@ fn notes(console: &CoreConsole) -> Vec<Arc<torchsnap_base::console::Record>> {
 fn an_unreadable_crash_report_is_logged_with_the_cause_and_still_noted() {
     let dir = tempfile::tempdir().expect("tempdir");
     // A directory has a modification time but cannot be read as text.
-    std::fs::create_dir(crate::crash::crash_file(dir.path())).expect("mkdir");
+    std::fs::create_dir(crate::logging::crash::crash_file(dir.path())).expect("mkdir");
     let console = console(&dir, true);
 
     let records = crate::test_support::log_capture::logged_during(|| {
@@ -186,7 +186,7 @@ fn a_newer_crash_shows_even_after_an_older_one_was_seen() {
     let later = std::time::SystemTime::now() + Duration::from_secs(60);
     std::fs::File::options()
         .write(true)
-        .open(crate::crash::crash_file(dir.path()))
+        .open(crate::logging::crash::crash_file(dir.path()))
         .expect("open")
         .set_modified(later)
         .expect("set the modification time");

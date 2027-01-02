@@ -10,10 +10,8 @@ pub mod adapters;
 pub mod app;
 pub mod bridge;
 pub mod components;
-pub mod crash;
-pub mod file_log;
 pub mod install;
-pub mod log;
+pub mod logging;
 pub mod mascot;
 pub mod models;
 pub mod ports;
@@ -23,5 +21,4 @@ pub mod shortcuts;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod tokens;
-pub mod view_trace;
 pub mod windows;

@@ -278,7 +278,7 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
         let inside_backtrace = panics::in_backtrace();
         let stack = (!inside_backtrace).then(Stack::capture_unbudgeted);
         let entry = PanicEntry {
-            time: crate::file_log::timestamp(),
+            time: crate::logging::file_log::timestamp(),
             thread: thread.name().unwrap_or("unnamed").to_owned(),
             location: info
                 .location()
@@ -312,9 +312,9 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
         } else {
             previous(info);
         }
-        crate::log::panic_record(&entry.message, &entry.location, stack.as_ref());
+        crate::logging::log::panic_record(&entry.message, &entry.location, stack.as_ref());
         if kind == Kind::Crash {
-            crate::log::flush_for_crash();
+            crate::logging::log::flush_for_crash();
         }
     }));
 }

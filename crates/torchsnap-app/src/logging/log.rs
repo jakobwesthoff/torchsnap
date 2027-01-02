@@ -13,7 +13,7 @@
 //!   GPUI's or wasmtime's debug output does not fill the ring.
 //! - the log file, in release builds: the records of every target from the
 //!   level of `log_file.level` up, by default `warn`, whether the console
-//!   is on or not (ADR 0040, [`crate::file_log`]).
+//!   is on or not (ADR 0040, [`crate::logging::file_log`]).
 //!
 //! The collector lives in core. This module only knows [`RecordSink`],
 //! which the console adapter implements
@@ -39,7 +39,7 @@ use torchsnap_base::console::{
     MAX_MESSAGE_BYTES, Origin, Stack, file_fields, file_text, file_threads, record_key_values,
 };
 
-use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, StackKind, stderr_report};
+use crate::logging::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, StackKind, stderr_report};
 
 /// Where records go while the console collects them. Implemented by the
 /// console adapter over core's collector; the collector decides what to
@@ -181,9 +181,9 @@ const MACHINERY: [&str; 24] = [
     "alloc::boxed",
     "torchsnap_base::console::stack::",
     "torchsnap_base::console::log::",
-    "torchsnap_app::crash::install",
-    "torchsnap_app::log::Logger",
-    "<torchsnap_app::log::Logger",
+    "torchsnap_app::logging::crash::install",
+    "torchsnap_app::logging::log::Logger",
+    "<torchsnap_app::logging::log::Logger",
     "log::__private_api",
     "/library/std/",
     "/library/core/",
@@ -194,8 +194,8 @@ const MACHINERY: [&str; 24] = [
     "capture_for",
     "torchsnap-base/src/console/log.rs",
     "torchsnap-base/src/console/stack.rs",
-    "torchsnap-app/src/crash.rs",
-    "torchsnap-app/src/log.rs",
+    "torchsnap-app/src/logging/crash.rs",
+    "torchsnap-app/src/logging/log.rs",
 ];
 
 /// Frames that only the panic and logging machinery sits on top of: the
@@ -599,7 +599,7 @@ impl Logger {
         if self.feeds_file(record.metadata())
             && let Some(file) = self.file.get()
         {
-            let time = crate::file_log::timestamp();
+            let time = crate::logging::file_log::timestamp();
             let line = file_line_of(&time, record, &pairs.unwrap_or_default(), None);
             match stack {
                 Some(stack) if self.file_takes_stack(record, about_gadget) => {
@@ -665,7 +665,7 @@ fn stack_kind(level: ConsoleLevel) -> StackKind {
 const START_TARGET: &str = "torchsnap_app::app::start";
 
 /// The target of the record the panic hook writes.
-const PANIC_TARGET: &str = "torchsnap_app::crash";
+const PANIC_TARGET: &str = "torchsnap_app::logging::crash";
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata) -> bool {
@@ -785,7 +785,7 @@ fn mirror_into(logger: &'static Logger, collector: &torchsnap_base::console::Col
         return;
     }
     collector.set_file_mirror(|record| {
-        let time = crate::file_log::timestamp();
+        let time = crate::logging::file_log::timestamp();
         logger.write_record(&time, record);
     });
 }
@@ -813,7 +813,7 @@ pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
         return None;
     }
     let dirs = torchsnap_base::app_dirs::AppDirs::resolve(identifier).ok()?;
-    Some(dirs.log_dir.join(crate::file_log::FILE_NAME))
+    Some(dirs.log_dir.join(crate::logging::file_log::FILE_NAME))
 }
 
 /// [`app_log_file`] for the running app, so a window does not need the

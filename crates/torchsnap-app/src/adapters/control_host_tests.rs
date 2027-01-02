@@ -715,7 +715,7 @@ async fn the_view_trace_records_only_while_both_switches_are_on() {
 #[gpui::test]
 fn view_trace_answers_a_state_error_naming_its_switch_while_it_is_off(cx: &mut TestAppContext) {
     let rig = rig(cx);
-    crate::view_trace::set_enabled(false);
+    crate::logging::view_trace::set_enabled(false);
 
     let error = rig.control.view_trace(None).expect_err("the trace is off");
 
@@ -729,14 +729,14 @@ fn view_trace_answers_a_state_error_naming_its_switch_while_it_is_off(cx: &mut T
 #[gpui::test]
 fn view_trace_answers_the_recorded_steps_while_it_is_on(cx: &mut TestAppContext) {
     let rig = rig(cx);
-    crate::view_trace::set_enabled(true);
-    crate::view_trace::record(
-        crate::view_trace::Step::TextChanged,
-        crate::view_trace::Detail::default,
+    crate::logging::view_trace::set_enabled(true);
+    crate::logging::view_trace::record(
+        crate::logging::view_trace::Step::TextChanged,
+        crate::logging::view_trace::Detail::default,
     );
 
     let answer = rig.control.view_trace(None);
-    crate::view_trace::set_enabled(false);
+    crate::logging::view_trace::set_enabled(false);
 
     assert_eq!(answer.expect("the trace is on").events.len(), 1);
 }

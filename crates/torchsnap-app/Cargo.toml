@@ -81,7 +81,7 @@ tar = { version = "0.4.46", default-features = false }
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 # The integration tests use the crate's own test-support items, such as
-# `crash::install_without_frames`. Written by hand: `cargo add` refuses a
+# `logging::crash::install_without_frames`. Written by hand: `cargo add` refuses a
 # crate as its own dependency.
 torchsnap-app = { path = ".", features = ["test-support"] }
 # `Compiler::InProcess` for the test launcher, which compiles its WASM

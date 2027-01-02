@@ -13,7 +13,7 @@ use std::process::Command;
 
 use futures::executor::block_on;
 use torchsnap_app::adapters::console::CoreConsole;
-use torchsnap_app::crash;
+use torchsnap_app::logging::crash;
 use torchsnap_app::ports::console::ConsolePort;
 use torchsnap_base::console::Collector;
 

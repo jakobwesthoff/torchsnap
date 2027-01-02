@@ -11,7 +11,8 @@ for.
 The app starts in `src/main.rs`, which sets up a few things before GPUI
 runs. Once GPUI is up, `app::start::run` takes over and works through the rest
 of the start, one function per step. `src/app/` holds what belongs to the
-process as a whole, such as the start order, the tray and the Dock.
+process as a whole, such as the start order, the tray and the Dock, and
+`src/logging/` the logger and crash reports.
 
 There are five windows: `Launcher`, `Settings`, `Console`, `Update` and
 `Welcome` (`WindowId` in `src/shell/spec.rs`). Each one lives in its own

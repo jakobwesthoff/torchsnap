@@ -1011,7 +1011,7 @@ fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
     sink.flush();
 
     let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
-    let trimmed = crate::log::file_stack(&stack.text());
+    let trimmed = crate::logging::log::file_stack(&stack.text());
     assert!(
         !trimmed.is_empty(),
         "the trimming leaves frames of the harness"

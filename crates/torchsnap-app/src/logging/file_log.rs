@@ -556,14 +556,14 @@ fn append_stacked(
         file.append(line);
         return;
     };
-    let text = crate::log::file_stack(&frames);
+    let text = crate::logging::log::file_stack(&frames);
     match stacks.admit(kind, now, text.len()) {
         Admit::Yes => file.append(&format!("{line} stack={text}")),
         verdict => {
             file.append(line);
             if verdict == Admit::NoAndSay {
                 file.append(&format!(
-                    "{} WARN torchsnap_app::file_log: {} stacks were left out of the log file, more than {} KiB of stack text per {} s",
+                    "{} WARN torchsnap_app::logging::file_log: {} stacks were left out of the log file, more than {} KiB of stack text per {} s",
                     timestamp(),
                     match kind {
                         StackKind::Error => "error",
@@ -712,7 +712,7 @@ impl FileSink {
             return;
         }
         let note = format!(
-            "{} WARN torchsnap_app::file_log: {missed} log lines were dropped, the queue was full",
+            "{} WARN torchsnap_app::logging::file_log: {missed} log lines were dropped, the queue was full",
             timestamp()
         );
         if queue.try_send(Message::Line(note)).is_err() {

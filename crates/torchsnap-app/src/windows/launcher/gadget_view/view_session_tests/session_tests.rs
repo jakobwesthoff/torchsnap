@@ -704,17 +704,19 @@ fn drive_an_open_and_a_query(cx: &mut TestAppContext) {
 }
 
 fn recorded() -> Vec<torchsnap_control::view_trace::Event> {
-    crate::view_trace::read(None).expect("reads").events
+    crate::logging::view_trace::read(None)
+        .expect("reads")
+        .events
 }
 
 #[gpui::test]
 fn an_open_and_a_query_record_their_steps_in_order(cx: &mut TestAppContext) {
-    use crate::view_trace::Step;
-    crate::view_trace::set_enabled(true);
+    use crate::logging::view_trace::Step;
+    crate::logging::view_trace::set_enabled(true);
 
     drive_an_open_and_a_query(cx);
     let events = recorded();
-    crate::view_trace::set_enabled(false);
+    crate::logging::view_trace::set_enabled(false);
 
     // The frames between the steps depend on how often the window drew,
     // so the order is pinned on the steps of the keystroke and the tree.
@@ -757,10 +759,13 @@ fn an_open_and_a_query_record_their_steps_in_order(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn nothing_is_recorded_while_the_view_trace_is_off(cx: &mut TestAppContext) {
-    crate::view_trace::set_enabled(false);
+    crate::logging::view_trace::set_enabled(false);
 
     drive_an_open_and_a_query(cx);
 
     assert!(recorded().is_empty());
-    assert_eq!(crate::view_trace::read(None).expect("reads").next, 0);
+    assert_eq!(
+        crate::logging::view_trace::read(None).expect("reads").next,
+        0
+    );
 }

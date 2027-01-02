@@ -15,7 +15,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
-use torchsnap_app::log::{attach_file, file_stack, init, mirror_records};
+use torchsnap_app::logging::log::{attach_file, file_stack, init, mirror_records};
 use torchsnap_base::console::{Collector, Level, Stack};
 
 /// Runs its closure when it drops, which is what a guard does on the way out

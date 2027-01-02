@@ -96,7 +96,7 @@ const TRACE_OFF: &str = "the view trace is off; turn on View trace under Setting
 /// Keeps the view trace recording exactly while both switches are on,
 /// from `initial` on. A stamp site otherwise pays one atomic load.
 pub fn follow_switches(notifier: &SettingsNotifier, initial: Switches) {
-    follow_settings(notifier, initial, crate::view_trace::set_enabled);
+    follow_settings(notifier, initial, crate::logging::view_trace::set_enabled);
 }
 
 /// Hands `apply` whether the trace records: for `initial` now, then after
@@ -315,12 +315,12 @@ impl ControlHost for GpuiControl {
     /// The ring is process-wide and behind a lock, so the answer needs no
     /// hop to the main thread.
     fn view_trace(&self, since: Option<u64>) -> Result<ViewTraceAnswer, ControlError> {
-        if !crate::view_trace::is_enabled() {
+        if !crate::logging::view_trace::is_enabled() {
             return Err(ControlError::InvalidState {
                 message: TRACE_OFF.to_owned(),
             });
         }
-        crate::view_trace::read(since)
+        crate::logging::view_trace::read(since)
     }
 
     fn windows(&self) -> Result<Vec<WindowInfo>, ControlError> {

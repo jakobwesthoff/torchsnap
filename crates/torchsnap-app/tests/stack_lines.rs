@@ -6,7 +6,7 @@
 //! lives outside the crate so that the code under test and the code that
 //! calls it sit in different files, as they do in the app.
 
-use torchsnap_app::log::{attach_file, file_stack, init};
+use torchsnap_app::logging::log::{attach_file, file_stack, init};
 use torchsnap_base::console::Stack;
 
 /// The first frame of the `stack=` field at the end of a file line.

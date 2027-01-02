@@ -634,7 +634,7 @@ There are three ways in, one per kind of writer:
   `Log::for_gadget(id)` gives a handle that puts the gadget on each record,
   and the `record!` macro formats nothing while nobody takes the record.
 - The app, UI and platform crates, and GPUI, use the `log` crate. The app's
-  logger in `crates/torchsnap-app/src/log.rs` is the one `log`
+  logger in `crates/torchsnap-app/src/logging/log.rs` is the one `log`
   implementation of the process. It hands records to the collector through
   `record_log` and writes them to stderr and to the file.
 - Gadgets write through the WIT `logging` import, which ends in
@@ -714,7 +714,7 @@ answers yes for info and up in a debug build even with the console off.
 
 ### The file writer
 
-`crates/torchsnap-app/src/file_log.rs` has two parts. `LogFile` does the
+`crates/torchsnap-app/src/logging/file_log.rs` has two parts. `LogFile` does the
 I/O: it creates the directory and the file with the first line, rotates at
 5 MiB and opens files without following a symbolic link at the last
 component. A rotation only renames files. The writer compresses the file
@@ -739,7 +739,7 @@ last occurrence (`rsplit_once(" stack=")`).
 
 ### Crash reports
 
-The panic hook in `crates/torchsnap-app/src/crash.rs` logs every panic as
+The panic hook in `crates/torchsnap-app/src/logging/crash.rs` logs every panic as
 an error record, `panic: <message> (<location>)`, with the stack of the
 panicking thread on its file line. A panic that ends the process also
 writes `crash.log` next to the log file, debug builds included. Only the

@@ -25,8 +25,8 @@ use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
 use torchsnap_ui_kit::{Primitive, Size, Slot};
 
 use crate::components::gadget_view::owner::{self, IconPictures, Selection, ViewOwner};
+use crate::logging::view_trace::{self, Detail, Step};
 use crate::ports::launcher::ViewTree;
-use crate::view_trace::{self, Detail, Step};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
 use crate::windows::launcher::icon_cache::{IconKey, IconState};

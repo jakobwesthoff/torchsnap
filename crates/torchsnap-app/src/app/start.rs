@@ -129,9 +129,9 @@ impl StartSteps for AppStart {
     }
 
     fn log(&mut self, _cx: &mut App) {
-        crate::log::init();
-        crate::log::attach_file_in_app_logs(crate::adapters::core::APP_IDENTIFIER);
-        crate::crash::install_in_log_dir(crate::adapters::core::APP_IDENTIFIER);
+        crate::logging::log::init();
+        crate::logging::log::attach_file_in_app_logs(crate::adapters::core::APP_IDENTIFIER);
+        crate::logging::crash::install_in_log_dir(crate::adapters::core::APP_IDENTIFIER);
     }
 
     fn main_thread(&mut self, cx: &mut App) {
@@ -187,7 +187,7 @@ impl StartSteps for AppStart {
             .failure
             .take()
             .unwrap_or_else(|| "the core did not start".to_owned());
-        let log_file = crate::log::app_log_file(crate::adapters::core::APP_IDENTIFIER);
+        let log_file = crate::logging::log::app_log_file(crate::adapters::core::APP_IDENTIFIER);
         let alert = failed_start_alert(
             &line,
             log_file.as_deref(),
