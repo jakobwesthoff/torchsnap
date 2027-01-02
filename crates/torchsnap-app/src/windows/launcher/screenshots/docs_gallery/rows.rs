@@ -310,12 +310,7 @@ pub(super) fn fixed_rows(
 pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: SceneLauncher) -> Arc<FakeLauncher> {
     let port = FakeLauncher::default()
         .answering(move |_| messages.clone())
-        .reading_icons(move |icon| {
-            gadgets
-                .launcher
-                .icon_bytes(icon)
-                .or_else(|| gradient_icon(icon))
-        });
+        .reading_icons(move |icon| gadgets.icon_bytes(icon).or_else(|| gradient_icon(icon)));
     Arc::new(port)
 }
 

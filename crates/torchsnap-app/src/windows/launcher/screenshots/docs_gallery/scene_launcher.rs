@@ -16,9 +16,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
-use crate::ports::launcher::{LauncherPort, SearchMessage, SourcedEntry};
+use crate::ports::launcher::{IconBytes, LauncherPort, SearchMessage, SourcedEntry};
 use crate::test_support::clipboard_history::{SeededCopy, copy_history};
 use crate::test_support::gadget_launcher::{GadgetLauncher, Setup};
+use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_platform::fake::Fake;
 
 /// How long a search gets for its next message.
@@ -66,6 +67,13 @@ impl SceneLauncher {
     /// Fills the clipboard gadget's history.
     pub(super) fn copy_history(&self, history: Vec<SeededCopy>) -> Result<(), String> {
         copy_history(&self.gadgets, &self.fake, history)
+    }
+
+    /// The bytes of `icon`. The files the gadgets wrote lie in a folder that
+    /// goes with this value, so a closure reads them through this method: one
+    /// that names the field `launcher` captures the field alone.
+    pub(super) fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        self.launcher.icon_bytes(icon)
     }
 
     /// Where the gadgets keep their homes.
