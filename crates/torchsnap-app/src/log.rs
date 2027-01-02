@@ -551,9 +551,10 @@ impl Logger {
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
         self.has_file()
-            && self
-                .chosen_file_level()
-                .is_some_and(|chosen| file_takes(chosen, metadata.level(), metadata.target()))
+            && self.chosen_file_level().is_some_and(|chosen| {
+                metadata.target() == START_TARGET
+                    || file_takes(chosen, metadata.level(), metadata.target())
+            })
     }
 
     fn collecting(&self) -> bool {
@@ -617,6 +618,24 @@ impl Logger {
         }
     }
 
+    /// The record of a start. It bypasses the `log` macros, as their level
+    /// would drop it before the logger sees it.
+    fn start_record(&self, version: &str) {
+        self.emit(
+            &Record::builder()
+                .level(Level::Info)
+                .target(START_TARGET)
+                .key_values(&[
+                    ("version", version),
+                    ("os", std::env::consts::OS),
+                    ("arch", std::env::consts::ARCH),
+                ])
+                .args(format_args!("Started Torchsnap {version}"))
+                .build(),
+            None,
+        );
+    }
+
     /// The error record of a panic, with the stack of the panicking thread
     /// on its file line. The message is the first line of the record's
     /// text, so the console shows the panic and not its stack.
@@ -640,6 +659,10 @@ fn stack_kind(level: ConsoleLevel) -> StackKind {
         StackKind::Warn
     }
 }
+
+/// The target of the record of a start. The log file takes it at every
+/// level but off, so the file names the version it was written by.
+const START_TARGET: &str = "torchsnap_app::start";
 
 /// The target of the record the panic hook writes.
 const PANIC_TARGET: &str = "torchsnap_app::crash";
@@ -712,6 +735,11 @@ pub fn set_file_level_of_console(level: Option<ConsoleLevel>) {
         ConsoleLevel::Debug => Level::Debug,
         ConsoleLevel::Trace => Level::Trace,
     }));
+}
+
+/// Writes the record of a start. Call it once the file level is set.
+pub fn record_start(version: &str) {
+    LOGGER.start_record(version);
 }
 
 /// Logs a panic as an error with its stack. The panic hook calls this for

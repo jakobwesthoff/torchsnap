@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The developer console and the log file follow what you do: at level Debug
+  they name each search with the typed text, the entry you ran, each clipboard
+  copy that arrived and what Clipboard did with it, what an HTTP request came
+  back with and how many old entries a clean-up deleted. No record holds what
+  you copied, and URLs lose the part after `?`.
+- The log file names the Torchsnap version at every start, at every level but
+  off. An update check that finds nothing new says so.
+
 ### Changed
 
 - The messages in the developer console and the log file say what came of a

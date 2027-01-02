@@ -236,6 +236,7 @@ pub fn start(cx: &mut App) {
         return;
     }
     install(&dir, store.as_ref(), cx);
+    crate::log::record_start(env!("CARGO_PKG_VERSION"));
 }
 
 /// Everything [`start`] does once the runtime runs.

@@ -310,6 +310,37 @@ fn with_the_file_off_nothing_is_written_and_no_file_is_created() {
 }
 
 #[test]
+fn the_record_of_the_start_reaches_the_file_at_every_level_but_off() {
+    for (chosen, written) in [
+        (Some(Level::Error), true),
+        (Some(Level::Warn), true),
+        (Some(Level::Trace), true),
+        (None, false),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+        logger.set_file_level(chosen);
+
+        logger.start_record("1.2.3");
+
+        let text = flushed_file(&logger, &path);
+        assert_eq!(
+            text.contains("INFO torchsnap_app::start: Started Torchsnap 1.2.3"),
+            written,
+            "{chosen:?}: {text}"
+        );
+        assert_eq!(path.exists(), written, "{chosen:?}");
+        if written {
+            for field in ["version=1.2.3", "os=", "arch="] {
+                assert!(text.contains(field), "{field}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn switching_the_file_off_and_on_again_keeps_appending_to_the_same_file() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("torchsnap.log");

@@ -759,7 +759,13 @@ What reaches the log file, `torchsnap.log`, follows a few rules
 
 By default the file gets every `warn` and `error` record of the host and
 of the gadgets, also while the developer console is off. The setting
-`log_file.level` changes the lowest level it takes.
+`log_file.level` changes the lowest level it takes. The record of a start,
+`Started Torchsnap <version>`, is in the file at every level but `off`, so
+you know which version wrote it (ADR 0140).
+
+Records of what a user did often hold a URL, and a URL often holds a key or
+a token. Pass such a text through `console::urls_without_secrets`, and
+never put clipboard contents in a record.
 
 Write through `Log::write`, `record!` or an `Operation`, or through the
 `log` crate, which reaches the file by the same rules. Don't read the log
