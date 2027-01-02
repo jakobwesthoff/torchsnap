@@ -137,6 +137,40 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
 }
 
 #[test]
+fn a_refused_statistics_tree_writes_a_warning_of_the_gadget() {
+    let mut fixture = settings_page_fixture("pager");
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+
+    fixture
+        .host
+        .stats(&gid("pager"), "totals")
+        .expect("the gadget answers");
+    let warnings = || {
+        let mut records = collector.records();
+        records.retain(|record| record.level == Level::Warn);
+        records
+    };
+    assert!(warnings().is_empty(), "a shown tree writes none");
+    fixture
+        .host
+        .stats(&gid("pager"), "button")
+        .expect_err("a stats tree may hold nothing to run");
+
+    let records = warnings();
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert_eq!(records[0].target, "gadget.ui");
+    assert_eq!(records[0].gadget.as_deref(), Some("pager"));
+    assert!(
+        records[0]
+            .message
+            .starts_with("refused the tree of the statistics \"button\": "),
+        "{}",
+        records[0].message
+    );
+}
+
+#[test]
 fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
     let fixture = settings_page_fixture("pager");
     let host = &fixture.host;

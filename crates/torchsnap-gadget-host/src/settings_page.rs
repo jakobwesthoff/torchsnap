@@ -13,7 +13,7 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 impl GadgetHost {
     /// The tree of a stats item of `source`'s settings page. Every gadget's
     /// tree is checked here as a display-only tree; one the host refuses is
-    /// the item's error.
+    /// the item's error and a warning of the gadget.
     pub fn stats(
         &self,
         source: &GadgetId,
@@ -23,8 +23,15 @@ impl GadgetHost {
         let tree = find_dispatch_target(&self.slots, source)?
             .gadget
             .stats(item)?;
-        torchsnap_ui_kit::Primitive::from_wire(&tree, Root::Stats, &Caps::HOST)
-            .map_err(|refusal| anyhow::anyhow!("Could not show the statistics: {refusal}"))
+        torchsnap_ui_kit::Primitive::from_wire(&tree, Root::Stats, &Caps::HOST).map_err(|refusal| {
+            torchsnap_base::record!(
+                self.console.for_gadget(source.as_str()),
+                Warn,
+                "gadget.ui";
+                "refused the tree of the statistics \"{item}\": {refusal}"
+            );
+            anyhow::anyhow!("Could not show the statistics: {refusal}")
+        })
     }
 
     /// Runs an action item of `source`'s settings page. `stamp` is that of

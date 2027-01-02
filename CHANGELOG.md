@@ -142,6 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment variables, as the requests of gadgets do.
 - When ZeroTier stops, or refuses the token, while Torchsnap runs, a search
   about ZeroTier says so. It showed no hint until the next start of Torchsnap.
+- When the statistics on a gadget's settings page cannot be shown, the developer
+  console and the log file say why.
 
 ## [0.19.0-beta.2] - 2026-12-31
 
