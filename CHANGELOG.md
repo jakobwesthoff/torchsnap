@@ -144,6 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   about ZeroTier says so. It showed no hint until the next start of Torchsnap.
 - When the statistics on a gadget's settings page cannot be shown, the developer
   console and the log file say why.
+- The list behind the footer's "… N more" shows its scrollbar only under the
+  pointer, as the other lists of the launcher do.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

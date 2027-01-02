@@ -8,6 +8,7 @@
 
 use gpui::{OperatingSystem, SharedString};
 use torchsnap_ui::layout::{HintAction, HintBar, HintItem};
+use torchsnap_ui::scroll::scrollbar::ScrollbarVisibility;
 use torchsnap_ui_kit::Slot;
 
 use super::slots::{RunSlot, action_label, slot_key};
@@ -71,7 +72,9 @@ impl FooterState {
     /// `None` without any hint, as the card leaves out an empty footer.
     pub(super) fn bar(self) -> Option<HintBar> {
         let empty = self.primary.is_none() && self.hints.is_empty();
-        (!empty).then(|| HintBar::new(ID, self.primary, self.hints))
+        (!empty).then(|| {
+            HintBar::new(ID, self.primary, self.hints).scrollbars(ScrollbarVisibility::OnHover)
+        })
     }
 }
 

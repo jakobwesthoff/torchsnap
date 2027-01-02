@@ -6,6 +6,8 @@ use gpui::OperatingSystem::Mac;
 use gpui::{AnyElement, IntoElement, Modifiers, TestAppContext};
 
 use super::*;
+use torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR;
+use torchsnap_ui::test_support::scrollbars::SystemScrollbars;
 use torchsnap_ui::test_support::{laid_out_height, probe};
 
 fn state() -> FooterState {
@@ -106,6 +108,35 @@ fn a_click_on_the_row_of_a_hidden_hint_runs_its_slot(cx: &mut TestAppContext) {
         [Slot::OpenSettings],
         "the last hint is the last row"
     );
+}
+
+/// The scrollbars of the launcher show under the pointer only, also on a
+/// system that always shows them (ADR 139).
+#[gpui::test]
+fn the_list_of_hidden_hints_shows_no_scrollbar_at_rest(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(false);
+    let mut state = long_hints();
+    state.hints = state.hints.iter().cycle().take(60).cloned().collect();
+    let (_, cx) = probe(cx, move || hints_bar(state.clone()));
+    let more = cx
+        .debug_bounds("launcher-footer-more")
+        .expect("the footer has a more hint");
+
+    cx.simulate_mouse_move(more.center(), None, Modifiers::none());
+    // The bar is drawn a frame after the one that measured the content.
+    for _ in 0..2 {
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    }
+
+    let list = cx
+        .debug_bounds("popover-content")
+        .expect("the list is open");
+    let last = cx
+        .debug_bounds("launcher-footer-hidden-50")
+        .expect("the list holds the row");
+    assert!(last.bottom() > list.bottom(), "the list scrolls");
+    assert!(cx.debug_bounds(THUMB_SELECTOR).is_none());
 }
 
 #[test]

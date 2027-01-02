@@ -17,6 +17,7 @@ use gpui::prelude::FluentBuilder;
 
 use crate::flex::h_flex;
 use crate::scroll::ScrollView;
+use crate::scroll::scrollbar::ScrollbarVisibility;
 use crate::text::label::ScaleStyled;
 use gpui::{
     Action, AnyElement, App, AvailableSpace, Bounds, Div, ElementId, InteractiveElement,
@@ -155,6 +156,7 @@ pub fn hints_accessible<'a>(
 pub struct HintBar {
     id: SharedString,
     content: Content,
+    scrollbars: ScrollbarVisibility,
 }
 
 enum Content {
@@ -201,7 +203,15 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Hints { primary, others },
+            scrollbars: ScrollbarVisibility::default(),
         }
+    }
+
+    /// When the list under "… N more" shows its scrollbar.
+    #[must_use]
+    pub fn scrollbars(mut self, visibility: ScrollbarVisibility) -> Self {
+        self.scrollbars = visibility;
+        self
     }
 
     /// The hints in one flow from the left, which wraps onto a second line
@@ -212,6 +222,7 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Flow(items),
+            scrollbars: ScrollbarVisibility::default(),
         }
     }
 
@@ -221,6 +232,7 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Line(LineLevel::Error, message.into()),
+            scrollbars: ScrollbarVisibility::default(),
         }
     }
 
@@ -230,6 +242,7 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Line(LineLevel::Warning, message.into()),
+            scrollbars: ScrollbarVisibility::default(),
         }
     }
 }
@@ -240,9 +253,16 @@ impl RenderOnce for HintBar {
         let metrics = theme::metrics(cx);
         let os = key_system(cx);
         match self.content {
-            Content::Hints { primary, others } => {
-                hints_bar(&self.id, primary, others, os, &palette, &metrics).into_any_element()
-            }
+            Content::Hints { primary, others } => hints_bar(
+                &self.id,
+                primary,
+                others,
+                self.scrollbars,
+                os,
+                &palette,
+                &metrics,
+            )
+            .into_any_element(),
             Content::Flow(items) => {
                 flow_bar(&self.id, items, os, &palette, &metrics).into_any_element()
             }
@@ -265,6 +285,7 @@ fn hints_bar(
     id: &SharedString,
     primary: Option<HintItem>,
     mut others: Vec<HintItem>,
+    scrollbars: ScrollbarVisibility,
     os: OperatingSystem,
     palette: &Colors,
     metrics: &Metrics,
@@ -313,7 +334,7 @@ fn hints_bar(
                     });
                     let hidden = others.split_off(shown);
                     let more = (!hidden.is_empty())
-                        .then(|| more_hint(&bar_id, hidden, os, &palette, &metrics, window, cx));
+                        .then(|| more_hint(&bar_id, hidden, scrollbars, os, window, cx));
                     let mut drawn = line(
                         primary.map(|item| {
                             hint(
@@ -421,12 +442,12 @@ fn more_label(hidden: usize) -> String {
 fn more_hint(
     id: &SharedString,
     hidden: Vec<HintItem>,
+    scrollbars: ScrollbarVisibility,
     os: OperatingSystem,
-    palette: &Colors,
-    metrics: &Metrics,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let (palette, metrics) = (theme::palette(cx), theme::metrics(cx));
     let count = hidden.len();
     let part = |name: &str| ElementId::from(SharedString::from(format!("{id}-more-{name}")));
     let open_state = window.use_keyed_state(part("open"), cx, |_, _| false);
@@ -451,7 +472,7 @@ fn more_hint(
     let (hover, click) = (set.clone(), set);
     let trigger = Accessible::labelled(Role::Button, more_label(count))
         .apply(
-            hint_body(more_item(count), palette, metrics, Label::Cut)
+            hint_body(more_item(count), &palette, &metrics, Label::Cut)
                 .id(ElementId::from(SharedString::from(selector.clone()))),
         )
         .aria_expanded(open)
@@ -473,7 +494,9 @@ fn more_hint(
         .on_dismiss(move |_, cx| dismiss(cx))
         .on_leave(move |_, cx| leave(cx))
         .trigger(trigger)
-        .child(hidden_list(id, hidden, os, &close, palette, metrics))
+        .child(hidden_list(
+            id, hidden, scrollbars, os, &close, &palette, &metrics,
+        ))
         .into_any_element()
 }
 
@@ -484,6 +507,7 @@ fn more_hint(
 fn hidden_list(
     id: &SharedString,
     hidden: Vec<HintItem>,
+    scrollbars: ScrollbarVisibility,
     os: OperatingSystem,
     close: &Rc<dyn Fn(&mut App)>,
     palette: &Colors,
@@ -527,7 +551,11 @@ fn hidden_list(
         .border_color(palette.border)
         .bg(palette.surface)
         .shadow_md()
-        .child(ScrollView::new(part("scroll")).children(rows))
+        .child(
+            ScrollView::new(part("scroll"))
+                .scrollbars(scrollbars)
+                .children(rows),
+        )
 }
 
 /// The hints in one wrapping flow, in a bar of a fixed height.
