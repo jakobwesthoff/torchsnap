@@ -57,23 +57,24 @@ class TestSelectionRecipes(unittest.TestCase):
         self.assertEqual(calls, [["test", "-p", "torchsnap-ui", "--lib", "keys::", "--", "--exact"]])
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux has a software renderer to select")
-    def test_test_unit_draws_with_the_renderer_of_the_references(self):
+    def test_recipes_that_call_cargo_draw_with_the_renderer_of_the_references(self):
         names = ("VK_LOADER_DRIVERS_SELECT", "LIBGL_ALWAYS_SOFTWARE")
-        for preset, expected in (
-            ({}, ("*lvp*", "1")),
-            (dict(zip(names, ("*radeon*", "0"))), ("*radeon*", "0")),
-        ):
-            with self.subTest(preset=preset), tempfile.TemporaryDirectory() as directory:
-                log = pathlib.Path(directory) / "environment.log"
-                stub = pathlib.Path(directory) / "cargo"
-                stub.write_text(f'#!/bin/sh\nenv > "{log}"\n')
-                stub.chmod(0o755)
-                env = {key: value for key, value in os.environ.items() if key not in names}
-                env |= preset | {"PATH": f"{directory}:{os.environ['PATH']}"}
-                subprocess.run(["just", "test-unit", "torchsnap-app"], cwd=REPO, env=env,
-                               capture_output=True, check=True)
-                seen = dict(line.split("=", 1) for line in log.read_text().splitlines() if "=" in line)
-                self.assertEqual(tuple(seen.get(name) for name in names), expected)
+        for recipe in (("test-unit", "torchsnap-app"), ("test-target", "visual")):
+            for preset, expected in (
+                ({}, ("*lvp*", "1")),
+                (dict(zip(names, ("*radeon*", "0"))), ("*radeon*", "0")),
+            ):
+                with self.subTest(recipe=recipe, preset=preset), tempfile.TemporaryDirectory() as directory:
+                    log = pathlib.Path(directory) / "environment.log"
+                    stub = pathlib.Path(directory) / "cargo"
+                    stub.write_text(f'#!/bin/sh\nenv > "{log}"\n')
+                    stub.chmod(0o755)
+                    env = {key: value for key, value in os.environ.items() if key not in names}
+                    env |= preset | {"PATH": f"{directory}:{os.environ['PATH']}"}
+                    subprocess.run(["just", *recipe], cwd=REPO, env=env,
+                                   capture_output=True, check=True)
+                    seen = dict(line.split("=", 1) for line in log.read_text().splitlines() if "=" in line)
+                    self.assertEqual(tuple(seen.get(name) for name in names), expected)
 
     def test_test_affected_runs_the_crates_and_everything_that_depends_on_them(self):
         process, calls = self.run_with_stub_cargo("test-affected", "torchsnap-ui", "torchsnap-base")

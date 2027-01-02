@@ -58,6 +58,5 @@ processor, which the other tests use fully at the same time.
 - CI does not notice an outdated macOS reference. Whoever changes how
   something looks updates these on a Mac.
 - lavapipe has to be installed on Linux, also with a graphics card.
-- A test started on Linux in another way, such as with plain `cargo test` or
-  `just test-target`, draws with the graphics card and can differ by a few
-  steps.
+- A test started on Linux in another way, such as with plain `cargo test`,
+  draws with the graphics card and can differ by a few steps.

@@ -54,6 +54,10 @@ test-affected +crates:
 # (`tests/architecture/main.rs`) in any package, so a name cargo does not
 # know is left to cargo's own error.
 
+# The two recipes below can run screenshot tests. The Linux references are
+# drawn with lavapipe, which `tools/nextest` selects the same way.
+SOFTWARE_RENDERER := if os() == "linux" { '''export VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT-*lvp*}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE-1}"''' } else { "" }
+
 # Run one integration test of the root workspace, e.g. `just test-target crash_hook`
 [positional-arguments]
 test-target name *args:
@@ -61,6 +65,7 @@ test-target name *args:
     set -euo pipefail
     name="$1"
     shift
+    {{ SOFTWARE_RENDERER }}
     cargo test --workspace --test "$name" "$@"
 
 # Run the unit tests of one crate, e.g. `just test-unit torchsnap-ui keys::`
@@ -70,12 +75,7 @@ test-unit crate *args:
     set -euo pipefail
     crate="$1"
     shift
-    # The unit tests include screenshot tests. Their Linux references are
-    # drawn with lavapipe, which `tools/nextest` selects the same way.
-    if [[ "$(uname -s)" == Linux ]]; then
-        export VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT-*lvp*}"
-        export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE-1}"
-    fi
+    {{ SOFTWARE_RENDERER }}
     cargo test -p "$crate" --lib "$@"
 
 # Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)
