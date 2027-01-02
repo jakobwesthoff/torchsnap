@@ -412,7 +412,7 @@ fn main() -> anyhow::Result<()> {
         &context,
         torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     )?;
-    host.initialize_and_start();
+    host.initialize();
     let host = Arc::new(host);
     host.start_gadgets();
     host.start_shortcut_reactor();

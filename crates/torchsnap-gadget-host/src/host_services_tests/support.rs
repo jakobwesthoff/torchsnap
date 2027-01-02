@@ -414,7 +414,7 @@ pub(super) fn started_sink(
     fixture: &mut Fixture,
     sink: &SinkSlot,
 ) -> Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink> {
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     sink.lock()
         .expect("not poisoned")
         .clone()

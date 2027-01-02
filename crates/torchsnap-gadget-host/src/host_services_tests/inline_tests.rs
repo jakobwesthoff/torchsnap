@@ -189,7 +189,7 @@ fn inline_host(
         *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
     }
     let services = Arc::clone(&fixture.services);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let clock = torchsnap_gadget_runtime::runtime::clock::FakeClock::new();
     fixture.host.set_notes_clock(
         Arc::clone(&clock) as Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>
@@ -249,7 +249,7 @@ fn lines_while_a_slow_gadget_answers(quick: MockGadget) -> Vec<String> {
     fixture.add_gadget(Arc::new(quick));
     let (slow, _sink_slot) = RefreshGadget::new();
     fixture.add_gadget(Arc::clone(&slow) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     for slot in &host.slots {
@@ -518,7 +518,7 @@ fn running_an_action_of_an_inline_view_is_recorded_by_its_key() {
         GadgetSourceKind::User,
     );
     *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
     let host = Arc::new(fixture.host);
     let (received, _) = search_messages(&host, "q");
@@ -883,7 +883,7 @@ fn an_inline_offered_during_a_start_that_fails_leaves_the_screen() {
         }),
         GadgetSourceKind::User,
     );
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     let starting = Arc::clone(&host);

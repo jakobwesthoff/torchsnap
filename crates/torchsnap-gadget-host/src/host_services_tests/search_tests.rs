@@ -28,7 +28,7 @@ fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
     let mut fixture = fixture();
     let gadget = Arc::new(gadget.with_search_response(rows_only(vec![scored_entry("row", 100)])));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
     (fixture, gadget)
 }
@@ -46,7 +46,7 @@ fn running_host(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
     for gadget in gadgets {
         fixture.add_gadget(Arc::new(gadget));
     }
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     for slot in &fixture.host.slots {
         slot.running.store(true, Ordering::SeqCst);
     }
@@ -171,7 +171,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
     fixture.add_gadget(
         Arc::new(MockGadget::new("answerer").with_search_response(response)) as Arc<dyn Gadget>,
     );
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -246,7 +246,7 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
     });
     let mut fixture = fixture();
     fixture.add_gadget(Arc::clone(&recorder) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -317,7 +317,7 @@ fn a_query_routed_to_a_view_calls_no_search() {
             .with_search_response(rows_only(vec![scored_entry("row", 100)])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
 
     assert_eq!(
@@ -399,7 +399,7 @@ fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecenc
             ])),
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     fixture.host.slots[0].running.store(true, Ordering::SeqCst);
     // One use each, moments ago, gives both the same bonus.
     fixture.host.frecency.record(&address("notes", "yak"));
@@ -425,7 +425,7 @@ fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
     );
     fixture.add_gadget(Arc::clone(&quiet) as Arc<dyn Gadget>);
     fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     for slot in &fixture.host.slots {
         slot.running.store(true, Ordering::SeqCst);
     }

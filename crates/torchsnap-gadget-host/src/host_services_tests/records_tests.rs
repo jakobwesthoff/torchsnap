@@ -22,7 +22,7 @@ fn host_of(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
     for gadget in gadgets {
         fixture.add_gadget(Arc::new(gadget));
     }
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     for slot in &fixture.host.slots {
         slot.running.store(true, Ordering::SeqCst);
     }

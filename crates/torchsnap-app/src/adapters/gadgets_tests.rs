@@ -378,7 +378,7 @@ fn host_fixture() -> HostFixture {
         GadgetSourceKind::System,
     )
     .expect("the gadget registers");
-    host.initialize_and_start();
+    host.initialize();
     let port = CoreGadgets::new(Arc::new(host), Arc::default());
     HostFixture {
         port,

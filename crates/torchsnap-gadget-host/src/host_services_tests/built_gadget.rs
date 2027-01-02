@@ -173,7 +173,7 @@ pub(super) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + 
 /// A started host that holds `gadget`.
 pub(super) fn running(gadget: Built) -> Option<Running> {
     let (mut fixture, collector, files) = registered(gadget)?;
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let services = Arc::clone(&fixture.services);
     let host = TestHost {
         host: Arc::new(fixture.host),
@@ -280,7 +280,7 @@ impl Gadget for RefusedGadget {
 fn a_wait_for_a_gadget_the_host_refuses_ends_with_the_reason() {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(RefusedGadget(gid("refused"))));
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
 

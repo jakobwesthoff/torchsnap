@@ -74,7 +74,7 @@ fn settings_page_fixture(id: &'static str) -> Fixture {
 }
 
 fn start(fixture: &mut Fixture) {
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     for slot in &fixture.host.slots {
         slot.start();
     }
@@ -234,7 +234,7 @@ fn a_views_declared_prefix_is_known_while_its_gadget_runs() {
     let gadget =
         Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v ")), ("plain", None)]));
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = &fixture.host;
 
     assert_eq!(
@@ -256,7 +256,7 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     );
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     fixture.add_gadget(Arc::new(MockGadget::new("ending")));
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let sink = || tokio::sync::mpsc::unbounded_channel().0;
     let host = &fixture.host;
 

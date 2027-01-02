@@ -68,7 +68,7 @@ fn a_listed_page_opens_from_its_row() {
             "displays-icon".to_owned(),
             EntryIcon::Hero("cog-6-tooth".to_owned()),
         );
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let services = Arc::clone(&fixture.services);
     let host = TestHost {
         host: Arc::new(fixture.host),

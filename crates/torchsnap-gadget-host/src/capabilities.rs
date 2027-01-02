@@ -20,7 +20,7 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 ///
 /// Host-internal: gadgets never see this struct. The app builds it
 /// when it starts and passes it to `register_with_caps` and
-/// `initialize_and_start`. The capabilities that call the system get
+/// `initialize`. The capabilities that call the system get
 /// the host services from the [`GadgetHost`] itself.
 pub struct ProvisioningContext {
     pub dirs: Arc<AppDirs>,

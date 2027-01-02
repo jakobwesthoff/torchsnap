@@ -783,7 +783,7 @@ fn launcher_on_host(
     let mut host = GadgetHost::new(Arc::clone(&store), frecency, services.clone(), services);
     let mut registry = GadgetSources::new();
     register(&mut host, &context, &mut registry, dir.path());
-    host.initialize_and_start();
+    host.initialize();
     let host = Arc::new(host);
     host.start_gadgets();
     let launcher = CoreLauncher::new(

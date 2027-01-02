@@ -174,7 +174,7 @@ impl GadgetHost {
     }
 
     /// Name the gadgets the user can't turn off.
-    /// [`Self::initialize_and_start`] switches each one on, also when the
+    /// [`Self::initialize`] switches each one on, also when the
     /// stored switch is off.
     pub fn set_always_on(&mut self, ids: Vec<GadgetId>) {
         self.always_on = ids;
@@ -264,7 +264,7 @@ impl GadgetHost {
     ///
     /// Must be called exactly once after all gadgets are registered
     /// and before the host goes into its `Arc`.
-    pub fn initialize_and_start(&mut self) {
+    pub fn initialize(&mut self) {
         // -------------------------------------------------------
         // Phase 1: Initialize gadget settings defaults (synchronous)
         // -------------------------------------------------------
@@ -327,7 +327,7 @@ impl GadgetHost {
     }
 
     /// Start the gadgets whose switch is on, in parallel and in the
-    /// background. Call once after `initialize_and_start`, when the host
+    /// background. Call once after `initialize`, when the host
     /// is in its `Arc`.
     ///
     /// Each gadget's `enable()` runs on a blocking thread, as a change
@@ -335,7 +335,7 @@ impl GadgetHost {
     /// it runs waits for it, and the exit of the app does too. On failure
     /// the shared `enabled` flag is set to false so the host stops
     /// dispatching to the gadget, and the error is kept for Settings. The
-    /// shortcuts registered by `initialize_and_start` still include a
+    /// shortcuts registered by `initialize` still include a
     /// gadget that failed, so a failure asks the reactor to register them
     /// again without it.
     pub fn start_gadgets(self: &Arc<Self>) {

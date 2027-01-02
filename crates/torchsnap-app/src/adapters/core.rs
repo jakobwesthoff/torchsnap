@@ -375,7 +375,7 @@ pub fn start(
     ) {
         log::error!(reason:% = format_args!("{error:#}"); "Could not load the gadgets: {error:#}");
     }
-    host.initialize_and_start();
+    host.initialize();
     let host = Arc::new(host);
     host.start_gadgets();
     host.start_shortcut_reactor();

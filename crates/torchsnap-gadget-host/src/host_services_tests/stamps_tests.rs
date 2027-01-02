@@ -88,7 +88,7 @@ fn a_settings_action_hands_the_stamp_of_its_click_to_the_gadget() {
 #[test]
 fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
     let (mut fixture, _seen, sink) = stamp_fixture();
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let sink = sink
         .lock()
         .expect("not poisoned")
@@ -110,7 +110,7 @@ fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
 #[test]
 fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
     let (mut fixture, _seen, sink) = stamp_fixture();
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let sink = sink
         .lock()
         .expect("not poisoned")

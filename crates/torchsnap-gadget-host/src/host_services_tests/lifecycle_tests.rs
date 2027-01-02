@@ -131,7 +131,7 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
     let records = fixture.host.status();
     // A record says that its gadget starts and goes with the start.
     let started = |id: &str| !records.borrow().contains_key(&gid(id));
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
     let wait = std::time::Duration::from_secs(10);
@@ -232,7 +232,7 @@ fn an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_firs
 /// Runs `start` of a host over `fixture` the way the app does and
 /// returns the host.
 fn started(mut fixture: Fixture) -> TestHost {
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.start_gadgets();
     TestHost {
@@ -392,7 +392,7 @@ fn a_crashed_gadget_that_was_started_again_hears_the_next_copy() {
     let source = DirectorySource::open(CLIPBOARD_FIXTURE).expect("the fixture opens");
     let (mut fixture, _collector) = registered_from(Arc::new(source));
     // Wires the sink that takes what the gadget reports.
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let services = Arc::clone(&fixture.services);
     let host = TestHost {
         host: Arc::new(fixture.host),

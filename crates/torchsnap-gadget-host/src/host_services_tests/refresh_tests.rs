@@ -95,7 +95,7 @@ fn refreshing_host_whose_gadget(query: &str, prepare: impl FnOnce(&RefreshGadget
     prepare(&gadget);
     fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
     let services = Arc::clone(&fixture.services);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -303,7 +303,7 @@ fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystr
     let mut fixture = fixture();
     let (gadget, sink_slot) = RefreshGadget::new();
     fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
@@ -462,7 +462,7 @@ fn a_changed_catalog_is_not_matched_without_a_search() {
     let (gadget, sink_slot) = RefreshGadget::new();
     gadget.set_catalog(&["weather now"]);
     fixture.add_gadget_keeping_sink(Arc::clone(&gadget) as Arc<dyn Gadget>, &sink_slot);
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     let host = Arc::new(fixture.host);
     let (console_sink, received, _arrived) = collecting_sink();
     host.refresh.bind(Arc::downgrade(&host));

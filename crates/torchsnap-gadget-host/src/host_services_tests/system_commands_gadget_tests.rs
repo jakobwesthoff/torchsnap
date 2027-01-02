@@ -186,7 +186,7 @@ fn a_computer_that_offers_nothing_gets_the_gadget_without_rows() {
         .expect("not poisoned")
         .clear();
     *fixture.services.dark_mode.lock().expect("not poisoned") = None;
-    fixture.host.initialize_and_start();
+    fixture.host.initialize();
     // On this thread, so the gadget runs once the call returns.
     fixture.host.slots[0].start();
 

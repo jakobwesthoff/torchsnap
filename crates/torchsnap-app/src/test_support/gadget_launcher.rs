@@ -278,7 +278,7 @@ impl GadgetLauncher {
                 gadget,
             )?;
         }
-        host.initialize_and_start();
+        host.initialize();
         let status = host.status();
         let host = Arc::new(host);
         host.start_gadgets();
