@@ -48,7 +48,7 @@ use crate::ports::launcher::{
     Action, Hits, InlineView, LauncherPort, PostAction, ResultSource, SearchHandle, SearchMessage,
     SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{IconCache, IconKey};
+use crate::shared::icons::{IconCache, IconKey};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};

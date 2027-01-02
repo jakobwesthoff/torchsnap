@@ -28,8 +28,8 @@ use super::actions::{Cancel, ScrollDetail};
 use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
 use crate::ports::launcher::ViewTree;
+use crate::shared::icons::{IconKey, IconState};
 use crate::shared::launcher_parts::LauncherFooter;
-use crate::shared::launcher_parts::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 

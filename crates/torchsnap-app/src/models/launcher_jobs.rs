@@ -31,7 +31,7 @@ use crate::bridge::call::BlockingPool;
 use crate::models::decode_job::{DECODE_TIMEOUT, Decoded, within};
 use crate::ports::launcher::{LauncherPort, Picture, PostAction};
 use crate::shared::gadget_icon;
-use crate::shared::launcher_parts::icons;
+use crate::shared::icons;
 
 /// What loading an icon came to.
 pub enum IconLoad {

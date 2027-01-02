@@ -15,7 +15,6 @@
 //! A component with a fixed height exports it as `HEIGHT`, and the
 //! launcher sizes its window from these constants.
 
-pub mod icons;
 mod launcher_footer;
 mod launcher_mascot;
 mod launcher_notice;

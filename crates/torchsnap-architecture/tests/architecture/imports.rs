@@ -280,10 +280,7 @@ const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
         "launcher_parts/slots.rs",
         "the action slots are the launcher's own domain (ports::launcher)",
     ),
-    (
-        "launcher_parts/icons.rs",
-        "the cache is keyed by the port's entry icon",
-    ),
+    ("icons.rs", "the cache is keyed by the port's entry icon"),
     ("gadget_icon.rs", "maps the gadget model's icons"),
     (
         "shortcut_section.rs",

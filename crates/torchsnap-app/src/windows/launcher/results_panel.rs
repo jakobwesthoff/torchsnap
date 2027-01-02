@@ -29,7 +29,7 @@ use super::results::{Hovered, ROW_HEIGHT};
 use super::{
     FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
 };
-use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::shared::icons::{IconKey, IconState};
 use crate::shared::launcher_parts::{LauncherFooter, ResultRow, RowIcon};
 use crate::views::owner;
 

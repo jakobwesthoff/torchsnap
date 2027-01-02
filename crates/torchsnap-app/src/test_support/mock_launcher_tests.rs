@@ -122,7 +122,7 @@ fn app_icons_come_from_the_workspace() {
     let icon = super::app_icon(std::path::Path::new("/System/Applications/Calculator.app"));
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
     assert_eq!(bytes.format, IconFormat::Png);
-    assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
+    assert!(crate::shared::icons::decode_icon(&bytes, 72).is_some());
 }
 
 /// Asks the real Linux platform for the icon a `.desktop` file names, an
@@ -157,7 +157,7 @@ fn app_icons_come_from_the_desktop_file() {
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
 
     assert_eq!(bytes.format, IconFormat::Png);
-    assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
+    assert!(crate::shared::icons::decode_icon(&bytes, 72).is_some());
 }
 
 #[test]
