@@ -8,12 +8,12 @@
 use crate::ports::launcher::ResultSource;
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
+use crate::test_support::launcher::FakeLauncher;
 use gpui::{TestAppContext, VisualTestContext};
 use torchsnap_ui_kit::Slot;
 
 use super::tests::{
-    HeldSearches, TestBackend, backend, entry, executed, launcher, launcher_with_rows, send,
-    type_query,
+    backend, entry, executed, held_searches, launcher, launcher_with_rows, send, type_query,
 };
 use super::*;
 use crate::ports::launcher::Action;
@@ -50,7 +50,7 @@ fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut Visua
 /// A launcher showing the rows `backend` finds for `query`, confirmations
 /// turned on.
 fn asking_launcher<'a>(
-    backend: &Arc<TestBackend>,
+    backend: &Arc<FakeLauncher>,
     query: &str,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -455,7 +455,7 @@ fn the_hide_ends_a_rows_question_unanswered(cx: &mut TestAppContext) {
 /// A launcher over held searches, showing the notes `alpha` and `beta`
 /// for "a" with `alpha` selected, confirmations turned on.
 fn held_notes<'a>(
-    port: &Arc<HeldSearches>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher_with_rows(port, cx);
@@ -475,7 +475,7 @@ fn held_notes<'a>(
 
 #[gpui::test]
 fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, cx) = held_notes(&port, cx);
     press(cx, "cmd-backspace");
     assert!(waiting(&launcher, cx));
@@ -492,12 +492,12 @@ fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppCon
     );
 
     assert!(!waiting(&launcher, cx), "the row reads otherwise");
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(port.executed().len(), 0);
 }
 
 #[gpui::test]
 fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, cx) = held_notes(&port, cx);
     press(cx, "cmd-backspace");
 
@@ -512,5 +512,5 @@ fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppCo
 
     assert!(waiting(&launcher, cx));
     press_and_release(cx, "enter");
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(port.executed().len(), 1);
 }

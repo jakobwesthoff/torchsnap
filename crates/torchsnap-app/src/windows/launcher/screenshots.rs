@@ -8,16 +8,14 @@
 mod dictionary;
 mod docs_gallery;
 
-use crate::ports::launcher::ResultSource;
-use crate::test_support::hits;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
+use crate::test_support::launcher::{FakeLauncher, results};
 use crate::test_support::screenshots::{check_both, references};
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, point, px,
@@ -52,127 +50,46 @@ use crate::mascot::data::{MascotData, ORIGINAL};
 use crate::mascot::figure::{self, MascotMode};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    Action, IconBytes, InlineView, LauncherPort, SearchHandle, SearchMessage, SearchSink,
-    SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
+    Action, IconBytes, InlineView, LauncherPort, SearchMessage, SourcedEntry, UpdateEntry,
+    ViewMessage, ViewTree,
 };
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
-use crate::test_support::views::ViewRecorder;
 use crate::windows::launcher::slots::ALL_SLOTS;
 
 /// Answers every query with the same fixed entries. Its one picture is
 /// [`GRADIENT_ICON`]; every other asset icon fails to load.
-struct FixtureBackend(Vec<SourcedEntry>);
+fn fixture_backend(entries: Vec<SourcedEntry>) -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .answering(move |_| vec![results("fixture", entries.clone()), SearchMessage::Done])
+        .reading_icons(gradient_icon);
+    Arc::new(port)
+}
+
+/// The bytes of [`GRADIENT_ICON`].
+fn gradient_icon(icon: &EntryIcon) -> Option<IconBytes> {
+    match icon {
+        EntryIcon::GadgetFile { path, .. } if path.as_str() == GRADIENT_ICON => Some(IconBytes {
+            format: crate::ports::launcher::IconFormat::Png,
+            bytes: gradient_png(),
+        }),
+        _ => None,
+    }
+}
 
 /// The asset icon that loads as [`gradient_png`].
 const GRADIENT_ICON: &str = "gradient.png";
 
-impl LauncherPort for FixtureBackend {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        sink(SearchMessage::Results {
-            source: ResultSource::Gadget { id: gid("fixture") },
-            entries: hits::answered(self.0.clone()),
-        });
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        match icon {
-            EntryIcon::GadgetFile { path, .. } if path.as_str() == GRADIENT_ICON => {
-                Some(IconBytes {
-                    format: crate::ports::launcher::IconFormat::Png,
-                    bytes: gradient_png(),
-                })
-            }
-            _ => None,
-        }
-    }
-
-    // A fixture port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
-}
-
 /// Answers every query with the same rows and the same inline view.
-struct InlineFixtureBackend {
-    entries: Vec<SourcedEntry>,
-    view: InlineView,
-}
-
-impl LauncherPort for InlineFixtureBackend {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        sink(SearchMessage::Results {
-            source: ResultSource::Gadget { id: gid("fixture") },
-            entries: hits::answered(self.entries.clone()),
-        });
-        sink(SearchMessage::Inline(Some(Box::new(self.view.clone()))));
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A fixture port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+fn inline_fixture_backend(entries: Vec<SourcedEntry>, view: InlineView) -> Arc<FakeLauncher> {
+    Arc::new(FakeLauncher::default().answering(move |_| {
+        vec![
+            results("fixture", entries.clone()),
+            SearchMessage::Inline(Some(Box::new(view.clone()))),
+            SearchMessage::Done,
+        ]
+    }))
 }
 
 // =========================================================
@@ -316,10 +233,7 @@ fn launcher_inline(
             let mut entries = fixture_entries();
             entries.truncate(3);
             let services = LauncherServices::without_gadgets(
-                Arc::new(InlineFixtureBackend {
-                    entries,
-                    view: view(),
-                }),
+                inline_fixture_backend(entries, view()),
                 launcher_session,
                 settings,
                 cx,
@@ -352,88 +266,16 @@ fn launcher_inline(
 // =========================================================
 
 /// Opens the view a scene's query names, the calculator's behind `=`, an
-/// emoji picker's behind `:` and a notes list behind `notes `, and the
-/// docs gallery's scenes behind their own prefixes.
-/// The scene delivers the view's messages through the record.
-#[derive(Default)]
-struct ViewFixtureBackend {
-    views: ViewRecorder,
-    /// A query prefix that opens a view of its own, ahead of the gadgets'
-    /// above. The docs gallery opens each scene's view by its own prefix.
-    route_prefix: Option<&'static str>,
-}
-
-impl ViewFixtureBackend {
-    fn deliver(&self, message: crate::ports::launcher::ViewMessage) {
-        assert!(
-            self.views
-                .deliver(crate::ports::launcher::SessionId(1), message),
-            "the view opened"
-        );
-    }
-}
-
-impl LauncherPort for ViewFixtureBackend {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        Ok(crate::ports::launcher::PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    fn route(&self, query: &str) -> crate::ports::launcher::Route {
-        let (gadget, view, prefix) =
-            if let Some(prefix) = self.route_prefix.filter(|prefix| query.starts_with(prefix)) {
-                ("gallery", "scene", prefix)
-            } else if query.starts_with('=') {
-                ("calculator", "calc", "=")
-            } else if query.starts_with(':') {
-                ("emoji-picker", "picker", ":")
-            } else if query.starts_with("dict ") {
-                ("dictionary", "dictionary", "dict ")
-            } else if query.starts_with("notes ") {
-                ("notes", "list", "notes ")
-            } else {
-                return crate::ports::launcher::Route::Plain;
-            };
-        crate::ports::launcher::Route::View {
-            gadget: gid(gadget),
-            view: view.into(),
-            prefix: prefix.into(),
-        }
-    }
-
-    fn open_view(
-        &self,
-        gadget: &torchsnap_gadget_manifest::GadgetId,
-        request: crate::ports::launcher::OpenView,
-        sink: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Ok(self.views.open(gadget, request, sink))
-    }
+/// emoji picker's behind `:` and a notes list behind `notes `. The scene
+/// delivers the view's messages to session 1.
+fn view_fixture_backend() -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .opening_views()
+        .routing("=", "calculator", "calc")
+        .routing(":", "emoji-picker", "picker")
+        .routing("dict ", "dictionary", "dictionary")
+        .routing("notes ", "notes", "list");
+    Arc::new(port)
 }
 
 /// What a view scene shows.
@@ -1251,7 +1093,7 @@ fn draw_frames(cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>, cou
 
 /// The launcher on the view `scene` shows, opened by its query.
 fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
-    let backend = Arc::new(ViewFixtureBackend::default());
+    let backend = view_fixture_backend();
     let in_setup = Arc::clone(&backend);
     capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -1288,7 +1130,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     );
                 }
                 ViewScene::Error => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     cx.run_until_parked();
                     handle
                         .update(cx, |launcher, window, cx| {
@@ -1296,15 +1138,13 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         })
                         .expect("the window is open");
                     cx.run_until_parked();
-                    backend.deliver(scene_update(
+                    backend.deliver(
                         1,
-                        None,
-                        Some("the tree nests deeper than 12"),
-                        1,
-                    ));
+                        scene_update(1, None, Some("the tree nests deeper than 12"), 1),
+                    );
                 }
                 ViewScene::CalcPreview => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     draw_frames(cx, handle, 3);
                     // Down twice: onto the first, then the second history
                     // row, whose expression the field then shows.
@@ -1331,22 +1171,22 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 | ViewScene::CalcError
                 | ViewScene::ListWithDetailText
                 | ViewScene::ListWithDetailWrapped => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                 }
                 ViewScene::Dictionary(_) => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     // The footer names the selected actionable once frames
                     // have drawn it.
                     draw_frames(cx, handle, 3);
                 }
                 ViewScene::ListWithDetailImageFailed => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     // One frame lays out the picture's box, the next finds
                     // that the session holds no bytes for it.
                     draw_frames(cx, handle, 3);
                 }
                 ViewScene::PlaceholderSelected => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     draw_frames(cx, handle, 3);
                     // A page at a time, past the 50 rows the tree holds.
                     for _ in 0..8 {
@@ -1387,26 +1227,29 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         ImageSource::Key("photo".into()),
                         crate::ports::launcher::Picture::Held(Arc::from(gradient_png())),
                     )]);
-                    backend.deliver(ViewMessage::Update {
-                        session,
-                        version,
-                        tree,
-                        refused,
-                        failed,
-                        covered,
-                        effects,
-                        stamp,
-                        gadget_initiated,
-                        entry,
-                        subscribes_selection,
-                        images: Arc::new(images),
-                    });
+                    backend.deliver(
+                        1,
+                        ViewMessage::Update {
+                            session,
+                            version,
+                            tree,
+                            refused,
+                            failed,
+                            covered,
+                            effects,
+                            stamp,
+                            gadget_initiated,
+                            entry,
+                            subscribes_selection,
+                            images: Arc::new(images),
+                        },
+                    );
                     // One frame lays out the picture's box, the next asks
                     // for its decode, whose end draws it.
                     draw_frames(cx, handle, 3);
                 }
                 ViewScene::Placeholders => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     draw_frames(cx, handle, 3);
                     // The wheel over the list, down to the row at place
                     // 5 000, far past the 50 rows the tree holds.
@@ -1429,7 +1272,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY);
                 }
                 ViewScene::ListEnd => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     draw_frames(cx, handle, 3);
                     // Far more lines down than the list holds rows.
                     handle
@@ -1447,7 +1290,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     draw_frames(cx, handle, 2);
                 }
                 ViewScene::Grid | ViewScene::GridFull | ViewScene::GridFullEnd => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     // The keys take the grid's columns from a drawn frame.
                     draw_frames(cx, handle, 3);
                     // From the crab to the seal, which the caption names:
@@ -1489,7 +1332,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     }
                 }
                 ViewScene::Confirm => {
-                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    backend.deliver(1, scene_update(1, Some(scene_tree(scene)), None, 0));
                     // The tree has to be painted before its action runs.
                     draw_frames(cx, handle, 3);
                     // The key, not the action, so the window knows the
@@ -1595,7 +1438,7 @@ fn launcher_icon_kinds(appearance: WindowAppearance) -> RgbaImage {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(icon_kind_entries())),
+                fixture_backend(icon_kind_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -1641,7 +1484,7 @@ fn launcher_scene(
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -1711,7 +1554,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 actions: vec![Action::labeled(Slot::Primary, "Empty").destructive()],
             };
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(vec![empty_trash])),
+                fixture_backend(vec![empty_trash]),
                 launcher_session,
                 settings,
                 cx,
@@ -1768,7 +1611,7 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
             });
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -1814,11 +1657,11 @@ fn launcher_crash_notice(
             let gadgets = gadgets_model(fake, settings.clone(), cx);
             cx.set_global(
                 LauncherServices::new(
-                    Arc::new(FixtureBackend(if with_results {
+                    fixture_backend(if with_results {
                         fixture_entries()
                     } else {
                         Vec::new()
-                    })),
+                    }),
                     launcher_session,
                     settings,
                     gadgets,
@@ -1886,7 +1729,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
             store.fail_saves();
             let settings = make_settings(store, cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -1932,7 +1775,7 @@ fn launcher_footer_line(
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -1970,7 +1813,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings,
                 cx,
@@ -2053,7 +1896,7 @@ fn launcher_in_snow(
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(fixture_entries())),
+                fixture_backend(fixture_entries()),
                 launcher_session,
                 settings.clone(),
                 cx,
@@ -2566,7 +2409,7 @@ fn launcher_last_row_without_footer(appearance: WindowAppearance) -> RgbaImage {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
-                Arc::new(FixtureBackend(informational_entries())),
+                fixture_backend(informational_entries()),
                 launcher_session,
                 settings,
                 cx,

@@ -257,10 +257,11 @@ fn checked_with_markdown(tree: &Tree) -> Result<Arc<ViewTree>, String> {
 /// The launcher showing `scene`'s view, as it appears on screen with the
 /// default Snappy on the card.
 fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
-    let backend = Arc::new(ViewFixtureBackend {
-        route_prefix: Some(scene.prefix),
-        ..ViewFixtureBackend::default()
-    });
+    let backend = Arc::new(FakeLauncher::default().opening_views().routing(
+        scene.prefix,
+        "gallery",
+        "scene",
+    ));
     let in_setup = Arc::clone(&backend);
     let (query, moves, loading) = (scene.query, scene.moves, scene.loading);
     let (keystrokes, pointer, decode_budget) =
@@ -310,7 +311,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 })
                 .expect("the window is open");
             cx.run_until_parked();
-            backend.deliver(with_images(scene_update(1, Some(view), None, 0), images));
+            backend.deliver(1, with_images(scene_update(1, Some(view), None, 0), images));
             // The keys take a grid's columns from a drawn frame.
             draw_frames(cx, handle, 3);
             for &(step, times) in moves {

@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -110,7 +111,7 @@ fn a_longer_prefix_of_another_view_closes_the_first_and_opens_the_second(cx: &mu
 
 #[gpui::test]
 fn a_view_the_host_does_not_open_says_so_and_shows_no_view(cx: &mut TestAppContext) {
-    let port = ViewPort::with_routes(&[("=", "calculator", "calc")], true);
+    let port = Arc::new(FakeLauncher::default().routing("=", "calculator", "calc"));
     let (launcher, cx) = launcher(&port, cx);
 
     type_query(&launcher, "=", cx);
@@ -483,15 +484,16 @@ fn a_message_of_a_closed_session_is_dropped(cx: &mut TestAppContext) {
 fn shown_calc(
     cx: &mut TestAppContext,
 ) -> (
-    Arc<ViewPort>,
+    Arc<FakeLauncher>,
     gpui::WindowHandle<Launcher>,
     torchsnap_platform::fake::Fake,
 ) {
-    let port = Arc::new(ViewPort {
-        routes: vec![("=".into(), "calculator".into(), "calc".into())],
-        one_live_session: true,
-        ..ViewPort::default()
-    });
+    let port = Arc::new(
+        FakeLauncher::default()
+            .opening_views()
+            .routing("=", "calculator", "calc")
+            .with_one_live_session(),
+    );
     let (handle, fake) = shown_launcher(&port, cx);
     (port, handle, fake)
 }

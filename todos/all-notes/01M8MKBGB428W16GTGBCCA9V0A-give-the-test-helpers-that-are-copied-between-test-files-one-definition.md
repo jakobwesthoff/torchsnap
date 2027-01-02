@@ -35,7 +35,7 @@ GPUI input helpers, counted by function body on 2026-12-26 in `torchsnap-ui` and
 
 Checked again on 2026-12-05: every helper still has its copies, and the line numbers above drifted. One copy came in since: `shared_compile_cache` in `crates/torchsnap-app/src/test_support/built_gadgets.rs` (line 164); `interface_gate_tests.rs` and `runtime/tests.rs` hold the `test_runtime` copies.
 
-The todo `01M8MJV85W0VYMK6HHCPJRQNWC-use-manualtime-instead-of-four-hand-fired-timers-fakes-in-the-tests.md` covers the hand-fired timers, and `01M8MJYPJG7TX3RC12X34V00ZQ-give-the-launcher-port-one-scripted-fake-instead-of-fifteen-hand.md` the launcher port; they are the same pattern at a larger size.
+The todo `01M8MJV85W0VYMK6HHCPJRQNWC-use-manualtime-instead-of-four-hand-fired-timers-fakes-in-the-tests.md` covers the hand-fired timers, which are the same pattern at a larger size.
 
 ## Why it is worth less than it costs
 

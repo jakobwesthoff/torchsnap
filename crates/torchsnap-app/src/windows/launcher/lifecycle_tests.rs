@@ -3,13 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, TestAppContext};
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
-use torchsnap_ui_kit::Slot;
 
 use super::super::mascot_lifecycle::{self, PreparedMascot};
 use super::*;
-use crate::ports::launcher::{IconBytes, PostAction, SearchHandle, SearchSink};
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use torchsnap_platform::MainThreadPlatform;
@@ -20,54 +17,16 @@ fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
     handle.read(cx).ok()?.mascot.clone()
 }
 
-/// A port that finds nothing.
-struct EmptyPort;
-
-impl LauncherPort for EmptyPort {
-    fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
-        SearchHandle::new(|| {})
-    }
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
-}
-
 fn install(cx: &mut App) -> Entity<LauncherSession> {
     let settings = settings_model(FakeSettings::new([]), cx);
     let session = cx.new(|_| LauncherSession::default());
-    let services =
-        LauncherServices::without_gadgets(Arc::new(EmptyPort), session.clone(), settings, cx)
-            .on_test_executor();
+    let services = LauncherServices::without_gadgets(
+        Arc::new(FakeLauncher::default()),
+        session.clone(),
+        settings,
+        cx,
+    )
+    .on_test_executor();
     cx.set_global(services);
     session
 }

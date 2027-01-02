@@ -6,6 +6,7 @@
 
 use super::super::*;
 use super::support::*;
+use crate::test_support::launcher::FakeLauncher;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use torchsnap_ui_kit::{Actions, Slot};
 
 /// The calculator's view under a notice with Open and Dismiss buttons.
 fn calc_with_notice<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = on_fruit(port, false, cx);
@@ -380,7 +381,7 @@ const ROWS: &str = "view:1/#0/#1/rows";
 
 /// A launcher on `=` showing [`tools_view`], laid out and past any dwell.
 fn on_tools<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);

@@ -11,10 +11,8 @@ use super::gadget_rows;
 use super::scene_launcher::{self, SceneLauncher};
 use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
-use crate::ports::launcher::ResultSource;
-use crate::ports::launcher::{IconBytes, Route};
+use crate::ports::launcher::IconBytes;
 use crate::test_support::gadget_launcher::Setup;
-use crate::test_support::hits;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 
@@ -288,103 +286,37 @@ pub(super) const GADGET_ZEROTIER: RowsScene = RowsScene::gadgets(
 // The backend
 // =========================================================
 
-/// Answers every query with the same messages and draws the asset icons
-/// the scene hands it. It opens no view: a query always routes to the
-/// plain launcher.
-pub(super) struct RowsBackend {
-    rows: FixtureBackend,
-    messages: Vec<SearchMessage>,
-    icons: HashMap<String, IconBytes>,
-    /// The gadgets that wrote the icon files the rows name.
-    gadgets: Option<SceneLauncher>,
+/// A backend whose search finds `entries` and whose asset icons are `icons`.
+/// Every query gets the same rows and none opens a view.
+pub(super) fn fixed_rows(
+    entries: Vec<SourcedEntry>,
+    icons: impl IntoIterator<Item = (&'static str, IconBytes)>,
+) -> Arc<FakeLauncher> {
+    let icons: HashMap<&'static str, IconBytes> = icons.into_iter().collect();
+    let port = FakeLauncher::default()
+        .answering(move |_| vec![results("fixture", entries.clone()), SearchMessage::Done])
+        .reading_icons(move |icon| {
+            let made = match icon {
+                EntryIcon::GadgetFile { path, .. } => icons.get(path.as_str()).cloned(),
+                _ => None,
+            };
+            made.or_else(|| gradient_icon(icon))
+        });
+    Arc::new(port)
 }
 
-impl RowsBackend {
-    /// A backend whose search finds `entries` and whose asset icons are
-    /// `icons`.
-    pub(super) fn new(
-        entries: Vec<SourcedEntry>,
-        icons: impl IntoIterator<Item = (&'static str, IconBytes)>,
-    ) -> Self {
-        Self {
-            rows: FixtureBackend(Vec::new()),
-            messages: vec![
-                SearchMessage::Results {
-                    source: ResultSource::Gadget { id: gid("fixture") },
-                    entries: hits::answered(entries),
-                },
-                SearchMessage::Done,
-            ],
-            icons: icons
-                .into_iter()
-                .map(|(path, bytes)| (path.to_owned(), bytes))
-                .collect(),
-            gadgets: None,
-        }
-    }
-
-    /// A backend that answers with `messages`, which `gadgets` sent, and
-    /// draws the icon files those gadgets wrote.
-    pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: SceneLauncher) -> Self {
-        Self {
-            messages,
-            gadgets: Some(gadgets),
-            ..Self::new(Vec::new(), [])
-        }
-    }
-}
-
-impl LauncherPort for RowsBackend {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        for message in &self.messages {
-            sink(message.clone());
-        }
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        entry: &EntryRef,
-        slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        self.rows.execute(entry, slot, stamp)
-    }
-
-    fn execute_inline(
-        &self,
-        gadget: &GadgetId,
-        inline: &str,
-        version: u64,
-        slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
-        self.rows
-            .execute_inline(gadget, inline, version, slot, stamp)
-    }
-
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        let made = match icon {
-            EntryIcon::GadgetFile { path, .. } => self.icons.get(path.as_str()).cloned(),
-            _ => None,
-        };
-        made.or_else(|| self.gadgets.as_ref()?.launcher.icon_bytes(icon))
-            .or_else(|| self.rows.icon_bytes(icon))
-    }
-
-    fn route(&self, _query: &str) -> Route {
-        Route::Plain
-    }
-
-    fn open_view(
-        &self,
-        gadget: &torchsnap_gadget_manifest::GadgetId,
-        request: crate::ports::launcher::OpenView,
-        sink: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        self.rows.open_view(gadget, request, sink)
-    }
+/// A backend that answers with `messages`, which `gadgets` sent, and draws
+/// the icon files those gadgets wrote.
+pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: SceneLauncher) -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .answering(move |_| messages.clone())
+        .reading_icons(move |icon| {
+            gadgets
+                .launcher
+                .icon_bytes(icon)
+                .or_else(|| gradient_icon(icon))
+        });
+    Arc::new(port)
 }
 
 // =========================================================
@@ -393,7 +325,7 @@ impl LauncherPort for RowsBackend {
 
 /// What preparing a scene's backend came to.
 pub(super) enum Prepared {
-    Ready(Arc<RowsBackend>),
+    Ready(Arc<FakeLauncher>),
     /// The scene cannot be drawn on this system. The reason names what is
     /// missing.
     Skipped(String),
@@ -407,7 +339,7 @@ pub(super) enum Prepared {
 pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -> Prepared {
     let (fixture, needs_macos, setup, done) = match &scene.rows {
         Rows::Fixed { entries, icons } => {
-            return Prepared::Ready(Arc::new(RowsBackend::new(entries(), icons())));
+            return Prepared::Ready(fixed_rows(entries(), icons()));
         }
         Rows::Gadgets {
             setup,
@@ -428,10 +360,10 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
             let messages = gadgets.search_until(scene.query, |messages| {
                 scene_launcher::is_settled(messages) && done(messages)
             })?;
-            Ok(RowsBackend::found_by(messages, gadgets))
+            Ok(found_by(messages, gadgets))
         });
     match found {
-        Ok(backend) => Prepared::Ready(Arc::new(backend)),
+        Ok(backend) => Prepared::Ready(backend),
         Err(why) => Prepared::Failed(why),
     }
 }
@@ -479,7 +411,7 @@ pub(super) fn write_stand_in(scene: &RowsScene) {
 
 /// The backend of a scene that lists apps and panes, over a system that
 /// draws a stand-in icon for each.
-pub(super) fn stand_in_backend(scene: &RowsScene) -> Arc<RowsBackend> {
+pub(super) fn stand_in_backend(scene: &RowsScene) -> Arc<FakeLauncher> {
     let Rows::Gadgets { fixture, .. } = &scene.rows else {
         panic!("{} lists no apps or panes", scene.name);
     };
@@ -496,7 +428,7 @@ pub(super) fn stand_in_backend(scene: &RowsScene) -> Arc<RowsBackend> {
 pub(super) fn picture(
     appearance: WindowAppearance,
     scene: &RowsScene,
-    backend: Arc<RowsBackend>,
+    backend: Arc<FakeLauncher>,
 ) -> RgbaImage {
     card_picture(capture_window(appearance, scene, backend))
 }
@@ -505,7 +437,7 @@ pub(super) fn picture(
 pub(super) fn capture_window(
     appearance: WindowAppearance,
     scene: &RowsScene,
-    backend: Arc<RowsBackend>,
+    backend: Arc<FakeLauncher>,
 ) -> LauncherCapture {
     let selected = scene.selected;
     launcher_capture(

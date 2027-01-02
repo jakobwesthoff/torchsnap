@@ -6,13 +6,10 @@
 
 use super::super::*;
 use crate::models::launcher_session::LauncherSession;
-use crate::ports::launcher::{
-    IconBytes, LauncherPort, OpenRefused, PostAction, ResultSource, SearchHandle, SearchMessage,
-    SearchSink, SessionId, SourcedEntry, UpdateEntry, ViewSink,
-};
-use crate::test_support::hits;
+use crate::ports::launcher::{LauncherPort, SessionId, SourcedEntry, UpdateEntry};
 use crate::test_support::ids::gid;
-use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
+use crate::test_support::launcher::FakeLauncher;
+use crate::test_support::views::{ViewCall, ViewSession};
 use crate::windows::launcher::components::notice_bar;
 use crate::windows::launcher::escape::EscapeOutcome;
 use crate::windows::launcher::gadget_view::stack::{OpenOrigin, RequestedView};
@@ -20,12 +17,9 @@ use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
-use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::keys::{EscapeMode, LauncherEscape};
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
 use torchsnap_ui::primitive::report::FocusedStop;
@@ -38,175 +32,17 @@ use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::{Actions, Primitive, Slot};
 
 // =========================================================
-// A port with views
-// =========================================================
-
-/// Routes scripted prefixes to views, records every view call and every
-/// search, and hands each session's sink to the test.
-#[derive(Default)]
-pub(super) struct ViewPort {
-    pub(super) routes: Vec<(String, String, String)>,
-    pub(super) refuse_opens: bool,
-    /// Prefixes that lead to a gadget's search.
-    pub(super) search_prefixes: Vec<String>,
-    /// What every search answers.
-    pub(super) entries: Vec<SourcedEntry>,
-    /// The prefix each view declares, by gadget and view.
-    pub(super) declared: Vec<(String, String, String)>,
-    /// Views the gadget does not describe.
-    pub(super) missing: Vec<String>,
-    /// Refuses an open while a session the launcher has not closed is
-    /// live, as the host's lane does (`OpenRefused::AlreadyOpen`).
-    pub(super) one_live_session: bool,
-    pub(super) state: Mutex<PortState>,
-    /// The sessions opened and what the launcher asked of each.
-    pub(super) views: ViewRecorder,
-}
-
-#[derive(Default)]
-pub(super) struct PortState {
-    pub(super) searches: Vec<String>,
-    /// Refuses every open from now on, as a gadget that stopped running.
-    pub(super) refusing: bool,
-    pub(super) routes_asked: usize,
-}
-
-impl ViewPort {
-    pub(super) fn with_routes(routes: &[(&str, &str, &str)], refuse_opens: bool) -> Arc<Self> {
-        Arc::new(Self {
-            routes: routes
-                .iter()
-                .map(|(prefix, gadget, view)| {
-                    (
-                        (*prefix).to_owned(),
-                        (*gadget).to_owned(),
-                        (*view).to_owned(),
-                    )
-                })
-                .collect(),
-            refuse_opens,
-            ..Self::default()
-        })
-    }
-
-    pub(super) fn state(&self) -> std::sync::MutexGuard<'_, PortState> {
-        self.state
-            .lock()
-            .expect("no test thread panics while holding the lock")
-    }
-
-    pub(super) fn calls(&self) -> Vec<ViewCall> {
-        self.views.take_calls()
-    }
-
-    pub(super) fn searches(&self) -> Vec<String> {
-        std::mem::take(&mut self.state().searches)
-    }
-
-    pub(super) fn deliver(&self, id: u64, message: ViewMessage) {
-        assert!(
-            self.views.deliver(SessionId(id), message),
-            "the session was opened"
-        );
-    }
-}
-
-impl LauncherPort for ViewPort {
-    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
-        self.state().searches.push(query);
-        if !self.entries.is_empty() {
-            sink(SearchMessage::Results {
-                source: ResultSource::Gadget { id: gid("test") },
-                entries: hits::answered(self.entries.clone()),
-            });
-        }
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(&self, _: &EntryRef, _: Slot, _: UserStamp) -> Result<PostAction, SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    fn route(&self, query: &str) -> Route {
-        self.state().routes_asked += 1;
-        if let Some(prefix) = self
-            .search_prefixes
-            .iter()
-            .find(|prefix| query.starts_with(prefix.as_str()))
-        {
-            return Route::Search {
-                gadget: gid("emoji"),
-                prefix: prefix.clone(),
-            };
-        }
-        self.routes
-            .iter()
-            .filter(|(prefix, _, _)| query.starts_with(prefix.as_str()))
-            .max_by_key(|(prefix, _, _)| prefix.len())
-            .map_or(Route::Plain, |(prefix, gadget, view)| Route::View {
-                gadget: gid(gadget),
-                view: view.clone(),
-                prefix: prefix.clone(),
-            })
-    }
-
-    fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
-        self.declared
-            .iter()
-            .find(|(owner, name, _)| gid(owner) == *gadget && name == view)
-            .map(|(_, _, prefix)| prefix.clone())
-    }
-
-    fn open_view(
-        &self,
-        gadget: &GadgetId,
-        request: OpenView,
-        sink: ViewSink,
-    ) -> Result<Box<dyn ViewHandle>, OpenRefused> {
-        if self.refuse_opens {
-            return Err(OpenRefused::Closed);
-        }
-        if self.missing.contains(&request.view) {
-            return Err(OpenRefused::NoSuchView(request.view.clone()));
-        }
-        if self.state().refusing {
-            return Err(OpenRefused::Closed);
-        }
-        if self.one_live_session && !self.views.open_sessions().is_empty() {
-            return Err(OpenRefused::AlreadyOpen);
-        }
-        Ok(self.views.open(gadget, request, sink))
-    }
-}
-
-// =========================================================
 // Helpers
 // =========================================================
 
 pub(super) fn launcher<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     launcher_over(port.clone(), cx)
 }
 
-/// The launcher over any port, not only a [`ViewPort`].
+/// The launcher over any port, not only a [`FakeLauncher`].
 pub(super) fn launcher_over(
     port: Arc<dyn LauncherPort>,
     cx: &mut TestAppContext,
@@ -240,10 +76,12 @@ pub(super) fn settle(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-pub(super) fn calc() -> Arc<ViewPort> {
-    ViewPort::with_routes(
-        &[("=", "calculator", "calc"), ("==", "calculator", "entry")],
-        false,
+pub(super) fn calc() -> Arc<FakeLauncher> {
+    Arc::new(
+        FakeLauncher::default()
+            .opening_views()
+            .routing("=", "calculator", "calc")
+            .routing("==", "calculator", "entry"),
     )
 }
 
@@ -478,7 +316,7 @@ pub(super) fn selected(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) 
 
 /// A launcher on `=` with the fruit tree as its first tree.
 pub(super) fn on_fruit<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     subscribes: bool,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -499,7 +337,7 @@ pub(super) fn on_fruit<'a>(
 }
 
 /// The selections sent since the last look, each with its stamp.
-pub(super) fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> {
+pub(super) fn selections(port: &FakeLauncher) -> Vec<(Option<String>, Option<u64>)> {
     let calls = port.calls();
     let stamps = port.views.take_send_stamps();
     calls
@@ -518,7 +356,7 @@ pub(super) fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> 
 
 /// The selections sent since the last look, by their stop's key path and
 /// their key.
-pub(super) fn told_selections(port: &ViewPort) -> Vec<Option<(String, String)>> {
+pub(super) fn told_selections(port: &FakeLauncher) -> Vec<Option<(String, String)>> {
     port.views.take_send_stamps();
     port.calls()
         .into_iter()
@@ -607,14 +445,18 @@ pub(super) fn rows(titles: &[&str]) -> Vec<SourcedEntry> {
 
 /// A port with the calculator's views, the `:` search prefix, three rows
 /// for every search, and `=` declared for the `calc` view.
-pub(super) fn stack_port() -> Arc<ViewPort> {
-    Arc::new(ViewPort {
-        routes: vec![("=".into(), "calculator".into(), "calc".into())],
-        search_prefixes: vec![":".into()],
-        entries: rows(&["alpha", "beta", "gamma"]),
-        declared: vec![("calculator".into(), "calc".into(), "=".into())],
-        ..ViewPort::default()
-    })
+pub(super) fn stack_port() -> Arc<FakeLauncher> {
+    Arc::new(stacking())
+}
+
+/// The port of [`stack_port`], for a test that scripts more.
+pub(super) fn stacking() -> FakeLauncher {
+    FakeLauncher::default()
+        .opening_views()
+        .routing("=", "calculator", "calc")
+        .searching_behind(":", "emoji")
+        .listing(rows(&["alpha", "beta", "gamma"]))
+        .declaring("=", "calculator", "calc")
 }
 
 pub(super) fn request(view: &str, query: &str) -> RequestedView {
@@ -759,7 +601,7 @@ pub(super) fn click(
 /// A launcher on `=` whose first tree, answering the open, is the fruit
 /// view, painted and past any dwell.
 pub(super) fn on_fruit_view<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     fruit: &[&str],
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -798,7 +640,7 @@ pub(super) fn sends(calls: &[ViewCall]) -> Vec<ViewInput> {
 
 /// The launcher as the app shows it, with `port` behind it.
 pub(super) fn shown_launcher(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &mut TestAppContext,
 ) -> (gpui::WindowHandle<Launcher>, torchsnap_platform::fake::Fake) {
     use crate::shell::registry;
@@ -873,7 +715,7 @@ pub(super) fn set_confirm_destructive(
 /// A launcher on `=` showing the books, painted and past any dwell, with
 /// confirmations turned on.
 pub(super) fn on_trash<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);
@@ -932,7 +774,7 @@ pub(super) fn letters_list(start: u32, count: u32) -> Tree {
 
 /// A launcher on `=` with the first 50 letters held, laid out.
 pub(super) fn on_letters<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);
@@ -1020,7 +862,7 @@ pub(super) fn grid_tree(count: usize) -> (Arc<ViewTree>, bool) {
 /// A launcher on `=` showing [`grid_tree`], laid out, and the number of
 /// columns its grid has.
 pub(super) fn on_grid<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     count: usize,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext, u32) {
@@ -1229,7 +1071,7 @@ pub(super) fn link_view(result: &str) -> Arc<ViewTree> {
 /// The launcher on the link view, its first tree painted.
 pub(super) fn on_link_view(
     cx: &mut TestAppContext,
-) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+) -> (Arc<FakeLauncher>, Entity<Launcher>, &mut VisualTestContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
     paint_link_view(&port, &launcher, cx);
@@ -1239,7 +1081,7 @@ pub(super) fn on_link_view(
 /// Opens the link view on `launcher` over `port` and paints its first
 /// tree.
 pub(super) fn paint_link_view(
-    port: &ViewPort,
+    port: &FakeLauncher,
     launcher: &Entity<Launcher>,
     cx: &mut VisualTestContext,
 ) {
@@ -1345,7 +1187,7 @@ pub(super) fn detail_of_lines(lines: usize) -> Arc<ViewTree> {
 pub(super) fn on_list_with_detail(
     lines: usize,
     cx: &mut TestAppContext,
-) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+) -> (Arc<FakeLauncher>, Entity<Launcher>, &mut VisualTestContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);

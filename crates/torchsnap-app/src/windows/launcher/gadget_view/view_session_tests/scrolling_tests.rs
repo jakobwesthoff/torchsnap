@@ -5,6 +5,7 @@
 //! Scrolling from the field, scroll bars and kept offsets.
 
 use super::support::*;
+use crate::test_support::launcher::FakeLauncher;
 use crate::windows::launcher::Launcher;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
@@ -31,7 +32,7 @@ fn unwrapped_code(lines: usize) -> Tree {
 fn on_tree(
     tree: Tree,
     cx: &mut TestAppContext,
-) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+) -> (Arc<FakeLauncher>, Entity<Launcher>, &mut VisualTestContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);

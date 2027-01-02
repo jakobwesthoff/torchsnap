@@ -13,11 +13,9 @@
 use crate::ports::launcher::ResultSource;
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
+use crate::test_support::launcher::FakeLauncher;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Mutex;
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
@@ -29,8 +27,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
 use super::*;
-use crate::ports::launcher::LauncherPort;
-use crate::ports::launcher::{Action, IconBytes, SearchSink};
+use crate::ports::launcher::Action;
 use crate::windows::launcher::components::inline_view::FRAME_ID;
 use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::slots::ALL_SLOTS;
@@ -39,87 +36,21 @@ use crate::windows::launcher::slots::ALL_SLOTS;
 // A port the test answers for
 // =========================================================
 
-/// Hands every search's sink to the test and records what ran.
-#[derive(Default)]
-struct InlinePort {
-    sinks: Mutex<Vec<SearchSink>>,
-    /// The rows that ran, by id and slot.
-    rows: Mutex<Vec<(String, Slot)>>,
-    /// The inline actions that ran, by owner, key, serial and slot.
-    inlines: Mutex<Vec<(String, String, u64, Slot)>>,
-}
-
-impl LauncherPort for InlinePort {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        self.sinks
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(sink);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        entry: &EntryRef,
-        slot: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        self.rows
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push((entry.item.to_string(), slot));
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        owner: &GadgetId,
-        key: &str,
-        serial: u64,
-        slot: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        self.inlines
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push((owner.to_string(), key.to_owned(), serial, slot));
-        if key == "failing" {
-            return Err(torchsnap_base::error::SharedError::msg("boom"));
-        }
-        if key == "opening" {
-            return Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
+/// Leaves every search to the test. What an action of the inline view comes
+/// to depends on the key of the view.
+fn inline_port() -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .holding_searches()
+        .executing_inline(|key| match key {
+            "failing" => Err(torchsnap_base::error::SharedError::msg("boom")),
+            "opening" => Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
                 view: "details".into(),
                 argument: None,
                 query: String::new(),
-            }));
-        }
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
-}
-
-impl InlinePort {
-    fn rows_run(&self) -> Vec<(String, Slot)> {
-        std::mem::take(&mut *self.rows.lock().expect("not poisoned"))
-    }
-
-    fn inlines_run(&self) -> Vec<(String, String, u64, Slot)> {
-        std::mem::take(&mut *self.inlines.lock().expect("not poisoned"))
-    }
+            })),
+            _ => Ok(PostAction::KeepOpen),
+        });
+    Arc::new(port)
 }
 
 // =========================================================
@@ -265,7 +196,7 @@ fn calculator(serial: u64) -> InlineView {
 
 /// A launcher over `port` in a test window.
 fn launcher<'a>(
-    port: &Arc<InlinePort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
@@ -288,18 +219,15 @@ fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContex
 }
 
 /// Sends `message` into the search the launcher started last.
-fn send(port: &InlinePort, message: SearchMessage, cx: &mut VisualTestContext) {
-    {
-        let sinks = port.sinks.lock().expect("not poisoned");
-        sinks.last().expect("a search is running")(message);
-    }
+fn send(port: &FakeLauncher, message: SearchMessage, cx: &mut VisualTestContext) {
+    port.send(message);
     cx.run_until_parked();
 }
 
 /// A launcher whose search for "a" answered `entries` and then `view`,
 /// 400 ms later.
 fn answered<'a>(
-    port: &Arc<InlinePort>,
+    port: &Arc<FakeLauncher>,
     entries: Vec<SourcedEntry>,
     view: Option<InlineView>,
     cx: &'a mut TestAppContext,
@@ -348,7 +276,7 @@ fn frame_height(cx: &mut VisualTestContext) -> f32 {
 
 #[gpui::test]
 fn the_selection_starts_on_the_inline_view_and_enter_runs_it(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(7)), cx);
     assert_eq!(selection(&launcher, cx), None);
 
@@ -356,7 +284,7 @@ fn the_selection_starts_on_the_inline_view_and_enter_runs_it(cx: &mut TestAppCon
     cx.run_until_parked();
 
     assert_eq!(
-        port.inlines_run(),
+        port.inline_actions(),
         [(
             "calculator".to_owned(),
             "result".to_owned(),
@@ -364,12 +292,12 @@ fn the_selection_starts_on_the_inline_view_and_enter_runs_it(cx: &mut TestAppCon
             Slot::Primary
         )]
     );
-    assert!(port.rows_run().is_empty());
+    assert!(port.executed().is_empty());
 }
 
 #[gpui::test]
 fn down_goes_to_the_first_row_and_up_comes_back(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
 
     cx.simulate_keystrokes("down");
@@ -384,7 +312,7 @@ fn down_goes_to_the_first_row_and_up_comes_back(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn page_keys_go_through_the_first_page_and_back_to_the_view(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     let page = launcher.read_with(cx, |launcher, _| launcher.list.page_size());
 
@@ -402,7 +330,7 @@ fn page_keys_go_through_the_first_page_and_back_to_the_view(cx: &mut TestAppCont
 
 #[gpui::test]
 fn down_from_a_view_without_rows_stays_on_it(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, Vec::new(), Some(calculator(1)), cx);
 
     cx.simulate_keystrokes("down pagedown");
@@ -412,7 +340,7 @@ fn down_from_a_view_without_rows_stays_on_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn down_from_the_view_shows_the_rows_from_the_top(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     wheel_over_the_view(3.0, cx);
     assert_ne!(
@@ -472,7 +400,7 @@ fn page_keys_walk_the_rows(
     cx: &mut TestAppContext,
 ) {
     let count = 12;
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(count), Some(calculator(1)), cx);
     if let Some(work_height) = work_height {
         fit_to_work_area(&launcher, work_height, cx);
@@ -527,7 +455,7 @@ fn page_keys_walk_the_rows_beside_the_view_on_a_short_work_area(cx: &mut TestApp
 
 #[gpui::test]
 fn a_page_of_one_row_moves_one_row_from_the_view_and_back(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     fit_to_work_area(&launcher, 300.0, cx);
     assert_eq!(page_of(&launcher, cx), 1);
@@ -544,7 +472,7 @@ fn a_page_of_one_row_moves_one_row_from_the_view_and_back(cx: &mut TestAppContex
 
 #[gpui::test]
 fn page_keys_on_fewer_rows_than_a_page_go_to_the_ends(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
     assert!(page_of(&launcher, cx) >= 3);
@@ -559,7 +487,7 @@ fn page_keys_on_fewer_rows_than_a_page_go_to_the_ends(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn page_keys_on_fewer_rows_than_a_page_go_through_the_view(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
     assert!(page_of(&launcher, cx) >= 3);
 
@@ -575,7 +503,7 @@ fn page_keys_on_fewer_rows_than_a_page_go_through_the_view(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_page_key_on_a_list_that_emptied_goes_up_to_the_view_only(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
     cx.simulate_keystrokes("down");
     assert_eq!(selection(&launcher, cx), Some(0));
@@ -598,7 +526,7 @@ fn a_page_key_on_a_list_that_emptied_goes_up_to_the_view_only(cx: &mut TestAppCo
 
 #[gpui::test]
 fn page_up_reaches_the_view_only_from_the_first_row(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     assert!(page_of(&launcher, cx) >= 3);
 
@@ -612,7 +540,7 @@ fn page_up_reaches_the_view_only_from_the_first_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_page_key_from_the_view_shows_the_rows_from_the_top_after_the_wheel(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     let page = page_of(&launcher, cx);
     wheel_over_the_view(3.0, cx);
@@ -631,7 +559,7 @@ fn a_page_key_from_the_view_shows_the_rows_from_the_top_after_the_wheel(cx: &mut
 #[gpui::test]
 fn page_keys_after_the_wheel_keep_the_selection_in_the_window(cx: &mut TestAppContext) {
     let count = 12;
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(count), Some(calculator(1)), cx);
     let page = page_of(&launcher, cx);
     cx.simulate_keystrokes("down");
@@ -680,7 +608,7 @@ fn wheel_over_the_view(lines: f32, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn the_wheel_scrolls_the_rows_and_leaves_the_selection_on_the_view(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
 
     wheel_over_the_view(1.0, cx);
@@ -707,7 +635,7 @@ fn swipe_over_the_view(down: f32, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn trackpad_deltas_short_of_a_row_scroll_the_rows_once_they_make_one(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     let part = results::ROW_HEIGHT * 0.4;
     swipe_over_the_view(part, cx);
@@ -719,7 +647,7 @@ fn trackpad_deltas_short_of_a_row_scroll_the_rows_once_they_make_one(cx: &mut Te
 
 #[gpui::test]
 fn a_fast_swipe_scrolls_the_rows_it_covers(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     swipe_over_the_view(results::ROW_HEIGHT * 3.5, cx);
     assert_eq!(window_start(&launcher, 12, cx), 3);
@@ -727,7 +655,7 @@ fn a_fast_swipe_scrolls_the_rows_it_covers(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_wheel_scrolls_a_row_per_line(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     wheel_over_the_view(3.0, cx);
     assert_eq!(window_start(&launcher, 12, cx), 3);
@@ -756,7 +684,7 @@ fn rows_past_the_page_show_a_scrollbar_while_the_pointer_is_in_the_edge_strip(
 ) {
     for hides in [false, true] {
         let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
-        let port = Arc::new(InlinePort::default());
+        let port = inline_port();
         let (_, cx) = answered(&port, rows(12), None, cx);
         assert!(
             scrollbar_thumb(cx).is_none(),
@@ -773,7 +701,7 @@ fn rows_past_the_page_show_a_scrollbar_while_the_pointer_is_in_the_edge_strip(
 /// `count` rows, on a system that hides idle scrollbars or not.
 fn rows_width(count: usize, hides: bool, cx: &mut TestAppContext) -> f32 {
     let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_, cx) = answered(&port, rows(count), None, cx);
     let rows = cx.debug_bounds("results-rows").expect("the rows are drawn");
     f32::from(rows.size.width)
@@ -821,7 +749,7 @@ fn a_scrolling_div_of_an_inline_view_shows_no_bar_at_rest_on_a_system_that_shows
     cx: &mut TestAppContext,
 ) {
     let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_, cx) = answered(&port, rows(3), Some(scrolling_inline()), cx);
     for _ in 0..4 {
         cx.run_until_parked();
@@ -833,7 +761,7 @@ fn a_scrolling_div_of_an_inline_view_shows_no_bar_at_rest_on_a_system_that_shows
 
 #[gpui::test]
 fn rows_that_fit_show_no_scrollbar(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_, cx) = answered(&port, rows(3), None, cx);
     assert!(
         cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
@@ -843,7 +771,7 @@ fn rows_that_fit_show_no_scrollbar(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn dragging_the_scrollbar_scrolls_the_rows_and_the_selection_with_them(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(24), None, cx);
     let page = page_of(&launcher, cx);
     hover_the_scrollbar_strip(cx);
@@ -862,7 +790,7 @@ fn dragging_the_scrollbar_scrolls_the_rows_and_the_selection_with_them(cx: &mut 
 
 #[gpui::test]
 fn a_late_view_takes_the_selection_while_the_user_has_not_moved_it(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
 
@@ -877,7 +805,7 @@ fn a_late_view_takes_the_selection_while_the_user_has_not_moved_it(cx: &mut Test
 
 #[gpui::test]
 fn a_late_view_leaves_a_selection_the_user_moved(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), None, cx);
     cx.simulate_keystrokes("down");
 
@@ -892,7 +820,7 @@ fn a_late_view_leaves_a_selection_the_user_moved(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_view_that_goes_while_selected_hands_the_selection_to_the_first_row(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
     // The user comes back to the view, so the selection is theirs.
     cx.simulate_keystrokes("down up");
@@ -906,7 +834,7 @@ fn a_view_that_goes_while_selected_hands_the_selection_to_the_first_row(cx: &mut
 
 #[gpui::test]
 fn the_pointer_selects_the_view_and_a_click_runs_its_primary_slot(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(4)), cx);
     cx.simulate_keystrokes("down");
     assert_eq!(selection(&launcher, cx), Some(0));
@@ -918,7 +846,7 @@ fn the_pointer_selects_the_view_and_a_click_runs_its_primary_slot(cx: &mut TestA
     cx.run_until_parked();
 
     assert_eq!(
-        port.inlines_run(),
+        port.inline_actions(),
         [(
             "calculator".to_owned(),
             "result".to_owned(),
@@ -934,7 +862,7 @@ fn the_pointer_selects_the_view_and_a_click_runs_its_primary_slot(cx: &mut TestA
 
 #[gpui::test]
 fn a_new_query_keeps_the_old_view_stale_until_its_search_names_one(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
 
     type_query(&launcher, "ab", cx);
@@ -942,7 +870,10 @@ fn a_new_query_keeps_the_old_view_stale_until_its_search_names_one(cx: &mut Test
     assert_eq!(selection(&launcher, cx), Some(0), "a stale view is no stop");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(port.inlines_run().is_empty(), "a stale view does not run");
+    assert!(
+        port.inline_actions().is_empty(),
+        "a stale view does not run"
+    );
 
     send(
         &port,
@@ -955,7 +886,7 @@ fn a_new_query_keeps_the_old_view_stale_until_its_search_names_one(cx: &mut Test
 
 #[gpui::test]
 fn the_end_of_a_search_without_a_view_removes_the_stale_one(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     type_query(&launcher, "ab", cx);
 
@@ -968,7 +899,7 @@ fn the_end_of_a_search_without_a_view_removes_the_stale_one(cx: &mut TestAppCont
 fn the_first_message_of_a_search_replaces_the_old_rows_even_if_it_is_a_view(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     type_query(&launcher, "2+2", cx);
 
@@ -986,7 +917,7 @@ fn the_first_message_of_a_search_replaces_the_old_rows_even_if_it_is_a_view(
 
 #[gpui::test]
 fn an_empty_query_clears_the_view_at_once(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
 
     type_query(&launcher, "", cx);
@@ -996,14 +927,14 @@ fn an_empty_query_clears_the_view_at_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_stale_view_takes_no_slot_key_and_names_none_in_the_footer(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, Vec::new(), Some(calculator(1)), cx);
     type_query(&launcher, "ab", cx);
 
     cx.simulate_keystrokes("cmd-c");
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
+    assert!(port.inline_actions().is_empty());
     let footer = launcher.read_with(cx, |launcher, _| {
         launcher.footer_state(gpui::OperatingSystem::Mac)
     });
@@ -1016,7 +947,7 @@ fn a_stale_view_takes_no_slot_key_and_names_none_in_the_footer(cx: &mut TestAppC
 
 #[gpui::test]
 fn each_slot_key_runs_the_views_slot_while_it_is_selected(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(1), Some(answer("result", 3, &ALL_SLOTS)), cx);
 
     let keys = [
@@ -1031,17 +962,17 @@ fn each_slot_key_runs_the_views_slot_while_it_is_selected(cx: &mut TestAppContex
         cx.simulate_keystrokes(key);
         cx.run_until_parked();
         assert_eq!(
-            port.inlines_run(),
+            port.inline_actions(),
             [("calculator".to_owned(), "result".to_owned(), 3, slot)],
             "{key}"
         );
     }
-    assert!(port.rows_run().is_empty());
+    assert!(port.executed().is_empty());
 }
 
 #[gpui::test]
 fn a_slot_the_view_leaves_empty_runs_nothing(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(
         &port,
         vec![row(0, "copyable", &ALL_SLOTS)],
@@ -1052,13 +983,13 @@ fn a_slot_the_view_leaves_empty_runs_nothing(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-c cmd-shift-r");
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
-    assert!(port.rows_run().is_empty(), "the row is not selected");
+    assert!(port.inline_actions().is_empty());
+    assert!(port.executed().is_empty(), "the row is not selected");
 }
 
 #[gpui::test]
 fn after_down_the_slot_keys_run_the_row(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(
         &port,
         vec![row(0, "copyable", &ALL_SLOTS)],
@@ -1073,9 +1004,9 @@ fn after_down_the_slot_keys_run_the_row(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
 
-    assert!(port.inlines_run().is_empty());
+    assert!(port.inline_actions().is_empty());
     assert_eq!(
-        port.rows_run(),
+        port.executed(),
         [
             ("copyable".to_owned(), Slot::Copy),
             ("copyable".to_owned(), Slot::Primary)
@@ -1085,7 +1016,7 @@ fn after_down_the_slot_keys_run_the_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_footer_names_the_views_actions_while_it_is_selected(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let view = calculator(1);
     let (launcher, cx) = answered(&port, rows(1), Some(view.clone()), cx);
 
@@ -1101,7 +1032,7 @@ fn the_footer_names_the_views_actions_while_it_is_selected(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(
         &port,
         rows(1),
@@ -1118,7 +1049,7 @@ fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_view_an_inline_action_opens_belongs_to_the_inlines_owner(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(
         &port,
         rows(1),
@@ -1137,7 +1068,7 @@ fn a_view_an_inline_action_opens_belongs_to_the_inlines_owner(cx: &mut TestAppCo
 
 #[gpui::test]
 fn the_query_field_names_the_view_as_the_first_option(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     let active = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
         launcher.read_with(cx, |launcher, cx| {
@@ -1160,7 +1091,7 @@ fn the_query_field_names_the_view_as_the_first_option(cx: &mut TestAppContext) {
 
 /// The rows a page holds once the view is measured at `height`.
 fn rows_beside(height: Option<f32>, cx: &mut TestAppContext) -> usize {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     launcher.update(cx, |launcher, _| {
         launcher.inline_measure = height.map(|height| InlineMeasure {
@@ -1189,7 +1120,7 @@ fn a_view_not_laid_out_yet_is_assumed_at_the_tallest(cx: &mut TestAppContext) {
 /// The height the page arithmetic gives the view after `next` replaced
 /// the calculator's drawn and measured view, before `next` is drawn.
 fn height_after(next: InlineView, cx: &mut TestAppContext) -> (f32, f32) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     let measured = launcher.read_with(cx, |launcher, _| launcher.inline_height());
     let next = launcher.update(cx, |launcher, cx| {
@@ -1219,7 +1150,7 @@ fn a_view_that_keeps_its_key_keeps_its_measurement_until_it_is_laid_out(cx: &mut
 
 #[gpui::test]
 fn a_known_height_does_not_redraw_the_launcher(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
     let measured = launcher.read_with(cx, |launcher, _| {
         launcher
@@ -1249,7 +1180,7 @@ fn a_known_height_does_not_redraw_the_launcher(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = launcher(&port, cx);
     let window_before = launcher.read_with(cx, |launcher, _| launcher.window_height());
     let full_card = launcher.read_with(cx, |launcher, _| launcher.full_page_card_height());
@@ -1265,12 +1196,7 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
 
     // The view's first frame, before its height is known, and the frames
     // after it.
-    {
-        let sinks = port.sinks.lock().expect("not poisoned");
-        sinks.last().expect("a search is running")(SearchMessage::Inline(Some(Box::new(
-            calculator(1),
-        ))));
-    }
+    port.send(SearchMessage::Inline(Some(Box::new(calculator(1)))));
     for _ in 0..3 {
         cx.run_until_parked();
         let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
@@ -1292,7 +1218,7 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
 
 /// The height of a frame drawn for `content`, alone in the list.
 fn drawn_frame(content: Tree, cx: &mut TestAppContext) -> f32 {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let mut view = answer("result", 1, &[Slot::Primary]);
     view.content = content;
     let (_launcher, cx) = answered(&port, Vec::new(), Some(view), cx);
@@ -1340,7 +1266,7 @@ fn max_lines_keeps_a_long_text_to_its_lines(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_launcher_measures_the_frame_it_drew(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let mut view = answer("result", 1, &[Slot::Primary]);
     view.content = text(LONG);
     let (launcher, cx) = answered(&port, rows(3), Some(view), cx);
@@ -1362,7 +1288,7 @@ fn frame_and_content(
     content: Tree,
     cx: &mut TestAppContext,
 ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let mut view = answer("result", 1, &[Slot::Primary]);
     let mut holder = column(vec![content], 0.0, Align::Stretch);
     if let Primitive::Div(holder) = &mut holder {
@@ -1381,7 +1307,7 @@ fn frame_and_content(
 /// takes the selection, the frame draws none.
 #[gpui::test]
 fn the_selected_view_fills_its_frame_with_the_selection(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     cx.run_until_parked();
     let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
@@ -1465,7 +1391,7 @@ fn advance(millis: u64, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
 
     send(
@@ -1475,7 +1401,7 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(port.inlines_run().is_empty(), "at once");
+    assert!(port.inline_actions().is_empty(), "at once");
     assert_eq!(
         footer_of(&launcher, cx),
         Some(FooterLine::warning("Changed, press again"))
@@ -1484,13 +1410,13 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
     advance(399, cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(port.inlines_run().is_empty(), "after 399 ms");
+    assert!(port.inline_actions().is_empty(), "after 399 ms");
 
     advance(1, cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(
-        port.inlines_run(),
+        port.inline_actions(),
         [(
             "calculator".to_owned(),
             "result".to_owned(),
@@ -1502,7 +1428,7 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     send(
         &port,
@@ -1515,12 +1441,12 @@ fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContex
     cx.simulate_click(frame.center(), Modifiers::none());
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
+    assert!(port.inline_actions().is_empty());
 }
 
 #[gpui::test]
 fn a_refresh_that_sends_the_same_view_again_holds_nothing_back(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     let mut again = calculator(2);
     again.refreshed = true;
@@ -1529,12 +1455,12 @@ fn a_refresh_that_sends_the_same_view_again_holds_nothing_back(cx: &mut TestAppC
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(port.inline_actions().len(), 1);
 }
 
 #[gpui::test]
 fn a_view_the_users_typing_changed_holds_nothing_back(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     type_query(&launcher, "ab", cx);
 
@@ -1544,14 +1470,14 @@ fn a_view_the_users_typing_changed_holds_nothing_back(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(port.inline_actions().len(), 1);
 }
 
 #[gpui::test]
 fn a_view_of_the_search_that_takes_the_selection_from_a_row_takes_enter_at_once(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
 
@@ -1565,8 +1491,8 @@ fn a_view_of_the_search_that_takes_the_selection_from_a_row_takes_enter_at_once(
     cx.run_until_parked();
 
     // The view answers the key that started the search, however late.
-    assert_eq!(port.inlines_run().len(), 1);
-    assert!(port.rows_run().is_empty());
+    assert_eq!(port.inline_actions().len(), 1);
+    assert!(port.executed().is_empty());
     assert_eq!(footer_of(&launcher, cx), None);
 }
 
@@ -1574,7 +1500,7 @@ fn a_view_of_the_search_that_takes_the_selection_from_a_row_takes_enter_at_once(
 fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
 
@@ -1592,7 +1518,7 @@ fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_m
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
+    assert!(port.inline_actions().is_empty());
     assert_eq!(
         footer_of(&launcher, cx),
         Some(FooterLine::warning("Changed, press again"))
@@ -1602,7 +1528,7 @@ fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_m
 /// A launcher whose search for "2+2" answered rows at once and its
 /// inline view `after_ms` after the key press that typed it.
 fn view_after_typing<'a>(
-    port: &Arc<InlinePort>,
+    port: &Arc<FakeLauncher>,
     after_ms: u64,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -1629,7 +1555,7 @@ fn view_after_typing<'a>(
 fn a_view_that_arrives_right_after_the_key_answers_the_typing_and_takes_enter(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = view_after_typing(&port, 100, cx);
     assert_eq!(
         selection(&launcher, cx),
@@ -1640,7 +1566,7 @@ fn a_view_that_arrives_right_after_the_key_answers_the_typing_and_takes_enter(
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(port.inline_actions().len(), 1);
     assert_eq!(footer_of(&launcher, cx), None);
 }
 
@@ -1648,19 +1574,19 @@ fn a_view_that_arrives_right_after_the_key_answers_the_typing_and_takes_enter(
 fn a_view_that_arrives_well_after_the_key_still_answers_the_typing_and_takes_enter(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = view_after_typing(&port, 600, cx);
 
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(port.inline_actions().len(), 1);
     assert_eq!(footer_of(&launcher, cx), None);
 }
 
 #[gpui::test]
 fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     cx.simulate_keystrokes("down");
 
@@ -1672,7 +1598,7 @@ fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.rows_run(), [("row00".to_owned(), Slot::Primary)]);
+    assert_eq!(port.executed(), [("row00".to_owned(), Slot::Primary)]);
 }
 
 // =========================================================
@@ -1688,7 +1614,7 @@ fn note(text: &str) -> SearchMessage {
 
 #[gpui::test]
 fn a_note_shows_under_its_gadget_for_four_seconds(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
 
     send(&port, note("an inline view needs a title"), cx);
@@ -1707,7 +1633,7 @@ fn a_note_shows_under_its_gadget_for_four_seconds(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_key_clears_a_note_before_its_time(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     send(&port, note("refused"), cx);
 
@@ -1718,7 +1644,7 @@ fn a_key_clears_a_note_before_its_time(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     send(&port, note("first"), cx);
     advance(3_000, cx);
@@ -1750,7 +1676,7 @@ fn snapshot_of(
 #[gpui::test]
 fn the_snapshot_reports_the_view_its_title_and_whether_it_is_selected(cx: &mut TestAppContext) {
     use torchsnap_control::snapshot::SnapshotView;
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     let view = Some(SnapshotView {
         gadget_id: gid("calculator"),
@@ -1772,7 +1698,7 @@ fn the_snapshot_reports_the_view_its_title_and_whether_it_is_selected(cx: &mut T
 
 #[gpui::test]
 fn the_snapshot_reports_no_stale_view(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     type_query(&launcher, "ab", cx);
 
@@ -1792,7 +1718,7 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
     image::DynamicImage::ImageRgba8(image::RgbaImage::new(8, 6))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("encoding to memory cannot fail");
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let view = picture_inline(png);
     let (launcher, cx) = answered(&port, rows(3), Some(view.clone()), cx);
 
@@ -1893,7 +1819,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
 
     let (red, blue) = (png_of([255, 0, 0, 255]), png_of([0, 0, 255, 255]));
     let images: [(&str, &[u8]); 2] = [("a.png", &red), ("b.png", &blue)];
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let view = pictures_inline(&["a.png", "b.png"], &images);
     let (launcher, cx) = answered(&port, rows(3), Some(view), cx);
     for _ in 0..3 {
@@ -1952,7 +1878,7 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
 
     let red = png_of([255, 0, 0, 255]);
     let images: [(&str, &[u8]); 1] = [("a.png", &red)];
-    let port = Arc::new(InlinePort::default());
+    let port = inline_port();
     let (launcher, cx) = answered(
         &port,
         rows(3),

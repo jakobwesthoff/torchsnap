@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::CollectionExcerpt;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::keys::LEFT_RIGHT_TAKEN;
@@ -20,7 +21,7 @@ use torchsnap_ui_kit::{Actions, Primitive};
 // =========================================================
 
 /// The excerpts the launcher asked for since the last look.
-fn excerpts_asked(port: &ViewPort) -> Vec<CollectionExcerpt> {
+fn excerpts_asked(port: &FakeLauncher) -> Vec<CollectionExcerpt> {
     port.calls()
         .into_iter()
         .filter_map(|call| match call {

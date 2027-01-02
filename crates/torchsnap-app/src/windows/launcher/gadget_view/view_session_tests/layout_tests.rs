@@ -6,6 +6,7 @@
 
 use super::super::*;
 use super::support::*;
+use crate::test_support::launcher::FakeLauncher;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
@@ -131,7 +132,7 @@ fn wide_view() -> Arc<ViewTree> {
 }
 
 fn on_wide_view<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);

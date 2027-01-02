@@ -36,7 +36,7 @@ fn shaded_png(side: u32, shade: u8) -> Arc<[u8]> {
 }
 
 fn port() -> Arc<FakeLauncher> {
-    Arc::new(FakeLauncher)
+    Arc::new(FakeLauncher::default())
 }
 
 /// Jobs that decode on the test's executor, whose order the test runs.

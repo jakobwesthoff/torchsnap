@@ -6,6 +6,7 @@
 
 use super::super::*;
 use super::support::*;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::gadget_view::stack::{OpenOrigin, StackLevel};
@@ -561,7 +562,7 @@ fn a_view_opened_under_a_views_overlay_remembers_the_row_behind_it(cx: &mut Test
 /// A launcher on `=` showing the gadget's kit dialog that asks before a
 /// note is deleted, its confirm button selected.
 fn on_kit_dialog<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);

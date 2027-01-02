@@ -8,6 +8,7 @@ use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
 use crate::test_support::ids::gid;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::escape::Activation;
@@ -27,7 +28,7 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
 ) {
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
-    let routes = port.state().routes_asked;
+    let routes = port.routes_asked();
     let counter = latest(&launcher, cx);
     port.views.take_send_stamps();
 
@@ -52,7 +53,7 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
         "the echo carries no stamp"
     );
     assert_eq!(latest(&launcher, cx), counter, "no interaction");
-    assert_eq!(port.state().routes_asked, routes, "no route");
+    assert_eq!(port.routes_asked(), routes, "no route");
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(
             launcher.view.as_ref().map(|open| open.query.as_str()),
@@ -457,10 +458,7 @@ fn assert_back_on_the_list(launcher: &Entity<Launcher>, cx: &mut VisualTestConte
 
 #[gpui::test]
 fn an_open_view_of_a_view_the_gadget_lacks_says_it_is_not_available(cx: &mut TestAppContext) {
-    let port = Arc::new(ViewPort {
-        missing: vec!["history".into()],
-        ..Arc::into_inner(stack_port()).expect("the only handle")
-    });
+    let port = Arc::new(stacking().lacking_view("history"));
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "a", cx);
     cx.simulate_keystrokes("down");
@@ -615,7 +613,7 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
 
 /// What the warnings say while the host delivers `message` to session 1.
 fn warned_of(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     message: ViewMessage,
     cx: &mut VisualTestContext,
 ) -> Vec<String> {

@@ -28,7 +28,7 @@ What would be lost: nothing in coverage.
 
 ## Effort and risk
 
-Medium, mechanical, test code only. The gadget host first, since it holds most of them. The launcher port todo `01M8MJYPJG7TX3RC12X34V00ZQ` is the same change one layer up; doing both gives the app's adapter tests one fake on each side.
+Medium, mechanical, test code only. The gadget host first, since it holds most of them. `FakeLauncher` in `crates/torchsnap-app/src/test_support/launcher.rs` is the same change one layer up and shows a form that works: defaults that do nothing, closures for what a test scripts, recorded calls.
 
 ## To assess
 

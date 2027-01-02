@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::{SessionId, UpdateEntry};
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::escape::{Activation, EscapeOutcome};
@@ -60,10 +61,7 @@ fn escape_by_prefix_on_a_search_prefix_list_clears_the_query_then_the_prefix_the
 
 #[gpui::test]
 fn a_refused_shortcut_view_after_a_search_prefix_leaves_escape_to_dismiss(cx: &mut TestAppContext) {
-    let port = Arc::new(ViewPort {
-        missing: vec!["entry".into()],
-        ..Arc::into_inner(stack_port()).expect("the only handle")
-    });
+    let port = Arc::new(stacking().lacking_view("entry"));
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, ":", cx);
 
@@ -238,7 +236,7 @@ fn typing_in_a_view_an_action_opened_goes_to_the_view_without_routing(cx: &mut T
     type_query(&launcher, "a", cx);
     open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
     port.calls();
-    let routes = port.state().routes_asked;
+    let routes = port.routes_asked();
 
     type_query(&launcher, "=x", cx);
 
@@ -247,7 +245,7 @@ fn typing_in_a_view_an_action_opened_goes_to_the_view_without_routing(cx: &mut T
         [ViewCall::Send(session(1), ViewInput::Query("=x".into()))]
     );
     assert_eq!(
-        port.state().routes_asked,
+        port.routes_asked(),
         routes,
         "no route for a view's own text"
     );
@@ -268,7 +266,7 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
     cx.simulate_keystrokes("down down");
     open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
     port.calls();
-    let routes = port.state().routes_asked;
+    let routes = port.routes_asked();
     let counter = launcher.update(cx, |_, cx| lifecycle::interaction(cx).current());
 
     escape(cx);
@@ -285,7 +283,7 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
         Some(remembered_fruit("banana")),
         "a long list opens around the remembered item"
     );
-    assert_eq!(port.state().routes_asked, routes, "no route");
+    assert_eq!(port.routes_asked(), routes, "no route");
     assert_eq!(
         launcher.update(cx, |_, cx| lifecycle::interaction(cx).current()),
         counter,
@@ -332,7 +330,7 @@ fn a_remembered_item_the_rebuilt_view_no_longer_has_leaves_the_first_row_selecte
 /// banana remembered and no tree yet.
 fn rebuilding_with_banana_remembered(
     cx: &mut TestAppContext,
-) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+) -> (Arc<FakeLauncher>, Entity<Launcher>, &mut VisualTestContext) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);
@@ -482,7 +480,7 @@ fn a_rebuild_the_host_refuses_goes_one_more_level_back(cx: &mut TestAppContext) 
     type_query(&launcher, "a", cx);
     open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
     open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
-    port.state().refusing = true;
+    port.refuse_views();
     port.searches();
 
     escape(cx);
@@ -612,12 +610,13 @@ fn a_view_whose_prefix_routes_to_another_view_stacks_instead_of_taking_the_prefi
 ) {
     // `entry` declares `=`, but `=` leads to `calc`: typing the prefix
     // would not open `entry`, so an open-view of it must not type it.
-    let port = Arc::new(ViewPort {
-        routes: vec![("=".into(), "calculator".into(), "calc".into())],
-        entries: rows(&["alpha"]),
-        declared: vec![("calculator".into(), "entry".into(), "=".into())],
-        ..ViewPort::default()
-    });
+    let port = Arc::new(
+        FakeLauncher::default()
+            .opening_views()
+            .routing("=", "calculator", "calc")
+            .listing(rows(&["alpha"]))
+            .declaring("=", "calculator", "entry"),
+    );
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "a", cx);
     port.calls();

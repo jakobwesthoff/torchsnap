@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::{CHANGE_DELAY, CHANGED_NOTICE, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -134,7 +135,7 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
 /// The link view with a confirmation waiting on its row.
 fn link_view_asking(
     cx: &mut TestAppContext,
-) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+) -> (Arc<FakeLauncher>, Entity<Launcher>, &mut VisualTestContext) {
     let (port, launcher, cx) = on_link_view(cx);
     launcher.update(cx, |launcher, cx| {
         let tree = link_view("4");

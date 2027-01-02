@@ -3,9 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::{address, gid};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
@@ -14,56 +12,19 @@ use torchsnap_base::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
 use torchsnap_gadget_services::images::image_pool::{DecodeSource, HUNG_THRESHOLD};
 
 use super::*;
-use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
+use crate::ports::launcher::IconBytes;
 use crate::test_support::gate::{Gate, HANDOVER_TIMEOUT};
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::pools::PrivatePool;
 
-/// A port whose calls would fail the test if they ran.
-struct Unreachable;
-
-impl LauncherPort for Unreachable {
-    fn search(&self, _: String, _: SearchSink) -> SearchHandle {
-        unreachable!("the jobs never search")
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        unreachable!("a lost job never runs")
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        unreachable!("a lost job never runs")
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        unreachable!("a lost job never runs")
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
-}
-
+/// Jobs of a pool that loses each of them, over a port whose calls would
+/// fail the test if they ran.
 fn lost_jobs() -> LauncherJobs {
-    LauncherJobs::with_pool(Arc::new(Unreachable), BlockingPool::FAILING)
+    let port = FakeLauncher::default()
+        .executing(|_| unreachable!("a lost job never runs"))
+        .executing_inline(|_| unreachable!("a lost job never runs"))
+        .reading_icons(|_| unreachable!("a lost job never runs"));
+    LauncherJobs::with_pool(Arc::new(port), BlockingPool::FAILING)
 }
 
 #[gpui::test]
@@ -108,7 +69,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
 ) {
     cx.executor().allow_parking();
     let (gate, _arrivals) = Gate::new();
-    let port = HungIcons::new(gate);
+    let port = hung_icons(gate);
     let jobs = LauncherJobs::new(port.clone());
 
     let outcome = cx
@@ -125,8 +86,10 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
         .await;
 
     assert_eq!(outcome.expect("the action ran"), PostAction::Dismiss);
-    let action_thread = port.action_thread.lock().expect("no panic holds the lock");
-    assert_eq!(action_thread.as_deref(), Some(DEFAULT_RUNTIME_THREAD));
+    assert_eq!(
+        port.action_threads(),
+        [Some(DEFAULT_RUNTIME_THREAD.to_owned())]
+    );
 }
 
 #[gpui::test]
@@ -144,79 +107,22 @@ async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
 // The image pool
 // ---------------------------------------------------------
 
-/// A port whose icon reads stand for a decoder that never returns:
-/// each waits at the gate.
-struct HungIcons {
-    gate: Arc<Gate>,
-    icon_reads: AtomicUsize,
-    icon_thread: Mutex<Option<String>>,
-    action_thread: Mutex<Option<String>>,
-}
-
-impl HungIcons {
-    fn new(gate: Arc<Gate>) -> Arc<Self> {
-        Arc::new(Self {
-            gate,
-            icon_reads: AtomicUsize::new(0),
-            icon_thread: Mutex::new(None),
-            action_thread: Mutex::new(None),
-        })
-    }
-}
-
-impl LauncherPort for HungIcons {
-    fn search(&self, _: String, _: SearchSink) -> SearchHandle {
-        unreachable!("the jobs never search")
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        *self.action_thread.lock().expect("no panic holds the lock") =
-            std::thread::current().name().map(str::to_owned);
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        *self.action_thread.lock().expect("no panic holds the lock") =
-            std::thread::current().name().map(str::to_owned);
-        Ok(PostAction::Dismiss)
-    }
-
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        self.icon_reads.fetch_add(1, Ordering::SeqCst);
-        *self.icon_thread.lock().expect("no panic holds the lock") =
-            std::thread::current().name().map(str::to_owned);
-        if matches!(icon, EntryIcon::Cached(_)) {
-            return Some(IconBytes {
-                format: crate::ports::launcher::IconFormat::Png,
-                bytes: png(16),
-            });
-        }
-        self.gate.pass();
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+/// A port whose icon reads stand for a decoder that never returns: each
+/// waits at the gate.
+fn hung_icons(gate: Arc<Gate>) -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .executing_inline(|_| Ok(PostAction::Dismiss))
+        .reading_icons(move |icon| {
+            if matches!(icon, EntryIcon::Cached(_)) {
+                return Some(IconBytes {
+                    format: crate::ports::launcher::IconFormat::Png,
+                    bytes: png(16),
+                });
+            }
+            gate.pass();
+            None
+        });
+    Arc::new(port)
 }
 
 fn png(edge: u32) -> Vec<u8> {
@@ -267,7 +173,7 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
     cx.executor().allow_parking();
     let (gate, _arrivals) = Gate::new();
     gate.open();
-    let port = HungIcons::new(gate);
+    let port = hung_icons(gate);
     let jobs = LauncherJobs::new(port.clone());
 
     cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx))
@@ -284,10 +190,14 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
         .await;
 
     action.expect("the action ran");
-    let icon_thread = port.icon_thread.lock().expect("no panic holds the lock");
-    assert_eq!(icon_thread.as_deref(), Some(IMAGE_DECODE_THREAD));
-    let action_thread = port.action_thread.lock().expect("no panic holds the lock");
-    assert_eq!(action_thread.as_deref(), Some(DEFAULT_RUNTIME_THREAD));
+    assert_eq!(
+        port.icon_read_threads(),
+        [Some(IMAGE_DECODE_THREAD.to_owned())]
+    );
+    assert_eq!(
+        port.action_threads(),
+        [Some(DEFAULT_RUNTIME_THREAD.to_owned())]
+    );
 }
 
 /// The core pool is tokio's, up to 512 threads wide, so this test
@@ -298,7 +208,7 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
 async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
-    let port = HungIcons::new(gate.clone());
+    let port = hung_icons(gate.clone());
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
     let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
@@ -326,7 +236,7 @@ async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut
     let dir = tempfile::tempdir().expect("a temp dir");
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
-    let port = HungIcons::new(gate.clone());
+    let port = hung_icons(gate.clone());
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
     let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
@@ -358,7 +268,7 @@ async fn an_icon_queued_behind_hung_decodes_falls_back_at_the_deadline_and_never
 ) {
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
-    let port = HungIcons::new(gate.clone());
+    let port = hung_icons(gate.clone());
     let private = PrivatePool::new(2);
     // A deadline real time cannot reach: the test moves the clock.
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
@@ -382,14 +292,14 @@ async fn an_icon_queued_behind_hung_decodes_falls_back_at_the_deadline_and_never
     gate.open();
     // No job is left in the pool: a queued one that was not cancelled has run.
     private.wait_idle();
-    assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
+    assert_eq!(port.icon_reads(), 2);
 }
 
 #[gpui::test]
 async fn dropping_the_task_of_a_queued_icon_cancels_its_decode(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
-    let port = HungIcons::new(gate.clone());
+    let port = hung_icons(gate.clone());
     let private = PrivatePool::new(2);
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
     let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
@@ -406,7 +316,7 @@ async fn dropping_the_task_of_a_queued_icon_cancels_its_decode(cx: &mut TestAppC
     second.await;
     private.wait_idle();
 
-    assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
+    assert_eq!(port.icon_reads(), 2);
 }
 
 #[gpui::test]
@@ -414,7 +324,7 @@ async fn a_full_image_pool_answers_with_no_icon_at_once(cx: &mut TestAppContext)
     cx.executor().allow_parking();
     let (hold, _held) = Gate::new();
     let (gate, _arrivals) = Gate::new();
-    let port = HungIcons::new(gate);
+    let port = hung_icons(gate);
     let private = PrivatePool::new(2);
     let held = fill(private, &hold);
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
@@ -428,7 +338,7 @@ async fn a_full_image_pool_answers_with_no_icon_at_once(cx: &mut TestAppContext)
         job.await.expect("the held job ends");
     }
     assert!(matches!(image, IconLoad::Unavailable));
-    assert_eq!(port.icon_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(port.icon_reads(), 0);
 }
 
 #[gpui::test]
@@ -437,7 +347,7 @@ async fn an_icon_that_started_a_moment_before_the_deadline_is_asked_for_again(
 ) {
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
-    let port = HungIcons::new(gate.clone());
+    let port = hung_icons(gate.clone());
     // A pool that needs an hour of running to call a job hanging.
     let private = PrivatePool::with_start_grace(2, Duration::from_secs(3600));
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, private.blocking())
@@ -459,65 +369,28 @@ async fn an_icon_that_started_a_moment_before_the_deadline_is_asked_for_again(
 // Hung decodes hand their turns on
 // ---------------------------------------------------------
 
-/// A port whose icons below `hang/` wait at `hang` and whose other
-/// icons pass `quick`, which the test opens, and answer at once.
-struct SomeHung {
-    hang: Arc<Gate>,
-    quick: Arc<Gate>,
-    hung_reads: AtomicUsize,
-}
-
-impl LauncherPort for SomeHung {
-    fn search(&self, _: String, _: SearchSink) -> SearchHandle {
-        unreachable!("the jobs never search")
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        unreachable!("the tests run no action")
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        unreachable!("the tests run no action")
-    }
-
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+/// A port whose icons below `hang/` wait at `hang` and whose other icons
+/// pass `quick`, which the test opens, and answer at once. Beside it the count
+/// of the reads that went to `hang`.
+fn some_hung(hang: Arc<Gate>, quick: Arc<Gate>) -> (Arc<FakeLauncher>, Arc<AtomicUsize>) {
+    let hung_reads = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hung_reads);
+    let port = FakeLauncher::default().reading_icons(move |icon| {
         let EntryIcon::GadgetFile { path, .. } = icon else {
             return None;
         };
         if path.as_str().starts_with("hang/") {
-            self.hung_reads.fetch_add(1, Ordering::SeqCst);
-            self.hang.pass();
+            counter.fetch_add(1, Ordering::SeqCst);
+            hang.pass();
             return None;
         }
-        self.quick.pass();
+        quick.pass();
         Some(IconBytes {
             format: crate::ports::launcher::IconFormat::Png,
             bytes: png(16),
         })
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+    });
+    (Arc::new(port), hung_reads)
 }
 
 /// The pool's only turn is held by gadget A's hung decode and gadget
@@ -532,11 +405,7 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
     let (hang, hung_arrivals) = Gate::new();
     let (quick, quick_arrivals) = Gate::new();
     quick.open();
-    let port = Arc::new(SomeHung {
-        hang: hang.clone(),
-        quick,
-        hung_reads: AtomicUsize::new(0),
-    });
+    let (port, hung_reads) = some_hung(hang.clone(), quick);
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let jobs = |deadline: u64| {
         LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
@@ -562,7 +431,7 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
         matches!(again, IconLoad::Ready(_)),
         "gadget A's other place did not take its next icon"
     );
-    assert_eq!(port.hung_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(hung_reads.load(Ordering::SeqCst), 1);
     hang.open();
     private.wait_idle();
 }
@@ -578,11 +447,7 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     let (hang, hung_arrivals) = Gate::new();
     let (quick, _quick_arrivals) = Gate::new();
     quick.open();
-    let port = Arc::new(SomeHung {
-        hang: hang.clone(),
-        quick,
-        hung_reads: AtomicUsize::new(0),
-    });
+    let (port, _hung_reads) = some_hung(hang.clone(), quick);
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let jobs = |deadline: u64| {
         LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())

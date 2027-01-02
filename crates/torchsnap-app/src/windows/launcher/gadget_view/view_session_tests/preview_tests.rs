@@ -6,6 +6,7 @@
 
 use super::super::*;
 use super::support::*;
+use crate::test_support::launcher::FakeLauncher;
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::escape::EscapeOutcome;
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -50,7 +51,7 @@ fn previewed_tree() -> (Arc<ViewTree>, bool) {
 /// field holds "=" and the selection rests on the first row, which the
 /// user did not choose.
 fn on_previewed<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);

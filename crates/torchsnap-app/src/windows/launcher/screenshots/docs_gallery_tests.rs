@@ -148,7 +148,7 @@ fn the_figure_the_sidekick_mirrors_is_not_symmetric() {
 // =========================================================
 
 /// The messages a search of `backend` sends.
-fn search_messages(backend: &rows::RowsBackend) -> Vec<SearchMessage> {
+fn search_messages(backend: &FakeLauncher) -> Vec<SearchMessage> {
     let messages = Arc::new(std::sync::Mutex::new(Vec::new()));
     let in_sink = Arc::clone(&messages);
     let _handle = backend.search(
@@ -371,7 +371,7 @@ fn only_macos_offers_the_systems_icons() {
 // =========================================================
 
 /// The rows a backend's search sends, in the order it sends them.
-fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
+fn rows_of(backend: &FakeLauncher) -> Vec<SourcedEntry> {
     search_messages(backend)
         .into_iter()
         .flat_map(|message| match message {
@@ -384,7 +384,7 @@ fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
 }
 
 /// The rows of a backend's search in the order the launcher lists them.
-fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
+fn listed(backend: &FakeLauncher) -> Vec<SourcedEntry> {
     let mut set = crate::windows::launcher::results::ResultSet::default();
     for message in search_messages(backend) {
         match message {

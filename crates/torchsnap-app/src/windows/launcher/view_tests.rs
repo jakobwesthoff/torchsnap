@@ -10,8 +10,6 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Mutex;
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
@@ -26,8 +24,9 @@ use crate::windows::launcher::bindings;
 use crate::windows::launcher::window;
 
 use crate::models::settings::SaveState;
-use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
+use crate::ports::launcher::Action;
 use crate::shell::spec::OpenRequest;
+use crate::test_support::launcher::{FakeLauncher, results};
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
@@ -36,88 +35,6 @@ use crate::windows::launcher::components::results_panel::results_accessible;
 use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::slots::ALL_SLOTS;
 use torchsnap_ui::a11y::{Accessible, Role};
-
-/// Answers every search at once with the entries whose title contains
-/// the query, and records what `execute` was asked to run.
-pub(in crate::windows::launcher) struct TestBackend {
-    entries: Vec<SourcedEntry>,
-    executed: Mutex<Vec<(String, Slot)>>,
-    /// The numbers of the interactions that ran the actions.
-    stamps: Mutex<Vec<u64>>,
-}
-
-impl LauncherPort for TestBackend {
-    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
-        let entries = self
-            .entries
-            .iter()
-            .filter(|entry| !query.is_empty() && entry.title.contains(&query))
-            .cloned()
-            .collect();
-        sink(SearchMessage::Results {
-            source: ResultSource::Gadget { id: gid("test") },
-            entries: hits::answered(entries),
-        });
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        entry: &EntryRef,
-        slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        let item_id = entry.item.as_str();
-        self.stamps
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(stamp.value);
-        self.executed
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push((item_id.to_owned(), slot));
-        if item_id.starts_with("failing") {
-            Err(torchsnap_base::error::SharedError::msg("boom"))
-        } else if item_id.starts_with("view") {
-            Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
-                view: "things".into(),
-                argument: None,
-                query: String::new(),
-            }))
-        } else if item_id.starts_with("dismissing") {
-            Ok(PostAction::Dismiss)
-        } else {
-            Ok(PostAction::KeepOpen)
-        }
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
-}
 
 /// An entry titled `title` (also its id) that fills `slots`. Scores
 /// fall with the index, so the list keeps the given order.
@@ -149,7 +66,7 @@ fn entries(titles: &[(&str, &[Slot])]) -> Vec<SourcedEntry> {
 
 /// A launcher in a test window, on a `LauncherSession` with `backend`.
 pub(in crate::windows::launcher) fn launcher(
-    backend: Arc<TestBackend>,
+    backend: Arc<FakeLauncher>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     launcher_with_settings(
@@ -161,7 +78,7 @@ pub(in crate::windows::launcher) fn launcher(
 
 /// Like `launcher`, over a settings model on `store`.
 fn launcher_with_settings(
-    backend: Arc<TestBackend>,
+    backend: Arc<FakeLauncher>,
     store: Arc<crate::test_support::settings::FakeSettings>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
@@ -171,7 +88,7 @@ fn launcher_with_settings(
 /// Like `launcher_with_settings`, with the keys of `os` bound.
 fn launcher_on(
     os: gpui::OperatingSystem,
-    backend: Arc<TestBackend>,
+    backend: Arc<FakeLauncher>,
     store: Arc<crate::test_support::settings::FakeSettings>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
@@ -193,12 +110,41 @@ pub(in crate::windows::launcher) fn test_settings(cx: &mut App) -> Entity<Settin
     settings_model(FakeSettings::new([]), cx)
 }
 
-pub(in crate::windows::launcher) fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
-    Arc::new(TestBackend {
-        entries,
-        executed: Mutex::new(Vec::new()),
-        stamps: Mutex::new(Vec::new()),
-    })
+/// Answers every search at once with the entries whose title contains the
+/// query. What an action comes to depends on the start of the entry's id.
+pub(in crate::windows::launcher) fn backend(entries: Vec<SourcedEntry>) -> Arc<FakeLauncher> {
+    let port = FakeLauncher::default()
+        .answering(move |query| {
+            let found = containing(&entries, query).cloned().collect();
+            vec![results("test", found), SearchMessage::Done]
+        })
+        .executing(|entry| {
+            let item_id = entry.item.as_str();
+            if item_id.starts_with("failing") {
+                Err(torchsnap_base::error::SharedError::msg("boom"))
+            } else if item_id.starts_with("view") {
+                Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
+                    view: "things".into(),
+                    argument: None,
+                    query: String::new(),
+                }))
+            } else if item_id.starts_with("dismissing") {
+                Ok(PostAction::Dismiss)
+            } else {
+                Ok(PostAction::KeepOpen)
+            }
+        });
+    Arc::new(port)
+}
+
+/// The entries whose title contains `query`, none for an empty one.
+fn containing<'a>(
+    entries: &'a [SourcedEntry],
+    query: &str,
+) -> impl Iterator<Item = &'a SourcedEntry> {
+    entries
+        .iter()
+        .filter(move |entry| !query.is_empty() && entry.title.contains(query))
 }
 
 pub(in crate::windows::launcher) fn type_query(
@@ -212,13 +158,8 @@ pub(in crate::windows::launcher) fn type_query(
     cx.run_until_parked();
 }
 
-pub(in crate::windows::launcher) fn executed(backend: &TestBackend) -> Vec<(String, Slot)> {
-    std::mem::take(
-        &mut *backend
-            .executed
-            .lock()
-            .expect("no test thread panics while holding the lock"),
-    )
+pub(in crate::windows::launcher) fn executed(backend: &FakeLauncher) -> Vec<(String, Slot)> {
+    backend.executed()
 }
 
 fn selected(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> usize {
@@ -307,7 +248,7 @@ fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
 
 /// A launcher with the Linux keys bound.
 fn launcher_on_linux(
-    backend: Arc<TestBackend>,
+    backend: Arc<FakeLauncher>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     launcher_on(
@@ -885,12 +826,7 @@ fn a_click_on_a_row_leaves_the_focus_in_the_query_field(cx: &mut TestAppContext)
     cx.simulate_click(row_point(1), gpui::Modifiers::none());
     cx.run_until_parked();
 
-    let executed = backend
-        .executed
-        .lock()
-        .expect("no test thread panics while holding the lock")
-        .clone();
-    assert_eq!(executed, [("row b".to_owned(), Slot::Primary)]);
+    assert_eq!(executed(&backend), [("row b".to_owned(), Slot::Primary)]);
     let on_the_query = launcher.update_in(cx, |launcher, window, cx| {
         launcher.input.focus_handle(cx).is_focused(window)
     });
@@ -1895,65 +1831,24 @@ fn the_button_opens_the_gadgets_settings_page(cx: &mut TestAppContext) {
     );
 }
 
-/// Answers like `TestBackend`, in two batches as two gadgets do: the
-/// entries at even indices from one source, the rest from another.
-struct TwoGadgetBackend(Vec<SourcedEntry>);
-
-impl LauncherPort for TwoGadgetBackend {
-    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
-        for (source, parity) in [("first", 0), ("second", 1)] {
-            let entries = self
-                .0
-                .iter()
-                .enumerate()
-                .filter(|(index, entry)| {
-                    index % 2 == parity && !query.is_empty() && entry.title.contains(&query)
-                })
-                .map(|(_, entry)| entry.clone())
-                .collect();
-            sink(SearchMessage::Results {
-                source: ResultSource::Gadget { id: gid(source) },
-                entries: hits::answered(entries),
-            });
-        }
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+/// Answers like [`backend`], in two batches as two gadgets do: the entries at
+/// even indices from one source, the rest from another.
+fn two_gadget_backend(entries: Vec<SourcedEntry>) -> Arc<FakeLauncher> {
+    let (first, second): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .enumerate()
+        .partition(|(index, _)| index % 2 == 0);
+    let entries_of = |half: Vec<(usize, SourcedEntry)>| -> Vec<SourcedEntry> {
+        half.into_iter().map(|(_, entry)| entry).collect()
+    };
+    let (first, second) = (entries_of(first), entries_of(second));
+    Arc::new(FakeLauncher::default().answering(move |query| {
+        vec![
+            results("first", containing(&first, query).cloned().collect()),
+            results("second", containing(&second, query).cloned().collect()),
+            SearchMessage::Done,
+        ]
+    }))
 }
 
 /// Typing "orbstack" in the real app changes the row count with
@@ -1977,7 +1872,7 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         let services = LauncherServices::without_gadgets(
-            Arc::new(TwoGadgetBackend(entries)),
+            two_gadget_backend(entries),
             launcher_session,
             settings,
             cx,
@@ -2475,13 +2370,8 @@ fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppConte
 
 // ---- user stamps ----
 
-fn stamps(backend: &TestBackend) -> Vec<u64> {
-    std::mem::take(
-        &mut *backend
-            .stamps
-            .lock()
-            .expect("no test thread panics while holding the lock"),
-    )
+fn stamps(backend: &FakeLauncher) -> Vec<u64> {
+    backend.action_stamps()
 }
 
 fn interactions(cx: &mut TestAppContext) -> crate::services::interaction::InteractionCounter {
@@ -2899,7 +2789,7 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
 /// platform. The test platform has no key window of its own, so the
 /// launcher is made active as the macOS overlay's `show` makes it.
 fn open_launcher(
-    backend: Arc<TestBackend>,
+    backend: Arc<FakeLauncher>,
     cx: &mut TestAppContext,
 ) -> (WindowHandle<Launcher>, torchsnap_platform::fake::Fake) {
     let fake = torchsnap_platform::fake::Fake::new();
@@ -3034,67 +2924,16 @@ fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
     assert_eq!(reopened, None);
 }
 
-/// Hands every search's sink to the test, which answers when it
-/// likes.
-#[derive(Default)]
-pub(in crate::windows::launcher) struct HeldSearches {
-    sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
-    /// How many actions ran.
-    pub(in crate::windows::launcher) executed: std::sync::atomic::AtomicUsize,
-}
-
-impl LauncherPort for HeldSearches {
-    fn search(&self, _query: String, sink: crate::ports::launcher::SearchSink) -> SearchHandle {
-        self.sinks
-            .lock()
-            .expect("no test thread panics while holding the lock")
-            .push(sink);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        self.executed
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
-        Ok(PostAction::KeepOpen)
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+/// Leaves every search to the test, which answers when it likes.
+pub(in crate::windows::launcher) fn held_searches() -> Arc<FakeLauncher> {
+    Arc::new(FakeLauncher::default().holding_searches())
 }
 
 /// A launcher over `port` whose search for "a" is running, with the
 /// rows `alpha` and `beta` of source "test" shown and `alpha`
 /// selected.
 pub(in crate::windows::launcher) fn launcher_with_rows<'a>(
-    port: &Arc<HeldSearches>,
+    port: &Arc<FakeLauncher>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
@@ -3124,17 +2963,11 @@ pub(in crate::windows::launcher) fn launcher_with_rows<'a>(
 
 /// Sends `message` into the search the launcher started last.
 pub(in crate::windows::launcher) fn send(
-    port: &HeldSearches,
+    port: &FakeLauncher,
     message: SearchMessage,
     cx: &mut VisualTestContext,
 ) {
-    {
-        let sinks = port
-            .sinks
-            .lock()
-            .expect("no test thread panics while holding the lock");
-        sinks.last().expect("a search is running")(message);
-    }
+    port.send(message);
     cx.run_until_parked();
 }
 
@@ -3146,7 +2979,7 @@ fn row_titles(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Vec<St
 
 #[gpui::test]
 fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, vcx) = launcher_with_rows(&port, cx);
     send(
         &port,
@@ -3176,7 +3009,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
 fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, vcx) = launcher_with_rows(&port, cx);
     let unscored = |titles: &[&str]| -> Vec<SourcedEntry> {
         titles
@@ -3220,7 +3053,7 @@ fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
 
 #[gpui::test]
 fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, vcx) = launcher_with_rows(&port, cx);
 
     send(
@@ -3234,7 +3067,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
 
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(port.executed().len(), 0);
     launcher.read_with(vcx, |launcher, _| {
         assert_eq!(
             launcher.footer_line,
@@ -3245,7 +3078,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
 
 #[gpui::test]
 fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (_launcher, vcx) = launcher_with_rows(&port, cx);
     send(
         &port,
@@ -3259,21 +3092,21 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
         .advance_clock(std::time::Duration::from_millis(399));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(port.executed().len(), 0);
 
     vcx.executor()
         .advance_clock(std::time::Duration::from_millis(1));
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
 
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(port.executed().len(), 1);
 }
 
 #[gpui::test]
 fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_back(
     cx: &mut TestAppContext,
 ) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (_launcher, vcx) = launcher_with_rows(&port, cx);
 
     send(
@@ -3291,12 +3124,12 @@ fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_bac
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
 
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(port.executed().len(), 1);
 }
 
 #[gpui::test]
 fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (_launcher, vcx) = launcher_with_rows(&port, cx);
 
     send(
@@ -3313,12 +3146,12 @@ fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAp
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
 
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(port.executed().len(), 0);
 }
 
 #[gpui::test]
 fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     cx.update(|cx| {
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
@@ -3332,15 +3165,8 @@ fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
     type_query(&launcher, "ab", cx);
 
     let answer = |sink: usize, title: &str| {
-        let sinks = port
-            .sinks
-            .lock()
-            .expect("no test thread panics while holding the lock");
-        sinks[sink](SearchMessage::Results {
-            source: ResultSource::Gadget { id: gid("test") },
-            entries: hits::answered(vec![entry(0, title, &[])]),
-        });
-        sinks[sink](SearchMessage::Done);
+        port.send_to(sink, results("test", vec![entry(0, title, &[])]));
+        port.send_to(sink, SearchMessage::Done);
     };
     // The newer search answers first, then the older one, late.
     answer(1, "answer to ab");
@@ -3932,7 +3758,7 @@ fn launcher_with_hidden_hints<'a>(
     titles: &[&str],
     cx: &'a mut TestAppContext,
 ) -> (
-    Arc<TestBackend>,
+    Arc<FakeLauncher>,
     Entity<Launcher>,
     &'a mut VisualTestContext,
 ) {
@@ -4101,7 +3927,7 @@ fn the_launcher_asks_no_window_manager_for_a_frame_on_linux(cx: &mut TestAppCont
 
 #[gpui::test]
 fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (launcher, vcx) = launcher_with_rows(&port, cx);
     let catalog = |titles: &[&str]| -> Vec<SourcedEntry> {
         titles
@@ -4149,7 +3975,7 @@ fn refreshed_catalogs_replace_their_rows_and_keep_the_moved_selection(cx: &mut T
 
 #[gpui::test]
 fn a_refresh_that_only_brings_a_picture_does_not_hold_the_action_back(cx: &mut TestAppContext) {
-    let port = Arc::new(HeldSearches::default());
+    let port = held_searches();
     let (_launcher, vcx) = launcher_with_rows(&port, cx);
     let mut rows = entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]);
     rows[0].icon = Some(crate::test_support::icons::app_icon(std::path::Path::new(
@@ -4167,5 +3993,5 @@ fn a_refresh_that_only_brings_a_picture_does_not_hold_the_action_back(cx: &mut T
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
 
-    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(port.executed().len(), 1);
 }

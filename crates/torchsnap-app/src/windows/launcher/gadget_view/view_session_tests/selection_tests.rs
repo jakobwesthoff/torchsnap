@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::test_support::launcher::FakeLauncher;
 use crate::windows::launcher::keys::LEFT_RIGHT_TAKEN;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -268,7 +269,7 @@ const RIGHT: &str = "view:1/#0/#1/right";
 /// A launcher on `=` showing [`two_lists`], laid out and past any dwell,
 /// with the selection told to a view that asks for it.
 fn on_two_lists<'a>(
-    port: &Arc<ViewPort>,
+    port: &Arc<FakeLauncher>,
     subscribes: bool,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {

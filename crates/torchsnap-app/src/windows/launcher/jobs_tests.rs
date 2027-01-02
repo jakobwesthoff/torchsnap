@@ -14,11 +14,9 @@
 
 use crate::ports::launcher::ResultSource;
 use crate::test_support::hits;
-use crate::test_support::ids::{address, gid};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::test_support::ids::gid;
+use crate::test_support::launcher::FakeLauncher;
 use std::thread::ThreadId;
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
 use futures::StreamExt as _;
@@ -28,8 +26,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_ui::theme::Theme;
 
 use super::*;
-use crate::ports::launcher::LauncherPort;
-use crate::ports::launcher::{Action, IconBytes, SearchSink};
+use crate::ports::launcher::Action;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;
@@ -51,95 +48,36 @@ struct Seen {
     has_runtime: bool,
 }
 
-/// A port that records where its calls run and answers as told.
-struct Probe {
-    outcome: Outcome,
-    icon_panics: bool,
-    seen: mpsc::UnboundedSender<Seen>,
-    icon_calls: AtomicUsize,
-    view_opens: AtomicUsize,
+/// A port that reports where its actions and icon reads run and answers an
+/// action as told.
+fn probe(outcome: Outcome) -> (Arc<FakeLauncher>, mpsc::UnboundedReceiver<Seen>) {
+    let (seen, receiver) = mpsc::unbounded();
+    (Arc::new(probe_to(outcome, seen)), receiver)
 }
 
-impl Probe {
-    fn new(outcome: Outcome) -> (Arc<Self>, mpsc::UnboundedReceiver<Seen>) {
-        let (seen, receiver) = mpsc::unbounded();
-        let probe = Arc::new(Self {
-            outcome,
-            icon_panics: false,
-            seen,
-            icon_calls: AtomicUsize::new(0),
-            view_opens: AtomicUsize::new(0),
-        });
-        (probe, receiver)
-    }
-
-    fn record(&self) {
-        let seen = Seen {
-            thread: std::thread::current().id(),
-            has_runtime: tokio::runtime::Handle::try_current().is_ok(),
-        };
-        torchsnap_base::best_effort::discard(
-            self.seen.unbounded_send(seen),
-            "the test may be done",
-        );
-    }
+fn probe_to(outcome: Outcome, seen: mpsc::UnboundedSender<Seen>) -> FakeLauncher {
+    let icons_seen = seen.clone();
+    FakeLauncher::default()
+        .executing(move |_| {
+            report(&seen);
+            match &outcome {
+                Outcome::Return(post_action) => Ok(post_action.clone()),
+                Outcome::Fail => Err(SharedError::msg("boom")),
+                Outcome::Panic => panic!("the action exploded"),
+            }
+        })
+        .reading_icons(move |_| {
+            report(&icons_seen);
+            None
+        })
 }
 
-impl LauncherPort for Probe {
-    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
-        sink(SearchMessage::Done);
-        SearchHandle::new(|| {})
-    }
-
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        self.record();
-        match self.outcome {
-            Outcome::Return(ref post_action) => Ok(post_action.clone()),
-            Outcome::Fail => Err(SharedError::msg("boom")),
-            Outcome::Panic => panic!("the action exploded"),
-        }
-    }
-
-    fn execute_inline(
-        &self,
-        _: &GadgetId,
-        _: &str,
-        _: u64,
-        _: Slot,
-        _: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        self.execute(
-            &address("", ""),
-            Slot::Primary,
-            crate::test_support::interaction::stamp(),
-        )
-    }
-
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        self.icon_calls.fetch_add(1, Ordering::SeqCst);
-        self.record();
-        if self.icon_panics {
-            panic!("the icon read exploded");
-        }
-        None
-    }
-
-    // A test port opens no view.
-    fn open_view(
-        &self,
-        _: &torchsnap_gadget_manifest::GadgetId,
-        _: crate::ports::launcher::OpenView,
-        _: crate::ports::launcher::ViewSink,
-    ) -> Result<Box<dyn crate::ports::launcher::ViewHandle>, crate::ports::launcher::OpenRefused>
-    {
-        self.view_opens.fetch_add(1, Ordering::SeqCst);
-        Err(crate::ports::launcher::OpenRefused::Closed)
-    }
+fn report(seen: &mpsc::UnboundedSender<Seen>) {
+    let here = Seen {
+        thread: std::thread::current().id(),
+        has_runtime: tokio::runtime::Handle::try_current().is_ok(),
+    };
+    torchsnap_base::best_effort::discard(seen.unbounded_send(here), "the test may be done");
 }
 
 fn action_entry() -> SourcedEntry {
@@ -159,7 +97,7 @@ fn action_entry() -> SourcedEntry {
 /// The registry over `port`, with Reduce motion on so that dismissing
 /// closes the window at once and a test can show another one.
 /// `on_test_executor` picks GPUI's test executor for the jobs.
-fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
+fn setup(port: Arc<FakeLauncher>, on_test_executor: bool, cx: &mut TestAppContext) {
     setup_with(
         port,
         |window| {
@@ -176,7 +114,7 @@ fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
 /// `setup` with `tweak` applied to the launcher's globals before they
 /// are installed.
 fn setup_with(
-    port: Arc<Probe>,
+    port: Arc<FakeLauncher>,
     tweak: impl FnOnce(LauncherServices) -> LauncherServices,
     cx: &mut TestAppContext,
 ) {
@@ -255,7 +193,7 @@ async fn within_ten_seconds<T>(
 #[gpui::test]
 async fn an_action_runs_on_a_pool_thread_with_a_runtime(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let (port, mut seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let (port, mut seen) = probe(Outcome::Return(PostAction::KeepOpen));
     setup(port, false, cx);
     let handle = open(cx);
 
@@ -270,7 +208,7 @@ async fn an_action_runs_on_a_pool_thread_with_a_runtime(cx: &mut TestAppContext)
 #[gpui::test]
 async fn a_panicking_action_shows_in_the_footer_instead_of_aborting(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let (port, _seen) = Probe::new(Outcome::Panic);
+    let (port, _seen) = probe(Outcome::Panic);
     setup(port, false, cx);
     let handle = open(cx);
     let failed = when_launcher(handle, |launcher| launcher.footer_line.is_some(), cx);
@@ -289,11 +227,8 @@ async fn a_panicking_action_shows_in_the_footer_instead_of_aborting(cx: &mut Tes
 #[gpui::test]
 async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let (mut port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
-    Arc::get_mut(&mut port)
-        .expect("the only handle")
-        .icon_panics = true;
-    setup(port, false, cx);
+    let port = FakeLauncher::default().reading_icons(|_| panic!("the icon read exploded"));
+    setup(Arc::new(port), false, cx);
     let handle = open(cx);
     let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let key = cx.update(|cx| {
@@ -337,7 +272,7 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
 #[gpui::test]
 async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let (port, _seen) = probe(Outcome::Return(PostAction::KeepOpen));
     let full = FullImagePool::new();
     let jobs = full.jobs(port.clone());
     setup_with(
@@ -402,7 +337,7 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
         .await
         .expect("the icon is decoded now");
 
-    assert_eq!(port.icon_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(port.icon_reads(), 1);
 }
 
 #[gpui::test]
@@ -410,7 +345,7 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let (port, _seen) = probe(Outcome::Return(PostAction::KeepOpen));
     // Both threads are busy, so the icon job waits in the queue.
     let busy = FullImagePool::holding(2);
     let jobs = busy.jobs(port.clone());
@@ -478,7 +413,7 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
 async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stays(
     cx: &mut TestAppContext,
 ) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let (port, _seen) = probe(Outcome::Return(PostAction::KeepOpen));
     setup(port, true, cx);
     let handle = open(cx);
 
@@ -548,7 +483,7 @@ fn type_into(handle: WindowHandle<Launcher>, text: &str, cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_dismiss_applies_while_its_launcher_is_live(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     let handle = open(cx);
     cx.update(|cx| {
@@ -573,7 +508,7 @@ fn launcher_windows(cx: &TestAppContext) -> usize {
 
 #[gpui::test]
 fn an_action_that_dismisses_fades_the_launcher_out(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
@@ -589,7 +524,7 @@ fn an_action_that_dismisses_fades_the_launcher_out(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     cx.update(|cx| {
@@ -622,7 +557,7 @@ fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_late_dismiss_leaves_a_newer_launcher_alone(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     let first = open(cx);
     start_action(first, cx);
@@ -640,7 +575,7 @@ fn a_late_dismiss_leaves_a_newer_launcher_alone(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_late_dismiss_does_not_wipe_the_query_a_hide_kept(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     let handle = open(cx);
     type_into(handle, "typed", cx);
@@ -661,7 +596,7 @@ fn with_the_fade_on(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_late_dismiss_leaves_a_launcher_alone_that_replaced_its_fading_window(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
@@ -685,7 +620,7 @@ fn a_late_dismiss_leaves_a_launcher_alone_that_replaced_its_fading_window(cx: &m
 fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_was_replaced(
     cx: &mut TestAppContext,
 ) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
@@ -704,7 +639,7 @@ fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_was_replaced
 
 #[gpui::test]
 fn a_late_dismiss_does_nothing_to_a_launcher_that_is_only_fading(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    let (port, _seen) = probe(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
@@ -729,7 +664,7 @@ fn opens_a_view() -> Outcome {
 fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_replaced(
     cx: &mut TestAppContext,
 ) {
-    let (port, _seen) = Probe::new(opens_a_view());
+    let (port, _seen) = probe(opens_a_view());
     setup(port.clone(), true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
@@ -740,7 +675,7 @@ fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_replaced(
 
     cx.run_until_parked();
 
-    assert_eq!(port.view_opens.load(Ordering::SeqCst), 0);
+    assert_eq!(port.views_asked(), 0);
     let replacement = open(cx);
     let query = cx.update(|cx| replacement.read(cx).expect("the new window").query.clone());
     assert_eq!(query, "");
@@ -748,7 +683,7 @@ fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_replaced(
 
 #[gpui::test]
 fn a_late_open_view_leaves_what_was_typed_after_the_action(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(opens_a_view());
+    let (port, _seen) = probe(opens_a_view());
     setup(port.clone(), true, cx);
     let handle = open(cx);
     start_action(handle, cx);
@@ -756,26 +691,26 @@ fn a_late_open_view_leaves_what_was_typed_after_the_action(cx: &mut TestAppConte
 
     cx.run_until_parked();
 
-    assert_eq!(port.view_opens.load(Ordering::SeqCst), 0);
+    assert_eq!(port.views_asked(), 0);
     let query = cx.update(|cx| handle.read(cx).expect("open").query.clone());
     assert_eq!(query, "typed");
 }
 
 #[gpui::test]
 fn an_open_view_of_the_latest_action_opens_the_view(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(opens_a_view());
+    let (port, _seen) = probe(opens_a_view());
     setup(port.clone(), true, cx);
     let handle = open(cx);
     start_action(handle, cx);
 
     cx.run_until_parked();
 
-    assert_eq!(port.view_opens.load(Ordering::SeqCst), 1);
+    assert_eq!(port.views_asked(), 1);
 }
 
 #[gpui::test]
 fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Fail);
+    let (port, _seen) = probe(Outcome::Fail);
     setup(port, true, cx);
     let first = open(cx);
     start_action(first, cx);
@@ -790,7 +725,7 @@ fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
-    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let (port, _seen) = probe(Outcome::Return(PostAction::KeepOpen));
     setup(port.clone(), true, cx);
     let handle = open(cx);
     let mut with_icon = action_entry();
@@ -814,5 +749,5 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
 
     cx.run_until_parked();
 
-    assert_eq!(port.icon_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(port.icon_reads(), 0);
 }
