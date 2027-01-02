@@ -8,7 +8,7 @@ tags: [memory, rendering, macos]
 ---
 # A closed settings window often keeps its Metal layer and its graphics memory
 
-After the settings window closes, the app often keeps one `CAMetalLayer` alive with its IOSurfaces (17 to 111 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it in most cases. Found and investigated on 2026-12-06 on a Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix. The fault is the same on GPUI 0.3.0: measured again on 2027-01-01, 12 of 32 closes kept the memory. All details below come from the investigation in December, with GPUI from zed 2ef6b6b.
+After the settings window closes, the app often keeps one `CAMetalLayer` alive with its IOSurfaces (17 to 111 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it in most cases. Found and investigated on 2026-12-06 on a Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix. The fault is the same on GPUI 0.3.0: measured again on 2027-01-01, 12 of 32 closes kept the memory. Apart from that second series, the details below come from the investigation in December, with GPUI from zed 2ef6b6b.
 
 ## Measurement
 
