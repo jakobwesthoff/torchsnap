@@ -25,6 +25,7 @@ use crate::shell::{registry, testing};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
+use crate::windows::welcome::{MINIMUM_SIZE, init, keys};
 
 thread_local! {
     static LAUNCHER_SHOWN: Cell<usize> = const { Cell::new(0) };
@@ -1257,4 +1258,20 @@ fn every_page_heading_is_a_level_one_heading_with_its_own_id() {
         ids.insert(gpui::Element::id(&heading).expect("a heading has an id"));
     }
     assert_eq!(ids.len(), pages.len());
+}
+
+#[test]
+fn a_page_fades_in_over_280_ms_from_six_points_below() {
+    assert_eq!(PAGE_FADE_DURATION, Duration::from_millis(280));
+    assert_eq!(fade_step(0.0), (0.0, 6.0));
+    assert_eq!(fade_step(1.0), (1.0, 0.0));
+    let (opacity, offset) = fade_step(0.5);
+    assert!(opacity > 0.5, "ease-out is ahead of linear: {opacity}");
+    assert!((offset - 6.0 * (1.0 - opacity)).abs() < 1e-6);
+}
+
+#[test]
+fn a_progress_outside_the_range_is_clamped() {
+    assert_eq!(fade_step(-1.0), fade_step(0.0));
+    assert_eq!(fade_step(2.0), fade_step(1.0));
 }

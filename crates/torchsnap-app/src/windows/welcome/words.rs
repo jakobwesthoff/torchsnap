@@ -5,8 +5,6 @@
 //! What each page of the welcome says: headings, the forward button's
 //! label and the texts of the third page.
 
-use std::time::Duration;
-
 use torchsnap_platform::Features;
 
 use super::model::Page;
@@ -76,9 +74,6 @@ pub const DONE_DESKTOP_SHORTCUT: &str =
 pub const OPEN_LAUNCHER: &str = "Open the launcher";
 pub const GO_BACK_TO_SHORTCUT: &str = "Go back to choose another shortcut";
 
-/// How long a page takes to fade in.
-pub const PAGE_FADE_DURATION: Duration = Duration::from_millis(280);
-
 /// What a screen reader is told when `page` appears.
 ///
 /// The window is not rebuilt between pages, so nothing else tells a
@@ -90,17 +85,6 @@ pub fn announcement(page: Page, shortcut_works: bool, features: Features) -> Str
         Page::COUNT,
         page.heading_for(shortcut_works, features)
     )
-}
-
-/// How far below its place a page starts.
-pub const FADE_OFFSET: f32 = 6.0;
-
-/// A page's opacity and its distance below its place, `progress` of the
-/// way through the fade (0 to 1), on an ease-out curve.
-pub fn fade_step(progress: f32) -> (f32, f32) {
-    let progress = progress.clamp(0.0, 1.0);
-    let eased = 1.0 - (1.0 - progress).powi(3);
-    (eased, FADE_OFFSET * (1.0 - eased))
 }
 
 #[cfg(test)]
