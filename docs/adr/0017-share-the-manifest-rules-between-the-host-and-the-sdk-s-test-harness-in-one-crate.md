@@ -35,9 +35,11 @@ settings for the same mistake. The harness also takes the gadget's
 permissions from the parsed manifest, so they have the form in which the
 host compares them.
 
-**The crate depends on no other crate of Torchsnap**, as the SDK uses it
-too. The architecture test checks this. A gadget itself does not need the
-rules while it runs, so the crate is empty when it is built for WebAssembly.
+**The crate uses no code of the host**, as the SDK uses it too. The only
+other crate of Torchsnap that it depends on is `torchsnap-link`, the rule for
+links that the settings page of a gadget has to follow as well (ADR 85). The
+architecture test checks this. A gadget itself does not need the rules while
+it runs, so the crate is empty when it is built for WebAssembly.
 
 **The host's crates import it by its own name.** A type of the manifest
 comes from `torchsnap-gadget-manifest` and not from the crate that runs the
