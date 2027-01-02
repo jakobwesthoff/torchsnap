@@ -24,6 +24,8 @@ the link broke. A link passes when all of these hold:
 it (`is_safe_link`), and `torchsnap-gadget-ui` re-exports the crate as
 `ui::link`, which the gadget runtime uses to number the links of a view's
 Markdown text (`view_markdown.rs`) and the host API names in `ValidLink`.
+`torchsnap-gadget-manifest` refuses a manifest whose settings page has a
+link that `parse` refuses.
 
 The crate depends on no other crate, so it builds for `wasm32-wasip2`
 with every gadget, and no other `torchsnap-*` crate may be added to it,

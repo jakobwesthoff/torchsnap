@@ -109,6 +109,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security: a pattern in a gadget's command rule could be written so that an
   argument had to match it only at its start or its end, and the rest of the
   argument could be anything. Torchsnap refuses a manifest with such a pattern.
+- Security: a link on a gadget's settings page could pass for another address,
+  as `https://apple.com@evil.example/` does, which leads to `evil.example`.
+  Torchsnap refuses a gadget with such a link, as it already did for links in
+  Markdown.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

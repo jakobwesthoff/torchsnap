@@ -733,6 +733,23 @@ fn note_link_must_be_http_or_https() {
     }
 }
 
+/// Addresses that lead to another host than they seem to.
+#[test]
+fn note_link_must_name_its_host_plainly() {
+    for misleading in [
+        "https://apple.com@evil.example/",
+        "https://16843009/",
+        "https://0x7f.1/",
+        "https://\u{0430}pple.com/",
+    ] {
+        let text = problem(note(misleading));
+        assert!(
+            text.contains("could pass for another address"),
+            "{misleading}: {text}"
+        );
+    }
+}
+
 #[test]
 fn note_texts_are_not_empty() {
     let item = Item::Note {

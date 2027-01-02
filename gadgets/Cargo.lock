@@ -1065,6 +1065,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "toml",
+ "torchsnap-link",
  "unicode-normalization",
  "url",
 ]

@@ -8008,6 +8008,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "toml 1.2.3+spec-1.1.0",
+ "torchsnap-link",
  "unicode-normalization",
  "url",
 ]

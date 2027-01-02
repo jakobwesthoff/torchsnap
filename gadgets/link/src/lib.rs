@@ -9,8 +9,9 @@
 //! is not ASCII has to arrive as punycode.
 //!
 //! The Markdown parser (`torchsnap-markdown`, which core and the ui crate
-//! use) and the gadget model (`torchsnap-gadget-ui`) both apply this
-//! rule, so it lives in a crate of its own that depends on no other
+//! use), the gadget model (`torchsnap-gadget-ui`) and the manifest rules
+//! (`torchsnap-gadget-manifest`, for the links of a settings page) apply
+//! this rule, so it lives in a crate of its own that depends on no other
 //! crate: the model crate is compiled into every gadget for
 //! `wasm32-wasip2`, and the Markdown crate may depend on no other
 //! `torchsnap-*` crate.

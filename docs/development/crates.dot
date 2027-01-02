@@ -86,6 +86,7 @@ digraph crates {
   "torchsnap-base" -> "torchsnap-gadget-manifest" [color="#ec9455"];
   "torchsnap-control" -> "torchsnap-base" [color="#ec9455"];
   "torchsnap-gadget-host" -> "torchsnap-gadget-runtime" [color="#ec9455"];
+  "torchsnap-gadget-manifest" -> "torchsnap-link" [color="#8d8d8d"];
   "torchsnap-gadget-runtime" -> "torchsnap-gadget-services" [color="#ec9455"];
   "torchsnap-gadget-runtime" -> "torchsnap-helper-compile" [color="#ec9455"];
   "torchsnap-gadget-services" -> "torchsnap-gadget-ui-host" [color="#ec9455"];

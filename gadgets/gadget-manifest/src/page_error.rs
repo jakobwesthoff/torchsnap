@@ -286,6 +286,11 @@ pub enum PageProblem {
     Call(#[from] CallProblem),
     #[error("link url \"{url}\" must be an http or https URL")]
     NotAWebUrl { url: String },
+    #[error(
+        "link url \"{url}\" could pass for another address or is malformed: leave out a user \
+         name, write an IP address as four decimal numbers and a host outside ASCII as punycode"
+    )]
+    MisleadingUrl { url: String },
 }
 
 /// A condition whose value has another type than the key's default.

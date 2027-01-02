@@ -832,6 +832,13 @@ fn web_url(raw: &str) -> Result<(), PageProblem> {
             url: raw.to_string(),
         });
     }
+    // The page shows the label alone, so a link that could pass for another
+    // one is refused like one in Markdown (ADR 85).
+    if torchsnap_link::parse(raw).is_err() {
+        return Err(PageProblem::MisleadingUrl {
+            url: raw.to_string(),
+        });
+    }
     Ok(())
 }
 

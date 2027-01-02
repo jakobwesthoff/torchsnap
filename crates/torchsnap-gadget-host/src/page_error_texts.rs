@@ -630,6 +630,20 @@ fn a_note_link_that_is_not_a_web_url() {
     );
 }
 
+#[test]
+fn a_note_link_that_could_pass_for_another_address() {
+    assert_eq!(
+        rejects_item(
+            "type = \"note\"\ntext = \"t\"\nlink = { label = \"L\", url = \"https://a.dev@b.dev\" }"
+        ),
+        format!(
+            "{AT} (note): link url \"https://a.dev@b.dev\" could pass for another address or is \
+             malformed: leave out a user name, write an IP address as four decimal numbers and a \
+             host outside ASCII as punycode"
+        )
+    );
+}
+
 // =========================================================
 // What the Gadgets page shows
 // =========================================================
