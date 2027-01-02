@@ -9,15 +9,20 @@
 
 use std::path::{Path, PathBuf};
 
-/// The paths below `crates/` that belong to the gadget runtime. Of
-/// `torchsnap-gadget-host` only `gadget_loader.rs` and `lib.rs` count: its
-/// other files hold host code that logs through `log` like the rest of core.
+/// The paths below `crates/` that belong to the gadget runtime.
 const HANDLE_PATHS: &[&str] = &[
     "torchsnap-gadget-runtime/src",
-    "torchsnap-gadget-host/src/gadget_loader.rs",
-    "torchsnap-gadget-host/src/lib.rs",
+    "torchsnap-gadget-host/src",
     "torchsnap-gadget-services/src/gadget_source",
     "torchsnap-gadget-services/src/caps",
+];
+
+/// The files below [`HANDLE_PATHS`] that may use `log`.
+const LOG_PATHS: &[&str] = &[
+    // The dispatch thread reports a panic in a settings reaction.
+    "torchsnap-gadget-host/src/settings_dispatch.rs",
+    // Says on the test run's output that a test skipped.
+    "torchsnap-gadget-host/src/host_services_tests/built_gadget.rs",
 ];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
@@ -35,6 +40,12 @@ fn handle_path_files() -> Vec<PathBuf> {
     let mut files = Vec::new();
     for path in HANDLE_PATHS {
         rust_files(&src.join(path), &mut files);
+    }
+    for path in LOG_PATHS {
+        let excepted = src.join(path);
+        let before = files.len();
+        files.retain(|file| *file != excepted);
+        assert_eq!(files.len() + 1, before, "{path} is no checked file");
     }
     files.sort();
     files
