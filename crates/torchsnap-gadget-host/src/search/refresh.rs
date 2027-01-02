@@ -49,7 +49,7 @@ struct SourceState {
     searching: usize,
 }
 
-pub(crate) struct RefreshGate {
+struct RefreshGate {
     clock: Arc<dyn Clock>,
     timers: Arc<dyn Timers>,
     run: Arc<dyn Fn(ResultSource) + Send + Sync>,
@@ -57,13 +57,13 @@ pub(crate) struct RefreshGate {
 }
 
 /// Held while a source answers a keystroke.
-pub(crate) struct KeystrokeSearch {
+pub(super) struct KeystrokeSearch {
     gate: Arc<RefreshGate>,
     source: ResultSource,
 }
 
 impl RefreshGate {
-    pub(crate) fn new(
+    fn new(
         clock: Arc<dyn Clock>,
         timers: Arc<dyn Timers>,
         run: Arc<dyn Fn(ResultSource) + Send + Sync>,
@@ -77,7 +77,7 @@ impl RefreshGate {
     }
 
     /// What `source` answered is out of date.
-    pub(crate) fn ask(self: &Arc<Self>, source: &ResultSource) {
+    fn ask(self: &Arc<Self>, source: &ResultSource) {
         let decision = {
             let mut sources = self.lock();
             let state = sources.entry(source.clone()).or_default();
@@ -89,7 +89,7 @@ impl RefreshGate {
 
     /// The source starts to answer a keystroke. The guard says when it is
     /// done.
-    pub(crate) fn keystroke(self: &Arc<Self>, source: &ResultSource) -> KeystrokeSearch {
+    fn keystroke(self: &Arc<Self>, source: &ResultSource) -> KeystrokeSearch {
         self.lock().entry(source.clone()).or_default().searching += 1;
         KeystrokeSearch {
             gate: Arc::clone(self),
@@ -159,7 +159,7 @@ impl RefreshGate {
 /// What a source was asked in the running search, so a refresh asks it the
 /// same.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Searched {
+pub(super) struct Searched {
     /// The text the source matched or the gadget's `search` got (the query
     /// without a routed prefix).
     pub query: String,
@@ -169,7 +169,7 @@ pub(crate) struct Searched {
 
 /// The search of the launcher that is on screen.
 #[derive(Clone)]
-pub(crate) struct ActiveSearch {
+pub(super) struct ActiveSearch {
     pub generation: SearchGeneration,
     pub sink: Arc<dyn ResultSink>,
     /// The sources whose answer to a keystroke reached the sink.
@@ -218,7 +218,7 @@ impl RefreshHub {
     }
 
     /// A new search replaces the one on screen.
-    pub(crate) fn begin(&self, generation: SearchGeneration, sink: Arc<dyn ResultSink>) {
+    pub(super) fn begin(&self, generation: SearchGeneration, sink: Arc<dyn ResultSink>) {
         *self.lock() = Some(ActiveSearch {
             generation,
             sink,
@@ -228,7 +228,7 @@ impl RefreshHub {
 
     /// The source's answer to a keystroke of the search `generation`
     /// reached the sink.
-    pub(crate) fn record(
+    pub(super) fn record(
         &self,
         generation: SearchGeneration,
         source: &ResultSource,
@@ -249,7 +249,7 @@ impl RefreshHub {
     }
 
     /// The search on screen and what `source` was asked in it.
-    pub(crate) fn ticket(&self, source: &ResultSource) -> Option<(ActiveSearch, Searched)> {
+    pub(super) fn ticket(&self, source: &ResultSource) -> Option<(ActiveSearch, Searched)> {
         let active = self.lock().clone()?;
         let searched = active.searched.get(source)?.clone();
         Some((active, searched))
@@ -257,7 +257,7 @@ impl RefreshHub {
 
     /// The search that owns `sink` is over (its handle was dropped or the
     /// sink closed).
-    pub(crate) fn end(&self, sink: &Arc<dyn ResultSink>) {
+    pub(super) fn end(&self, sink: &Arc<dyn ResultSink>) {
         let mut active = self.lock();
         if active
             .as_ref()
@@ -272,12 +272,12 @@ impl RefreshHub {
         self.gate.ask(source);
     }
 
-    pub(crate) fn keystroke(&self, source: &ResultSource) -> KeystrokeSearch {
+    pub(super) fn keystroke(&self, source: &ResultSource) -> KeystrokeSearch {
         self.gate.keystroke(source)
     }
 
     /// The generation and sink of the search on screen.
-    pub(crate) fn active(&self) -> Option<(SearchGeneration, Arc<dyn ResultSink>)> {
+    pub(super) fn active(&self) -> Option<(SearchGeneration, Arc<dyn ResultSink>)> {
         self.lock()
             .as_ref()
             .map(|active| (active.generation, Arc::clone(&active.sink)))
@@ -317,7 +317,7 @@ impl GadgetHost {
     /// Asks `source` again for the search on screen and sends the answer
     /// as `Refreshed`. Dropped when the source was not asked in that
     /// search, its gadget is off, or the search has moved on.
-    pub(crate) async fn refresh_run(&self, source: &ResultSource) {
+    pub(super) async fn refresh_run(&self, source: &ResultSource) {
         match source {
             ResultSource::Gadget { id } => self.refresh_gadget(id).await,
             ResultSource::Catalog => self.refresh_catalogs().await,

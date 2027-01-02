@@ -5,10 +5,10 @@
 //! Whether a gadget runs: its start, its switch, what follows a crash and
 //! the quit of the app.
 
-pub(crate) mod crash;
-pub(crate) mod quit;
+mod crash;
+mod quit;
 mod slot;
-pub(crate) mod start_stop;
+mod start_stop;
 
 pub(crate) use slot::{
     BundledDevIds, GadgetSlot, SlotChange, SlotLinks, build_slot, find_dispatch_target,

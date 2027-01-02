@@ -120,7 +120,7 @@ enum ShortcutTarget {
 
 /// Name Settings gives the launcher shortcut; shown when a gadget
 /// shortcut collides with it.
-pub(crate) const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
+const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 
 /// What `register_all_shortcuts` reports to the reactor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,7 +382,7 @@ impl GadgetHost {
 /// tasks. After a registration the host did not answer, one more runs
 /// without a signal, since the unanswered one may have been applied
 /// after all. That retry is not retried; the next signal starts over.
-pub(crate) async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
+async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
     let mut retry_pending = false;
     loop {
         if !retry_pending && signals.recv().await.is_none() {

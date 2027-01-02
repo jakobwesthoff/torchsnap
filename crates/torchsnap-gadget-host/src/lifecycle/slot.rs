@@ -75,14 +75,14 @@ pub(crate) struct GadgetSlot {
     /// this gadget. Both `enabled.<id>` changes and
     /// `gadgets.<id>.*` changes queue here, keyed by their kind, and
     /// `apply_queued` drains them all with one handler.
-    pub(crate) dispatcher: CoalescingDispatcher<SlotChange>,
+    dispatcher: CoalescingDispatcher<SlotChange>,
 
     /// What is wrong with each gadget. The slot holds the store so the
     /// handler does not depend on which caller drains the dispatcher.
-    pub(crate) status: Arc<GadgetStatusStore>,
+    status: Arc<GadgetStatusStore>,
 
     /// Wakes the host's shortcut reactor after a switch change.
-    pub(crate) shortcut_signal: mpsc::Sender<()>,
+    shortcut_signal: mpsc::Sender<()>,
 
     /// Whether the gadget's `enable()` returned and no `disable()` or crash
     /// followed. `enabled` only says it is meant to run, and is already
@@ -94,7 +94,7 @@ pub(crate) struct GadgetSlot {
     /// `running` says, since a start the crash hit may set it afterwards. A
     /// change of the switch that finds the gadget not running clears it, as
     /// the switch then decides what runs.
-    pub(crate) restart_due: Arc<AtomicBool>,
+    restart_due: Arc<AtomicBool>,
 
     /// The crashes that count towards turning the gadget off.
     crashes: Arc<CrashLimit>,
@@ -113,15 +113,15 @@ pub(crate) struct GadgetSlot {
     /// Held for the whole of every change delivered to the gadget, an
     /// `enable()` included, and by the exit of the app, so a `disable()`
     /// never overlaps an `enable()` and the exit waits for one in flight.
-    pub(crate) lifecycle: std::sync::Mutex<()>,
+    pub(super) lifecycle: std::sync::Mutex<()>,
 
     /// Set once the app exits: changes that arrive from then on are
     /// dropped, and a crash is no longer recorded.
-    pub(crate) shutting_down: Arc<AtomicBool>,
+    pub(super) shutting_down: Arc<AtomicBool>,
 
     /// Where a panic of the host in a call of the gadget that handles a
     /// setting is recorded.
-    pub(crate) console: Log,
+    pub(super) console: Log,
 
     /// The ids of `gadgets/bundled.toml`, for [`GadgetSlot::is_bundled`].
     bundled_dev_ids: BundledDevIds,

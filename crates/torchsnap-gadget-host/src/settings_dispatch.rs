@@ -138,7 +138,7 @@ impl GadgetHost {
 
     /// [`Self::apply_setting_change`] without the wait: the change is
     /// applied on the blocking pool.
-    pub(crate) fn queue_setting_change(self: &Arc<Self>, key: &str, value: serde_json::Value) {
+    fn queue_setting_change(self: &Arc<Self>, key: &str, value: serde_json::Value) {
         if let Some((index, change)) = slot_change(&self.slots, key) {
             self.queue_change(index, change, value);
         }
@@ -148,7 +148,7 @@ impl GadgetHost {
 /// The gadget id a settings key belongs to and what it changes there;
 /// `None` for keys outside the gadget namespaces and for keys whose id
 /// breaks the id rule, which no gadget holds.
-pub(crate) fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
+fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
     let (gadget_id, kind) = parse_gadget_key(key)?;
     let change = match kind {
         GadgetKey::Enabled => SlotChange::Enabled,
@@ -167,7 +167,7 @@ fn slot_change(slots: &[GadgetSlot], key: &str) -> Option<(usize, SlotChange)> {
 
 /// Hand a settings change to the slot of the gadget its key belongs
 /// to and apply it there.
-pub(crate) fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
+fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
     if let Some((index, change)) = slot_change(slots, key) {
         slots[index].submit(change, value);
     }

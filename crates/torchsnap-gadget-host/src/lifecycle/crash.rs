@@ -25,19 +25,19 @@ const CRASH_WINDOW: Duration = Duration::from_secs(60 * 60);
 
 /// What follows a crash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AfterCrash {
+enum AfterCrash {
     Restart,
     TurnOff,
 }
 
 /// The crashes of one gadget in the last hour.
-pub(crate) struct CrashLimit {
+pub(super) struct CrashLimit {
     clock: Arc<dyn Clock>,
     recent: Mutex<Vec<Instant>>,
 }
 
 impl CrashLimit {
-    pub(crate) fn new(clock: Arc<dyn Clock>) -> Self {
+    pub(super) fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             clock,
             recent: Mutex::default(),
@@ -45,7 +45,7 @@ impl CrashLimit {
     }
 
     /// Record a crash and say what follows it.
-    pub(crate) fn record_crash(&self) -> AfterCrash {
+    fn record_crash(&self) -> AfterCrash {
         let now = self.clock.now();
         let mut recent = self.lock();
         recent.retain(|crash| now.saturating_duration_since(*crash) < CRASH_WINDOW);
@@ -58,7 +58,7 @@ impl CrashLimit {
     }
 
     /// Start the count at zero.
-    pub(crate) fn reset(&self) {
+    pub(super) fn reset(&self) {
         self.lock().clear();
     }
 
@@ -68,13 +68,13 @@ impl CrashLimit {
 }
 
 /// What of a slot the crash hook reads and sets.
-pub(crate) struct CrashHookState {
-    pub(crate) enabled: Arc<AtomicBool>,
-    pub(crate) running: Arc<AtomicBool>,
-    pub(crate) shutting_down: Arc<AtomicBool>,
-    pub(crate) restart_due: Arc<AtomicBool>,
-    pub(crate) crashes: Arc<CrashLimit>,
-    pub(crate) restarts: mpsc::UnboundedSender<GadgetId>,
+pub(super) struct CrashHookState {
+    pub(super) enabled: Arc<AtomicBool>,
+    pub(super) running: Arc<AtomicBool>,
+    pub(super) shutting_down: Arc<AtomicBool>,
+    pub(super) restart_due: Arc<AtomicBool>,
+    pub(super) crashes: Arc<CrashLimit>,
+    pub(super) restarts: mpsc::UnboundedSender<GadgetId>,
 }
 
 /// What the host does when the gadget `id` reports that it crashed and
@@ -88,7 +88,7 @@ pub(crate) struct CrashHookState {
 ///
 /// A gadget the user turned off meanwhile is already off: it crashed
 /// while being switched off, and nothing is recorded.
-pub(crate) fn crash_hook(
+pub(super) fn crash_hook(
     id: GadgetId,
     state: CrashHookState,
     status: Arc<GadgetStatusStore>,

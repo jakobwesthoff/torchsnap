@@ -44,7 +44,7 @@ impl GadgetHost {
     /// entry's texts are its title and its keywords: each scores on its
     /// own and the best wins; when none holds every word of the query,
     /// the texts joined score once more.
-    pub(crate) fn search_catalogs_static(
+    fn search_catalogs_static(
         console: &Log,
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,

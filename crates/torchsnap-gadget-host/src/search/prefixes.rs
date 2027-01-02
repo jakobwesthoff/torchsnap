@@ -71,7 +71,7 @@ pub(crate) fn find_prefix_match<'a>(
 }
 
 /// Where `query` goes.
-pub(crate) fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
+pub(super) fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
     match best_prefix(slots, query) {
         None => Route::Plain,
         Some((owner, prefix, PrefixTarget::Search)) => Route::Search {
@@ -145,7 +145,7 @@ fn prefix_owners(
 
 /// The prefixes the gadget `id` claims while it runs, its search prefixes
 /// first, each with the gadget that owns it instead when this one lost it.
-pub(crate) fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
+fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
     let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
         return Vec::new();
     };

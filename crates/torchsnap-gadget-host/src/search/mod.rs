@@ -9,7 +9,7 @@ mod entry_store;
 mod inline_view;
 pub(crate) mod prefixes;
 mod refresh;
-pub(crate) mod run;
+mod run;
 
 pub(crate) use entry_store::{EntryStore, InlineUnresolved, Unresolved};
 pub(crate) use inline_view::InlineState;

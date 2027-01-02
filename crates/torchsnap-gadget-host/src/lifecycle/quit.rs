@@ -11,8 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// How long a quitting app waits for the calls gadgets still run before it
 /// cuts them: the time every gadget has to tear down, however it is turned
 /// off.
-pub(crate) const QUIT_TIMEOUT: std::time::Duration =
-    torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
+const QUIT_TIMEOUT: std::time::Duration = torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
 
 impl GadgetHost {
     /// Disable all gadgets during app exit.
@@ -31,13 +30,13 @@ impl GadgetHost {
 /// A panic in a call of one gadget, which only a bug of the host can cause,
 /// is caught and recorded, and the quit goes on with the rest: left to
 /// unwind, it would skip the `disable()` of every gadget after it.
-pub(crate) fn disable_slots(slots: &[GadgetSlot]) {
+pub(super) fn disable_slots(slots: &[GadgetSlot]) {
     disable_slots_within(slots, QUIT_TIMEOUT);
 }
 
 /// `disable_slots` with `quit_wait` as the time the calls still running get
 /// before they are cut.
-pub(crate) fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
+fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     for slot in slots {
         slot.shutting_down.store(true, Ordering::SeqCst);
     }

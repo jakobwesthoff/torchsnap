@@ -30,11 +30,7 @@ use torchsnap_gadget_services::images::image_pool::ImagePool;
 /// gadget is still meant to run. While `enable()` runs, only the crash
 /// hook clears `active`, as a change of the user waits for the
 /// `lifecycle` lock that the start holds.
-pub(super) fn enable_gadget(
-    gadget: &dyn Gadget,
-    active: &AtomicBool,
-    status: &GadgetStatusStore,
-) -> bool {
+fn enable_gadget(gadget: &dyn Gadget, active: &AtomicBool, status: &GadgetStatusStore) -> bool {
     let id = gadget.id();
     status.starting(id);
 
@@ -67,7 +63,7 @@ fn shown_reason(error: &anyhow::Error) -> String {
 /// `active` set, so `running` may come out set for an instance that is
 /// gone; the slot's `restart_due` says so. Returns whether `enable()`
 /// failed.
-pub(crate) fn start_gadget(
+pub(super) fn start_gadget(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -106,7 +102,7 @@ fn start_with(
 
 /// [`start_gadget`] for a gadget that did not run: it starts without what
 /// an earlier run left to say and with its places in the image pool free.
-pub(crate) fn start_anew(
+pub(super) fn start_anew(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -128,7 +124,7 @@ pub(crate) fn start_anew(
 /// it started. Turning a crashed gadget on drops the note of its crash, and
 /// a gadget that starts or stops starts over without the problems it
 /// reported.
-pub(crate) fn apply_enabled_setting(
+pub(super) fn apply_enabled_setting(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     running: &AtomicBool,
@@ -167,7 +163,7 @@ fn retry_allowed(stored: Option<&serde_json::Value>) -> anyhow::Result<()> {
 /// the gadget off between the first read and the dispatch, the `true`
 /// dispatched here would otherwise leave a gadget running whose switch
 /// is off.
-pub(crate) fn retry_with(
+fn retry_with(
     stored: impl Fn() -> Option<serde_json::Value>,
     dispatch: impl Fn(bool),
 ) -> anyhow::Result<()> {

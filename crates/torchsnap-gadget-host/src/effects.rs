@@ -36,8 +36,8 @@ const LAUNCHER_DOES_ONE_THING: &str = "the launcher opens the first view or show
 /// Does what the effects of a gadget's calls ask for.
 pub(crate) struct EffectHandler {
     pub(crate) shell: Arc<dyn ShellServices>,
-    pub(crate) status: Arc<GadgetStatusStore>,
-    pub(crate) refresh: Arc<RefreshHub>,
+    status: Arc<GadgetStatusStore>,
+    refresh: Arc<RefreshHub>,
     pub(crate) console: Log,
 }
 

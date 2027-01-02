@@ -203,7 +203,7 @@ impl GadgetHost {
 /// a key with one of the gadget's rows. Only a view that asks for it
 /// records, only an item's action counts, and opening its settings
 /// inspects the item rather than using it.
-pub(crate) fn view_frecency_key(
+fn view_frecency_key(
     activated: &torchsnap_gadget_services::host_api::views::Activated,
     slot: Slot,
     records: bool,

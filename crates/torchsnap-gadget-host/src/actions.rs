@@ -162,7 +162,7 @@ impl GadgetHost {
 /// `view:` belongs to the items of views, which are recorded as
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
-pub(crate) fn records_use(item_id: &ItemId) -> bool {
+fn records_use(item_id: &ItemId) -> bool {
     !torchsnap_gadget_services::host_api::frecency::is_view_item(item_id.as_str())
 }
 
@@ -171,7 +171,7 @@ pub(crate) fn records_use(item_id: &ItemId) -> bool {
 /// the command, so a use counts even when the action fails. An
 /// unresolved action ran nothing, and opening an entry's settings
 /// inspects it rather than using it, so neither is recorded.
-pub(crate) fn resolve_and_record_use(
+fn resolve_and_record_use(
     store: &EntryStore,
     frecency: &FrecencyStore,
     entry: &EntryRef,

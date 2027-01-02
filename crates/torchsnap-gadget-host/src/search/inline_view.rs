@@ -75,10 +75,7 @@ pub(crate) struct InlineState {
 
 impl GadgetHost {
     #[cfg(test)]
-    pub(crate) fn set_notes_clock(
-        &mut self,
-        clock: Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>,
-    ) {
+    fn set_notes_clock(&mut self, clock: Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>) {
         self.notes = GadgetNotes::new(clock);
     }
 
@@ -107,7 +104,7 @@ impl GadgetHost {
     /// must reach the launcher in that order, or the launcher shows a view
     /// the host no longer holds. The sink is a channel send that does not
     /// wait.
-    pub(crate) fn update_inline(
+    pub(super) fn update_inline(
         &self,
         generation: SearchGeneration,
         source: &GadgetId,
@@ -180,7 +177,7 @@ impl GadgetHost {
     /// `gadget_id` stopped running: its offer leaves the search on screen,
     /// and the launcher hears about the winner that follows, as after a
     /// refresh, since no key press changed it.
-    pub(crate) fn withdraw_inline(&self, gadget_id: &GadgetId) {
+    pub(super) fn withdraw_inline(&self, gadget_id: &GadgetId) {
         let Some((generation, sink)) = self.refresh.active() else {
             return;
         };

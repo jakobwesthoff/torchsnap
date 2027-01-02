@@ -352,10 +352,7 @@ pub(super) fn call_in_search<T>(
 
 /// The rows of a `GadgetResponse`, each tagged with the gadget that
 /// answered.
-pub(crate) fn process_gadget_response(
-    response: GadgetResponse,
-    source: &GadgetId,
-) -> Vec<SourcedEntry> {
+fn process_gadget_response(response: GadgetResponse, source: &GadgetId) -> Vec<SourcedEntry> {
     response
         .results
         .unwrap_or_default()
