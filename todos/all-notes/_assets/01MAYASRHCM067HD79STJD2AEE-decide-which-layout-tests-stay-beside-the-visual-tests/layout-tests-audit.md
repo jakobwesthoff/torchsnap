@@ -26,7 +26,7 @@ How sure: each test was read in a compacted form and judged by hand. Reference P
 
 | File | A | B | C | D | A lines |
 |---|---|---|---|---|---|
-| torchsnap-app/src/windows/launcher/components/launcher_footer_tests.rs | 0 | 2 | 0 | 1 | 0 |
+| torchsnap-app/src/windows/launcher/footer_tests.rs | 0 | 2 | 0 | 1 | 0 |
 | torchsnap-app/src/windows/launcher/components/launcher_notice_tests.rs | 3 | 0 | 0 | 0 | 30 |
 | torchsnap-app/src/components/shortcut_section_tests.rs | 0 | 2 | 1 | 5 | 0 |
 | torchsnap-app/src/windows/console/view_tests.rs | 21 | 16 | 2 | 68 | 443 |
@@ -252,8 +252,8 @@ New pictures that would each take over several of these:
 
 | Test (file:line) | State no picture shows |
 |---|---|
-| `torchsnap-app/windows/launcher/components/launcher_footer_tests.rs:44` `the_hints_of_an_entry_stand_under_the_footers_name` | footer with exactly one hint |
-| `torchsnap-app/windows/launcher/components/launcher_footer_tests.rs:75` `six_long_hints_stay_on_one_line_and_end_in_a_more_hint` | six long hints |
+| `torchsnap-app/windows/launcher/footer_tests.rs:44` `the_hints_of_an_entry_stand_under_the_footers_name` | footer with exactly one hint |
+| `torchsnap-app/windows/launcher/footer_tests.rs:75` `six_long_hints_stay_on_one_line_and_end_in_a_more_hint` | six long hints |
 | `torchsnap-app/components/shortcut_section_tests.rs:322` `a_missing_shortcut_shows_its_note_and_no_blank_cap` | missing shortcut: note, no cap |
 | `torchsnap-app/components/shortcut_section_tests.rs:353` `a_label_is_drawn` | a labelled shortcut row in the shortcut section |
 | `torchsnap-app/windows/console/view_tests.rs:157` `a_gap_marker_in_the_list_leaves_the_last_row_inside_the_list` | gap marker + followed tail (no reference has a gap row) |

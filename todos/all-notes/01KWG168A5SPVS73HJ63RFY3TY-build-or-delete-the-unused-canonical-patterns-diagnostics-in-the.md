@@ -11,14 +11,14 @@ tags: [capabilities]
 
 ## Problem
 `FsAllowlist` carries a `canonical_patterns: Vec<String>` field
-whose doc comment says it is "retained only for diagnostics
+whose doc comment says it is retained "for diagnostics
 (e.g. logging which patterns a denied request was checked
-against)" (`FsAllowlist` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`).
-The field is `#[allow(dead_code)]`. Its only readers are test code: the
+against)" and for a check of the tests (`FsAllowlist` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`).
+Outside tests the field is marked `expect(dead_code)`. Its only readers are test code: the
 test-support-only helper `FilesystemCap::below_root` (`#[cfg(any(test,
 feature = "test-support"))]`, which checks every pattern lies below the
 test root) and one test asserting it is non-empty. No production code
-reads it. Checked in the code on 2026-12-05. Deleting the field means moving the
+reads it. Checked in the code on 2027-01-02. Deleting the field means moving the
 check of `below_root` to another form of the patterns.
 
 The diagnostics the comment describes were never built: a denied
@@ -47,5 +47,4 @@ claim. Building them means a debug record of the compiled
 or with the console on), not text in the error the gadget gets back,
 and without the requested path, for the privacy reason above. That is
 genuinely useful for gadget development and the data is already there.
-Either way the `#[allow(dead_code)]` goes, which the project's rule
-against silencing lints asks for anyway.
+Either way the attribute goes.

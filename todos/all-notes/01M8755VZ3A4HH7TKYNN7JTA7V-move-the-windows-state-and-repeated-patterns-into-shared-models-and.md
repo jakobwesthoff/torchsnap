@@ -36,8 +36,7 @@ understandability and cleanliness first, then by size.
   gone.
 - Update on `Label`; its notes cache lives in `UpdateModel`.
 - Of the window shell, only what two or more windows share is extracted:
-  `FocusCycling::focus_cycling` (update, welcome, console, settings) and
-  `shell::spec::centered_options` (update, console). Bindings, services
+  `FocusCycling::focus_cycling` (update, welcome, console, settings). Bindings, services
   and init differ per window and stay there.
 - Later (checked 2026-12-01): the gadget view code is split into separate files and lives under
   `crates/torchsnap-app/src/windows/launcher/gadget_view/` (`opened_view.rs`, `stack.rs`
