@@ -25,8 +25,8 @@ use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::host::{HostError, HostLaunchable};
 use torchsnap_gadget_services::images::icons::{IconCache, TemplateIcon, source_changed_at};
 use torchsnap_platform::{
-    AppDiscovery, AppLauncher, IconImage, Icons, OpenLimit, Platform, PlatformResult, SettingsPane,
-    SystemSettings,
+    AppDiscovery, AppLauncher, DiscoveredApp, IconImage, Icons, OpenLimit, Platform,
+    PlatformResult, SettingsPane, SystemSettings,
 };
 use torchsnap_storage::StorageKey;
 use torchsnap_ui_kit::text::is_blank;
@@ -230,18 +230,24 @@ impl PlatformLaunchables {
                 .applications()?
                 .into_iter()
                 .map(|app| {
-                    let key = icon_key(&app.path.display().to_string(), theme);
+                    let DiscoveredApp {
+                        id,
+                        name,
+                        path,
+                        keywords,
+                    } = app;
+                    let key = icon_key(&path.display().to_string(), theme);
                     Found {
                         launchable: HostLaunchable {
-                            id: launchable_id(&app.id),
-                            name: app.name,
-                            keywords: app.keywords,
-                            path: Some(app.path.to_string_lossy().into_owned()),
+                            id: launchable_id(&id),
+                            name,
+                            keywords,
+                            path: Some(path.to_string_lossy().into_owned()),
                             icon: key.to_string(),
                         },
-                        target: Target::Application(app.path.clone()),
-                        icon_source_changed_at: source_changed_at(&app.path),
-                        icon_source: app.path,
+                        target: Target::Application(path.clone()),
+                        icon_source_changed_at: source_changed_at(&path),
+                        icon_source: path,
                         icon_key: key,
                     }
                 })
@@ -251,17 +257,24 @@ impl PlatformLaunchables {
                 .panes()?
                 .into_iter()
                 .map(|pane| {
-                    let key = icon_key(&pane.id, theme);
+                    let target = Target::SettingsPane(pane.clone());
+                    let SettingsPane {
+                        id,
+                        name,
+                        keywords,
+                        icon_source,
+                    } = pane;
+                    let key = icon_key(&id, theme);
                     Found {
                         launchable: HostLaunchable {
-                            id: launchable_id(&pane.id),
-                            name: pane.name.clone(),
-                            keywords: pane.keywords.clone(),
+                            id: launchable_id(&id),
+                            name,
+                            keywords,
                             path: None,
                             icon: key.to_string(),
                         },
-                        icon_source: pane.icon_source.clone(),
-                        target: Target::SettingsPane(pane),
+                        icon_source,
+                        target,
                         icon_key: key,
                         // System icons don't change between OS updates.
                         icon_source_changed_at: None,
