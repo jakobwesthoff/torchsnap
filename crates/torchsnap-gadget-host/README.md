@@ -11,7 +11,7 @@ about their settings.
 The host knows a gadget only through the `Gadget` trait of
 `torchsnap_gadget_services::host_api`. A gadget arrives as a
 `WasmGadgetBridge` from `torchsnap-gadget-runtime`. `load_gadgets` in
-`gadget_loader` registers the gadgets it finds in the gadget directories.
+`loading/` registers the gadgets it finds in the gadget directories.
 Those are the directory that ships with the app, the checkout's
 `gadgets/` in debug builds and the user's own gadget directory.
 
@@ -22,7 +22,7 @@ host, which [the gadget host's docs](../../docs/gadget-host.md) describe.
 
 The app builds one `GadgetHost` at start and shares it as
 `Arc<GadgetHost>`, without a lock. Once all gadgets are registered,
-`initialize_and_start` writes the settings defaults of every gadget, and
+`initialize` writes the settings defaults of every gadget, and
 `start_gadgets` starts the enabled ones in parallel on the blocking pool.
 A gadget that fails to start is kept with its error, so Settings can show
 it. The `enabled.<id>` setting turns a gadget on and off. A gadget that
@@ -44,12 +44,21 @@ the global shortcuts again when a change affects one.
 
 ## Making a change
 
-To change how gadgets are found or registered, start in
-`src/gadget_loader.rs`. To change how a gadget starts, stops or retries
-a failed start, look at `src/lifecycle.rs`. How often a crashed gadget is
-started again is set in `src/restart.rs`. Search, actions and views
-live on `GadgetHost` in `src/lib.rs`. To change what the host does with the
-effects a gadget answers with, look at `src/effects.rs`.
+The code is split by subject, and the name of a file tells you what it
+does. `src/gadget_host.rs` holds the `GadgetHost` itself: how it's built,
+how a gadget is registered and how the gadgets start at launch.
+
+To change how gadgets are found or loaded, start in `src/loading/`. To
+change how a gadget starts, stops or retries a failed start, look at
+`src/lifecycle/`, where `crash.rs` also sets how often a crashed gadget is
+started again. Only the code in `lifecycle/` changes whether a gadget
+runs.
+
+Everything about a search is in `src/search/`, and setting changes are in
+`src/settings_dispatch.rs`. To change what the host does with the effects
+a gadget answers with, look at `src/effects.rs`. Actions, views, settings
+page calls and shortcuts have files of their own too, such as
+`src/actions.rs`.
 
 To try the host without a window, run the headless example. It wires the
 same pieces the app does and answers one query on the command line.
@@ -66,6 +75,9 @@ target/debug/examples/headless --data-dir /tmp/headless Settings
 `just test-unit torchsnap-gadget-host` runs the unit tests. They drive
 the host with fake gadgets and with fixture gadgets from
 `torchsnap-gadget-runtime`, which they compile in the test's own process.
+A test stands beside the code it covers. What several tests share is in
+`src/test_support/`, and the tests that need the built gadgets are in
+`src/built_gadget_tests/`.
 Two of the test files pin texts that gadget authors read:
 `src/error_texts.rs` and `src/page_error_texts.rs` hold the full text of
 every manifest and settings page error, so a change of the error types

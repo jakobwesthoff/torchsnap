@@ -398,7 +398,8 @@ does not block them later.
 
 - Host capabilities reach WASM gadgets only through WIT interfaces. Adding
   one touches the WIT file, `wasm/runtime/host/`, `caps/`, the manifest
-  permission parser, `wasm/bridge.rs`, `crates/torchsnap-gadget-host/src/lib.rs`,
+  permission parser, `wasm/bridge.rs`,
+  `crates/torchsnap-gadget-host/src/capabilities.rs`,
   `wasm/interface_gate.rs`, the SDK, test fixtures,
   the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/) and an ADR (ADR 0019 calls each new WIT
   interface "an ADR-worthy decision"). A WIT `resource` with host-side

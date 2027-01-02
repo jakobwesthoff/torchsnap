@@ -21,14 +21,14 @@ it through a `WasmGadgetBridge`, which implements the `Gadget` trait of
 `torchsnap_gadget_services::host_api`.
 
 The host keeps each gadget in a slot, a `GadgetSlot` in the host's
-`lib.rs`. The slot holds the gadget and a flag that says whether the host
+`lifecycle/slot.rs`. The slot holds the gadget and a flag that says whether the host
 uses it. It also holds a queue of changes for the gadget, such as its start
 or a new setting value, and hands them over one at a time. Most sections
 below come back to the slot, starting with how the slots get filled.
 
 ## Where gadgets come from
 
-At startup, `gadget_loader.rs` fills the slots. It looks for gadgets in up
+At startup, `loading/loader.rs` fills the slots. It looks for gadgets in up
 to three directories, in this order:
 
 1. The gadgets that ship with the app, in the app's resource directory.
@@ -39,8 +39,8 @@ A gadget comes either as a `.torchsnap` archive or as a plain
 directory. When one directory holds both forms under the same name, only
 one of them loads. In the app's and the user's directory the archive wins.
 In the checkout the directory wins, since it's the working copy that
-`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-host`
-has these rules.
+`just build-gadget` writes. `loading/discovery.rs` in
+`torchsnap-gadget-host` has these rules.
 
 Two directories can also offer the same gadget id. The earlier directory
 owns the id, even when its copy fails to load. Settings then shows the
@@ -203,7 +203,7 @@ how WebAssembly ends a call after an error it can't go on from, such as a
 panic. The gadget's instance, its running copy with its memory, is gone then.
 The host starts the gadget again, so a fault that happens once costs the user
 little. It does so at most three times within an hour, counted by `CrashLimit`
-in `restart.rs`. The launcher notice and the gadget's status don't report such
+in `lifecycle/crash.rs`. The launcher notice and the gadget's status don't report such
 a crash, and the gadget stays active, so its shortcuts stay registered.
 
 The host learns of the crash through a callback, the crash hook. It may run
@@ -229,7 +229,7 @@ that puts **Quit Torchsnap** into the launcher. The `always_on` list in
 `gadgets/bundled.toml` names them. The ids of that list are bundled ids, so
 a gadget of the user's can't take the place of one.
 
-The loader hands the list to the host, and `initialize_and_start` switches
+The loader hands the list to the host, and `initialize` switches
 these gadgets on, also when the settings hold them as off. Settings shows
 **Always on** where the switch and the source badge of other gadgets are.
 
@@ -469,7 +469,7 @@ for nothing. The host matches every catalog against the query again. A
 search behind a prefix and an empty query match no catalog, so a publish
 changes nothing on screen then.
 
-`search_refresh.rs` keeps the refreshes from flooding the launcher:
+`search/refresh.rs` keeps the refreshes from flooding the launcher:
 
 - A source is asked at most once every 250 ms (`REFRESH_WINDOW`). An ask
   inside that window runs once, when the window ends.
@@ -801,7 +801,7 @@ that miss it.
 
 ## Further reading
 
-- The module comment of `search_refresh.rs` explains the refresh rules in
+- The module comment of `search/refresh.rs` explains the refresh rules in
   more detail.
 - [crates/torchsnap-gadget-runtime/README.md](../crates/torchsnap-gadget-runtime/README.md)
   covers the bridge, the lane and the limits of a gadget's calls.

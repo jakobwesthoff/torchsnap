@@ -404,14 +404,14 @@ the crate that runs the step.
 
 | Step | Where |
 |------|-------|
-| 1 | `start` in the app's `adapters/core.rs` calls `load_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
-| 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build the gadget's capabilities. |
-| 3 | `gadget_loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
+| 1 | `start` in the app's `adapters/core.rs` calls `load_gadgets` in `loading/loader.rs` of `torchsnap-gadget-host`. |
+| 2 | `register_with_caps` in `gadget_host.rs` and `build_provisioned_caps` in `capabilities.rs` build the gadget's capabilities. |
+| 3 | `loading/loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
 | 4 | `open_database` in `bridge/start.rs` calls `SqlStorageCap::open_cut_by`. |
 | 5 | `GuestDatabase::open` in `guest_sql/mod.rs` runs the migrations and keeps the connection on a worker thread. |
 | 6 | `start_search` in `windows/launcher/mod.rs`. |
 | 7 | `CoreLauncher::search` in `adapters/launcher.rs` begins the search and runs it on the runtime of `torchsnap-base`. |
-| 8 | `GadgetHost::run_search` in `lib.rs` asks every gadget on a blocking thread of its own and drops the answers of an older search. |
+| 8 | `GadgetHost::run_search` in `search/run.rs` asks every gadget on a blocking thread of its own and drops the answers of an older search. |
 | 9 | `search` belongs to the `Gadget` trait, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
 | 10 | `WasmGadgetInstance::search` in `runtime/instance.rs`, on wasmtime. |
 | 11 | The `sql-storage` host import in `runtime/host/sql.rs` of `torchsnap-gadget-runtime`. |
