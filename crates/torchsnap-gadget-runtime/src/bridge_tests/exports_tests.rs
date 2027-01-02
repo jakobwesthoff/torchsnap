@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::runtime::lane::{Event, Queued};
+use torchsnap_base::console::testing::collecting_console;
 
 /// A settings page of one section that holds `item`.
 fn page_of(
@@ -103,7 +104,8 @@ fn enable_refuses_settings_stats_or_actions_the_component_cannot_answer() {
     };
     for item in [stats, action] {
         let page = page_of(item.clone());
-        let bridge = bridge_with_manifest("lifecycle-only-gadget", |manifest| {
+        let (context, collector) = collecting_console();
+        let bridge = bridge_with_manifest_in("lifecycle-only-gadget", context, |manifest| {
             manifest.settings_page = Some(page);
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
@@ -112,6 +114,14 @@ fn enable_refuses_settings_stats_or_actions_the_component_cannot_answer() {
             message.contains(&wit_name("gadget-events"))
                 && message.contains("settings page stats or action items"),
             "{item:?}: {message}"
+        );
+        assert_eq!(
+            host_errors(&collector),
+            [(
+                "gadget.enable".to_owned(),
+                format!("Could not start the gadget: {message}")
+            )],
+            "{item:?}"
         );
         assert!(!bridge.instance_is_some(), "{item:?}");
     }

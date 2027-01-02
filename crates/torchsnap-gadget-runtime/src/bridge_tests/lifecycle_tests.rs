@@ -144,15 +144,25 @@ fn the_effects_held_from_start_arrive_with_the_first_update() {
 
 #[test]
 fn each_way_a_start_fails_writes_one_error_with_its_cause() {
+    // Each cause is text the record's fixed words and the host's contexts do
+    // not hold, so a record without its cause does not match.
     for (fixture, target, cause) in [
-        ("failing-enable-gadget", "gadget.enable", "enable"),
-        ("describe-trap-gadget", "gadget.describe", "describe"),
+        (
+            "failing-enable-gadget",
+            "gadget.enable",
+            "enable() intentionally fails",
+        ),
+        ("describe-trap-gadget", "gadget.describe", "unreachable"),
         (
             "first-update-fails-gadget",
             "gadget.update",
-            "intentionally fails",
+            "update() intentionally fails",
         ),
-        ("bad-prefix-gadget", "gadget.enable", "prefix"),
+        (
+            "bad-prefix-gadget",
+            "gadget.enable",
+            "the prefix `bad` starts and ends with a letter or digit",
+        ),
         ("bad-views-gadget", "gadget.enable", "`twin` is used twice"),
     ] {
         let (bridge, collector) = test_bridge_collecting(fixture);
@@ -417,7 +427,7 @@ api = "0.19"
 
 #[test]
 fn a_second_start_of_an_instance_is_an_error() {
-    let bridge = test_bridge("minimal-gadget").expect("bridge construction");
+    let (bridge, collector) = test_bridge_collecting("minimal-gadget");
 
     let first = bridge.start_instance().expect("first start");
     assert!(bridge.instance_is_some());
@@ -427,6 +437,14 @@ fn a_second_start_of_an_instance_is_an_error() {
     assert!(
         format!("{error:#}").contains("has an instance already"),
         "{error:#}"
+    );
+    assert_eq!(
+        host_errors(&collector),
+        [(
+            "gadget.enable".to_owned(),
+            "Could not start the gadget: the gadget `minimal-gadget` has an instance already"
+                .to_owned()
+        )]
     );
     let kept = bridge.slot.current_instance().expect("the first instance");
     assert!(Arc::ptr_eq(&first, &kept), "the first instance stays");

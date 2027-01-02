@@ -283,7 +283,10 @@ pub(super) fn guest_disables(collector: &torchsnap_base::console::Collector) -> 
     collector
         .records()
         .iter()
-        .filter(|record| record.message.contains("isabled"))
+        .filter(|record| {
+            record.message.contains("isabled")
+                || record.message.starts_with("Could not disable the gadget")
+        })
         .count()
 }
 
@@ -374,6 +377,15 @@ pub(super) fn bridge_with_manifest(
     fixture: &str,
     edit: impl FnOnce(&mut Manifest),
 ) -> WasmGadgetBridge {
+    bridge_with_manifest_in(fixture, quiet_console(), edit)
+}
+
+/// [`bridge_with_manifest`] whose records go to `console`.
+pub(super) fn bridge_with_manifest_in(
+    fixture: &str,
+    console: Log,
+    edit: impl FnOnce(&mut Manifest),
+) -> WasmGadgetBridge {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -383,7 +395,7 @@ pub(super) fn bridge_with_manifest(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        unheard_links(&source, quiet_console()),
+        unheard_links(&source, console),
         source,
         compile_cache,
         test_caps(),
