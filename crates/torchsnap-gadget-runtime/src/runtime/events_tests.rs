@@ -7,7 +7,7 @@
 //
 // The hand-written fixtures implement the interfaces of the shared world
 // one by one. Their `update` runs the code of the interface that matches
-// each case, so a case answers as the old call did. These tests drive
+// each case. These tests drive
 // `update` directly with the cases the host's lane sends.
 // =========================================================
 

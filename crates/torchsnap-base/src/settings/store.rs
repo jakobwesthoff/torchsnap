@@ -7,9 +7,9 @@
 //
 // The key-value store behind `settings.json`. `FileSettingsStore` reads
 // and writes one flat JSON object whose keys are dotted names
-// (`control_channel.enabled`, `gadgets.<id>.<key>`). The Tauri app
+// (`control_channel.enabled`, `gadgets.<id>.<key>`). Releases up to 0.16
 // wrote the same shape with camelCase key names; `migrations` renames
-// them while the file is read, so its profile carries over.
+// them while the file is read, so their profile carries over.
 // =========================================================
 
 use std::collections::BTreeMap;

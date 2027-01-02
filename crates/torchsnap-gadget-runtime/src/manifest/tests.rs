@@ -710,8 +710,7 @@ fn the_template_shows_a_settings_page() {
 }
 
 /// The gadgets in the repository are what authors copy, so none of
-/// them shows the `frontend` tables or folder of the React views
-/// (ADR 35).
+/// them has a `frontend` table or folder (ADR 35).
 #[test]
 fn no_gadget_in_the_repository_has_a_frontend() {
     let gadgets_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");

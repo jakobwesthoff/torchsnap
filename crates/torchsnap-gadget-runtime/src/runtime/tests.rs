@@ -723,7 +723,7 @@ async fn website_metadata_invalid_domain_returns_invalid_domain_error() {
 // `DirectorySource` stashed on `gadget_source`. They cover
 // each variant of `AssetsError` plus the happy paths for
 // both `read` and `exists`. The fixture-driven integration
-// tests (step 1f) exercise the same paths through a real
+// tests exercise the same paths through a real
 // WASM guest call.
 // =========================================================
 

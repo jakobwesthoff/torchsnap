@@ -192,7 +192,7 @@ impl Slider {
     }
 }
 
-/// The fixed size of the track's rail, as `h-1.5` of the web build.
+/// The fixed size of the track's rail.
 const RAIL_HEIGHT: f32 = 6.0;
 
 /// The least width of the value text, so the track does not jump while

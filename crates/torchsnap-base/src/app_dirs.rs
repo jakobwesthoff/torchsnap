@@ -5,11 +5,11 @@
 // =========================================================
 // Application directories
 //
-// Where the app keeps its files, as one value. On macOS the data and cache directories resolve as
-// Tauri's resolver does for the same bundle identifier, so a build
-// finds the profile of the Tauri build: `settings.json`,
-// the databases and user gadgets. On Linux every directory is the XDG
-// one the `dirs` crate names.
+// Where the app keeps its files, as one value. On macOS the data and cache
+// directories are the ones releases up to 0.16 used, Tauri's directories for
+// the bundle identifier, so their profile is found: `settings.json`, the
+// databases and user gadgets. On Linux every directory is the XDG one the
+// `dirs` crate names.
 // =========================================================
 
 use std::ffi::OsStr;

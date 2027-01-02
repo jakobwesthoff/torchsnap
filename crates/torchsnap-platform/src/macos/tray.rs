@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The status item over the `tray-icon` and `muda` crates, the code the
-//! Tauri build ran. Both are plain AppKit wrappers without a run loop, so
+//! The status item over the `tray-icon` and `muda` crates.
+//! Both are plain AppKit wrappers without a run loop, so
 //! they work under GPUI's `NSApplication` as long as they are built and
 //! touched on the main thread.
 

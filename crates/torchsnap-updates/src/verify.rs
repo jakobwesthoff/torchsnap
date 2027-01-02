@@ -6,9 +6,9 @@
 //!
 //! A port of `verify_signature` and `verify_signed_version` of
 //! `tauri-plugin-updater` 2.14.1 (`src/updater.rs`), with
-//! `requireSignedVersion` always on, as `tauri.conf.json` sets it for
-//! the Tauri app. Installed 0.16.x apps verify the same archive with
-//! that code, so both accept and reject the same releases.
+//! `requireSignedVersion` always on, as releases up to 0.16 are configured.
+//! Installed 0.16.x apps verify the same archive with that code, so both
+//! accept and reject the same releases.
 //!
 //! Key and signature are each base64 of a whole minisign text file. The
 //! signature is accepted in the prehashed (`ED`) and the legacy (`Ed`)

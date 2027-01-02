@@ -20,8 +20,7 @@
 //!   and that root is a directory.
 //! - Modes are masked to `0o755`: no write for group and others, no
 //!   setuid, setgid or sticky bit. The staged root is `0755` whatever the
-//!   archive says, as the Tauri updater sets it, so every user of the Mac
-//!   can start the app.
+//!   archive says, so every user of the Mac can start the app.
 //! - The unpacked size, the decompressed stream, the number of entries and
 //!   the length of each entry path are capped.
 //! - The staged `Info.plist` names the signed version and an executable

@@ -187,10 +187,10 @@ fn an_unset_option_is_stored_as_null() {
     );
 }
 
-/// The values `7181e771:src-tauri/src/lib.rs` ensures at start-up, so a profile
-/// both builds share stays the same.
+/// The values releases up to 0.16 ensure at start-up, so a profile both
+/// share stays the same.
 #[test]
-fn the_start_defaults_are_those_of_the_tauri_build() {
+fn the_start_defaults_are_those_of_releases_up_to_0_16() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn SettingsStore> = Arc::new(
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)

@@ -2,11 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Whether the running copy of Torchsnap can replace itself.
-//!
-//! Ported from `src-tauri/src/updates/location.rs` (as of `bdbeda47`),
-//! applied to the bundle path rather than the executable path, plus the
-//! check that the path is an `.app` at all.
+//! Whether the running copy of Torchsnap can replace itself. The checks
+//! apply to the bundle path, and the first is that it is an `.app` at all.
 //!
 //! The updater replaces the `.app` that contains the running
 //! executable. Two places cannot be updated in a way that helps the

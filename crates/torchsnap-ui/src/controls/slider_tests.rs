@@ -118,8 +118,7 @@ fn page_keys_move_a_tenth_of_the_range_in_whole_steps() {
     assert_pages(&[
         ("pageup", 50.0, 0.0, 100.0, 1.0, 60.0),
         ("pagedown", 50.0, 0.0, 100.0, 1.0, 40.0),
-        // The settings slider of the history: 1..90 holds 8 steps of
-        // a tenth, as floor(89 / 10).
+        // 1..90 holds 8 steps of a tenth, as floor(89 / 10).
         ("pageup", 1.0, 1.0, 90.0, 1.0, 9.0),
     ]);
 }

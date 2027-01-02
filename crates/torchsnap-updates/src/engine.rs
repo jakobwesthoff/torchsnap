@@ -41,7 +41,7 @@ use super::verify;
 
 /// The release key's public half, as base64 of the minisign public key
 /// file. `packaging/updater/pubkey.txt` is its only source; a tool test
-/// keeps that file equal to the key the Tauri app trusts.
+/// keeps that file equal to the key releases up to 0.16 trust.
 pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../../packaging/updater/pubkey.txt");
 
 /// The feed installed apps read (ADR 0025).

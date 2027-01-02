@@ -355,8 +355,8 @@ fn main() -> anyhow::Result<()> {
     let services = Arc::new(HeadlessServices);
     let dirs = headless_dirs(&data_dir);
 
-    // Settings: the same `settings.json` the Tauri build uses, with the
-    // defaults the app writes at start-up.
+    // Settings: the same `settings.json` the app uses, with the defaults the
+    // app writes at start-up.
     let settings: Arc<dyn SettingsStore> = Arc::new(FileSettingsStore::open(
         data_dir.join("settings.json"),
         Durability::Synced,

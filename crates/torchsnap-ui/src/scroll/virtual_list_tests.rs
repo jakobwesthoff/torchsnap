@@ -453,7 +453,7 @@ fn revealing_the_last_row_keeps_a_following_list_following(cx: &mut TestAppConte
     }
 }
 
-// ---- stress: what the probe left out ----
+// ---- stress ----
 //
 // 10,000 rows of wrapped text at varying heights, the shape of the
 // console's log. The tests pin the behaviour the console relies on and

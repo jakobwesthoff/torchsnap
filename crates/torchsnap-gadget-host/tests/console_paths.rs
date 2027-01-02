@@ -10,9 +10,8 @@
 use std::path::{Path, PathBuf};
 
 /// The paths below `crates/` that belong to the gadget runtime. Of
-/// `gadget_host/` only `mod.rs` counts: its lifecycle and settings
-/// dispatch files hold host code that logs through `log` like the rest
-/// of core.
+/// `torchsnap-gadget-host` only `gadget_loader.rs` and `lib.rs` count: its
+/// other files hold host code that logs through `log` like the rest of core.
 const HANDLE_PATHS: &[&str] = &[
     "torchsnap-gadget-runtime/src",
     "torchsnap-gadget-host/src/gadget_loader.rs",

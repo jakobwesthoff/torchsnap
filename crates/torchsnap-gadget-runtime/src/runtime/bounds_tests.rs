@@ -579,8 +579,7 @@ fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_limit() {
     assert_eq!(failed_call(&error).to_string(), STOPPED_AT_THE_QUICK_LIMIT);
 }
 
-/// A sleep of a minute ends at the limit of the call, not after the 30 s
-/// the compute clock used to add for time in the host.
+/// A sleep of a minute ends at the limit of the call.
 #[test]
 fn a_sleep_of_a_minute_is_cut_at_the_limit() {
     let (_runtime, instance) = instance_under(fast_limits());

@@ -20,10 +20,10 @@ fn a_missing_file_is_an_empty_store() {
     assert_eq!(store.get("global_shortcut"), None);
 }
 
-/// The shape the Tauri store plugin writes and the benchmark tools'
-/// test profiles use: a flat object with dotted keys.
+/// The shape releases up to 0.16 wrote through the Tauri store plugin and the
+/// benchmark tools' test profiles use: a flat object with dotted keys.
 #[test]
-fn reads_the_flat_dotted_key_file_the_tauri_store_writes() {
+fn reads_a_flat_dotted_key_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
         dir.path().join("settings.json"),

@@ -12,7 +12,7 @@ disallowed-methods = [
 ]
 
 disallowed-macros = [
-    { path = "std::println", reason = "log through the `log` crate (ADR 0033, D19)" },
-    { path = "std::eprintln", reason = "log through the `log` crate (ADR 0033, D19)" },
+    { path = "std::println", reason = "log through the `log` crate" },
+    { path = "std::eprintln", reason = "log through the `log` crate" },
     { path = "std::dbg", reason = "debug output does not ship" },
 ]

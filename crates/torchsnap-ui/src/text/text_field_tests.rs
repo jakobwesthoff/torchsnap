@@ -177,7 +177,7 @@ fn editing_and_movement_keys(cx: &mut TestAppContext) {
     ], cx);
 }
 
-/// The five readline keys of the launcher (H11).
+/// The five readline keys of the launcher.
 #[gpui::test]
 #[rustfmt::skip]
 fn readline_keys(cx: &mut TestAppContext) {

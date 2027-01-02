@@ -10,7 +10,7 @@
 //! driven to completion on core's runtime, redirects followed (GitHub
 //! release downloads redirect to a CDN).
 //!
-//! A body is read into memory, as the Tauri updater does, and the read
+//! A body is read into memory, and the read
 //! stops at a caller-given limit: an announced `Content-Length` above it
 //! fails before anything is read, a longer stream fails once it passes
 //! it. A body that arrives slower than a minimum throughput fails too.

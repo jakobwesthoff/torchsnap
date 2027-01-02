@@ -1106,7 +1106,7 @@ fn a_trusted_svg_may_be_rendered_larger_than_an_untrusted_one() {
 }
 
 // =========================================================
-// The allowlist: what the denylist design let through
+// The allowlist: what only an allowlist refuses
 // =========================================================
 
 fn white_mask(id: &str, rects: usize) -> String {
@@ -1117,8 +1117,8 @@ fn white_mask(id: &str, rects: usize) -> String {
 }
 
 /// 100 copies of a path with a `d` of about 100 KB, reached through
-/// `<use href=" #id">`: usvg reads the id through the space, the old
-/// check did not, so the copies were never charged.
+/// `<use href=" #id">`: usvg reads the id through the space, so a check
+/// that does not never charges the copies.
 #[test]
 fn a_use_href_with_a_space_is_refused() {
     let data = format!("M1 1 {}", "L2 2 L1 1 ".repeat(10_000));
@@ -1132,8 +1132,8 @@ fn a_use_href_with_a_space_is_refused() {
     assert!(!draws(&svg16(&body)));
 }
 
-/// usvg reads the quoted id `m)x`; the old check cut the url at the
-/// first `)` and looked for `m`, so the mask was never charged.
+/// usvg reads the quoted id `m)x`; a check that cuts the url at the first
+/// `)` looks for `m` and never charges the mask.
 #[test]
 fn a_quoted_url_with_a_parenthesis_in_its_id_is_refused() {
     let body = format!(
@@ -1144,8 +1144,8 @@ fn a_quoted_url_with_a_parenthesis_in_its_id_is_refused() {
     assert!(!draws(&svg16(&body)));
 }
 
-/// `inherit` copies the parent's `url(#m)` to 300 children; the old
-/// check charged the mask once.
+/// `inherit` copies the parent's `url(#m)` to 300 children, so a check that
+/// charges the mask once misses the copies.
 #[test]
 fn a_mask_that_children_inherit_is_refused() {
     let body = format!(
@@ -1156,8 +1156,8 @@ fn a_mask_that_children_inherit_is_refused() {
     assert!(!draws(&svg16(&body)));
 }
 
-/// usvg keeps the first id for `<use>` and the last for `url(#id)`;
-/// the old check kept the first, a group with nothing in it.
+/// usvg keeps the first id for `<use>` and the last for `url(#id)`; a check
+/// that keeps the first for both finds a group with nothing in it.
 #[test]
 fn a_duplicate_id_that_hides_a_heavy_mask_is_refused() {
     let body = format!(
@@ -1169,9 +1169,9 @@ fn a_duplicate_id_that_hides_a_heavy_mask_is_refused() {
 }
 
 /// A rule bypass, not a cost bypass: the combinator rule sits between
-/// two strings that hold a comment marker, so the old scan took it for
-/// a comment. (At the depth where matching blows up the old code would
-/// not return, so the fixture stays small.)
+/// two strings that hold a comment marker, so a scan that ignores CSS
+/// strings takes it for a comment. (At the depth where matching blows up it
+/// would not return, so the fixture stays small.)
 #[test]
 fn a_combinator_hidden_between_css_strings_is_refused() {
     let body = format!(
@@ -1344,7 +1344,7 @@ fn icons_in_the_styles_of_common_tools_draw() {
 // splits an arc into about (1.1163 r / 0.1)^(1/6) cubics per full turn,
 // so a radius of 1e70 asks for 3e11 of them, and the stroker loses
 // precision once the picture reaches millions of device pixels. The
-// fixtures use numbers past the bound that the old code still survives;
+// fixtures use numbers past the bound that the renderer still survives;
 // the radius that kurbo needs 3e11 cubics for would not return there.
 
 fn svg64(body: &str) -> String {

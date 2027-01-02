@@ -11,7 +11,7 @@
 // imports is rejected with a clear error before any guest
 // code runs.
 //
-// After the WIT-name-alignment refactor, every gated WIT
+// Every gated WIT
 // interface name matches its manifest permission key exactly.
 // The only knowledge this module carries is *which*
 // interfaces are ungated (always available without a

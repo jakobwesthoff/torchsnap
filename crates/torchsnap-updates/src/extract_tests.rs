@@ -185,7 +185,7 @@ fn tar_header(kind: EntryType, mode: u32, size: u64) -> tar::Header {
 }
 
 // =========================================================
-// Rejected layouts (release plan 9.7)
+// Rejected layouts
 // =========================================================
 
 #[test]

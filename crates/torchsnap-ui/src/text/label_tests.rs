@@ -23,10 +23,9 @@ fn each_size_is_its_metrics_token() {
     assert_eq!(m.text(TextSize::ThreeXl), m.text_3xl);
 }
 
-/// What the retired `LabelTone` drew, as the wire colour that replaced it.
-/// Every row resolves to the colour the tone had in both appearances.
+/// What each wire colour of a label draws, in both appearances.
 #[test]
-fn the_colours_that_replaced_the_label_tones_draw_what_they_drew() {
+fn each_label_colour_draws_its_theme_colour() {
     for theme in both_themes() {
         let p = theme.colors;
         let table = [

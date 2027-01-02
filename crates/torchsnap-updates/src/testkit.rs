@@ -33,9 +33,9 @@ impl TestKey {
         }
     }
 
-    /// The public key in the form `tauri.conf.json` and
-    /// `packaging/updater/pubkey.txt` hold it: base64 of the minisign
-    /// public key file.
+    /// The public key in the form `packaging/updater/pubkey.txt` and the
+    /// `tauri.conf.json` of releases up to 0.16 hold it: base64 of the
+    /// minisign public key file.
     pub fn public_key_b64(&self) -> String {
         let text = self
             .public

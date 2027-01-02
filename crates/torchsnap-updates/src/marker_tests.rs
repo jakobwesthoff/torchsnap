@@ -22,7 +22,7 @@ fn write_creates_the_data_directory() {
 }
 
 #[test]
-fn marker_keeps_the_name_the_tauri_build_uses() {
+fn marker_keeps_the_name_releases_up_to_0_16_use() {
     let dir = tempfile::tempdir().expect("temp dir");
     write(dir.path()).unwrap();
     assert!(dir.path().join(".show-launcher-after-update").is_file());

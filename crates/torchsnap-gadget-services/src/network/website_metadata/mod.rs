@@ -599,7 +599,7 @@ impl WebsiteMetadataService {
     /// triggered by `try_cached` and a foreground `get` for the same
     /// domain produce one HTTP call total).
     fn fetch_coalesced(&self, domain: &str) -> MetadataResult {
-        // Phase 1: register as either leader or subscriber.
+        // Register as either leader or subscriber.
         let (handle, is_leader) = {
             let mut map = self.in_flight.lock().expect("in_flight not poisoned");
             if let Some(existing) = map.get(domain) {

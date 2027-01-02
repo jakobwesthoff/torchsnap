@@ -20,7 +20,7 @@ use crate::focus_ring::{Placement, RingGroup, focus_ring};
 /// The callback of a control that reports an activation without a value.
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// How much of a disabled control shows (`opacity-40` of the web build).
+/// How much of a disabled control shows.
 pub(crate) const DISABLED_OPACITY: f32 = 0.4;
 
 /// The focus handle and corner radius a control gives [`interactive`] for

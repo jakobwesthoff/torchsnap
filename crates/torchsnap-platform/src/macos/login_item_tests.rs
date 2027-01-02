@@ -7,9 +7,9 @@ use crate::error_summary::{chain, find_source};
 
 const EXECUTABLE: &str = "/Applications/Torchsnap.app/Contents/MacOS/torchsnap";
 
-/// The plist the Tauri build's autostart plugin wrote, byte for byte
+/// The plist releases up to 0.16 wrote, byte for byte
 /// what `auto-launch` 0.6 generates for this name and path.
-const TAURI_PLIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+const RELEASED_PLIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
 <plist version=\"1.0\">\n  \
 <dict>\n  \
@@ -42,18 +42,18 @@ fn missing_agents_directory_reads_as_disabled() {
 }
 
 #[test]
-fn plist_written_by_the_tauri_build_reads_as_enabled() {
+fn plist_written_by_releases_up_to_0_16_reads_as_enabled() {
     let dir = tempfile::tempdir().expect("temp dir is creatable");
-    std::fs::write(dir.path().join("Torchsnap.plist"), TAURI_PLIST).expect("write");
+    std::fs::write(dir.path().join("Torchsnap.plist"), RELEASED_PLIST).expect("write");
     assert!(item(dir.path()).is_enabled().expect("query succeeds"));
 }
 
 #[test]
-fn enabling_writes_the_plist_the_tauri_build_wrote() {
+fn enabling_writes_the_plist_releases_up_to_0_16_wrote() {
     let dir = tempfile::tempdir().expect("temp dir is creatable");
     item(dir.path()).set_enabled(true).expect("enable succeeds");
     let written = std::fs::read_to_string(dir.path().join("Torchsnap.plist")).expect("read");
-    assert_eq!(written, TAURI_PLIST);
+    assert_eq!(written, RELEASED_PLIST);
 }
 
 #[test]
@@ -73,13 +73,13 @@ fn enabling_twice_keeps_one_current_plist() {
     item.set_enabled(true).expect("first enable");
     item.set_enabled(true).expect("second enable");
     let written = std::fs::read_to_string(dir.path().join("Torchsnap.plist")).expect("read");
-    assert_eq!(written, TAURI_PLIST);
+    assert_eq!(written, RELEASED_PLIST);
 }
 
 #[test]
-fn disabling_removes_a_plist_of_the_tauri_build() {
+fn disabling_removes_a_plist_of_releases_up_to_0_16() {
     let dir = tempfile::tempdir().expect("temp dir is creatable");
-    std::fs::write(dir.path().join("Torchsnap.plist"), TAURI_PLIST).expect("write");
+    std::fs::write(dir.path().join("Torchsnap.plist"), RELEASED_PLIST).expect("write");
     let item = item(dir.path());
     item.set_enabled(false).expect("disable succeeds");
     assert!(!item.is_enabled().expect("query succeeds"));

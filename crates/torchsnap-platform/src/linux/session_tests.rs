@@ -264,7 +264,7 @@ fn the_own_variables_are_those_that_start_with_torchsnap() {
         ("TORCHSNAP_PROFILE_DIR", "/tmp/profile".into()),
         ("TORCHSNAP_TEST_INSTANCE", "1".into()),
         ("TORCHSNAPSHOT", "no".into()),
-        ("HOME", "/home/jakob".into()),
+        ("HOME", "/home/ada".into()),
     ]);
 
     let mut own = session.own_variables;

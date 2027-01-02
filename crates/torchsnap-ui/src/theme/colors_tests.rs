@@ -159,7 +159,7 @@ fn the_selection_is_orange_in_light_and_warm_grey_in_dark() {
     assert_eq!(Colors::dark().selection, warm_grey());
 }
 
-/// The steps of round 45b's contrast answers, the same in both
+/// The steps that keep text readable, the same in both
 /// appearances: muted text on the text step 11, the placeholder a step
 /// fainter, error text on the text step of the red while error fills stay
 /// on its solid step, and the focus ring on the accent's hover step.
@@ -309,7 +309,7 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 /// accent and danger steps is Radix's contrast colour there; the amber
 /// `warning` is a fill colour, not a text one. The green success text on
 /// the light selection and on the light card is open, as is the light
-/// accent text (orange step 11, chosen in round 94): 4.395 on the surface
+/// accent text (orange step 11): 4.395 on the surface
 /// down to 3.553 on the 20 % tint. A pair that reaches its floor must not
 /// be listed, and a listed one must keep its ratio, so a change to either
 /// shows here.
@@ -393,8 +393,8 @@ fn text_on_the_other_fills_keeps_its_measured_misses() {
 
 /// The track of a control is a quiet shape against the surface: below the
 /// 3:1 of WCAG non-text contrast on purpose, as the thumb and the filled
-/// part carry the state. The ratios pin the decision for the slider
-/// (asqr round 144) so a palette change moves them visibly.
+/// part carry the state. The slider's ratios are pinned, so a palette change
+/// shows here.
 #[test]
 fn the_track_stands_off_the_surface_by_its_pinned_ratio() {
     for (theme, colors, pinned) in [

@@ -9,7 +9,7 @@ fn transport(detail: &str) -> DownloadError {
 }
 
 #[test]
-fn check_errors_keep_the_wording_of_the_tauri_update_window() {
+fn check_errors_say_what_to_do_in_the_update_window() {
     assert_eq!(
         CheckError::Unreachable(transport("dns")).sentence(),
         "Torchsnap could not get update information from torchsnap.app. \

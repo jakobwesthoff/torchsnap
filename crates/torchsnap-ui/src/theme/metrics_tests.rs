@@ -47,7 +47,7 @@ fn the_3xl_step_is_28_on_a_36_point_line() {
 }
 
 /// A regular button sets its label in `base` and a small one in `sm`, the
-/// 14 on 20 and 12 on 16 points the buttons had before they named a step.
+/// 14 on 20 and 12 on 16 points.
 #[test]
 fn the_button_text_steps_are_14_on_20_and_12_on_16() {
     let m = Metrics::standard();

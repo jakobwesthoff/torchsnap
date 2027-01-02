@@ -7,8 +7,6 @@
 //! Centralizes the CSS selector logic for extracting common metadata fields
 //! (title, description) from parsed HTML documents. The website metadata
 //! service delegates to these functions for page metadata extraction.
-//!
-//! Adapted from the squirly project's `html_fields.rs`.
 
 use scraper::{Html, Selector};
 

@@ -1359,8 +1359,8 @@ fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
 // only in a modifier must stay distinct.
 // -------------------------------------------------------
 
-/// Non-modifier keys as `buildAccelerator` spells them: `e.code`
-/// with `Key` and `Digit` stripped.
+/// Non-modifier keys as the shortcut recorder spells them in an accelerator:
+/// `A`, not `KeyA`.
 const RECORDER_KEYS: &[&str] = &[
     "A",
     "K",
@@ -1398,7 +1398,7 @@ const RECORDER_KEYS: &[&str] = &[
     "F24",
 ];
 
-/// Modifier tokens in the order `buildAccelerator` writes them.
+/// Modifier tokens in the order the shortcut recorder writes them.
 fn recorder_modifiers() -> [(&'static str, global_hotkey::hotkey::Modifiers); 4] {
     use global_hotkey::hotkey::Modifiers;
     [

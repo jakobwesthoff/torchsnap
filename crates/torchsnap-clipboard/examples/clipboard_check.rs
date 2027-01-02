@@ -265,8 +265,7 @@ mod check {
     // Output
     // =====================================================================
 
-    /// One line per change, then one indented line per format, in the
-    /// layout of the prototype's watch logs.
+    /// One line per change, then one indented line per format.
     fn print_change(change: ClipboardChange) {
         static NUMBER: AtomicU64 = AtomicU64::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed) + 1;

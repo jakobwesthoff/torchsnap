@@ -50,7 +50,7 @@ fn paths_with_spaces_and_utf8_round_trip() {
     assert_eq!(decode_uri_list(encode_uri_list(&list).as_bytes()), list);
 }
 
-/// COSMIC Files separates its paths with `\r\n` (vm-results-extra.md:294).
+/// COSMIC Files separates its paths with `\r\n`.
 #[test]
 fn crlf_and_lf_separated_lists_both_decode() {
     assert_eq!(
@@ -72,7 +72,7 @@ fn gnome_copied_files_drop_their_copy_or_cut_line() {
     assert_eq!(decode_gnome_copied_files(b"cut\nfile:///a"), paths(&["/a"]));
 }
 
-/// The bytes Thunar offers itself (vm-logs/xfce/watch-x11.log:136).
+/// The bytes Thunar offers itself.
 #[test]
 fn gnome_copied_files_are_written_as_copy_without_a_trailing_newline() {
     assert_eq!(

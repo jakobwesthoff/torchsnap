@@ -77,8 +77,8 @@ impl HostError {
     }
 
     /// What the host reported, its causes on one line and without the
-    /// variant's own words. Gadgets see this text, so it stays what the
-    /// host's message was before the error had a type.
+    /// variant's own words. Gadgets see this text, so it stays the plain
+    /// chain of causes.
     pub fn reported(&self) -> String {
         match std::error::Error::source(self) {
             Some(cause) => Chain(cause).to_string(),

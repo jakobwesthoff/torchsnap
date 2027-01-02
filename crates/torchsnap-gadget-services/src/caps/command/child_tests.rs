@@ -592,7 +592,7 @@ async fn a_reader_that_fails_leaves_what_it_read_in_the_capture() {
 
     assert!(outcome.is_err());
     assert_eq!(capture.lock().unwrap().bytes, b"partial");
-    // A failed reader's output is not reported, as before.
+    // A failed reader's output is not reported.
     let reported = take_capture(&capture, Some(Ok(outcome)));
     assert!(reported.bytes.is_empty());
 }

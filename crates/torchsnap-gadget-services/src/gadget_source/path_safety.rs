@@ -107,9 +107,7 @@ pub enum PathError {
 /// deepest existing ancestor is canonicalized; the
 /// remaining tail is treated lexically. This matches the
 /// security guarantee plain `fs::canonicalize` would give
-/// us for existing files and extends it to allow the
-/// "scaffold-this-path-later" case used by future
-/// bundled-binary support.
+/// us for existing files and extends it to paths that do not exist yet.
 pub fn canonical_under_root(candidate: &Path, root: &Path) -> Result<PathBuf, PathError> {
     resolve_under_root(candidate, root).map(|(resolved, _exists)| resolved)
 }

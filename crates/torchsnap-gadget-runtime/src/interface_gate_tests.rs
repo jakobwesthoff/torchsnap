@@ -566,8 +566,8 @@ fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
     );
 }
 
-/// Every import of the world, read from the WIT files: closes the
-/// hand-synced lists of old. A new import the gate does not
+/// Every import of the world, read from the WIT files. A
+/// new import the gate does not
 /// classify, or one the table of gated interfaces lacks, fails here.
 #[test]
 fn every_import_of_the_world_is_classified() {

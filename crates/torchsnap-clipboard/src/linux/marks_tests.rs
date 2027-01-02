@@ -22,7 +22,7 @@ fn the_password_hint_is_found_among_the_offered_types() {
     assert!(!offers_password_hint(&["text/plain"]));
 }
 
-/// KeePassXC writes the six bytes `secret` (vm-results.md, Marks row).
+/// KeePassXC writes the six bytes `secret`.
 #[test]
 fn the_hint_value_secret_conceals() {
     assert!(hint_is_secret(b"secret"));

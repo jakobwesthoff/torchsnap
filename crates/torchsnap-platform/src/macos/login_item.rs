@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Launch at login through a LaunchAgent plist, in the file and format the
-//! Tauri build's autostart plugin (`auto-launch`, LaunchAgent mode) wrote:
+//! Launch at login through a LaunchAgent plist, in the file and format that
+//! releases up to 0.16 wrote with `auto-launch` in LaunchAgent mode:
 //! `~/Library/LaunchAgents/Torchsnap.plist`, labelled `Torchsnap`, running
 //! the bundle's executable. Existing users therefore read as enabled, and
-//! either build can turn the item off.
+//! this build can turn the item off.
 //!
 //! `auto-launch` always writes below the real home directory, so it cannot
 //! target a temporary directory. This module writes the same plist itself
@@ -19,7 +19,7 @@ use anyhow::Context as _;
 
 use crate::{LoginItem, PlatformError, PlatformResult};
 
-/// The Tauri build named the agent after the product, and the file after
+/// Releases up to 0.16 named the agent after the product, and the file after
 /// the agent. Changing it orphans the plist of every existing install.
 const AGENT_LABEL: &str = "Torchsnap";
 
@@ -58,8 +58,8 @@ impl MacLoginItem {
 }
 
 /// The plist `auto-launch` generates in LaunchAgent mode for an app with
-/// no arguments and no associated bundle identifiers, which is what the
-/// Tauri build registered.
+/// no arguments and no associated bundle identifiers, which is what releases
+/// up to 0.16 registered.
 fn launch_agent_plist(executable: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -87,8 +87,8 @@ fn escape_xml(text: &str) -> String {
 }
 
 impl LoginItem for MacLoginItem {
-    /// Enabled means the plist exists, as it did for the Tauri build, so a
-    /// file written by either build counts whatever executable it names.
+    /// Enabled means the plist exists, as it did in releases up to 0.16, so a
+    /// file written by one of them counts whatever executable it names.
     fn is_enabled(&self) -> PlatformResult<bool> {
         Ok(self.plist_path("LoginItem::is_enabled")?.exists())
     }

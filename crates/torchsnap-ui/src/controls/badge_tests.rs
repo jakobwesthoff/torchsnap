@@ -47,13 +47,13 @@ fn an_undescribed_badge_is_a_text_node_below_its_id() {
     assert_eq!(node.text().as_ref(), "Bundled");
 }
 
-/// What the retired `Tone` of a badge drew, as the scale that replaced it:
+/// What each scale of a badge draws:
 /// its text colour and the hue its tint and outline are made of, in both
 /// appearances. Success and, in the dark theme, warning write in their
 /// hue; an accent and an error write in step 11 of theirs on a tint of
 /// step 9.
 #[test]
-fn the_scales_that_replaced_the_badge_tones_draw_what_the_tones_drew() {
+fn each_badge_scale_draws_its_text_tint_and_outline() {
     for theme in both_themes() {
         let p = theme.colors;
         let table = [
@@ -101,8 +101,7 @@ fn a_compact_badge_takes_the_warning_colours_of_a_tinted_one() {
     }
 }
 
-/// The compact look tints in its text colour, so a scale other than
-/// warning keeps what its callers drew before the look took a scale.
+/// The compact look tints in its text colour.
 #[test]
 fn a_compact_badge_of_another_scale_tints_in_its_text_colour() {
     for theme in both_themes() {

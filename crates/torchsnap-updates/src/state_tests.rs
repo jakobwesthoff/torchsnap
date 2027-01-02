@@ -80,7 +80,7 @@ fn automatic_checks_need_an_explicit_true() {
 }
 
 #[test]
-fn setting_keys_match_the_tauri_build() {
+fn setting_keys_match_those_of_releases_up_to_0_16() {
     assert_eq!(UpdatesAutomaticChecks::KEY, "updates.automatic_checks");
     assert_eq!(UpdatesLastCheck::KEY, "updates.last_check");
     assert_eq!(UpdatesSkippedVersion::KEY, "updates.skipped_version");
@@ -1150,7 +1150,7 @@ fn an_automatic_check_while_an_update_waits_keeps_the_offer_when_nothing_is_new(
 }
 
 /// The daily check shows the window again for an update the user
-/// postponed with "Later", as the Tauri build did.
+/// postponed with "Later".
 #[test]
 fn an_automatic_check_finding_the_waiting_version_shows_the_window_again() {
     let rig = rig();

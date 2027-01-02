@@ -408,7 +408,7 @@ impl GadgetSource for DirectorySource {
 /// Loads a gadget from a `.torchsnap` zip archive.
 ///
 /// The archive is held open for the lifetime of the source so
-/// that files (WASM binary, frontend assets, images) can be
+/// that files (WASM binary, images) can be
 /// read on demand without eagerly loading everything into
 /// memory.
 ///

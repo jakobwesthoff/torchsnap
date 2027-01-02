@@ -201,9 +201,8 @@ impl CommandCapError {
 
 /// The text of a source as the gadget saw it.
 ///
-/// A path error used to print the io error of a failed canonicalization
-/// in its own message, so the gadget's text for it carries the whole
-/// chain. Every other source is shown by its own message.
+/// A path error's text for the gadget carries the whole chain of the failed
+/// canonicalization. Every other source is shown by its own message.
 fn guest_cause(source: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
     if source.is::<crate::gadget_source::path_safety::PathError>() {
         Chain(source).to_string()

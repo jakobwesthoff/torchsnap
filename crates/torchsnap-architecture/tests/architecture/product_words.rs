@@ -12,8 +12,7 @@ use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
 use syn::{LitStr, Macro};
 
-/// Words that tie a component to Torchsnap or to the React UI it was
-/// ported from.
+/// Words that tie a component to Torchsnap or to a web UI library.
 const PRODUCT_WORDS: &[&str] = &[
     "torchsnap",
     "gadget",

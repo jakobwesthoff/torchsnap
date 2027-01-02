@@ -1981,7 +1981,7 @@ impl GadgetHost {
         drop(keystroke);
 
         // Phase 2: query gadgets — spawn concurrently, deliver
-        // results to the frontend as each gadget completes.
+        // results to the launcher as each gadget completes.
         let mut join_set = JoinSet::new();
         // Each gadget is held out of refreshing until its batch is sent.
         let mut keystrokes = HashMap::new();

@@ -82,7 +82,7 @@ fn secret() -> Result<Vec<u8>, ReadFailure> {
     Ok(b"secret".to_vec())
 }
 
-/// Mousepad's targets (vm-logs/xfce/watch-x11.log:14).
+/// Mousepad's targets.
 const MOUSEPAD: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 
 fn plain(contents: Vec<ClipContent>) -> Option<ClipboardChange> {
@@ -116,8 +116,7 @@ fn firefox_text_gives_text_and_html() {
     );
 }
 
-/// GPUI lists `text/plain;charset=utf-8` and refuses it
-/// (vm-results-libs.md, Q6).
+/// GPUI lists `text/plain;charset=utf-8` and refuses it.
 #[test]
 fn a_refused_first_type_falls_back_to_the_next_of_its_row() {
     let mut owner = ScriptedOwner::new(&[

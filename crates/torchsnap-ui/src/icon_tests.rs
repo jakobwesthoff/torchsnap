@@ -65,11 +65,11 @@ fn an_emoji_is_drawn_at_80_percent_of_its_box() {
     assert_eq!(large.emoji_font_size(&metrics), 36.0 * 0.8);
 }
 
-/// What the retired `IconTone` drew, as the wire colour that replaced it:
+/// What each wire colour of an icon draws:
 /// an icon is secondary unless told otherwise, and the accent icon is the
 /// solid accent (step 9), not the accent text of a label.
 #[test]
-fn the_colours_that_replaced_the_icon_tones_draw_what_they_drew() {
+fn each_icon_colour_draws_its_theme_colour() {
     for theme in both_themes() {
         let p = theme.colors;
         let table = [

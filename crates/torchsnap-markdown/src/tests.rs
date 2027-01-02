@@ -482,9 +482,8 @@ fn non_ascii_text_survives() {
     );
 }
 
-/// The release feed reads `CHANGELOG.md` sections as notes (release
-/// plan 8.3), so each dated section must parse and keep its text and
-/// its links safe.
+/// The release feed reads `CHANGELOG.md` sections as notes, so each dated
+/// section must parse and keep its text and its links safe.
 #[test]
 fn every_dated_changelog_section_parses() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CHANGELOG.md");

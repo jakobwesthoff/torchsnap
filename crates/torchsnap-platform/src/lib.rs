@@ -222,8 +222,8 @@ pub trait ApplicationLookup: Send + Sync {
     fn path_for_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>>;
 }
 
-/// Launch at login, compatible with the LaunchAgent the Tauri build's
-/// autostart plugin wrote (`~/Library/LaunchAgents/Torchsnap.plist`).
+/// Launch at login, compatible with the LaunchAgent that releases up to 0.16
+/// wrote (`~/Library/LaunchAgents/Torchsnap.plist`).
 pub trait LoginItem: Send + Sync {
     fn is_enabled(&self) -> PlatformResult<bool>;
     fn set_enabled(&self, enabled: bool) -> PlatformResult<()>;

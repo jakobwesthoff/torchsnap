@@ -7,8 +7,7 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
-// Offered type lists as measured (vm-logs/xfce/watch-x11.log and
-// vm-logs/kde/watch-dc_--proto_ext.log).
+// Offered type lists as measured on Xfce and KDE.
 
 const MOUSEPAD: &[&str] = &[
     "TIMESTAMP",
@@ -168,8 +167,7 @@ fn text_that_is_not_utf8_is_refused() {
     ));
 }
 
-/// Firefox's HTML starts with this ASCII prefix on both routes
-/// (vm-logs/xfce/watch-x11.log:81).
+/// Firefox's HTML starts with this ASCII prefix on both routes.
 #[test]
 fn firefox_html_keeps_its_meta_prefix() {
     let html = "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><b>x</b>";
