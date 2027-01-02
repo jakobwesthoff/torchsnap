@@ -4,12 +4,26 @@
 
 //! One search, from the query to `Done`, and what stays of it on screen.
 
+mod catalogs;
 mod entry_store;
 mod inline_view;
+pub(crate) mod prefixes;
 mod refresh;
+pub(crate) mod run;
 
 pub(crate) use entry_store::{EntryStore, InlineUnresolved, Unresolved};
-pub(crate) use inline_view::InlinePool;
+pub(crate) use inline_view::InlineState;
+pub use prefixes::Route;
 #[cfg(test)]
 pub(crate) use refresh::REFRESH_WINDOW;
-pub(crate) use refresh::{RefreshHub, Searched};
+pub(crate) use refresh::RefreshHub;
+
+/// How the rows of one gadget's answer are sorted.
+#[derive(Clone, Copy)]
+enum RowOrder {
+    /// One gadget answers behind its prefix: by score alone and stably, so
+    /// its own order holds among equal scores.
+    OfTheGadget,
+    /// The rows go into one list with other gadgets' rows.
+    Merged,
+}

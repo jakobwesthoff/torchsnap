@@ -19,9 +19,12 @@
 //   (and the host drops it when the search it belongs to has moved on).
 // =========================================================
 
+use crate::search::RowOrder;
+use crate::search::run::{call_in_search, sends_a_batch};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
+use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 
 use crate::GadgetHost;
 use torchsnap_gadget_manifest::GadgetId;
@@ -307,6 +310,116 @@ impl Drop for KeystrokeSearch {
             self.gate.decide(state)
         };
         self.gate.carry_out(&self.source, decision);
+    }
+}
+
+impl GadgetHost {
+    /// Asks `source` again for the search on screen and sends the answer
+    /// as `Refreshed`. Dropped when the source was not asked in that
+    /// search, its gadget is off, or the search has moved on.
+    pub(crate) async fn refresh_run(&self, source: &ResultSource) {
+        match source {
+            ResultSource::Gadget { id } => self.refresh_gadget(id).await,
+            ResultSource::Catalog => self.refresh_catalogs().await,
+        }
+    }
+
+    /// The catalogs of all gadgets again, as one batch.
+    async fn refresh_catalogs(&self) {
+        // No record when the search on screen matched no catalog: a
+        // gadget publishes whenever its list changes, mostly with the
+        // launcher closed.
+        let Some((search, searched)) = self.refresh.ticket(&ResultSource::Catalog) else {
+            return;
+        };
+        let generation = search.generation;
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let entries = Arc::new(self.match_catalogs(&searched.query).await);
+
+        // The match took its time: the user may have typed on.
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        self.entry_store
+            .insert(generation, ResultSource::Catalog, Arc::clone(&entries));
+        if search
+            .sink
+            .send(SearchMessage::Refreshed {
+                source: ResultSource::Catalog,
+                entries,
+            })
+            .is_err()
+        {
+            self.refresh.end(&search.sink);
+        }
+    }
+
+    /// Runs the search of `gadget_id` again.
+    async fn refresh_gadget(&self, gadget_id: &GadgetId) {
+        let source = ResultSource::Gadget {
+            id: gadget_id.clone(),
+        };
+        let Some((search, searched)) = self.refresh.ticket(&source) else {
+            torchsnap_base::record!(
+                self.console.for_gadget(gadget_id.as_str()),
+                Debug,
+                "gadget.search";
+                "Dropped a refresh of the gadget: the search on screen did not ask it"
+            );
+            return;
+        };
+        let generation = search.generation;
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let Some(gadget) = self
+            .active_slot(gadget_id)
+            .map(|slot| Arc::clone(&slot.gadget))
+        else {
+            return;
+        };
+
+        let row_order = if searched.prefix.is_some() {
+            RowOrder::OfTheGadget
+        } else {
+            RowOrder::Merged
+        };
+        let Searched { query, prefix } = searched;
+        let order = self.search_order(generation);
+        let console = self.console.clone();
+        let asked = gadget_id.clone();
+        let response = torchsnap_base::runtime::spawn_blocking(move || {
+            call_in_search(&console, &asked, "search", || {
+                gadget.search(&query, prefix.as_deref(), order)
+            })
+        })
+        .await
+        .expect("the refresh task catches a panic in the gadget's call")
+        .flatten();
+
+        // The gadget took its time: the user may have typed on.
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let Some(mut response) = response else {
+            return;
+        };
+        let inline = response.inline.take();
+        let mut closed = false;
+
+        if sends_a_batch(&response) {
+            let entries = self.ranked_rows(generation, gadget_id, response, row_order);
+            closed |= search
+                .sink
+                .send(SearchMessage::Refreshed { source, entries })
+                .is_err();
+        }
+        closed |= self.update_inline(generation, gadget_id, inline, true, search.sink.as_ref());
+        if closed {
+            self.refresh.end(&search.sink);
+        }
     }
 }
 

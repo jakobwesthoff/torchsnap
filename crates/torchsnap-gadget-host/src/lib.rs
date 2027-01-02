@@ -31,8 +31,9 @@ mod shortcuts;
 mod views;
 
 pub use capabilities::{MIGRATION_TIMEOUT, ProvisioningContext};
-pub use gadget_host::{GadgetHost, Route};
+pub use gadget_host::GadgetHost;
 pub use loading::LoadFailure;
+pub use search::Route;
 
 #[cfg(test)]
 mod error_texts;

@@ -9,7 +9,7 @@ use super::super::tests::setting_dispatch::wait_until;
 use super::built_gadget::registered_from;
 use super::support::*;
 use crate::GadgetHost;
-use crate::gadget_host::find_prefix_match;
+pub(super) use crate::search::prefixes::find_prefix_match;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use torchsnap_base::settings::notifier::SettingsNotifier;

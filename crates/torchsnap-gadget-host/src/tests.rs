@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::actions::{records_use, resolve_and_record_use};
-use crate::gadget_host::{find_prefix_match, prefix_claims, process_gadget_response, route_of};
 pub(crate) use crate::lifecycle::quit::{QUIT_TIMEOUT, disable_slots, disable_slots_within};
 use crate::lifecycle::{
     BundledDevIds, GadgetSlot, SlotChange, SlotLinks, build_slot, find_dispatch_target,
@@ -11,6 +10,8 @@ use crate::lifecycle::{
 use crate::search::EntryStore;
 use crate::search::RefreshHub;
 use crate::search::Unresolved;
+pub(crate) use crate::search::prefixes::{find_prefix_match, prefix_claims, route_of};
+pub(crate) use crate::search::run::process_gadget_response;
 use crate::settings_dispatch::{deliver_setting_change, route_setting_key};
 use crate::{GadgetHost, LoadFailure, Route};
 use global_hotkey::hotkey::HotKey as Shortcut;
