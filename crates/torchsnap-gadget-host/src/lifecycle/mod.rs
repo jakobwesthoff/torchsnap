@@ -5,6 +5,7 @@
 //! Whether a gadget runs: its start, its switch, what follows a crash and
 //! the quit of the app.
 
+pub(crate) mod crash;
 mod slot;
 pub(crate) mod start_stop;
 

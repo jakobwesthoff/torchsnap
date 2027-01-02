@@ -37,9 +37,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
     ResultSource, SearchMessage, SourcedEntry,
 };
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarget};
-use torchsnap_gadget_services::host_api::gadget_contract::{
-    CrashHook, Gadget, HostLinks, PrefixClaim,
-};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, HostLinks, PrefixClaim};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetStatusStore};
 use torchsnap_gadget_services::host_api::host::{
     ShellServices, ShortcutRegistration, SystemServices,
@@ -52,7 +50,6 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use crate::effects::EffectHandler;
 use crate::entry_store::{EntryStore, InlineUnresolved};
 use crate::inline_pool::InlinePool;
-use crate::restart::{AfterCrash, CrashLimit};
 use crate::search_refresh::{RefreshHub, Searched};
 use crate::shortcuts::{ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts};
 
@@ -135,82 +132,6 @@ enum ShortcutTarget {
 /// Name Settings gives the launcher shortcut; shown when a gadget
 /// shortcut collides with it.
 pub(crate) const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
-
-/// What of a slot the crash hook reads and sets.
-pub(crate) struct CrashHookState {
-    pub(crate) enabled: Arc<AtomicBool>,
-    pub(crate) running: Arc<AtomicBool>,
-    pub(crate) shutting_down: Arc<AtomicBool>,
-    pub(crate) restart_due: Arc<AtomicBool>,
-    pub(crate) crashes: Arc<CrashLimit>,
-    pub(crate) restarts: mpsc::UnboundedSender<GadgetId>,
-}
-
-/// What the host does when the gadget `id` reports that it crashed and
-/// tore itself down. The host asks for the gadget to be started again,
-/// as often as [`CrashLimit`] allows, and the gadget stays active
-/// meanwhile, so its shortcuts stay registered. After that the gadget is
-/// off until the user retries it or the app starts again, and the cause is
-/// kept for the launcher notice and Settings. The stored switch is the
-/// user's choice and stays as it is. Returns whether the gadget was turned
-/// off.
-///
-/// A gadget the user turned off meanwhile is already off: it crashed
-/// while being switched off, and nothing is recorded.
-pub(crate) fn crash_hook(
-    id: GadgetId,
-    state: CrashHookState,
-    status: Arc<GadgetStatusStore>,
-    shortcut_signal: mpsc::Sender<()>,
-) -> CrashHook {
-    Arc::new(move |cause| {
-        // The app is exiting, so there is nothing to restart or to report.
-        if state.shutting_down.load(Ordering::SeqCst) {
-            return false;
-        }
-        if !state.enabled.load(Ordering::SeqCst) {
-            return false;
-        }
-        if state.crashes.record_crash() == AfterCrash::Restart {
-            state.restart_due.store(true, Ordering::SeqCst);
-            state.running.store(false, Ordering::SeqCst);
-            // The new instance starts without the problem the old one
-            // reported.
-            status.set_problem(&id, None);
-            // This thread is inside the gadget's call, and a start may
-            // wait for the slot's lock, so the host starts it elsewhere.
-            torchsnap_base::best_effort::discard(
-                state.restarts.send(id.clone()),
-                "the receiver goes only with the host",
-            );
-            return false;
-        }
-
-        if state
-            .enabled
-            .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return false;
-        }
-        state.running.store(false, Ordering::SeqCst);
-        status.crashed(&id, cause);
-        // The queued restart finds the gadget off and starts nothing. Once
-        // delivered, the slot notes that the gadget no longer runs, which
-        // takes its inline view off the screen.
-        torchsnap_base::best_effort::discard(
-            state.restarts.send(id.clone()),
-            "the receiver goes only with the host",
-        );
-
-        // The reactor registered this gadget's shortcuts at startup.
-        torchsnap_base::best_effort::discard(
-            shortcut_signal.try_send(()),
-            "a full or closed channel means the signal is pending or moot",
-        );
-        true
-    })
-}
 
 /// The gadget id a settings key belongs to and what it changes there;
 /// `None` for keys outside the gadget namespaces and for keys whose id
@@ -871,28 +792,6 @@ impl GadgetHost {
             }
             self.queue_change(index, SlotChange::Start, serde_json::Value::Null);
         }
-    }
-
-    /// Queues [`SlotChange::Restart`] for each gadget a crash hook hands
-    /// over, as at launch. A crash before this call waits in the channel.
-    fn listen_for_restarts(self: &Arc<Self>) {
-        let mut restarts = self
-            .restart_rx
-            .lock()
-            .expect("restart_rx not poisoned")
-            .take()
-            .expect("start_gadgets called exactly once");
-        let host = Arc::downgrade(self);
-        torchsnap_base::runtime::spawn(async move {
-            while let Some(id) = restarts.recv().await {
-                let Some(host) = host.upgrade() else {
-                    break;
-                };
-                if let Some(index) = host.slots.iter().position(|slot| *slot.gadget.id() == id) {
-                    host.queue_change(index, SlotChange::Restart, serde_json::Value::Null);
-                }
-            }
-        });
     }
 
     /// Spawn the shortcut reactor task. Called once after the host

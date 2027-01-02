@@ -25,7 +25,6 @@ mod gadget_host;
 mod inline_pool;
 mod lifecycle;
 pub mod loading;
-mod restart;
 mod search_refresh;
 pub mod settings_dispatch;
 mod shortcuts;
