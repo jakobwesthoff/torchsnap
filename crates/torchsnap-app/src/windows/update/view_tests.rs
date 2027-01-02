@@ -25,6 +25,7 @@ use crate::app_state::AppState;
 use crate::shell::spec::{OpenRequest, WindowSpec};
 use crate::shell::testing;
 use crate::test_support::update::{FakeUpdate, install_model};
+use crate::windows::update::{MINIMUM_SIZE, WINDOW_SIZE, init_with, keys};
 
 const DOWNLOAD_URL: &str = "https://example.invalid/Torchsnap.dmg";
 

@@ -24,8 +24,9 @@ use torchsnap_ui_kit::tokens::{Color, TextSize};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
 
+use crate::windows::update::UpdateWindow;
+use crate::windows::update::view::open_url;
 use crate::windows::update::words::{self, Choice};
-use crate::windows::update::{UpdateWindow, open_url};
 
 /// The title and its line as one status, so a reader says each phase as
 /// it begins (checking, downloading, installing, up to date).
