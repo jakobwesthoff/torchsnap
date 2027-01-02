@@ -715,6 +715,7 @@ impl WasmGadgetInstance {
                 op,
                 "prefixes",
                 &info.prefixes,
+                &info.prefixes,
                 "Read the gadget's search prefixes",
                 "The gadget has no search prefix",
             ),
@@ -913,10 +914,27 @@ impl WasmGadgetInstance {
         match &result {
             Ok(views) => {
                 let names: Vec<&str> = views.iter().map(|view| view.name.as_str()).collect();
+                // A view's prefix opens it, so the record names it beside
+                // the view: it is not among the gadget's search prefixes.
+                let shown: Vec<String> = views
+                    .iter()
+                    .map(|view| match &view.prefix {
+                        Some(prefix) => format!("{} (prefix {prefix})", view.name),
+                        None => view.name.clone(),
+                    })
+                    .collect();
+                let prefixes: Vec<&str> = views
+                    .iter()
+                    .filter_map(|view| view.prefix.as_deref())
+                    .collect();
+                if !prefixes.is_empty() {
+                    op.field("prefixes", prefixes.join(", "));
+                }
                 finish_listing(
                     op,
                     "views",
                     &names,
+                    &shown,
                     "Read the gadget's views",
                     "The gadget has no view",
                 );
@@ -1307,26 +1325,23 @@ impl std::fmt::Display for ViewNamed<'_> {
     }
 }
 
-/// Finishes `op` with the names a gadget listed as the field `field`, on
-/// Trace when it listed none.
+/// Finishes `op` with the names a gadget listed as the field `field`, and
+/// the message saying each as `shown` does, on Trace when it listed none.
 fn finish_listing<T: AsRef<str>>(
     op: Operation,
     field: &'static str,
     names: &[T],
+    shown: &[impl AsRef<str>],
     listed: &str,
     none: &str,
 ) {
-    let joined = names
-        .iter()
-        .map(AsRef::as_ref)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let join = |items: &mut dyn Iterator<Item = &str>| items.collect::<Vec<_>>().join(", ");
     op.field("count", names.len());
     if names.is_empty() {
         op.finish_at(Level::Trace, none);
     } else {
-        let text = format!("{listed}: {joined}");
-        op.field(field, joined);
+        let text = format!("{listed}: {}", join(&mut shown.iter().map(AsRef::as_ref)));
+        op.field(field, join(&mut names.iter().map(AsRef::as_ref)));
         op.finish_at(Level::Debug, text);
     }
 }

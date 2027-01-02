@@ -644,3 +644,23 @@ fn the_records_of_a_view_name_it_from_its_open_to_its_close() {
         );
     }
 }
+
+/// A view's prefix opens it, so the record of the views names it beside the
+/// view. A view without one is its name alone.
+#[test]
+fn the_record_of_the_views_names_the_prefix_of_each_view_that_has_one() {
+    let (_runtime, instance, collector) = enabled(VIEWS);
+    instance.ui_describe().expect("the call does not trap");
+
+    let record = record_of(&collector, "gadget.ui.describe");
+    assert_eq!(
+        record.message,
+        "Read the gadget's views: list (prefix v ), plain"
+    );
+    assert_eq!(field_text(&record, "count").as_deref(), Some("2"));
+    assert_eq!(
+        field_text(&record, "views").as_deref(),
+        Some("\"list, plain\"")
+    );
+    assert_eq!(field_text(&record, "prefixes").as_deref(), Some("\"v \""));
+}
