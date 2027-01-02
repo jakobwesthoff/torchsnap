@@ -11,8 +11,9 @@ You'll end up here when `just test` refuses a change to the gadget API.
 
 Every `just test` compares the live contract with this copy, in
 `crates/torchsnap-gadget-host/tests/api_compatibility`. A change that an
-old gadget would notice is a break, and the test fails on it. A break
-you make on purpose goes into `accepted-breaks.toml` with its reason.
+old gadget would notice is a break, and the test fails on it. You can
+make one on purpose by raising the version, and a few findings also take
+an entry in `accepted-breaks.toml`.
 
 Before 1.0 the rules are looser. At 0.x, Torchsnap only loads a gadget
 built for its own minor version, so a new minor already refuses every
@@ -65,13 +66,16 @@ The check then treats it as a clean cut and asks for no entries. The
 step to 1.0 is the one exception. Its finding `R6 major` needs an
 entry, which declares the new major version on purpose.
 
-If it breaks something within one minor version, for a patch release,
-add one entry per finding to `accepted-breaks.toml`:
+A break can't pass within one minor version, such as for a patch
+release. Every change of the WIT or the schema there is also the finding
+`R6c`, which no entry accepts. Apart from `R6 major`, an entry is for
+`M4` with an unchanged schema: a manifest of the copy that the host
+stopped accepting. Add one entry per finding to `accepted-breaks.toml`:
 
 ```toml
 [[break]]
-released = "0.16.0"                              # the release the break is made against
-finding = "R2 torchsnap:gadget/query/answer"     # one item, as the check names it
+released = "0.16.0"   # the release the break is made against
+finding = "M4 manifests/gadgets/app-torchsnap-calculator.toml"   # one item, as the check names it
 reason = "why the break is worth it"
 ```
 

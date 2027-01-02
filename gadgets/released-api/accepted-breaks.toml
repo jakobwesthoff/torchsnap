@@ -4,5 +4,5 @@
 #
 # [[break]]
 # released = "0.12.0"                            # the release the break is made against
-# finding = "R2 torchsnap:gadget/query/answer"   # one item, as the check names it
+# finding = "M4 manifests/gadgets/app-torchsnap-calculator.toml"   # one item, as the check names it
 # reason = "why the break is worth it"

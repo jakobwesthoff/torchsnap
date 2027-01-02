@@ -8,8 +8,8 @@
 //! ```toml
 //! [[break]]
 //! released = "0.10.0"                               # the release it is made against
-//! finding = "R2 torchsnap:gadget/search/search"     # one item
-//! reason = "renamed query, takes a request record"
+//! finding = "M4 manifests/gadgets/app-torchsnap-calculator.toml"
+//! reason = "the host refuses a value it used to ignore"
 //! ```
 //!
 //! An entry accepts the finding with the same rule whose path is the
@@ -22,8 +22,11 @@
 //!
 //! Before 1.0 a new minor is a hard cut (ADR 63): from a release at 0.x
 //! to a live contract of another `major.minor`, structural breaks need no
-//! entry and an entry against that release fails, `R6 major` aside. The
-//! entries count within one minor, for a patch release, and from 1.0 on.
+//! entry and an entry against that release fails, `R6 major` aside.
+//!
+//! An entry never stands in for a version bump. Within one minor, every
+//! change of the WIT or the schema is also the finding `R6c`, so what an
+//! entry can accept there is an `M4` with an unchanged schema.
 
 use crate::Finding;
 

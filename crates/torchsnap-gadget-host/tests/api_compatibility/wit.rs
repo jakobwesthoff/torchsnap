@@ -36,8 +36,8 @@ use crate::Finding;
 const NAMESPACE: &str = "torchsnap";
 
 /// Compares `current` against `released`. `other_changes` says that the
-/// vocabulary or the manifest schema changed, which needs the same version
-/// bump as a change of the WIT.
+/// manifest schema changed, which needs the same version bump as a change
+/// of the WIT.
 pub fn compare(released: &Resolve, current: &Resolve, other_changes: bool) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (name, released_id) in guarded_packages(released) {
