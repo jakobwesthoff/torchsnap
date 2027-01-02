@@ -16,7 +16,10 @@ use httpmock::MockServer;
 use httpmock::prelude::*;
 use tempfile::TempDir;
 
-use super::{LookupError, LookupMode, LookupResult, RETENTION_INTERVAL, WebsiteMetadataService};
+use super::{
+    LookupError, LookupMode, LookupResult, RETENTION_INTERVAL, WebsiteMetadataService, client,
+};
+use crate::network::{GuardedResolver, Lookup};
 use std::time::Duration;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 
@@ -1237,4 +1240,152 @@ async fn a_fallback_search_stops_at_a_candidate_that_hangs_the_decoder() {
         "the domain settles without a favicon, in the cache"
     );
     drop(gate);
+}
+
+// =========================================================
+// Private addresses
+//
+// A gadget chooses the domain, and whoever serves the page chooses where
+// it redirects and which favicon it names. None of the three may lead to
+// the user's computer or the local network.
+// =========================================================
+
+/// A service with the guard of the app that asks `port` of a domain over
+/// plain HTTP.
+fn guarded_service(port: u16) -> (Arc<WebsiteMetadataService>, TempDir) {
+    let (service, tmp) = service_with_guard(port);
+    (Arc::new(service), tmp)
+}
+
+/// The same with `resolver` in place of the system's, under which a test
+/// gives a name any address.
+fn service_resolving_with(
+    port: u16,
+    resolver: GuardedResolver,
+) -> (Arc<WebsiteMetadataService>, TempDir) {
+    let (mut service, tmp) = service_with_guard(port);
+    service.http = client()
+        .public_addresses_only(resolver)
+        .build()
+        .expect("the client builds");
+    (Arc::new(service), tmp)
+}
+
+fn service_with_guard(port: u16) -> (WebsiteMetadataService, TempDir) {
+    let tmp = TempDir::new().expect("create test temp dir");
+    let mut service =
+        WebsiteMetadataService::new(tmp.path().to_path_buf(), &SettingsNotifier::new(), 30)
+            .expect("construct service");
+    service.url_for_path = Box::new(move |domain, path| format!("http://{domain}:{port}{path}"));
+    (service, tmp)
+}
+
+/// Answers every name with the loopback address.
+fn loopback_lookup() -> Lookup {
+    Arc::new(|_| Box::pin(async { Ok(vec![std::net::Ipv4Addr::LOCALHOST.into()]) }))
+}
+
+/// A service for which `example.test` is `site`, as if it were a website on
+/// the internet.
+fn guarded_service_beside(site: &MockServer) -> (Arc<WebsiteMetadataService>, TempDir) {
+    let public = vec!["example.test".to_owned()];
+    service_resolving_with(
+        site.port(),
+        GuardedResolver::new(false, public, loopback_lookup()),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_domain_that_is_a_private_address_is_never_asked() {
+    let server = MockServer::start();
+    let page = server.mock(|when, then| {
+        when.any_request();
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(html_with_metadata("Router", "Internal", "/icon.png"));
+    });
+    let (service, _tmp) = guarded_service(server.port());
+
+    // The last two are other ways to write 127.0.0.1.
+    for domain in ["127.0.0.1", "localhost", "127.1", "2130706433"] {
+        let result = blocking_lookup(&service, domain).await;
+
+        assert!(
+            matches!(result, LookupResult::Unreachable),
+            "{domain}: {result:?}"
+        );
+        assert_eq!(page.calls(), 0, "{domain} was asked");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_domain_that_resolves_to_a_private_address_is_never_asked() {
+    let server = MockServer::start();
+    let page = server.mock(|when, then| {
+        when.any_request();
+        then.status(200);
+    });
+    let (service, _tmp) = service_resolving_with(
+        server.port(),
+        GuardedResolver::new(false, Vec::new(), loopback_lookup()),
+    );
+
+    let result = blocking_lookup(&service, "router.example").await;
+
+    assert!(matches!(result, LookupResult::Unreachable), "{result:?}");
+    assert_eq!(page.calls(), 0, "the private address was asked");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_to_a_private_address_is_not_followed() {
+    let site = MockServer::start();
+    let internal = MockServer::start();
+    let target = internal.mock(|when, then| {
+        when.any_request();
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(html_with_metadata("Router", "Internal", "/icon.png"));
+    });
+    site.mock(|when, then| {
+        when.path("/");
+        then.status(302).header("location", internal.url("/admin"));
+    });
+    let (service, _tmp) = guarded_service_beside(&site);
+
+    let result = blocking_lookup(&service, "example.test").await;
+
+    assert!(matches!(result, LookupResult::Unreachable), "{result:?}");
+    assert_eq!(target.calls(), 0, "the private address was asked");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_favicon_at_a_private_address_is_not_fetched() {
+    let site = MockServer::start();
+    let internal = MockServer::start();
+    let icon = internal.mock(|when, then| {
+        when.any_request();
+        then.status(200)
+            .header("content-type", "image/png")
+            .body(make_png_bytes());
+    });
+    site.mock(|when, then| {
+        when.path("/");
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(html_with_metadata(
+                "Example",
+                "A page",
+                &internal.url("/icon.png"),
+            ));
+    });
+    let (service, _tmp) = guarded_service_beside(&site);
+
+    let result = blocking_lookup(&service, "example.test").await;
+
+    let LookupResult::Hit(metadata) = result else {
+        panic!("the page itself is public: {result:?}");
+    };
+    assert_eq!(metadata.title.as_deref(), Some("Example"));
+    assert!(metadata.favicon.is_none());
+    assert_eq!(icon.calls(), 0, "the private address was asked");
 }

@@ -134,6 +134,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: after SQLite rolled a transaction back, `open_blob` and a
   read of a stored blob fail until the gadget ends the transaction, as every
   other call on the database does.
+- Security: website metadata no longer reaches your computer or your network. A
+  gadget with the permission `website-metadata`, or a website that redirected a
+  lookup, could make Torchsnap open a page at a private address, such as the
+  one of your router, and the gadget could read its title and description. A
+  website could also name a favicon there. These lookups now ignore the proxy
+  environment variables, as the requests of gadgets do.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

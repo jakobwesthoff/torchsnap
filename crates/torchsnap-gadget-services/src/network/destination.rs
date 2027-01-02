@@ -13,8 +13,8 @@
 // from one lookup to the next (DNS rebinding).
 //
 // An IP literal in a URL never reaches a resolver: the
-// connector connects to it directly. Callers check literals
-// themselves with `is_private`.
+// connector connects to it directly. Callers check the URL
+// itself with `private_host`.
 // =========================================================
 
 use std::future::Future;
@@ -24,6 +24,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use torchsnap_base::error::Cause;
+use url::{Host, Url};
 
 // =========================================================
 // Private addresses
@@ -36,6 +37,39 @@ pub fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_private_v4(ip),
         IpAddr::V6(ip) => is_private_v6(ip),
+    }
+}
+
+/// A private destination that a URL names by itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PrivateHost {
+    /// An address as the socket sees it: an IPv4-mapped IPv6 address is
+    /// its IPv4 address.
+    Ip(IpAddr),
+    /// The loopback addresses, under the one name that means them.
+    Localhost,
+}
+
+/// The private destination `url` names by itself, if any: a private IP
+/// literal or `localhost`. Any other name says nothing until it is
+/// resolved.
+pub fn private_host(url: &Url) -> Option<PrivateHost> {
+    let ip = match url.host()? {
+        Host::Ipv4(ip) => IpAddr::V4(ip),
+        Host::Ipv6(ip) => IpAddr::V6(ip),
+        Host::Domain(name) => return (name == "localhost").then_some(PrivateHost::Localhost),
+    };
+    is_private(ip).then_some(PrivateHost::Ip(ip.to_canonical()))
+}
+
+/// Refuses a `url` that names a private destination by itself.
+pub(super) fn refuse_private_host(url: &Url) -> Result<(), Cause> {
+    match private_host(url) {
+        Some(_) => {
+            let host = url.host_str().unwrap_or_default();
+            Err(format!("{host} is a private address").into())
+        }
+        None => Ok(()),
     }
 }
 

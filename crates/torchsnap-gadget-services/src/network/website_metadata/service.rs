@@ -13,7 +13,7 @@ use anyhow::Context;
 use serde_json::Value;
 use url::Url;
 
-use crate::network::Http;
+use crate::network::{GuardedResolver, Http, HttpBuilder, system_lookup};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_storage::SqlStorage;
 
@@ -243,9 +243,8 @@ impl WebsiteMetadataService {
 
         let favicons = Arc::new(FaviconStore::new(cache_dir.join("favicons")));
 
-        let http = Http::builder()
-            .default_timeout(Duration::from_secs(2))
-            .max_size(512 * 1024)
+        let http = client()
+            .public_addresses_only(GuardedResolver::new(false, Vec::new(), system_lookup()))
             .build()
             .context("build website metadata HTTP client")?;
 
@@ -280,7 +279,8 @@ impl WebsiteMetadataService {
     }
 
     /// Override the URL builder. Test-only: lets fetches target an
-    /// httpmock server bound to localhost:port instead of `https://`.
+    /// httpmock server bound to localhost:port instead of `https://`, so
+    /// the client takes private addresses as well.
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn with_url_builder(
@@ -288,6 +288,7 @@ impl WebsiteMetadataService {
         builder: impl Fn(&str, &str) -> String + Send + Sync + 'static,
     ) -> Self {
         self.url_for_path = Box::new(builder);
+        self.http = client().build().expect("the client configuration is valid");
         self
     }
 
@@ -784,6 +785,14 @@ impl FaviconPick {
 /// `None` for a row that names no file the store writes.
 fn favicon_ref(key: &str, ext: &str) -> Option<FaviconRef> {
     FaviconRef::parse(&format!("{key}.{ext}"))
+}
+
+/// The client of the service, which takes any address until the caller
+/// restricts it.
+fn client() -> HttpBuilder {
+    Http::builder()
+        .default_timeout(Duration::from_secs(2))
+        .max_size(512 * 1024)
 }
 
 /// Validate a domain string for syntactic correctness without

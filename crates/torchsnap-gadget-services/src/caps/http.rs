@@ -29,12 +29,10 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use std::net::IpAddr;
-
 use url::{Host, Url};
 
 use crate::network::{
-    GuardedResolver, Http, Lookup, PrivateAddressRefused, is_private, system_lookup,
+    GuardedResolver, Http, Lookup, PrivateAddressRefused, PrivateHost, private_host, system_lookup,
 };
 use torchsnap_base::error::Cause;
 use torchsnap_gadget_manifest::permissions::HttpPermissionsDef;
@@ -207,27 +205,6 @@ struct PrivateGrant {
     scheme: String,
     host: PrivateHost,
     port: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum PrivateHost {
-    /// An address as the socket sees it: an IPv4-mapped IPv6 address is
-    /// its IPv4 address.
-    Ip(IpAddr),
-    /// The loopback addresses, under the one name that means them.
-    Localhost,
-}
-
-/// The private destination `url` names by itself, if any: a private IP
-/// literal or `localhost`. Any other name says nothing until it is
-/// resolved.
-fn private_host(url: &Url) -> Option<PrivateHost> {
-    let ip = match url.host()? {
-        Host::Ipv4(ip) => IpAddr::V4(ip),
-        Host::Ipv6(ip) => IpAddr::V6(ip),
-        Host::Domain(name) => return (name == "localhost").then_some(PrivateHost::Localhost),
-    };
-    is_private(ip).then_some(PrivateHost::Ip(ip.to_canonical()))
 }
 
 /// Why the grant refuses a URL. A refused redirect ends the request with

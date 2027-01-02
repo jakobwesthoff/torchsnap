@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use super::destination::refuse_private_host;
 use torchsnap_base::error::Cause;
 
 // =========================================================
@@ -58,6 +59,7 @@ const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7
 /// Wraps a `reqwest::Client`, which is internally `Arc`-based.
 pub struct Http {
     client: reqwest::Client,
+    public_addresses_only: bool,
     default_timeout: Duration,
     default_max_size: u64,
 }
@@ -69,6 +71,7 @@ impl Http {
             timeout: DEFAULT_TIMEOUT,
             max_size: DEFAULT_MAX_BODY_BYTES,
             accept_invalid_certs: false,
+            public_addresses_only: false,
             redirect_check: None,
             resolver: None,
         }
@@ -82,6 +85,7 @@ impl Http {
     pub fn request(&self, method: reqwest::Method, url: &str) -> RequestBuilder {
         RequestBuilder {
             client: self.client.clone(),
+            public_addresses_only: self.public_addresses_only,
             method,
             url: url.to_string(),
             headers: Vec::new(),
@@ -108,6 +112,7 @@ pub struct HttpBuilder {
     timeout: Duration,
     max_size: u64,
     accept_invalid_certs: bool,
+    public_addresses_only: bool,
     redirect_check: Option<HopCheck>,
     resolver: Option<super::GuardedResolver>,
 }
@@ -159,6 +164,16 @@ impl HttpBuilder {
         self
     }
 
+    /// Keep every request off private addresses: the URL it names, each
+    /// redirect, and the names, which `resolver` looks up. Takes the place
+    /// of a redirect check and a resolver set before.
+    #[must_use]
+    pub fn public_addresses_only(mut self, resolver: super::GuardedResolver) -> Self {
+        self.public_addresses_only = true;
+        self.redirect_check(Arc::new(|next, _| refuse_private_host(next)))
+            .guarded_resolver(resolver)
+    }
+
     /// Build the `Http` client. Fails if the underlying reqwest
     /// client cannot be constructed (e.g. invalid TLS config).
     pub fn build(self) -> Result<Http> {
@@ -184,6 +199,7 @@ impl HttpBuilder {
 
         Ok(Http {
             client,
+            public_addresses_only: self.public_addresses_only,
             default_timeout: self.timeout,
             default_max_size: self.max_size,
         })
@@ -199,6 +215,7 @@ impl HttpBuilder {
 /// executes the request on `send()`.
 pub struct RequestBuilder {
     client: reqwest::Client,
+    public_addresses_only: bool,
     method: reqwest::Method,
     url: String,
     headers: Vec<(String, String)>,
@@ -264,6 +281,13 @@ impl RequestBuilder {
     pub async fn send_async(self) -> Result<HttpResponse> {
         let timeout = self.timeout.unwrap_or(self.default_timeout);
         let max_size = self.max_size.unwrap_or(self.default_max_size);
+
+        // The connector takes an IP literal without asking the resolver, and
+        // the redirect check sees only the URLs after the first.
+        if self.public_addresses_only {
+            let url = url::Url::parse(&self.url).context("read the URL of the request")?;
+            refuse_private_host(&url).map_err(anyhow::Error::msg)?;
+        }
 
         // Build the reqwest request with all accumulated options.
         let mut request = self.client.request(self.method, &self.url);

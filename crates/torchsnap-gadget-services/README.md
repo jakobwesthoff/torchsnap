@@ -71,7 +71,8 @@ refuses private addresses unless the gadget's grant names them, and the
 check holds for the address the connection really goes to. A gadget with
 the `website-metadata` permission asks the website metadata service for
 the title, description and favicon of a website. The service fetches
-them with this client and caches them for all gadgets.
+them with this client, never from a private address, and caches them for all
+gadgets.
 
 ## Making a change
 

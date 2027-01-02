@@ -18,7 +18,9 @@ mod destination;
 mod http;
 pub mod website_metadata;
 
-pub use destination::is_private;
-pub use destination::{GuardedResolver, Lookup, PrivateAddressRefused, system_lookup};
-pub use http::Http;
+pub use destination::{
+    GuardedResolver, Lookup, PrivateAddressRefused, PrivateHost, is_private, private_host,
+    system_lookup,
+};
 pub use http::RequestBuilder;
+pub use http::{Http, HttpBuilder};

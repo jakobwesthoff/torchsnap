@@ -709,6 +709,10 @@ interface filesystem {
 /// images are stored as host-owned files; gadgets receive a
 /// reference ready to use as an icon in search results.
 ///
+/// A lookup reaches public addresses only. A domain or a redirect that
+/// leads to the user's computer or the local network is `unreachable`, and
+/// a favicon there is left out.
+///
 /// Gated by `[permissions]\nwebsite-metadata = true` in the manifest: a
 /// gadget that imports `website-metadata` without that flag is refused at
 /// load.

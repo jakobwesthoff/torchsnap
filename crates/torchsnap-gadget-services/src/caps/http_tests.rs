@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::net::IpAddr;
+
 use super::*;
 
 /// A test's blocking view of `start`: runs the request to its end.
