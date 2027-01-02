@@ -13,9 +13,11 @@
 //! other, each dropping its `MacAppearance` before the next, as one test
 //! of the listing nextest reads. Nothing is drawn and no run loop turns.
 
-// This file has no ignored test, so it never reads `include_ignored`.
 #[cfg(target_os = "macos")]
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "this file has no ignored test, so it never reads `include_ignored`"
+)]
 mod harness;
 
 /// The one test this file lists.

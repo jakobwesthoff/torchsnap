@@ -99,7 +99,6 @@ impl CachedComponent {
     /// is already in memory. Production code goes through
     /// `instantiate`; this entry point lets the tests check the
     /// compile and cache flow in isolation.
-    #[allow(dead_code)]
     pub fn acquire(&mut self) -> anyhow::Result<&Component> {
         let op = self.console.op("gadget.compile");
         match self.acquire_or_explain(&op) {

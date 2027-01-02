@@ -451,11 +451,6 @@ pub enum InlineAnswer {
 /// sources (catalogs and query gadgets alike). The launcher
 /// merges each message into its accumulated sorted array using
 /// the same algorithm — no special-casing needed.
-// The size gap between `Inline` and `Done` is large, but these values
-// are transient: created, sent through a sink, and dropped at once.
-// They are never stored in collections or passed around by value in hot
-// paths, so the extra stack space of `Done` is not a practical concern.
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum SearchMessage {
     /// A batch of search results from a catalog or query gadget.

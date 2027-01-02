@@ -162,10 +162,6 @@ pub struct StoredFavicon {
     /// File extension used for this favicon (e.g. "webp", "svg").
     pub ext: String,
     /// Absolute filesystem path to the stored file.
-    // Sibling of `key` and `ext` above, which `WebsiteMetadataService`
-    // persists to the metadata DB; this module's own tests read `path`
-    // directly to assert the file was written.
-    #[allow(dead_code)]
     pub path: String,
 }
 

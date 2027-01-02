@@ -164,7 +164,10 @@ impl OpenedFile {
 #[derive(Debug)]
 struct FsAllowlist {
     globset: GlobSet,
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(any(test, feature = "test-support")),
+        expect(dead_code, reason = "only the tests' root check reads the patterns")
+    )]
     canonical_patterns: Vec<String>,
     /// Torchsnap's own files, which no pattern reaches.
     own_files: OwnFiles,

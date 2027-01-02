@@ -833,7 +833,6 @@ impl WasmGadgetInstance {
     /// the update's error arm. The action carries a fresh stamp, as a user's
     /// does. The outer `Result` is for traps.
     #[cfg(test)]
-    #[allow(clippy::type_complexity)]
     pub(crate) fn probe(
         &self,
         method: &str,
@@ -854,7 +853,6 @@ impl WasmGadgetInstance {
 
     /// Call the guest's `gadget-events.stats` export for a settings page
     /// item.
-    #[allow(clippy::type_complexity)]
     pub(crate) fn stats(
         &self,
         item: &str,
