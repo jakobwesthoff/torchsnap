@@ -27,7 +27,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
 use super::*;
-use crate::ports::launcher::Action;
+use crate::ports::launcher::{Action, ViewRequest};
 use crate::windows::launcher::components::inline_view::FRAME_ID;
 use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::slots::ALL_SLOTS;
@@ -43,12 +43,8 @@ fn inline_port() -> Arc<FakeLauncher> {
         .holding_searches()
         .executing_inline(|key| match key {
             "failing" => Err(torchsnap_base::error::SharedError::msg("boom")),
-            "opening" => Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
-                view: "details".into(),
-                argument: None,
-                query: String::new(),
-            })),
-            _ => Ok(PostAction::KeepOpen),
+            "opening" => Ok(ActionAnswer::OpenView(ViewRequest::named("details"))),
+            _ => Ok(ActionAnswer::KeepOpen),
         });
     Arc::new(port)
 }

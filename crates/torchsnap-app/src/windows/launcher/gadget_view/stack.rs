@@ -78,6 +78,19 @@ pub(in crate::windows::launcher) struct RequestedView {
     pub(in crate::windows::launcher) query: String,
 }
 
+impl RequestedView {
+    /// The view of `gadget` that `request` names. Without a text of its own
+    /// it opens with an empty one.
+    pub(in crate::windows::launcher) fn of(gadget: GadgetId, request: ViewRequest) -> Self {
+        Self {
+            gadget,
+            view: request.view,
+            argument: request.argument,
+            query: request.query.unwrap_or_default(),
+        }
+    }
+}
+
 /// Shows the launcher on the view of `gadget` that `request` names, as a
 /// global shortcut asks. Escape at the view dismisses the launcher.
 pub fn show_with_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
@@ -105,12 +118,7 @@ fn open_shortcut_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App
     let stamp = lifecycle::interaction(cx).bump();
     torchsnap_ui::released::ignore_released(handle.update(cx, |launcher, window, cx| {
         launcher.open_requested_view(
-            RequestedView {
-                gadget,
-                view: request.view,
-                argument: request.argument,
-                query: request.query.unwrap_or_default(),
-            },
+            RequestedView::of(gadget, request),
             OpenOrigin::Shortcut,
             stamp,
             window,

@@ -14,9 +14,7 @@ use torchsnap_ui_kit::{Actions, Slot};
 use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_gadget_manifest::ItemId;
-use torchsnap_gadget_services::host_api::commands::types::{
-    ActionAnswer, Effect, NothingRan, ViewRequest,
-};
+use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, Effect, NothingRan};
 use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
 use torchsnap_gadget_services::images::icons::IconCache;
 
@@ -283,39 +281,6 @@ fn no_inline_reaches_the_launcher_as_none() {
         convert_message(core_types::SearchMessage::Inline(None)),
         SearchMessage::Inline(None)
     ));
-}
-
-fn history() -> ViewAsk {
-    ViewAsk {
-        view: "history".into(),
-        argument: None,
-        query: String::new(),
-    }
-}
-
-#[test]
-fn each_answer_of_the_host_becomes_a_post_action() {
-    assert_eq!(post_action(ActionAnswer::KeepOpen), PostAction::KeepOpen);
-    assert_eq!(
-        post_action(ActionAnswer::NothingRan(NothingRan::Gone)),
-        PostAction::KeepOpen
-    );
-    assert_eq!(post_action(ActionAnswer::Dismiss), PostAction::Dismiss);
-    assert_eq!(
-        post_action(ActionAnswer::OpenView(ViewRequest::named("history"))),
-        PostAction::OpenView(history())
-    );
-    let mut asked = ViewRequest::named("history");
-    asked.argument = Some("a".into());
-    asked.query = Some("q".into());
-    assert_eq!(
-        post_action(ActionAnswer::OpenView(asked)),
-        PostAction::OpenView(ViewAsk {
-            view: "history".into(),
-            argument: Some("a".into()),
-            query: "q".into(),
-        })
-    );
 }
 
 // ---- icon files ----
@@ -893,7 +858,7 @@ fn launcher_with_an_inline() -> (
 fn an_inline_action_runs_the_command_of_the_view_on_screen() {
     let (launcher, serial, ran, _dir) = launcher_with_an_inline();
 
-    let post_action = launcher
+    let answer = launcher
         .execute_inline(
             &gid("inline-gadget"),
             "answer",
@@ -903,15 +868,15 @@ fn an_inline_action_runs_the_command_of_the_view_on_screen() {
         )
         .expect("the action passes");
 
-    assert_eq!(post_action, PostAction::Dismiss);
+    assert_eq!(answer, ActionAnswer::Dismiss);
     assert_eq!(*ran.lock().expect("not poisoned"), ["pass"]);
 }
 
 #[test]
-fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open() {
+fn an_inline_action_of_an_earlier_view_runs_nothing() {
     let (launcher, serial, ran, _dir) = launcher_with_an_inline();
 
-    let post_action = launcher
+    let answer = launcher
         .execute_inline(
             &gid("inline-gadget"),
             "answer",
@@ -921,7 +886,7 @@ fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open(
         )
         .expect("a stale view is not an error");
 
-    assert_eq!(post_action, PostAction::KeepOpen);
+    assert_eq!(answer, ActionAnswer::NothingRan(NothingRan::Gone));
     assert!(ran.lock().expect("not poisoned").is_empty());
 }
 
@@ -946,7 +911,7 @@ fn a_failing_inline_action_gives_the_footer_the_gadgets_error() {
 fn an_action_that_passes_reports_what_the_launcher_does_next() {
     let (launcher, _dir) = launcher_after_a_search();
 
-    let post_action = launcher
+    let answer = launcher
         .execute(
             &address("command-gadget", "pass"),
             Slot::Primary,
@@ -954,7 +919,7 @@ fn an_action_that_passes_reports_what_the_launcher_does_next() {
         )
         .expect("the action passes");
 
-    assert_eq!(post_action, PostAction::Dismiss);
+    assert_eq!(answer, ActionAnswer::Dismiss);
 }
 
 /// The launcher footer shows the error as `Display` words it: the
@@ -996,7 +961,7 @@ fn a_message_of_the_gadget_gives_the_footer_its_text_alone() {
 }
 
 #[test]
-fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
+fn an_entry_the_host_does_not_know_runs_nothing() {
     let (launcher, _dir) = launcher_after_a_search();
 
     // The entry store knows no entry of this source, so the host
@@ -1009,7 +974,7 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
 
     assert_eq!(
         outcome.expect("an unknown entry is not an error"),
-        PostAction::KeepOpen
+        ActionAnswer::NothingRan(NothingRan::Gone)
     );
 }
 
@@ -1028,7 +993,7 @@ fn a_search_has_replaced_the_one_before_when_the_port_returns() {
     );
     assert_eq!(
         outcome.expect("an unknown entry is not an error"),
-        PostAction::KeepOpen,
+        ActionAnswer::NothingRan(NothingRan::Gone),
         "the row of the search before is gone"
     );
 }

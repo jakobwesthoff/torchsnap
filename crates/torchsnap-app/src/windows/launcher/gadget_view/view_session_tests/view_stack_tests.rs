@@ -6,7 +6,9 @@
 
 use super::super::*;
 use super::support::*;
+use crate::ports::launcher::ViewRequest;
 use crate::ports::launcher::{SessionId, UpdateEntry};
+use crate::test_support::ids::gid;
 use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
@@ -544,6 +546,25 @@ fn a_view_with_a_prefix_opens_by_action_as_if_typed_and_clears_the_stack(cx: &mu
     assert_eq!(field(&launcher, cx), "");
     assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
     assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[test]
+fn a_requested_view_takes_over_the_request_and_opens_without_a_text_by_default() {
+    let mut asked = ViewRequest::named("history");
+    let expected = request("history", "");
+    assert_eq!(
+        RequestedView::of(gid("calculator"), asked.clone()),
+        expected
+    );
+
+    asked.argument = Some("h7".into());
+    asked.query = Some("q".into());
+    let expected = RequestedView {
+        argument: Some("h7".into()),
+        query: "q".into(),
+        ..expected
+    };
+    assert_eq!(RequestedView::of(gid("calculator"), asked), expected);
 }
 
 #[gpui::test]

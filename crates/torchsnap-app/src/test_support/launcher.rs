@@ -18,14 +18,15 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
 
 use crate::ports::launcher::{
-    IconBytes, LauncherPort, OpenRefused, OpenView, PostAction, ResultSource, Route, SearchHandle,
-    SearchMessage, SearchSink, SessionId, SourcedEntry, ViewHandle, ViewMessage, ViewSink,
+    ActionAnswer, IconBytes, LauncherPort, OpenRefused, OpenView, ResultSource, Route,
+    SearchHandle, SearchMessage, SearchSink, SessionId, SourcedEntry, ViewHandle, ViewMessage,
+    ViewSink,
 };
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder};
 
-type Outcome = Result<PostAction, SharedError>;
+type Outcome = Result<ActionAnswer, SharedError>;
 
 /// What the fake answers to a call, from what the call was about.
 type Script<Asked, Answer> = Box<dyn Fn(&Asked) -> Answer + Send + Sync>;
@@ -80,8 +81,8 @@ impl Default for FakeLauncher {
     fn default() -> Self {
         Self {
             search: Search::Answered(Box::new(|_| vec![SearchMessage::Done])),
-            execute: Box::new(|_| Ok(PostAction::KeepOpen)),
-            execute_inline: Box::new(|_| Ok(PostAction::KeepOpen)),
+            execute: Box::new(|_| Ok(ActionAnswer::KeepOpen)),
+            execute_inline: Box::new(|_| Ok(ActionAnswer::KeepOpen)),
             icon_bytes: Box::new(|_| None),
             routes: Vec::new(),
             search_prefixes: Vec::new(),

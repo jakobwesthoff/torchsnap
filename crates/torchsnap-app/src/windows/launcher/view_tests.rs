@@ -24,7 +24,7 @@ use crate::windows::launcher::bindings;
 use crate::windows::launcher::window;
 
 use crate::models::settings::SaveState;
-use crate::ports::launcher::Action;
+use crate::ports::launcher::{Action, ViewRequest};
 use crate::shell::spec::OpenRequest;
 use crate::test_support::launcher::{FakeLauncher, results};
 use crate::test_support::mascot_set::dir_store;
@@ -123,15 +123,11 @@ pub(in crate::windows::launcher) fn backend(entries: Vec<SourcedEntry>) -> Arc<F
             if item_id.starts_with("failing") {
                 Err(torchsnap_base::error::SharedError::msg("boom"))
             } else if item_id.starts_with("view") {
-                Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
-                    view: "things".into(),
-                    argument: None,
-                    query: String::new(),
-                }))
+                Ok(ActionAnswer::OpenView(ViewRequest::named("things")))
             } else if item_id.starts_with("dismissing") {
-                Ok(PostAction::Dismiss)
+                Ok(ActionAnswer::Dismiss)
             } else {
-                Ok(PostAction::KeepOpen)
+                Ok(ActionAnswer::KeepOpen)
             }
         });
     Arc::new(port)

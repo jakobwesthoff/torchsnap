@@ -15,7 +15,9 @@ use super::*;
 use crate::ports::launcher::IconBytes;
 use crate::test_support::gate::{Gate, HANDOVER_TIMEOUT};
 use crate::test_support::launcher::FakeLauncher;
+use crate::test_support::log_capture::logged_during;
 use crate::test_support::pools::PrivatePool;
+use torchsnap_base::console::urls_without_secrets;
 
 /// Jobs of a pool that loses each of them, over a port whose calls would
 /// fail the test if they ran.
@@ -63,6 +65,70 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
     assert_eq!(error.to_string(), "a background task failed");
 }
 
+/// The host never heard of a lost action, so nobody else can record it. The
+/// id of an entry can be the address it opens.
+#[gpui::test]
+fn a_lost_action_is_logged_once_with_its_entry_and_no_secret_of_it(cx: &mut TestAppContext) {
+    let stamp = crate::test_support::interaction::stamp();
+    let records = logged_during(|| {
+        cx.update(|cx| {
+            let bookmark = address("bookmarks", "https://example.com/?token=abc");
+            let jobs = lost_jobs();
+            jobs.execute(&bookmark, Slot::Primary, stamp, cx).detach();
+            jobs.execute_inline(&gid("calculator"), "result", 1, Slot::Primary, stamp, cx)
+                .detach();
+        });
+        cx.run_until_parked();
+    });
+
+    let mut lost: Vec<_> = records
+        .iter()
+        .map(|record| {
+            (
+                record.level,
+                record.field("gadget"),
+                record.message.as_str(),
+            )
+        })
+        .collect();
+    lost.sort_by_key(|(_, gadget, _)| *gadget);
+    let reason = "a background task failed";
+    let entry = urls_without_secrets("https://example.com/?token=abc");
+    assert!(!entry.contains("abc"), "{entry}");
+    assert_eq!(
+        lost,
+        [
+            (
+                log::Level::Warn,
+                "bookmarks",
+                format!("Could not run an action of {entry}: {reason}").as_str()
+            ),
+            (
+                log::Level::Warn,
+                "calculator",
+                format!("Could not run an action of result: {reason}").as_str()
+            ),
+        ]
+    );
+}
+
+/// The host records the failures it answers with.
+#[gpui::test]
+fn a_failure_the_port_answers_with_is_not_logged_again(cx: &mut TestAppContext) {
+    let port = FakeLauncher::default().executing(|_| Err(SharedError::msg("boom")));
+    let jobs = LauncherJobs::new(Arc::new(port)).on_test_executor();
+    let stamp = crate::test_support::interaction::stamp();
+    let records = logged_during(|| {
+        cx.update(|cx| {
+            jobs.execute(&address("source", "entry"), Slot::Primary, stamp, cx)
+                .detach();
+        });
+        cx.run_until_parked();
+    });
+
+    assert!(records.is_empty(), "{records:?}");
+}
+
 #[gpui::test]
 async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outcome(
     cx: &mut TestAppContext,
@@ -85,7 +151,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
         })
         .await;
 
-    assert_eq!(outcome.expect("the action ran"), PostAction::Dismiss);
+    assert_eq!(outcome.expect("the action ran"), ActionAnswer::Dismiss);
     assert_eq!(
         port.action_threads(),
         [Some(DEFAULT_RUNTIME_THREAD.to_owned())]
@@ -111,7 +177,7 @@ async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
 /// waits at the gate.
 fn hung_icons(gate: Arc<Gate>) -> Arc<FakeLauncher> {
     let port = FakeLauncher::default()
-        .executing_inline(|_| Ok(PostAction::Dismiss))
+        .executing_inline(|_| Ok(ActionAnswer::Dismiss))
         .reading_icons(move |icon| {
             if matches!(icon, EntryIcon::Cached(_)) {
                 return Some(IconBytes {

@@ -1457,12 +1457,7 @@ impl Launcher {
                 Effect::OpenView(request) if current => {
                     let stamp = stamp.expect("a current effect has a stamp");
                     self.open_requested_view(
-                        RequestedView {
-                            gadget: gadget.clone(),
-                            view: request.view,
-                            argument: request.argument,
-                            query: request.query.unwrap_or_default(),
-                        },
+                        RequestedView::of(gadget.clone(), request),
                         OpenOrigin::View,
                         stamp,
                         window,

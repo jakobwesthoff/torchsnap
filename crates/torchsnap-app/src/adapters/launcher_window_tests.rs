@@ -23,7 +23,7 @@ use super::launcher::tests::{
 };
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    CollectionExcerpt, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
+    ActionAnswer, CollectionExcerpt, IconBytes, LauncherPort, Route, SearchHandle, SearchMessage,
     SearchSink, ViewHandle, ViewMessage, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
@@ -139,7 +139,7 @@ impl LauncherPort for CorePort {
         entry: &EntryRef,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
+    ) -> Result<ActionAnswer, SharedError> {
         self.core.execute(entry, slot, stamp)
     }
 
@@ -150,7 +150,7 @@ impl LauncherPort for CorePort {
         serial: u64,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
+    ) -> Result<ActionAnswer, SharedError> {
         self.core.execute_inline(owner, key, serial, slot, stamp)
     }
 

@@ -5,8 +5,7 @@
 //! The real host: `torchsnap-gadget-host`'s gadget host and `torchsnap-gadget-services`'s favicon store behind the launcher's `LauncherPort` trait.
 //!
 //! Searches run on the core's tokio runtime. Their messages are converted
-//! to the UI's types on the way out: filled slots become actions, and
-//! the core's post actions become the launcher's `PostAction`.
+//! to the UI's types on the way out: filled slots become actions.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,9 +30,8 @@ use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, 
 use crate::logging::view_trace::{self, Detail, Step};
 use crate::ports::activation::UserActivation;
 use crate::ports::launcher::{
-    Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, ViewAsk, ViewHandle, ViewInput,
-    ViewSink,
+    Action, ActionAnswer, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused,
+    OpenView, Route, SearchHandle, SearchMessage, SearchSink, ViewHandle, ViewInput, ViewSink,
 };
 use crate::services::gadget_icon;
 
@@ -93,12 +91,10 @@ impl LauncherPort for CoreLauncher {
         entry: &EntryRef,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        let answer = self
-            .host
+    ) -> Result<ActionAnswer, SharedError> {
+        self.host
             .execute(entry, slot, Some(stamp))
-            .map_err(SharedError::from)?;
-        Ok(post_action(answer))
+            .map_err(SharedError::from)
     }
 
     fn execute_inline(
@@ -108,12 +104,10 @@ impl LauncherPort for CoreLauncher {
         serial: u64,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError> {
-        let answer = self
-            .host
+    ) -> Result<ActionAnswer, SharedError> {
+        self.host
             .execute_inline(owner, key, serial, slot, Some(stamp))
-            .map_err(SharedError::from)?;
-        Ok(post_action(answer))
+            .map_err(SharedError::from)
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -227,20 +221,6 @@ fn gadget_asset_bytes(
 // =========================================================
 // Conversion from the core's types
 // =========================================================
-
-/// The launcher's form of what an action answered.
-fn post_action(answer: core_types::ActionAnswer) -> PostAction {
-    use core_types::ActionAnswer;
-    match answer {
-        ActionAnswer::KeepOpen | ActionAnswer::NothingRan(_) => PostAction::KeepOpen,
-        ActionAnswer::Dismiss => PostAction::Dismiss,
-        ActionAnswer::OpenView(request) => PostAction::OpenView(ViewAsk {
-            view: request.view,
-            argument: request.argument,
-            query: request.query.unwrap_or_default(),
-        }),
-    }
-}
 
 fn convert_message(message: core_types::SearchMessage) -> SearchMessage {
     match message {

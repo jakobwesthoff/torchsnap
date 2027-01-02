@@ -4,10 +4,9 @@
 
 //! What the launcher UI needs from the host, and nothing GPUI-specific.
 //!
-//! The routes and the view types are core's own, re-exported here; slots
-//! and icons are the kit's. The other types are in the shape the UI
-//! consumes: the actions are the filled slots only, and post actions the
-//! launcher cannot show (settings windows) are folded into the ones it can.
+//! The routes, the view types and the answer of an action are core's own,
+//! re-exported here; slots and icons are the kit's. The other types are in
+//! the shape the UI consumes: the actions are the filled slots only.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -204,26 +203,6 @@ impl Drop for SearchHandle {
     }
 }
 
-/// What the launcher does after an action ran.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PostAction {
-    /// Hide the launcher and reset it.
-    Dismiss,
-    /// Leave the launcher as it is.
-    KeepOpen,
-    /// The gadget whose action ran asked for one of its views.
-    OpenView(ViewAsk),
-}
-
-/// A view an action asks its own gadget for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ViewAsk {
-    pub view: String,
-    pub argument: Option<String>,
-    /// The text the view opens with; empty when the action gave none.
-    pub query: String,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconFormat {
     Png,
@@ -269,7 +248,9 @@ pub use torchsnap_gadget_services::host_api::views::{
 };
 
 pub use torchsnap_gadget_host::Route;
-pub use torchsnap_gadget_services::host_api::commands::types::ResultSource;
+pub use torchsnap_gadget_services::host_api::commands::types::{
+    ActionAnswer, NothingRan, ResultSource, ViewRequest,
+};
 
 /// What the launcher tells an open view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -346,8 +327,9 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// `Done` go to `sink`.
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle;
 
-    /// Runs the action in `slot` of `entry` from the latest search. The footer shows the error, chain on one line,
-    /// after `"<title> failed: "`.
+    /// Runs the action in `slot` of `entry` from the latest search. The
+    /// footer shows the error, chain on one line, after
+    /// `"<title> failed: "`. The host has recorded it.
     ///
     /// `stamp` is the user interaction that ran the action: the key press
     /// or click, numbered when it happened. The gadget lends it to the
@@ -357,7 +339,7 @@ pub trait LauncherPort: Send + Sync + 'static {
         entry: &EntryRef,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError>;
+    ) -> Result<ActionAnswer, SharedError>;
 
     /// Runs the action in `slot` of the inline view `owner`/`key` shown as
     /// `serial`. A view that is no longer the one the host holds runs
@@ -370,7 +352,7 @@ pub trait LauncherPort: Send + Sync + 'static {
         serial: u64,
         slot: Slot,
         stamp: UserStamp,
-    ) -> Result<PostAction, SharedError>;
+    ) -> Result<ActionAnswer, SharedError>;
 
     /// The encoded image behind a picture icon
     /// ([`EntryIcon::is_picture`]). `None` when it cannot be read; the row

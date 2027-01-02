@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `LauncherJobs`: the launcher's port calls that run gadget code or read
-//! and decode bytes a gadget supplied.
+//! `LauncherJobs`: the launcher's way onto the thread pools. The port calls
+//! that run gadget code, or read and decode bytes a gadget supplied, block,
+//! so the launcher asks for them here and awaits a task.
 //!
 //! An action runs on a [`BlockingPool`], core's blocking pool in the app,
 //! and an icon on the image pool, which has threads of its own so a
@@ -22,13 +23,15 @@ use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui_kit::Slot;
 
 use gpui::{App, ImageFormat, RenderImage, Task};
+use torchsnap_base::console::urls_without_secrets;
 use torchsnap_base::error::{Chain, SharedError};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::image_pool::DecodeSource;
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
-use crate::ports::launcher::{LauncherPort, Picture, PostAction};
+use crate::ports::launcher::{ActionAnswer, LauncherPort, Picture};
 use crate::services::decode_job::{DECODE_TIMEOUT, Decoded, within};
 use crate::services::gadget_icon;
 use crate::services::icons;
@@ -109,47 +112,58 @@ impl LauncherJobs {
         }
     }
 
-    /// Runs `slot` of `entry`. A job that panicked or was lost answers with
-    /// the failure the footer shows.
+    /// Runs `slot` of `entry`.
     pub fn execute(
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+        stamp: UserStamp,
         cx: &App,
-    ) -> Task<Result<PostAction, SharedError>> {
-        let port = self.port.clone();
-        let entry = entry.clone();
-        let job = self.pool.run(cx, move || port.execute(&entry, slot, stamp));
-        cx.background_executor().spawn(async move {
-            match job.await {
-                Ok(outcome) => outcome,
-                Err(failure) => Err(SharedError::from(failure)),
-            }
+    ) -> Task<Result<ActionAnswer, SharedError>> {
+        let address = entry.clone();
+        self.run_action(&entry.gadget, entry.item.as_str(), cx, move |port| {
+            port.execute(&address, slot, stamp)
         })
     }
 
-    /// Runs `slot` of the inline view `owner`/`key` shown as `serial`, as
-    /// [`execute`](Self::execute) runs a row's.
+    /// Runs `slot` of the inline view `owner`/`key` shown as `serial`.
     pub fn execute_inline(
         &self,
         owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: Slot,
-        stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+        stamp: UserStamp,
         cx: &App,
-    ) -> Task<Result<PostAction, SharedError>> {
+    ) -> Task<Result<ActionAnswer, SharedError>> {
+        let (gadget, view) = (owner.clone(), key.to_owned());
+        self.run_action(owner, key, cx, move |port| {
+            port.execute_inline(&gadget, &view, serial, slot, stamp)
+        })
+    }
+
+    /// Runs `action`, which belongs to `item` of `gadget`, on the pool. A job
+    /// that panicked or was lost is a failure like any other for the caller.
+    /// It is logged here, as the host, which records all others, never
+    /// finished the call.
+    fn run_action(
+        &self,
+        gadget: &GadgetId,
+        item: &str,
+        cx: &App,
+        action: impl FnOnce(&dyn LauncherPort) -> Result<ActionAnswer, SharedError> + Send + 'static,
+    ) -> Task<Result<ActionAnswer, SharedError>> {
         let port = self.port.clone();
-        let (owner, key) = (owner.clone(), key.to_owned());
-        let job = self.pool.run(cx, move || {
-            port.execute_inline(&owner, &key, serial, slot, stamp)
-        });
+        let job = self.pool.run(cx, move || action(&*port));
+        let (gadget, item) = (gadget.clone(), urls_without_secrets(item));
         cx.background_executor().spawn(async move {
-            match job.await {
-                Ok(outcome) => outcome,
-                Err(failure) => Err(SharedError::from(failure)),
-            }
+            job.await.unwrap_or_else(|failure| {
+                log::warn!(
+                    gadget:% = gadget, entry:% = item, reason:% = Chain(&failure); "Could not run an action of {item}: {}",
+                    Chain(&failure)
+                );
+                Err(SharedError::from(failure))
+            })
         })
     }
 

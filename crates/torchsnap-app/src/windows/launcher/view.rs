@@ -46,7 +46,7 @@ use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    Hits, InlineView, PostAction, ResultSource, SearchHandle, SearchMessage, SourcedEntry,
+    ActionAnswer, Hits, InlineView, ResultSource, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::services::launcher_jobs::IconLoad;
 use crate::services::opener_jobs::OpenerJobs;
@@ -969,26 +969,21 @@ impl Launcher {
                 return;
             };
             let footer_line = match job.await {
-                Ok(PostAction::Dismiss) => {
+                Ok(ActionAnswer::Dismiss) => {
                     // Deferred, since `update` runs inside an update of the
                     // very window that a dismiss has to update.
                     return torchsnap_ui::released::ignore_released(cx.update(|_, cx| {
                         cx.defer(move |cx| lifecycle::dismiss_if_current(origin, cx));
                     }));
                 }
-                Ok(PostAction::KeepOpen) => return,
-                Ok(PostAction::OpenView(ask)) => {
+                Ok(ActionAnswer::KeepOpen | ActionAnswer::NothingRan(_)) => return,
+                Ok(ActionAnswer::OpenView(request)) => {
                     // A view an action asks for is its own gadget's.
                     let gadget = match &target.address {
                         Address::Row { entry } => entry.gadget.clone(),
                         Address::Inline { owner, .. } => owner.clone(),
                     };
-                    let request = gadget_view::stack::RequestedView {
-                        gadget,
-                        view: ask.view,
-                        argument: ask.argument,
-                        query: ask.query,
-                    };
+                    let request = gadget_view::stack::RequestedView::of(gadget, request);
                     return torchsnap_ui::released::ignore_released(this.update_in(
                         cx,
                         |this, window, cx| {
