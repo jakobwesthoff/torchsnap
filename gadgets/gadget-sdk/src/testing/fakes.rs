@@ -229,6 +229,11 @@ impl Fakes {
         state::with(|s| s.sql_batch_calls.clone())
     }
 
+    #[cfg(test)]
+    pub(crate) fn failed_sql_queries(&self) -> usize {
+        state::with(|s| s.sql_failed_queries)
+    }
+
     /// How many bytes each `append` of a blob writer carried, oldest first:
     /// a write the SDK split into several calls shows as several numbers,
     /// and small writes it collected show as one.

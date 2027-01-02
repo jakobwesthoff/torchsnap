@@ -769,9 +769,11 @@ fn a_start_after_a_finished_job_begins_at_once() {
 
 #[test]
 fn a_job_that_never_ran_has_no_status() {
+    // The fixture's `start` resumes the job, which reads the row too.
     let _gadget = runner();
 
     assert!(status::<Counting>().is_none());
+    assert_eq!(Fakes::current().failed_sql_queries(), 0);
 }
 
 #[test]

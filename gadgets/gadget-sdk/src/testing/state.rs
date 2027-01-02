@@ -331,6 +331,10 @@ pub(crate) struct State {
     pub sql_last_transaction: u64,
     /// How many rows each `execute-batch` call carried, oldest first.
     pub sql_batch_calls: Vec<usize>,
+    /// How many queries SQLite failed, each of which the host logs as a
+    /// warning.
+    #[cfg(test)]
+    pub sql_failed_queries: usize,
     /// The blob writer that is open, of which there is at most one.
     pub sql_blob_writer: Option<u64>,
     /// The id of the last blob writer.
@@ -404,6 +408,8 @@ impl Default for State {
             sql_blob_writer: None,
             sql_last_blob_writer: 0,
             sql_blob_appends: Vec::new(),
+            #[cfg(test)]
+            sql_failed_queries: 0,
         }
     }
 }

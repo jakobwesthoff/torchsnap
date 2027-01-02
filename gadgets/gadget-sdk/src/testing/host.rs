@@ -1714,6 +1714,10 @@ pub mod sql_storage {
             let queried = sized(&mut connection, |connection| {
                 collect(connection, sql, params)
             });
+            #[cfg(test)]
+            if queried.is_err() {
+                state::with(|s| s.sql_failed_queries += 1);
+            }
             let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(sql).is_some();
             settle(
                 &connection,

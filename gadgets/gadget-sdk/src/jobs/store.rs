@@ -41,18 +41,20 @@ pub(super) fn ensure_table(db: &SqlHandle) -> Result<(), SqlError> {
 /// whose phase or end reason this version does not know is not one either:
 /// a later version of the SDK may have written it.
 pub(super) fn load(db: &SqlHandle, key: &str) -> Result<Option<Stored>, SqlError> {
+    // Only a job that starts creates the table. A query of a missing table
+    // fails, and the host logs every failed query as a warning.
+    let table = db.query_one(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+        &[TABLE.into()],
+    )?;
+    if table.is_none() {
+        return Ok(None);
+    }
     let sql = format!(
         "SELECT checkpoint, phase, end_reason, done, total, detail, attempts, started_at, \
          updated_at FROM {TABLE} WHERE key = ?1"
     );
-    let row = match db.query_one(&sql, &[key.into()]) {
-        Ok(row) => row,
-        Err(SqlError::InvalidStatement(text)) if text.contains("no such table") => {
-            return Ok(None);
-        }
-        Err(error) => return Err(error),
-    };
-    let Some(row) = row else {
+    let Some(row) = db.query_one(&sql, &[key.into()])? else {
         return Ok(None);
     };
     let decoded = decode(&row);
