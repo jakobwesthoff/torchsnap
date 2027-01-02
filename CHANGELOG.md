@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
+  login", take effect also when you close Settings right after the click while
+  Torchsnap is busy.
 - An entry, a gadget's shortcut or a button on a gadget's settings page that
   fails is written to the developer console and the log file with its reason,
   also when the window has closed by then. The console no longer says "Ran the

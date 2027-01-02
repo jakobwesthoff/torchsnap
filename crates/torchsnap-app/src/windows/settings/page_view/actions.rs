@@ -45,7 +45,6 @@ pub(super) struct ActionState {
     /// What the item's view last showed with `fail`, until it has
     /// faded.
     pub(super) message: Option<Message>,
-    pub(super) task: Option<Task<()>>,
     pub(super) fade: Option<Task<()>>,
 }
 
@@ -66,12 +65,16 @@ impl PageView {
         let state = self.actions.entry(pos).or_default();
         state.running = true;
         state.error = None;
-        state.task = Some(cx.spawn(async move |this, cx| {
+        // The user asked for the action, so it runs also when the page closes
+        // first. Dropping the task would cancel it while it waits for a
+        // thread.
+        cx.spawn(async move |this, cx| {
             let result = running.await;
             torchsnap_ui::released::ignore_released(
                 this.update(cx, |this, cx| this.action_finished(pos, result, cx)),
             );
-        }));
+        })
+        .detach();
         cx.notify();
     }
 
@@ -83,7 +86,6 @@ impl PageView {
     ) {
         let state = self.actions.entry(pos).or_default();
         state.running = false;
-        state.task = None;
         if let Err(error) = result {
             state.error = Some(error.to_string());
         }

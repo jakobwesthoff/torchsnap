@@ -7,6 +7,8 @@ use torchsnap_base::error::find_source;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
+use crate::test_support::gate::Gate;
+use crate::test_support::pools::PrivatePool;
 
 fn model(fake: &Fake, cx: &mut TestAppContext) -> gpui::Entity<LoginItemModel> {
     let login_item = fake.platform().login_item;
@@ -60,6 +62,39 @@ fn a_refused_change_is_worded_for_the_user_until_the_next_change(cx: &mut TestAp
         model.read_with(cx, |model, _| model.failure_sentence()),
         None
     );
+}
+
+/// The General page owns the model, so closing Settings drops it. The
+/// pool's one thread is busy until then.
+#[gpui::test]
+fn a_change_reaches_the_system_although_the_model_is_gone(cx: &mut TestAppContext) {
+    // The answers come from the pool's thread.
+    cx.executor().allow_parking();
+    let fake = Fake::new();
+    let pool = PrivatePool::new(1);
+    let login_item = fake.platform().login_item;
+    let model =
+        cx.update(|cx| cx.new(|cx| LoginItemModel::with_pool(login_item, pool.blocking(), cx)));
+    pool.wait_idle();
+    cx.run_until_parked();
+    assert!(model.read_with(cx, |model, _| model.ready()));
+    let (gate, arrivals) = Gate::new();
+    let busy = gate.clone();
+    let _held = pool.pool().spawn(move || busy.pass()).expect("room for it");
+    arrivals.wait(1);
+
+    model.update(cx, |model, cx| model.set(true, cx));
+    cx.run_until_parked();
+    let weak = model.downgrade();
+    drop(model);
+    // GPUI releases a dropped entity with the next update.
+    cx.update(|_| {});
+    cx.run_until_parked();
+    weak.assert_released();
+    gate.open();
+    pool.wait_idle();
+
+    assert!(fake.state().login_enabled);
 }
 
 #[test]

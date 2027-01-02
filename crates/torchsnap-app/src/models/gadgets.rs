@@ -183,7 +183,9 @@ impl GadgetsModel {
 
     /// Runs the action item `item` of the gadget's settings page. The
     /// gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
-    /// abandons the call; one no thread has taken yet never runs.
+    /// cancels an action no thread has taken yet, so the page awaits it in a
+    /// detached task. An action that still waits for a thread when the limit
+    /// ends is cancelled too.
     pub fn settings_action(
         &self,
         id: &GadgetId,

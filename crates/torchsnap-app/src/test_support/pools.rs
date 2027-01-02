@@ -29,9 +29,9 @@ impl BlockingPool {
     pub const FAILING: Self = Self::Runner(&Failing);
 
     /// A pool that keeps every job until [`run_deferred_jobs`] runs it, and
-    /// runs it even when its task was dropped meanwhile, as core's pool does
-    /// with a job that no thread has taken yet. A test uses it to run a job
-    /// after the code that started it moved on.
+    /// runs it even when its task was dropped meanwhile. Core's pool and the
+    /// image pool drop such a job, which a [`PrivatePool`] shows. A test uses
+    /// it to run a job after the code that started it moved on.
     pub const DEFERRED: Self = Self::Runner(&Deferred);
 }
 

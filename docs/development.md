@@ -1141,6 +1141,12 @@ it off the main thread: it runs the call on a `BlockingPool`, usually the
 one `AppPool::of` hands out, and gets a GPUI task back. Dropping the task
 cancels a call that no thread has taken yet.
 
+A page that loads something keeps the task in a field. When the page closes,
+the load goes with it, as nobody waits for its answer. Something the user
+asked for, such as clearing a cache, has to happen even when the page closes
+first. So the model or view awaits it in a task it calls `detach` on. The weak
+handle in that task finds nothing to update once the page is gone.
+
 For a call that can fail there is `BlockingPool::run_port`. A job that
 didn't finish, because it panicked or the runtime shut down, comes back
 as a `PortError` with the sentence the model gave.

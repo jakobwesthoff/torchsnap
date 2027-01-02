@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
-use torchsnap_base::settings::page::{Item, Section as PageSection, SettingsPage};
+use torchsnap_base::settings::page::{ActionStyle, Item, Section as PageSection, SettingsPage};
 use torchsnap_platform::Platform;
 
 use super::*;
@@ -16,14 +16,14 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shell::registry;
-use crate::shell::spec::OpenRequest;
+use crate::shell::spec::{OpenRequest, WindowId};
 use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model, gadgets_model_on};
 use crate::test_support::gate::Gate;
 use crate::test_support::pools::PrivatePool;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 /// The app state over fakes, with `app-torchsnap-calculator` declaring a page of
-/// one switch and a stats block, and `app-torchsnap-bangs` declaring none.
+/// one switch, a stats block and an action, and `app-torchsnap-bangs` declaring none.
 fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     app_with(gadgets_model, cx)
 }
@@ -47,6 +47,15 @@ fn app_with(
                     label: None,
                     source: "settings_stats".to_owned(),
                     refresh: false,
+                },
+                Item::Action {
+                    label: "History".to_owned(),
+                    description: None,
+                    action: "settings_clear".to_owned(),
+                    style: ActionStyle::Normal,
+                    button: None,
+                    confirm: None,
+                    enabled_when: Vec::new(),
                 },
             ],
         }],
@@ -180,6 +189,44 @@ fn leaving_the_page_cancels_what_it_started(cx: &mut TestAppContext) {
     let calls = gadgets.calls();
     assert!(
         !calls.iter().any(|call| call.starts_with("stats")),
+        "{calls:?}"
+    );
+}
+
+/// The pool's one thread is busy until the page is gone, so the action
+/// still waits in the queue when its page closes.
+#[gpui::test]
+fn an_action_runs_although_its_page_closed_before_a_thread_took_it(cx: &mut TestAppContext) {
+    // The answer comes from the pool's thread.
+    cx.executor().allow_parking();
+    let pool = PrivatePool::new(1);
+    let (gate, arrivals) = Gate::new();
+    let busy = gate.clone();
+    let _held = pool.pool().spawn(move || busy.pass()).expect("room for it");
+    arrivals.wait(1);
+    let (_, gadgets) = app_with(
+        |fake, settings, cx| gadgets_model_on(fake, settings, pool.blocking(), cx),
+        cx,
+    );
+    let (handle, mut cx) = open_at(cx, "app-torchsnap-calculator");
+    let button = cx
+        .debug_bounds("control-0-2")
+        .expect("the action has its button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    cx.update(|_, cx| cx.defer(|cx| _ = registry::close(WindowId::Settings, cx)));
+    cx.run_until_parked();
+    assert!(
+        handle.update(&mut cx, |_, _, _| ()).is_err(),
+        "the window is closed"
+    );
+    gate.open();
+    pool.wait_idle();
+
+    let calls = gadgets.calls();
+    assert!(
+        calls.contains(&"settings_action app-torchsnap-calculator settings_clear".to_owned()),
         "{calls:?}"
     );
 }

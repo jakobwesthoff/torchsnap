@@ -298,6 +298,10 @@ impl BlockingPool {
         }
     }
 
+    /// Runs `f` on the pool. Dropping the task cancels a job that still
+    /// waits for a thread, as a load nobody waits for needs no run. Work the
+    /// user asked for is awaited in a detached task, so that it also runs
+    /// when its window closes.
     pub fn run<T: Send + 'static>(
         self,
         cx: &App,

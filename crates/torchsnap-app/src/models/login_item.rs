@@ -35,7 +35,8 @@ pub struct LoginItemModel {
     pool: BlockingPool,
     state: State,
     error: Option<SharedError>,
-    task: Option<Task<()>>,
+    /// The first read. It goes with the model.
+    read: Option<Task<()>>,
 }
 
 impl LoginItemModel {
@@ -50,7 +51,7 @@ impl LoginItemModel {
             pool,
             state: State::Reading,
             error: None,
-            task: None,
+            read: None,
         };
         model.read(cx);
         model
@@ -95,7 +96,7 @@ impl LoginItemModel {
     fn read(&mut self, cx: &mut Context<Self>) {
         let port = self.port.clone();
         let job = self.pool.run(cx, move || port.is_enabled());
-        self.task = Some(cx.spawn(async move |this, cx| {
+        self.read = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let enabled = flatten(result).unwrap_or_else(|error| {
@@ -119,7 +120,9 @@ impl LoginItemModel {
         self.error = None;
         let port = self.port.clone();
         let job = self.pool.run(cx, move || port.set_enabled(enabled));
-        self.task = Some(cx.spawn(async move |this, cx| {
+        // Detached, so that the change reaches the system also when Settings
+        // closes before a thread takes the job.
+        cx.spawn(async move |this, cx| {
             let result = job.await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 match flatten(result) {
@@ -132,7 +135,8 @@ impl LoginItemModel {
                 }
                 cx.notify();
             }));
-        }));
+        })
+        .detach();
         cx.notify();
     }
 }
