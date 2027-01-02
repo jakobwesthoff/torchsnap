@@ -23,6 +23,18 @@ Seen in the macOS references on 2026-12-01.
 
 The fix is to be designed once and not as a hack with 20 places to maintain: how user-facing error text is produced from platform errors in general (a user sentence per failure, the detail in the log), and how the existing places are brought onto it. Open until that is discussed.
 
+### Questions for the research
+
+Showing a sentence without the internals means that some code has to recognise a failure and choose the words for it. That mapping is the hard part, and it needs a clean form before anything is built.
+
+- How do other desktop apps, Rust ones first, turn a low-level failure into a text for the user, and where does the mapping live?
+- Are there crates for it that fit `thiserror` and `anyhow`, with a licence we may use? What would they replace, and what would they add?
+- Is the structure of ADR 41 still right for this? An error could carry its kind, a sentence for the user and the detail for the log apart from each other. A change there is allowed.
+- How does a reason the user can act on, such as a full disk or a missing permission, stay visible without a list of special cases in every window?
+- How does a new error get its sentence, so that a forgotten one is noticed when building or testing?
+
+The options below were worked out before this research. They are a starting point, not a shortlist.
+
 ## Options worked out (2026-12-01)
 
 In short:
@@ -63,4 +75,5 @@ The next piece of work that touches how errors are worded for the user (a second
 ## Decisions
 
 - 2026-12-01: for later (someday). How to integrate this cleanly has to be discussed then, so that it does not become an ugly hack with 20 different places to maintain.
+- 2027-01-01, maintainer: removing the internals needs a mapping from errors to sentences, and that needs its own discussion, after a look at how other apps do it and at libraries. The structure of our errors may change for it. Not to be started before that discussion.
 - 2026-12-01: the open questions above are not answered; the matter is left for now and looked at later. The options above are kept here for that later discussion; this todo stays someday.
