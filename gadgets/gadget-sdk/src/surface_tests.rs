@@ -483,9 +483,10 @@ const SOURCES: [(&str, &str); 37] = [
 ];
 
 /// The modules of the `testing` feature that are public.
-const TESTING_SOURCES: [(&str, &str); 8] = [
+const TESTING_SOURCES: [(&str, &str); 9] = [
     ("testing/answer.rs", include_str!("testing/answer.rs")),
     ("testing/driver.rs", include_str!("testing/driver.rs")),
+    ("testing/fakes.rs", include_str!("testing/fakes.rs")),
     ("testing/jobs.rs", include_str!("testing/jobs.rs")),
     ("testing/manifest.rs", include_str!("testing/manifest.rs")),
     ("testing/mod.rs", include_str!("testing/mod.rs")),
