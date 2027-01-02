@@ -5,6 +5,8 @@
 //! A notice under the search row: one line, a button that acts on what it
 //! says (by default a link to the Gadgets settings page, for gadgets that
 //! failed to start) and, for one that can be dismissed, one to dismiss it.
+//! It is not a `Banner`, which is a rounded box with a border of its own
+//! that wraps its message.
 
 use std::rc::Rc;
 use torchsnap_ui::text::label::ScaleStyled;

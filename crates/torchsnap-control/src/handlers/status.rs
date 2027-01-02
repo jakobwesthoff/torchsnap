@@ -7,8 +7,8 @@
 //
 // Reports the launcher state the host knows without building a
 // snapshot: whether the launcher is visible and focused, whether it
-// can be driven, and where it was placed. Query text and the selected
-// result need `snapshot`.
+// can be driven, and how often it was shown. Query text and the
+// selected result need `snapshot`.
 // =========================================================
 
 use serde_json::Value;

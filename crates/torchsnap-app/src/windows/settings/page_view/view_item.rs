@@ -433,6 +433,7 @@ impl PageView {
                     reveals: block.keyboard.keyboard.reveals(),
                     overlay: block.keyboard.keyboard.overlay_shows(),
                 },
+                // A view on a settings page shows no pictures (ADR 30).
                 images: FramePictures::default(),
                 icons: IconPictures::default(),
                 time_source: Arc::new(SystemClock),

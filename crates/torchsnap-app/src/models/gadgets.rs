@@ -41,8 +41,7 @@ pub const MIN_RETRY_DISPLAY_DURATION: Duration = Duration::from_millis(600);
 /// draw its switch as disabled.
 pub const SLOW_START: Duration = Duration::from_secs(1);
 
-/// How long a settings page message may take. The slowest known one is
-/// a list download in the bangs gadget.
+/// How long a settings page message may take.
 pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Where one icon file stands.

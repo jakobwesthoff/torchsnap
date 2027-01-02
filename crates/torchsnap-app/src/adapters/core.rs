@@ -174,9 +174,8 @@ fn open_store_in(
     dirs: &AppDirs,
     test_instance: bool,
 ) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
-    // Later steps open stores in the app data directory and, on Linux,
-    // bind the control socket there without creating it, so it exists
-    // from here on, as the settings directory does.
+    // Later steps open stores in the app data directory without creating
+    // it, so it exists from here on, as the settings directory does.
     std::fs::create_dir_all(&dirs.app_data_dir).context("create the app data directory")?;
     let (store, recovered) =
         open_settings_or_recover(&dirs.app_config_dir).context("open the settings store")?;

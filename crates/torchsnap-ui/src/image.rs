@@ -72,8 +72,9 @@ pub fn decode_square(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Opti
 /// [`decode_square`] for a picture the app ships. An SVG is rendered as it
 /// is, up to [`MAX_RASTER_SIDE`] pixels square, without the checks of an SVG
 /// from outside the app: not even a compressed or entity-declaring document
-/// is refused. The `'static` bound lets only data compiled into the app
-/// (`include_bytes!`) reach this function.
+/// is refused. The `'static` bound is there for data compiled into the
+/// app (`include_bytes!`): what is read at run time does not meet it
+/// unless it is leaked.
 pub fn decode_trusted_square(
     format: ImageFormat,
     bytes: &'static [u8],

@@ -3,6 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Which of the clipboards of `torchsnap-clipboard` a session gets.
+//!
+//! The way of this service is a split (`docs/development.md`, "Linux
+//! desktops"): each mechanism is its own implementation, chosen here.
 
 use std::sync::Arc;
 

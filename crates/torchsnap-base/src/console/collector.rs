@@ -95,7 +95,7 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
     ))
 }
 
-/// What the log file takes of a record: warn and error, with every
+/// What the log file takes of a record of a level it records, with every
 /// piece of text already through [`file_text`] (ADR 100), so the app only
 /// puts the pieces on a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,8 +132,8 @@ pub(super) struct FileEntry<'a> {
     pub stack: Option<&'a Stack>,
 }
 
-/// Takes the warn and error records of the gadget runtime and of
-/// gadgets. The app writes them into its log file (ADR 98).
+/// Takes the records of the gadget runtime and of gadgets from the log
+/// file's level up. The app writes them into its log file (ADR 98).
 type FileMirror = Box<dyn Fn(&FileRecord) + Send + Sync>;
 
 /// The longest message of a host record in the log file.

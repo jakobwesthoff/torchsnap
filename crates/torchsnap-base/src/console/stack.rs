@@ -146,6 +146,8 @@ impl Stack {
         Self::capture_within(budget.window(level)?, now_second())
     }
 
+    /// A resolution that starts between the check and the capture still
+    /// makes this thread wait for it.
     fn capture_within(window: &SecondWindow, second: u32) -> Option<Self> {
         if RESOLVING.load(Ordering::SeqCst) > 0 || panics::in_backtrace() {
             return None;

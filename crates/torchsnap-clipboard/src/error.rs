@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The one error type of the crate. Each message is the step that failed,
-//! in the imperative (ADR 103).
+//! in the imperative.
 
 /// What a watch or a write of any backend returns in `Err`.
 #[derive(Debug, thiserror::Error)]

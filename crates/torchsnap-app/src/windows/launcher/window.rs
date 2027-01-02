@@ -66,6 +66,8 @@ impl WindowSpec for Launcher {
             // buttons. The kind, focus and show come from the overlay
             // (`shell::overlay::window_options`).
             titlebar: None,
+            // On X11 without a compositor the area around the card draws
+            // black (ADR 158).
             window_background: WindowBackgroundAppearance::Transparent,
             // Without this GPUI asks the window manager for server-side
             // decorations, and xfwm4 and KWin draw a title bar and border

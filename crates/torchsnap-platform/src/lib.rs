@@ -529,7 +529,8 @@ pub enum OverlayCreation {
     /// A pop-up that opens hidden and unfocused; the platform places and
     /// shows it (macOS).
     Popup,
-    /// A dialog the compositor places; it opens shown and focused (GNOME).
+    /// A dialog that opens shown and focused (Linux). The compositor
+    /// places it on Wayland; on X11 the platform moves it.
     Dialog,
 }
 
@@ -538,7 +539,8 @@ pub enum OverlayCreation {
 pub enum Placed {
     /// The platform moved and sized the window.
     Done,
-    /// The compositor places the window; the app sizes it through GPUI.
+    /// The app sizes the window through GPUI. The platform has moved it
+    /// (X11), or the compositor places it (Wayland).
     ResizeTo { width: f64, height: f64 },
 }
 

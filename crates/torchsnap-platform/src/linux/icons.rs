@@ -104,6 +104,10 @@ fn is_symbolic(file: &Path) -> bool {
 
 /// `svg` drawn into a square of `size` pixels, centred and scaled to fit,
 /// as PNG.
+///
+/// The file comes from an installed application, which already runs as the
+/// user, so it is drawn without the allowlist that the SVG of a gadget or
+/// a website passes (ADR 106).
 fn draw_svg(svg: &[u8], size: u32) -> anyhow::Result<IconImage> {
     use resvg::{tiny_skia, usvg};
 

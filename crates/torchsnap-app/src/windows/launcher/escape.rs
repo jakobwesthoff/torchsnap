@@ -4,8 +4,11 @@
 
 //! What Escape does. One function decides, and the footer's Escape hint
 //! comes from the same function, so the hint always says what the key
-//! will do. A gadget never hears Escape and cannot hold it back. The
-//! user's Escape setting picks one of three tables.
+//! will do. A gadget never hears Escape. A dialog it draws takes the key
+//! first, so a gadget that draws its dialog in every tree keeps Escape at
+//! "close the dialog"; a click outside the card and the launcher's
+//! shortcut still close the launcher. The user's Escape setting picks one
+//! of three tables.
 
 pub(super) use torchsnap_base::settings::keys::EscapeMode;
 

@@ -84,8 +84,9 @@ fn bezier(t: f32, c1: f32, c2: f32) -> f32 {
     3.0 * inverse * inverse * t * c1 + 3.0 * inverse * t * t * c2 + t * t * t
 }
 
-/// `base`, or nothing under the system's Reduce motion setting. The one
-/// place the setting is read for transitions.
+/// `base`, or nothing under the system's Reduce motion setting. Transitions
+/// read the setting here. An animation that a duration does not cover, such
+/// as the scrollbar's fade, reads `Theme::reduce_motion` itself.
 pub fn duration(base: Duration, cx: &App) -> Duration {
     if Theme::of(cx).reduce_motion {
         Duration::ZERO

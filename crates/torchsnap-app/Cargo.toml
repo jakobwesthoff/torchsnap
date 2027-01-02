@@ -18,8 +18,8 @@ test-support = ["torchsnap-ui/test-support"]
 test-update-trust = ["torchsnap-updates/test-update-trust", "torchsnap-platform/test-update-trust"]
 # Lets `window.screenshot` render a live window: GPUI offers that only in
 # its `test-support` build. For the integration test's binary
-# (`just test-control`) and the documentation's screenshots; never in a
-# release.
+# (`just test-control`) and the per-window memory benchmark
+# (`tools/bench-memory-windows --check-pixels`); never in a release.
 window-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.

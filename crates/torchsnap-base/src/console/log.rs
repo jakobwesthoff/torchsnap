@@ -93,7 +93,8 @@ impl Log {
     }
 
     /// Whether a record of `level` is taken: by the console while it
-    /// collects, by the log file for warn and above (ADR 98).
+    /// collects, by the log file from the level of `log_file.level` up
+    /// (ADR 98).
     pub fn wants(&self, level: Level) -> bool {
         self.collector.wants(level)
     }

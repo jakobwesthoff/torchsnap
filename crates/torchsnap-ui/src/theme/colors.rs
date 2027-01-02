@@ -68,7 +68,7 @@ pub struct Colors {
     /// Background of the selected row.
     pub selection: Hsla,
     /// Background of a list row under the pointer: apart from the surface
-    /// and, in dark, a step below `selection`, so a hovered row is not
+    /// and, in dark, well below `selection`, so a hovered row is not
     /// mistaken for the selected one.
     pub row_hover: Hsla,
 
