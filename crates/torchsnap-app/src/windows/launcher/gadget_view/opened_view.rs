@@ -50,9 +50,10 @@ use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
 use crate::windows::launcher::escape::{self, Activation, EscapeOutcome, EscapeState};
+use crate::windows::launcher::footer::FooterState;
 use crate::windows::launcher::keys::ViewSelectionMove;
 use crate::windows::launcher::results::HoverGate;
-use crate::windows::launcher::slots::{self, FooterState};
+use crate::windows::launcher::slots;
 use crate::windows::launcher::{
     CHANGE_DELAY, FooterLine, Launcher, gadget_effects, lifecycle, notify_after_draw,
 };
@@ -1301,7 +1302,7 @@ impl Launcher {
                 let before = open.selected_ui_tree_path(Some(&*window));
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
-                    self.show_footer(FooterLine::error(line), cx);
+                    self.show_footer(FooterLine::Error(line.into()), cx);
                 }
                 self.arm_busy_timer(cx);
                 let Some(open) = self.view.as_mut() else {
@@ -1383,7 +1384,7 @@ impl Launcher {
                 self.confirm = None;
                 let ended = self.view.take();
                 let name = gadget_effects::gadget_name(gadget, cx);
-                let line = end_line(reason, &name).map(FooterLine::error);
+                let line = end_line(reason, &name).map(|line| FooterLine::Error(line.into()));
                 self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
             }

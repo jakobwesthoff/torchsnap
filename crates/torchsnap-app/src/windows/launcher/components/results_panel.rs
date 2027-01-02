@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::layout::Card;
+use torchsnap_ui::layout::{Card, HintBar};
 use torchsnap_ui_kit::Slot;
 
 use gpui::{
@@ -26,14 +26,11 @@ use torchsnap_ui::theme;
 use super::inline_view::{self, InlineFrame};
 use crate::components::gadget_view::owner;
 use crate::components::{ResultRow, RowIcon};
-use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::inline_owner::InlineOwner;
 use crate::windows::launcher::icon_cache::{IconKey, IconState};
 use crate::windows::launcher::results::{Hovered, ROW_HEIGHT};
 use crate::windows::launcher::run_action::Runnable;
-use crate::windows::launcher::{
-    FooterLevel, FooterLine, Launcher, ShownInline, Stop, lifecycle, notify_after_draw,
-};
+use crate::windows::launcher::{Launcher, ShownInline, Stop, lifecycle, notify_after_draw};
 
 /// What the card shows while a query has results: under a hairline the
 /// inline view and the rows of the page with their scrollbar along the
@@ -44,7 +41,7 @@ pub(in crate::windows::launcher) struct ResultsPanel {
     inline: Option<InlineFrame>,
     rows: Vec<ResultRow>,
     scrollbar: Scrollbar,
-    footer: Option<LauncherFooter>,
+    footer: Option<HintBar>,
     on_scroll: ScrollHandler,
 }
 
@@ -184,18 +181,8 @@ impl Launcher {
             .collect();
 
         let footer = match &self.footer_line {
-            Some(FooterLine {
-                level: FooterLevel::Error,
-                text,
-            }) => Some(LauncherFooter::error(text.clone())),
-            Some(FooterLine {
-                level: FooterLevel::Warning,
-                text,
-            }) => Some(LauncherFooter::warning(text.clone())),
-            None => {
-                let state = self.footer_state(torchsnap_ui::keys::key_system(cx));
-                (!state.is_empty()).then(|| LauncherFooter::hints(state))
-            }
+            Some(line) => Some(line.bar()),
+            None => self.footer_state(torchsnap_ui::keys::key_system(cx)).bar(),
         };
 
         // Without a footer the last row ends the card, so it follows the

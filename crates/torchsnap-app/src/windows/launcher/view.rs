@@ -28,12 +28,13 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 
 use super::components::mascot_info_overlay::MascotInfoOverlay;
 use super::components::root::LauncherRoot;
-use super::components::{LauncherFooter, inline_view, notice_bar};
+use super::components::{inline_view, notice_bar};
+use super::footer::FooterState;
 use super::keys::{DETAIL_OVERFLOW, LAUNCHER_CONTEXT, LEFT_RIGHT_TAKEN};
 use super::mascot_lifecycle::{self, PreparedMascot};
 use super::results::{self, HoverGate, ListState, PAGE_SIZE, ResultSet};
 use super::run_action::Runnable;
-use super::slots::{self, FooterState};
+use super::slots;
 use super::{
     CARD_TOP_OFFSET, CARD_WIDTH, CHANGED_NOTICE, FooterLine, SHADOW_PADDING, ShownInline, Stop,
     announce, confirm, escape, full_page_card, gadget_effects, gadget_view, keys, lifecycle,
@@ -54,7 +55,7 @@ use crate::shell::spec::WindowId;
 use crate::windows::launcher::icon_cache::{IconCache, IconKey};
 use torchsnap_base::settings::keys as setting_keys;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
-use torchsnap_ui::layout::{Card, HintAction, SearchRow};
+use torchsnap_ui::layout::{Card, HintAction, HintBar, HintItem, SearchRow};
 use torchsnap_ui::motion;
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::text::time_format::{SystemClock, TimeSource};
@@ -521,7 +522,7 @@ impl Launcher {
     /// Says that a key or click did nothing because what it meant had just
     /// changed.
     pub(super) fn refuse_changed(&mut self, cx: &mut Context<Self>) {
-        self.show_footer_after_key(FooterLine::warning(CHANGED_NOTICE), cx);
+        self.show_footer_after_key(FooterLine::Warning(CHANGED_NOTICE.into()), cx);
     }
 
     /// What the status node says: "No results" for a search that found
@@ -542,7 +543,9 @@ impl Launcher {
     /// The text of the footer's line, if one shows.
     #[cfg(test)]
     pub(super) fn footer_text(&self) -> Option<String> {
-        self.footer_line.as_ref().map(|line| line.text.clone())
+        self.footer_line
+            .as_ref()
+            .map(|(FooterLine::Error(text) | FooterLine::Warning(text))| text.to_string())
     }
 
     /// The reset on dismiss: query, selection and error. The query is set
@@ -939,7 +942,7 @@ impl Launcher {
         let card_height = self
             .card_height
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
-        let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::HEIGHT;
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + HintBar::HEIGHT;
         results::rows_in((card_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
@@ -1200,12 +1203,13 @@ impl Launcher {
 pub(super) fn confirmation_footer() -> FooterState {
     FooterState {
         primary: None,
-        hints: vec![slots::Hint {
-            combo: torchsnap_ui::keys::Combo::key(torchsnap_ui::keys::PhysicalKey::Escape),
-            also: None,
-            label: escape::hint(escape::EscapeOutcome::CloseOverlay).to_owned(),
-            action: Some(HintAction::new(keys::Cancel)),
-        }],
+        hints: vec![
+            HintItem::new(
+                torchsnap_ui::keys::Combo::key(torchsnap_ui::keys::PhysicalKey::Escape),
+                escape::hint(escape::EscapeOutcome::CloseOverlay),
+            )
+            .runs(HintAction::new(keys::Cancel)),
+        ],
     }
 }
 

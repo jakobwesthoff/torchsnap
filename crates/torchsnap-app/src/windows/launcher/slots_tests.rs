@@ -41,35 +41,6 @@ fn labels_fall_back_to_slot_default_then_title() {
 }
 
 #[test]
-fn footer_puts_primary_left_and_keeps_host_order_on_the_right() {
-    let actions = [
-        Action::unlabeled(Slot::Copy),
-        Action::labeled(Slot::Secondary, "Reveal in Finder"),
-        Action::labeled(Slot::Primary, "Open"),
-    ];
-    let footer = FooterState::for_entry(&actions, "Safari", Mac);
-    assert_eq!(
-        footer.primary.as_ref().map(|hint| hint.label.as_str()),
-        Some("Open")
-    );
-    let labels: Vec<_> = footer
-        .hints
-        .iter()
-        .map(|hint| hint.label.as_str())
-        .collect();
-    assert_eq!(labels, ["Copy", "Reveal in Finder"]);
-    assert!(!footer.is_empty());
-}
-
-#[test]
-fn footer_without_actions_is_empty() {
-    assert!(FooterState::for_entry(&[], "x", Mac).is_empty());
-    let only_hint = FooterState::for_entry(&[Action::unlabeled(Slot::Copy)], "x", Mac);
-    assert!(only_hint.primary.is_none());
-    assert!(!only_hint.is_empty());
-}
-
-#[test]
 fn key_caps_use_macos_glyphs_in_menu_order() {
     assert_eq!(slot_key(Slot::Primary, Mac).caps(Mac), ["↵"]);
     assert_eq!(slot_key(Slot::Secondary, Mac).caps(Mac), ["⌘", "↵"]);
@@ -168,32 +139,6 @@ fn combinations_are_spelled_out_for_a_screen_reader() {
             "Shift Command R",
             "Command Delete",
             "Command Comma"
-        ]
-    );
-}
-
-#[test]
-fn every_hint_of_an_entry_runs_its_slot_on_a_click() {
-    let actions = [
-        Action::labeled(Slot::Primary, "Open"),
-        Action::unlabeled(Slot::Copy),
-        Action::unlabeled(Slot::Delete),
-    ];
-    let footer = FooterState::for_entry(&actions, "Safari", Mac);
-    assert_eq!(
-        footer.primary.expect("a primary hint").action,
-        Some(HintAction::new(RunSlot(Slot::Primary)))
-    );
-    let runs: Vec<_> = footer
-        .hints
-        .iter()
-        .map(|hint| hint.action.clone())
-        .collect();
-    assert_eq!(
-        runs,
-        [
-            Some(HintAction::new(RunSlot(Slot::Copy))),
-            Some(HintAction::new(RunSlot(Slot::Delete)))
         ]
     );
 }

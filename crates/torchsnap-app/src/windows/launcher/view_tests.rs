@@ -317,7 +317,7 @@ fn the_footer_on_linux_shows_the_linux_slot_keys(cx: &mut TestAppContext) {
     let keys: Vec<Vec<String>> = footer
         .hints
         .iter()
-        .map(|hint| hint.combo.caps(gpui::OperatingSystem::Linux))
+        .map(|hint| hint.combos[0].caps(gpui::OperatingSystem::Linux))
         .collect();
     assert_eq!(keys, [["Ctrl", "C"]]);
 }
@@ -453,7 +453,7 @@ fn a_slot_key_clears_the_footer_line(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "app", cx);
     launcher.update(cx, |launcher, _| {
-        launcher.footer_line = Some(FooterLine::error("app failed: boom"));
+        launcher.footer_line = Some(FooterLine::Error("app failed: boom".into()));
     });
 
     cx.simulate_keystrokes("cmd-c");
@@ -736,7 +736,7 @@ fn an_action_error_shows_until_the_next_key(cx: &mut TestAppContext) {
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(
             launcher.footer_line,
-            Some(FooterLine::error("failing failed: boom"))
+            Some(FooterLine::Error("failing failed: boom".into()))
         );
     });
     cx.simulate_keystrokes("down");
@@ -1983,7 +1983,7 @@ fn the_card_draws_at_the_top_of_the_window_whatever_its_height(cx: &mut TestAppC
 #[gpui::test]
 fn a_footer_with_many_hints_stays_inside_the_window(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(entries(&[("app one", &[])])), cx);
-    let tallest_card = SEARCH + DIVIDER + 8.0 * ROW + LauncherFooter::HEIGHT;
+    let tallest_card = SEARCH + DIVIDER + 8.0 * ROW + HintBar::HEIGHT;
     assert_height(
         window_height_of(&launcher, cx),
         HEADROOM_AND_PAD + tallest_card,
@@ -1991,7 +1991,7 @@ fn a_footer_with_many_hints_stays_inside_the_window(cx: &mut TestAppContext) {
 
     // 596 points leave room for 5 rows beside a footer of one line.
     let frame = place_on(&launcher, 596.0, cx);
-    let rows = SEARCH + DIVIDER + 5.0 * ROW + LauncherFooter::HEIGHT;
+    let rows = SEARCH + DIVIDER + 5.0 * ROW + HintBar::HEIGHT;
     assert_height(frame.height as f32, HEADROOM_AND_PAD + rows);
 }
 
@@ -3018,7 +3018,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
     launcher.read_with(vcx, |launcher, _| {
         assert_eq!(
             launcher.footer_line,
-            Some(FooterLine::warning("Changed, press again"))
+            Some(FooterLine::Warning("Changed, press again".into()))
         );
     });
 }

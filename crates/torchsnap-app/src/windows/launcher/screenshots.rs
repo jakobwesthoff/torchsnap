@@ -2060,11 +2060,11 @@ fn launcher_crash_notice_more() {
 }
 
 fn gadget_message() -> super::FooterLine {
-    super::FooterLine::error("Calculator: the lookup of the exchange rates failed")
+    super::FooterLine::Error("Calculator: the lookup of the exchange rates failed".into())
 }
 
 fn changed_row_notice() -> super::FooterLine {
-    super::FooterLine::warning(super::CHANGED_NOTICE)
+    super::FooterLine::Warning(super::CHANGED_NOTICE.into())
 }
 
 #[test]

@@ -9,17 +9,18 @@
 use std::sync::Arc;
 
 use gpui::{App, WeakEntity};
-use torchsnap_ui::layout::SearchRow;
+use torchsnap_ui::layout::{HintBar, SearchRow};
 
 use crate::components::ResultRow;
 use crate::ports::launcher::InlineView;
-use crate::windows::launcher::components::LauncherFooter;
+use footer::FooterLine;
 use results::PAGE_SIZE;
 
 mod announce;
 mod components;
 mod confirm;
 mod escape;
+mod footer;
 mod gadget_effects;
 mod gadget_view;
 mod icon_cache;
@@ -61,7 +62,7 @@ pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1 + 16.0;
 /// A card with `rows` result rows, a footer and a notice of `notice`
 /// points. The footer is one line high whatever its hints.
 fn full_page_card(notice: f32, rows: usize) -> f32 {
-    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::HEIGHT
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + HintBar::HEIGHT
 }
 
 /// The window's height before it is placed on a screen: room for a card
@@ -105,43 +106,6 @@ struct ShownInline {
 enum Stop {
     Inline,
     Row,
-}
-
-/// How the footer's line asks for attention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FooterLevel {
-    /// Something did not work.
-    Error,
-    /// The user has to do something again.
-    Warning,
-}
-
-/// The line the footer shows in place of the hints, until the next key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FooterLine {
-    level: FooterLevel,
-    text: String,
-}
-
-impl FooterLine {
-    fn error(text: impl Into<String>) -> Self {
-        Self {
-            level: FooterLevel::Error,
-            text: text.into(),
-        }
-    }
-
-    fn warning(text: impl Into<String>) -> Self {
-        Self {
-            level: FooterLevel::Warning,
-            text: text.into(),
-        }
-    }
-
-    /// A gadget's trouble or message, headed by the gadget's `name`.
-    fn from_gadget(name: &str, text: &str) -> Self {
-        Self::error(format!("{name}: {text}"))
-    }
 }
 
 /// Redraws the launcher once the frame being drawn is over. GPUI drops a

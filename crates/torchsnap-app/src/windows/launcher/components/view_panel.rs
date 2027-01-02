@@ -17,7 +17,7 @@ use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
-use torchsnap_ui::layout::{Card, HintAction};
+use torchsnap_ui::layout::{Card, HintAction, HintBar, HintItem};
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::theme;
@@ -27,12 +27,12 @@ use torchsnap_ui_kit::{Primitive, Size, Slot};
 use crate::components::gadget_view::owner::{self, IconPictures, Selection, ViewOwner};
 use crate::logging::view_trace::{self, Detail, Step};
 use crate::ports::launcher::ViewTree;
-use crate::windows::launcher::components::LauncherFooter;
+use crate::windows::launcher::footer::{FooterLine, FooterState};
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
 use crate::windows::launcher::icon_cache::{IconKey, IconState};
 use crate::windows::launcher::keys::{Cancel, ScrollDetail};
 use crate::windows::launcher::view::{confirmation_footer, elided_host};
-use crate::windows::launcher::{FooterLevel, FooterLine, Launcher, slots};
+use crate::windows::launcher::{Launcher, slots};
 
 /// What the card shows while a view is open: the view as tall as its
 /// content, at most the height the card leaves besides the search row and
@@ -41,7 +41,7 @@ use crate::windows::launcher::{FooterLevel, FooterLine, Launcher, slots};
 pub(in crate::windows::launcher) struct ViewPanel {
     pub(in crate::windows::launcher) tree: Option<AnyElement>,
     pub(in crate::windows::launcher) busy: Option<ProgressBar>,
-    pub(in crate::windows::launcher) footer: Option<LauncherFooter>,
+    pub(in crate::windows::launcher) footer: Option<HintBar>,
 }
 
 impl RenderOnce for ViewPanel {
@@ -157,20 +157,9 @@ impl Launcher {
             None => None,
         };
         let footer = match (&self.footer_line, open.trouble_line()) {
-            (
-                Some(FooterLine {
-                    level: FooterLevel::Warning,
-                    text,
-                }),
-                _,
-            ) => Some(LauncherFooter::warning(text.clone())),
-            (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
-            (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => Some(LauncherFooter::hints(self.view_footer(
-                in_content,
-                Some(window),
-                cx,
-            ))),
+            (Some(line), _) => Some(line.bar()),
+            (None, Some(trouble)) => Some(FooterLine::Error(trouble.to_owned().into()).bar()),
+            (None, None) => self.view_footer(in_content, Some(window), cx).bar(),
         };
         ViewPanel { tree, busy, footer }
     }
@@ -256,9 +245,9 @@ impl Launcher {
         in_content: bool,
         window: Option<&Window>,
         cx: &App,
-    ) -> slots::FooterState {
+    ) -> FooterState {
         let Some(open) = &self.view else {
-            return slots::FooterState::default();
+            return FooterState::default();
         };
         if self.confirm.is_some() {
             return confirmation_footer();
@@ -277,28 +266,29 @@ impl Launcher {
                         .link(open.keyboard.ui_tree_path(&path), index)?;
                     Some(link.host().to_owned())
                 });
-            state.primary = link.map(|host| slots::Hint {
-                combo: slots::slot_key(Slot::Primary, os),
-                also: None,
-                label: format!("Opens {}", elided_host(&host)),
-                action: None,
+            state.primary = link.map(|host| {
+                HintItem::new(
+                    slots::slot_key(Slot::Primary, os),
+                    format!("Opens {}", elided_host(&host)),
+                )
             });
         }
         if open.detail_overflows() {
-            state.hints.push(slots::Hint {
-                combo: Combo::new(Modifiers::CONTROL, PhysicalKey::Letter('D')),
-                also: Some(Combo::new(Modifiers::CONTROL, PhysicalKey::Letter('U'))),
-                label: "Scroll".to_owned(),
-                action: Some(HintAction::new(ScrollDetail(true))),
-            });
+            let control = |letter| Combo::new(Modifiers::CONTROL, PhysicalKey::Letter(letter));
+            state.hints.push(
+                HintItem::new(control('D'), "Scroll")
+                    .also(control('U'))
+                    .runs(HintAction::new(ScrollDetail(true))),
+            );
         }
         // Escape's hint says what the key does in this view.
-        state.hints.push(slots::Hint {
-            combo: Combo::key(PhysicalKey::Escape),
-            also: None,
-            label: self.escape_hint(in_content, window, cx),
-            action: Some(HintAction::new(Cancel)),
-        });
+        state.hints.push(
+            HintItem::new(
+                Combo::key(PhysicalKey::Escape),
+                self.escape_hint(in_content, window, cx),
+            )
+            .runs(HintAction::new(Cancel)),
+        );
         state
     }
 }

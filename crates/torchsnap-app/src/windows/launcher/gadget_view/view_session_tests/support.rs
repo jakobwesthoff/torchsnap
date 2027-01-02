@@ -1103,7 +1103,7 @@ pub(super) fn footer_primary(
         launcher
             .view_footer(in_content, Some(window), cx)
             .primary
-            .map(|hint| hint.label)
+            .map(|hint| hint.label.to_string())
     })
 }
 
@@ -1202,7 +1202,7 @@ pub(super) fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestCo
             .view_footer(false, None, cx)
             .hints
             .iter()
-            .any(|hint| hint.label == "Scroll" && hint.also.is_some())
+            .any(|hint| hint.label == "Scroll" && hint.combos.len() == 2)
     })
 }
 

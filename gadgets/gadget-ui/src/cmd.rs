@@ -208,8 +208,9 @@ impl Effect {
     /// one table of the matrix: whoever takes the effects of a call maps the
     /// call to a [`CallOrigin`] and asks here.
     ///
-    /// The gadget-wide effects pass from every call but a search. An [`Effect::Extension`] never does: the host does not know
-    /// it. A case added later is dropped until this table names it.
+    /// The gadget-wide effects pass from every call but a search. An
+    /// [`Effect::Extension`] never does: the host does not know it. A case
+    /// added later is dropped until this table names it.
     pub fn allowed_from(&self, origin: CallOrigin) -> bool {
         let gadget_wide = self.is_gadget_wide();
         let message = matches!(self, Effect::Fail(_));

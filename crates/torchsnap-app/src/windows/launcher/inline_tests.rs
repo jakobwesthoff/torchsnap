@@ -935,7 +935,7 @@ fn a_stale_view_takes_no_slot_key_and_names_none_in_the_footer(cx: &mut TestAppC
     let footer = launcher.read_with(cx, |launcher, _| {
         launcher.footer_state(gpui::OperatingSystem::Mac)
     });
-    assert!(footer.is_empty(), "{footer:?}");
+    assert_eq!(footer, FooterState::default());
 }
 
 // =========================================================
@@ -1401,7 +1401,7 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
     assert!(port.inline_actions().is_empty(), "at once");
     assert_eq!(
         footer_of(&launcher, cx),
-        Some(FooterLine::warning("Changed, press again"))
+        Some(FooterLine::Warning("Changed, press again".into()))
     );
 
     advance(399, cx);
@@ -1518,7 +1518,7 @@ fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_m
     assert!(port.inline_actions().is_empty());
     assert_eq!(
         footer_of(&launcher, cx),
-        Some(FooterLine::warning("Changed, press again"))
+        Some(FooterLine::Warning("Changed, press again".into()))
     );
 }
 
@@ -1615,8 +1615,8 @@ fn a_note_shows_under_its_gadget_for_four_seconds(cx: &mut TestAppContext) {
     let (launcher, cx) = answered(&port, rows(2), None, cx);
 
     send(&port, note("an inline view needs a title"), cx);
-    let line = Some(FooterLine::error(
-        "calculator: an inline view needs a title",
+    let line = Some(FooterLine::Error(
+        "calculator: an inline view needs a title".into(),
     ));
     assert_eq!(footer_of(&launcher, cx), line);
 
@@ -1651,7 +1651,7 @@ fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         footer_of(&launcher, cx),
-        Some(FooterLine::error("calculator: second")),
+        Some(FooterLine::Error("calculator: second".into())),
         "the first note's time ran out, the second's did not"
     );
     advance(3_000, cx);

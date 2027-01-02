@@ -356,7 +356,7 @@ mod planted {
         let windows = ["launcher".to_owned(), "welcome".to_owned()];
         let violations = |text: &str| window_violations("welcome", &windows, &snippet(text));
         assert_eq!(
-            violations("use crate::windows::launcher::components::LauncherFooter;"),
+            violations("use crate::windows::launcher::components::LauncherNotice;"),
             ["1: windows::launcher"]
         );
         assert_eq!(

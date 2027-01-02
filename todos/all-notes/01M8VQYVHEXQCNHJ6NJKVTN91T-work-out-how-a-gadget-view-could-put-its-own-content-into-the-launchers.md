@@ -8,7 +8,7 @@ tags: [api-design, ux, gpui-rewrite]
 ---
 # Work out how a gadget view could put its own content into the launcher's footer bar
 
-A gadget view draws only the area between the search field and the footer bar. The footer bar (`crates/torchsnap-app/src/windows/launcher/components/launcher_footer.rs` with the hint bar of `crates/torchsnap-ui/src/layout/hint_bar.rs`) belongs to the host and shows the selection's actions and their keys. A gadget can set a plain one-line error there with the `fail` effect (WIT `effect`), which the host rate-limits per session (`limit_lines` in `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`). It cannot put content of its own there that follows the selection and carries marks, icons or its own layout.
+A gadget view draws only the area between the search field and the footer bar. The footer bar (`crates/torchsnap-app/src/windows/launcher/footer.rs` with the hint bar of `crates/torchsnap-ui/src/layout/hint_bar.rs`) belongs to the host and shows the selection's actions and their keys. A gadget can set a plain one-line error there with the `fail` effect (WIT `effect`), which the host rate-limits per session (`limit_lines` in `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`). It cannot put content of its own there that follows the selection and carries marks, icons or its own layout.
 
 ## The first use
 

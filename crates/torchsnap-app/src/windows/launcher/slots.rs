@@ -2,14 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Action slots as the user sees them: the key of each slot, its label,
-//! and the footer built from an entry's filled slots.
+//! Action slots as the user sees them: the key of each slot and its label.
 
 use gpui::OperatingSystem;
 
 use crate::ports::launcher::Action;
 use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
-use torchsnap_ui::layout::HintAction;
 use torchsnap_ui_kit::Slot;
 
 /// Runs one slot of the selected entry. Its keys are `slot_keys`, which
@@ -85,53 +83,6 @@ pub fn action_label(action: &Action, entry_title: &str) -> String {
         Slot::Primary | Slot::Secondary => None,
     };
     default.map_or_else(|| entry_title.to_owned(), str::to_owned)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hint {
-    pub combo: Combo,
-    /// A second key drawn after `combo`, for a pair such as Ctrl+D and
-    /// Ctrl+U.
-    pub also: Option<Combo>,
-    pub label: String,
-    /// What a click on the hint runs, where the footer lists it as hidden.
-    pub action: Option<HintAction>,
-}
-
-/// The footer for a list entry: the primary action on the left, every
-/// other filled slot on the right in the order the host sent them.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct FooterState {
-    pub primary: Option<Hint>,
-    pub hints: Vec<Hint>,
-}
-
-impl FooterState {
-    /// The footer with the slot keys of `os`.
-    pub fn for_entry(actions: &[Action], entry_title: &str, os: OperatingSystem) -> Self {
-        let hint = |action: &Action| Hint {
-            combo: slot_key(action.slot, os),
-            also: None,
-            label: action_label(action, entry_title),
-            action: Some(HintAction::new(RunSlot(action.slot))),
-        };
-        Self {
-            primary: actions
-                .iter()
-                .find(|action| action.slot == Slot::Primary)
-                .map(hint),
-            hints: actions
-                .iter()
-                .filter(|action| action.slot != Slot::Primary)
-                .map(hint)
-                .collect(),
-        }
-    }
-
-    /// A footer with nothing to show is left out of the card.
-    pub fn is_empty(&self) -> bool {
-        self.primary.is_none() && self.hints.is_empty()
-    }
 }
 
 #[cfg(test)]

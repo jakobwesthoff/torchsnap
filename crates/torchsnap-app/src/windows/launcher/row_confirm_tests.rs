@@ -320,7 +320,7 @@ fn while_a_rows_question_waits_the_footer_names_only_escapes_cancel(cx: &mut Tes
     let labels: Vec<&str> = footer
         .hints
         .iter()
-        .map(|hint| hint.label.as_str())
+        .map(|hint| hint.label.as_ref())
         .collect();
     assert_eq!(labels, ["Cancel"]);
 }
