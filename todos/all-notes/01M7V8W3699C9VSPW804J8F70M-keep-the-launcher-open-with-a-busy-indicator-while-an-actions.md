@@ -54,7 +54,7 @@ gadget-scope request is running", which the host does not keep, and a rule
 for typing meanwhile: a key moves the stamp counter, so `gadget_effects`
 drops the task's later `dismiss` and `show-message`. The gadgets would
 then stop returning `dismiss` from the action and return it from the
-task instead. Design: open point O4 and section 6.6 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild", until it becomes an ADR.
+task instead.
 
 ## Revisit when
 

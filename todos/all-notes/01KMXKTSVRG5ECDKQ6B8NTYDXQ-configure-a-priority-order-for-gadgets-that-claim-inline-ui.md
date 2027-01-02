@@ -11,7 +11,7 @@ Several query gadgets can claim the single inline slot, and the host resolved a 
 
 ## What the rebuild decides
 
-- **Inline conflicts.** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. Decided on 2026-11-20. The inline content is `InlineTree` in `gadgets/ui-kit/src/roots.rs`.
+- **Inline conflicts.** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. Decided on 2026-11-20 (ADR 0035). The inline content is `InlineTree` in `gadgets/ui-kit/src/roots.rs`.
 - **Prefix conflicts (2026-11-20).** `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` gives a prefix that two gadgets claim to the bundled gadget, else to the one that started first, else by slot order.
 
 ## Direction (2026-11-21)

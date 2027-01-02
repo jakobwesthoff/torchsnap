@@ -8,7 +8,7 @@ tags: [gpui-rewrite, security]
 ---
 # Show images from a gadget's own files once a capability writes them
 
-Deferred while planning large collections, the grid and the detail pane in launcher views (2026-11-20). The gadget UI architecture (section 9.7) lists four image sources for gadget views; the fourth is the gadget's own `files/` root, read by the host after canonicalising and a containment check, never `sql/`, frecency or settings. Those launcher views do not include it: no capability lets a WASM gadget write files, and no bundled or third-party gadget can put a picture there, so the source would be unreachable.
+Deferred while planning large collections, the grid and the detail pane in launcher views (2026-11-20). Gadget views were designed with four image sources; the fourth is the gadget's own `files/` root, read by the host after canonicalising and a containment check, never `sql/`, frecency or settings. Those launcher views do not include it: no capability lets a WASM gadget write files, and no bundled or third-party gadget can put a picture there, so the source would be unreachable.
 
 ## Goal
 

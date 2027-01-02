@@ -19,6 +19,7 @@ The compatibility check, the released copy in `gadgets/released-api/`, the relea
 - Bring back the rule that from 1.0 a gadget of an older minor of the same major runs: `api::judge` in `gadget-manifest` compares the declared `api` with the host's by plain equality while the API is 0.x (ADR 0026).
 - Give the SDK crates semver, which they do not have while the WIT is at 0.x.
 - Put the levels table and the credentials rule (a secret is a `secret` setting, drawn and stored by the host) into the author documentation in torchsnap-docs `next`.
+- Do one docs pass over the gadget API as it then stands: check the author documentation (torchsnap-docs, `src/content/docs/development/`) and `docs/gadget-host.md`, which describes the host for contributors, for what users and gadget authors see.
 
 ## Publishing the SDK on crates.io
 
@@ -37,7 +38,7 @@ All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published
 ## Open questions
 
 - `clip-format` in `host.wit` is a closed enum of five formats: text, HTML, RTF, files and image. From 1.0 a new case breaks every built gadget. Does it get an open case such as `other(string)`? With one, a clipboard history could also keep a format it does not know and paste it back.
-- Values the architecture marks as first values and to be tuned against the bundled gadgets before the promise: the caps of the tree validator, the 48 MiB hostcall fuel, the 16 MiB `filesystem` read cap, the 2 s search skip, the 4 view levels, the inline score range.
+- These limits are first values. Tune them against the bundled gadgets before the promise: the limits of a tree (ADR 0035, table "Limits"), the 48 MiB hostcall fuel and the 16 MiB read cap (ADR 0045), the search skip after 2 seconds (ADR 0044), the 4 view levels (ADR 0005), 8 sessions per gadget (`MAX_SESSIONS`), 16 timers and 16 sleeps (`MAX_TIMERS`, `MAX_SLEEPS`), 4 running and 32 waiting network requests (`MAX_RUNNING_NETWORK_REQUESTS`, `MAX_WAITING_NETWORK_REQUESTS`) and the inline score range 0 to 1 000 (`MAX_INLINE_SCORE`). A limit that is loosened later breaks no gadget. One that is tightened does.
 - The licences of `unicode-segmentation`, a confusables crate and `comrak` were not verified for the promise.
 
 ## Done when
@@ -49,6 +50,5 @@ All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published
 
 ## Relations
 
-- Part of: [Finish the declarative gadget API and gadget UI rebuild](01M7V7NPYBDJYBJDA0HGQHS6R5-finish-the-declarative-gadget-api-and-gadget-ui-rebuild.md)
 - Depends on: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
 - Depends on: [Gate insecure_tls behind a manifest grant for HTTP gadget requests](01M4HJW32ME6CWYC1QPX7YJ5NR-gate-insecure-tls-behind-a-manifest-grant-for-http-gadget-requests.md)

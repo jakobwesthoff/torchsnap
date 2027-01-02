@@ -19,11 +19,11 @@ The GPUI launcher fits its card and its result list to the work area. What is le
 
 ## How the gadget UI design answers the earlier questions
 
-The gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild" settles what was open here:
+The design of the gadget views settled what was open here:
 
-- A gadget gets no height through the API. The room is at most 8 rows of 56 points, 448 points, "less on a small work area" (section 4.5). Without a `split` the room scrolls as one and the host keeps the selected stop visible while the user moves through it; with a `split` the list pane scrolls on its own (4.5).
-- The inline view takes its height from its content, 56 to 140 points, and the result list takes the rest of the room in whole rows, at least one (3.2).
-- The emoji grid fits its columns to the width and moves by cell rows (4.3).
+- A gadget gets no height through the API. The room is at most 8 rows of 56 points, 448 points, "less on a small work area". Without a `split` the room scrolls as one and the host keeps the selected stop visible while the user moves through it; with a `split` the list pane scrolls on its own.
+- The inline view takes its height from its content, 56 to 140 points, and the result list takes the rest of the room in whole rows, at least one.
+- The emoji grid fits its columns to the width and moves by cell rows.
 
 Checked on 2026-12-05. The inline view takes its room from the same cap: `page_rows` in `crates/torchsnap-app/src/windows/launcher/mod.rs` subtracts the measured inline height from the card height that `fit_to_work_height` fixes, keeps at least one row, and `inline_tests.rs` covers it (`page_keys_walk_the_rows_beside_the_view_on_a_short_work_area`, `a_page_of_one_row_moves_one_row_from_the_view_and_back`). An open launcher view fills the height the card leaves (`view_panel.rs`), so its room follows the cap too.
 

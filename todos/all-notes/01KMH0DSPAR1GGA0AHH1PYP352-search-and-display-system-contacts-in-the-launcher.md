@@ -125,9 +125,9 @@ Open questions for the design discussion:
   structure.
 - Permission UX for the macOS prompt: on first gadget install, on first
   search, or a manual "grant access" button in Settings?
-- The per-gadget grant is settled by the gadget API plan: consent for a
-  privileged host service is a manifest permission shown in the install
-  review, for every gadget (section 15 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild").
+- Decided on 2026-11-20: consent for a privileged host service is a
+  manifest permission shown in the install review, for every gadget. The
+  permission for clipboard changes works this way (ADR 0120).
 
 ### Tests and docs (required before merge)
 
