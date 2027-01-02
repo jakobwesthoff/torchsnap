@@ -15,6 +15,7 @@
 //!   [`backend::BundleSwap`], which the app implements over the platform
 //!   crate.
 //! - [`location`]: which install locations can replace themselves.
+//! - [`release_file`]: the file a user downloads by hand, and its address.
 //! - [`target`]: what the client differs in per system.
 //! - [`state`], [`schedule`], [`release_notes`], [`marker`]: the update
 //!   state machine, the check schedule, the release notes the window shows
@@ -28,6 +29,7 @@ pub mod extract;
 pub mod feed;
 pub mod location;
 pub mod marker;
+pub mod release_file;
 pub mod release_notes;
 pub mod schedule;
 pub mod state;

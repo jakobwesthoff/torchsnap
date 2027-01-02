@@ -24,7 +24,8 @@ pub enum Choice {
     Retry,
     SkipVersion,
     Install,
-    /// Opens the download page for a copy that cannot update itself.
+    /// Opens the browser on the file of the new version, to install it by
+    /// hand.
     Download,
 }
 
@@ -38,7 +39,7 @@ impl Choice {
             Self::Retry => "Try Again",
             Self::SkipVersion => "Skip This Version",
             Self::Install => "Install and Restart",
-            Self::Download => "Download",
+            Self::Download => "Download in Browser",
         }
     }
 
@@ -55,6 +56,22 @@ impl Choice {
             Self::Download => "download",
         }
     }
+
+    /// Whether the button stands at the left of the window, apart from the
+    /// ones that act on the update.
+    pub fn stands_left(self) -> bool {
+        matches!(self, Self::SkipVersion | Self::Later)
+    }
+}
+
+/// The address [`Choice::Download`] opens in `phase`, `None` where the
+/// phase offers no download.
+pub fn download_url(phase: &Phase) -> Option<&str> {
+    match phase {
+        Phase::Available(available) => Some(&available.download_url),
+        Phase::Failed { download_url, .. } => download_url.as_deref(),
+        _ => None,
+    }
 }
 
 /// The buttons of `phase` from left to right.
@@ -63,16 +80,17 @@ pub fn choices(phase: &Phase) -> Vec<Choice> {
         Phase::Idle => vec![Choice::Close, Choice::CheckNow],
         Phase::Checking => vec![Choice::Close],
         Phase::UpToDate { .. } | Phase::Unsupported { .. } => vec![Choice::Ok],
-        Phase::Failed { .. } => vec![Choice::Close, Choice::Retry],
-        Phase::Available(available) => vec![
-            Choice::SkipVersion,
-            Choice::Later,
-            if available.location_problem.is_some() {
-                Choice::Download
-            } else {
-                Choice::Install
-            },
-        ],
+        Phase::Failed { download_url, .. } => match download_url {
+            Some(_) => vec![Choice::Close, Choice::Download, Choice::Retry],
+            None => vec![Choice::Close, Choice::Retry],
+        },
+        Phase::Available(available) => {
+            let mut choices = vec![Choice::SkipVersion, Choice::Later, Choice::Download];
+            if available.location_problem.is_none() {
+                choices.push(Choice::Install);
+            }
+            choices
+        }
         Phase::Downloading { .. } | Phase::Installing { .. } => vec![],
     }
 }

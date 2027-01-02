@@ -14,6 +14,9 @@ use torchsnap_updates::state::{Available, FailedStep, Phase};
 use super::{release, update_image};
 use crate::test_support::docs_window::{TrafficLights, write_framed_samples};
 
+const DOCS_DOWNLOAD_URL: &str =
+    "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.18.0/Torchsnap.dmg";
+
 fn docs_available() -> Phase {
     Phase::Available(Available {
         installed: "0.17.0".into(),
@@ -26,9 +29,7 @@ fn docs_available() -> Phase {
         )],
         pending_gadget_changes: 0,
         location_problem: None,
-        download_url:
-            "https://github.com/jakobwesthoff/torchsnap/releases/latest/download/Torchsnap.dmg"
-                .into(),
+        download_url: DOCS_DOWNLOAD_URL.into(),
     })
 }
 
@@ -38,6 +39,7 @@ fn docs_failed() -> Phase {
         error: torchsnap_base::error::SharedError::from(anyhow::anyhow!(
             "connection reset by peer (os error 54)"
         )),
+        download_url: Some(DOCS_DOWNLOAD_URL.into()),
     }
 }
 

@@ -91,7 +91,7 @@ pub fn phase_json(phase: &Phase) -> Value {
             "total": total,
         }),
         Phase::Installing { version } => json!({ "state": "installing", "version": version }),
-        Phase::Failed { step, error } => json!({
+        Phase::Failed { step, error, .. } => json!({
             "state": "failed",
             "step": step.name(),
             "message": failure_sentence(error),

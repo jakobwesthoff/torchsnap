@@ -23,6 +23,9 @@ fn failed(step: FailedStep, message: &str) -> Phase {
     Phase::Failed {
         step,
         error: SharedError::from(anyhow::anyhow!("{message}")),
+        download_url: step
+            .retries_install()
+            .then(|| "https://example.invalid/Torchsnap.dmg".into()),
     }
 }
 
@@ -79,7 +82,12 @@ fn every_phase_offers_the_buttons_of_the_old_window() {
     );
     assert_eq!(
         labels(&Phase::Available(available(None, 0))),
-        ["Skip This Version", "Later", "Install and Restart"]
+        [
+            "Skip This Version",
+            "Later",
+            "Download in Browser",
+            "Install and Restart"
+        ]
     );
     assert_eq!(
         labels(&Phase::Unsupported {
@@ -93,7 +101,58 @@ fn every_phase_offers_the_buttons_of_the_old_window() {
 #[test]
 fn a_copy_that_cannot_update_offers_the_download() {
     let phase = Phase::Available(available(Some(LocationProblem::Translocated), 0));
-    assert_eq!(labels(&phase), ["Skip This Version", "Later", "Download"]);
+    assert_eq!(
+        labels(&phase),
+        ["Skip This Version", "Later", "Download in Browser"]
+    );
+    assert_eq!(primary(&phase), Some(Choice::Download));
+}
+
+#[test]
+fn a_failed_install_step_offers_the_download_beside_the_retry() {
+    for step in [
+        FailedStep::Download,
+        FailedStep::Verify,
+        FailedStep::Extract,
+        FailedStep::Install,
+    ] {
+        let phase = failed(step, "x");
+        assert_eq!(
+            labels(&phase),
+            ["Close", "Download in Browser", "Try Again"],
+            "{step:?}"
+        );
+        assert_eq!(primary(&phase), Some(Choice::Retry), "{step:?}");
+        assert_eq!(
+            download_url(&phase),
+            Some("https://example.invalid/Torchsnap.dmg")
+        );
+    }
+}
+
+#[test]
+fn a_failed_check_or_restart_offers_no_download() {
+    for step in [FailedStep::Check, FailedStep::Relaunch] {
+        let phase = failed(step, "x");
+        assert_eq!(labels(&phase), ["Close", "Try Again"], "{step:?}");
+        assert_eq!(download_url(&phase), None, "{step:?}");
+    }
+}
+
+#[test]
+fn skip_and_later_stand_left_and_the_rest_right() {
+    let left: Vec<_> = choices(&Phase::Available(available(None, 0)))
+        .into_iter()
+        .filter(|choice| choice.stands_left())
+        .collect();
+    assert_eq!(left, [Choice::SkipVersion, Choice::Later]);
+    for phase in [Phase::Idle, failed(FailedStep::Download, "x")] {
+        assert!(
+            choices(&phase)
+                .into_iter()
+                .all(|choice| !choice.stands_left())
+        );
+    }
 }
 
 #[test]

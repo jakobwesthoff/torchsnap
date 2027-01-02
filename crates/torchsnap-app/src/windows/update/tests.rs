@@ -38,6 +38,7 @@ fn failed(step: FailedStep, message: &str) -> Phase {
     Phase::Failed {
         step,
         error: SharedError::from(anyhow::anyhow!("{message}")),
+        download_url: step.retries_install().then(|| DOWNLOAD_URL.into()),
     }
 }
 
@@ -111,6 +112,19 @@ fn app_on(
     Rig { fake, platform }
 }
 
+/// A test app that lays text out with the window's fonts and the system's
+/// shaping, for a test of what fits where. The text system of the other
+/// tests makes its glyph widths up.
+fn with_real_glyphs() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        torchsnap_ui::test_support::screenshot::text_system(),
+    );
+    cx.update(|cx| torchsnap_ui::assets::load_fonts(cx).expect("the crate ships its fonts"));
+    cx
+}
+
 fn open(cx: &mut TestAppContext) -> (WindowHandle<UpdateWindow>, VisualTestContext) {
     testing::open(OpenRequest::Update, cx).expect("opens");
     let handle = cx
@@ -162,7 +176,17 @@ fn each_phase_shows_its_title_and_buttons(cx: &mut TestAppContext) {
         (
             offer(None, 0),
             "Torchsnap 0.18.0 is available",
-            vec!["Skip This Version", "Later", "Install and Restart"],
+            vec![
+                "Skip This Version",
+                "Later",
+                "Download in Browser",
+                "Install and Restart",
+            ],
+        ),
+        (
+            offer(Some(LocationProblem::NoInstaller), 0),
+            "Torchsnap 0.18.0 is available",
+            vec!["Skip This Version", "Later", "Download in Browser"],
         ),
         (
             Phase::Unsupported {
@@ -191,6 +215,16 @@ fn each_phase_shows_its_title_and_buttons(cx: &mut TestAppContext) {
         (
             failed(FailedStep::Check, "no network"),
             "The update check did not work",
+            vec!["Close", "Try Again"],
+        ),
+        (
+            failed(FailedStep::Download, "connection reset"),
+            "The download did not work",
+            vec!["Close", "Download in Browser", "Try Again"],
+        ),
+        (
+            failed(FailedStep::Relaunch, "did not restart"),
+            "The update is installed, but Torchsnap did not restart",
             vec!["Close", "Try Again"],
         ),
     ];
@@ -509,7 +543,7 @@ fn closing_during_a_download_keeps_the_phase_and_the_work(cx: &mut TestAppContex
 fn a_copy_that_cannot_update_offers_the_download_and_the_reason(cx: &mut TestAppContext) {
     let rig = app(offer(Some(LocationProblem::Translocated), 3), cx);
     let (handle, mut cx) = open(cx);
-    assert_eq!(snapshot(handle, &mut cx)["primary"], "Download");
+    assert_eq!(snapshot(handle, &mut cx)["primary"], "Download in Browser");
     assert!(cx.debug_bounds("update-choice-install").is_none());
     assert!(
         cx.debug_bounds("update-hint").is_some(),
@@ -522,6 +556,54 @@ fn a_copy_that_cannot_update_offers_the_download_and_the_reason(cx: &mut TestApp
             .contains(&format!("Opener::open_url {DOWNLOAD_URL}"))
     );
     assert!(is_open(&mut cx), "the download leaves the window");
+}
+
+#[gpui::test]
+fn an_offer_that_can_install_also_downloads_in_the_browser(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["primary"], "Install and Restart");
+    click(&mut cx, "update-choice-download");
+    assert_eq!(
+        rig.platform.calls(),
+        [format!("Opener::open_url {DOWNLOAD_URL}")]
+    );
+    assert!(rig.fake.calls().is_empty(), "nothing installs or closes");
+    assert!(is_open(&mut cx), "the download leaves the window");
+}
+
+#[gpui::test]
+fn a_failed_install_downloads_in_the_browser(cx: &mut TestAppContext) {
+    let rig = app(failed(FailedStep::Verify, "bad signature"), cx);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-download");
+    assert_eq!(
+        rig.platform.calls(),
+        [format!("Opener::open_url {DOWNLOAD_URL}")]
+    );
+    assert!(rig.fake.calls().is_empty(), "nothing installs or closes");
+    assert!(is_open(&mut cx), "the download leaves the window");
+}
+
+#[test]
+fn skip_and_later_stand_at_the_left_and_the_downloads_at_the_right() {
+    let cx = &mut with_real_glyphs();
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    for phase in [offer(None, 0), offer(Some(LocationProblem::NoInstaller), 0)] {
+        rig.fake.announce_phase(phase);
+        cx.run_until_parked();
+        let mut bounds = |selector: &'static str| cx.debug_bounds(selector).expect(selector);
+        let skip = bounds("update-choice-skip");
+        let later = bounds("update-choice-later");
+        let download = bounds("update-choice-download");
+        assert_eq!(f32::from(skip.left()), 24.0, "the window's padding");
+        assert_eq!(f32::from(later.left() - skip.right()), 8.0);
+        assert!(
+            f32::from(download.left() - later.right()) > 8.0,
+            "{download:?} stands apart from {later:?}"
+        );
+    }
 }
 
 #[gpui::test]
@@ -614,6 +696,7 @@ fn the_failure_can_be_copied(cx: &mut TestAppContext) {
                 host: Some("github.com".into()),
                 source: DownloadError::Transport("connection reset".into()),
             }),
+            download_url: Some(DOWNLOAD_URL.into()),
         },
         cx,
     );
@@ -697,8 +780,9 @@ fn escape_closes_after_the_focused_check_button_leaves_with_the_phase(cx: &mut T
 fn escape_closes_after_the_focused_install_button_leaves_with_the_phase(cx: &mut TestAppContext) {
     let rig = app(offer(None, 0), cx);
     let (handle, mut cx) = open(cx);
-    // The tab stops are the notes copy button, Skip, Later and Install.
-    for _ in 0..4 {
+    // The tab stops are the notes copy button, Skip, Later, Download and
+    // Install.
+    for _ in 0..5 {
         press(&mut cx, "tab");
     }
     assert!(!root_has_focus(handle, &mut cx), "Install has focus");
@@ -743,8 +827,8 @@ fn return_presses_the_primary_button_while_the_window_has_focus(cx: &mut TestApp
 fn return_on_a_focused_button_presses_that_button_and_not_the_primary(cx: &mut TestAppContext) {
     let rig = app(offer(None, 0), cx);
     let (_, mut cx) = open(cx);
-    // The tab stops are the notes copy button, Skip, Later and Install;
-    // the second one after the root is Skip This Version.
+    // The tab stops are the notes copy button, Skip, Later, Download and
+    // Install; the second one after the root is Skip This Version.
     press(&mut cx, "tab");
     press(&mut cx, "tab");
     press_and_release(&mut cx, "enter");
@@ -842,8 +926,9 @@ fn tab_walks_the_notes_copy_and_the_buttons_in_order_and_back(cx: &mut TestAppCo
     app(offer(None, 0), cx);
     let (_, mut cx) = open(cx);
     let forward = testing::tab_order(&mut cx, true);
-    // Copy release notes, Skip This Version, Later, Install and Restart.
-    assert_eq!(forward.len(), 4);
+    // Copy release notes, Skip This Version, Later, Download in Browser,
+    // Install and Restart.
+    assert_eq!(forward.len(), 5);
     let mut backward = testing::tab_order(&mut cx, false);
     backward.reverse();
     assert_eq!(forward, backward);
@@ -865,8 +950,9 @@ fn a_link_in_the_notes_is_the_first_tab_stop_and_enter_opens_it(cx: &mut TestApp
     });
     let rig = app(phase, cx);
     let (_, mut cx) = open(cx);
-    // The link, Copy release notes, Skip This Version, Later and Install.
-    assert_eq!(testing::tab_order(&mut cx, true).len(), 5);
+    // The link, Copy release notes, Skip This Version, Later, Download and
+    // Install.
+    assert_eq!(testing::tab_order(&mut cx, true).len(), 6);
     // The walk ended where it began, on the link.
     press_and_release(&mut cx, "enter");
     cx.run_until_parked();
@@ -914,6 +1000,13 @@ fn the_failure_view_tabs_through_its_copy_button_and_both_buttons(cx: &mut TestA
 }
 
 #[gpui::test]
+fn the_failed_install_tabs_through_its_copy_button_and_three_buttons(cx: &mut TestAppContext) {
+    app(failed(FailedStep::Download, "connection reset"), cx);
+    let (_, mut cx) = open(cx);
+    assert_eq!(testing::tab_order(&mut cx, true).len(), 4);
+}
+
+#[gpui::test]
 fn the_window_has_its_size_and_the_notes_take_what_the_chrome_leaves(cx: &mut TestAppContext) {
     app(offer(None, 0), cx);
     let (_, mut cx) = open(cx);
@@ -930,17 +1023,37 @@ fn the_window_has_its_size_and_the_notes_take_what_the_chrome_leaves(cx: &mut Te
     cx.run_until_parked();
     let notes = cx.debug_bounds("update-notes").expect("the notes area");
     assert!(f32::from(notes.size.height) > 60.0, "{notes:?}");
-    for selector in [
+}
+
+/// The widest row of buttons is that of an offer that can install.
+#[test]
+fn the_widest_row_of_buttons_fits_the_minimum_width() {
+    let cx = &mut with_real_glyphs();
+    app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    cx.simulate_resize(gpui::size(
+        gpui::px(MINIMUM_SIZE.0),
+        gpui::px(MINIMUM_SIZE.1),
+    ));
+    cx.run_until_parked();
+
+    let [skip, later, download, install] = [
         "update-choice-skip",
         "update-choice-later",
+        "update-choice-download",
         "update-choice-install",
-    ] {
-        let bounds = cx.debug_bounds(selector).expect("the button is laid out");
-        assert!(
-            f32::from(bounds.right()) <= MINIMUM_SIZE.0,
-            "{selector} fits the minimum width"
-        );
-    }
+    ]
+    .map(|selector| cx.debug_bounds(selector).expect(selector));
+    // The window's padding at both sides, and the space between two buttons
+    // three times.
+    let row = skip.size.width
+        + later.size.width
+        + download.size.width
+        + install.size.width
+        + gpui::px(2.0 * 24.0 + 3.0 * 8.0);
+    assert!(f32::from(row) <= MINIMUM_SIZE.0, "{row:?}");
+    assert!(f32::from(install.right()) <= MINIMUM_SIZE.0 - 24.0);
+    assert!(download.left() >= later.right() + gpui::px(8.0));
 }
 
 #[test]

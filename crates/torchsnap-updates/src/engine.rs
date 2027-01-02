@@ -36,6 +36,7 @@ use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
 use super::feed::{self, Decision};
 use super::location::{self, LocationProblem};
+use super::release_file;
 use super::target::UpdateTarget;
 use super::verify;
 
@@ -330,7 +331,7 @@ impl UpdateBackend for FeedBackend {
         } else {
             Some(LocationProblem::NoInstaller)
         };
-        let download_url = self.target.download_url(&feed.version);
+        let download_url = release_file::download_url(self.target, &feed.version);
         Ok(CheckOutcome::Available(Box::new(Offer::new(
             feed.version,
             feed.notes,

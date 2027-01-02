@@ -347,6 +347,7 @@ fn progress_phases_leave_the_label_alone(cx: &mut TestAppContext) {
         Phase::Failed {
             step: FailedStep::Check,
             error: SharedError::from(anyhow::anyhow!("x")),
+            download_url: None,
         },
     ] {
         update.announce_phase(phase);

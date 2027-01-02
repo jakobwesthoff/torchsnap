@@ -16,6 +16,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
+use torchsnap_updates::location::LocationProblem;
 use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
@@ -60,6 +61,7 @@ fn failed() -> Phase {
     Phase::Failed {
         step: FailedStep::Download,
         error: SharedError::from(anyhow::anyhow!("connection reset by peer")),
+        download_url: Some("https://example.invalid/Torchsnap.dmg".into()),
     }
 }
 
@@ -115,6 +117,17 @@ fn update_downloading() {
 fn update_ready() {
     check("ready", || Phase::Installing {
         version: "0.18.0".into(),
+    });
+}
+
+#[test]
+fn update_cannot_install() {
+    check("cannot-install", || match available() {
+        Phase::Available(offer) => Phase::Available(Available {
+            location_problem: Some(LocationProblem::NoInstaller),
+            ..offer
+        }),
+        other => other,
     });
 }
 

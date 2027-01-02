@@ -103,6 +103,10 @@ pub enum Phase {
         /// The window words it with [`super::failure_sentence`] and
         /// copies [`super::failure_detail`].
         error: SharedError,
+        /// Where the window's download goes after a step that "Try Again"
+        /// installs again: the release file of that offer. `None` for a
+        /// failed check and a failed restart, which offer no download.
+        download_url: Option<String>,
     },
 }
 
@@ -332,6 +336,7 @@ impl Inner {
                     phase: manual.then_some(Phase::Failed {
                         step: FailedStep::Check,
                         error,
+                        download_url: None,
                     }),
                     ..Effects::default()
                 }
@@ -686,11 +691,16 @@ impl UpdateMachine {
             ),
             None => log::error!("Could not finish installing the update: it stopped unexpectedly"),
         }
-        let failed = Phase::Failed {
-            step: FailedStep::Download,
-            error: SharedError::from(anyhow::anyhow!("the update install stopped unexpectedly")),
-        };
+        let error = SharedError::from(anyhow::anyhow!("the update install stopped unexpectedly"));
         self.step(|inner| {
+            let failed = Phase::Failed {
+                step: FailedStep::Download,
+                error,
+                download_url: inner
+                    .update
+                    .as_ref()
+                    .map(|offer| offer.download_url.clone()),
+            };
             inner.install_failed(FailedStep::Download);
             (
                 (),
@@ -804,6 +814,7 @@ impl UpdateMachine {
                 let failed = Phase::Failed {
                     step,
                     error: SharedError::new(e),
+                    download_url: step.retries_install().then(|| offer.download_url.clone()),
                 };
                 self.step(|inner| {
                     inner.install_failed(step);

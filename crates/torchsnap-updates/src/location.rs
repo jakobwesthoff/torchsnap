@@ -78,7 +78,7 @@ impl LocationProblem {
             }
             Self::NoInstaller => {
                 "The Linux version of Torchsnap can't update itself yet. Download the new \
-                 version from its release page and install it the way you installed this one."
+                 version and install it the way you installed this one."
             }
         }
     }

@@ -123,6 +123,10 @@ What remains:
   Welcome refuses both until it has finished (the system's close now
   goes through `registry::close`); and that a scrolled Settings page
   stays below the 32 point strip under the traffic lights.
+- Draw the macOS references of the update window again (`just
+  test-visual-update`) and look at them: the window is wider and has
+  "Download in Browser" (ADR 141). `update-cannot-install-*` has no macOS
+  picture yet.
 
 ## Done when
 

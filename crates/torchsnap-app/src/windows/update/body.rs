@@ -66,10 +66,12 @@ pub fn button(
     primary: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let variant = if primary {
-        ButtonKind::Filled(Scale::Accent)
-    } else {
-        ButtonKind::Outline
+    // The download keeps the accent where another button is the primary
+    // one, in a quieter form.
+    let variant = match choice {
+        _ if primary => ButtonKind::Filled(Scale::Accent),
+        Choice::Download => ButtonKind::Tinted(Scale::Accent),
+        _ => ButtonKind::Outline,
     };
     let selector = format!("update-choice-{}", choice.slug());
     div()

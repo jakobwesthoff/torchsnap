@@ -162,6 +162,7 @@ fn a_retry_after_a_failed_download_names_the_offer_it_failed_for(cx: &mut TestAp
     rig.fake.announce_phase(Phase::Failed {
         step: FailedStep::Download,
         error: SharedError::from(anyhow::anyhow!("dns")),
+        download_url: Some("https://example.invalid/Torchsnap.dmg".into()),
     });
     cx.run_until_parked();
     rig.act(cx, |model, cx| model.install(cx));
@@ -174,6 +175,7 @@ fn a_retry_whose_offer_the_model_never_saw_installs_without_a_version(cx: &mut T
         Phase::Failed {
             step: FailedStep::Download,
             error: SharedError::from(anyhow::anyhow!("dns")),
+            download_url: Some("https://example.invalid/Torchsnap.dmg".into()),
         },
         cx,
     );
@@ -189,6 +191,7 @@ fn without_an_offer_in_view_nothing_is_installed_or_skipped(cx: &mut TestAppCont
     rig.fake.announce_phase(Phase::Failed {
         step: FailedStep::Check,
         error: SharedError::from(anyhow::anyhow!("offline")),
+        download_url: None,
     });
     cx.run_until_parked();
     rig.act(cx, |model, cx| model.install(cx));
@@ -380,6 +383,9 @@ fn failed_in(step: FailedStep) -> Phase {
     Phase::Failed {
         step,
         error: SharedError::from(anyhow::anyhow!("dns")),
+        download_url: step
+            .retries_install()
+            .then(|| "https://example.invalid/Torchsnap.dmg".into()),
     }
 }
 

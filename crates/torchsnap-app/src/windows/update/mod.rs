@@ -38,7 +38,8 @@ use torchsnap_ui::theme;
 use torchsnap_updates::state::Phase;
 
 use self::words::{
-    Choice, choices, download_progress, primary, retry_runs_install, state_name, subtitle, title,
+    Choice, choices, download_progress, download_url, primary, retry_runs_install, state_name,
+    subtitle, title,
 };
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::update::UpdateModel;
@@ -50,8 +51,10 @@ use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 pub const CONTEXT: &str = "UpdateWindow";
 
 /// The window's size and the smallest it can be resized to.
-pub const WINDOW_SIZE: (f32, f32) = (560.0, 480.0);
-pub const MINIMUM_SIZE: (f32, f32) = (460.0, 360.0);
+/// The minimum width holds the widest row of buttons, that of an offer
+/// that can install.
+pub const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
+pub const MINIMUM_SIZE: (f32, f32) = (600.0, 360.0);
 
 actions!(
     update_window,
@@ -153,8 +156,8 @@ impl UpdateWindow {
             }
             Choice::Install => self.model.update(cx, |model, cx| model.install(cx)),
             Choice::Download => {
-                if let Phase::Available(available) = self.phase(cx) {
-                    open_url(&self.opener, &available.download_url, cx);
+                if let Some(url) = download_url(&self.phase(cx)) {
+                    open_url(&self.opener, url, cx);
                 }
             }
         }
@@ -241,14 +244,17 @@ impl Render for UpdateWindow {
         let phase = self.phase(cx);
         let this = cx.weak_entity();
 
-        let buttons = choices(&phase).into_iter().map(|choice| {
+        let button = |choice: Choice| {
             let this = this.clone();
             body::button(choice, primary(&phase) == Some(choice), move |_, cx| {
                 torchsnap_ui::released::ignore_released(
                     this.update(cx, |this, cx| this.choose(choice, cx)),
                 );
             })
-        });
+        };
+        let (left, right): (Vec<_>, Vec<_>) = choices(&phase)
+            .into_iter()
+            .partition(|choice| choice.stands_left());
 
         theme::window_root(cx)
             .key_context(CONTEXT)
@@ -271,9 +277,16 @@ impl Render for UpdateWindow {
                             .child(
                                 h_flex()
                                     .flex_none()
-                                    .justify_end()
+                                    .justify_between()
                                     .gap(px(8.))
-                                    .children(buttons),
+                                    .child(
+                                        h_flex().gap(px(8.)).children(left.into_iter().map(button)),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .gap(px(8.))
+                                            .children(right.into_iter().map(button)),
+                                    ),
                             ),
                     ),
             )

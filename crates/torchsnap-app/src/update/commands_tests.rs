@@ -122,6 +122,7 @@ fn every_phase_has_a_state_and_its_fields() {
                     host: None,
                     source: DownloadError::Transport("dns error".into()),
                 }),
+                download_url: Some("https://example.invalid/Torchsnap.dmg".into()),
             },
             json!({
                 "state": "failed", "step": "download",

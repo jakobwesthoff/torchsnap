@@ -169,7 +169,7 @@ fn a_failed_install_ends_in_failed_without_a_marker() {
     assert!(
         matches!(
             rig.update.phase(),
-            Phase::Failed { step: FailedStep::Install, ref error }
+            Phase::Failed { step: FailedStep::Install, ref error, .. }
                 if failure_sentence(error).contains("could not replace itself")
         ),
         "{:?}",

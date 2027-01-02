@@ -17,14 +17,21 @@ use super::*;
 use crate::backend::{SignaturePolicy, SwapError};
 use crate::download::{DownloadError, Response};
 use crate::location::LocationProblem;
+use crate::release_file::LinuxPackage;
+use crate::target::Architecture;
 use crate::testkit::{RawEntry, TestKey, bundle_archive, bundle_entries, gzip, tar_bytes};
 use torchsnap_base::error::{Chain, find_source};
 
 const ARCHIVE_URL: &str =
     "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.17.0/Torchsnap.app.tar.gz";
 const MACOS: (u32, u32, u32) = (15, 0, 0);
-const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac { arch: "aarch64" };
-const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux { arch: "x86_64" };
+const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac {
+    arch: Architecture::Aarch64,
+};
+const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux {
+    arch: Architecture::X86_64,
+    package: LinuxPackage::Tarball,
+};
 
 // =========================================================
 // Fakes
@@ -888,12 +895,12 @@ fn check_names_a_copy_outside_a_bundle() {
 }
 
 #[test]
-fn check_keeps_the_disk_image_link_on_a_mac() {
+fn check_on_a_mac_links_the_disk_image_of_the_offered_version() {
     let harness = Harness::new();
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     assert_eq!(
         harness.offer().download_url,
-        "https://github.com/jakobwesthoff/torchsnap/releases/latest/download/Torchsnap.dmg"
+        "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.17.0/Torchsnap.dmg"
     );
 }
 
@@ -907,14 +914,14 @@ fn serve_linux_release(harness: &Harness, version: &str) {
 }
 
 #[test]
-fn check_on_linux_offers_the_release_page_and_no_install() {
+fn check_on_linux_links_the_file_of_the_install_and_offers_no_install() {
     let harness = Harness::for_target(LINUX_X86_64);
     serve_linux_release(&harness, "0.17.0");
     let offer = harness.offer();
     assert_eq!(offer.location_problem, Some(LocationProblem::NoInstaller));
     assert_eq!(
         offer.download_url,
-        "https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0"
+        "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.17.0/Torchsnap-x86_64.tar.gz"
     );
 }
 

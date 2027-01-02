@@ -55,7 +55,7 @@ fn the_offer_names_no_pending_gadget_change() {
 #[test]
 fn the_failed_update_stops_at_the_download_and_names_why() {
     match docs_failed() {
-        Phase::Failed { step, error } => {
+        Phase::Failed { step, error, .. } => {
             assert_eq!(step, FailedStep::Download);
             assert!(
                 error.to_string().contains("connection reset by peer"),

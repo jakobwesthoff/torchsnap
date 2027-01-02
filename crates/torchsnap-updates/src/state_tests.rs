@@ -45,6 +45,7 @@ fn failed(step: FailedStep, message: &str) -> Phase {
     Phase::Failed {
         step,
         error: SharedError::from(anyhow::anyhow!("{message}")),
+        download_url: step.retries_install().then(|| DOWNLOAD_URL.into()),
     }
 }
 
@@ -419,6 +420,7 @@ fn manual_failure_is_shown_and_remembered() {
             phase: Some(Phase::Failed {
                 step: FailedStep::Check,
                 error,
+                download_url: None,
             }),
             record_last_check: false,
             show_window: false
@@ -936,9 +938,15 @@ fn a_manual_check_shows_the_failure_worded_for_the_window() {
     let rig = rig();
     rig.script_check(Err(unreachable_feed()));
     rig.machine.run_check(Trigger::Manual);
-    let Phase::Failed { step, error } = rig.machine.phase() else {
+    let Phase::Failed {
+        step,
+        error,
+        download_url,
+    } = rig.machine.phase()
+    else {
         panic!("expected a failure");
     };
+    assert_eq!(download_url, None, "a failed check offers no download");
     assert_eq!(step, FailedStep::Check);
     assert_eq!(failure_sentence(&error), unreachable_feed().sentence());
     assert!(failure_detail(&error).contains("dns"));
@@ -1541,6 +1549,7 @@ fn a_panicking_install_ends_in_a_failure_the_window_can_retry() {
             rig.machine.phase(),
             Phase::Failed {
                 step: FailedStep::Download,
+                download_url: Some(_),
                 ..
             }
         ),
@@ -1686,9 +1695,15 @@ fn a_failed_verification_shows_the_step_the_message_and_the_cause() {
 
     assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
 
-    let Phase::Failed { step, error } = rig.machine.phase() else {
+    let Phase::Failed {
+        step,
+        error,
+        download_url,
+    } = rig.machine.phase()
+    else {
         panic!("expected a failure");
     };
+    assert_eq!(download_url.as_deref(), Some(DOWNLOAD_URL));
     assert_eq!(step, FailedStep::Verify);
     assert_eq!(failure_sentence(&error), expected.sentence());
     assert_eq!(failure_detail(&error), expected.detail());
@@ -1780,9 +1795,15 @@ fn a_failed_relaunch_fails_the_install_after_the_swap() {
         .push_back(Err(InstallError::Relaunch("no open".into())));
 
     assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
-    let Phase::Failed { step, error } = rig.machine.phase() else {
+    let Phase::Failed {
+        step,
+        error,
+        download_url,
+    } = rig.machine.phase()
+    else {
         panic!("expected a failure");
     };
+    assert_eq!(download_url, None, "the new version is already in place");
     assert_eq!(step, FailedStep::Relaunch);
     let sentence = failure_sentence(&error);
     assert!(sentence.contains("could not restart"), "{sentence}");

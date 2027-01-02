@@ -108,7 +108,7 @@ fn load_embedded_fonts(cx: &App) {
 /// taken from `MacPlatform`, since `MacPlatform::new` insists on the main
 /// thread, which `cargo test` never runs tests on.
 #[cfg(target_os = "macos")]
-pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+pub fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new())
 }
 
@@ -119,7 +119,7 @@ pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
 /// (`ResourceName::EmojiFont`), found in the checkout as a debug build
 /// finds it.
 #[cfg(target_os = "linux")]
-pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+pub fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     let system =
         gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(crate::assets::FONT_FAMILY);
     let emoji_font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -133,7 +133,7 @@ pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
 
 /// The harness renders on macOS and Linux only.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+pub fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     unimplemented!("the screenshot harness renders on macOS and Linux only")
 }
 

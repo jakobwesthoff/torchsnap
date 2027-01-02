@@ -2,8 +2,8 @@
 
 This crate is Torchsnap's updater. It asks the update feed whether a newer
 release exists, downloads and checks the archive, and hands it to the app
-to put in place. On Linux it only reports that a newer release exists, and
-the app links to its release page. The crate also holds the state of the
+to put in place. On Linux it only reports that a newer release exists. On
+both systems it names the release file a user can download by hand. The crate also holds the state of the
 first-run welcome. You'll end up here when you change how an update is
 found, checked or installed, or what the welcome remembers.
 
@@ -40,6 +40,9 @@ don't parse and caps their number and length.
 
 A few smaller parts sit around the update:
 
+- `release_file.rs` says which file of a release fits the running install
+  and where to download it. A change of where releases come from is made
+  there.
 - `location.rs` refuses a copy that can't replace itself, such as one
   started straight from the mounted DMG.
 - `marker.rs` leaves a marker before the app quits for the update, so the

@@ -14,6 +14,8 @@ Amended by [79. Release the Linux files for aarch64 next to x86_64](0079-release
 
 Amended by [97. Ship the app's commands as a gadget that asks for each one](0097-ship-the-app-s-commands-as-a-gadget-that-asks-for-each-one.md): the Check for Updates entry comes from a WASM gadget that calls `check-for-updates`, and `HostEffect` is gone.
 
+Amended by [141. Offer every update for download in the browser, from an address built in one place](0141-offer-every-update-for-download-in-the-browser-from-an-address-built-in-one-place.md): the window offers the download beside the install and after a failed one, the address is the release file of the running install for the offered version, on both systems, and the architecture of `UpdateTarget` is an enum.
+
 ## Context
 
 Torchsnap updates itself from a feed that torchsnap.app serves. The Tauri build

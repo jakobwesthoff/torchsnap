@@ -350,7 +350,13 @@ and install the app inside. Only the archive is signed, with the updater
 key, and the app checks that signature before it installs anything.
 
 On Linux the app reads the same feed and shows that a newer version
-exists, with a link to its release page. It installs nothing itself.
+exists. It installs nothing itself.
+
+The update window also has "Download in Browser", on both systems. It
+opens the file of the offered release that fits the running install:
+`Torchsnap.dmg`, or on Linux the AppImage or the tarball of the machine's
+architecture. `release_file.rs` of `torchsnap-updates` builds the address
+from those names, so a renamed release file has to change there too.
 
 > [!IMPORTANT]
 > Installed releases 0.12 to 0.16 still update through

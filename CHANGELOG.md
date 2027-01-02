@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   search, an entry you ran and an HTTP request lose the part after `?`.
 - The log file names the Torchsnap version at every start, at every level but
   off. An update check that finds nothing new says so.
+- The update window has "Download in Browser". It opens your browser on the
+  file of the new version that fits your install, beside "Install and Restart"
+  and after a download or install that failed.
 - For gadget authors: `ui::ButtonKind::Tinted(scale)` draws a button on the
   pale steps of a scale, for a second action beside a filled one.
 
@@ -28,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The messages are worded alike: they start with a verb in the past tense, and
   a failure starts with "Could not". Gadgets no longer write a line of their
   own when they are turned on or off, as Torchsnap records both.
+- A copy of Torchsnap that cannot update itself downloads the new version's
+  file directly: the disk image on macOS, and on Linux the AppImage or the
+  tarball, whichever you run, in place of the release page.
+- The update window is wider, and "Skip This Version" and "Later" stand at its
+  left.
 
 ### Fixed
 

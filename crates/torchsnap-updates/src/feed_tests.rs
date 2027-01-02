@@ -3,11 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::release_file::LinuxPackage;
+use crate::target::Architecture;
 use crate::testkit::REAL_FEED_0_16_0;
 
 const MACOS_15: MacosVersion = (15, 0, 0);
-const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac { arch: "aarch64" };
-const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux { arch: "x86_64" };
+const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac {
+    arch: Architecture::Aarch64,
+};
+const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux {
+    arch: Architecture::X86_64,
+    package: LinuxPackage::Tarball,
+};
 
 fn feed(json: serde_json::Value) -> Result<Feed, FeedError> {
     parse(json.to_string().as_bytes())

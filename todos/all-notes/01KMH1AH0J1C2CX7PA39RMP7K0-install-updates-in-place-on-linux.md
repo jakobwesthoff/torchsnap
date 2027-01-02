@@ -10,7 +10,8 @@ tags: [linux]
 
 Torchsnap updates itself on macOS through an own client of the feed at
 `https://torchsnap.app/updates/latest.json` (ADR 0025). On Linux it only
-checks and notifies with a link to the release page. The feed has a
+checks, and offers the download of the release file that fits the install
+(ADR 141). The feed has a
 signed `linux-x86_64` entry that points at the AppImage (ADR 70,
 `tools/release-feed`), and the client reads it (`UpdateTarget::Linux` in
 `crates/torchsnap-updates/src/target.rs`). What is missing is the install:
@@ -34,10 +35,11 @@ Windows half is a todo of its own.
 - The own client has no Linux installer (`BundleInstaller` of
   `torchsnap-platform` has no Linux implementation). Only AppImages could be
   replaced in place by an updater; the tarball install and other formats
-  cannot.
+  cannot. `LinuxPackage` of `release_file.rs` already tells the two apart.
 - Packages from `.deb`, `.rpm` or Flatpak are updated by their package
-  manager, so an in-app install would be wrong there. The update window only
-  notifies and links to the download page for those formats.
+  manager, so an in-app install would be wrong there. The update window would
+  only notify for those formats. No release ships one today, and
+  `release_file.rs` would count such an install as the tarball.
 - The welcome window's update question would then read "tell me about
   new versions" for the package formats.
 
