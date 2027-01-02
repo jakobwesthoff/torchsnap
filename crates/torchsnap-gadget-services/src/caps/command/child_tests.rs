@@ -161,6 +161,25 @@ async fn too_much_output_while_a_background_process_holds_a_pipe_is_output_too_l
     );
 }
 
+/// A program that ignores the closed pipe and keeps running is killed once
+/// its output passes the cap, and its call ends then and not at the timeout.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_runs_on_after_too_much_output_is_killed() {
+    for redirect in ["", " >&2"] {
+        let script = format!("trap '' PIPE; head -c 2000 /dev/zero{redirect}; exec sleep 1000");
+
+        let result = run_raw("/bin/sh", &["-c", &script], None, 10_000, 1024).await;
+
+        match result {
+            Err(CommandCapError::OutputTooLarge(stdout, stderr)) => {
+                assert_eq!(stdout.len() + stderr.len(), 1024, "{script}");
+            }
+            other => panic!("expected OutputTooLarge for `{script}`, got {other:?}"),
+        }
+    }
+}
+
 /// Pins the flag against being set on every result.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]

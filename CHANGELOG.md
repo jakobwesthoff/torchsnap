@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command that a gadget runs is ended as soon as it writes more than its
+  limit. One that kept running after that held the gadget's call until the
+  timeout.
 - "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
   login", take effect also when you close Settings right after the click while
   Torchsnap is busy.

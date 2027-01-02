@@ -98,15 +98,18 @@ pub(super) async fn run_child_with_caps(
     // child that never reads stdin blocks the write for good.
     let stdout_capture = SharedCapture::default();
     let stderr_capture = SharedCapture::default();
-    let mut stdout_task = tokio::spawn(read_capped(
+    let too_much = std::sync::Arc::new(tokio::sync::Notify::new());
+    let mut stdout_task = tokio::spawn(read_pipe(
         stdout,
         max_output_bytes,
         std::sync::Arc::clone(&stdout_capture),
+        std::sync::Arc::clone(&too_much),
     ));
-    let mut stderr_task = tokio::spawn(read_capped(
+    let mut stderr_task = tokio::spawn(read_pipe(
         stderr,
         max_output_bytes,
         std::sync::Arc::clone(&stderr_capture),
+        std::sync::Arc::clone(&too_much),
     ));
     let mut stdin_task = stdin_bytes.and_then(|bytes| {
         child
@@ -121,6 +124,14 @@ pub(super) async fn run_child_with_caps(
     // reader would wait for it.
     let timeout = tokio::time::Duration::from_millis(timeout_ms);
     let finished = tokio::select! {
+        // First, as a child that is cut off in its output often fails to
+        // take its stdin as well, and the output is the cause to report.
+        biased;
+        () = too_much.notified() => Err(CommandCapError::OutputTooLarge(
+            take_capture(&stdout_capture, None).bytes,
+            take_capture(&stderr_capture, None).bytes,
+        )),
+        () = kill_requested(&mut killed) => Err(cancelled()),
         finished = tokio::time::timeout(timeout, async {
         let status = loop {
             tokio::select! {
@@ -155,8 +166,7 @@ pub(super) async fn run_child_with_caps(
         // pipes can keep them open.
         let drained = drain_pipes(&mut stdout_task, &mut stderr_task).await;
         Ok((status, drained))
-    }) => Some(finished),
-        () = kill_requested(&mut killed) => None,
+    }) => finished.unwrap_or(Err(CommandCapError::TimedOut)),
     };
 
     let abort_pipes = |stdin_task: &Option<tokio::task::JoinHandle<std::io::Result<()>>>| {
@@ -168,7 +178,7 @@ pub(super) async fn run_child_with_caps(
     };
 
     let outcome = match finished {
-        Some(Ok(Ok((status, Some((stdout_end, stderr_end)))))) => {
+        Ok((status, Some((stdout_end, stderr_end)))) => {
             abort_pipes(&stdin_task);
             finished_call(
                 status,
@@ -177,7 +187,7 @@ pub(super) async fn run_child_with_caps(
                 false,
             )
         }
-        Some(Ok(Ok((status, None)))) => {
+        Ok((status, None)) => {
             // The child exited but something it started still holds its
             // pipes, or a reader got no time to reach the end of its file.
             // The status is the child's own, so it is the result; the
@@ -190,29 +200,13 @@ pub(super) async fn run_child_with_caps(
                 true,
             )
         }
-        Some(Ok(Err(e))) => {
+        Err(error) => {
             abort_pipes(&stdin_task);
             torchsnap_base::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
-                "the spawn error is the one reported; the kill is cleanup",
+                "the error is the one reported; the kill is cleanup",
             );
-            Err(e)
-        }
-        Some(Err(_elapsed)) => {
-            abort_pipes(&stdin_task);
-            torchsnap_base::best_effort::discard(
-                kill_child_with_grace(&mut child, group).await,
-                "the timeout is the one reported; the kill is cleanup",
-            );
-            Err(CommandCapError::TimedOut)
-        }
-        None => {
-            abort_pipes(&stdin_task);
-            torchsnap_base::best_effort::discard(
-                kill_child_with_grace(&mut child, group).await,
-                "the cancellation is the one reported; the kill is cleanup",
-            );
-            Err(cancelled())
+            Err(error)
         }
     };
 
@@ -335,12 +329,35 @@ fn take_capture(capture: &std::sync::Mutex<Captured>, end: Option<ReaderEnd>) ->
     }
 }
 
+/// Reads a pipe of the child with [`read_capped`] and tells `too_much` when
+/// more than `cap` bytes arrived. The pipe closes only after that, so the
+/// call hears of the output before the child can fail on the closed pipe.
+async fn read_pipe<R>(
+    mut pipe: R,
+    cap: u64,
+    capture: SharedCapture,
+    too_much: std::sync::Arc<tokio::sync::Notify>,
+) -> std::io::Result<()>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    let end = read_capped(&mut pipe, cap, std::sync::Arc::clone(&capture)).await;
+    let overflowed = capture
+        .lock()
+        .expect("no code panics under the lock")
+        .overflowed;
+    if overflowed {
+        too_much.notify_one();
+    }
+    end
+}
+
 /// Reads `reader` into `capture` until its end, or until more than `cap`
 /// bytes have arrived: reading one byte past the cap is how an overflow is
 /// told from an output of exactly `cap` bytes.
 async fn read_capped<R>(reader: R, cap: u64, capture: SharedCapture) -> std::io::Result<()>
 where
-    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    R: tokio::io::AsyncRead + Unpin,
 {
     use tokio::io::AsyncReadExt;
 
