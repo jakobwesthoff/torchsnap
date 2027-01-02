@@ -31,9 +31,9 @@ use torchsnap_base::blob::Blob;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
+use crate::components::gadget_view::owner::{self, ImageRequest, ShownImage};
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
 use crate::ports::launcher::{Picture, ViewImages};
-use crate::views::owner::{self, ImageRequest, ShownImage};
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
 pub(crate) const MAX_GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;

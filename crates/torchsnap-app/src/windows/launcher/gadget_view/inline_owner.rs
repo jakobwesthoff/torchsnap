@@ -18,8 +18,8 @@ use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
 
-use crate::views::owner::ui_tree_path;
-use crate::views::owner::{FramePictures, IconPictures};
+use crate::components::gadget_view::owner::ui_tree_path;
+use crate::components::gadget_view::owner::{FramePictures, IconPictures};
 
 /// The owner of a search's inline view: it shows, and runs nothing. Its
 /// actions run as the frame's, from the launcher's keys and clicks.

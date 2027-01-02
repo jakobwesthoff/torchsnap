@@ -99,7 +99,7 @@ fn picture_icons_are_found_in_tree_order_with_their_side() {
         icon(Icon::Hero("star".into()), IconSize::Lg),
         stack(vec![icon(Icon::Asset("b.png".into()), IconSize::Lg)]),
     ]);
-    let found = crate::views::owner::tree_icons(&content);
+    let found = crate::components::gadget_view::owner::tree_icons(&content);
     assert_eq!(
         found,
         [

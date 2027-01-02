@@ -28,8 +28,8 @@ use torchsnap_ui_kit::Slot;
 use super::lifecycle;
 use super::results::{self, PageTarget};
 use super::{Launcher, Stop};
+pub use crate::components::gadget_view::keyboard::ViewSelectionMove;
 use crate::ports::activation::UserActivation;
-pub use crate::views::keyboard::ViewSelectionMove;
 use crate::windows::launcher::slots::{self, ALL_SLOTS, RunSlot};
 
 actions!(launcher, [Cancel]);

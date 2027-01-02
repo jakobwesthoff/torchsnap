@@ -24,10 +24,10 @@ use torchsnap_ui::theme;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
 use torchsnap_ui_kit::{Primitive, Size, Slot};
 
+use crate::components::gadget_view::owner::{self, IconPictures, Selection, ViewOwner};
 use crate::ports::launcher::ViewTree;
 use crate::shared::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
-use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
 use crate::windows::launcher::keys::{Cancel, ScrollDetail};

@@ -9,8 +9,8 @@
 use gpui::{App, Pixels, Point, WeakEntity, Window};
 use torchsnap_ui_kit::Slot;
 
+use crate::components::gadget_view::owner::ViewHandler;
 use crate::ports::launcher::SessionId;
-use crate::views::owner::ViewHandler;
 use crate::windows::launcher::Launcher;
 
 pub(in crate::windows::launcher) struct LauncherHandler(

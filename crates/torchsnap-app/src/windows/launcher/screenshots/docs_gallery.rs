@@ -38,7 +38,9 @@ use crate::mascot::data::{MascotData, ORIGINAL};
 use crate::mascot::figure::{self, MascotMode, MascotPlacement};
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both};
-use crate::views::content_images::{ContentImages, MAX_GADGET_CACHE_BYTES};
+use crate::windows::launcher::gadget_view::content_images::{
+    ContentImages, MAX_GADGET_CACHE_BYTES,
+};
 use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_gadget_ui::encode_tree;

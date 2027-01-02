@@ -155,7 +155,8 @@ pub struct Launcher {
     /// The pictures the inline view's last frame drew, by path, against
     /// which the next frame tells a picture it drew on its way although
     /// the launcher held it.
-    pub(super) inline_drawn_images: HashMap<gpui::SharedString, crate::views::owner::ImageRequest>,
+    pub(super) inline_drawn_images:
+        HashMap<gpui::SharedString, crate::components::gadget_view::owner::ImageRequest>,
     /// Where the inline view's times read the present.
     pub(super) time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is
@@ -191,7 +192,8 @@ pub struct Launcher {
     /// load that has not started its job by then never starts it.
     icon_tasks: HashMap<IconKey, Task<()>>,
     /// The decoded pictures of the open view's image nodes.
-    pub(super) content_images: Entity<crate::views::content_images::ContentImages>,
+    pub(super) content_images:
+        Entity<crate::windows::launcher::gadget_view::content_images::ContentImages>,
     /// Icons marked loading in `icons` that no task is loading: the image
     /// pool had no room or kept the job waiting, or the row left the view
     /// before the load ended. The next `request_visible_icons` starts them
@@ -325,7 +327,9 @@ impl Launcher {
         let gadgets_changed = cx.observe(&gadgets, |this, _, cx| this.refresh_notices(cx));
         let session_changed = cx.observe(&session_model, |this, _, cx| this.refresh_notices(cx));
         let settings_changed = cx.observe(&settings, |this, _, cx| this.refresh_notices(cx));
-        let content_images = cx.new(|_| crate::views::content_images::ContentImages::new(jobs));
+        let content_images = cx.new(|_| {
+            crate::windows::launcher::gadget_view::content_images::ContentImages::new(jobs)
+        });
         // A picture that finished decoding draws with the next frame.
         let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
@@ -774,7 +778,7 @@ impl Launcher {
         }
         self.inline = view.map(|view| ShownInline {
             tree: Arc::new(inline_view::tree(&view)),
-            icons: crate::views::owner::tree_icons(&view.content).into(),
+            icons: crate::components::gadget_view::owner::tree_icons(&view.content).into(),
             view: Arc::new(view),
             stale: false,
         });

@@ -13,7 +13,7 @@
 //! ones once the gadget starts again.
 //!
 //! The tree the session sends is drawn by the renderer the launcher uses,
-//! through the same owner and keyboard (`crate::views`). The host judged the
+//! through the same owner and keyboard (`crate::components::gadget_view`). The host judged the
 //! tree as a settings view, so it holds no list, grid, scrolling `div` or
 //! overlay, and judged the call's effects as a settings page's: a message is
 //! all the view can show.
@@ -40,14 +40,16 @@ use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
 
 use super::{Message, PageView, Pos, note_under, selected_as};
+use crate::components::gadget_view::keyboard::{ViewKeyboard, ViewSelectionMove};
+use crate::components::gadget_view::owner::{
+    FramePictures, IconPictures, Selection, ViewHandler, ViewOwner,
+};
 use crate::interaction::InteractionCounter;
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::{
     EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
 };
-use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
-use crate::views::owner::{FramePictures, IconPictures, Selection, ViewHandler, ViewOwner};
 
 /// The key context of a view item: its keys apply while the focus is in it.
 pub(crate) const VIEW_ITEM: &str = "SettingsViewItem";

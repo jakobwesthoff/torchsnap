@@ -35,5 +35,4 @@ pub mod tokens;
 pub mod tray;
 pub mod update;
 pub mod view_trace;
-pub mod views;
 pub mod windows;

@@ -20,8 +20,8 @@ use torchsnap_ui::primitive::stops::{Arrow, Arrows};
 use torchsnap_ui::scroll::handle_steps;
 use torchsnap_ui_kit::stops::Stop;
 
+use crate::components::gadget_view::owner::ui_tree_path;
 use crate::ports::launcher::{RememberedItem, ViewTree};
-use crate::views::owner::ui_tree_path;
 
 /// How far a selection move goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

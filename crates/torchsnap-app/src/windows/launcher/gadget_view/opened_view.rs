@@ -35,6 +35,9 @@ use torchsnap_ui_kit::{Primitive, path};
 
 use super::excerpts::CollectionAsks;
 use super::stack::{OpenOrigin, RequestedView};
+use crate::components::gadget_view::keyboard::ViewKeyboard;
+use crate::components::gadget_view::owner;
+use crate::components::gadget_view::owner::ImageRequest;
 use crate::ports::activation::UserActivation;
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
@@ -44,9 +47,6 @@ use crate::ports::launcher::{
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::view_trace::{self, Detail, Step};
-use crate::views::keyboard::ViewKeyboard;
-use crate::views::owner;
-use crate::views::owner::ImageRequest;
 use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
 use crate::windows::launcher::escape::{self, Activation, EscapeOutcome, EscapeState};
 use crate::windows::launcher::keys::ViewSelectionMove;
