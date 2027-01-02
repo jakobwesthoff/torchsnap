@@ -47,11 +47,11 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Hits, InlineView, PostAction, ResultSource, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::services::icons::{IconCache, IconKey};
 use crate::services::launcher_jobs::IconLoad;
 use crate::services::opener_jobs::OpenerJobs;
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};
+use crate::windows::launcher::icon_cache::{IconCache, IconKey};
 use torchsnap_base::settings::keys as setting_keys;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};

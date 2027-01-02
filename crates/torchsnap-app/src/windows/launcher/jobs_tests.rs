@@ -30,11 +30,11 @@ use torchsnap_ui::theme::Theme;
 use super::*;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
-use crate::services::icons::IconState;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;
 use crate::windows::launcher::bindings;
+use crate::windows::launcher::icon_cache::IconState;
 use crate::windows::launcher::lifecycle::LauncherServices;
 
 /// What a probe's `execute` does.

@@ -26,10 +26,10 @@ use torchsnap_ui_kit::{Primitive, Size, Slot};
 
 use crate::components::gadget_view::owner::{self, IconPictures, Selection, ViewOwner};
 use crate::ports::launcher::ViewTree;
-use crate::services::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
+use crate::windows::launcher::icon_cache::{IconKey, IconState};
 use crate::windows::launcher::keys::{Cancel, ScrollDetail};
 use crate::windows::launcher::view::{confirmation_footer, elided_host};
 use crate::windows::launcher::{FooterLevel, FooterLine, Launcher, slots};

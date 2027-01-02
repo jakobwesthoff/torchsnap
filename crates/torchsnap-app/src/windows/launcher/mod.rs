@@ -23,6 +23,7 @@ mod confirm;
 mod escape;
 mod gadget_effects;
 mod gadget_view;
+mod icon_cache;
 mod keys;
 pub mod lifecycle;
 mod mascot_lifecycle;
