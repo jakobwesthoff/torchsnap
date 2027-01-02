@@ -58,6 +58,17 @@ impl PageSource for GadgetSource {
             .cloned()
     }
 
+    fn default_value(&self, key: &str, cx: &App) -> Option<Value> {
+        self.gadgets
+            .read(cx)
+            .gadgets()
+            .iter()
+            .find(|gadget| gadget.id == self.id)?
+            .setting_defaults
+            .get(key)
+            .cloned()
+    }
+
     fn set_value(&self, key: &str, value: Value, cx: &mut App) {
         let key = self.settings_key(key);
         self.settings

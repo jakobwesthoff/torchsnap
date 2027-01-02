@@ -124,6 +124,26 @@ fn values_live_under_the_gadgets_settings_prefix(cx: &mut TestAppContext) {
     assert_eq!(rig.stored("on"), None);
 }
 
+/// A click turns the switch to the other side, so what is stored after it
+/// says what the switch showed.
+#[gpui::test]
+fn a_value_of_the_wrong_type_shows_the_default_of_the_manifest(cx: &mut TestAppContext) {
+    let mut rig = open_page(
+        &[("gadgets.bangs.on", json!("yes"))],
+        |gadgets| {
+            gadgets.set_gadgets(vec![crate::ports::gadgets::GadgetDescription {
+                setting_defaults: [("on".to_owned(), json!(true))].into(),
+                ..bundled("bangs", "Bangs")
+            }]);
+        },
+        cx,
+    );
+
+    rig.click("control-0-0");
+
+    assert_eq!(rig.stored("gadgets.bangs.on"), Some(json!(false)));
+}
+
 #[gpui::test]
 fn stats_are_asked_of_the_gadget_and_show_its_rows(cx: &mut TestAppContext) {
     let rig = open_page(

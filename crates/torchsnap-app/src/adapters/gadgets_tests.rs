@@ -46,6 +46,9 @@ fn gadgets_with_a_manifest_are_described_and_others_left_out() {
     };
     let mut calculator = manifest("app-torchsnap-calculator", "Calculator");
     calculator.settings_page = Some(page.clone());
+    calculator
+        .settings
+        .insert("scientific".to_owned(), true.into());
     let manifests = HashMap::from([
         (gid("app-torchsnap-calculator"), calculator),
         (
@@ -70,6 +73,10 @@ fn gadgets_with_a_manifest_are_described_and_others_left_out() {
     assert_eq!(calculator.version, "1.2.0");
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(calculator.settings_page, Some(page));
+    assert_eq!(
+        calculator.setting_defaults,
+        HashMap::from([("scientific".to_owned(), serde_json::json!(true))])
+    );
     let clipboard = &described[1];
     assert_eq!(clipboard.name, "Clipboard");
     assert!(matches!(&clipboard.icon, GadgetIcon::Hero(name) if name == "calculator"));

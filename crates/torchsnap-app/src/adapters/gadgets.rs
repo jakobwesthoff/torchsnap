@@ -61,6 +61,13 @@ pub(crate) fn describe(
                 permissions: manifest.permissions.clone(),
                 database_bytes: torchsnap_install::review::database_bytes(manifest),
                 settings_page: manifest.settings_page.clone(),
+                setting_defaults: manifest
+                    .settings
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        Some((key.clone(), serde_json::to_value(value).ok()?))
+                    })
+                    .collect(),
                 id,
             })
         })

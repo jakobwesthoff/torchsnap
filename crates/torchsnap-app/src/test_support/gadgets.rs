@@ -102,6 +102,7 @@ pub fn bundled(id: &str, name: &str) -> GadgetDescription {
         permissions: None,
         database_bytes: None,
         settings_page: None,
+        setting_defaults: Default::default(),
     }
 }
 

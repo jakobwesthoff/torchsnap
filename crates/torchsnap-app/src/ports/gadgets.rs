@@ -8,7 +8,7 @@
 //! `enabled.<id>` through `SettingsModel`, the one settings writer, and
 //! the host reacts to that key.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use torchsnap_gadget_manifest::GadgetId;
 
 use futures::stream::BoxStream;
@@ -45,6 +45,9 @@ pub struct GadgetDescription {
     /// The bound of the gadget's SQL database; `None` without one.
     pub database_bytes: Option<u64>,
     pub settings_page: Option<SettingsPage>,
+    /// The `[settings]` table of the gadget's manifest: the default of each
+    /// of its settings.
+    pub setting_defaults: HashMap<String, serde_json::Value>,
 }
 
 /// The sentence for a call into a gadget that was lost on its way.
