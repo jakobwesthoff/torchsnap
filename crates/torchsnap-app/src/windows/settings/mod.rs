@@ -7,9 +7,9 @@
 //!
 //! This module is the shell. It owns the window's size and chrome, the
 //! sidebar, which page is shown, and what every gadget page shares (the
-//! banners of what is wrong with the gadget). What a page shows is decided in [`routes`]: one
-//! function with one arm per [`Destination`], so a page changes in its arm
-//! alone.
+//! banners of what is wrong with the gadget). What a page shows is decided
+//! in [`routes`]: one function with one arm per [`Destination`], so a page
+//! changes in its arm alone.
 //!
 //! The selected page lives in the window. A reopened window keeps it when
 //! the request names none, and a closed window forgets it: the next one
