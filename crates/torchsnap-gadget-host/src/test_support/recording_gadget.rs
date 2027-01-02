@@ -326,13 +326,13 @@ pub(crate) struct Fixture {
     pub(crate) restarts: mpsc::UnboundedReceiver<GadgetId>,
 }
 
-/// A slot for `gadget`, running when `active`.
-pub(crate) fn fixture(gadget: RecordingGadget, active: bool) -> Fixture {
-    fixture_logging_to(gadget, active, Collector::new(false).log())
+/// A slot for `gadget`, with its switch at `enabled`.
+pub(crate) fn fixture(gadget: RecordingGadget, enabled: bool) -> Fixture {
+    fixture_logging_to(gadget, enabled, Collector::new(false).log())
 }
 
 /// Like `fixture`, with the slot's records going to `console`.
-pub(crate) fn fixture_logging_to(gadget: RecordingGadget, active: bool, console: Log) -> Fixture {
+pub(crate) fn fixture_logging_to(gadget: RecordingGadget, enabled: bool, console: Log) -> Fixture {
     let gadget = Arc::new(gadget);
     let status = Arc::new(GadgetStatusStore::default());
     let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
@@ -357,7 +357,7 @@ pub(crate) fn fixture_logging_to(gadget: RecordingGadget, active: bool, console:
         },
     )
     .expect("the gadget is there already");
-    slot.mark_enabled(active);
+    slot.mark_enabled(enabled);
     Fixture {
         slot: Arc::new(slot),
         gadget,
