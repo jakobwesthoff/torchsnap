@@ -262,12 +262,15 @@ struct Driver<J: Job> {
 }
 
 impl<J: Job> Driver<J> {
-    /// Turn a running job into its clean-up. A job that is being cleaned up
-    /// already is not asked again.
+    /// Turn a running job into its clean-up. A run whose clean-up makes room
+    /// for a replacement loses the replacement and ends as cancelled. Any
+    /// other clean-up goes on with its own reason.
     fn cancel(&mut self) {
-        if let Some(run) = &mut self.run
-            && matches!(run.work, Work::Stepping)
-        {
+        let Some(run) = &mut self.run else {
+            return;
+        };
+        let replaced = run.replacement.take().is_some();
+        if replaced || matches!(run.work, Work::Stepping) {
             run.work = Work::CleaningUp(EndReason::Cancelled);
         }
     }

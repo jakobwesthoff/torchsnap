@@ -705,6 +705,50 @@ fn a_start_cleans_up_the_run_it_replaces_before_it_begins() {
 }
 
 #[test]
+fn a_cancel_during_the_clean_up_of_a_replaced_run_drops_the_replacement() {
+    let mut gadget = runner();
+    send(&mut gadget, Msg::Start(Cursor::counting_to(30)));
+    testing::run_job::<Runner, Counting>(&mut gadget, 1);
+    send(&mut gadget, Msg::Start(Cursor::counting_to(10)));
+    assert_eq!(
+        current_status().phase,
+        Phase::CleaningUp(EndReason::Cancelled),
+        "the clean-up of the first run takes more than its first chunk"
+    );
+
+    send(&mut gadget, Msg::Cancel);
+    testing::run_job::<Runner, Counting>(&mut gadget, 100);
+
+    assert_eq!(numbers(), 0, "the replacement never ran a step");
+    assert_eq!(cleanups(), [format!("Cancelled at {}", 2 * PER_CHUNK)]);
+    assert_eq!(current_status().phase, Phase::Ended(EndReason::Cancelled));
+    assert_eq!(
+        ended(&mut gadget),
+        [JobOutcome::Ended(EndReason::Cancelled)]
+    );
+}
+
+/// The failure belongs to the replaced run. The start that the user
+/// cancelled did not fail.
+#[test]
+fn a_cancelled_replacement_of_a_failed_run_ends_as_cancelled() {
+    let mut gadget = runner();
+    seed_numbers(12);
+    seed("cleaning", r#"{"Failed":"boom"}"#, 0, &cursor_json(12, 30));
+    send(&mut gadget, Msg::Start(Cursor::counting_to(10)));
+
+    send(&mut gadget, Msg::Cancel);
+    testing::run_job::<Runner, Counting>(&mut gadget, 100);
+
+    assert_eq!(numbers(), 0);
+    assert_eq!(current_status().phase, Phase::Ended(EndReason::Cancelled));
+    assert_eq!(
+        ended(&mut gadget),
+        [JobOutcome::Ended(EndReason::Cancelled)]
+    );
+}
+
+#[test]
 fn a_start_after_a_finished_job_begins_at_once() {
     let mut gadget = runner();
     send(&mut gadget, Msg::Start(Cursor::counting_to(3)));

@@ -125,6 +125,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a gadget's code cannot be compiled, the developer console and the log
   file also give the cause that the compiler named.
 - Uninstalling a gadget also removes the icons that Torchsnap cached for it.
+- Removing the dictionary right after a second import was started also stops
+  that import. It came back once the first one was cleaned up. For gadget
+  authors: `jobs::cancel` drops a start that waits for that clean-up.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

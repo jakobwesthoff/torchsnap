@@ -456,8 +456,9 @@ pub fn start<J: Job, M: 'static>(checkpoint: J::Checkpoint, options: JobOptions<
 
 /// Ask the running job `J` to stop. The driver sees the request before its
 /// next chunk, which is at most one pause away, and runs the job's clean-up
-/// to its end with [`EndReason::Cancelled`]. Nothing happens when `J` is not
-/// running in this gadget.
+/// to its end with [`EndReason::Cancelled`]. A start that waits for that
+/// clean-up is dropped with it. Nothing happens when `J` is not running in
+/// this gadget.
 ///
 /// This is not `Cmd::cancel` on the job's key. That drops the task between
 /// two chunks and runs no clean-up.
