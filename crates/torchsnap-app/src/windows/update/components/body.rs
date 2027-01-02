@@ -24,12 +24,12 @@ use torchsnap_ui_kit::tokens::{Color, TextSize};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
 
-use super::words::{self, Choice};
-use super::{UpdateWindow, open_url};
+use crate::windows::update::words::{self, Choice};
+use crate::windows::update::{UpdateWindow, open_url};
 
 /// The title and its line as one status, so a reader says each phase as
 /// it begins (checking, downloading, installing, up to date).
-pub(super) fn header_accessible(phase: &Phase) -> Accessible {
+pub(in crate::windows::update) fn header_accessible(phase: &Phase) -> Accessible {
     let label = match words::subtitle(phase) {
         Some(subtitle) => format!("{}. {subtitle}", words::title(phase).trim_end_matches('.')),
         None => words::title(phase),
@@ -90,7 +90,10 @@ pub fn button(
 /// The figure beside the bar as its own node, since the text is a string
 /// child no reader sees. It is no status: it changes every tick, and the
 /// bar already reports the fraction.
-pub(super) fn progress_accessible(downloaded: u64, total: Option<u64>) -> Accessible {
+pub(in crate::windows::update) fn progress_accessible(
+    downloaded: u64,
+    total: Option<u64>,
+) -> Accessible {
     Accessible::labelled(
         Role::Label,
         format!("Downloaded {}", words::download_progress(downloaded, total)),
@@ -169,7 +172,11 @@ fn failed_view(message: &str, detail: &str) -> impl IntoElement {
 }
 
 /// The heading above the notes of one release, below the window's title.
-pub(super) fn release_heading(index: usize, text: &str, metrics: &Metrics) -> Stateful<Div> {
+pub(in crate::windows::update) fn release_heading(
+    index: usize,
+    text: &str,
+    metrics: &Metrics,
+) -> Stateful<Div> {
     a11y_text::heading(("update-release-heading", index), 2, text.to_owned())
         .text_scale_size(TextSize::Base, metrics)
         .font_weight(FontWeight::SEMIBOLD)

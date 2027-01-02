@@ -14,7 +14,7 @@
 //! on a focused button is that button's own press, so the window's Return
 //! only acts while no button has focus.
 
-mod body;
+mod components;
 pub mod words;
 
 #[cfg(test)]
@@ -37,6 +37,7 @@ use torchsnap_ui::key_table::{KeyTable, all};
 use torchsnap_ui::theme;
 use torchsnap_updates::state::Phase;
 
+use self::components::body;
 use self::words::{
     Choice, choices, download_progress, download_url, primary, retry_runs_install, state_name,
     subtitle, title,
