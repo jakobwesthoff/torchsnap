@@ -165,6 +165,9 @@ impl Launcher {
                 .read(cx)
                 .get::<setting_keys::ConfirmDestructive>();
         if asks && let Some(row) = row {
+            // Opening the question is an interaction of its own, so nothing
+            // a gadget still wants from before it takes the question away.
+            lifecycle::interaction(cx).bump();
             self.ask(
                 confirm::Confirmation {
                     slot,

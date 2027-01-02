@@ -150,6 +150,20 @@ fn return_on_empty_trash_asks_first_with_focus_on_the_action(cx: &mut TestAppCon
     assert!(action_focused(&launcher, cx));
 }
 
+/// What a gadget still asks for from before the question carries an older
+/// number then, and the launcher drops it.
+#[gpui::test]
+fn the_press_that_opens_the_question_is_an_interaction(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+    let before = cx.update(|_, cx| lifecycle::interaction(cx).current());
+
+    press(cx, "enter");
+
+    assert!(waiting(&launcher, cx));
+    assert!(cx.update(|_, cx| lifecycle::interaction(cx).current()) > before);
+}
+
 #[gpui::test]
 fn cmd_backspace_on_a_note_asks_with_the_slots_label(cx: &mut TestAppContext) {
     let backend = backend(vec![note(0, "alpha")]);

@@ -66,6 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the view of a gadget above the results goes away by itself while it is
   selected, Return no longer runs the first result by mistake. For a moment the
   launcher asks you to press again, as for a result that changed.
+- The question before a destructive action, such as emptying the trash, stays
+  open when a gadget still wants to close the launcher because of something
+  you did before.
 - "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
   login", take effect also when you close Settings right after the click while
   Torchsnap is busy.
