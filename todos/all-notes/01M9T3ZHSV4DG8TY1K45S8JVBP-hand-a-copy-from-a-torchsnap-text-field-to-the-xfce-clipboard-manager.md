@@ -26,15 +26,15 @@ Reproduced on 2026-12-12 in an XFCE 4.20 VM (Fedora 45) with a test owner that r
 
 Tested on XFCE on 2026-12-13 (`take-over-check hello --hand-off 5` of the crate's example `clipboard_check`): the text survived the quit, and a later copy-and-quit in Mousepad still survived, so xfsettingsd kept working. Not tried on Xwayland, where X-Resource is not verified.
 
-The code was removed from the crate on 2026-12-14. The attached `restore-gpui-takeover.diff` is the reverse of the removal, with the x11rb `res` feature, the example command and the tests. It applied cleanly on 2026-12-14 to the crate as it was then. The crate's `src/linux/x11/` has changed since and the patch no longer applies (`git apply --check`, 2026-12-26), so port it by hand along the steps above.
+The code was removed from the crate on 2026-12-14. Commit `4dbcd6a06` is the removal. `git diff 4dbcd6a06 4dbcd6a06^` shows the code to bring back, with the x11rb `res` feature, the example command and the tests. The crate's `src/linux/x11/` has changed since, so port it by hand along the steps above.
 
 ## Other fixes, tested the same day
 
-Attached as well, each tested in the same VM:
+Each was tested in the same VM. The first two are attached as patches.
 
 - `libxfce4ui-4.20.2-clear-contents.patch`: four lines that clear the contents list after a refused `MULTIPLE`. This fixes the cause for every app and belongs upstream.
 - `gpui_platform_linux-0.3.0-multi.patch`: GPUI serves `MULTIPLE`, about 50 lines. Belongs upstream in GPUI.
-- `gpui_platform_linux-0.3.0-nosave.patch`: GPUI never sends the hand-off; the text is lost, but xfsettingsd keeps working.
+- GPUI never sends the hand-off when `ask_clipboard_manager_to_request_our_data` in `gpui_platform_linux` returns `Ok(())` at its start. The text is lost, but xfsettingsd keeps working.
 
 ## Done when
 
