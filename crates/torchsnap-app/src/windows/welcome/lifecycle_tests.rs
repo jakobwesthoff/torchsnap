@@ -16,6 +16,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{Presentation, WindowSpec};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::launcher::idle_control;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 /// A stand-in for the window, which refuses to close like the real
@@ -90,12 +91,7 @@ fn rig(stored: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
         registry::register_launcher_control(
             LauncherControl {
                 show: |_| LAUNCHER_SHOWN.set(LAUNCHER_SHOWN.get() + 1),
-                hide: |_| {},
-                toggle: |_| {},
-                dismiss: |_| {},
-                set_query: |_, _| {},
-                status: |_| unreachable!("the welcome reads no status"),
-                snapshot: |_| unreachable!("the welcome takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );

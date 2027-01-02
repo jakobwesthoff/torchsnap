@@ -22,6 +22,7 @@ use crate::ports::launcher::{
     SearchHandle, SearchMessage, SearchSink, SessionId, SourcedEntry, ViewHandle, ViewMessage,
     ViewSink,
 };
+use crate::shell::registry::LauncherControl;
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder};
@@ -311,6 +312,21 @@ impl FakeLauncher {
     /// How many views the launcher asked for, refused ones included.
     pub fn views_asked(&self) -> usize {
         self.state().views_asked
+    }
+}
+
+/// The controls of a launcher that does nothing when shown, hidden or
+/// toggled. A test names the ones it looks at and takes the rest from here.
+/// Asking it for its state fails the test.
+pub fn idle_control() -> LauncherControl {
+    LauncherControl {
+        show: |_| {},
+        hide: |_| {},
+        toggle: |_| {},
+        dismiss: |_| {},
+        set_query: |_, _| {},
+        status: |_| unreachable!("the test scripts no status"),
+        snapshot: |_| unreachable!("the test scripts no snapshot"),
     }
 }
 

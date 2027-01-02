@@ -10,6 +10,7 @@ use super::*;
 use crate::app::tray::tray_id;
 use crate::bridge::main_thread::Recorder;
 use crate::shell::spec::{Presentation, WindowSpec};
+use crate::test_support::launcher::idle_control;
 
 /// A settings window stand-in that reports the section it was given.
 struct Win {
@@ -92,12 +93,7 @@ impl Global for ShowCount {}
 fn counting_launcher() -> LauncherControl {
     LauncherControl {
         show: |cx| cx.default_global::<ShowCount>().0 += 1,
-        hide: |_| {},
-        toggle: |_| {},
-        dismiss: |_| {},
-        set_query: |_, _| {},
-        status: |_| unreachable!("a show reads no status"),
-        snapshot: |_| unreachable!("a show takes no snapshot"),
+        ..idle_control()
     }
 }
 
@@ -272,17 +268,12 @@ fn status_after_registration_is_the_launchers(cx: &mut TestAppContext) {
     cx.update(|cx| {
         registry::register_launcher_control(
             LauncherControl {
-                show: |_| {},
-                hide: |_| {},
-                toggle: |_| {},
-                dismiss: |_| {},
-                set_query: |_, _| {},
                 status: |_| StatusReport {
                     visible: true,
                     focused: false,
                     ready: true,
                 },
-                snapshot: |_| unreachable!("status takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );

@@ -6,6 +6,7 @@ use gpui::{Global, TestAppContext};
 
 use super::*;
 use crate::shell::registry;
+use crate::test_support::launcher::idle_control;
 
 #[derive(Default)]
 struct Shown(usize);
@@ -16,12 +17,7 @@ fn register_counting_launcher(cx: &mut App) {
     registry::register_launcher_control(
         registry::LauncherControl {
             show: |cx| cx.default_global::<Shown>().0 += 1,
-            hide: |_| {},
-            toggle: |_| {},
-            dismiss: |_| {},
-            set_query: |_, _| {},
-            status: |_| unreachable!("the reopen path reads no status"),
-            snapshot: |_| unreachable!("the reopen path takes no snapshot"),
+            ..idle_control()
         },
         cx,
     );

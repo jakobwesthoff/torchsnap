@@ -224,6 +224,33 @@ fn a_deferred_ask_whose_reply_comes_after_the_timeout_times_out(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn an_ask_with_a_limit_of_its_own_outlasts_the_queues_timeout(cx: &mut TestAppContext) {
+    let (main_thread, mut recorder) = MainThread::recording();
+    // With no time at all every ask by the queue's own timeout fails.
+    let main_thread = main_thread.with_timeout(Duration::ZERO);
+    let asker = std::thread::spawn(move || {
+        main_thread.ask_deferred_within(Duration::from_secs(10), |cx, reply| {
+            cx.spawn(async move |_| reply.send(42)).detach();
+        })
+    });
+    assert!(cx.update(|cx| recorder.run_next(cx)));
+    cx.run_until_parked();
+    assert_eq!(asker.join().expect("the asker did not panic"), Ok(42));
+}
+
+#[gpui::test]
+fn an_ask_with_a_limit_of_its_own_gives_up_at_it(_cx: &mut TestAppContext) {
+    let (main_thread, _recorder) = MainThread::recording();
+    let asker = std::thread::spawn(move || {
+        main_thread.ask_deferred_within(Duration::from_millis(20), |_, reply| reply.send(42))
+    });
+    assert_eq!(
+        asker.join().expect("the asker did not panic"),
+        Err(BridgeError::TimedOut)
+    );
+}
+
+#[gpui::test]
 fn a_deferred_ask_whose_reply_is_dropped_unsent_reports_shutting_down(cx: &mut TestAppContext) {
     let (main_thread, mut recorder) = MainThread::recording();
     let asker =

@@ -23,6 +23,7 @@ use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::launcher::idle_control;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
 use crate::windows::welcome::{MINIMUM_SIZE, init, keys};
@@ -84,12 +85,7 @@ fn app_on(
         registry::register_launcher_control(
             LauncherControl {
                 show: |_| LAUNCHER_SHOWN.set(LAUNCHER_SHOWN.get() + 1),
-                hide: |_| {},
-                toggle: |_| {},
-                dismiss: |_| {},
-                set_query: |_, _| {},
-                status: |_| unreachable!("the welcome reads no status"),
-                snapshot: |_| unreachable!("the welcome takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );

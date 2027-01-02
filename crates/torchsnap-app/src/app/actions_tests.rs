@@ -10,6 +10,7 @@ use gpui::{Context, IntoElement, Render, TestAppContext, Window, WindowOptions, 
 use super::*;
 use crate::app::app_state::AppState;
 use crate::shell::spec::{Presentation, WindowSpec};
+use crate::test_support::launcher::idle_control;
 use crate::test_support::update::{FakeUpdate, install_model};
 use torchsnap_platform::Platform;
 use torchsnap_updates::state::Phase;
@@ -119,16 +120,10 @@ thread_local! {
 fn the_open_launcher_action_shows_the_launcher(cx: &mut TestAppContext) {
     LAUNCHER_SHOWS.set(0);
     cx.update(|cx| {
-        fn nothing(_: &mut App) {}
         registry::register_launcher_control(
             registry::LauncherControl {
                 show: |_| LAUNCHER_SHOWS.set(LAUNCHER_SHOWS.get() + 1),
-                hide: nothing,
-                toggle: nothing,
-                dismiss: nothing,
-                set_query: |_, _| {},
-                status: |_| unreachable!("showing reads no status"),
-                snapshot: |_| unreachable!("showing takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );
@@ -273,16 +268,10 @@ fn close_window_dismisses_the_launcher_instead_of_closing_it(cx: &mut TestAppCon
     LAUNCHER_DISMISSES.set(0);
     open_active_launcher(cx);
     cx.update(|cx| {
-        fn nothing(_: &mut App) {}
         registry::register_launcher_control(
             registry::LauncherControl {
-                show: nothing,
-                hide: nothing,
-                toggle: nothing,
                 dismiss: |_| LAUNCHER_DISMISSES.set(LAUNCHER_DISMISSES.get() + 1),
-                set_query: |_, _| {},
-                status: |_| unreachable!("closing reads no status"),
-                snapshot: |_| unreachable!("closing takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );

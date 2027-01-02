@@ -11,6 +11,7 @@ use torchsnap_platform::fake::Fake;
 
 use super::*;
 use crate::shell::registry::{self, LauncherControl};
+use crate::test_support::launcher::idle_control;
 use crate::test_support::shortcuts::FakeShortcuts;
 
 fn launch(args: &[&str]) -> ForwardedLaunch {
@@ -158,12 +159,8 @@ fn app_with_counting_launcher(welcome_pending: bool, cx: &mut TestAppContext) {
         registry::register_launcher_control(
             LauncherControl {
                 show: |_| SHOWN.set(SHOWN.get() + 1),
-                hide: |_| {},
                 toggle: |_| TOGGLED.set(TOGGLED.get() + 1),
-                dismiss: |_| {},
-                set_query: |_, _| {},
-                status: |_| unreachable!("a launch reads no status"),
-                snapshot: |_| unreachable!("a launch takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );

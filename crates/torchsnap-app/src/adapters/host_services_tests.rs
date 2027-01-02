@@ -13,6 +13,7 @@ use torchsnap_platform::fake::Fake;
 
 use super::*;
 use crate::bridge::main_thread::{BridgeError, Recorder};
+use crate::test_support::launcher::idle_control;
 
 /// The adapter over a fake platform and a recording `MainThread`.
 fn services(fake: &Fake, main_thread: MainThread) -> Arc<GpuiHostServices> {
@@ -223,13 +224,8 @@ fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
         crate::windows::welcome::lifecycle::init(state, cx);
         registry::register_launcher_control(
             registry::LauncherControl {
-                show: |_| {},
-                hide: |_| {},
                 toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
-                dismiss: |_| {},
-                set_query: |_, _| {},
-                status: |_| unreachable!("a press reads no status"),
-                snapshot: |_| unreachable!("a press takes no snapshot"),
+                ..idle_control()
             },
             cx,
         );
@@ -713,18 +709,12 @@ fn the_launcher_shortcut_toggles_the_launcher_on_the_main_thread(cx: &mut TestAp
     thread_local! {
         static TOGGLES: Cell<usize> = const { Cell::new(0) };
     }
-    fn nothing(_: &mut gpui::App) {}
     TOGGLES.set(0);
     cx.update(|cx| {
         registry::register_launcher_control(
             registry::LauncherControl {
-                show: nothing,
-                hide: nothing,
                 toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
-                dismiss: nothing,
-                set_query: |_, _| {},
-                status: |_| unreachable!("a shortcut never asks for the status"),
-                snapshot: |_| unreachable!("a shortcut never asks for a snapshot"),
+                ..idle_control()
             },
             cx,
         );

@@ -189,6 +189,17 @@ impl MainThread {
         &self,
         f: impl FnOnce(&mut App, Reply<T>) + Send + 'static,
     ) -> Result<T, BridgeError> {
+        self.ask_deferred_within(self.timeout, f)
+    }
+
+    /// Like [`ask_deferred`](Self::ask_deferred), for an answer that may
+    /// take longer than [`ASK_TIMEOUT`], such as the end of a gadget's
+    /// action. The caller's thread is blocked for up to `timeout`.
+    pub fn ask_deferred_within<T: Send + 'static>(
+        &self,
+        timeout: Duration,
+        f: impl FnOnce(&mut App, Reply<T>) + Send + 'static,
+    ) -> Result<T, BridgeError> {
         if self.is_current() {
             return Err(BridgeError::OnMainThread);
         }
@@ -212,9 +223,9 @@ impl MainThread {
             .map_err(|_| BridgeError::ShuttingDown)?;
         #[expect(
             clippy::disallowed_methods,
-            reason = "`ask_deferred`, under `ask`, is the one call that waits for the main thread; it runs off it"
+            reason = "`ask_deferred_within`, under `ask`, is the one call that waits for the main thread; it runs off it"
         )]
-        let answer = answer.recv_timeout(self.timeout);
+        let answer = answer.recv_timeout(timeout);
         answer.map_err(|error| match error {
             std_mpsc::RecvTimeoutError::Timeout => {
                 cancelled.store(true, Ordering::SeqCst);

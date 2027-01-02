@@ -19,6 +19,7 @@ use crate::ports::update::UpdatePort;
 use crate::shell::registry::LauncherControl;
 use crate::shell::spec::WindowId;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::launcher::idle_control;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::update::FakeUpdate;
 
@@ -51,16 +52,10 @@ fn register_recorders(cx: &mut App) {
             cx,
         );
     }
-    fn nothing(_: &mut App) {}
     registry::register_launcher_control(
         LauncherControl {
-            show: nothing,
-            hide: nothing,
             toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
-            dismiss: nothing,
-            set_query: |_, _| {},
-            status: |_| unreachable!("the tray never asks for the status"),
-            snapshot: |_| unreachable!("the tray never asks for a snapshot"),
+            ..idle_control()
         },
         cx,
     );
