@@ -134,6 +134,82 @@ fn literal_through_symlink_into_app_data_is_rejected() {
     assert!(error.contains("the gadget can write"), "{error}");
 }
 
+/// The attack on macOS, where the data folder lies below
+/// `~/Library/Application Support/`: the gadget writes the file and has a
+/// granted program read it.
+#[test]
+fn a_fixed_path_into_a_folder_with_a_space_is_rejected() {
+    let outer = tempfile::TempDir::new().expect("tempdir");
+    let root = outer.path().join("Application Support");
+    std::fs::create_dir(&root).expect("folder with a space");
+    let file = app_data(&root).join("gadget-home/w/x.conf");
+    let file = file.display();
+    let values = [
+        format!("{file}"),
+        format!("--config={file}"),
+        format!("-c{file}"),
+        format!("--config {file} --quiet"),
+        format!("/etc:{file}"),
+        format!("file://{file}"),
+        format!("http://localhost:{file}"),
+    ];
+
+    let loaded: Vec<String> = values
+        .iter()
+        .flat_map(|value| {
+            [
+                format!("argv = [{{ kind = \"literal\", value = \"{value}\" }}]"),
+                format!("argv = [{{ kind = \"enum\", values = [\"{value}\"] }}]"),
+            ]
+        })
+        .filter(|body| load_error(&root, body) == "loaded")
+        .collect();
+
+    assert_eq!(loaded, Vec::<String>::new());
+
+    let env = format!(
+        "[permissions.command.env]\nX = {{ kind = \"literal\", value = \"--config={file}\" }}"
+    );
+    let error = load_error(&root, &env);
+    assert!(error.contains("the gadget can write"), "{error}");
+}
+
+#[test]
+fn a_fixed_path_with_a_space_elsewhere_loads() {
+    let outer = tempfile::TempDir::new().expect("tempdir");
+    let root = outer.path().join("Application Support");
+    std::fs::create_dir(&root).expect("folder with a space");
+    app_data(&root);
+
+    let body = format!(
+        "argv = [{{ kind = \"literal\", value = \"--config={}\" }}]",
+        root.join("Other App/x.conf").display()
+    );
+
+    assert_eq!(load_error(&root, &body), "loaded");
+}
+
+/// No check at a call looks at a fixed value, so one that leads nowhere yet
+/// is refused at load.
+#[cfg(unix)]
+#[test]
+fn a_fixed_path_through_a_dangling_symlink_is_rejected() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink(root.path().join("missing"), &link).expect("link");
+
+    let error = load_error(
+        root.path(),
+        &format!(
+            "argv = [{{ kind = \"literal\", value = \"{}/x\" }}]",
+            link.display()
+        ),
+    );
+
+    assert!(error.contains("cannot be resolved"), "{error}");
+}
+
 #[test]
 fn a_dev_gadget_package_is_off_limits_for_cwd_and_env() {
     let root = tempfile::TempDir::new().expect("tempdir");

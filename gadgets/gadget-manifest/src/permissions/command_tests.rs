@@ -380,6 +380,28 @@ fn reject_relative_literal_env_path() {
     }
 }
 
+/// A space belongs to the path it stands in, as in the folders of macOS.
+#[test]
+fn a_fixed_env_path_with_a_space_is_absolute() {
+    for value in [
+        "/Library/Application Support/X/y.conf",
+        "--config=/Library/Application Support/X/y.conf",
+        "${home}/Library/Application Support/X/y.conf",
+    ] {
+        let declaration = format!("FOO = {{ kind = \"literal\", value = \"{value}\" }}");
+        if let Err(error) = parse_env(&declaration) {
+            panic!("{value}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_relative_path_before_an_absolute_one_is_still_refused() {
+    let err = parse_env(r#"FOO = { kind = "literal", value = "conf/a.toml /etc/b.toml" }"#)
+        .expect_err("the first path is relative");
+    assert!(err.to_string().contains("relative path"), "{err}");
+}
+
 #[test]
 fn reject_env_path_under_with_a_relative_root() {
     let err = parse_env(r#"FOO = { kind = "path-under", root = "projects" }"#).unwrap_err();

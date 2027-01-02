@@ -20,7 +20,6 @@ use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
 use crate::gadget_source::path_safety::{Containment, lies_within};
 use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::PathResolver;
-use torchsnap_gadget_manifest::permissions::path_tokens;
 
 /// The areas whose files the gadget controls: Torchsnap's own
 /// directories ([`torchsnap_base::app_dirs::AppDirs::own_dirs`]) and
@@ -155,9 +154,10 @@ fn any_inside(results: impl IntoIterator<Item = Containment>) -> Containment {
 
 /// Load-time check of one compiled rule: its `cwd` root, its
 /// `path-under` roots and the paths in its fixed values must not lie in
-/// an area the gadget can write. A path that cannot be resolved now (a
-/// volume not mounted, a dangling link) is accepted here; the check at
-/// run time denies it if it is still unresolved then.
+/// an area the gadget can write. A root that cannot be resolved now (a
+/// dangling link) is accepted here; the check at run time denies it if it
+/// is still unresolved then. No check at run time looks at a fixed value,
+/// so one that cannot be resolved is refused here.
 pub(super) fn check_rule_locations(
     rule: &CompiledCommandRule,
     rule_index: usize,
@@ -167,13 +167,16 @@ pub(super) fn check_rule_locations(
     use argv_matcher::CompiledArgvConstraint as C;
 
     let notes = std::cell::RefCell::new(notes);
+    let lies_in_writable_area = |path: &std::path::Path, scope: Scope, field: &str| {
+        anyhow::anyhow!(
+            "Command rule {rule_index}: {field} \"{}\" lies in {}, which the gadget can write",
+            path.display(),
+            writable.describe_area_near(path, scope)
+        )
+    };
     let check = |path: &std::path::Path, scope: Scope, field: &str| -> anyhow::Result<()> {
         match writable.holds(path, scope) {
-            Containment::Inside => anyhow::bail!(
-                "Command rule {rule_index}: {field} \"{}\" lies in {}, which the gadget can write",
-                path.display(),
-                writable.describe_area_near(path, scope)
-            ),
+            Containment::Inside => Err(lies_in_writable_area(path, scope, field)),
             Containment::Undetermined(reason) => {
                 notes.borrow_mut().push(format!(
                     "Left the check of command rule {rule_index}, {field} \"{}\", to the call \
@@ -185,6 +188,17 @@ pub(super) fn check_rule_locations(
             Containment::Outside => Ok(()),
         }
     };
+    let check_fixed = |value: &str, scope: Scope, field: &str| -> anyhow::Result<()> {
+        possible_paths(value).try_for_each(|path| match writable.holds(path, scope) {
+            Containment::Inside => Err(lies_in_writable_area(path, scope, field)),
+            Containment::Undetermined(reason) => anyhow::bail!(
+                "Command rule {rule_index}: {field} \"{}\" cannot be resolved, so nobody can \
+                 tell whether the gadget can write there: {reason}",
+                path.display()
+            ),
+            Containment::Outside => Ok(()),
+        })
+    };
     let check_constraint = |constraint: &C, scope: Scope, field: &str| -> anyhow::Result<()> {
         let constraint = match constraint {
             C::Rest(inner) => inner.as_ref(),
@@ -192,10 +206,10 @@ pub(super) fn check_rule_locations(
         };
         match constraint {
             C::PathUnder(root) => check(root, scope, &format!("the path-under root of {field}")),
-            C::Literal(value) => check_fixed_value(value, scope, field, &check),
+            C::Literal(value) => check_fixed(value, scope, field),
             C::Enum(values) => values
                 .iter()
-                .try_for_each(|value| check_fixed_value(value, scope, field, &check)),
+                .try_for_each(|value| check_fixed(value, scope, field)),
             C::Glob(_) | C::Regex(_) | C::AnyString | C::Rest(_) => Ok(()),
         }
     };
@@ -220,18 +234,30 @@ pub(super) fn check_rule_locations(
     Ok(())
 }
 
-/// Check every absolute path inside a fixed value, alone, in a list or
-/// after `--option=`.
-fn check_fixed_value(
-    value: &str,
-    scope: Scope,
-    field: &str,
-    check: &impl Fn(&std::path::Path, Scope, &str) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    path_tokens(value)
-        .into_iter()
-        .filter(|token| token.starts_with('/'))
-        .try_for_each(|token| check(std::path::Path::new(token), scope, field))
+/// Every stretch of a fixed value that a program may take for an absolute
+/// path. It starts at the first `/` of a word, so a path in a list or after
+/// `--option=`, `-o` or `file://` counts. Where it ends cannot be told, as a
+/// path may hold a space or a separator: each start gives the path up to the
+/// next space, up to the next separator and up to the end of the value.
+fn possible_paths(value: &str) -> impl Iterator<Item = &std::path::Path> {
+    const LIST_SEPARATORS: [char; 4] = [':', ';', ',', '='];
+    let word_ends = |c: char| LIST_SEPARATORS.contains(&c) || c.is_ascii_whitespace();
+
+    let mut word_start = 0;
+    value.split_inclusive(word_ends).flat_map(move |word| {
+        let start = word.find('/').map(|slash| word_start + slash);
+        word_start += word.len();
+        start.into_iter().flat_map(move |start| {
+            let rest = &value[start..];
+            let up_to =
+                |end: Option<usize>| std::path::Path::new(&rest[..end.unwrap_or(rest.len())]);
+            [
+                up_to(rest.find(word_ends)),
+                up_to(rest.find(LIST_SEPARATORS)),
+                up_to(None),
+            ]
+        })
+    })
 }
 
 // =========================================================

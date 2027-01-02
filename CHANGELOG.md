@@ -93,6 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The "Acknowledgements" file in Settings holds the licence texts of the emoji
   data and of the colour scales. It only named where they lie in the source
   code.
+- Security: a gadget could have a program read a file that the gadget had
+  written, such as a configuration file that names code to run. It worked when
+  a fixed argument of its command rule held the path and a folder on the way
+  had a space in its name, as Torchsnap's data folder on macOS does. It also
+  worked when the path stood right behind a short option, as in
+  `-c/home/ada/file`. Torchsnap refuses such a gadget.
+  It also refuses one whose fixed path goes through a symbolic link that leads
+  nowhere yet.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

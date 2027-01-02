@@ -48,7 +48,8 @@ The host checks this twice:
   folder that they are given.
 
 The host follows symbolic links before it compares. When it can't tell where
-a path leads, it refuses the call.
+a path leads, it refuses the call. A fixed path is checked only before a
+call, so for such a path it refuses the gadget.
 
 ## Consequences
 

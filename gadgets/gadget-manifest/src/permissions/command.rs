@@ -803,16 +803,23 @@ fn validate_env_declaration(
 
 /// A fixed env value names a path only absolutely: a relative path
 /// would be resolved against whatever directory the program runs in.
-/// The value is checked token by token, so a path inside a list or
-/// after `--option=` counts too. A URL with a scheme other than `file`
+/// The value is checked part by part, so a path inside a list or after
+/// `--option=` counts too. A URL with a scheme other than `file`
 /// names no file.
 fn validate_fixed_env_value(
     value: &str,
     rule_index: usize,
     key: &str,
 ) -> Result<(), PermissionError> {
-    for token in path_tokens(value) {
-        if token.contains('/') && !token.starts_with('/') && !token.starts_with("${") {
+    let is_absolute = |word: &str| word.starts_with('/') || word.starts_with("${");
+    for part in list_parts(value) {
+        // A space may belong to a path, as in `/Library/Application Support`,
+        // so what follows an absolute path in its part counts as its rest.
+        let relative = part
+            .split_ascii_whitespace()
+            .take_while(|word| !is_absolute(word))
+            .find(|word| word.contains('/'));
+        if let Some(token) = relative {
             return Err(PermissionError::EnvValueHasRelativePath {
                 rule: rule_index,
                 key: key.to_string(),
@@ -824,14 +831,21 @@ fn validate_fixed_env_value(
     Ok(())
 }
 
-/// The parts of `value` that may be paths: the value split at the
-/// separators lists and options use (`:`, `;`, `,`, `=`, whitespace).
-/// A `file://` URL contributes its path; a URL of any other scheme
-/// contributes nothing.
+/// The words of `value` that may be paths or pieces of one: its
+/// [`list_parts`] split at whitespace.
+fn path_tokens(value: &str) -> impl Iterator<Item = &str> {
+    list_parts(value)
+        .into_iter()
+        .flat_map(str::split_ascii_whitespace)
+}
+
+/// The parts of `value` between the separators lists and options use (`:`,
+/// `;`, `,`, `=`). A `file://` URL contributes its path; a URL of any other
+/// scheme contributes nothing.
 ///
 /// Splitting at `:` fits Unix path lists but would cut a Windows drive
 /// letter off its path.
-pub fn path_tokens(value: &str) -> Vec<&str> {
+fn list_parts(value: &str) -> Vec<&str> {
     if let Some((scheme, rest)) = value.split_once("://")
         && !scheme.is_empty()
         && scheme
@@ -844,10 +858,7 @@ pub fn path_tokens(value: &str) -> Vec<&str> {
             Vec::new()
         };
     }
-    value
-        .split(|c: char| matches!(c, ':' | ';' | ',' | '=') || c.is_ascii_whitespace())
-        .filter(|token| !token.is_empty())
-        .collect()
+    value.split([':', ';', ',', '=']).collect()
 }
 
 #[cfg(test)]
