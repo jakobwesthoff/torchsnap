@@ -14,9 +14,11 @@ Every enabled WASM gadget is instantiated at app start and stays (ADR 0017 insta
 
 ## Measurement
 
-Measured on 2026-12-05 on a Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
+Measured on 2026-12-05 on an Apple M4 Pro with macOS 27.0.1, release build of `84e764b6`, as `phys_footprint`.
 
-Not prototyped. The estimate of the saving is the measured warm WASM share (about 15 MB) for gadgets that are never used in a session, less what a later start leaves behind once used.
+Warm, with one gadget on at a time, over 22 MB with every gadget off: calculator +7 MB, Emoji Picker +6, Open URL +4, Bangs +2, Awake +2. Each figure contains the fixed cost of the WASM runtime, so all five together cost about 15 MB and not 21. Live blocks grow only from 15.4 to 17.6 MB. About 10 MB are pages of the allocator without a live block.
+
+The change was not built. The most it can save is the share of the gadgets nobody uses in a session. Measure that share again first: these figures are from the Winch compiler, while gadgets compile with Cranelift in a helper process today (ADR 0017, ADR 0063), and more gadgets are bundled.
 
 ## Downsides
 

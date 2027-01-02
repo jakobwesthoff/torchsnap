@@ -25,8 +25,11 @@ Test instance on a throw-away profile, warm start, `window.open {"id":"settings"
 - No heap object, static or stack holds a strong pointer to it: a scan of all writable memory found 14 words equal to its address, all back pointers (`CAMetalLayer._priv`, the CA layer impl), address copies in FramePacing.framework (`FPMTLMetricsMTLLayerTracking`, `FPCAMetalLayerState`, keyed by address), an os_log buffer and stale stack words. It is not in the main thread's autorelease pool (`_objc_autoreleasePoolPrint()`). The last owner is internal to Core Animation, and the CALayer reference count is in neither the isa word nor the impl block, so a watchpoint cannot follow it.
 - In a clean close the layer is freed by `-[CAMetalLayer dealloc]` from `CA::Transaction::commit()` in the main-thread run loop observer (`CA::Transaction::flush_as_runloop_observer`, AppKit `stepTransactionFlush`), found with a hardware watchpoint on the isa word.
 - It is a race on the main thread between the removal of the view (`-[NSView _finalize]` from GPUI `dealloc_view`, `CA::Layer::remove_from_superlayer`) and that commit: any slowdown of the close path hides it. A retain/release interposer (even without output) gave 0 stuck in 65 closes, lldb breakpoints on the removal functions and `CA::Transaction::commit` 0 in 40. Breakpoints off the close path (dealloc, `nextDrawable`, image queue callbacks) do not hide it.
-- A stuck layer is freed by opening a new window (the update window: within 4 s), and in 5 of 8 tries by an lldb attach with any expression on the main thread. It is not freed by showing the launcher, control calls, mouse moves, SIGSTOP/SIGCONT, or a dirty `CATransaction` begin/commit/flush evaluated from lldb.
+- A stuck layer is often freed by opening a new window (the settings window again in most tries, the update window once within 4 s), and in 5 of 8 tries by an lldb attach with any expression on the main thread. It is not freed by showing the launcher, control calls, mouse moves, SIGSTOP/SIGCONT, or a dirty `CATransaction` begin/commit/flush evaluated from lldb.
 - All windows, the launcher included, leave through the same `remove_window` (`crates/torchsnap-app/src/shell/registry.rs`). GPUI's `MacWindow::drop` (`gpui_platform_macos` 0.3.0, `src/window.rs:1465`) calls `renderer.destroy()` (a no-op in `gpui_platform_apple` 0.3.0, `src/metal_renderer.rs:457`) and then `[window close]; [window autorelease]` in a foreground task.
+- Creating an `NSWindow` from lldb was enough to free a stuck layer, before the window was shown.
+- Opening and closing the update window does not always free it: once a layer of 34.9 MB stayed through 55 seconds of that.
+- How long the window was open does not matter much: 2 of 8 closes stuck after 1 second, 1 of 8 after 15 seconds.
 
 ## Tried, without effect
 
@@ -38,6 +41,7 @@ Instruments (2026-12-06, at the screen of a Mac; how to set it up is in `docs/de
 
 - Allocations with "Record reference counts" hides the race: 0 stuck in 66 closes (16 and 50) of a copy signed with `get-task-allow`, while the same copy without the recorder stuck at its first close (52.4 MB). A reference count history of a stuck layer cannot be recorded this way.
 - Animation Hitches (sampling from outside the process) does not hide it: stuck at the 4th of 16 closes. Main-thread samples show the same order in clean and stuck closes: `gpui_macos::window::close_window` (from `MacWindow::drop`), `-[NSWindow dealloc]` from `dealloc_window` in the autorelease pool pop, `dealloc_view`, `drop_window_state`, the `MetalRenderer` drop, then a run loop observer `CA::Transaction::commit()` about 260 ms later. So a commit does run after the removal in a stuck close too. During the close, a dispatch worker runs AppKit's close animation (`_NSWindowTransformAnimation`) and commits CA transactions from that thread (`CA::Transaction::pop()` in `NSPerformVisuallyAtomicChange`), within 1 ms of the main-thread commit in the stuck close and also in a clean one.
+- `xctrace` cannot record over ssh. It fails with the authorization error -60007 and needs a session at the screen.
 
 ## Hypotheses (not proven)
 
@@ -50,10 +54,6 @@ Instruments (2026-12-06, at the screen of a Mac; how to set it up is in `docs/de
 2. Commit-level tracing without the Allocations cost: Time Profiler with high-frequency sampling, or a kdebug filter on Core Animation's trace codes (`CA::Context::commit_transaction` calls `__kdebug_trace64`), to see which commit drops the layer in a clean close and what that commit does differently in a stuck one. Not tried.
 3. The close animation's worker thread commits CA transactions around the teardown. Whether closing without that animation changes the rate was measured only once (7 of 16 stuck, no change); a run with `animationBehavior` None and a larger sample would settle it.
 4. Not proposed: opening and closing an invisible 1x1 window after each close. It would likely free the memory, but works around a cause nobody understands.
-
-## Material
-
-Attached to this todo: `memory-notes-windows.md`, `memory-notes-instruments.md` and `memory-notes-teardown.md` (every run with its commands and numbers), the spike patches `windows-spike.patch` and `teardown-variants.patch`, the teardown spike as a commit (`mem-windows-0001-*.patch`, made against `cce737eaf` of 2026-12-06) and the memory prototypes of the earlier investigation (`memopt-0001-*.patch` to `memopt-0006-*.patch`, against `84e764b6` of 2026-12-05). Both bases are on main. The Animation Hitches trace of the stuck close (922 MB) and the raw run data are not kept.
 
 ## Relations
 

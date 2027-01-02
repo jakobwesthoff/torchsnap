@@ -14,9 +14,11 @@ GPUI sets `maximumDrawableCount` 3 on every window's CAMetalLayer (`gpui_platfor
 
 ## Measurement
 
-Measured on 2026-12-05 on a Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
+Measured on 2026-12-05 on an Apple M4 Pro with macOS 27.0.1, release build of `84e764b6`, as `phys_footprint`.
 
-With an env-gated patch of a vendored zed copy (`TS_DRAWABLES=2`), the open launcher measured 190 instead of 201 MB; one drawable aborts the process. The bigger part of the open launcher's memory is the GPU driver's pool (114 MB), which does not depend on the drawable count or size.
+With a patched GPUI that asks for two drawables, the open launcher took 190 instead of 201 MB. With one drawable the process aborts. One drawable is 1616 x 1592 pixels of 4 bytes, 10.3 MB.
+
+The larger part is a pool of 114 MB that the GPU driver creates with the first command buffer. Drawables of half or a quarter of the size did not change it. It counts only while the window keeps drawing.
 
 ## Downsides
 

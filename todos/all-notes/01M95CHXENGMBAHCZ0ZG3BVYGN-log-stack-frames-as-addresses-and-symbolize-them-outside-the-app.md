@@ -8,15 +8,15 @@ tags: [memory, logging]
 ---
 # Log stack frames as addresses and symbolize them outside the app
 
-At the first warning or error, the log file writer resolves the record's stack in the process (`file_log::writer_loop` -> `console::stack::Stack::text`), which loads the app's symbol table through gimli: one 6 MB allocation, about 3.7 MB resident, kept for the life of the process. Any run that logs one warning carries it.
+At the first warning or error, the log file writer resolves the record's stack in the process (`file_log::writer_loop` -> `torchsnap_base::console::Stack::text`), which loads the app's symbol table through gimli: one 6 MB allocation, about 3.7 MB resident, kept for the life of the process. Any run that logs one warning carries it.
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion and decision first (2026-12-06).
 
 ## Measurement
 
-Measured on 2026-12-05 on a Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
+Measured on 2026-12-05 on an Apple M4 Pro with macOS 27.0.1, release build of `84e764b6`, as `phys_footprint`.
 
-The history series put the step at 7f924b831 ("Write the stack of warnings of Torchsnap's own code to the log file"): warm idle +5 MB, launcher open +16 MB. Prototype 6fe9b4492 made the resolver return an empty string: warm idle 38 to 33 MB.
+The first WARN or ERROR record makes the log file writer resolve a stack. gimli then keeps one block of 6160 KB, which `heap` shows until the process ends. It costs the same with every gadget off. The step came with `7f924b831` ("Write the stack of warnings of Torchsnap's own code to the log file"): warm idle +5 MB, launcher open +16 MB. A prototype that passed `Box::new(|_| String::new())` instead of `Stack::text` to the writer in `crates/torchsnap-app/src/file_log.rs`, on top of other prototype changes, brought the warm idle median from 37.7 to 32.8 MB.
 
 ## Downsides
 
