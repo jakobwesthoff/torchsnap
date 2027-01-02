@@ -14,6 +14,7 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 CARGO_CONFIG = REPO / ".cargo/config.toml"
 CARGO_MANIFEST = REPO / "Cargo.toml"
+ASSET_RECIPES = REPO / "just/assets.just"
 MIN_MACOS = REPO / "packaging/macos/min-macos"
 
 
@@ -41,6 +42,11 @@ class DeploymentTargetTest(unittest.TestCase):
         line = re.search(r"^MACOSX_DEPLOYMENT_TARGET = .*$", self.env, re.MULTILINE)
         self.assertIsNotNone(line, "[env] does not set MACOSX_DEPLOYMENT_TARGET")
         self.assertRegex(line.group(0), r'^MACOSX_DEPLOYMENT_TARGET = "[^"]+"$')
+
+    def test_the_app_icon_is_compiled_for_the_minimum_of_the_release(self):
+        targets = re.findall(r"--minimum-deployment-target (\S+)", ASSET_RECIPES.read_text())
+        self.assertEqual(targets, ['"$min_macos"'])
+        self.assertIn("min_macos=$(tr -d '[:space:]' < packaging/macos/min-macos)", ASSET_RECIPES.read_text())
 
 
 class SplitDebuginfoTest(unittest.TestCase):

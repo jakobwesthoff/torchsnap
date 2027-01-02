@@ -94,9 +94,8 @@ app_icon := "aurora-rise"
 
 # `actool` compiles the Icon Composer document into the asset catalog
 # macOS 26 reads (all appearances) and an `.icns` for the bundle's
-# `CFBundleIconFile`; its deployment target, 10.13, is below the
-# bundle's minimum system version (`packaging/macos/min-macos`).
-# `ictool` renders the Default appearance as
+# `CFBundleIconFile`; its deployment target is the bundle's minimum
+# system version (ADR 57). `ictool` renders the Default appearance as
 # `app-icon-1024.png`, the source of the document icon.
 
 # Compile the app icon candidate into assets/app-icon/compiled/ (needs Xcode with Icon Composer)
@@ -107,6 +106,7 @@ app-icon-compile:
     ictool="${ICTOOL:-/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool}"
     document="assets/app-icon/{{ app_icon }}/{{ app_icon }}.icon"
     out="assets/app-icon/compiled"
+    min_macos=$(tr -d '[:space:]' < packaging/macos/min-macos)
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
 
@@ -115,7 +115,7 @@ app-icon-compile:
     cp -R "$document" "$work/AppIcon.icon"
     xcrun actool "$work/AppIcon.icon" --compile "$work" --app-icon AppIcon --include-all-app-icons \
         --enable-on-demand-resources NO --development-region en --target-device mac \
-        --minimum-deployment-target 10.13 --platform macosx \
+        --minimum-deployment-target "$min_macos" --platform macosx \
         --output-partial-info-plist "$work/partial.plist" --errors --output-format human-readable-text
     mkdir -p "$out"
     cp "$work/Assets.car" "$work/AppIcon.icns" "$out/"
