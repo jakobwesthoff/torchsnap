@@ -255,7 +255,7 @@ New pictures that would each take over several of these:
 | `torchsnap-app/shared/launcher_parts/launcher_footer_tests.rs:44` `the_hints_of_an_entry_stand_under_the_footers_name` | footer with exactly one hint |
 | `torchsnap-app/shared/launcher_parts/launcher_footer_tests.rs:75` `six_long_hints_stay_on_one_line_and_end_in_a_more_hint` | six long hints |
 | `torchsnap-app/shared/shortcut_section_tests.rs:322` `a_missing_shortcut_shows_its_note_and_no_blank_cap` | missing shortcut: note, no cap |
-| `torchsnap-app/shared/shortcut_section_tests.rs:353` `a_label_is_drawn` | a labelled shortcut row in the shortcut section (check settings-general / welcome) |
+| `torchsnap-app/shared/shortcut_section_tests.rs:353` `a_label_is_drawn` | a labelled shortcut row in the shortcut section |
 | `torchsnap-app/windows/console/tests.rs:157` `a_gap_marker_in_the_list_leaves_the_last_row_inside_the_list` | gap marker + followed tail (no reference has a gap row) |
 | `torchsnap-app/windows/console/tests.rs:466` `the_record_list_draws_its_focus_ring_along_its_own_edge` | keyboard focus on the record list |
 | `torchsnap-app/windows/console/tests.rs:487` `the_filter_draws_its_focus_ring_round_its_field_frame` | keyboard focus on the filter |

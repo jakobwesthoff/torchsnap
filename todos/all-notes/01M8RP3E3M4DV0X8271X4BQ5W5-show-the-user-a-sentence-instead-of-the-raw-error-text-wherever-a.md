@@ -9,7 +9,7 @@ tags: [rendering, gpui-rewrite, ux]
 ---
 # Show the user a sentence instead of the raw error text wherever a window shows an error
 
-In `welcome-choices-login-error-light` the error under "Launch at login" reads "Launch at login could not be changed: LoginItem::set_enabled failed: set to fail by the test". A Rust path and a test fixture phrase would look wrong to a user. The tail "set to fail by the test" comes from the test double, but the prefix is real: the platform error is shown through its `Display`. Severity: polish, confidence likely. Not compared on Linux. The red frame drawn in the picture by the review sits wrong; the red line is the error text.
+In `welcome-choices-login-error-light` the error under "Launch at login" reads "Launch at login could not be changed: LoginItem::set_enabled failed: set to fail by the test". A Rust path and a test fixture phrase would look wrong to a user. The tail "set to fail by the test" comes from the test double, but the prefix is real: the platform error is shown through its `Display`. Severity: polish, confidence likely. Not compared on Linux.
 
 Seen in the macOS references on 2026-12-01.
 
@@ -25,7 +25,7 @@ The fix is to be designed once and not as a hack with 20 places to maintain: how
 
 ## Options worked out (2026-12-01)
 
-The full paper with file:line evidence is attached: [options-2026-12-01.md](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/options-2026-12-01.md). In short:
+In short:
 
 - **Why raw text reaches the user:** `SharedError`'s `Display` prints the whole cause chain (`crates/torchsnap-base/src/error.rs`) and `PortError`'s prints `message: detail` (`crates/torchsnap-app/src/ports/mod.rs`), so a plain `{error}` in a view compiles and shows it. ADR 0041 already says sentences for users are made by the view or a `sentence()` method; nothing enforces it.
 - **17 places** show error text: 4 from the platform (launch at login in Welcome and General, written twice; shortcut rows, which show only the OS reason by decision; the start failure alert), 4 through `PortError`'s `Display` (settings save bar, launcher notice description, stats and action errors of settings pages, the last two logged nowhere), the update window (sentence plus "Copy details", leaking the chain in its Staging and Replace sentences and an `{error:#}` fallback), 7 gadget texts (worded for gadget authors by decision) and the install dialog's failed body (`format!("{e:#}")`).
@@ -34,9 +34,27 @@ The full paper with file:line evidence is attached: [options-2026-12-01.md](_ass
 - **C (recommended)**, the sentence is written where the failure is caught and travels with the cause: remove `impl Display` and `impl std::error::Error` from `PortError`, so `{error}` stops compiling and the compiler lists every leak; add `PortError::log_line()` for the 7 log sites; the login item keeps `Option<PortError>` built with a sentence const; views that drop the chain log it where they store it; the update crate keeps its `sentence()` with its two leaks fixed; an ADR amending ADR 0041 (errors: thiserror at crate boundaries, anyhow with context inside; numbered 0089 before the ADRs were consolidated). No new types, ~150-250 lines for a first wave (login item, `PortError` sites, update window), a second wave for install, the gadget start fallback (`lifecycle.rs`) and the start alert.
 - **Open questions:** detail of inline errors only in the log (rec.) or "Copy details" per row; actionable OS reasons like "disk full" dropped from the save bar (rec. sentence only, a hint for known cases later); the launch-at-login sentence (proposal: "Launch at login could not be changed. You can turn it on in System Settings > General > Login Items."); the first wave's scope. Technical leanings: keep the name `PortError`, no extra architecture rule, `SharedError` keeps its `Display` for now, gadget texts stay as decided.
 
+### Where the text is made today
+
+- Launch at login: `failure_sentence` in `crates/torchsnap-app/src/models/login_item.rs`, and the same sentence again in `crates/torchsnap-app/src/windows/settings/pages/general.rs`.
+- Through the `Display` of `PortError`: the save bar in `windows/settings/mod.rs`, the description of the notice in `windows/launcher/notice_bar.rs`, and the stats and action errors of a settings page in `windows/settings/page_view/stats.rs` and `actions.rs` (all in `crates/torchsnap-app/src/`).
+- Update window: `InstallError::sentence` in `crates/torchsnap-updates/src/backend.rs` puts the cause into the sentences for `Staging` and `Replace`. `failure_sentence` in `crates/torchsnap-updates/src/lib.rs` falls back to `{error:#}`.
+- Install dialog: `Body::Failed` in `crates/torchsnap-app/src/windows/settings/install/modal.rs` shows the `format!("{e:#}")` of `crates/torchsnap-install/src/queue.rs`.
+- A gadget that did not start: `shown_reason` in `crates/torchsnap-gadget-host/src/lifecycle.rs` falls back to `{error:#}` when the gadget gave no message of its own.
+- The app did not start: `failure_line` in `crates/torchsnap-app/src/start.rs`.
+
+### Order of work for C
+
+1. The login item, with its tests and the references `welcome-choices-login-error-*`.
+2. Remove `Display` and `Error` from `PortError`. The compiler then lists the places above and the log lines in `models/gadgets.rs`, `models/install.rs` and `models/settings.rs`, which move to `log_line()`. The settings page logs its stats and action failures where it stores them. The references `settings-save-failed` and `launcher-save-failed` change.
+3. The two sentences and the fallback of the update window.
+4. A second wave: the install dialog, `shown_reason` and the start alert.
+
+The shortcut rows, which show only the system's reason, and the texts for gadget authors stay as decided. The main cost of C is that a reason the user could act on, such as "disk full", disappears from the window. It stays in the log.
+
 ## Evidence
 
-- [R09, the error line with the Rust path](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/R09.png) and [the whole picture](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/R09-full.png) (`welcome-choices-login-error-light.png`).
+- [R09, a crop at the end of the error line](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/R09.png). The whole scene, with the Rust path in the red error line, is the reference picture `welcome-choices-login-error-light.png` in `crates/torchsnap-app/tests/references/`.
 
 ## Revisit when
 

@@ -25,9 +25,8 @@ Each shows the whole launcher in dark mode with Safari selected; contrast is the
 | [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a4-65.png) | neutral 4 + accent 4 at 65 % | `#3c240f` | 1.22 |
 | [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a6-50.png) | neutral 4 + accent 6 at 50 % | `#482f1b` | 1.42 |
 
-- [All 20 variants of the round before, side by side](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/overview-all-variants.png) (selected row over an unselected one, 2x), including neutral 6 (`#3a3a3a`, 1.55), blue 4 to 6 and accent 3.
+- [All 20 variants, side by side](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/overview-all-variants.png) (selected row over an unselected one, 2x), including neutral 6 (`#3a3a3a`, 1.55), blue 4 to 6 and accent 3.
 - Findings of that run: accent steps 3 to 5 stay dark over neutral 4 (1.16 to 1.33) and accent 4 barely changes lightness with its opacity; no fill reaches 3:1 (neutral 9 would, too bright behind text), so the accent bar carries the 3:1 cue; the text on every variant passed the contrast tests.
-- The scripts that rendered them (one build, the fill picked by environment variables) are attached to this todo (`make-round2.py`, `round2-candidates.py`), and so is the full table (`table.md`).
 
 ## Revisit when
 

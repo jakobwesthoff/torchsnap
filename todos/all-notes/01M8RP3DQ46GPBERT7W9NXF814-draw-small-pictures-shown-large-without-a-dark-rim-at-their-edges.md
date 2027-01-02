@@ -34,9 +34,11 @@ Assessment (2026-12-02): either 3 now and 2 later, or 1 now and an upstream repo
 
 ## Evidence
 
-- [R01, light, cut at the right edge of the image](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R01.png) and [the whole picture](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R01-full.png) (`launcher-view-list-with-detail-image-light.png`).
-- [R02, dark](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R02.png) and [the whole picture](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R02-full.png) (`launcher-view-list-with-detail-image-dark.png`).
-- Probe crops at 4x, dark: [small picture magnified](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P01-small-magnified-dark.png), [the same pre-scaled on the CPU](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P02-prescaled-dark.png), [a picture at real size](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P03-real-size-dark.png), [a second tile's left edge](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P04-second-tile-left-dark.png).
+- [R01, light, cut at the right edge of the image](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R01.png).
+- [R02, dark](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/R02.png).
+- Probe crops at 4x, dark: [small picture magnified](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P01-small-magnified-dark.png), [the same pre-scaled on the CPU](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P02-prescaled-dark.png) (a picture at real size looks the same), [a second tile's left edge](_assets/01M8RP3DQ46GPBERT7W9NXF814-draw-small-pictures-shown-large-without-a-dark-rim-at-their-edges/P04-second-tile-left-dark.png).
+
+The whole scenes are the reference pictures `launcher-view-list-with-detail-image-light.png` and `-dark.png` in `crates/torchsnap-app/tests/references/`.
 
 ## Decisions
 

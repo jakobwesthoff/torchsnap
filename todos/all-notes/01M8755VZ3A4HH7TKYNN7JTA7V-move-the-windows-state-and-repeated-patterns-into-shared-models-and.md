@@ -84,5 +84,3 @@ understandability and cleanliness first, then by size.
 - 2026-11-25: take the shared `Section` and `SwitchRow` look in the
   welcome choices card instead of bending the shared component to the old
   card; text in the type scale takes the scale's line height.
-
-Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and/windows-review-2026-11-24.md)

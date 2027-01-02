@@ -32,7 +32,7 @@ round of work, with the ways open (2026-11-23).
 
 ## Measurement
 
-An ignored test built a `HeadlessAppContext` with `gpui_apple::AppleTextSystem` (real CoreText shaping, the context `torchsnap_ui::test_support::screenshot` uses) and `MetalHeadlessRenderer`, a fresh text system per run, opened a 400 x 448 pt window whose only content was the 0.11 launcher's `ViewSurface` (the code path of the detail pane then) with one node of 128 000 characters, and timed the first `Window::draw` (layout, prepaint, paint). Optimised test profile with debuginfo, Apple M4 Pro, commit `e061ca7a`. Three process runs of 9 fresh runs each:
+An ignored test built a `HeadlessAppContext` with `gpui_apple::AppleTextSystem` (real CoreText shaping, the context `torchsnap_ui::test_support::screenshot` uses) and `MetalHeadlessRenderer`, a fresh text system per run, opened a 400 x 448 pt window whose only content was the 0.11 launcher's `ViewSurface` (the code path of the detail pane then) with one node of 128 000 characters, and timed the first `Window::draw` (layout, prepaint, paint). Optimised test profile with debuginfo, Apple M4 Pro. Three process runs of 9 fresh runs each:
 
 | Content | median | min | max | earlier test platform |
 |---|---|---|---|---|
@@ -44,7 +44,7 @@ A second `draw` of the unchanged window cost the same (markdown 17.4 to 19.8 ms)
 
 A measurement with `TestAppContext`, which shapes no glyphs, had led to "3.7 ms is below 16 ms, no lower markdown cap"; with real shaping that conclusion does not hold.
 
-The harness (232 lines, an ignored test `shared::gadget_view::appcheck::measure_first_layout_with_the_real_text_system` plus a `#[cfg(test)] mod appcheck;` line, both in code the switch to primitives deleted) is attached to this todo: `appcheck-harness.rs` and `appcheck-harness-mod.diff`, and the report `appcheck-2026-11-23.md` of the check. A new measurement draws a tree with one `markdown` primitive through `torchsnap_ui::primitive::TreeElement`.
+To measure again, write an ignored test that draws a tree with one `markdown` primitive through `torchsnap_ui::primitive::TreeElement` in a window of 400 x 448 points. Build the `HeadlessAppContext` with `AppleTextSystem` and `MetalHeadlessRenderer`, as `torchsnap_ui::test_support::screenshot` does, with a fresh text system for each run. Repeat a block of headings, wrapped paragraphs with emphasis, strong text, code and a link, lists, a quote and fenced Rust until the text has 128 000 characters. Time the first and the second `Window::draw`.
 
 ## Ways (to decide)
 
