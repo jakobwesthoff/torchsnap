@@ -54,7 +54,7 @@ The shortcut rows, which show only the system's reason, and the texts for gadget
 
 ## Evidence
 
-- [R09, a crop at the end of the error line](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/R09.png). The whole scene, with the Rust path in the red error line, is the reference picture `welcome-choices-login-error-light.png` in `crates/torchsnap-app/tests/references/`.
+- The whole scene, with the Rust path in the red error line, is the reference picture `welcome-choices-login-error-light.png` in `crates/torchsnap-app/tests/references/`.
 
 ## Revisit when
 
