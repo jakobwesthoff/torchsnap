@@ -9,12 +9,15 @@
 //! review each. The pending changes are what an install, update or
 //! uninstall leaves for the next start: the Gadgets page shows them per
 //! gadget and counts them for the restart prompt.
+//!
+//! One model serves the process: [`provide`] sets it, [`model`] and
+//! [`try_model`] read it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter, Task};
+use gpui::{App, Context, Entity, EventEmitter, Global, Task};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_install::{
     InstallOrigin, InstallRequestId, InstallRequestView, PendingGadget, QueueArrival,
@@ -328,6 +331,32 @@ impl InstallModel {
             }
         }
     }
+}
+
+// =========================================================
+// The process-wide model
+// =========================================================
+
+struct Install(Entity<InstallModel>);
+
+impl Global for Install {}
+
+/// Makes `model` the process-wide install model. Tests pass one over a
+/// fake port.
+pub fn provide(model: Entity<InstallModel>, cx: &mut App) {
+    cx.set_global(Install(model));
+}
+
+/// The install model. Panics before the `feature_models` step, when no window
+/// that shows installs can exist yet.
+pub fn model(cx: &App) -> Entity<InstallModel> {
+    cx.global::<Install>().0.clone()
+}
+
+/// The install model once it exists. A window test that does not care
+/// about installs builds none.
+pub fn try_model(cx: &App) -> Option<Entity<InstallModel>> {
+    cx.try_global::<Install>().map(|install| install.0.clone())
 }
 
 #[cfg(test)]

@@ -10,7 +10,6 @@ pub mod adapters;
 pub mod app;
 pub mod bridge;
 pub mod components;
-pub mod install;
 pub mod logging;
 pub mod mascot;
 pub mod models;

@@ -86,7 +86,7 @@ fn open_over(
         });
         cx.set_global(state);
         let installs = install_model(install_port, cx);
-        crate::install::provide(installs, cx);
+        crate::models::install::provide(installs, cx);
         crate::windows::settings::init(cx);
         crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
@@ -104,7 +104,7 @@ fn open_over(
 
 fn error_message(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| {
-        crate::install::model(cx)
+        crate::models::install::model(cx)
             .read(cx)
             .error()
             .map(|error| error.message.clone())

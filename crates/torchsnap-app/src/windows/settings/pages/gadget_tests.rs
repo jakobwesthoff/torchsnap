@@ -147,7 +147,7 @@ fn the_switch_is_off_limits_while_the_gadget_waits_to_be_removed(cx: &mut TestAp
                 ),
             )],
         );
-        crate::install::provide(crate::test_support::install::install_model(fake, cx), cx);
+        crate::models::install::provide(crate::test_support::install::install_model(fake, cx), cx);
     });
     let mut cx = open_at(cx, "calculator");
     let switch = cx

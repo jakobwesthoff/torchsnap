@@ -31,7 +31,7 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use super::review::{Body, Identity, Notice, ReviewView, Reviewed, describe};
-use crate::install;
+use crate::models::install;
 
 /// Hands out the text nodes of one review. The review has far more
 /// strings than a fixed name could tell apart, so each gets the next

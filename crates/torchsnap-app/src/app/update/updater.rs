@@ -80,7 +80,7 @@ pub fn init(cx: &mut App) {
 /// model itself is out of reach.
 fn follow_pending_changes(cx: &mut App) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
-    let Some(install) = crate::install::try_model(cx) else {
+    let Some(install) = crate::models::install::try_model(cx) else {
         return count;
     };
     count.store(install.read(cx).pending().len(), Ordering::Relaxed);

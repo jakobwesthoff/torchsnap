@@ -9,7 +9,7 @@
 //! `.torchsnap` archive double-clicked in Finder), the command line, and a
 //! second launch forwarded by the single-instance guard. The first two can
 //! come before the install model exists, so the intake keeps them until
-//! `install::attach_intake` attaches its sink; after that
+//! `app::install::attach_intake` attaches its sink; after that
 //! it hands every path over at once.
 
 use std::path::PathBuf;

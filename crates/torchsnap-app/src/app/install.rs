@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The install model and the start-up steps of gadget installation:
-//! finishing last session's uninstalls, moving the state of the renamed
-//! gadgets and deleting the old clipboard history (`install_startup`),
-//! handing archives that arrived through `OpenIntake` to the queue
-//! (`attach_intake`) and reopening Settings after "Restart now"
+//! The start steps of gadget installation: finishing last session's
+//! uninstalls, moving the state of the renamed gadgets and deleting the old
+//! clipboard history (`install_startup`), building the process-wide
+//! `InstallModel`, handing archives that arrived through `OpenIntake` to the
+//! queue (`attach_intake`) and reopening Settings after "Restart now"
 //! (`reopen_settings`).
 
 use std::path::PathBuf;
@@ -19,15 +19,11 @@ use torchsnap_platform::ForwardedLaunch;
 use crate::adapters::install::run_startup;
 use crate::app::single_instance::{self, LaunchAction};
 use crate::bridge::open_intake::{self, OpenIntake};
-use crate::models::install::{InstallModel, RestartStarted};
+use crate::models::install::{InstallModel, RestartStarted, provide, try_model};
 use crate::ports::install::InstallPort;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::windows::settings::Destination;
-
-struct Install(Entity<InstallModel>);
-
-impl Global for Install {}
 
 /// Whether the last session ended with "Restart now". Taken at start-up,
 /// before the window that shows it can exist.
@@ -61,24 +57,6 @@ pub fn init(port: Arc<dyn InstallPort>, cx: &mut App) {
 fn quit_on_restart(model: &Entity<InstallModel>, quit: fn(&mut App), cx: &mut App) {
     cx.subscribe(model, move |_, _: &RestartStarted, cx| quit(cx))
         .detach();
-}
-
-/// Makes `model` the process-wide install model. Tests pass one over a
-/// fake port.
-pub fn provide(model: Entity<InstallModel>, cx: &mut App) {
-    cx.set_global(Install(model));
-}
-
-/// The install model. Panics before the `feature_models` step, when no window
-/// that shows installs can exist yet.
-pub fn model(cx: &App) -> Entity<InstallModel> {
-    cx.global::<Install>().0.clone()
-}
-
-/// The install model once it exists. A window test that does not care
-/// about installs builds none.
-pub fn try_model(cx: &App) -> Option<Entity<InstallModel>> {
-    cx.try_global::<Install>().map(|install| install.0.clone())
 }
 
 /// Hands archive paths buffered by `OpenIntake` to the install queue,

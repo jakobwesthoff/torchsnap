@@ -71,7 +71,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let installs = crate::install::try_model(cx);
+        let installs = crate::models::install::try_model(cx);
         let requests_wait = installs
             .as_ref()
             .is_some_and(|installs| !installs.read(cx).requests().is_empty());
@@ -161,7 +161,7 @@ impl Settings {
             return Vec::new();
         };
         let model = self.gadgets.read(cx);
-        let change = crate::install::try_model(cx)
+        let change = crate::models::install::try_model(cx)
             .and_then(|installs| installs.read(cx).pending().get(id).cloned());
         let notices = gadget_state::notices(id, model, model.is_enabled(id, cx), change.as_ref());
         gadget_state::banners(id, notices, 1.0, &self.gadgets, cx)

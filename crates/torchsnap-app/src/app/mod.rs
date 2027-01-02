@@ -7,7 +7,8 @@
 //!
 //! [`start`] is the start order, [`single_instance`] and [`helper_check`]
 //! run before it, and [`platform`] builds the platform services. [`app_state`]
-//! holds what every part reads and the quit path. [`actions`] and [`keymap`]
+//! holds what every part reads and the quit path, [`install`] the start
+//! steps of gadget installation. [`actions`] and [`keymap`]
 //! are the global actions and the key bindings, [`tray`] and [`dock`] the
 //! menus outside the windows, and [`update`] looks for a newer release.
 
@@ -15,6 +16,7 @@ pub mod actions;
 pub mod app_state;
 pub mod dock;
 pub mod helper_check;
+pub mod install;
 pub mod keymap;
 pub mod platform;
 pub mod single_instance;

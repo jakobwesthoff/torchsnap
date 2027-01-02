@@ -548,7 +548,10 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
                 )
             });
             let install = crate::test_support::install::FakeInstall::new(Vec::new(), pending);
-            crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
+            crate::models::install::provide(
+                crate::test_support::install::install_model(install, cx),
+                cx,
+            );
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
@@ -957,7 +960,10 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
                 )),
             };
             let install = crate::test_support::install::FakeInstall::new(vec![view], None);
-            crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
+            crate::models::install::provide(
+                crate::test_support::install::install_model(install, cx),
+                cx,
+            );
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);

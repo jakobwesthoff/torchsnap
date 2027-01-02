@@ -244,7 +244,7 @@ fn the_pending_gadget_count_follows_the_install_model(cx: &mut TestAppContext) {
     let fake = FakeInstall::new(vec![], [("a", pending_gadget(PendingKind::Installed))]);
     let count = cx.update(|cx| {
         let model = install_model(fake.clone(), cx);
-        crate::install::provide(model, cx);
+        crate::models::install::provide(model, cx);
         follow_pending_changes(cx)
     });
     assert_eq!(count.load(Ordering::Relaxed), 1, "the first read");

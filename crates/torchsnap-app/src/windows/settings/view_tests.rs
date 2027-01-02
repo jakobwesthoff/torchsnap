@@ -307,7 +307,7 @@ fn the_page_of_a_failed_gadget_removed_on_restart_offers_no_retry(cx: &mut TestA
     cx.update(|cx| {
         let removal = pending_gadget(torchsnap_install::pending::PendingKind::Uninstalled);
         let installs = FakeInstall::new(Vec::new(), vec![("calculator", removal)]);
-        crate::install::provide(install_model(installs, cx), cx);
+        crate::models::install::provide(install_model(installs, cx), cx);
     });
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
@@ -479,7 +479,7 @@ fn the_page_of_a_gadget_says_what_waits_for_a_restart(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let removal = pending_gadget(torchsnap_install::pending::PendingKind::Uninstalled);
         let installs = FakeInstall::new(Vec::new(), vec![("calculator", removal)]);
-        crate::install::provide(install_model(installs, cx), cx);
+        crate::models::install::provide(install_model(installs, cx), cx);
     });
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();

@@ -327,7 +327,7 @@ fn install_world(
         .map(|id| (*id, installs_on_restart(id)));
     let requests = window.review.map(|review| review()).into_iter().collect();
     let install = FakeInstall::new(requests, pending);
-    crate::install::provide(install_model(install, cx), cx);
+    crate::models::install::provide(install_model(install, cx), cx);
 }
 
 /// Calls `render` with growing heights until the page fits the window, and

@@ -43,8 +43,8 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, IconStep};
 
 use crate::app::app_state;
-use crate::install;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};
+use crate::models::install;
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::GadgetDescription;
