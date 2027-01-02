@@ -538,7 +538,7 @@ fn the_macro_level_ends_up_matching_the_final_state_after_changes_from_many_thre
 fn a_file_line_has_time_level_target_and_message() {
     let record = Record::builder()
         .level(Level::Error)
-        .target("torchsnap_app::update")
+        .target("torchsnap_app::app::update")
         .args(format_args!("the download failed"))
         .build();
 
@@ -546,7 +546,7 @@ fn a_file_line_has_time_level_target_and_message() {
 
     assert_eq!(
         line,
-        "2026-11-16T01:02:03+01:00 ERROR torchsnap_app::update: the download failed"
+        "2026-11-16T01:02:03+01:00 ERROR torchsnap_app::app::update: the download failed"
     );
 }
 
@@ -1832,7 +1832,7 @@ fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
 fn fields_come_before_the_stack_on_a_file_line() {
     let record = Record::builder()
         .level(Level::Error)
-        .target("torchsnap_app::update")
+        .target("torchsnap_app::app::update")
         .args(format_args!("failed"))
         .key_values(&[("attempt", "2")])
         .build();
@@ -1841,7 +1841,7 @@ fn fields_come_before_the_stack_on_a_file_line() {
 
     assert_eq!(
         line,
-        "2026-11-18T10:00:00+01:00 ERROR torchsnap_app::update: failed attempt=2 stack=a | b=c"
+        "2026-11-18T10:00:00+01:00 ERROR torchsnap_app::app::update: failed attempt=2 stack=a | b=c"
     );
 }
 

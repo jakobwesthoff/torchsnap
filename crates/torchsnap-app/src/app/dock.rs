@@ -313,7 +313,7 @@ pub(crate) fn start(
     // The update model exists once the feature models started, which is
     // before this step. Without it "Check for Updates..." keeps its plain
     // label.
-    if let Some(update) = crate::update::try_model(cx) {
+    if let Some(update) = crate::app::update::try_model(cx) {
         cx.observe(&update, move |_, cx| sync_menus(&settings, cx))
             .detach();
     }

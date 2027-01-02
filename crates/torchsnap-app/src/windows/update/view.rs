@@ -34,7 +34,7 @@ pub struct UpdateWindow {
 
 impl UpdateWindow {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let model = crate::update::model(cx);
+        let model = crate::app::update::model(cx);
         let Services { opener } = cx.global::<Services>().clone();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

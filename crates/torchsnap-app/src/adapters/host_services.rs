@@ -291,7 +291,7 @@ impl ShellServices for GpuiHostServices {
         });
     }
     fn check_for_updates(&self) {
-        self.main_thread.post(crate::update::check_for_updates);
+        self.main_thread.post(crate::app::update::check_for_updates);
     }
     fn show_launcher_with_gadget_view(
         &self,

@@ -94,7 +94,7 @@ pub fn init(cx: &mut App) {
             "open logs its own failure",
         );
     });
-    cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_for_updates(cx));
+    cx.on_action(|_: &CheckForUpdates, cx| crate::app::update::check_for_updates(cx));
 }
 
 /// Shows the launcher when it is registered. A Dock click, the Dock menu

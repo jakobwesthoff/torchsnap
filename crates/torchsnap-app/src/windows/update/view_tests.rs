@@ -493,7 +493,7 @@ fn skip_this_version_skips_and_closes(cx: &mut TestAppContext) {
 fn later_closes_and_tells_the_model_so_the_offer_stays(cx: &mut TestAppContext) {
     let rig = app(offer(None, 0), cx);
     let (_, mut cx) = open(cx);
-    let model = cx.update(|_, cx| crate::update::model(cx));
+    let model = cx.update(|_, cx| crate::app::update::model(cx));
     click(&mut cx, "update-choice-later");
     assert!(!is_open(&mut cx));
     assert_eq!(rig.fake.calls(), ["window_closed"]);
@@ -527,7 +527,7 @@ fn closing_during_a_download_keeps_the_phase_and_the_work(cx: &mut TestAppContex
     };
     let rig = app(downloading.clone(), cx);
     let (_, mut cx) = open(cx);
-    let model = cx.update(|_, cx| crate::update::model(cx));
+    let model = cx.update(|_, cx| crate::app::update::model(cx));
     cx.update(|_, cx| cx.defer(|cx| _ = registry::close(WindowId::Update, cx)));
     cx.run_until_parked();
     assert!(!is_open(&mut cx));

@@ -16,8 +16,8 @@
 //!   `windows::launcher::init`.
 
 use torchsnap_app::app::start::{self, AppStart};
-use torchsnap_app::app::{helper_check, platform, single_instance};
-use torchsnap_app::{bridge, update};
+use torchsnap_app::app::{helper_check, platform, single_instance, update};
+use torchsnap_app::bridge;
 
 fn main() {
     if let Some(code) = update::verify_mode() {

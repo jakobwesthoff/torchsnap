@@ -76,7 +76,7 @@ impl TrayView {
     /// need no tray. A model that does not exist yet counts as off.
     pub(crate) fn of(settings: Option<&Entity<SettingsModel>>, cx: &App) -> Self {
         Self {
-            waiting_update: crate::update::try_model(cx)
+            waiting_update: crate::app::update::try_model(cx)
                 .and_then(|model| waiting_update(model.read(cx).phase())),
             developer_tools: settings
                 .is_some_and(|settings| settings.read(cx).get::<DevConsoleEnabled>()),
@@ -233,7 +233,7 @@ fn observe_settings(settings: &Entity<SettingsModel>, cx: &mut App) {
 /// and once for the phase it has now. Without a model there is nothing to
 /// follow.
 pub fn observe_update(cx: &mut App) {
-    let Some(model) = crate::update::try_model(cx) else {
+    let Some(model) = crate::app::update::try_model(cx) else {
         return;
     };
     sync_with_models(cx);
@@ -314,7 +314,7 @@ pub fn handle(event: TrayEvent, cx: &mut App) {
 fn run(action: TrayAction, cx: &mut App) {
     let request = match action {
         TrayAction::OpenLauncher => OpenRequest::Launcher,
-        TrayAction::CheckForUpdates => return crate::update::check_for_updates(cx),
+        TrayAction::CheckForUpdates => return crate::app::update::check_for_updates(cx),
         TrayAction::OpenSettings => OpenRequest::Settings { section: None },
         TrayAction::OpenConsole => OpenRequest::Console,
         TrayAction::Quit => return app_state::quit(cx),

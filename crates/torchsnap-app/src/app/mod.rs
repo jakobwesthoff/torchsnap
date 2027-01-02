@@ -9,7 +9,7 @@
 //! run before it, and [`platform`] builds the platform services. [`app_state`]
 //! holds what every part reads and the quit path. [`actions`] and [`keymap`]
 //! are the global actions and the key bindings, [`tray`] and [`dock`] the
-//! menus outside the windows.
+//! menus outside the windows, and [`update`] looks for a newer release.
 
 pub mod actions;
 pub mod app_state;
@@ -20,3 +20,4 @@ pub mod platform;
 pub mod single_instance;
 pub mod start;
 pub mod tray;
+pub mod update;

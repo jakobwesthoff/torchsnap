@@ -119,7 +119,7 @@ impl GeneralHost for AppHost {
     }
 
     fn check_for_updates(&self, cx: &mut App) {
-        crate::update::check_for_updates(cx);
+        crate::app::update::check_for_updates(cx);
     }
 
     fn show_welcome(&self, cx: &mut App) {

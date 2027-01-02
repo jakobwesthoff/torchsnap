@@ -23,6 +23,5 @@ pub mod shortcuts;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod tokens;
-pub mod update;
 pub mod view_trace;
 pub mod windows;

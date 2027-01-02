@@ -277,7 +277,7 @@ pub fn install_model(fake: &Arc<FakeUpdate>, cx: &mut gpui::App) {
         crate::test_support::settings::FakeSettings::new([]),
         cx,
     );
-    crate::update::init_with(
+    crate::app::update::init_with(
         port,
         settings,
         crate::bridge::call::BlockingPool::TEST_EXECUTOR,
