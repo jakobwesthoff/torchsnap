@@ -797,7 +797,7 @@ impl Launcher {
         let session = match opened {
             Ok(session) => session,
             Err(refused) => {
-                log::warn!(gadget:% = gadget, view:% = view, reason:? = refused; "Could not open the view {view}: {refused:?}");
+                log::warn!(gadget:% = gadget, view:% = view, reason:% = refused; "Could not open the view {view}: {refused}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let line = FooterLine::failure(&name, &failures::not_opened(refused));
                 if rebuild || stacks(&activation) {

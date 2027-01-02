@@ -495,6 +495,27 @@ fn a_rebuild_the_host_refuses_goes_one_more_level_back(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_record_of_a_refused_open_says_why_in_words(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    port.refuse_views();
+
+    let records = crate::test_support::log_capture::logged_during(|| {
+        open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    });
+
+    let record = records
+        .iter()
+        .find(|record| record.level == log::Level::Warn)
+        .expect("the refusal is recorded");
+    assert_eq!(
+        record.message,
+        "Could not open the view entry: the gadget is not running"
+    );
+    assert_eq!(record.field("reason"), "the gadget is not running");
+}
+
+#[gpui::test]
 fn a_full_stack_replaces_its_top_and_a_dismiss_clears_it(cx: &mut TestAppContext) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
