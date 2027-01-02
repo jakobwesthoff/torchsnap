@@ -54,9 +54,9 @@ define_gadget!(ZeroTierGadget);
 struct Runtime {
     /// API client built from the resolved token.
     client: Option<Client>,
-    /// Last token-validation outcome (from `GET /status`).
-    /// Drives the failure-state entries surfaced in
-    /// `query()`.
+    /// What the daemon last said about the token: the outcome of
+    /// `GET /status`, or of a poll that the daemon refused after it.
+    /// Drives the failure-state entries surfaced in `query()`.
     auth_state: AuthState,
     /// When token resolution and validation last ran. Drives
     /// the throttled retry in `query()` while `auth_state`
@@ -74,7 +74,7 @@ struct NetworkList {
     /// The last answer of `GET /network` and when it arrived, or `None`
     /// before the first one. The slot keeps the full `Result` so a
     /// failure is not lost.
-    latest: Option<(Instant, Result<Vec<Network>, String>)>,
+    latest: Option<(Instant, Result<Vec<Network>, PollFailure>)>,
     /// A poll task runs. `query` runs on every keystroke and starting a
     /// task under the key of a running one would restart its request, so
     /// it starts none while this is set.
@@ -82,6 +82,28 @@ struct NetworkList {
     /// Something happened that the last answer predates (an action ran,
     /// the token changed), so the list is stale whatever its age.
     expired: bool,
+}
+
+/// Why a poll brought no list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PollFailure {
+    reason: String,
+    /// What the failure says about the daemon or the token. `None` for one
+    /// that says nothing, such as an answer that took too long.
+    auth_state: Option<AuthState>,
+}
+
+impl From<ApiError> for PollFailure {
+    fn from(error: ApiError) -> Self {
+        Self {
+            reason: format!("list the networks: {error}"),
+            auth_state: match error {
+                ApiError::AuthRejected => Some(AuthState::Rejected),
+                ApiError::DaemonUnreachable(_) => Some(AuthState::DaemonUnreachable),
+                _ => None,
+            },
+        }
+    }
 }
 
 impl NetworkList {
@@ -120,8 +142,8 @@ impl Runtime {
 const AUTH_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Whether `query()` should re-run token resolution and
-/// validation. A validated token is never re-checked, the daemon
-/// never rotates it, and a check that still runs is not started twice.
+/// validation. A validated token is not re-checked until a poll fails on
+/// it, and a check that still runs is not started twice.
 fn auth_retry_due(state: AuthState, last_attempt: Option<Instant>, now: Instant) -> bool {
     if matches!(state, AuthState::Validated | AuthState::Checking) {
         return false;
@@ -158,8 +180,7 @@ enum AuthState {
     Validated,
     /// Token resolved but the daemon rejected it.
     Rejected,
-    /// Token resolved but the daemon could not be reached
-    /// at validation time.
+    /// Token resolved but the daemon could not be reached.
     DaemonUnreachable,
 }
 
@@ -220,11 +241,7 @@ fn check_auth(client: Client) -> Cmd<Command> {
 /// The task that reads the networks the daemon is joined to.
 fn poll_networks(client: Client) -> Cmd<Command> {
     Cmd::task(POLL_TASK, async move {
-        let listed = client
-            .list_networks()
-            .await
-            .map_err(|e| format!("list the networks: {e}"));
-        Command::Polled(listed)
+        Command::Polled(client.list_networks().await.map_err(PollFailure::from))
     })
 }
 
@@ -277,7 +294,7 @@ enum Command {
     AuthChecked(AuthState),
     /// The message of the poll task: the list of networks the daemon is
     /// joined to, or why it could not be read.
-    Polled(Result<Vec<Network>, String>),
+    Polled(Result<Vec<Network>, PollFailure>),
     /// The message of a join, leave or forget task: how it ended.
     Changed(Result<(), String>),
 }
@@ -401,7 +418,7 @@ impl ZeroTierGadget {
 
     /// Keep the list a poll read. The launcher queries again only when
     /// the user can see a difference.
-    fn store_poll(&mut self, listed: Result<Vec<Network>, String>) -> Cmd<Command> {
+    fn store_poll(&mut self, listed: Result<Vec<Network>, PollFailure>) -> Cmd<Command> {
         if let Ok(networks) = &listed {
             // Capture each network's name for the history while the
             // daemon lists it: `upsert_observed` keeps a name once it has
@@ -412,10 +429,23 @@ impl ZeroTierGadget {
                 let _ = history::upsert_observed(&db, &network.id, &network.name);
             }
         }
+        // A daemon that stopped, or a token it takes no longer, is news only
+        // after a good check: any other state has its own entry and retry.
+        let lost = match &listed {
+            Err(failure) if self.runtime.auth_state == AuthState::Validated => failure.auth_state,
+            _ => None,
+        };
+        if let Some(state) = lost {
+            self.runtime.auth_state = state;
+            // The poll was an attempt as well, so the entry stays until the
+            // next retry is due.
+            self.runtime.last_auth_attempt = Some(Instant::now());
+        }
         let list = &mut self.runtime.networks;
         list.polling = false;
         list.expired = false;
-        let changed = list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
+        let changed =
+            lost.is_some() || list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
         list.latest = Some((Instant::now(), listed));
         if changed {
             Cmd::rerun_query()

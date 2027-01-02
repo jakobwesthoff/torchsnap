@@ -16,11 +16,14 @@ use torchsnap_gadget_sdk::http::HttpError;
 
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// `zerotier-one` is not reachable on the loopback port —
-    /// the daemon is not running, or the loopback port has
-    /// been blocked.
+    /// The loopback port refused the connection: the daemon is not
+    /// running, or the port is blocked.
     #[error("zerotier-one is not reachable")]
     DaemonUnreachable(String),
+
+    /// The daemon did not answer within the time limit of the request.
+    #[error("zerotier-one did not respond in time")]
+    TimedOut,
 
     /// The auth token the gadget presented was rejected with
     /// HTTP 401 / 403. Surfaced as a "configure token" entry.
@@ -39,7 +42,7 @@ pub enum ApiError {
     MalformedResponse(String),
 
     /// The fetch host import failed for a reason that doesn't
-    /// fit the categories above (timeout, DNS, transport).
+    /// fit the categories above, such as DNS.
     #[error("send the request: {0}")]
     Transport(String),
 }
@@ -65,9 +68,7 @@ impl ApiError {
     pub fn from_http(err: HttpError) -> Self {
         match err {
             HttpError::ConnectionRefused(msg) => Self::DaemonUnreachable(msg),
-            HttpError::TimedOut => {
-                Self::DaemonUnreachable("zerotier-one did not respond in time".into())
-            }
+            HttpError::TimedOut => Self::TimedOut,
             HttpError::DnsFailed(msg) => Self::Transport(format!("look up the host: {msg}")),
             HttpError::TlsFailed(msg) => {
                 Self::Transport(format!("set up the TLS connection: {msg}"))

@@ -140,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one of your router, and the gadget could read its title and description. A
   website could also name a favicon there. These lookups now ignore the proxy
   environment variables, as the requests of gadgets do.
+- When ZeroTier stops, or refuses the token, while Torchsnap runs, a search
+  about ZeroTier says so. It showed no hint until the next start of Torchsnap.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

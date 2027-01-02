@@ -362,6 +362,52 @@ fn a_poll_that_fails_shows_the_remembered_networks_and_asks_for_a_search_once() 
     );
 }
 
+/// Lets the list of a running gadget grow old and answers the poll of the
+/// next search with `outcome`.
+fn poll_again(gadget: &mut Started, outcome: Result<HttpResponse, HttpError>) -> Cmd<Command> {
+    age_networks(gadget, DEFAULT_TTL);
+    let _ = titles(gadget, "zerotier");
+    answer_networks(gadget, outcome)
+}
+
+#[test]
+fn a_daemon_that_stops_after_its_token_was_accepted_is_reported() {
+    let mut gadget = start_validated();
+
+    let refused = poll_again(
+        &mut gadget,
+        Err(HttpError::ConnectionRefused("refused".into())),
+    );
+
+    assert_eq!(refused.effects(), [Effect::RerunQuery]);
+    assert_eq!(titles(&gadget, "zerotier"), ["ZeroTier daemon not running"]);
+}
+
+#[test]
+fn a_token_the_daemon_rejects_after_it_was_accepted_is_reported() {
+    let mut gadget = start_validated();
+
+    let rejected = poll_again(&mut gadget, answer(401, ""));
+
+    assert_eq!(rejected.effects(), [Effect::RerunQuery]);
+    assert_eq!(
+        titles(&gadget, "zerotier"),
+        ["ZeroTier authentication failed"]
+    );
+}
+
+#[test]
+fn a_slow_or_broken_answer_to_a_poll_is_no_failure_of_the_daemon() {
+    let mut gadget = start_validated();
+
+    for outcome in [Err(HttpError::TimedOut), answer(500, "")] {
+        let _ = poll_again(&mut gadget, outcome);
+
+        assert!(titles(&gadget, "zerotier").is_empty());
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+    }
+}
+
 #[test]
 fn without_a_client_a_search_polls_nothing() {
     let gadget = start_without_token();
@@ -625,7 +671,10 @@ fn the_messages_of_the_tasks_survive_the_json_the_host_carries_them_in() {
     for message in [
         Command::AuthChecked(AuthState::Validated),
         Command::Polled(Ok(vec![network])),
-        Command::Polled(Err("list the networks: down".into())),
+        Command::Polled(Err(PollFailure {
+            reason: "list the networks: down".into(),
+            auth_state: Some(AuthState::DaemonUnreachable),
+        })),
         Command::Changed(Ok(())),
         Command::Changed(Err("join: down".into())),
     ] {

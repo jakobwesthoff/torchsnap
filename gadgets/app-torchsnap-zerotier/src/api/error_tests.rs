@@ -27,10 +27,7 @@ fn a_failed_request_maps_like_the_http_error() {
         "{refused:?}"
     );
     let timeout = ApiError::from_request(RequestError::Failed(HttpError::TimedOut));
-    assert!(
-        matches!(timeout, ApiError::DaemonUnreachable(_)),
-        "{timeout:?}"
-    );
+    assert!(matches!(timeout, ApiError::TimedOut), "{timeout:?}");
     let dns = ApiError::from_request(RequestError::Failed(HttpError::DnsFailed("x".into())));
     assert!(matches!(dns, ApiError::Transport(_)), "{dns:?}");
 }
