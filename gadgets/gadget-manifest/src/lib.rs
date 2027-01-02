@@ -485,7 +485,7 @@ impl Manifest {
         // A missing `api` gets its own message, which says how the field
         // is written. The derived error for a missing field would only
         // name it.
-        let header: toml::Table =
+        let mut header: toml::Table =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
         if header
             .get("gadget")
@@ -494,8 +494,12 @@ impl Manifest {
         {
             return Err(ManifestError::MissingApi);
         }
-        let Header { gadget } =
-            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
+        let Header { gadget } = if drop_platforms_of_another_api(&mut header) {
+            header.try_into()
+        } else {
+            toml::from_str(toml_source)
+        }
+        .map_err(|source| ManifestError::NotToml { source })?;
 
         // The comparison with the host's API waits for `enable` and the
         // install review, which can show it. A value that is no
@@ -585,6 +589,27 @@ impl Manifest {
             ..manifest
         })
     }
+}
+
+/// Removes `[gadget] platforms` from the manifest of a gadget for another
+/// API when it names a system this host does not know. It is the only key
+/// of the table with a fixed set of values, and it would otherwise fail the
+/// parse before the version message. Returns whether it was removed.
+fn drop_platforms_of_another_api(manifest: &mut toml::Table) -> bool {
+    let Some(gadget) = manifest
+        .get_mut("gadget")
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return false;
+    };
+    let another_api = gadget
+        .get("api")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|declared| api::check(declared).is_err());
+    let unknown = gadget
+        .get("platforms")
+        .is_some_and(|platforms| platforms.clone().try_into::<Vec<GadgetPlatform>>().is_err());
+    another_api && unknown && gadget.remove("platforms").is_some()
 }
 
 /// The keys of the manifest's root that the host reads, as their TOML

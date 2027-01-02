@@ -189,3 +189,38 @@ fn a_broken_gadget_table_fails_the_parse_even_with_a_newer_api() {
     let error = Manifest::parse(&source).expect_err("the name is missing");
     assert!(matches!(error, ManifestError::NotToml { .. }), "{error:?}");
 }
+
+#[test]
+fn a_platform_of_a_newer_api_reaches_the_version_refusal() {
+    let m = Manifest::parse(&minimal(&format!(
+        "api = \"{}\"\nplatforms = [\"macos\", \"windows\"]",
+        newer()
+    )))
+    .expect("the unknown platform waits behind the api");
+    let refusal = m
+        .check_gadget_api()
+        .expect_err("the header is newer than this host")
+        .user_message(&m.gadget.name);
+    assert_eq!(
+        refusal,
+        "Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
+    );
+}
+
+#[test]
+fn known_platforms_are_kept_under_another_api() {
+    let m = Manifest::parse(&minimal(&format!(
+        "api = \"{}\"\nplatforms = [\"macos\"]",
+        newer()
+    )))
+    .expect("the version refusal waits for enable");
+    assert_eq!(
+        m.gadget.platforms,
+        [torchsnap_gadget_manifest::GadgetPlatform::Macos]
+    );
+}
+
+#[test]
+fn an_unknown_platform_fails_the_parse_under_the_hosts_api() {
+    Manifest::parse(&minimal("platforms = [\"windows\"]")).expect_err("no such platform");
+}

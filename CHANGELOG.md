@@ -113,6 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as `https://apple.com@evil.example/` does, which leads to `evil.example`.
   Torchsnap refuses a gadget with such a link, as it already did for links in
   Markdown.
+- A gadget that was built for a newer Torchsnap and names a system this version
+  does not know is refused with the sentence that says to update Torchsnap, no
+  longer with an error about the manifest's text.
 
 ## [0.19.0-beta.2] - 2026-12-31
 
