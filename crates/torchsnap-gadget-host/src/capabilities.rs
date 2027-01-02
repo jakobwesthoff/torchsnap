@@ -19,9 +19,9 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 /// Bundled runtime context for building gadget capabilities.
 ///
 /// Host-internal: gadgets never see this struct. The app builds it
-/// when it starts and passes it to `register_with_caps` and
-/// `initialize`. The capabilities that call the system get
-/// the host services from the [`GadgetHost`] itself.
+/// when it starts and passes it to `register_with_caps`. The capabilities
+/// that call the system get the host services from the [`GadgetHost`]
+/// itself.
 pub struct ProvisioningContext {
     pub dirs: Arc<AppDirs>,
     /// The directories of `dirs` that a gadget's rules can name. The
