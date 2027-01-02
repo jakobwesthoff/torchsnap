@@ -9,6 +9,7 @@ use torchsnap_base::console::{Record, ThreadKey, ThreadKind};
 use super::*;
 use crate::shell::spec::{OpenRequest, ShellError, WindowSpec};
 use crate::test_support::console::FakeConsole;
+use crate::windows::console::{bindings, init};
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
