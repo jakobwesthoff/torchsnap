@@ -31,7 +31,7 @@ ARG CARGO_ABOUT_VERSION
 ARG JUST_VERSION=1.59.0
 
 # appimagetool assembles the AppImage; the runtime is the program every
-# AppImage starts with (type2-runtime, MIT, statically linking libfuse3).
+# AppImage starts with (type2-runtime, MIT, statically linking libfuse 3).
 # Both are downloaded by release tag and checked against the SHA-256 of
 # the file of the image's architecture, so a replaced release asset fails
 # the image build.

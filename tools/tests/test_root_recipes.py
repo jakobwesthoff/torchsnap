@@ -379,6 +379,20 @@ class HeroiconsLicenseTest(unittest.TestCase):
         self.assertIn(indented, notices)
 
 
+class AppImageRuntimeLicenseTest(unittest.TestCase):
+    def test_the_notices_name_the_runtime_of_both_appimages_in_the_shipped_version(self):
+        notices = text("THIRD-PARTY-NOTICES")
+        container = text("packaging/linux/Containerfile")
+        version = re.search(r"(?m)^ARG TYPE2_RUNTIME_VERSION=(\S+)$", container)[1]
+        architectures = [name.lower() for name in
+                         re.findall(r"(?m)^ARG TYPE2_RUNTIME_SHA256_(\w+)=", container)]
+        self.assertEqual(len(architectures), 2)
+        for architecture in architectures:
+            self.assertIn(f"Torchsnap-{architecture}.AppImage", notices)
+        self.assertIn(f"https://github.com/AppImage/type2-runtime (release {version})", notices)
+        self.assertIn(f"https://github.com/AppImage/type2-runtime/blob/{version}/LICENSE", notices)
+
+
 class ThirdPartyNoticesTest(unittest.TestCase):
     def test_the_bundle_ships_the_notices_file(self):
         manifest = text("packaging/macos/resources.manifest")

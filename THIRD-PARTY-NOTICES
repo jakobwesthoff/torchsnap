@@ -66,19 +66,24 @@ assets/fonts/TorchsnapEmoji.ttf
   Licensed under the SIL Open Font License, Version 1.1
   (assets/fonts/NotoColorEmoji-OFL.txt).
 
-Torchsnap-x86_64.AppImage (the first bytes of the file)
-  The AppImage starts with the runtime of
+Torchsnap-x86_64.AppImage and Torchsnap-aarch64.AppImage (the first bytes
+of each file)
+  Each AppImage starts with the runtime for its architecture of
   https://github.com/AppImage/type2-runtime (release 20251108), a
   separate program that mounts the rest of the file. Its source is at
   that address.
   Copyright (c) 2004-23 probonopd
   Licensed under the MIT License
   (https://github.com/AppImage/type2-runtime/blob/20251108/LICENSE).
-  The runtime contains statically linked code of musl libc, libfuse
-  (GNU LGPL 2.1, https://github.com/libfuse/libfuse/blob/master/LGPL2.txt),
-  squashfuse (https://github.com/vasi/squashfuse/blob/master/LICENSE),
-  libzstd (https://github.com/facebook/zstd/blob/dev/LICENSE) and zlib
-  (https://zlib.net/zlib_license.html).
+  The runtime contains statically linked code of musl libc
+  (https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT), libfuse 3.15.0
+  (GNU LGPL 2.1,
+  https://github.com/libfuse/libfuse/blob/fuse-3.15.0/LGPL2.txt) with the
+  change in patches/libfuse/ of the runtime's source, squashfuse 0.5.2
+  (https://github.com/vasi/squashfuse/blob/0.5.2/LICENSE), libzstd
+  (https://github.com/facebook/zstd/blob/dev/LICENSE), zlib
+  (https://zlib.net/zlib_license.html) and mimalloc
+  (https://github.com/microsoft/mimalloc/blob/main/LICENSE).
 
 crates/torchsnap-ui/assets/heroicons/
   The icons are SVGs from Heroicons v2.2.0 (24 px outline set,
