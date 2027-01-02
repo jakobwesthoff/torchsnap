@@ -55,7 +55,7 @@ file. The rules for that, and for what a gadget's SQL may use, live in
 
 ## Making a change
 
-To change a guard of gadget databases, start in `src/guest_sql/mod.rs`. The
+To change a guard of gadget databases, start in `src/guest_sql/database.rs`. The
 memory accounting is in `guest_sql/alloc.rs` and the size bounds are in
 `guest_sql/size.rs`.
 

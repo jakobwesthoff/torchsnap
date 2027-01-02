@@ -5,7 +5,8 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
-use bounds::{BoundsGuard, GuestStatement, LockWait};
+use crate::guest_sql::SleepStep;
+use crate::guest_sql::bounds::{BoundsGuard, GuestStatement, LockWait};
 
 /// What the schema of a database without migrations lists: the host's blob
 /// tables with their indexes and their trigger.
