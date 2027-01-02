@@ -1,0 +1,95 @@
+diff --git a/src/gpui_platform_apple.rs b/src/gpui_platform_apple.rs
+index 4ce5848..d3fee61 100644
+--- a/src/gpui_platform_apple.rs
++++ b/src/gpui_platform_apple.rs
+@@ -45,3 +45,6 @@ mod tests {
+         .expect("background thread panicked");
+     }
+ }
++
++#[cfg(target_os = "macos")]
++mod layer_probe;
+diff --git a/src/layer_probe.rs b/src/layer_probe.rs
+new file mode 100644
+index 0000000..24fab23
+--- /dev/null
++++ b/src/layer_probe.rs
+@@ -0,0 +1,66 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++use objc2::{
++    AllocAnyThread as _, DefinedClass as _, define_class, msg_send, rc::Retained, runtime::NSObject,
++};
++use objc2_quartz_core::CAMetalLayer;
++use std::ffi::{c_int, c_void};
++
++unsafe extern "C" {
++    fn backtrace(frames: *mut *mut c_void, size: c_int) -> c_int;
++    fn backtrace_symbols_fd(frames: *const *mut c_void, size: c_int, fd: c_int);
++    fn pthread_main_np() -> c_int;
++    fn objc_setAssociatedObject(
++        object: *const c_void,
++        key: *const c_void,
++        value: *const c_void,
++        policy: usize,
++    );
++}
++
++define_class!(
++    // SAFETY: `NSObject` has no subclassing requirements.
++    #[unsafe(super(NSObject))]
++    #[ivars = usize]
++    struct LayerProbe;
++);
++
++impl Drop for LayerProbe {
++    fn drop(&mut self) {
++        let now = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .map_or(0.0, |time| time.as_secs_f64());
++        let mut frames = [std::ptr::null_mut(); 48];
++        // SAFETY: The buffer holds 48 frames, and stderr stays open.
++        unsafe {
++            let main = pthread_main_np() == 1;
++            eprintln!("PROBE freed {:x} at {now:.3} main={main}", self.ivars());
++            let count = backtrace(frames.as_mut_ptr(), 48);
++            backtrace_symbols_fd(frames.as_ptr(), count, 2);
++            eprintln!("PROBE end");
++        }
++    }
++}
++
++static KEY: u8 = 0;
++
++pub(crate) fn attach(layer: &CAMetalLayer) {
++    if std::env::var_os("TS_PROBE").is_none() {
++        return;
++    }
++    let address = std::ptr::from_ref(layer) as usize;
++    let probe = LayerProbe::alloc().set_ivars(address);
++    // SAFETY: `NSObject`'s `init` is its designated initializer, and the
++    // layer retains the probe until it is freed (policy RETAIN_NONATOMIC).
++    unsafe {
++        let probe: Retained<LayerProbe> = msg_send![super(probe), init];
++        objc_setAssociatedObject(
++            std::ptr::from_ref(layer).cast(),
++            (&raw const KEY).cast(),
++            Retained::as_ptr(&probe).cast(),
++            1,
++        );
++    }
++}
+diff --git a/src/metal_renderer.rs b/src/metal_renderer.rs
+index 72f4643..f70d412 100644
+--- a/src/metal_renderer.rs
++++ b/src/metal_renderer.rs
+@@ -183,6 +183,7 @@ impl MetalRenderer {
+         use_display_p3: bool,
+     ) {
+         layer.setDevice(Some(device));
++        crate::layer_probe::attach(layer);
+         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+         if use_display_p3 {
+             // SAFETY: The constant is extern, from Core Graphics

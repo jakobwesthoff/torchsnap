@@ -1,0 +1,60 @@
+diff --git a/crates/gpui_renderer_metal/Cargo.toml b/crates/gpui_renderer_metal/Cargo.toml
+index 94afa8e..3b54b36 100644
+--- a/crates/gpui_renderer_metal/Cargo.toml
++++ b/crates/gpui_renderer_metal/Cargo.toml
+@@ -59,7 +59,7 @@ objc2-metal = { version = "0.3.2", default-features = false, features = [
+     "MTLTexture",
+     "MTLTypes",
+ ] }
+-objc2-quartz-core = { workspace = true, features = ["CAMetalLayer", "objc2-core-foundation", "objc2-core-graphics", "objc2-metal"] }
++objc2-quartz-core = { workspace = true, features = ["CAMetalLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics", "objc2-metal"] }
+ parking_lot.workspace = true
+ 
+ [build-dependencies]
+diff --git a/crates/gpui_renderer_metal/src/metal_renderer.rs b/crates/gpui_renderer_metal/src/metal_renderer.rs
+index c5c5903..6008647 100644
+--- a/crates/gpui_renderer_metal/src/metal_renderer.rs
++++ b/crates/gpui_renderer_metal/src/metal_renderer.rs
+@@ -31,7 +31,7 @@ use objc2_metal::{
+ };
+ #[cfg(any(test, feature = "headless-renderer"))]
+ use objc2_metal::{MTLBlitCommandEncoder, MTLOrigin, MTLRegion, MTLSize};
+-use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
++use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer, CATransaction};
+ use parking_lot::Mutex;
+ 
+ #[cfg(feature = "bench-support")]
+@@ -532,7 +532,23 @@ impl MetalRenderer {
+             command_buffer.waitUntilScheduled();
+             drawable.present();
+         } else {
+-            command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
++            // `presentDrawable` would present from a Metal dispatch worker and
++            // leave an implicit Core Animation transaction open on it. Such a
++            // thread has no run loop to commit the transaction, which then
++            // retains the layer until the thread exits, long after the window
++            // closed. Present from the same callback and commit it there.
++            let present = RcBlock::new(
++                move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
++                    drawable.present();
++                    CATransaction::flush();
++                },
++            );
++            // SAFETY: The block is valid for the duration of the call, and
++            // Metal copies it. It owns the drawable, which may be presented
++            // from any thread.
++            unsafe {
++                command_buffer.addScheduledHandler(RcBlock::as_ptr(&present));
++            }
+             command_buffer.commit();
+         }
+     }
+diff --git a/release_notes/fixed/macos-closed-window-memory.md b/release_notes/fixed/macos-closed-window-memory.md
+new file mode 100644
+index 0000000..b3bfa58
+--- /dev/null
++++ b/release_notes/fixed/macos-closed-window-memory.md
+@@ -0,0 +1,3 @@
++gpui_renderer_metal: Release a closed window's graphics memory right away on
++macOS. Presenting a frame could keep the window's layer and its surfaces alive
++until a Metal thread exited.

@@ -1,0 +1,50 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index c283a92..62f040f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -242,6 +242,7 @@ features = [
+     "std",
+     "CALayer",
+     "CAMetalLayer",
++    "CATransaction",
+     "objc2-metal",
+     "CADisplayLink",
+     "objc2-core-foundation",
+diff --git a/src/metal_renderer.rs b/src/metal_renderer.rs
+index 72f4643..fe42559 100644
+--- a/src/metal_renderer.rs
++++ b/src/metal_renderer.rs
+@@ -31,7 +31,7 @@ use objc2_metal::{
+ };
+ #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
+ use objc2_metal::{MTLBlitCommandEncoder, MTLOrigin, MTLRegion, MTLSize};
+-use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
++use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer, CATransaction};
+ use parking_lot::Mutex;
+ 
+ #[cfg(feature = "bench-support")]
+@@ -503,7 +503,23 @@ impl MetalRenderer {
+             command_buffer.waitUntilScheduled();
+             drawable.present();
+         } else {
+-            command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
++            // `presentDrawable` would present from a Metal dispatch worker and
++            // leave an implicit Core Animation transaction open on it. Such a
++            // thread has no run loop to commit the transaction, which then
++            // retains the layer until the thread exits, long after the window
++            // closed. Present from the same callback and commit it there.
++            let present = RcBlock::new(
++                move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
++                    drawable.present();
++                    CATransaction::flush();
++                },
++            );
++            // SAFETY: The block is valid for the duration of the call, and
++            // Metal copies it. It owns the drawable, which may be presented
++            // from any thread.
++            unsafe {
++                command_buffer.addScheduledHandler(RcBlock::as_ptr(&present));
++            }
+             command_buffer.commit();
+         }
+     }
