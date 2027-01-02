@@ -263,11 +263,11 @@ A call that already runs then gets time to end:
   bridge cuts it at once.
 - After a cut, the bridge waits one more second for the call to stop.
 
-When the gadget went quiet in time, the bridge closes the views the gadget
-has open, its own screens in the launcher or in Settings. Then it calls the
-gadget's `disable`. When the gadget didn't go quiet, it stays off without
-its `disable`, and its console shows the warning "<gadget> did not stop in
-time and was turned off". The
+When the gadget went quiet without a cut, the bridge closes the views the
+gadget has open, its own screens in the launcher or in Settings. Then it
+calls the gadget's `disable`. A gadget whose call was cut stays off without
+its `disable`, and its console shows the warning "Turned the gadget off
+although it did not stop in time". The
 [runtime's README](../crates/torchsnap-gadget-runtime/README.md) explains
 what happens to the instance and its compiled component.
 

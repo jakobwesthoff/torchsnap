@@ -36,8 +36,8 @@ impl WasmGadgetBridge {
             return;
         };
 
-        // A direct call (a search, a shortcut) is no job of the lane, so
-        // the instance is asked as well.
+        // A direct call (a search) is no job of the lane, so the instance is
+        // asked as well.
         let quiet = |limit: std::time::Duration| {
             let until = std::time::Instant::now() + limit;
             let lane_idle = lane.as_ref().is_none_or(|lane| lane.wait_idle(limit));
@@ -45,7 +45,6 @@ impl WasmGadgetBridge {
                 instance.wait_no_calls(until.saturating_duration_since(std::time::Instant::now()));
             lane_idle && calls_over
         };
-        let mut stopped = true;
         // A call that has run this long will not end in the few seconds a
         // quit would wait for it, whether a lane call or a direct one.
         let wait = if instance
@@ -58,12 +57,14 @@ impl WasmGadgetBridge {
                 .idle_wait
                 .min(deadline.saturating_duration_since(std::time::Instant::now()))
         };
-        if !quiet(wait) {
-            stopped = false;
+        let stopped = quiet(wait);
+        if !stopped {
             instance.abort();
-            stopped = quiet(self.teardown_times.abort_wait) && stopped;
+            quiet(self.teardown_times.abort_wait);
         }
 
+        // A call that was cut ends the teardown without the gadget's
+        // `disable`, also when it stopped in time after the cut.
         if stopped {
             // The lane closed when the instance left the slot, so its views
             // hear their `close` here, straight on the instance, before the
