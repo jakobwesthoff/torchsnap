@@ -172,9 +172,10 @@ pub struct Launcher {
     /// (ADR 216), a view's trouble, or a gadget's message; a warning for a key
     /// press that was dropped because what it meant had just changed.
     pub(super) footer_line: Option<FooterLine>,
-    /// When a refresh last changed the row that is selected, so an Enter
-    /// meant for the old row does not run the new one. `None` once the user
-    /// typed or moved the selection since.
+    /// When a refresh last changed the row that is selected, or put one in
+    /// place of the selected inline view, so an Enter meant for what was
+    /// there does not run the row. `None` once the user typed or moved the
+    /// selection since.
     pub(super) rows_changed_at: Option<std::time::Instant>,
     /// When a refresh changed the inline view under the selection: gave
     /// it other content, or brought it in place of the selected row. A key
@@ -710,6 +711,7 @@ impl Launcher {
                 // A first message replaced the rows, so nothing was
                 // selected that the view could take over.
                 let was_on_row = !fresh && self.selected_entry().is_some();
+                let was_on_view = self.selected_inline().is_some();
                 let refreshed = view.as_ref().is_some_and(|view| view.refreshed);
                 let changed_shown = view.as_ref().is_some_and(|view| {
                     self.live_inline()
@@ -720,6 +722,11 @@ impl Launcher {
                 let took_row = was_on_row && self.stop == Stop::Inline;
                 if refreshed && (changed_shown || took_row) {
                     self.inline_changed_at = Some(cx.background_executor().now());
+                }
+                // Typing makes the view stale, so a view that was still
+                // selected was taken away by a refresh.
+                if was_on_view && self.stop == Stop::Row {
+                    self.rows_changed_at = Some(cx.background_executor().now());
                 }
             }
             SearchMessage::Note { gadget, text } => self.show_note(&gadget, &text, cx),

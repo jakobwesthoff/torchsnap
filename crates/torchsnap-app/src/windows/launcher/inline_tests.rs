@@ -1561,6 +1561,63 @@ fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_m
     );
 }
 
+/// Return meant the view, and the first row stands in its place.
+#[gpui::test]
+fn a_view_a_refresh_takes_away_holds_enter_on_the_row_for_400_ms(cx: &mut TestAppContext) {
+    let port = inline_port();
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+
+    send(&port, SearchMessage::Inline(None), cx);
+    assert_eq!(selection(&launcher, cx), Some(0), "the row took over");
+    advance(399, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(port.executed().is_empty(), "after 399 ms");
+    assert_eq!(
+        footer_of(&launcher, cx),
+        Some(FooterLine::Warning("Changed, press again".into()))
+    );
+
+    advance(1, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(port.executed(), [("row00".to_owned(), Slot::Primary)]);
+}
+
+#[gpui::test]
+fn a_view_that_goes_while_a_row_is_selected_holds_nothing_back(cx: &mut TestAppContext) {
+    let port = inline_port();
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    cx.simulate_keystrokes("down");
+
+    send(&port, SearchMessage::Inline(None), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.executed(), [("row00".to_owned(), Slot::Primary)]);
+}
+
+#[gpui::test]
+fn a_view_the_users_typing_took_away_holds_nothing_back(cx: &mut TestAppContext) {
+    let port = inline_port();
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    type_query(&launcher, "ab", cx);
+    send(
+        &port,
+        SearchMessage::Results {
+            source: ResultSource::Gadget { id: gid("test") },
+            entries: hits::answered(rows(2)),
+        },
+        cx,
+    );
+
+    send(&port, SearchMessage::Inline(None), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.executed(), [("row00".to_owned(), Slot::Primary)]);
+}
+
 /// A launcher whose search for "2+2" answered rows at once and its
 /// inline view `after_ms` after the key press that typed it.
 fn view_after_typing<'a>(

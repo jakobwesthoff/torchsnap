@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a result changes just before you press Enter and you then type, move the
   selection or point at another result, Enter runs at once. It said "Changed,
   press again" although you had chosen what is on screen.
+- When the view of a gadget above the results goes away by itself while it is
+  selected, Return no longer runs the first result by mistake. For a moment the
+  launcher asks you to press again, as for a result that changed.
 - "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
   login", take effect also when you close Settings right after the click while
   Torchsnap is busy.
