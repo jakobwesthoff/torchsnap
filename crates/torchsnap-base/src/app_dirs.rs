@@ -160,6 +160,12 @@ pub fn compile_cache_dir(app_cache_dir: &Path, gadget_id: &GadgetId) -> PathBuf 
     app_cache_dir.join("compile-cache").join(gadget_id.as_str())
 }
 
+/// The icon cache, `<app cache dir>/icons`, with a folder for each gadget
+/// whose icons it holds.
+pub fn icon_cache_dir(app_cache_dir: &Path) -> PathBuf {
+    app_cache_dir.join("icons")
+}
+
 /// The state tree of `gadget_id`, `<app data dir>/gadget-home/<id>/`.
 /// An uninstall removes it, and a renamed gadget keeps it under its new
 /// id.

@@ -33,8 +33,8 @@ that the user sees the result.
 gadget may still run and write to its data. So the uninstall only leaves a
 marker, the file `.<id>.uninstall` in the folder of the user's gadgets. The
 next start finds it and deletes everything kept for the gadget: its data,
-its compiled code, its settings and its usage history. It does this before
-any gadget loads, so nothing uses these files yet.
+its compiled code, its cached icons, its settings and its usage history. It
+does this before any gadget loads, so nothing uses these files yet.
 
 The marker goes last. If something can't be deleted, the marker stays and
 the next start tries again.

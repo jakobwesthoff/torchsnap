@@ -28,8 +28,8 @@ pub struct InstallPaths {
     /// `<app_data_dir>/gadgets/`, the user gadget root that startup
     /// discovery scans.
     pub gadgets_dir: PathBuf,
-    /// The app cache directory, which holds the compiled code of every
-    /// gadget.
+    /// The app cache directory, which holds the compiled code and the
+    /// cached icons of every gadget.
     pub app_cache_dir: PathBuf,
     /// Marker that makes the next start open Settings on the Gadgets
     /// section, written by "Restart now".
@@ -83,6 +83,11 @@ impl InstallPaths {
     /// The gadget's compiled code, `<app cache>/compile-cache/<id>/`.
     pub fn compile_cache(&self, gadget_id: &GadgetId) -> PathBuf {
         torchsnap_base::app_dirs::compile_cache_dir(&self.app_cache_dir, gadget_id)
+    }
+
+    /// The icons the host cached for the gadget, `<app cache>/icons/<id>/`.
+    pub fn icon_cache(&self, gadget_id: &GadgetId) -> PathBuf {
+        torchsnap_base::app_dirs::icon_cache_dir(&self.app_cache_dir).join(gadget_id.as_str())
     }
 
     /// Marker left by uninstall, `gadgets/.<id>.uninstall`. The leading

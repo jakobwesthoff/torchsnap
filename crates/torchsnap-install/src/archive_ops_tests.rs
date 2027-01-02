@@ -143,6 +143,25 @@ fn startup_processing_deletes_the_compiled_code_of_the_gadget() {
     assert!(!paths.uninstall_marker(&gid("weather")).exists());
 }
 
+#[test]
+fn startup_processing_deletes_only_the_cached_icons_of_the_gadget() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    let icons = torchsnap_base::app_dirs::icon_cache_dir(&paths.app_cache_dir);
+    for id in ["weather", "calc"] {
+        std::fs::create_dir_all(icons.join(id).join("ab")).expect("create icon cache");
+        std::fs::write(icons.join(id).join("ab/abcd.webp"), b"icon").expect("write icon");
+    }
+    std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("write marker");
+
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[]))
+        .expect("processing should succeed");
+
+    assert!(!icons.join("weather").exists());
+    assert!(icons.join("calc/ab/abcd.webp").exists());
+    assert!(!paths.uninstall_marker(&gid("weather")).exists());
+}
+
 /// A compile cache that cannot be removed keeps the marker, so the next
 /// start tries again, as it does for the gadget's home.
 #[cfg(unix)]

@@ -384,7 +384,9 @@ fn main() -> anyhow::Result<()> {
     )?);
     metadata_service.start_retention(&recurring_work);
 
-    let icon_cache = Arc::new(IconCache::new(dirs.app_cache_dir.join("icons")));
+    let icon_cache = Arc::new(IconCache::new(torchsnap_base::app_dirs::icon_cache_dir(
+        &dirs.app_cache_dir,
+    )));
     let mut host = GadgetHost::new(
         Arc::clone(&settings),
         Arc::clone(&frecency),

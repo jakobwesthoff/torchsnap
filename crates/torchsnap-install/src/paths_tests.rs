@@ -33,6 +33,10 @@ fn paths_derive_from_the_app_data_and_cache_dirs() {
         paths.compile_cache(&gid("weather")),
         Path::new("/cache/compile-cache/weather")
     );
+    assert_eq!(
+        paths.icon_cache(&gid("weather")),
+        Path::new("/cache/icons/weather")
+    );
 }
 
 #[test]

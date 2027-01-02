@@ -38,9 +38,9 @@ bundled gadget, which ships with the app, or a dev gadget, which a debug
 build loads from the repository.
 
 An uninstall removes the archive and leaves a marker. The gadget keeps
-running until the app quits, so its data, compiled code, settings and usage
-history go at the next start. `process_uninstall_markers` does that before
-any gadget loads.
+running until the app quits, so its data, compiled code, cached icons,
+settings and usage history go at the next start. `process_uninstall_markers`
+does that before any gadget loads.
 
 > [!IMPORTANT]
 > Profiles of releases up to 0.19.0-beta.1 can still hold the files of an older

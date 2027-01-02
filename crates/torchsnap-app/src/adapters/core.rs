@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui::{App, Global};
-use torchsnap_base::app_dirs::{AppDirs, test_instance_from_env};
+use torchsnap_base::app_dirs::{AppDirs, icon_cache_dir, test_instance_from_env};
 use torchsnap_base::console::Collector;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_base::runtime;
@@ -313,7 +313,7 @@ pub fn start(
     let interactions = crate::services::interaction::InteractionCounter::default();
     cx.set_global(interactions.clone());
     let icon_cache =
-        Arc::new(IconCache::new(app_cache_dir.join("icons")).with_app_lookup(app_lookup));
+        Arc::new(IconCache::new(icon_cache_dir(&app_cache_dir)).with_app_lookup(app_lookup));
     let launchables = Arc::new(PlatformLaunchables::new(&platform, Arc::clone(&icon_cache)));
     let services = Arc::new(GpuiHostServices::new(
         main_thread.clone(),
