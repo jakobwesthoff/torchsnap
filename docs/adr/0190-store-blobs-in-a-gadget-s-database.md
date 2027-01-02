@@ -32,6 +32,11 @@ includes its migrations, the SQL files that set up its own tables. The
 gadget uses functions of the gadget API instead, and the host runs the SQL
 behind them.
 
+One case gets through: a gadget can rename a table of its own to a free name
+that starts with `torchsnap_blob`, as SQLite does not tell the host the new
+name. Every later statement on that table then fails, so the gadget loses only
+a table of its own.
+
 That SQL runs under the gadget's own restrictions (ADR 115), except that it
 may use the blob tables. The restrictions stay on because the SQL can set
 off code of the gadget: a row of the gadget can point at a blob with a

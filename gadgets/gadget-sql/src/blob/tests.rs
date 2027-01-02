@@ -524,6 +524,26 @@ fn an_own_table_cannot_take_the_name_of_a_blob_table() {
     assert!(refused.to_string().contains("torchsnap_blob"), "{refused}");
 }
 
+/// SQLite names only the old table to the authorizer, so the rename goes
+/// through (ADR 190).
+#[test]
+fn an_own_table_that_was_renamed_to_a_free_reserved_name_is_out_of_reach() {
+    let conn = gadget_connection();
+    conn.execute_batch("CREATE TABLE mine (k)").expect("create");
+
+    conn.execute_batch("ALTER TABLE mine RENAME TO torchsnap_blob_x")
+        .expect("the rename goes through");
+
+    for sql in [
+        "SELECT k FROM torchsnap_blob_x",
+        "INSERT INTO torchsnap_blob_x VALUES ('a')",
+        "DROP TABLE torchsnap_blob_x",
+        "ALTER TABLE torchsnap_blob_x RENAME TO mine",
+    ] {
+        assert_refused(&conn, sql);
+    }
+}
+
 /// A gadget's table that points at the blob keys, with one row for the
 /// stored blob "key" and `trigger` on the table's deletes.
 fn pointing_at_the_blobs(trigger: Option<&str>) -> Connection {
