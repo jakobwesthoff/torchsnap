@@ -22,10 +22,10 @@ use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use crate::adapters::launcher::open_core_view;
 use crate::bridge::pump;
 use crate::ports::PortError;
+use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewSink};
 use crate::shared::gadget_icon;
-use crate::views::activation::UserActivation;
 use torchsnap_gadget_ui::Surface;
 
 pub struct CoreGadgets {

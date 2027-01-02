@@ -58,7 +58,7 @@ struct CorePort {
     links: Arc<Mutex<Vec<Call>>>,
     /// The activation of the window's last click, which a test hands to the
     /// adapter again to ask about trees the window never activated.
-    activation: Arc<Mutex<Option<crate::views::activation::UserActivation>>>,
+    activation: Arc<Mutex<Option<crate::ports::activation::UserActivation>>>,
 }
 
 impl CorePort {
@@ -84,7 +84,7 @@ impl CorePort {
             .expect("the window holds a view")
     }
 
-    fn activation(&self) -> crate::views::activation::UserActivation {
+    fn activation(&self) -> crate::ports::activation::UserActivation {
         self.activation
             .lock()
             .expect("no test thread panics while holding the lock")
@@ -218,14 +218,14 @@ struct WatchedView {
     view: Arc<dyn ViewHandle>,
     activations: Arc<Mutex<Vec<Call>>>,
     links: Arc<Mutex<Vec<Call>>>,
-    activation: Arc<Mutex<Option<crate::views::activation::UserActivation>>>,
+    activation: Arc<Mutex<Option<crate::ports::activation::UserActivation>>>,
 }
 
 impl WatchedView {
     fn note(
         &self,
         calls: &Mutex<Vec<Call>>,
-        activation: crate::views::activation::UserActivation,
+        activation: crate::ports::activation::UserActivation,
         call: Call,
     ) {
         *self
@@ -261,7 +261,7 @@ impl ViewHandle for WatchedView {
         version: u64,
         path: &str,
         slot: Slot,
-        activation: crate::views::activation::UserActivation,
+        activation: crate::ports::activation::UserActivation,
     ) -> bool {
         let taken = self.view.activate(version, path, slot, activation);
         self.note(
@@ -290,7 +290,7 @@ impl ViewHandle for WatchedView {
         version: u64,
         path: &str,
         index: usize,
-        activation: crate::views::activation::UserActivation,
+        activation: crate::ports::activation::UserActivation,
     ) -> bool {
         let taken = self.view.open_link(version, path, index, activation);
         self.note(
@@ -310,7 +310,7 @@ impl ViewHandle for WatchedView {
         &self,
         version: u64,
         path: &str,
-        activation: crate::views::activation::UserActivation,
+        activation: crate::ports::activation::UserActivation,
     ) -> bool {
         self.view.dismiss(version, path, activation)
     }

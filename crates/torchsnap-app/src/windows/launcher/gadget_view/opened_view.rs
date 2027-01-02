@@ -35,6 +35,7 @@ use torchsnap_ui_kit::{Primitive, path};
 
 use super::excerpts::CollectionAsks;
 use super::stack::{OpenOrigin, RequestedView};
+use crate::ports::activation::UserActivation;
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
@@ -43,7 +44,6 @@ use crate::ports::launcher::{
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::view_trace::{self, Detail, Step};
-use crate::views::activation::UserActivation;
 use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
 use crate::views::owner;

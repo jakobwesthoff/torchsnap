@@ -16,7 +16,7 @@ use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_base::error::SharedError;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
-use crate::views::activation::UserActivation;
+use crate::ports::activation::UserActivation;
 use torchsnap_gadget_services::images::image_pool::DecodeSource;
 
 /// One filled slot. `label` is the gadget's own label; without one the UI

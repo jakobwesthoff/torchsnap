@@ -13,10 +13,10 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
 
+use crate::ports::activation::UserActivation;
 use crate::ports::launcher::{
     CollectionExcerpt, OpenView, SessionId, ViewHandle, ViewInput, ViewMessage, ViewSink,
 };
-use crate::views::activation::UserActivation;
 
 /// A view session as a test names it.
 #[derive(Debug, Clone, PartialEq, Eq)]

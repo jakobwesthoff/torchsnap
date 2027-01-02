@@ -23,8 +23,8 @@ use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
+use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
-use crate::views::activation::UserActivation;
 use crate::windows::settings::page_view::{PageSource, StatsTree};
 
 pub struct GadgetSource {

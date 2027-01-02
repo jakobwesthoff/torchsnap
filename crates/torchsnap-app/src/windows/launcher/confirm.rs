@@ -37,8 +37,8 @@ use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 use super::gadget_view::node_at;
 use super::keys::{CONFIRM_CONTEXT, CONTENT_FOCUS};
 use super::{Launcher, Runnable, lifecycle};
+use crate::ports::activation::UserActivation;
 use crate::ports::launcher::SourcedEntry;
-use crate::views::activation::UserActivation;
 
 /// A destructive action waiting for the user's word: its slot on the
 /// `target`, and the words the question uses.

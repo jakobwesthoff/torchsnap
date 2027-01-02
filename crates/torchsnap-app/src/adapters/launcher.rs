@@ -28,6 +28,7 @@ use torchsnap_gadget_services::network::website_metadata::favicon_store::Favicon
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{self as core_views, SessionId, UiEvent};
 
+use crate::ports::activation::UserActivation;
 use crate::ports::launcher::{
     Action, CollectionExcerpt, IconBytes, InlineView, LauncherPort, OpenRefused, OpenView,
     PostAction, Route, SearchHandle, SearchMessage, SearchSink, ViewAsk, ViewHandle, ViewInput,
@@ -35,7 +36,6 @@ use crate::ports::launcher::{
 };
 use crate::shared::gadget_icon;
 use crate::view_trace::{self, Detail, Step};
-use crate::views::activation::UserActivation;
 
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,

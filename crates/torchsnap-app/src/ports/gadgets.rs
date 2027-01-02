@@ -25,8 +25,8 @@ use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_manifest::{GadgetIcon, PermissionsDef};
 
 use super::PortError;
+use crate::ports::activation::UserActivation;
 use crate::ports::launcher::{OpenRefused, ViewHandle, ViewSink};
-use crate::views::activation::UserActivation;
 
 /// How Settings present one gadget. Fixed for the process: the host's
 /// gadget list does not change after start.

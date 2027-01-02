@@ -41,11 +41,11 @@ use torchsnap_ui::theme;
 
 use super::{Message, PageView, Pos, note_under, selected_as};
 use crate::interaction::InteractionCounter;
+use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::{
     EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
 };
-use crate::views::activation::UserActivation;
 use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::views::owner::{FramePictures, IconPictures, Selection, ViewHandler, ViewOwner};
 

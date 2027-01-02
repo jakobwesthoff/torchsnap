@@ -5,7 +5,11 @@
 //! One trait per model through which it reaches core (ADR 0033). Ports
 //! take and return plain data and core data types, never a GPUI type, so
 //! adapters and fakes need no `App`.
+//!
+//! A call that runs a gadget's action takes the proof that the user asked
+//! for it, [`activation::UserActivation`].
 
+pub mod activation;
 pub mod console;
 pub mod gadgets;
 pub mod install;

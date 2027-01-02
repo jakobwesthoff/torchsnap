@@ -4,7 +4,6 @@
 
 //! What the app holds about gadget views beyond one window.
 
-pub mod activation;
 pub mod content_images;
 pub mod keyboard;
 pub mod owner;
