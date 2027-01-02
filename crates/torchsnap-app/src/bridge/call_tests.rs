@@ -4,42 +4,16 @@
 
 use crate::test_support::ids::gid;
 use gpui::TestAppContext;
-use tokio::sync::oneshot;
 
 use super::*;
 use crate::test_support::gate::Gate;
 use crate::test_support::pools::PrivatePool;
 
 #[gpui::test]
-async fn call_returns_the_futures_output(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let task = cx.update(|cx| call(cx, async { 6 * 7 }));
-    assert_eq!(task.await, Ok(42));
-}
-
-#[gpui::test]
 async fn call_blocking_returns_the_closures_output(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let task = cx.update(|cx| call_blocking(cx, || "done"));
     assert_eq!(task.await, Ok("done"));
-}
-
-#[gpui::test]
-async fn dropping_the_task_aborts_the_core_future(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (started_tx, started) = oneshot::channel::<()>();
-    let (guard, dropped) = oneshot::channel::<()>();
-    let task = cx.update(|cx| {
-        call(cx, async move {
-            // Held until the future is dropped; never sent.
-            let _guard = guard;
-            torchsnap_base::best_effort::discard(started_tx.send(()), "the receiver may be gone");
-            std::future::pending::<()>().await;
-        })
-    });
-    started.await.expect("the future started");
-    drop(task);
-    assert!(dropped.await.is_err(), "the future was dropped");
 }
 
 #[gpui::test]

@@ -190,27 +190,6 @@ impl FileSettingsStore {
         }
     }
 
-    /// Read the file again, for edits made behind this store's back.
-    /// Announces every key whose value differs afterwards and returns
-    /// those keys.
-    pub fn reload(&self) -> anyhow::Result<Vec<String>> {
-        let fresh = read_entries(&self.path).map_err(EntriesError::into_error)?;
-        let mut changed = Vec::new();
-        {
-            let mut entries = self.entries.lock().expect("entries lock not poisoned");
-            for key in entries.keys().chain(fresh.keys()) {
-                if entries.get(key) != fresh.get(key) && !changed.contains(key) {
-                    changed.push(key.clone());
-                }
-            }
-            *entries = fresh;
-        }
-        for key in &changed {
-            self.notify(key);
-        }
-        Ok(changed)
-    }
-
     fn write_file(&self) -> anyhow::Result<()> {
         // A save that panicked left only a temporary file behind, which
         // its drop removed, so the next save starts clean.

@@ -563,57 +563,6 @@ fn notify_without_subscribers_does_not_fail() {
     store_in(&dir).notify("anything");
 }
 
-#[test]
-fn reload_announces_changed_added_and_removed_keys() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("settings.json");
-    std::fs::write(&path, r#"{"kept": 1, "changed": 1, "removed": 1}"#).expect("write");
-    let store = store_in(&dir);
-    let mut changes = store.subscribe();
-    std::fs::write(&path, r#"{"kept": 1, "changed": 2, "added": 1}"#).expect("write");
-
-    let mut reloaded = store.reload().expect("reloads");
-    reloaded.sort();
-
-    assert_eq!(reloaded, vec!["added", "changed", "removed"]);
-    assert_eq!(store.get("changed"), Some(json!(2)));
-    assert_eq!(store.get("removed"), None);
-    let mut announced = Vec::new();
-    while let Ok(change) = changes.try_recv() {
-        announced.push((change.key, change.value));
-    }
-    announced.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(
-        announced,
-        vec![
-            ("added".to_string(), json!(1)),
-            ("changed".to_string(), json!(2)),
-            ("removed".to_string(), Value::Null),
-        ]
-    );
-}
-
-#[test]
-fn reload_of_an_unchanged_file_announces_nothing() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let store = store_in(&dir);
-    store.set("a", json!(1));
-    store.save().expect("saves");
-
-    assert!(store.reload().expect("reloads").is_empty());
-}
-
-#[test]
-fn a_broken_file_keeps_the_entries_on_reload() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let store = store_in(&dir);
-    store.set("a", json!(1));
-    std::fs::write(dir.path().join("settings.json"), "{ broken").expect("write");
-
-    assert!(store.reload().is_err());
-    assert_eq!(store.get("a"), Some(json!(1)));
-}
-
 // =========================================================
 // Files written by 0.16
 // =========================================================
@@ -709,25 +658,4 @@ fn the_recovering_open_migrates_too() {
     assert!(recovered.is_none());
     assert_eq!(store.get("mascot_mode"), Some(json!("sidekick")));
     assert_eq!(store.get("mascotMode"), None);
-}
-
-#[test]
-fn a_reload_migrates_a_file_edited_with_old_names() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let store = store_in(&dir);
-    write_file_of_0_16(&dir);
-
-    let mut changed = store.reload().expect("reloads");
-    changed.sort();
-
-    assert_eq!(
-        changed,
-        [
-            "enabled.calculator",
-            "gadgets.calculator.retention_days",
-            "global_shortcut",
-            "mascot_mode",
-        ]
-    );
-    assert_eq!(store.get("mascot_mode"), Some(json!("sidekick")));
 }

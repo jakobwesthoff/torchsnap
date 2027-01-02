@@ -11,7 +11,7 @@ disallowed-methods = [
     { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
     { path = "gpui::Window::remove_window", reason = "windows leave through shell::registry, which keeps its list of open windows true" },
     { path = "torchsnap_app::ports::activation::UserActivation::from_user_input", reason = "only the launcher's and a settings page's key and click handlers prove a user ran an action (ADR 6, ADR 169)" },
-    { path = "torchsnap_base::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call" },
+    { path = "torchsnap_base::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call::BlockingPool" },
 ]
 
 disallowed-macros = [

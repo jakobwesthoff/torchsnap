@@ -37,8 +37,8 @@ jobs that decode a gadget's icons or the lookup of the user's rough location, is
 `src/services/`.
 
 Core runs on its own tokio runtime, so there are two crossings between it
-and the UI. A model starts work in core with `bridge::call`, which hands
-back a GPUI `Task`. Work that starts on a core thread gets to the UI
+and the UI. A model starts work in core through a `BlockingPool` of
+`bridge::call`, which hands back a GPUI `Task`. Work that starts on a core thread gets to the UI
 through `bridge::main_thread::MainThread`.
 
 ## Making a change

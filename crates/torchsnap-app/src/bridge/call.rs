@@ -2,14 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Running core futures and blocking calls from a model.
+//! Running blocking calls from a model.
 //!
-//! The work runs on core's tokio runtime, or for decoding pictures on the
+//! The work runs on core's blocking pool, or for decoding pictures on the
 //! image pool; the model awaits a GPUI `Task` for its result and stores
-//! it. Dropping that task aborts the tokio task, so a model that goes
-//! away takes its calls with it.
-
-use std::future::Future;
+//! it. Dropping that task cancels a call no thread has taken yet, and
+//! nobody hears the result of one that runs.
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
@@ -100,14 +98,6 @@ impl<T> DecodeJob<T> {
     pub fn into_parts(self) -> (Task<Result<T, BridgeError>>, Option<JobProbe>) {
         (self.task, self.probe)
     }
-}
-
-/// Runs `fut` on core's tokio runtime. Dropping the task aborts it.
-pub fn call<T: Send + 'static>(
-    cx: &App,
-    fut: impl Future<Output = T> + Send + 'static,
-) -> Task<Result<T, BridgeError>> {
-    await_join(cx, torchsnap_base::runtime::spawn(fut))
 }
 
 /// Runs `f` on core's blocking pool. Dropping the task drops the result;

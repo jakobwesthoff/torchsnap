@@ -1100,11 +1100,12 @@ crossing for each direction, both in `src/bridge/`.
 
 ### From a model to the host logic
 
-A model starts work in the host logic with `bridge::call`, which takes a
-future, or with `call_blocking`, which takes a blocking job. The work
-runs on the host logic's runtime. The model gets a GPUI `Task` back and
-awaits the result on the main thread. Dropping the task aborts a future,
-so a model that goes away takes its work with it.
+A model starts work in the host logic through its `BlockingPool` (in
+`bridge/call.rs`), which takes a blocking job. The job runs on the host
+logic's runtime. The model gets a GPUI `Task` back and awaits the result
+on the main thread. Dropping the task cancels a job that hasn't started
+yet. A job that already runs goes on to its end, and nobody hears its
+result.
 
 Some results arrive over time, such as each change of the settings. A
 model follows such a stream with `bridge::pump`, which hands every item
