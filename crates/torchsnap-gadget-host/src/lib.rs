@@ -18,6 +18,7 @@
 //! fields are either immutable once it is set up or use interior
 //! mutability (atomics, watch channels, locks of their own).
 
+mod capabilities;
 mod discovery;
 mod effects;
 mod entry_store;
@@ -31,7 +32,8 @@ mod search_refresh;
 pub mod settings_dispatch;
 mod shortcuts;
 
-pub use gadget_host::{GadgetHost, LoadFailure, MIGRATION_TIMEOUT, ProvisioningContext, Route};
+pub use capabilities::{MIGRATION_TIMEOUT, ProvisioningContext};
+pub use gadget_host::{GadgetHost, LoadFailure, Route};
 
 #[cfg(test)]
 mod error_texts;
