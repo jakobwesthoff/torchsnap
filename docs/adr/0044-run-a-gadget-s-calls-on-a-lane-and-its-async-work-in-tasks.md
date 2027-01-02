@@ -162,7 +162,7 @@ A caller that waits for a lane call waits at most 3 seconds for the call to
 start; a call that has not started by then is removed and never runs. Once it
 has started, the caller waits 10 seconds plus 2, the slow time of a
 `gadget-events` call and a margin, not the call's limit of 120 seconds, and
-then reads "the gadget is still working on it". A call whose caller gave up
+then reads "The gadget is still working on it". A call whose caller gave up
 keeps running. When it answers, its effects are judged as a background call's
 under the call's stamp (`show-message` and `dismiss` while the launcher is
 shown and nothing happened since, `rerun-query` and the problem effects

@@ -266,17 +266,20 @@ impl GuestTarget {
     }
 
     /// Reports a failed call to the slot when it poisoned the store, and
-    /// turns it into the text a waiting caller gets. A failure of the guest
-    /// keeps its one line: the chain below it holds the backtrace, which
-    /// belongs in the log.
+    /// turns it into the text a waiting caller gets. Of a failure of the
+    /// guest that is the root cause alone, as the user reads it. The step
+    /// and the backtrace are in the records of the call and of the crash.
     fn failure(&self, error: anyhow::Error) -> String {
-        if crate::runtime::instance::is_guest_call_failure(&error) {
-            if let Some(links) = self.links.upgrade() {
-                links.guest_failed(&self.instance, &error);
-            }
-            return error.to_string();
+        let Some(failed) = error
+            .chain()
+            .find_map(|link| link.downcast_ref::<crate::runtime::instance::GuestCallFailed>())
+        else {
+            return format!("{error:#}");
+        };
+        if let Some(links) = self.links.upgrade() {
+            links.guest_failed(&self.instance, &error);
         }
-        format!("{error:#}")
+        failed.root_cause().to_owned()
     }
 }
 

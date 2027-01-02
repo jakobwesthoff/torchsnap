@@ -350,19 +350,22 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::OpenSettings])
     }
 
-    /// Says that what the call was for did not work, and why. The host shows
-    /// `text` as an error:
+    /// Says that what the call was for did not work, and why. `text` is a
+    /// sentence without a full stop, such as "Could not change the network:
+    /// no ZeroTier token is configured". The host shows it as an error:
     ///
-    /// - Of an action of a result it stands in the launcher's footer.
+    /// - Of an action of a result it stands in the launcher's footer,
+    ///   behind the title of the result.
     /// - Of a settings action it stands under the action's item.
     /// - Of a shortcut it goes to the log alone, as no launcher is open.
-    /// - Of a view it stands in the launcher's footer, or under the item of
-    ///   the settings page that shows the view.
-    /// - Of a task it stands in the footer, while the user action that
-    ///   started the task is recent.
+    /// - Of a view it stands in the launcher's footer, behind the gadget's
+    ///   name, or under the item of the settings page that shows the view.
+    /// - Of a task it stands in the footer, behind the gadget's name, while
+    ///   the user action that started the task is recent.
     ///
     /// The failure of an action, a settings action and a shortcut also goes
-    /// to the log. A call that worked answers without this command.
+    /// to the log. In place of a blank text the host shows "The gadget did not
+    /// say what went wrong". A call that worked answers without this command.
     pub fn fail(text: impl Into<String>) -> Self {
         Self::of(vec![Effect::Fail(text.into())])
     }
@@ -392,9 +395,9 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::RerunQuery])
     }
 
-    /// Gadget scope: a failure after `start`, shown on the gadget's card
-    /// in Settings until [`Cmd::clear_problem`], a turn-off, a crash or
-    /// a restart removes it.
+    /// Gadget scope: a failure after `start`, worded as for [`Cmd::fail`]
+    /// and shown on the gadget's card in Settings until
+    /// [`Cmd::clear_problem`], a turn-off, a crash or a restart removes it.
     pub fn report_problem(text: impl Into<String>) -> Self {
         Self::of(vec![Effect::ReportProblem(text.into())])
     }

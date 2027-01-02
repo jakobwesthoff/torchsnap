@@ -270,14 +270,14 @@ impl Gadget for OpenUrlGadget {
         match event {
             GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("open URL: {error}")),
+                Err(error) => Cmd::fail(format!("Could not open the page: {error}")),
             },
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write(
                 &[clipboard::ClipItem::text(&url)],
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("copy URL to clipboard: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the URL: {error}")),
             },
             GadgetEvent::Msg(Command::Looked(domain, site)) => {
                 self.pending.take_if(|pending| *pending == domain);

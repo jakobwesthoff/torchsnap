@@ -468,7 +468,7 @@ fn a_failing_clipboard_shows_the_error_and_records_nothing() {
     let cmd = testing::update(&mut gadget, copy("2+2", "4"));
     match cmd.effects().as_slice() {
         [Effect::Fail(text)] => {
-            assert!(text.starts_with("copy to clipboard: "), "{text}")
+            assert!(text.starts_with("Could not copy the result: "), "{text}")
         }
         other => panic!("expected the failure message, got {other:?}"),
     }
@@ -524,7 +524,7 @@ fn a_statistics_item_the_calculator_does_not_declare_is_an_error() {
     let gadget = started();
     assert_eq!(
         testing::stats(&gadget, "settings_nope").map(|_| ()),
-        Err("gadget has no statistics: settings_nope".to_string())
+        Err("the gadget has no statistics \"settings_nope\"".to_string())
     );
 }
 
@@ -573,7 +573,10 @@ fn a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error() {
         GadgetEvent::SettingsAction("clear-history".into()),
     );
     match cmd.effects().as_slice() {
-        [Effect::Fail(text)] => assert!(text.starts_with("delete: "), "{text}"),
+        [Effect::Fail(text)] => assert!(
+            text.starts_with("Could not clear the history: delete: "),
+            "{text}"
+        ),
         other => panic!("expected the failure message, got {other:?}"),
     }
     assert!(errors().is_empty());
@@ -589,7 +592,7 @@ fn an_action_the_calculator_does_not_declare_says_so() {
     assert_eq!(
         cmd.effects(),
         [Effect::Fail(
-            "unknown settings action: settings_nope".into()
+            "Could not run the action: the gadget declares no action settings_nope".into()
         )]
     );
 }

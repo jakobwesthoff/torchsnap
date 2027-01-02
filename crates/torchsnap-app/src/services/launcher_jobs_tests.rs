@@ -43,7 +43,10 @@ async fn a_lost_action_answers_with_the_failure_the_footer_shows(cx: &mut TestAp
         .await;
 
     let error = outcome.expect_err("the job was lost");
-    assert_eq!(error.to_string(), "a background task failed");
+    assert_eq!(
+        error.to_string(),
+        "Could not run the action: a background task failed"
+    );
 }
 
 #[gpui::test]
@@ -62,7 +65,10 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
         .await;
 
     let error = outcome.expect_err("the job was lost");
-    assert_eq!(error.to_string(), "a background task failed");
+    assert_eq!(
+        error.to_string(),
+        "Could not run the action: a background task failed"
+    );
 }
 
 /// The host never heard of a lost action, so nobody else can record it. The

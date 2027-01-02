@@ -49,7 +49,7 @@ fn a_stats_item_the_gadget_does_not_know_is_an_error_with_its_text() {
     let error = Gadget::stats(&bridge, "nope").expect_err("the item is unknown");
 
     assert!(
-        format!("{error:#}").contains("gadget stats() returned error"),
+        format!("{error:#}").starts_with("Could not read the statistics: "),
         "{error:#}"
     );
 }
@@ -60,10 +60,7 @@ fn stats_of_a_gadget_that_is_off_is_an_error() {
 
     let error = Gadget::stats(&bridge, "log").expect_err("nothing runs");
 
-    assert!(
-        format!("{error:#}").contains("disabled gadget"),
-        "{error:#}"
-    );
+    assert_eq!(format!("{error:#}"), "The gadget is not running");
 }
 
 #[test]
@@ -115,7 +112,10 @@ fn a_settings_action_hands_all_its_effects_to_the_host_under_its_call() {
             "two-messages",
             vec![message("first failure"), message("second failure")],
         ),
-        ("blank", vec![message("  ")]),
+        (
+            "blank",
+            vec![message("The gadget did not say what went wrong")],
+        ),
     ] {
         let (context, collector) = collecting_console();
         let (bridge, receiver) = requests_bridge("requests-gadget", context);
@@ -169,34 +169,48 @@ fn a_stats_item_answers_the_facts_of_the_tree() {
 }
 
 #[test]
-fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
+fn a_settings_action_that_fails_says_that_the_action_did_not_run() {
+    let bridge = enabled_bridge("lifecycle-only-gadget");
+
+    let error = Gadget::settings_action(&bridge, "refresh", None)
+        .expect_err("the component takes no events");
+
+    assert!(
+        format!("{error:#}").starts_with("Could not run the action: the gadget does not export "),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn a_failed_lane_call_reads_as_a_sentence_for_the_user() {
     let bridge = test_bridge("minimal-gadget").expect("bridge");
-    let read = |error: LaneError| bridge.lane_failure("search", error).to_string();
+    let read = |error: LaneError| bridge.lane_failure("run the action", error).to_string();
 
     assert_eq!(
         read(LaneError::Failed("the index is gone".into())),
-        "gadget search() returned error: the index is gone"
+        "Could not run the action: the index is gone"
     );
-    assert_eq!(read(LaneError::Closed), "the gadget was turned off");
+    assert_eq!(read(LaneError::Closed), "The gadget was turned off");
     // A call that waited behind the one that crashed the instance.
     bridge.slot.crashed.store(true, Ordering::Relaxed);
-    assert_eq!(read(LaneError::Closed), "the gadget stopped");
+    assert_eq!(read(LaneError::Closed), "The gadget stopped working");
     assert_eq!(
         read(LaneError::NotStarted),
-        "the gadget did not answer in time"
+        "The gadget did not answer in time"
     );
     assert_eq!(
         read(LaneError::NoAnswer),
-        "the gadget is still working on it"
+        "The gadget is still working on it"
     );
     assert_eq!(
         read(LaneError::Panicked),
-        "the gadget's call failed in the host"
+        "Could not run the action: the gadget's call failed in the host"
     );
 
-    // A call that crashed the gadget has its one line as the text.
-    bridge.slot.crashed.store(true, Ordering::Relaxed);
-    assert_eq!(read(LaneError::Failed("wasm trap".into())), "wasm trap");
+    assert_eq!(
+        read(LaneError::Failed("wasm trap".into())),
+        "The gadget stopped working: wasm trap"
+    );
 }
 
 #[test]
@@ -205,8 +219,5 @@ fn a_settings_action_on_a_gadget_that_is_off_is_an_error() {
 
     let error = Gadget::settings_action(&bridge, "refresh", None).expect_err("the gadget is off");
 
-    assert_eq!(
-        error.to_string(),
-        "settings_action() called on disabled gadget"
-    );
+    assert_eq!(error.to_string(), "The gadget is not running");
 }

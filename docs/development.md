@@ -593,16 +593,37 @@ boundaries, and `anyhow` inside a crate. A `?` on an error from another
 crate, the standard library or the operating system gets a `.context()`
 that names the step. A `?` on a function of our own code gets one only
 when the caller knows something the callee does not, such as which file
-or which gadget (ADR 87). A few rules come on top, mostly about where the
-chain of causes shows up.
+or which gadget (ADR 87). A few rules come on top, about how a failure is
+worded and where the chain of causes shows up.
 
-- The texts a user or a gadget reads keep their short wording: the
-  footer of the system commands, the install review, the WIT errors a
-  gadget receives and the launcher footer. The chain goes into logs and
-  into copied details, never into those texts.
-- The launcher footer shows the trap of a gadget that crashes during an
-  action in one line. The wasm backtrace goes into the `trap` field of
-  the call's record, in the console and in the log file.
+A failure is told in three kinds of text, and each has its own form:
+
+- **The log message** is for somebody who reads the log file. It starts with a
+  verb in the past tense, or with `Could not` for a failure: `Could not read the
+  icon file /a.png: permission denied`. ["How a message
+  reads"](#how-a-message-reads) has the details.
+- **The text for the user** is one sentence, `Could not <do what>: <reason>`:
+  `Could not change the network: no ZeroTier token is configured`. It has no
+  full stop and no names from the code. Where "Could not" reads wrong, write a
+  plain sentence such as `The gadget is turned off`. The launcher puts the
+  entry's title or the gadget's name in front (ADR 145).
+- **The reason** is what `.context()` and the `Display` of an error type hold.
+  It names the step in lower case and in the simple present, so that it
+  completes "while attempting to ...": `open the database`. A state such as
+  `the request timed out` is fine too. Both can stand behind the colon of the
+  other two.
+
+These rules say where each text goes:
+
+- The install review, the footer of the system commands and the WIT errors a
+  gadget receives keep their short wording. The chain goes into logs and into
+  copied details, never into those texts.
+- In the sentence for a failed call of a gadget the chain is the reason behind
+  the colon.
+- When a gadget crashes during an action, the launcher footer says that it
+  stopped working. Which call it was and why it failed is in the log, and the
+  wasm backtrace goes into the `trap` field of the call's record, in the
+  console and in the log file.
 - A `PortError` holds the sentence for the user and the cause.
   `PortError::detail()` renders the chain where a view draws it or a log
   line is written.

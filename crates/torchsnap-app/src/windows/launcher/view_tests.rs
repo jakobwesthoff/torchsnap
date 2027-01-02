@@ -453,7 +453,7 @@ fn a_slot_key_clears_the_footer_line(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "app", cx);
     launcher.update(cx, |launcher, _| {
-        launcher.footer_line = Some(FooterLine::Error("app failed: boom".into()));
+        launcher.footer_line = Some(FooterLine::Error("app: boom".into()));
     });
 
     cx.simulate_keystrokes("cmd-c");
@@ -736,7 +736,7 @@ fn an_action_error_shows_until_the_next_key(cx: &mut TestAppContext) {
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(
             launcher.footer_line,
-            Some(FooterLine::Error("failing failed: boom".into()))
+            Some(FooterLine::Error("failing: boom".into()))
         );
     });
     cx.simulate_keystrokes("down");
@@ -778,7 +778,7 @@ fn an_entry_that_asks_for_a_view_opens_it_and_says_so_when_it_cannot(cx: &mut Te
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(
             launcher.footer_text().as_deref(),
-            Some("test: the view could not open")
+            Some("test: Could not open the view: the gadget is not running")
         );
     });
 }

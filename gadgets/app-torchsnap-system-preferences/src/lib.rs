@@ -72,7 +72,7 @@ impl Gadget for SystemSettings {
                         Cmd::clear_problem()
                     }
                     Err(why) => {
-                        Cmd::report_problem(format!("Listing the settings pages failed: {why}"))
+                        Cmd::report_problem(format!("Could not list the settings pages: {why}"))
                     }
                 };
                 notify::<FoundView>(&Changed);
@@ -81,7 +81,7 @@ impl Gadget for SystemSettings {
             GadgetEvent::Msg(Msg::Open(id)) => {
                 match launchables::open(LaunchableKind::SettingsPane, &id) {
                     Ok(()) => Cmd::dismiss(),
-                    Err(why) => Cmd::fail(format!("Opening the settings page failed: {why}")),
+                    Err(why) => Cmd::fail(format!("Could not open the settings page: {why}")),
                 }
             }
             GadgetEvent::SettingsAction(action) if action == RESCAN_ACTION && !self.listing => {

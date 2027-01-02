@@ -473,9 +473,9 @@ pub(crate) fn find_dispatch_target<'a>(
     let slot = slots
         .iter()
         .find(|s| s.gadget.id() == source)
-        .ok_or_else(|| anyhow::anyhow!("unknown gadget source: {source}"))?;
+        .ok_or_else(|| anyhow::anyhow!("There is no gadget with the id {source}"))?;
     if !slot.is_enabled() {
-        anyhow::bail!("gadget `{source}` is disabled");
+        anyhow::bail!("The gadget is turned off");
     }
     Ok(slot)
 }

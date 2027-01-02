@@ -537,7 +537,7 @@ fn a_failed_clear_says_why_in_place_of_the_statistics() {
         panic!("one line, got {failed:?}");
     };
     assert!(
-        why.starts_with("Clearing the history failed: read the request: "),
+        why.starts_with("Could not clear the history: read the request: "),
         "{why}"
     );
 
@@ -669,7 +669,7 @@ fn a_clear_whose_end_failed_is_finished_by_the_timer() {
 
     assert_eq!(
         shown(&settings_view(&gadget)),
-        ["Clearing the history failed: rebuild the search index: injected"]
+        ["Could not clear the history: rebuild the search index: injected"]
     );
     assert!(requested_clear(&db).is_some());
 
@@ -711,7 +711,7 @@ fn a_clear_whose_vacuum_failed_is_not_done() {
 
     assert_eq!(
         shown(&settings_view(&gadget)),
-        ["Clearing the history failed: vacuum the database: injected"]
+        ["Could not clear the history: vacuum the database: injected"]
     );
     assert!(requested_clear(&db).is_some());
 }
@@ -728,7 +728,7 @@ fn an_end_of_a_clear_that_cannot_read_the_request_says_so() {
 
     assert_eq!(
         shown(&settings_view(&gadget)),
-        ["Clearing the history failed: read the request: injected"]
+        ["Could not clear the history: read the request: injected"]
     );
 }
 
@@ -777,7 +777,7 @@ fn a_part_of_a_clear_that_fails_is_shown() {
     assert_eq!(entries(&db), 1);
     assert_eq!(
         shown(&settings_view(&gadget)),
-        ["Clearing the history failed: delete the oldest entries: injected"]
+        ["Could not clear the history: delete the oldest entries: injected"]
     );
     assert!(warnings().is_empty());
 }
@@ -794,7 +794,7 @@ fn a_request_that_cannot_be_stored_is_shown() {
     assert_eq!(entries(&db), 1);
     assert_eq!(
         shown(&settings_view(&gadget)),
-        ["Clearing the history failed: store the request: injected"]
+        ["Could not clear the history: store the request: injected"]
     );
 }
 

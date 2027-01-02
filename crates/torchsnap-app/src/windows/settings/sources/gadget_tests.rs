@@ -9,7 +9,6 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, div, px,
 };
 use serde_json::json;
-use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 use super::*;
@@ -209,10 +208,7 @@ fn a_gadget_error_is_the_rows_inline_error(cx: &mut TestAppContext) {
             gadgets.script_action(
                 "bangs",
                 "settings_refresh",
-                Err(PortError::caused_by(
-                    "The gadget did not answer",
-                    SharedError::msg("offline"),
-                )),
+                Err(PortError::new("Could not run the action: offline")),
             );
         },
         cx,
@@ -221,7 +217,7 @@ fn a_gadget_error_is_the_rows_inline_error(cx: &mut TestAppContext) {
     let error = rig
         .page
         .read_with(&rig.cx, |page, _| page.action_error((0, 2)));
-    assert_eq!(error, Some("The gadget did not answer: offline".to_owned()));
+    assert_eq!(error, Some("Could not run the action: offline".to_owned()));
 }
 
 #[gpui::test]

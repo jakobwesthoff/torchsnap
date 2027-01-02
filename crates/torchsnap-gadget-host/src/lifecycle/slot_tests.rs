@@ -93,7 +93,7 @@ fn dispatch_target_rejects_an_unknown_gadget() {
     let err = find_dispatch_target(&slots, &gid("emoji"))
         .err()
         .expect("no such gadget");
-    assert!(err.to_string().contains("unknown gadget source: emoji"));
+    assert_eq!(err.to_string(), "There is no gadget with the id emoji");
 }
 
 // A gadget can be disabled between the search that listed its entry
@@ -106,7 +106,7 @@ fn dispatch_target_rejects_a_disabled_gadget() {
     let err = find_dispatch_target(&slots, &gid("calc"))
         .err()
         .expect("calc is disabled");
-    assert!(err.to_string().contains("gadget `calc` is disabled"));
+    assert_eq!(err.to_string(), "The gadget is turned off");
 }
 
 // =======================================================

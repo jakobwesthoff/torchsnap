@@ -121,7 +121,11 @@ fn a_failure_over_installed_data_shows_both() {
 fn retry_starts_the_import_again_from_its_source() {
     let gadget = started();
     write_source(&sql_storage::connection(), ImportSource::Download).expect("writes");
-    record_failure(&sql_storage::connection(), "The download failed").expect("records");
+    record_failure(
+        &sql_storage::connection(),
+        "Could not download the word list",
+    )
+    .expect("records");
     let mut session = open(&gadget);
     drop(session.run_slot("retry", torchsnap_gadget_sdk::Slot::Primary));
     assert_eq!(

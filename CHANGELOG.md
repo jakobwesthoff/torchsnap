@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The messages are worded alike: they start with a verb in the past tense, and
   a failure starts with "Could not". Gadgets no longer write a line of their
   own when they are turned on or off, as Torchsnap records both.
+- When something fails, the launcher and the settings pages say what did not
+  work and why, such as "Could not change the network: no ZeroTier token is
+  configured". The launcher puts the entry's title or the gadget's name in
+  front.
+- For gadget authors: the launcher shows the text of `Cmd::fail` behind
+  `<title>:`, no longer behind `<title> failed:`. Write it as a whole sentence,
+  such as "Could not copy the quote: ...".
 - A copy of Torchsnap that cannot update itself downloads the new version's
   file directly: the disk image on macOS, and on Linux the AppImage or the
   tarball, whichever you run, in place of the release page.

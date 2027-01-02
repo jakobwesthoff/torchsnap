@@ -152,7 +152,7 @@ pub(super) fn apply_enabled_setting(
 fn retry_allowed(stored: Option<&serde_json::Value>) -> anyhow::Result<()> {
     match stored {
         Some(serde_json::Value::Bool(true)) => Ok(()),
-        _ => anyhow::bail!("the gadget is turned off"),
+        _ => anyhow::bail!("The gadget is turned off"),
     }
 }
 
@@ -185,7 +185,7 @@ impl GadgetHost {
     /// gadget once it is done.
     pub fn retry_enable(&self, gadget_id: &GadgetId) -> anyhow::Result<()> {
         if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
-            anyhow::bail!("unknown gadget source: {gadget_id}");
+            anyhow::bail!("There is no gadget with the id {gadget_id}");
         }
         let key = enabled_key(gadget_id);
         retry_with(

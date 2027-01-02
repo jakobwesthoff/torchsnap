@@ -265,7 +265,11 @@ fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
         Gadget::execute(&bridge, "dismiss", None).expect("runs"),
         ActionOutcome::dismiss()
     );
-    assert!(Gadget::execute(&bridge, "other", None).is_err());
+    let refused = Gadget::execute(&bridge, "other", None).expect_err("the guest refuses it");
+    assert_eq!(
+        format!("{refused:#}"),
+        "Could not run the action: unknown command other"
+    );
     // A press the component's `update` has no use for answers nothing.
     assert_eq!(
         Gadget::handle_shortcut(&bridge, "id", None).expect("the press is taken"),

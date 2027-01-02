@@ -115,7 +115,7 @@ fn a_failed_list_is_noted_on_the_gadget_until_one_succeeds() {
     let problem = running.host.status.problems();
     let problem = &problem[SYSTEM_SETTINGS.id];
     assert!(
-        problem.starts_with("Listing the settings pages failed: "),
+        problem.starts_with("Could not list the settings pages: "),
         "{problem}"
     );
     assert!(problem.contains("no folders"), "{problem}");

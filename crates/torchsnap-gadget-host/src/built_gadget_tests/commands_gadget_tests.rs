@@ -96,7 +96,7 @@ fn a_quit_that_arrives_while_the_quit_row_still_runs_neither_hangs_nor_crashes()
     // so. The app has closed its windows by then, so nobody reads it.
     assert_eq!(
         answer.map_err(|error| error.to_string()),
-        Err("the gadget was turned off".to_owned())
+        Err("The gadget was turned off".to_owned())
     );
     assert_eq!(running.services.calls(), ["quit"]);
     done.lock()
@@ -107,7 +107,7 @@ fn a_quit_that_arrives_while_the_quit_row_still_runs_neither_hangs_nor_crashes()
     // lost action, and only the quit row itself has nothing to lose.
     assert_eq!(
         problems(&running.collector),
-        ["Could not run the entry quit: the gadget was turned off"]
+        ["Could not run the entry quit: The gadget was turned off"]
     );
     let status = running
         .host

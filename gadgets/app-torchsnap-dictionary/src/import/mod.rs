@@ -94,10 +94,10 @@ impl std::fmt::Display for ImportError {
                 f,
                 "{malformed} of {total} lines are no entries, so this is not a Ding word list. The first: {first}"
             ),
-            Self::Read(why) => write!(f, "The word list could not be read: {why}"),
+            Self::Read(why) => write!(f, "Could not read the word list: {why}"),
             Self::SourceGone(message) => f.write_str(message),
             Self::Full => write!(f, "The dictionary store is full"),
-            Self::Database(why) => write!(f, "The dictionary store refused a statement: {why}"),
+            Self::Database(why) => write!(f, "Could not store the dictionary: {why}"),
         }
     }
 }

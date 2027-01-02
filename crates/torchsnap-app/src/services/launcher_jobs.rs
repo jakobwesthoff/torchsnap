@@ -162,7 +162,9 @@ impl LauncherJobs {
                     gadget:% = gadget, entry:% = item, reason:% = Chain(&failure); "Could not run an action of {item}: {}",
                     Chain(&failure)
                 );
-                Err(SharedError::from(failure))
+                Err(SharedError::from(
+                    anyhow::Error::new(failure).context("Could not run the action"),
+                ))
             })
         })
     }

@@ -225,7 +225,7 @@ fn a_panel_that_fails_records_why_no_file_came() {
 
     assert_eq!(
         failure().as_deref(),
-        Some("The file cannot be imported: no display")
+        Some("Could not import the file: no display")
     );
     assert_eq!(job_status(), None);
 }
@@ -519,7 +519,11 @@ fn a_connection_that_fails_fails_the_download_with_the_reason() {
         Err(http::HttpError::TimedOut),
     ));
     finish_tasks(&mut gadget);
-    assert!(failure().expect("recorded").contains("The download failed"));
+    assert!(
+        failure()
+            .expect("recorded")
+            .contains("Could not download the word list")
+    );
     assert_eq!(status().activity, Activity::Idle);
 }
 

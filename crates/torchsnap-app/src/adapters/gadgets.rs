@@ -14,14 +14,14 @@ use torchsnap_gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId, Manifest};
 use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_gadget_services::host_api::gadget_contract::{GadgetMessage, PrefixClaim};
+use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 
 use crate::adapters::launcher::open_core_view;
 use crate::bridge::pump;
 use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
-use crate::ports::gadgets::{GadgetDescription, GadgetsPort, NO_ANSWER, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewSink};
 use crate::services::gadget_icon;
 use torchsnap_gadget_ui::Surface;
@@ -126,7 +126,7 @@ impl GadgetsPort for CoreGadgets {
     }
 
     fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError> {
-        self.host.retry_enable(id).map_err(start_failure)
+        self.host.retry_enable(id).map_err(whole_text)
     }
 
     fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>> {
@@ -134,7 +134,7 @@ impl GadgetsPort for CoreGadgets {
     }
 
     fn stats(&self, id: &GadgetId, item: &str) -> Result<StatsTree, PortError> {
-        self.host.stats(id, item).map_err(answer_failure)
+        self.host.stats(id, item).map_err(whole_text)
     }
 
     fn settings_action(
@@ -145,7 +145,7 @@ impl GadgetsPort for CoreGadgets {
     ) -> Result<(), PortError> {
         self.host
             .settings_action(id, item, Some(activation.stamp()))
-            .map_err(action_failure)
+            .map_err(whole_text)
     }
 
     fn open_settings_view(
@@ -167,23 +167,10 @@ impl GadgetsPort for CoreGadgets {
     }
 }
 
-/// The enable that did not start the gadget.
-fn start_failure(error: anyhow::Error) -> PortError {
-    PortError::caused_by("The gadget did not start", error)
-}
-
-/// A gadget call that ended in an error.
-fn answer_failure(error: anyhow::Error) -> PortError {
-    PortError::caused_by(NO_ANSWER, error)
-}
-
-/// A settings action that failed. What the gadget says about it stands
-/// alone on the page.
-fn action_failure(error: anyhow::Error) -> PortError {
-    match error.downcast::<GadgetMessage>() {
-        Ok(message) => PortError::new(message.0),
-        Err(error) => answer_failure(error),
-    }
+/// The failure of a call of the host, which words its errors as sentences
+/// for the user. The page shows the whole chain without a heading.
+fn whole_text(error: anyhow::Error) -> PortError {
+    PortError::new(format!("{error:#}"))
 }
 
 #[cfg(test)]

@@ -83,6 +83,9 @@ pub struct WasmGadgetBridge {
     migration_notices: MigrationNotices,
 }
 
+/// What the user reads of a call that finds no running instance.
+const NOT_RUNNING: &str = "The gadget is not running";
+
 /// How long a guest call has held the store when the host stops waiting
 /// behind it.
 #[derive(Clone, Copy)]
@@ -408,44 +411,46 @@ impl WasmGadgetBridge {
     }
 
     /// Runs `event` alone in a `gadget-events` call on the gadget's lane and
-    /// waits for its answer. `call` names the entry point in the errors.
-    ///
-    /// The lane answers a failed call with its text only. A call that
-    /// crashed the instance has set `crashed` by then, and its text is the
-    /// one line the footer shows. Anything else is the gadget's own error.
+    /// waits for its answer. `call` names the entry point in the log, and
+    /// `attempt` says what the call is for, as in [`Self::lane_failure`].
     fn run_alone(
         &self,
         call: &str,
+        attempt: &str,
         event: Event,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<GuestUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
-            anyhow::bail!("{call}() called on disabled gadget");
+            anyhow::bail!(NOT_RUNNING);
         };
         let queued = Queued { event, stamp };
         lane.run_awaited(queued, instance.answer_wait())
-            .map_err(|error| self.lane_failure(call, error))
+            .map_err(|error| self.lane_failure(attempt, error))
     }
 
-    /// What the caller of a lane job reads when the job failed.
-    fn lane_failure(&self, call: &str, error: LaneError) -> anyhow::Error {
+    /// The sentence the user reads when a lane job failed. `attempt` is what
+    /// the job was for and completes "Could not ...", such as
+    /// `run the action`.
+    ///
+    /// The lane answers a failed job with its text only. A job that crashed
+    /// the instance has set `crashed` by then.
+    fn lane_failure(&self, attempt: &str, error: LaneError) -> anyhow::Error {
+        let crashed = self.slot.crashed.load(Ordering::Relaxed);
         match error {
-            LaneError::Failed(message) if self.slot.crashed.load(Ordering::Relaxed) => {
-                anyhow::anyhow!(message)
+            LaneError::Failed(message) if crashed => {
+                anyhow::anyhow!("The gadget stopped working: {message}")
             }
-            LaneError::Failed(message) => {
-                anyhow::anyhow!("gadget {call}() returned error: {message}")
-            }
-            LaneError::Closed if self.slot.crashed.load(Ordering::Relaxed) => {
-                anyhow::anyhow!("the gadget stopped")
-            }
-            LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
-            LaneError::NotStarted => anyhow::anyhow!("the gadget did not answer in time"),
+            LaneError::Failed(message) => anyhow::anyhow!("Could not {attempt}: {message}"),
+            LaneError::Closed if crashed => anyhow::anyhow!("The gadget stopped working"),
+            LaneError::Closed => anyhow::anyhow!("The gadget was turned off"),
+            LaneError::NotStarted => anyhow::anyhow!("The gadget did not answer in time"),
             // The call goes on, and its answer still reaches the launcher as
             // a background call's would.
-            LaneError::NoAnswer => anyhow::anyhow!("the gadget is still working on it"),
-            LaneError::Panicked => anyhow::anyhow!("the gadget's call failed in the host"),
+            LaneError::NoAnswer => anyhow::anyhow!("The gadget is still working on it"),
+            LaneError::Panicked => {
+                anyhow::anyhow!("Could not {attempt}: the gadget's call failed in the host")
+            }
         }
     }
 
@@ -535,11 +540,11 @@ impl Gadget for WasmGadgetBridge {
     fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled("stats()");
-            anyhow::bail!("stats() called on disabled gadget");
+            anyhow::bail!(NOT_RUNNING);
         };
         let tree = lane
             .run_stats(item, instance.answer_wait())
-            .map_err(|error| self.lane_failure("stats", error))?;
+            .map_err(|error| self.lane_failure("read the statistics", error))?;
         Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
     }
 
@@ -550,6 +555,7 @@ impl Gadget for WasmGadgetBridge {
     ) -> anyhow::Result<ActionOutcome> {
         let update = self.run_alone(
             "settings_action",
+            "run the action",
             Event::SettingsAction(item.to_owned()),
             stamp,
         )?;
@@ -599,6 +605,7 @@ impl Gadget for WasmGadgetBridge {
     ) -> anyhow::Result<ActionOutcome> {
         let update = self.run_alone(
             "handle_shortcut",
+            "run the shortcut",
             Event::Shortcut(shortcut_id.to_owned()),
             stamp,
         )?;
@@ -656,7 +663,12 @@ impl Gadget for WasmGadgetBridge {
         command: &str,
         stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<ActionOutcome> {
-        let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
+        let update = self.run_alone(
+            "execute",
+            "run the action",
+            Event::Action(command.to_owned()),
+            stamp,
+        )?;
         Ok(outcome_of(
             update.update.effects,
             &self.slot.console,

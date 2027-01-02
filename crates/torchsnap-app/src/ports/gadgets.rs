@@ -47,7 +47,7 @@ pub struct GadgetDescription {
     pub settings_page: Option<SettingsPage>,
 }
 
-/// The sentence for a call into a gadget that failed, above its reason.
+/// The sentence for a call into a gadget that was lost on its way.
 pub const NO_ANSWER: &str = "The gadget did not answer";
 
 pub trait GadgetsPort: Send + Sync + 'static {

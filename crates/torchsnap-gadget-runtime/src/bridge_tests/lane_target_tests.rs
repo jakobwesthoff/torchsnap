@@ -102,7 +102,7 @@ fn a_view_call_the_gadget_answers_with_an_error_is_the_sessions_error() {
 }
 
 #[test]
-fn a_stats_call_that_traps_is_the_error_text_and_reaches_the_slot() {
+fn a_stats_call_that_traps_answers_with_the_trap_and_the_slot_hears_which_call_it_was() {
     let rig = target_rig("trapping-calls-gadget", true);
     let instance = rig.bridge.current_instance().expect("enabled");
     instance
@@ -114,11 +114,11 @@ fn a_stats_call_that_traps_is_the_error_text_and_reaches_the_slot() {
     let Err(text) = answer else {
         panic!("the poisoned store cannot answer");
     };
+    assert_eq!(text, "wasm trap: cannot enter component instance");
     assert_eq!(
-        text,
-        "call the gadget's stats(): wasm trap: cannot enter component instance"
+        rig.failures(),
+        ["call the gadget's stats(): wasm trap: cannot enter component instance"]
     );
-    assert_eq!(rig.failures(), [text], "the slot heard of the failure");
 }
 
 #[test]

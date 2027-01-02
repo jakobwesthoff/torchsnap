@@ -40,15 +40,14 @@ use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
 
 use super::{Message, PageView, Pos, note_under, selected_as};
+use crate::components::gadget_view::failures;
 use crate::components::gadget_view::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::components::gadget_view::owner::{
     FramePictures, IconPictures, Selection, ViewHandler, ViewOwner,
 };
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::GadgetsPort;
-use crate::ports::launcher::{
-    EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
-};
+use crate::ports::launcher::{OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree};
 use crate::services::interaction::InteractionCounter;
 use crate::services::unseen_messages;
 
@@ -86,7 +85,6 @@ pub fn keys() -> KeyTable {
 
 /// One view item's session and what the page shows of it.
 pub(super) struct ViewBlock {
-    view: String,
     /// `None` after the view failed to open or ended. Dropping it ends the
     /// session.
     session: Option<Box<dyn ViewHandle>>,
@@ -172,7 +170,6 @@ impl PageView {
             }),
         );
         let mut block = ViewBlock {
-            view,
             session: None,
             tree: None,
             keyboard: ViewKeyboard::new(0),
@@ -200,7 +197,9 @@ impl PageView {
             }
             Err(refused) => {
                 block.awaits_start = refused == OpenRefused::Closed;
-                block.error = refusal_text(&block.view, &refused);
+                // A gadget that does not run is nothing to report here: it is
+                // starting, or the page's banner says why it failed.
+                block.error = (!block.awaits_start).then(|| failures::not_opened(&refused));
             }
         }
         self.views.insert(pos, block);
@@ -248,8 +247,11 @@ impl PageView {
                     block.tree = Some((version, tree));
                     block.error = None;
                 }
-                if let Some(reason) = refused.or(failed) {
-                    block.error = Some(reason);
+                if let Some(sentence) = refused
+                    .map(failures::not_shown)
+                    .or(failed.map(failures::not_updated))
+                {
+                    block.error = Some(sentence);
                 }
                 let first = effects
                     .iter()
@@ -270,25 +272,19 @@ impl PageView {
             }
             ViewMessage::Failed { reason, .. } => {
                 block.session = None;
-                block.error = Some(reason);
+                block.error = Some(failures::not_opened(reason));
             }
             ViewMessage::Ended { reason, .. } => {
                 block.session = None;
-                match reason {
-                    EndReason::Crashed => {
-                        block.error = Some("The gadget stopped working.".to_owned());
-                    }
+                if let Some(sentence) = failures::ended(reason) {
+                    block.error = Some(sentence.to_owned());
+                } else {
                     // The page can open a view just before the host stops
                     // the gadget's run, so the item waits for the next one.
-                    EndReason::Disabled => {
-                        block.awaits_start = true;
-                        // The next run may have started before this message
-                        // arrived.
-                        self.sync_views(cx);
-                    }
-                    EndReason::Failed => {
-                        block.error = Some("The view could not continue.".to_owned());
-                    }
+                    block.awaits_start = true;
+                    // The next run may have started before this message
+                    // arrived.
+                    self.sync_views(cx);
                 }
             }
         }
@@ -481,19 +477,6 @@ impl PageView {
             ));
         }
         elements
-    }
-}
-
-/// What a refusal to open a view tells the page. A gadget that does not run
-/// is nothing to report here: it is starting, or the page's banner says why
-/// it failed.
-fn refusal_text(view: &str, refused: &OpenRefused) -> Option<String> {
-    match refused {
-        OpenRefused::NoSuchView(_) => Some(format!("The gadget has no view \"{view}\".")),
-        OpenRefused::Closed => None,
-        OpenRefused::AlreadyOpen | OpenRefused::TooMany { .. } => {
-            Some("The gadget has too many views open.".to_owned())
-        }
     }
 }
 

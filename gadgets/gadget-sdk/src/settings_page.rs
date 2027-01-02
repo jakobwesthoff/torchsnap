@@ -50,7 +50,7 @@ impl StatsReply {
     /// the answer of `Gadget::stats`'s default, for a gadget's own
     /// fall-through arm to share.
     pub fn unknown_item(item: &str) -> Result<Self, String> {
-        Err(format!("gadget has no statistics: {item}"))
+        Err(format!("the gadget has no statistics \"{item}\""))
     }
 
     /// The reply as the tree the host reads: the rows as facts in rows,

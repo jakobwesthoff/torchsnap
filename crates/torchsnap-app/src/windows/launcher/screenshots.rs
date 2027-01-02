@@ -2060,7 +2060,9 @@ fn launcher_crash_notice_more() {
 }
 
 fn gadget_message() -> super::FooterLine {
-    super::FooterLine::Error("Calculator: the lookup of the exchange rates failed".into())
+    super::FooterLine::Error(
+        "Calculator: Could not look up the exchange rates: the request timed out".into(),
+    )
 }
 
 fn changed_row_notice() -> super::FooterLine {

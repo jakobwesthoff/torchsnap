@@ -6,7 +6,7 @@
 
 use super::super::*;
 use super::support::*;
-use crate::ports::launcher::SessionId;
+use crate::ports::launcher::{EndReason, SessionId};
 use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
@@ -120,7 +120,7 @@ fn a_view_the_host_does_not_open_says_so_and_shows_no_view(cx: &mut TestAppConte
         assert!(launcher.view.is_none());
         assert_eq!(
             launcher.footer_text().as_deref(),
-            Some("calculator: the view could not open")
+            Some("calculator: Could not open the view: the gadget is not running")
         );
     });
 }
@@ -323,7 +323,7 @@ fn a_refused_tree_keeps_the_last_good_tree_with_the_error_line(cx: &mut TestAppC
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(
             launcher.view.as_ref().and_then(OpenedView::trouble_line),
-            Some("calculator: too deep")
+            Some("calculator: Could not show the view: too deep")
         );
     });
 }
@@ -371,7 +371,7 @@ fn a_failed_call_keeps_the_view_and_names_the_gadget_in_the_footer(cx: &mut Test
     assert_eq!(shown_keys(&launcher, cx), Some(vec!["milk".to_owned()]));
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
-        Some("calculator: no history".to_owned())
+        Some("calculator: Could not update the view: no history".to_owned())
     );
 }
 
@@ -394,7 +394,7 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
         assert!(launcher.view.is_none());
         assert_eq!(
             launcher.footer_text().as_deref(),
-            Some("calculator: no history")
+            Some("calculator: Could not open the view: no history")
         );
         assert_eq!(
             launcher.input.read(cx).text().to_string(),
@@ -402,19 +402,6 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
             "the text stays"
         );
     });
-}
-
-#[test]
-fn an_ended_session_says_what_happened_unless_the_user_did_it() {
-    assert_eq!(
-        end_line(EndReason::Crashed, "Calculator").as_deref(),
-        Some("Calculator stopped working")
-    );
-    assert_eq!(end_line(EndReason::Disabled, "Calculator"), None);
-    assert_eq!(
-        end_line(EndReason::Failed, "Calculator").as_deref(),
-        Some("Calculator: could not continue")
-    );
 }
 
 #[gpui::test]
@@ -439,7 +426,7 @@ fn an_ended_prefix_view_leaves_the_text_and_shows_the_plain_list_for_it(cx: &mut
         assert_eq!(launcher.input.read(cx).text().to_string(), "=2");
         assert_eq!(
             launcher.footer_text().as_deref(),
-            Some("calculator: could not continue")
+            Some("calculator: Could not continue the view")
         );
     });
     assert_eq!(port.searches(), ["=2"], "searched without routing again");

@@ -124,8 +124,9 @@ impl Gadget for TemplateGadget {
         match event {
             // An action the user ran on one of the gadget's rows.
             // `Cmd::dismiss()` hides the launcher; a failed action
-            // answers with `Cmd::fail(text)`, which the
-            // launcher shows as the action's error.
+            // answers with `Cmd::fail(text)`, a sentence that says what
+            // did not work and why. The launcher shows it behind the
+            // entry's title.
             GadgetEvent::Msg(Command::Demo) => {
                 info!("Ran the demo entry");
                 Cmd::dismiss()
@@ -135,7 +136,7 @@ impl Gadget for TemplateGadget {
                 let db = sql_storage::connection();
                 match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
                     Ok(_) => Cmd::none(),
-                    Err(e) => Cmd::fail(format!("add a row: {e}")),
+                    Err(e) => Cmd::fail(format!("Could not add a row: {e}")),
                 }
             }
 
@@ -190,7 +191,9 @@ impl Gadget for TemplateGadget {
             // id is unknown.
             GadgetEvent::SettingsAction(action) => {
                 warn!(action = action.as_str(); "Ignored a settings action the template does not declare: {action}");
-                Cmd::fail(format!("unknown settings action: {action}"))
+                Cmd::fail(format!(
+                    "Could not run the action: the gadget declares no action {action}"
+                ))
             }
 
             _ => Cmd::none(),

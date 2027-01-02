@@ -399,7 +399,7 @@ fn a_shown_entry_that_cannot_be_loaded_again_says_so_and_stays() {
         panic!("one message, got {:?}", cmd.effects());
     };
     let effect = format!("{effect:?}");
-    assert!(effect.contains("Loading the entry failed: "), "{effect}");
+    assert!(effect.contains("Could not load the entry: "), "{effect}");
     assert!(effect.contains("injected"), "{effect}");
     assert_eq!(detail(&session), shown);
 }
@@ -687,7 +687,7 @@ fn a_selection_that_cannot_be_loaded_says_so_and_shows_no_detail() {
             panic!("one message at statement {passes}, got {:?}", cmd.effects());
         };
         let effect = format!("{effect:?}");
-        assert!(effect.contains("Loading the entry failed: "), "{effect}");
+        assert!(effect.contains("Could not load the entry: "), "{effect}");
         assert!(effect.contains("injected"), "{effect}");
         assert_eq!(detail(&session), None);
     }

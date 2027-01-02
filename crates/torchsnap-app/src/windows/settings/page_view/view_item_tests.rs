@@ -163,6 +163,16 @@ fn rig(items: Vec<Item>, cx: &mut TestAppContext) -> Rig {
 }
 
 impl Rig {
+    /// The failure under the first item.
+    fn view_error(&self) -> Option<String> {
+        let page = self
+            .root
+            .read_with(&self.cx, |root, _| root.page.clone())
+            .expect("the window is open")
+            .expect("the page is set");
+        page.read_with(&self.cx, |page, _| page.views.get(&(0, 0))?.error.clone())
+    }
+
     /// What the page shows of a view the host sent `message` for.
     fn send(&mut self, view: &str, message: ViewMessage) {
         self.host.send_to_settings_view(view, message);
@@ -466,7 +476,10 @@ fn a_view_the_gadget_does_not_have_says_so_under_the_item(cx: &mut TestAppContex
             .get(&(0, 0))
             .and_then(|block| block.error.clone())
     });
-    assert_eq!(error.as_deref(), Some("The gadget has no view \"recent\"."));
+    assert_eq!(
+        error.as_deref(),
+        Some("Could not open the view: the gadget has no view `recent`")
+    );
     assert!(visual.debug_bounds("view-error-0-0").is_some());
 }
 
@@ -537,6 +550,50 @@ fn a_refused_tree_keeps_the_last_good_one_and_says_why(cx: &mut TestAppContext) 
 
     rig.send("recent", update(session.id, 2, Some(tools())));
     assert!(!rig.has("view-error-0-0"), "a good tree clears it");
+}
+
+#[gpui::test]
+fn each_failure_of_a_view_is_a_sentence_under_the_item(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+    let mut failed = update(session, 1, None);
+    if let ViewMessage::Update { failed, .. } = &mut failed {
+        *failed = Some("the gadget is not started".into());
+    }
+    let refused = update_with(session, 1, None, Some("too deep"), Vec::new());
+    let ended = ViewMessage::Ended {
+        session,
+        reason: EndReason::Crashed,
+    };
+
+    for (message, sentence) in [
+        (
+            failed,
+            "Could not update the view: the gadget is not started",
+        ),
+        (refused, "Could not show the view: too deep"),
+        (ended, "The gadget stopped working"),
+    ] {
+        rig.send("recent", message);
+        assert_eq!(rig.view_error().as_deref(), Some(sentence));
+    }
+}
+
+#[gpui::test]
+fn a_view_whose_open_fails_says_why_under_the_item(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+    rig.send(
+        "recent",
+        ViewMessage::Failed {
+            session,
+            reason: "no history".into(),
+        },
+    );
+    assert_eq!(
+        rig.view_error().as_deref(),
+        Some("Could not open the view: no history")
+    );
 }
 
 #[gpui::test]

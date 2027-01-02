@@ -61,7 +61,7 @@ impl Gadget for HelloWorld {
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("copy to clipboard: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the name: {error}")),
             },
             _ => Cmd::none(),
         }
@@ -152,7 +152,7 @@ impl View for EchoView {
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("copy to clipboard: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the text: {error}")),
             },
             // A second fetch under the same key replaces the first.
             Event::Msg(EchoMsg::Fetch) => {

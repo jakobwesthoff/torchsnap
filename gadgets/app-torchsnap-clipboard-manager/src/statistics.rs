@@ -103,7 +103,7 @@ fn shown(gadget: &ClipboardGadget) -> Shown {
     }
     match history::statistics(&sql_storage::connection()) {
         Ok(statistics) => Shown::Statistics(statistics),
-        Err(error) => Shown::Failed(format!("Reading the statistics failed: {error}")),
+        Err(error) => Shown::Failed(format!("Could not read the statistics: {error}")),
     }
 }
 

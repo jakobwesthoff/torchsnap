@@ -107,7 +107,7 @@ impl View for DictView {
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("copy to clipboard: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the text: {error}")),
             },
             Event::Msg(ViewMsg::OpenSettings) => Cmd::open_settings(),
             Event::Msg(ViewMsg::StatusChanged) => {

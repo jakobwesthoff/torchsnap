@@ -8,7 +8,6 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use serde_json::json;
-use torchsnap_base::error::SharedError;
 
 use super::*;
 use crate::ports::settings::SettingsPort;
@@ -401,7 +400,7 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
     let rig = rig(&[], cx);
     rig.gadgets.script_retry(
         "nonexistent",
-        Err(PortError::new("unknown gadget source: nonexistent")),
+        Err(PortError::new("There is no gadget with the id nonexistent")),
         None,
     );
     rig.model
@@ -412,7 +411,7 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
         rig.model.read_with(cx, |model, _| model
             .enable_failure(&gid("nonexistent"))
             .map(str::to_owned)),
-        Some("unknown gadget source: nonexistent".to_owned())
+        Some("There is no gadget with the id nonexistent".to_owned())
     );
 }
 
@@ -421,7 +420,7 @@ fn the_error_of_a_retry_joins_the_notice_and_goes_with_the_next_status(cx: &mut 
     let rig = rig(&[], cx);
     rig.gadgets.script_retry(
         "nonexistent",
-        Err(PortError::new("unknown gadget source: nonexistent")),
+        Err(PortError::new("There is no gadget with the id nonexistent")),
         None,
     );
     rig.model
@@ -498,7 +497,7 @@ async fn an_action_call_reaches_the_gadget_and_says_that_it_worked(cx: &mut Test
 #[gpui::test]
 async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let failure = PortError::caused_by("The gadget did not answer", SharedError::msg("no network"));
+    let failure = PortError::new("Could not run the action: no network");
     rig.gadgets.script_action(
         "app-torchsnap-launcher",
         "settings_refresh",

@@ -153,6 +153,9 @@ impl From<torchsnap::gadget::ui_types::ExtensionArg> for torchsnap_gadget_ui::Ex
     }
 }
 
+/// What the user reads when a gadget failed without a text.
+const NO_MESSAGE: &str = "The gadget did not say what went wrong";
+
 impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
     fn from(effect: torchsnap::gadget::ui_types::Effect) -> Self {
         use torchsnap::gadget::ui_types::Effect as Wit;
@@ -170,6 +173,7 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
                 Self::OpenView(view)
             }
             Wit::OpenSettings => Self::OpenSettings,
+            Wit::Fail(text) if text.trim().is_empty() => Self::Fail(NO_MESSAGE.to_owned()),
             Wit::Fail(text) => Self::Fail(text),
             Wit::SetQuery(text) => Self::SetQuery(text),
             Wit::Select(target) => Self::Select(torchsnap_gadget_ui::SelectTarget {

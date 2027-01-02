@@ -179,11 +179,11 @@ fn an_open_or_a_reveal_that_fails_says_why() {
     for (message, start) in [
         (
             Msg::Open("a1".to_owned()),
-            "Opening the application failed: ",
+            "Could not open the application: ",
         ),
         (
             Msg::Reveal("/apps/Notes".to_owned()),
-            "Revealing the application failed: ",
+            "Could not reveal the application: ",
         ),
     ] {
         let ran = run(&mut gadget, message);
@@ -251,7 +251,7 @@ fn a_failed_list_shows_on_the_card_until_one_succeeds() {
     assert_eq!(
         failed.effects(),
         [Effect::ReportProblem(
-            "Listing the applications failed: no folders".to_owned()
+            "Could not list the applications: no folders".to_owned()
         )]
     );
     assert_eq!(titles(&gadget), ["Notes"]);

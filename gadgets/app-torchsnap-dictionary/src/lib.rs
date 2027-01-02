@@ -87,7 +87,9 @@ impl Gadget for Dictionary {
                 "download" => start_download(),
                 "import" => self.start_pick(),
                 "remove" => remove(),
-                other => Cmd::fail(format!("unknown settings action: {other}")),
+                other => Cmd::fail(format!(
+                    "Could not run the action: the gadget declares no action {other}"
+                )),
             },
             GadgetEvent::Msg(Msg::Retry) => {
                 let source = read_status(&sql_storage::connection())

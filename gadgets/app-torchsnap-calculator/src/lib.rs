@@ -102,7 +102,7 @@ impl Gadget for CalculatorGadget {
         match event {
             GadgetEvent::Msg(Command::Copy(calculation)) => match copy_method(&calculation) {
                 Ok(()) => Cmd::dismiss(),
-                Err(failure) => Cmd::fail(failure),
+                Err(failure) => Cmd::fail(format!("Could not copy the result: {failure}")),
             },
             // The host writes `=` and the expression into the field, as
             // if typed, and opens the calculator view on it.
@@ -131,13 +131,15 @@ impl Gadget for CalculatorGadget {
                         notify::<CalcView>(&CalcMsg::HistoryChanged);
                         Cmd::none()
                     }
-                    Err(failure) => Cmd::fail(failure),
+                    Err(failure) => Cmd::fail(format!("Could not clear the history: {failure}")),
                 },
                 other => {
                     warn!(
                         action = other; "Ignored a settings action the gadget does not declare: {other}"
                     );
-                    Cmd::fail(format!("unknown settings action: {other}"))
+                    Cmd::fail(format!(
+                        "Could not run the action: the gadget declares no action {other}"
+                    ))
                 }
             },
             _ => Cmd::none(),
@@ -211,7 +213,7 @@ fn copy_method(calculation: &Calculation) -> Result<(), String> {
         &[clipboard::ClipItem::text(&calculation.result)],
         clipboard::WriteMarks::default(),
     )
-    .map_err(|e| format!("copy to clipboard: {e}"))?;
+    .map_err(|e| e.to_string())?;
 
     // The copy has already happened, so a failing history write
     // is logged instead of reported: the action would otherwise

@@ -13,7 +13,6 @@ use crate::bridge::call::BlockingPool;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::windows::settings::page_view::PageSource as _;
-use anyhow::Context as _;
 use gpui::{AppContext as _, Entity};
 
 fn manifest(id: &str, name: &str) -> Manifest {
@@ -191,31 +190,6 @@ fn an_emoji_icon_has_no_image_file() {
 }
 
 #[test]
-fn a_gadget_that_did_not_start_shows_its_sentence_and_the_whole_chain() {
-    let error = Err::<(), _>(std::io::Error::other("no such file"))
-        .context("read the component")
-        .context("instantiate the gadget")
-        .expect_err("the chain fails");
-
-    assert_eq!(
-        start_failure(error).to_string(),
-        "The gadget did not start: instantiate the gadget: read the component: no such file"
-    );
-}
-
-#[test]
-fn a_gadget_call_that_failed_shows_its_sentence_and_the_whole_chain() {
-    let error = Err::<(), _>(std::io::Error::other("no such method"))
-        .context("call the gadget")
-        .expect_err("the call fails");
-
-    assert_eq!(
-        answer_failure(error).to_string(),
-        "The gadget did not answer: call the gadget: no such method"
-    );
-}
-
-#[test]
 fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
@@ -268,7 +242,9 @@ impl Gadget for ProbeGadget {
         use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
         use torchsnap_ui_kit::text::Line;
         match item {
-            "fail" => Err(anyhow::anyhow!("the disk is gone")),
+            "fail" => Err(anyhow::anyhow!(
+                "Could not read the statistics: the disk is gone"
+            )),
             "panic" => panic!("the gadget broke"),
             _ => {
                 let tree = facts::<String>(Facts {
@@ -293,7 +269,9 @@ impl Gadget for ProbeGadget {
     ) -> anyhow::Result<ActionOutcome> {
         match item {
             "stamp" => Ok(saying(format!("{:?}", stamp.map(|stamp| stamp.value)))),
-            "fail" => Err(anyhow::anyhow!("the cache is locked")),
+            "fail" => Err(anyhow::anyhow!(
+                "Could not run the action: the cache is locked"
+            )),
             "panic" => panic!("the gadget broke"),
             "quiet" => Ok(ActionOutcome::none()),
             _ => Ok(saying(format!("{item} done"))),
@@ -474,7 +452,7 @@ fn a_statistics_item_gives_its_rows() {
 }
 
 #[test]
-fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
+fn a_statistics_item_that_fails_shows_the_hosts_sentence() {
     let fixture = host_fixture();
 
     let error = fixture
@@ -484,12 +462,12 @@ fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
 
     assert_eq!(
         error.to_string(),
-        "The gadget did not answer: the disk is gone"
+        "Could not read the statistics: the disk is gone"
     );
 }
 
 #[test]
-fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
+fn a_statistics_item_of_a_gadget_the_host_lacks_says_so() {
     let fixture = host_fixture();
 
     let error = fixture
@@ -497,10 +475,19 @@ fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
         .stats(&gid("absent"), "totals")
         .expect_err("no gadget answers");
 
-    assert_eq!(
-        error.to_string(),
-        "The gadget did not answer: unknown gadget source: absent"
-    );
+    assert_eq!(error.to_string(), "There is no gadget with the id absent");
+}
+
+#[test]
+fn a_retry_of_a_gadget_the_host_lacks_says_so() {
+    let fixture = host_fixture();
+
+    let error = fixture
+        .port
+        .retry_enable(&gid("absent"))
+        .expect_err("no gadget starts");
+
+    assert_eq!(error.to_string(), "There is no gadget with the id absent");
 }
 
 /// The click on an action's button.
@@ -537,7 +524,7 @@ fn a_settings_action_takes_the_stamp_of_its_click_to_the_gadget() {
 }
 
 #[test]
-fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
+fn a_settings_action_that_fails_shows_the_hosts_sentence() {
     let fixture = host_fixture();
 
     let error = fixture
@@ -547,7 +534,7 @@ fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
 
     assert_eq!(
         error.to_string(),
-        "The gadget did not answer: the cache is locked"
+        "Could not run the action: the cache is locked"
     );
 }
 
@@ -613,7 +600,7 @@ async fn the_page_shows_the_gadgets_own_text_alone_and_a_failed_call_with_its_se
         ("clear", Some("clear done")),
         (
             "fail",
-            Some("The gadget did not answer: the cache is locked"),
+            Some("Could not run the action: the cache is locked"),
         ),
         ("quiet", None),
     ] {

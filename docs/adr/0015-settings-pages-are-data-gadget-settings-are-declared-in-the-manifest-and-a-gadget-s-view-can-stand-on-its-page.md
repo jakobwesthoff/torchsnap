@@ -18,6 +18,8 @@ Amended by [123. Run every gadget as a WASM component](0123-run-every-gadget-as-
 
 Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the effect is called `fail`, and the host judges the effects of a settings action.
 
+Amended by [145. Tell the user what did not work and why in one sentence](0145-tell-the-user-what-did-not-work-and-why-in-one-sentence.md): a blank text becomes "The gadget did not say what went wrong", and a failed call reads as a sentence with its reason.
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

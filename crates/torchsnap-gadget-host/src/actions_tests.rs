@@ -244,8 +244,8 @@ fn a_failed_action_writes_one_warning_with_the_entry_the_slot_and_the_reason() {
 #[test]
 fn an_action_of_a_gadget_that_is_off_or_unknown_writes_one_warning() {
     for (registered, reason) in [
-        ("gadget-a", "gadget `gadget-a` is disabled"),
-        ("other", "unknown gadget source: gadget-a"),
+        ("gadget-a", "The gadget is turned off"),
+        ("other", "There is no gadget with the id gadget-a"),
     ] {
         let mut fixture = fixture();
         fixture.add_gadget(Arc::new(MockGadget::new(registered)));

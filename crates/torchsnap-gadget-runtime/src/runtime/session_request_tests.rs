@@ -362,7 +362,7 @@ fn a_panicking_task_traps_the_call_and_reaches_the_slots_crash_path() {
     else {
         unreachable!("matched above");
     };
-    assert!(text.contains("ui.update"), "{text}");
+    assert_eq!(text, "wasm trap: wasm `unreachable` instruction executed");
     let failures = rig.links.failures.lock().expect("never poisoned").clone();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(failures[0].contains("ui.update"), "{failures:?}");

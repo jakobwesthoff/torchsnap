@@ -119,7 +119,7 @@ fn a_command_that_fails_says_why_and_keeps_the_launcher() {
     assert_eq!(
         cmd.effects(),
         [Effect::Fail(
-            "the test switched the app commands to fail".to_owned()
+            "Could not run the command: the test switched the app commands to fail".to_owned()
         )]
     );
 }

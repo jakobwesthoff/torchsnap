@@ -246,6 +246,20 @@ fn extension_records(
 }
 
 #[test]
+fn a_fail_without_a_text_says_that_the_gadget_gave_none() {
+    use torchsnap::gadget::ui_types::Effect as Wit;
+    use torchsnap_gadget_ui::Effect;
+
+    for blank in ["", " \n"] {
+        assert_eq!(
+            Effect::from(Wit::Fail(blank.into())),
+            Effect::Fail("The gadget did not say what went wrong".into()),
+            "{blank:?}"
+        );
+    }
+}
+
+#[test]
 fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;

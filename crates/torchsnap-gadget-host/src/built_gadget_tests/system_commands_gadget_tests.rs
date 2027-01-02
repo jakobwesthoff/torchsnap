@@ -128,7 +128,7 @@ fn a_failed_action_shows_its_message() {
     assert!(
         asked(
             &running,
-            LauncherRequest::Fail("Sleep failed: the system refused".into())
+            LauncherRequest::Fail("Could not run Sleep: the system refused".into())
         ),
         "{:?}",
         running.services.calls()

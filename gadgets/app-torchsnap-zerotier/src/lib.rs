@@ -371,7 +371,7 @@ impl ZeroTierGadget {
                     torchsnap_gadget_sdk::clipboard::WriteMarks::default(),
                 ) {
                     Ok(()) => Cmd::dismiss(),
-                    Err(e) => Cmd::fail(format!("clipboard write: {e}")),
+                    Err(e) => Cmd::fail(format!("Could not copy the network id: {e}")),
                 }
             }
 
@@ -428,7 +428,7 @@ impl ZeroTierGadget {
     fn change_membership(&mut self, network_id: String, change: Change) -> Cmd<Command> {
         let runtime = &mut self.runtime;
         let Some(client) = runtime.client.clone() else {
-            return Cmd::fail("ZeroTier auth not configured");
+            return Cmd::fail("Could not change the network: no ZeroTier token is configured");
         };
         // A poll that started before the change would deliver the old
         // state as if it were new.

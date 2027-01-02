@@ -27,7 +27,7 @@ fn hints_bar(state: FooterState) -> AnyElement {
 fn the_footer_has_its_fixed_height_in_every_form(cx: &mut TestAppContext) {
     let hints = laid_out_height(cx, || hints_bar(state()));
     let error = laid_out_height(cx, || {
-        FooterLine::Error("Safari failed: no such file".into())
+        FooterLine::Error("Safari: Could not open the application: no such file".into())
             .bar()
             .into_any_element()
     });

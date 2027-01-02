@@ -1420,8 +1420,9 @@ fn guest_returned_error(message: String) -> anyhow::Error {
 /// poisons the store on every such failure, so the instance cannot be
 /// entered again. A gadget's own `Err(string)` answer is not one.
 ///
-/// `Display` is the one line the launcher footer and the copied details
-/// show: the step and the root cause. The wasm backtrace of a trap is the
+/// `Display` is the one line the crash record shows as its cause: the step
+/// and the root cause. A caller that waits for the call gets
+/// [`GuestCallFailed::root_cause`] alone. The wasm backtrace of a trap is the
 /// outermost layer of the wasmtime error and spans several lines, so the
 /// whole error hangs off [`GuestCallFailed::cause`] and not off `source()`,
 /// which anyhow's `{:#}` would print.
@@ -1436,6 +1437,12 @@ pub struct GuestCallFailed {
 }
 
 impl GuestCallFailed {
+    /// Why the call failed, without the step: the trap, the bound the call
+    /// hit, or the error of a host import.
+    pub fn root_cause(&self) -> &str {
+        &self.root_cause
+    }
+
     /// The wasm trap behind the failure; `None` when the failure came from
     /// a host import or from lowering or lifting a value.
     pub fn trap(&self) -> Option<wasmtime::Trap> {
@@ -1462,10 +1469,10 @@ pub fn is_guest_call_failure(error: &anyhow::Error) -> bool {
 }
 
 /// Turn the error of a failed guest call into a [`GuestCallFailed`]. Its
-/// `Display` is `step` and the root cause, one line for the launcher
-/// footer and the copied details. The whole chain, backtrace included,
-/// also goes to the call's console record as the field `trap`. The bound
-/// the call hit is the root cause when it hit one.
+/// `Display` is `step` and the root cause, one line for the crash record.
+/// The whole chain, backtrace included, also goes to the call's console
+/// record as the field `trap`. The bound the call hit is the root cause when
+/// it hit one.
 fn trapped_because(
     op: &Operation,
     step: &'static str,

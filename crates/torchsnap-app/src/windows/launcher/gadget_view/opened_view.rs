@@ -35,6 +35,7 @@ use torchsnap_ui_kit::{Primitive, path};
 
 use super::excerpts::CollectionAsks;
 use super::stack::{OpenOrigin, RequestedView};
+use crate::components::gadget_view::failures;
 use crate::components::gadget_view::keyboard::ViewKeyboard;
 use crate::components::gadget_view::owner;
 use crate::components::gadget_view::owner::ImageRequest;
@@ -42,8 +43,8 @@ use crate::logging::view_trace::{self, Detail, Step};
 use crate::ports::activation::UserActivation;
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
-    EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
-    ViewInput, ViewMessage, ViewTree,
+    OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages, ViewInput, ViewMessage,
+    ViewTree,
 };
 use crate::services::unseen_messages;
 use crate::shell::registry;
@@ -292,7 +293,7 @@ impl OpenedView {
             self.trouble = None;
         }
         if let Some(reason) = refused {
-            let line = format!("{name}: {reason}");
+            let line = format!("{name}: {}", failures::not_shown(reason));
             let asked = answered.unwrap_or_else(|| self.query.clone());
             self.trouble = Some(if self.tree_query.as_deref() == Some(asked.as_str()) {
                 ViewTrouble::Refused(line)
@@ -300,7 +301,7 @@ impl OpenedView {
                 ViewTrouble::RefusedForNewQuery(line)
             });
         }
-        failed.map(|text| format!("{name}: {text}"))
+        failed.map(|reason| format!("{name}: {}", failures::not_updated(reason)))
     }
 
     /// The tree to draw: the last good one, unless the host refused a tree
@@ -652,17 +653,6 @@ pub(in crate::windows::launcher) fn node_at<'t>(
     find(tree, &path::child("", path::key_of(tree), 0), at)
 }
 
-/// The footer line for a session that ended without the launcher closing
-/// it. A gadget turned off by the user says nothing. A crash says it here,
-/// as the launcher notice reports only the one that turns the gadget off.
-pub(in crate::windows::launcher) fn end_line(reason: EndReason, name: &str) -> Option<String> {
-    match reason {
-        EndReason::Disabled => None,
-        EndReason::Crashed => Some(format!("{name} stopped working")),
-        EndReason::Failed => Some(format!("{name}: could not continue")),
-    }
-}
-
 /// Why a message of a view that is gone reaches nobody.
 const VIEW_CLOSED: &str = "the launcher closed the view";
 
@@ -809,13 +799,7 @@ impl Launcher {
             Err(refused) => {
                 log::warn!(gadget:% = gadget, view:% = view, reason:? = refused; "Could not open the view {view}: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                let line = FooterLine::from_gadget(
-                    &name,
-                    match refused {
-                        OpenRefused::NoSuchView(_) => "this view is not available",
-                        _ => "the view could not open",
-                    },
-                );
+                let line = FooterLine::failure(&name, &failures::not_opened(refused));
                 if rebuild || stacks(&activation) {
                     // The level below shows instead, as for a view that
                     // fails once open.
@@ -1372,7 +1356,7 @@ impl Launcher {
                 // leaves the field its text.
                 self.view = None;
                 let name = gadget_effects::gadget_name(gadget, cx);
-                let line = FooterLine::from_gadget(&name, &reason);
+                let line = FooterLine::failure(&name, &failures::not_opened(reason));
                 if back {
                     // The level the view would have covered, or that a
                     // rebuild could not show, gives way to the one below.
@@ -1384,7 +1368,10 @@ impl Launcher {
                 self.confirm = None;
                 let ended = self.view.take();
                 let name = gadget_effects::gadget_name(gadget, cx);
-                let line = end_line(reason, &name).map(|line| FooterLine::Error(line.into()));
+                // A crash says it here too, as the launcher notice reports
+                // only the one that turns the gadget off.
+                let line =
+                    failures::ended(reason).map(|sentence| FooterLine::failure(&name, sentence));
                 self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
             }
@@ -1435,7 +1422,7 @@ impl Launcher {
             match effect {
                 Effect::Fail(text) => {
                     let name = gadget_effects::gadget_name(gadget, cx);
-                    self.show_footer(FooterLine::from_gadget(&name, &text), cx);
+                    self.show_footer(FooterLine::failure(&name, &text), cx);
                 }
                 // The host allowed `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.

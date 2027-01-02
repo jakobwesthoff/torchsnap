@@ -863,7 +863,7 @@ fn a_stats_call_for_an_item_the_gadget_does_not_know_is_its_error() {
     assert_eq!(
         adapter::gadget_events_stats::<Quiet>(crate::test_support::wire_stats("settings_nope"))
             .expect_err("no statistics"),
-        "gadget has no statistics: settings_nope"
+        "the gadget has no statistics \"settings_nope\""
     );
 }
 

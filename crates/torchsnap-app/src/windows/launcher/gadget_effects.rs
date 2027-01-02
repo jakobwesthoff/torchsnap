@@ -77,7 +77,7 @@ fn show_failure(gadget_id: &GadgetId, text: String, cx: &mut App) {
         unseen_messages::record_messages(gadget_id, [text], "the launcher is hidden");
         return;
     };
-    let line = FooterLine::from_gadget(&name, &text);
+    let line = FooterLine::failure(&name, &text);
     torchsnap_ui::released::ignore_released(
         window.update(cx, |launcher, _, cx| launcher.show_footer(line, cx)),
     );

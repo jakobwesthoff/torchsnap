@@ -179,7 +179,7 @@ pub enum OpenRefused {
     NoSuchView(String),
     #[error("the gadget has a view open in the launcher already")]
     AlreadyOpen,
-    #[error("the gadget has {limit} sessions, the most it may have")]
+    #[error("the gadget has {limit} views open, the most it may have")]
     TooMany { limit: usize },
 }
 

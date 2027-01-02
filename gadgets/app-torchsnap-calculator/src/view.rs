@@ -95,7 +95,7 @@ pub(crate) enum CalcMsg {
 pub(crate) fn copy_from_view(calculation: &Calculation) -> Cmd<CalcMsg> {
     match copy_method(calculation) {
         Ok(()) => Cmd::dismiss(),
-        Err(failure) => Cmd::fail(failure),
+        Err(failure) => Cmd::fail(format!("Could not copy the result: {failure}")),
     }
 }
 
@@ -125,7 +125,7 @@ impl CalcView {
                 self.history = rows.into_iter().map(ShownRow::of).collect();
                 Cmd::none()
             }
-            Err(failure) => Cmd::fail(failure),
+            Err(failure) => Cmd::fail(format!("Could not show the history: {failure}")),
         }
     }
 
@@ -388,7 +388,7 @@ impl View for EntryView {
             Event::Msg(CalcMsg::Remove(id)) => {
                 match delete_history_row(&sql_storage::connection(), &id) {
                     Ok(()) => Cmd::close_view(),
-                    Err(failure) => Cmd::fail(failure),
+                    Err(failure) => Cmd::fail(format!("Could not remove the entry: {failure}")),
                 }
             }
             _ => Cmd::none(),

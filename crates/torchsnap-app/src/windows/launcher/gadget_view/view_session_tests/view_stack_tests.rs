@@ -6,8 +6,7 @@
 
 use super::super::*;
 use super::support::*;
-use crate::ports::launcher::ViewRequest;
-use crate::ports::launcher::{SessionId, UpdateEntry};
+use crate::ports::launcher::{EndReason, SessionId, UpdateEntry, ViewRequest};
 use crate::test_support::ids::gid;
 use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::views::ViewCall;
@@ -471,7 +470,7 @@ fn a_rebuild_that_fails_goes_one_more_level_back_with_the_gadgets_reason(cx: &mu
     assert_eq!(port.searches(), ["a"]);
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
-        Some("calculator: no entry".to_owned())
+        Some("calculator: Could not open the view: no entry".to_owned())
     );
 }
 
@@ -491,7 +490,7 @@ fn a_rebuild_the_host_refuses_goes_one_more_level_back(cx: &mut TestAppContext) 
     assert_eq!(port.searches(), ["a"]);
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
-        Some("calculator: the view could not open".to_owned())
+        Some("calculator: Could not open the view: the gadget is not running".to_owned())
     );
 }
 
@@ -618,7 +617,7 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
         assert!(launcher.stack.is_empty());
         assert_eq!(
             launcher.footer_text().as_deref(),
-            Some("calculator stopped working")
+            Some("calculator: The gadget stopped working")
         );
     });
     assert_eq!(field(&launcher, cx), "a");

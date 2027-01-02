@@ -173,6 +173,6 @@ pub(crate) fn delete_history_row(db: &SqlHandle, id: &str) -> Result<(), String>
         "DELETE FROM calc_history WHERE id = ?",
         &[SqlValue::Text(id.to_owned())],
     )
-    .map_err(|e| format!("remove a history entry: {e}"))?;
+    .map_err(|e| e.to_string())?;
     Ok(())
 }

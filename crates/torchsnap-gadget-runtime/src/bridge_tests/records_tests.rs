@@ -36,14 +36,12 @@ const SEVERAL_EVENTS_TEXT: &str = "action open https://u:pw@h.invalid/p?key=SECR
 // Records of calls
 // =========================================================
 
-/// The launcher footer shows this error as `Display` words it: the
-/// whole chain. A trap gives the footer one line, the step and the
-/// trap itself, which is the `unreachable` instruction a guest
-/// panic executes. The backtrace goes to the console record of the
-/// call. The panic message goes to the guest's stderr and is in
-/// neither.
+/// The error of a trap is one line, the step and the trap itself, which is
+/// the `unreachable` instruction a guest panic executes. The backtrace goes
+/// to the console record of the call. The panic message goes to the guest's
+/// stderr and is in neither.
 #[test]
-fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
+fn a_trap_during_execute_gives_the_error_one_line_and_the_log_the_backtrace() {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -66,9 +64,8 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
         .update(&[act("anything")])
         .expect_err("the fixture's execute traps");
 
-    let footer = format!("{error:#}");
     assert_eq!(
-        footer,
+        format!("{error:#}"),
         "call the gadget's update(): wasm trap: wasm `unreachable` instruction executed"
     );
     let failed = error

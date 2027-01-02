@@ -26,9 +26,10 @@ pub(super) enum FooterLine {
 }
 
 impl FooterLine {
-    /// A gadget's trouble or message, headed by the gadget's `name`.
-    pub(super) fn from_gadget(name: &str, text: &str) -> Self {
-        Self::Error(format!("{name}: {text}").into())
+    /// What failed, as a `sentence` headed by the `name` of the entry or of
+    /// the gadget it belongs to.
+    pub(super) fn failure(name: &str, sentence: &str) -> Self {
+        Self::Error(format!("{name}: {sentence}").into())
     }
 
     pub(super) fn bar(&self) -> HintBar {

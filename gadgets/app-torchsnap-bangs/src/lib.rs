@@ -120,7 +120,7 @@ impl Gadget for BangsGadget {
         match event {
             GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
                 Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::fail(format!("open URL: {e}")),
+                Err(e) => Cmd::fail(format!("Could not open the page: {e}")),
             },
             GadgetEvent::Msg(Command::FaviconReady) => Cmd::rerun_query(),
             GadgetEvent::Msg(Command::Refreshed(Ok(()))) => Cmd::clear_problem(),
@@ -128,14 +128,14 @@ impl Gadget for BangsGadget {
                 // The note shows only the latest failure; the record keeps
                 // each one in the log.
                 warn!(reason = e.as_str(); "Could not refresh the bang database: {e}");
-                Cmd::report_problem(format!("Refreshing the bang database failed: {e}"))
+                Cmd::report_problem(format!("Could not refresh the bang database: {e}"))
             }
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write(
                 &[clipboard::ClipItem::text(&url)],
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::fail(format!("copy URL to clipboard: {e}")),
+                Err(e) => Cmd::fail(format!("Could not copy the URL: {e}")),
             },
             GadgetEvent::SettingsAction(action) => match action.as_str() {
                 "refresh" => Cmd::task(REFRESH_TASK, async {
@@ -143,7 +143,9 @@ impl Gadget for BangsGadget {
                 }),
                 other => {
                     warn!(action = other; "Ignored a settings action the gadget does not declare: {other}");
-                    Cmd::fail(format!("unknown settings action: {other}"))
+                    Cmd::fail(format!(
+                        "Could not run the action: the gadget declares no action {other}"
+                    ))
                 }
             },
             _ => Cmd::none(),

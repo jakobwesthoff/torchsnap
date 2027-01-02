@@ -229,7 +229,7 @@ async fn a_panicking_action_shows_in_the_footer_instead_of_aborting(cx: &mut Tes
     let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
     assert_eq!(
         footer.as_deref(),
-        Some("Action failed: a background task failed")
+        Some("Action: Could not run the action: a background task failed")
     );
 }
 
@@ -776,7 +776,7 @@ async fn a_failure_reaches_the_caller_and_the_footer(cx: &mut TestAppContext) {
 
     assert_eq!(outcome, RunOutcome::Failed("boom".to_owned()));
     let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
-    assert_eq!(footer.as_deref(), Some("Action failed: boom"));
+    assert_eq!(footer.as_deref(), Some("Action: boom"));
 }
 
 #[gpui::test]

@@ -344,7 +344,9 @@ fn without_a_backend_an_action_fails_with_that_message_and_no_record_of_its_own(
     let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
     assert_eq!(
         cmd.effects(),
-        [Effect::Fail("keep-awake backend not available".into())]
+        [Effect::Fail(
+            "Could not change the awake session: Amphetamine is not available".into()
+        )]
     );
     assert_eq!(error_records(), 0);
     assert!(testing::pending().is_empty());

@@ -457,7 +457,7 @@ fn assert_back_on_the_list(launcher: &Entity<Launcher>, cx: &mut VisualTestConte
 }
 
 #[gpui::test]
-fn an_open_view_of_a_view_the_gadget_lacks_says_it_is_not_available(cx: &mut TestAppContext) {
+fn an_open_view_of_a_view_the_gadget_lacks_says_so(cx: &mut TestAppContext) {
     let port = Arc::new(stacking().lacking_view("history"));
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "a", cx);
@@ -465,7 +465,7 @@ fn an_open_view_of_a_view_the_gadget_lacks_says_it_is_not_available(cx: &mut Tes
     open_from(&launcher, request("history", ""), OpenOrigin::Results, cx);
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
-        Some("calculator: this view is not available".to_owned())
+        Some("calculator: Could not open the view: the gadget has no view `history`".to_owned())
     );
     assert_back_on_the_list(&launcher, cx);
 }
@@ -491,7 +491,7 @@ fn an_open_view_that_fails_in_the_gadget_goes_back_to_the_list_and_says_why(
 
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
-        Some("calculator: no history".to_owned())
+        Some("calculator: Could not open the view: no history".to_owned())
     );
     assert_back_on_the_list(&launcher, cx);
 }

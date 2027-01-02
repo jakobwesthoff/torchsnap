@@ -210,7 +210,7 @@ impl Launcher {
                 Ok(answer) => answer,
                 Err(error) => {
                     let reason = error.to_string();
-                    let line = FooterLine::Error(format!("{} failed: {reason}", target.title).into());
+                    let line = FooterLine::failure(&target.title, &reason);
                     torchsnap_ui::released::ignore_released(
                         this.update(cx, |this, cx| this.show_footer(line, cx)),
                     );

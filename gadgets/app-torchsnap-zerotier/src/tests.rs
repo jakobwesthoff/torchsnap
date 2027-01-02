@@ -606,7 +606,9 @@ fn without_a_client_an_action_fails_with_that_message_and_no_record_of_its_own()
         let cmd = testing::update(&mut gadget, GadgetEvent::Msg(command));
         assert_eq!(
             cmd.effects(),
-            [Effect::Fail("ZeroTier auth not configured".into())]
+            [Effect::Fail(
+                "Could not change the network: no ZeroTier token is configured".into()
+            )]
         );
     }
     assert!(errors().is_empty());
@@ -679,7 +681,10 @@ fn copying_an_id_writes_the_clipboard_and_a_failing_clipboard_shows_the_error() 
         GadgetEvent::Msg(Command::CopyId(JOINED_ID.into())),
     );
     match cmd.effects().as_slice() {
-        [Effect::Fail(text)] => assert!(text.starts_with("clipboard write: "), "{text}"),
+        [Effect::Fail(text)] => assert!(
+            text.starts_with("Could not copy the network id: "),
+            "{text}"
+        ),
         other => panic!("expected the failure message, got {other:?}"),
     }
 }

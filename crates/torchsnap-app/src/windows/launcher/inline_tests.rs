@@ -1041,7 +1041,7 @@ fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     let line = launcher.read_with(cx, |launcher, _| launcher.footer_text());
-    assert_eq!(line.as_deref(), Some("4 failed: boom"));
+    assert_eq!(line.as_deref(), Some("4: boom"));
 }
 
 #[gpui::test]
@@ -1060,7 +1060,10 @@ fn a_view_an_inline_action_opens_belongs_to_the_inlines_owner(cx: &mut TestAppCo
     // The port opens no view, and the refusal names the gadget the launcher
     // asked: the inline's owner.
     let line = launcher.read_with(cx, |launcher, _| launcher.footer_text());
-    assert_eq!(line.as_deref(), Some("calculator: the view could not open"));
+    assert_eq!(
+        line.as_deref(),
+        Some("calculator: Could not open the view: the gadget is not running")
+    );
 }
 
 #[gpui::test]
@@ -1616,7 +1619,7 @@ fn a_note_shows_under_its_gadget_for_four_seconds(cx: &mut TestAppContext) {
 
     send(&port, note("an inline view needs a title"), cx);
     let line = Some(FooterLine::Error(
-        "calculator: an inline view needs a title".into(),
+        "calculator: Could not show the result: an inline view needs a title".into(),
     ));
     assert_eq!(footer_of(&launcher, cx), line);
 
@@ -1651,7 +1654,9 @@ fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         footer_of(&launcher, cx),
-        Some(FooterLine::Error("calculator: second".into())),
+        Some(FooterLine::Error(
+            "calculator: Could not show the result: second".into()
+        )),
         "the first note's time ran out, the second's did not"
     );
     advance(3_000, cx);

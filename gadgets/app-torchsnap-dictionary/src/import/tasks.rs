@@ -76,11 +76,11 @@ pub async fn pick_task() -> Result<Option<SourceInfo>, String> {
 fn pick_failure(error: &RequestError<PickError>) -> String {
     match error {
         RequestError::Failed(PickError::WrongExtension(sentence)) => sentence.clone(),
-        RequestError::Failed(other) => format!("The file cannot be imported: {other}"),
+        RequestError::Failed(other) => format!("Could not import the file: {other}"),
         RequestError::Rejected(StartError::Busy(_)) => {
             "The file panel is open already. Choose the file there.".to_owned()
         }
-        other => format!("The file panel could not be opened: {other}"),
+        other => format!("Could not open the file panel: {other}"),
     }
 }
 
@@ -89,10 +89,10 @@ fn pick_failure(error: &RequestError<PickError>) -> String {
 pub async fn download_task() -> Result<u64, String> {
     let response = http::fetch(Request::get(DOWNLOAD_URL).timeout(DOWNLOAD_TIMEOUT))
         .await
-        .map_err(|error| format!("The download failed: {error}"))?;
+        .map_err(|error| format!("Could not download the word list: {error}"))?;
     if response.status != 200 {
         return Err(format!(
-            "The download failed: the server answered {}",
+            "Could not download the word list: the server answered {}",
             response.status
         ));
     }

@@ -941,12 +941,13 @@ fn a_failed_load_shows_inline_and_keeps_the_rows(cx: &mut TestAppContext) {
         &[],
         cx,
     );
-    rig.calls
-        .script_stats(Err(PortError::new("The gadget did not answer")));
+    rig.calls.script_stats(Err(PortError::new(
+        "Could not read the statistics: the database is locked",
+    )));
     rig.click("refresh-0-0");
     assert_eq!(
         rig.stats_error((0, 0)),
-        Some("The gadget did not answer".to_owned())
+        Some("Could not read the statistics: the database is locked".to_owned())
     );
     assert!(rig.has("stats-error-0-0"));
     assert_eq!(rig.rows((0, 0)), [("Entries".to_owned(), "12".to_owned())]);

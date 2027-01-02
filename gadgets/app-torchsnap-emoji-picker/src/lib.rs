@@ -453,7 +453,7 @@ impl View for PickerView {
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::fail(format!("write emoji to clipboard: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the emoji: {error}")),
             },
             _ => Cmd::none(),
         }

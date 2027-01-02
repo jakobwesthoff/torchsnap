@@ -241,7 +241,7 @@ impl ClipboardGadget {
     /// Says in Settings why "Clear history" is not done. A request that is
     /// stored stays, and the next run of the retention timer goes on with it.
     fn clear_stopped(&mut self, error: &str) -> Cmd<Msg> {
-        self.clear_failed = Some(format!("Clearing the history failed: {error}"));
+        self.clear_failed = Some(format!("Could not clear the history: {error}"));
         self.cleaning = false;
         self.expiring = false;
         notify::<StatisticsView>(&Changed);

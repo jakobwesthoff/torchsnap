@@ -168,7 +168,7 @@ pub struct Launcher {
     pub(super) searching: bool,
     pub(super) search: Option<ActiveSearch>,
     /// The footer's line in place of the hints: an error for the last
-    /// action that did not run to an end, `<title> failed: <message>` (ADR
+    /// action that did not run to an end, `<title>: <sentence>` (ADR
     /// 0006), a view's trouble, or a gadget's message; a warning for a key press
     /// that was dropped because what it meant had just changed.
     pub(super) footer_line: Option<FooterLine>,
@@ -753,7 +753,7 @@ impl Launcher {
     /// [`NOTE_DURATION`], or until the next key.
     fn show_note(&mut self, gadget: &GadgetId, text: &str, cx: &mut Context<Self>) {
         let name = gadget_effects::gadget_name(gadget, cx);
-        let line = FooterLine::from_gadget(&name, text);
+        let line = FooterLine::failure(&name, &format!("Could not show the result: {text}"));
         self.show_footer(line.clone(), cx);
         self.note_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_DURATION).await;

@@ -118,7 +118,7 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
         .stats(&gid("pager"), "button")
         .expect_err("a stats tree may hold nothing to run");
     assert!(
-        format!("{refused:#}").contains("a tree the host refused"),
+        format!("{refused:#}").contains("Could not show the statistics: "),
         "{refused:#}"
     );
 
@@ -142,19 +142,19 @@ fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
     let host = &fixture.host;
 
     let unknown = host.stats(&gid("ghost"), "totals").expect_err("unknown");
-    assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
+    assert_eq!(unknown.to_string(), "There is no gadget with the id ghost");
     let unknown = host
         .settings_action(&gid("ghost"), "clear", None)
         .expect_err("unknown");
-    assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
+    assert_eq!(unknown.to_string(), "There is no gadget with the id ghost");
 
     host.slots[0].mark_enabled(false);
     let off = host.stats(&gid("pager"), "totals").expect_err("off");
-    assert_eq!(off.to_string(), "gadget `pager` is disabled");
+    assert_eq!(off.to_string(), "The gadget is turned off");
     let off = host
         .settings_action(&gid("pager"), "clear", None)
         .expect_err("off");
-    assert_eq!(off.to_string(), "gadget `pager` is disabled");
+    assert_eq!(off.to_string(), "The gadget is turned off");
 }
 
 // =========================================================
@@ -231,13 +231,6 @@ fn a_settings_action_that_fails_writes_one_warning_with_the_item_and_the_reason(
             field("reason", "the cache is locked")
         ]
     );
-}
-
-#[test]
-fn a_blank_message_of_a_settings_action_is_still_a_failure() {
-    let ran = running_clear_with(vec![Effect::Fail("  ".into())]);
-
-    assert_eq!(ran.answer, Err("The settings action failed".to_owned()));
 }
 
 #[test]

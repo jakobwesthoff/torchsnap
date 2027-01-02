@@ -157,7 +157,7 @@ fn statistics_that_cannot_be_read_show_the_error() {
     assert!(
         text.text
             .as_str()
-            .starts_with("Reading the statistics failed: sum the size of the content: "),
+            .starts_with("Could not read the statistics: sum the size of the content: "),
         "{:?}",
         text.text
     );

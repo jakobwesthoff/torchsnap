@@ -156,13 +156,6 @@ fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
 }
 
 #[test]
-fn a_blank_message_of_a_result_action_still_gives_its_failure_a_text() {
-    let (_, answer, _) = execute_with(outcome_of(vec![Effect::Fail(" \n".into())]));
-
-    assert_eq!(answer, Err("The gadget did not say why".into()));
-}
-
-#[test]
 fn the_message_of_a_failed_call_is_known_as_the_gadgets_own_words() {
     let fixture = fixture();
     let error = fixture

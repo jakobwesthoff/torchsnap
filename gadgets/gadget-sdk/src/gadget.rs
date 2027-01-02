@@ -87,8 +87,7 @@ pub trait Gadget: Sized + 'static {
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
     /// five effects. `Cmd::fail(text)` is the action's failure: the
-    /// page shows the text as the item's error. A blank text gives the
-    /// error "The settings action failed", and when the answer holds
+    /// page shows the text as the item's error, and when the answer holds
     /// several messages the first counts. `Cmd::rerun_query()`,
     /// `Cmd::report_problem(text)` and `Cmd::clear_problem()` reach the
     /// host as they do from any call. `Cmd::open_settings()` does nothing,

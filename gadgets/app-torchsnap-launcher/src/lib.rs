@@ -87,7 +87,7 @@ impl Gadget for AppLauncher {
                     }
                     Err(why) => {
                         self.next_list = Instant::now() + RETRY_INTERVAL;
-                        Cmd::report_problem(format!("Listing the applications failed: {why}"))
+                        Cmd::report_problem(format!("Could not list the applications: {why}"))
                     }
                 };
                 notify::<FoundView>(&Changed);
@@ -96,12 +96,12 @@ impl Gadget for AppLauncher {
             GadgetEvent::Msg(Msg::Open(id)) => {
                 match launchables::open(LaunchableKind::Application, &id) {
                     Ok(()) => Cmd::dismiss(),
-                    Err(why) => Cmd::fail(format!("Opening the application failed: {why}")),
+                    Err(why) => Cmd::fail(format!("Could not open the application: {why}")),
                 }
             }
             GadgetEvent::Msg(Msg::Reveal(path)) => match opener::reveal_path(&path) {
                 Ok(()) => Cmd::dismiss(),
-                Err(why) => Cmd::fail(format!("Revealing the application failed: {why}")),
+                Err(why) => Cmd::fail(format!("Could not reveal the application: {why}")),
             },
             GadgetEvent::SettingsAction(action) if action == RESCAN_ACTION && !self.listing => {
                 self.list()

@@ -142,7 +142,7 @@ fn a_gadget_error_on_a_press_is_returned() {
     let error = Gadget::handle_shortcut(&bridge, "refuse", None)
         .expect_err("the guest refuses this shortcut");
 
-    assert!(format!("{error:#}").contains("refused"), "{error:#}");
+    assert_eq!(format!("{error:#}"), "Could not run the shortcut: refused");
 }
 
 #[test]

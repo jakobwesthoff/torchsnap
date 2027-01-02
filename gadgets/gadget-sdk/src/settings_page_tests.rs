@@ -11,7 +11,7 @@ use super::*;
 fn an_unknown_item_is_an_error_naming_it() {
     assert_eq!(
         StatsReply::unknown_item("settings_nope"),
-        Err("gadget has no statistics: settings_nope".to_string())
+        Err("the gadget has no statistics \"settings_nope\"".to_string())
     );
 }
 

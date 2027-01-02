@@ -781,7 +781,7 @@ fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> Rgb
                 .expect("the page opened the view");
             let effects = if message {
                 vec![torchsnap_gadget_ui::Effect::Fail(
-                    "Compacted 42 notes".to_owned(),
+                    "Could not compact the notes: the database is locked".to_owned(),
                 )]
             } else {
                 Vec::new()
@@ -860,7 +860,9 @@ fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
     gadgets.script_stats(
         "notes",
         "index",
-        Err(PortError::new("The gadget did not answer")),
+        Err(PortError::new(
+            "Could not read the statistics: the database is locked",
+        )),
     );
     capture(Scene::new(
         size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),

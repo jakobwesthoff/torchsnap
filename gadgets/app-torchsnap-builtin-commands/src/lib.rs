@@ -46,7 +46,7 @@ impl Gadget for CommandsGadget {
         };
         match command.run() {
             Ok(()) => Cmd::dismiss(),
-            Err(error) => Cmd::fail(error.to_string()),
+            Err(error) => Cmd::fail(format!("Could not run the command: {error}")),
         }
     }
 

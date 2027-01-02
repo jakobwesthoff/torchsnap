@@ -443,7 +443,7 @@ fn a_gadget_that_is_turned_on_may_be_retried() {
 fn a_gadget_that_is_turned_off_is_not_retried() {
     let error = retry_allowed(Some(&serde_json::json!(false))).expect_err("turned off");
 
-    assert!(error.to_string().contains("turned off"), "{error}");
+    assert_eq!(error.to_string(), "The gadget is turned off");
 }
 
 #[test]

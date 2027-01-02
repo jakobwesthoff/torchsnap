@@ -415,7 +415,7 @@ fn a_statistics_item_bangs_does_not_declare_is_an_error() {
     let gadget = started_offline();
     assert_eq!(
         testing::stats(&gadget, "settings_nope").map(|_| ()),
-        Err("gadget has no statistics: settings_nope".to_string())
+        Err("the gadget has no statistics \"settings_nope\"".to_string())
     );
 }
 
@@ -447,7 +447,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         matches!(
             cmd.effects().as_slice(),
             [Effect::ReportProblem(text)]
-                if text == "Refreshing the bang database failed: fetch bang.js: the request timed out"
+                if text == "Could not refresh the bang database: fetch bang.js: the request timed out"
         ),
         "{cmd:?}"
     );
@@ -499,7 +499,7 @@ fn an_action_bangs_does_not_declare_says_so() {
     assert_eq!(
         cmd.effects(),
         [Effect::Fail(
-            "unknown settings action: settings_nope".into()
+            "Could not run the action: the gadget declares no action settings_nope".into()
         )]
     );
 }
@@ -540,8 +540,8 @@ fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own
     );
     match (opened.effects().as_slice(), copied.effects().as_slice()) {
         ([Effect::Fail(open)], [Effect::Fail(copy)]) => {
-            assert!(open.starts_with("open URL: "), "{open}");
-            assert!(copy.starts_with("copy URL to clipboard: "), "{copy}");
+            assert!(open.starts_with("Could not open the page: "), "{open}");
+            assert!(copy.starts_with("Could not copy the URL: "), "{copy}");
         }
         other => panic!("expected two failure messages, got {other:?}"),
     }

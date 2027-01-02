@@ -159,9 +159,8 @@ fn open_text(checkpoint: &Checkpoint) -> Result<Box<dyn Read>, ImportError> {
                     "The import was interrupted. Import the file again.".to_owned(),
                 )
             })?;
-            source::open_reader(FileSource::new(reader)).map_err(|error| {
-                ImportError::Read(format!("the chosen file cannot be read: {error}"))
-            })
+            source::open_reader(FileSource::new(reader))
+                .map_err(|error| ImportError::Read(format!("open the chosen file: {error}")))
         }
         ImportSource::Download => DOWNLOADED
             .with_borrow_mut(Option::take)

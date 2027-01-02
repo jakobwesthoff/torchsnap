@@ -640,7 +640,10 @@ fn a_truncated_archive_fails_with_a_read_error() {
     let EndReason::Failed(reason) = ended_with(job_status()) else {
         panic!("the import failed");
     };
-    assert!(reason.contains("could not be read"), "{reason}");
+    assert!(
+        reason.contains("Could not read the word list: "),
+        "{reason}"
+    );
     assert_eq!(count("entry"), 0);
 }
 
@@ -908,7 +911,7 @@ fn a_failure_of_the_store_reads_in_the_import_s_words() {
     assert_eq!(full.to_string(), "The dictionary store is full");
     assert_eq!(
         busy.to_string(),
-        "The dictionary store refused a statement: \
+        "Could not store the dictionary: \
          execute: execute SQL statement: database is locked"
     );
 }

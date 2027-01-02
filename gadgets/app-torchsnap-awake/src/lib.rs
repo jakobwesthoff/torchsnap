@@ -464,7 +464,7 @@ impl AwakeGadget {
 }
 
 fn backend_missing() -> Cmd<Op> {
-    Cmd::fail("keep-awake backend not available")
+    Cmd::fail("Could not change the awake session: Amphetamine is not available")
 }
 
 /// The task that reads the session's status from `backend`.

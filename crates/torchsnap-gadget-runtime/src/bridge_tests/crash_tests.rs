@@ -123,6 +123,16 @@ fn a_trap_in_execute_turns_the_gadget_off() {
 }
 
 #[test]
+fn a_trap_in_execute_tells_the_user_that_the_gadget_stopped_working() {
+    let bridge = test_bridge("trapping-calls-gadget").expect("bridge");
+    Gadget::enable(&bridge).expect("the fixture enables");
+
+    let error = bridge.execute("trap", None).expect_err("the call traps");
+
+    assert_eq!(format!("{error:#}"), "The gadget stopped working");
+}
+
+#[test]
 fn a_trap_in_a_shortcut_press_turns_the_gadget_off() {
     a_trap_turns_the_gadget_off(|bridge| {
         bridge

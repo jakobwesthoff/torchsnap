@@ -26,6 +26,8 @@ Amended by [142. Place each module of the app by who uses it, with one layout fo
 
 Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): every port call that takes its time blocks and runs on a `BlockingPool`, and work the user asked for is awaited in a detached task.
 
+Amended by [145. Tell the user what did not work and why in one sentence](0145-tell-the-user-what-did-not-work-and-why-in-one-sentence.md): the footer reads "<title>: Could not run the action: a background task failed".
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is

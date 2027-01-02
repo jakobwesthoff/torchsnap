@@ -23,9 +23,8 @@ impl GadgetHost {
         let tree = find_dispatch_target(&self.slots, source)?
             .gadget
             .stats(item)?;
-        torchsnap_ui_kit::Primitive::from_wire(&tree, Root::Stats, &Caps::HOST).map_err(|refusal| {
-            anyhow::anyhow!("the gadget answered stats with a tree the host refused: {refusal}")
-        })
+        torchsnap_ui_kit::Primitive::from_wire(&tree, Root::Stats, &Caps::HOST)
+            .map_err(|refusal| anyhow::anyhow!("Could not show the statistics: {refusal}"))
     }
 
     /// Runs an action item of `source`'s settings page. `stamp` is that of

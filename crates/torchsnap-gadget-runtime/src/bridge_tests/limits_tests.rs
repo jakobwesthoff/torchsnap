@@ -717,7 +717,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     let error = Gadget::execute(&*bridge, "late", Some(stamp))
         .expect_err("the caller stops waiting before the answer");
 
-    assert_eq!(format!("{error:#}"), "the gadget is still working on it");
+    assert_eq!(format!("{error:#}"), "The gadget is still working on it");
     let (gadget, late_stamp, effects) = applied
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the late answer is carried out");

@@ -78,7 +78,7 @@ impl View for HistoryView {
                     Cmd::dismiss(),
                     to_gadget::<ClipboardGadget, _>(Msg::Pasted(id)),
                 ]),
-                Err(error) => Cmd::fail(format!("Copying the entry failed: {error}")),
+                Err(error) => Cmd::fail(format!("Could not copy the entry: {error}")),
             },
             // The removed row is gone from the next tree; the host moves the
             // selection and reports it as `Selected`.
@@ -89,7 +89,7 @@ impl View for HistoryView {
                         history_changed();
                         Cmd::none()
                     }
-                    Err(error) => Cmd::fail(format!("Removing the entry failed: {error}")),
+                    Err(error) => Cmd::fail(format!("Could not remove the entry: {error}")),
                 }
             }
             _ => Cmd::none(),
@@ -182,7 +182,7 @@ impl HistoryView {
 }
 
 fn loading_failed(error: &str) -> Cmd<HistoryMsg> {
-    Cmd::fail(format!("Loading the entry failed: {error}"))
+    Cmd::fail(format!("Could not load the entry: {error}"))
 }
 
 /// Copies the entry `id` to the clipboard again, with every format it was

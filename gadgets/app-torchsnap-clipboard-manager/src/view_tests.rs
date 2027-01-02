@@ -691,7 +691,7 @@ fn a_failed_paste_says_so_and_keeps_the_launcher() {
 
     assert_eq!(
         message(&cmd),
-        "Copying the entry failed: load the clipboard entry: injected"
+        "Could not copy the entry: load the clipboard entry: injected"
     );
     assert!(Fakes::current().clipboard_writes().is_empty());
 }
@@ -705,7 +705,7 @@ fn a_paste_of_an_entry_that_is_gone_says_so() {
 
     assert_eq!(
         message(&cmd),
-        "Copying the entry failed: the history no longer holds it"
+        "Could not copy the entry: the history no longer holds it"
     );
     assert!(Fakes::current().clipboard_writes().is_empty());
 }
@@ -721,7 +721,7 @@ fn a_paste_of_an_entry_without_a_content_writes_nothing() {
 
     assert_eq!(
         message(&cmd),
-        "Copying the entry failed: its HTML content is gone"
+        "Could not copy the entry: its HTML content is gone"
     );
     assert!(Fakes::current().clipboard_writes().is_empty());
 }
@@ -738,7 +738,7 @@ fn a_paste_the_clipboard_refuses_says_so_and_moves_nothing() {
 
     assert_eq!(
         message(&cmd),
-        "Copying the entry failed: not faked in this test: \
+        "Could not copy the entry: not faked in this test: \
          clipboard.write (the test switched it to fail)"
     );
     assert_eq!(found(&db, ""), ["banana", "apple"]);
@@ -772,7 +772,7 @@ fn a_failed_remove_says_so() {
 
     assert_eq!(
         message(&cmd),
-        "Removing the entry failed: delete the clipboard entry: injected"
+        "Could not remove the entry: delete the clipboard entry: injected"
     );
     assert!(notified_since(before).is_empty());
 }

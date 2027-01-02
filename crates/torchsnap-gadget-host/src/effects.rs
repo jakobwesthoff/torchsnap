@@ -65,18 +65,6 @@ impl UserCall<'_> {
         }
     }
 
-    /// The failure of a call whose gadget showed a blank message.
-    fn failure_without_a_reason(self) -> &'static str {
-        match self {
-            // The launcher and the log put this after what failed.
-            Self::Entry { .. } | Self::InlineView { .. } | Self::Shortcut(_) => {
-                "The gadget did not say why"
-            }
-            // The page shows the text alone.
-            Self::SettingsAction(_) => "The settings action failed",
-        }
-    }
-
     /// Writes what the user asked for and why it failed. The id of an entry
     /// can be the address it opens, and a reason can name one.
     fn record_failure(self, console: &Log, error: &anyhow::Error) {
@@ -224,9 +212,6 @@ impl EffectHandler {
         // A view wins over a dismiss, which would hide it.
         match (view, message) {
             (Some(request), _) => Ok(ActionAnswer::OpenView(request)),
-            (None, Some(text)) if text.trim().is_empty() => {
-                Err(GadgetMessage(call.failure_without_a_reason().to_owned()).into())
-            }
             (None, Some(text)) => Err(GadgetMessage(text).into()),
             (None, None) if closes => Ok(ActionAnswer::Dismiss),
             (None, None) => Ok(ActionAnswer::KeepOpen),

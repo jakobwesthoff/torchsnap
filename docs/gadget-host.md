@@ -779,8 +779,8 @@ A settings action reaches a gadget as a `settings-action` event on its
 lane, in a call of its own that carries the stamp of the click. Its effects
 end in `EffectHandler::finish`, as those of a row's action do. The first
 `fail` is the action's failure, and the page shows the gadget's text
-alone. When the call itself failed, the page says "The gadget did not answer"
-and adds the cause.
+alone. When the call itself failed, the page says what did not work and why,
+such as "Could not run the action: the database is locked".
 
 ## Watching the clipboard
 

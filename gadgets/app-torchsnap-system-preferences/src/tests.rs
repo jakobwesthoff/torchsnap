@@ -134,7 +134,7 @@ fn a_page_that_does_not_open_says_why() {
         panic!("one message: {:?}", ran.effects());
     };
     assert!(
-        why.starts_with("Opening the settings page failed: "),
+        why.starts_with("Could not open the settings page: "),
         "{why}"
     );
 }
@@ -191,7 +191,7 @@ fn a_failed_list_shows_on_the_card_until_one_succeeds() {
     assert_eq!(
         failed.effects(),
         [Effect::ReportProblem(
-            "Listing the settings pages failed: no folders".to_owned()
+            "Could not list the settings pages: no folders".to_owned()
         )]
     );
     assert_eq!(titles(&gadget), ["Displays"]);

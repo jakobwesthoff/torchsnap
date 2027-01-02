@@ -36,7 +36,7 @@ fn a_statistics_item_the_template_does_not_declare_is_an_error() {
     let gadget = started();
     assert_eq!(
         testing::stats(&gadget, "settings_nope").map(|_| ()),
-        Err("gadget has no statistics: settings_nope".to_string())
+        Err("the gadget has no statistics \"settings_nope\"".to_string())
     );
 }
 
@@ -50,7 +50,7 @@ fn a_settings_action_the_template_does_not_declare_says_so() {
     assert_eq!(
         cmd.effects(),
         [Effect::Fail(
-            "unknown settings action: settings_nope".into()
+            "Could not run the action: the gadget declares no action settings_nope".into()
         )]
     );
 }

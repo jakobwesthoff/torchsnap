@@ -421,7 +421,10 @@ fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
     );
     match cmd.effects().as_slice() {
         [Effect::Fail(text)] => {
-            assert_eq!(text, "open URL: the test switched the opener to fail");
+            assert_eq!(
+                text,
+                "Could not open the page: the test switched the opener to fail"
+            );
         }
         other => panic!("expected the failure message, got {other:?}"),
     }
@@ -438,7 +441,7 @@ fn a_failing_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
     );
     match cmd.effects().as_slice() {
         [Effect::Fail(text)] => {
-            assert!(text.starts_with("copy URL to clipboard: "), "{text}")
+            assert!(text.starts_with("Could not copy the URL: "), "{text}")
         }
         other => panic!("expected the failure message, got {other:?}"),
     }

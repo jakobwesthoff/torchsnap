@@ -717,7 +717,7 @@ fn a_failed_action_of_the_inline_view_writes_one_warning_by_its_key() {
     assert_eq!(written[0].level, torchsnap_base::console::Level::Warn);
     assert_eq!(
         written[0].message,
-        "Could not run an action of the inline view answer: gadget `calc` is disabled"
+        "Could not run an action of the inline view answer: The gadget is turned off"
     );
 }
 
