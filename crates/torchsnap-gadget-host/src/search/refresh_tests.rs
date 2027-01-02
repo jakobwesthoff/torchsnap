@@ -584,7 +584,8 @@ mod through_a_host {
         arrived.try_iter().for_each(drop);
         let answer = host
             .effects()
-            .answer_action(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]));
+            .answer_action(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]))
+            .expect("no message, no failure");
 
         assert_eq!(
             answer,

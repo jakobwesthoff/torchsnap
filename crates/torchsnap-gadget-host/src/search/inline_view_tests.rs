@@ -13,7 +13,8 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    ActionAnswer, ActionOutcome, GadgetResponse, InlineAnswer, InlineOffer, SearchMessage,
+    ActionAnswer, ActionOutcome, GadgetResponse, InlineAnswer, InlineOffer, NothingRan,
+    SearchMessage,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
@@ -144,7 +145,7 @@ fn an_empty_slot_is_named_apart_from_a_stale_inline() {
     let inline = showing("calc", "answer", 7, "copy");
     assert_eq!(
         inline.command(&gid("calc"), "answer", 7, Slot::Secondary),
-        Err(InlineUnresolved::EmptySlot)
+        Err(NothingRan::EmptySlot)
     );
 }
 
@@ -158,7 +159,7 @@ fn another_serial_key_or_owner_finds_nothing() {
     ] {
         assert_eq!(
             inline.command(&gid(owner), key, serial, Slot::Primary),
-            Err(InlineUnresolved::Stale),
+            Err(NothingRan::Gone),
             "{owner} {key} {serial}"
         );
     }
@@ -168,7 +169,7 @@ fn another_serial_key_or_owner_finds_nothing() {
 fn without_a_view_on_screen_no_command_is_found() {
     assert_eq!(
         InlineChoice::default().command(&gid("calc"), "answer", 7, Slot::Primary),
-        Err(InlineUnresolved::Stale)
+        Err(NothingRan::Gone)
     );
 }
 
@@ -693,15 +694,15 @@ fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
-    for (key, serial, slot) in [
-        ("answer", serial + 1, Slot::Primary),
-        ("other", serial, Slot::Primary),
-        ("answer", serial, Slot::Secondary),
+    for (key, serial, slot, why) in [
+        ("answer", serial + 1, Slot::Primary, NothingRan::Gone),
+        ("other", serial, Slot::Primary, NothingRan::Gone),
+        ("answer", serial, Slot::Secondary, NothingRan::EmptySlot),
     ] {
         let answer = host
             .execute_inline(&gid("calc"), key, serial, slot, None)
             .expect("a stale inline is dropped quietly");
-        assert_eq!(answer, ActionAnswer::KeepOpen);
+        assert_eq!(answer, ActionAnswer::NothingRan(why));
     }
     assert!(gadget.ran().is_empty());
 
@@ -733,7 +734,7 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
         .execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
         .expect("a withdrawn inline is dropped quietly");
 
-    assert_eq!(answer, ActionAnswer::KeepOpen);
+    assert_eq!(answer, ActionAnswer::NothingRan(NothingRan::Gone));
     assert!(gadget.ran().is_empty(), "{:?}", gadget.ran());
 }
 

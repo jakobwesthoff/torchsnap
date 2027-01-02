@@ -20,7 +20,7 @@ use torchsnap_gadget_runtime::judge::{Dropped, Judged, NO_MEANING, judge};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionAnswer, ActionOutcome, Effect, ResultSource,
 };
-use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
+use torchsnap_gadget_services::host_api::gadget_contract::{GadgetEffectSink, GadgetMessage};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, clean_problem_text};
 use torchsnap_gadget_services::host_api::host::ShellServices;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -32,6 +32,9 @@ use crate::search::RefreshHub;
 /// result action: its answer is one thing.
 const LAUNCHER_DOES_ONE_THING: &str = "the launcher opens the first view or shows the first \
      message, and shows none when it closes or opens a view";
+
+/// The failure of an action whose gadget showed a blank message.
+const NO_REASON: &str = "The gadget did not say why";
 
 /// Does what the effects of a gadget's calls ask for.
 pub(crate) struct EffectHandler {
@@ -64,9 +67,13 @@ impl EffectHandler {
     }
 
     /// Carries out what a result action asked for and says what is left
-    /// for the launcher: it opens a view, shows a message as the action's
-    /// failure, closes or stays.
-    pub(crate) fn answer_action(&self, id: &GadgetId, outcome: ActionOutcome) -> ActionAnswer {
+    /// for the launcher: it opens a view, closes or stays. A message is the
+    /// action's failure, and so the `Err`.
+    pub(crate) fn answer_action(
+        &self,
+        id: &GadgetId,
+        outcome: ActionOutcome,
+    ) -> anyhow::Result<ActionAnswer> {
         let console = self.console_of(id, outcome.op);
         let Judged { honoured, dropped } = judge(Standing::ResultAction, outcome.effects);
         dropped.record(&console, "a result action", NO_MEANING);
@@ -98,10 +105,13 @@ impl EffectHandler {
 
         // A view wins over a dismiss, which would hide it.
         match (view, message) {
-            (Some(request), _) => ActionAnswer::OpenView(request),
-            (None, Some(text)) => ActionAnswer::Failed(text),
-            (None, None) if closes => ActionAnswer::Dismiss,
-            (None, None) => ActionAnswer::KeepOpen,
+            (Some(request), _) => Ok(ActionAnswer::OpenView(request)),
+            (None, Some(text)) if text.trim().is_empty() => {
+                Err(GadgetMessage(NO_REASON.to_owned()).into())
+            }
+            (None, Some(text)) => Err(GadgetMessage(text).into()),
+            (None, None) if closes => Ok(ActionAnswer::Dismiss),
+            (None, None) => Ok(ActionAnswer::KeepOpen),
         }
     }
 

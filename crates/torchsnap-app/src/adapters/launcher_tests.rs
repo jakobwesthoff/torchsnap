@@ -14,7 +14,9 @@ use torchsnap_ui_kit::{Actions, Slot};
 use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_gadget_manifest::ItemId;
-use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, ViewRequest};
+use torchsnap_gadget_services::host_api::commands::types::{
+    ActionAnswer, Effect, NothingRan, ViewRequest,
+};
 use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
 use torchsnap_gadget_services::images::icons::IconCache;
 
@@ -293,26 +295,27 @@ fn history() -> ViewAsk {
 
 #[test]
 fn each_answer_of_the_host_becomes_a_post_action() {
-    let post = |answer| post_action(answer).map_err(|error| error.to_string());
-
-    assert_eq!(post(ActionAnswer::KeepOpen), Ok(PostAction::KeepOpen));
-    assert_eq!(post(ActionAnswer::Dismiss), Ok(PostAction::Dismiss));
+    assert_eq!(post_action(ActionAnswer::KeepOpen), PostAction::KeepOpen);
     assert_eq!(
-        post(ActionAnswer::OpenView(ViewRequest::named("history"))),
-        Ok(PostAction::OpenView(history()))
+        post_action(ActionAnswer::NothingRan(NothingRan::Gone)),
+        PostAction::KeepOpen
+    );
+    assert_eq!(post_action(ActionAnswer::Dismiss), PostAction::Dismiss);
+    assert_eq!(
+        post_action(ActionAnswer::OpenView(ViewRequest::named("history"))),
+        PostAction::OpenView(history())
     );
     let mut asked = ViewRequest::named("history");
     asked.argument = Some("a".into());
     asked.query = Some("q".into());
     assert_eq!(
-        post(ActionAnswer::OpenView(asked)),
-        Ok(PostAction::OpenView(ViewAsk {
+        post_action(ActionAnswer::OpenView(asked)),
+        PostAction::OpenView(ViewAsk {
             view: "history".into(),
             argument: Some("a".into()),
             query: "q".into(),
-        }))
+        })
     );
-    assert_eq!(post(ActionAnswer::Failed("x".into())), Err("x".into()));
 }
 
 // ---- icon files ----
@@ -660,8 +663,8 @@ use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-/// A gadget with one entry whose action succeeds or fails as its
-/// command says.
+/// A gadget with entries whose actions succeed or fail as the
+/// command of each says.
 struct CommandGadget;
 
 impl Gadget for CommandGadget {
@@ -671,7 +674,7 @@ impl Gadget for CommandGadget {
     }
 
     fn entries(&self) -> Arc<[CatalogEntry]> {
-        ["fail", "pass"]
+        ["fail", "pass", "say"]
             .into_iter()
             .map(|command| {
                 let mut actions = Actions::new();
@@ -691,6 +694,10 @@ impl Gadget for CommandGadget {
     fn execute(&self, command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
         match command {
             "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
+            "say" => Ok(ActionOutcome {
+                effects: vec![Effect::ShowMessage("no network".into())],
+                op: None,
+            }),
             _ => Ok(ActionOutcome::dismiss()),
         }
     }
@@ -971,6 +978,21 @@ fn a_failing_action_gives_the_footer_the_whole_chain_of_the_gadgets_error() {
         "the socket is closed",
         "the cause stays a source and is not flattened into text"
     );
+}
+
+#[test]
+fn a_message_of_the_gadget_gives_the_footer_its_text_alone() {
+    let (launcher, _dir) = launcher_after_a_search();
+
+    let error = launcher
+        .execute(
+            &address("command-gadget", "say"),
+            Slot::Primary,
+            crate::test_support::interaction::stamp(),
+        )
+        .expect_err("a message is the action's failure");
+
+    assert_eq!(error.to_string(), "no network");
 }
 
 #[test]

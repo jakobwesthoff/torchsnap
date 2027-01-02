@@ -17,7 +17,7 @@ use torchsnap_ui_kit::Slot;
 
 use torchsnap_gadget_manifest::EntryRef;
 
-use torchsnap_gadget_services::host_api::commands::types::{Hits, ResultSource};
+use torchsnap_gadget_services::host_api::commands::types::{Hits, NothingRan, ResultSource};
 
 /// The rows of one search.
 #[derive(Default)]
@@ -43,29 +43,20 @@ impl EntryStore {
 
     /// The command of the action in `slot` of the row `address`. A row
     /// that two sources hold reads as in the batch that came last.
-    pub(super) fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, Unresolved> {
+    pub(super) fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, NothingRan> {
         let (hits, at) = self
             .batches
             .iter()
             .rev()
             .find_map(|(_, hits)| hits.find(address).map(|at| (hits, at)))
-            .ok_or(Unresolved::UnknownEntry)?;
+            .ok_or(NothingRan::Gone)?;
         hits.row(at)
             .actions
             .iter()
             .find(|(filled, _)| *filled == slot)
             .map(|(_, action)| action.command.clone())
-            .ok_or(Unresolved::EmptySlot)
+            .ok_or(NothingRan::EmptySlot)
     }
-}
-
-/// Why an execute request found no command to run.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Unresolved {
-    /// The entry is not in the current search's entry store.
-    UnknownEntry,
-    /// The entry has no action in the requested slot.
-    EmptySlot,
 }
 
 #[cfg(test)]

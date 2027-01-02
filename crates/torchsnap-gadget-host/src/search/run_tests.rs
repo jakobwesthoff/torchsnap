@@ -14,7 +14,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionAnswer, ActionOutcome, CatalogEntry, Effect, GadgetResponse, InlineAnswer, InlineOffer,
-    SearchMessage,
+    NothingRan, SearchMessage,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::search_order::SearchOrder;
@@ -785,7 +785,7 @@ fn a_search_overtaken_while_it_runs_leaves_nothing_on_the_later_ones_screen() {
     assert_eq!(
         host.execute(&address("echo", "mil"), Slot::Primary, None)
             .expect("executes"),
-        ActionAnswer::KeepOpen,
+        ActionAnswer::NothingRan(NothingRan::Gone),
         "the row of the overtaken search is not kept"
     );
     assert_eq!(

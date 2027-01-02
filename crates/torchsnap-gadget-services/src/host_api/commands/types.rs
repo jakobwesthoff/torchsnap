@@ -65,15 +65,27 @@ impl ActionOutcome {
     }
 }
 
-/// What the launcher does after an action of a result or an inline view.
+/// What an action leaves for its caller to do. An action that failed is the
+/// `Err` beside this, with the gadget's own words as a [`GadgetMessage`].
+///
+/// [`GadgetMessage`]: crate::host_api::gadget_contract::GadgetMessage
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionAnswer {
     KeepOpen,
     Dismiss,
     /// Open this view of the gadget that ran the action.
     OpenView(ViewRequest),
-    /// The action failed; the launcher shows the text in its footer.
-    Failed(String),
+    /// No gadget was asked.
+    NothingRan(NothingRan),
+}
+
+/// Why an action ran nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NothingRan {
+    /// The row or the inline view is not on screen any more.
+    Gone,
+    /// It has no action in that slot.
+    EmptySlot,
 }
 
 // =========================================================

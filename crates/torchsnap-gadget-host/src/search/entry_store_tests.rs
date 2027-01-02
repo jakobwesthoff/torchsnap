@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::search::Unresolved;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -125,11 +124,11 @@ fn an_empty_slot_of_a_row_is_named_apart_from_an_unknown_row() {
 
     assert_eq!(
         store.command(&address("gadget-a", "e1"), Slot::Secondary),
-        Err(Unresolved::EmptySlot)
+        Err(NothingRan::EmptySlot)
     );
     assert_eq!(
         store.command(&address("gadget-a", "e2"), Slot::Primary),
-        Err(Unresolved::UnknownEntry)
+        Err(NothingRan::Gone)
     );
 }
 
@@ -163,7 +162,7 @@ fn an_empty_slot_is_reported() {
     let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         store.command(&address("gadget-a", "e1"), Slot::Delete),
-        Err(Unresolved::EmptySlot)
+        Err(NothingRan::EmptySlot)
     );
 }
 
@@ -172,10 +171,10 @@ fn an_unknown_row_is_reported() {
     let store = store_with_entry(Actions::new().primary("Join", "join".to_string()));
     assert_eq!(
         store.command(&address("gadget-a", "missing"), Slot::Primary),
-        Err(Unresolved::UnknownEntry)
+        Err(NothingRan::Gone)
     );
     assert_eq!(
         store.command(&address("gadget-b", "e1"), Slot::Primary),
-        Err(Unresolved::UnknownEntry)
+        Err(NothingRan::Gone)
     );
 }

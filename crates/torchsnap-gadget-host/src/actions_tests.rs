@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::actions::{records_use, resolve_and_record_use};
-use crate::search::{CurrentSearch, Unresolved};
+use crate::search::CurrentSearch;
 use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::mock_gadget::{
@@ -14,7 +14,7 @@ use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::entry as address;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
-use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
+use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, Effect, NothingRan};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_ui_kit::{Actions, Slot};
 
@@ -103,8 +103,8 @@ fn an_unresolved_action_records_nothing() {
         Slot::Delete,
     );
 
-    assert_eq!(unknown, Err(Unresolved::UnknownEntry));
-    assert_eq!(empty, Err(Unresolved::EmptySlot));
+    assert_eq!(unknown, Err(NothingRan::Gone));
+    assert_eq!(empty, Err(NothingRan::EmptySlot));
     assert_eq!(score_of(&frecency, &address("gadget-a", "ghost")), 0);
     assert_eq!(score_of(&frecency, &address("gadget-a", "e1")), 0);
 }
@@ -128,8 +128,12 @@ fn opening_settings_records_nothing() {
 
 #[test]
 fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
-    let records = records_of_executing("e1", Slot::Secondary);
+    let (answer, records) = executing(MockGadget::new("gadget-a"), "e1", Slot::Secondary);
 
+    assert_eq!(
+        answer.expect("nothing failed"),
+        ActionAnswer::NothingRan(NothingRan::EmptySlot)
+    );
     assert_eq!(records.len(), 1, "{records:#?}");
     assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
@@ -144,8 +148,23 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
 /// Execute `slot` of the entry `item_id` of `gadget-a`, a row with a
 /// primary and an open-settings action, and return the records written.
 fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::console::Record>> {
+    let (answer, records) = executing(MockGadget::new("gadget-a"), item_id, slot);
+    answer.expect("executes");
+    records
+}
+
+/// [`records_of_executing`] for a `gadget` of its own, with what the host
+/// answered.
+fn executing(
+    gadget: MockGadget,
+    item_id: &str,
+    slot: Slot,
+) -> (
+    anyhow::Result<ActionAnswer>,
+    Vec<Arc<torchsnap_base::console::Record>>,
+) {
     let mut fixture = fixture();
-    fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
+    fixture.add_gadget(Arc::new(gadget));
     let collector = Collector::new(true);
     fixture.host.set_console(collector.log());
     let generation = fixture.host.current.begin(unheard_sink());
@@ -154,11 +173,25 @@ fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::co
         .primary("Do", "do-it".to_string())
         .open_settings("settings".to_string());
     keep_answer(&fixture.host.current, generation, "gadget-a", entry);
-    fixture
+    let answer = fixture
         .host
-        .execute(&address("gadget-a", item_id), slot, None)
-        .expect("executes");
-    collector.records().into_iter().skip(1).collect()
+        .execute(&address("gadget-a", item_id), slot, None);
+    (answer, collector.records().into_iter().skip(1).collect())
+}
+
+#[test]
+fn a_failed_action_is_not_recorded_as_run() {
+    let gadget = MockGadget::new("gadget-a")
+        .with_execute_response(outcome_of(vec![Effect::ShowMessage("no network".into())]));
+
+    let (_, records) = executing(gadget, "e1", Slot::Primary);
+
+    assert!(
+        records
+            .iter()
+            .all(|record| !record.message.starts_with("Ran ")),
+        "{records:#?}"
+    );
 }
 
 #[test]
@@ -204,7 +237,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_debug_record_about_the
         .execute(&address("gadget-a", "missing"), Slot::Primary, None)
         .expect("executes");
 
-    assert_eq!(answer, ActionAnswer::KeepOpen);
+    assert_eq!(answer, ActionAnswer::NothingRan(NothingRan::Gone));
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1, "{records:#?}");
     assert_eq!(records[0].level, torchsnap_base::console::Level::Debug);

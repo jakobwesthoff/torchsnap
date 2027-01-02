@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_services::host_api::commands::types::{
-    InlineAnswer, InlineView, SearchMessage,
+    InlineAnswer, InlineView, NothingRan, SearchMessage,
 };
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_ui_kit::Slot;
@@ -75,16 +75,6 @@ pub(super) struct InlineChoice {
     sent: bool,
 }
 
-/// Why an inline action cannot run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InlineUnresolved {
-    /// The inline on screen is another one, or none: the key press meant
-    /// an earlier view.
-    Stale,
-    /// The inline has no action in that slot.
-    EmptySlot,
-}
-
 impl InlineChoice {
     /// The command behind `slot` of the inline view `(owner, key, serial)`,
     /// if that is the one on screen.
@@ -94,18 +84,18 @@ impl InlineChoice {
         key: &str,
         serial: u64,
         slot: Slot,
-    ) -> Result<String, InlineUnresolved> {
+    ) -> Result<String, NothingRan> {
         let (_, shown) = self
             .shown
             .as_ref()
             .filter(|(held, offer)| *held == serial && &offer.owner == owner && offer.key == key)
-            .ok_or(InlineUnresolved::Stale)?;
+            .ok_or(NothingRan::Gone)?;
         shown
             .actions
             .iter()
             .find(|(filled, _)| *filled == slot)
             .map(|(_, action)| action.command.clone())
-            .ok_or(InlineUnresolved::EmptySlot)
+            .ok_or(NothingRan::EmptySlot)
     }
 }
 

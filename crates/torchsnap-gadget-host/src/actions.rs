@@ -6,10 +6,10 @@
 
 use crate::GadgetHost;
 use crate::lifecycle::find_dispatch_target;
-use crate::search::{CurrentSearch, InlineUnresolved, Unresolved};
+use crate::search::CurrentSearch;
 use torchsnap_base::console::{Level, urls_without_secrets};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
-use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
+use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, NothingRan};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Slot;
@@ -51,7 +51,7 @@ impl GadgetHost {
                 }
                 command
             }
-            Err(Unresolved::UnknownEntry) => {
+            Err(NothingRan::Gone) => {
                 torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Debug,
@@ -59,9 +59,9 @@ impl GadgetHost {
                     entry = urls_without_secrets(item_id.as_str());
                     "Ran nothing: the entry {} is not among the rows of the search, as a refresh may have taken it off", urls_without_secrets(item_id.as_str())
                 );
-                return Ok(ActionAnswer::KeepOpen);
+                return Ok(ActionAnswer::NothingRan(NothingRan::Gone));
             }
-            Err(Unresolved::EmptySlot) => {
+            Err(NothingRan::EmptySlot) => {
                 torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Error,
@@ -70,7 +70,7 @@ impl GadgetHost {
                     slot = format!("{slot:?}");
                     "Ran nothing: the entry {} has no action in slot {slot:?} (bug: the UI should only offer filled slots)", urls_without_secrets(item_id.as_str())
                 );
-                return Ok(ActionAnswer::KeepOpen);
+                return Ok(ActionAnswer::NothingRan(NothingRan::EmptySlot));
             }
         };
 
@@ -103,7 +103,7 @@ impl GadgetHost {
     ) -> anyhow::Result<ActionAnswer> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        Ok(self.effects().answer_action(source, outcome))
+        self.effects().answer_action(source, outcome)
     }
 
     /// Run the action in `slot` of the inline view `(source, key, serial)`:
@@ -123,7 +123,7 @@ impl GadgetHost {
     ) -> anyhow::Result<ActionAnswer> {
         let command = match self.current.inline_command(source, key, serial, slot) {
             Ok(command) => command,
-            Err(InlineUnresolved::Stale) => {
+            Err(NothingRan::Gone) => {
                 torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Debug,
@@ -131,9 +131,9 @@ impl GadgetHost {
                     entry = key;
                     "Ran nothing: the inline view {key} is not the one on screen any more"
                 );
-                return Ok(ActionAnswer::KeepOpen);
+                return Ok(ActionAnswer::NothingRan(NothingRan::Gone));
             }
-            Err(InlineUnresolved::EmptySlot) => {
+            Err(NothingRan::EmptySlot) => {
                 torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Error,
@@ -142,7 +142,7 @@ impl GadgetHost {
                     slot = format!("{slot:?}");
                     "Ran nothing: the inline view {key} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
-                return Ok(ActionAnswer::KeepOpen);
+                return Ok(ActionAnswer::NothingRan(NothingRan::EmptySlot));
             }
         };
         let answer = self.run_command(source, &command, stamp)?;
@@ -176,7 +176,7 @@ fn resolve_and_record_use(
     frecency: &FrecencyStore,
     entry: &EntryRef,
     slot: Slot,
-) -> Result<String, Unresolved> {
+) -> Result<String, NothingRan> {
     let command = current.command(entry, slot)?;
     if slot != Slot::OpenSettings && records_use(&entry.item) {
         frecency.record(entry);

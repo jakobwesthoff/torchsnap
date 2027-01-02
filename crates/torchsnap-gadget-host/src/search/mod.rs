@@ -13,8 +13,6 @@ mod refresh;
 mod run;
 
 pub(crate) use current_search::CurrentSearch;
-pub(crate) use entry_store::Unresolved;
-pub(crate) use inline_view::InlineUnresolved;
 pub use prefixes::Route;
 #[cfg(test)]
 pub(crate) use refresh::REFRESH_WINDOW;

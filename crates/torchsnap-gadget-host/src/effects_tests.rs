@@ -13,6 +13,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionAnswer, ActionOutcome, Effect, ViewRequest,
 };
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 use torchsnap_gadget_services::host_api::gadget_status::GadgetStatus;
 use torchsnap_ui_kit::{Actions, Slot};
 
@@ -53,7 +54,7 @@ fn execute_with(
     outcome: ActionOutcome,
 ) -> (
     Vec<String>,
-    ActionAnswer,
+    Result<ActionAnswer, String>,
     Vec<Arc<torchsnap_base::console::Record>>,
 ) {
     let mut fixture = fixture();
@@ -70,7 +71,7 @@ fn execute_with(
     let answer = fixture
         .host
         .execute(&address("gadget-a", "e1"), Slot::Primary, None)
-        .expect("executes");
+        .map_err(|error| format!("{error:#}"));
     // The collector's first record announces the console itself, and the
     // record of the run says nothing about the effects.
     let records = collector
@@ -105,7 +106,7 @@ fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
     let (calls, answer, records) = execute_with(ActionOutcome::open_settings());
 
     assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
-    assert_eq!(answer, ActionAnswer::Dismiss);
+    assert_eq!(answer, Ok(ActionAnswer::Dismiss));
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
@@ -114,7 +115,7 @@ fn a_dismiss_outcome_asks_nothing_of_the_host() {
     let (calls, answer, records) = execute_with(ActionOutcome::dismiss());
 
     assert!(calls.is_empty());
-    assert_eq!(answer, ActionAnswer::Dismiss);
+    assert_eq!(answer, Ok(ActionAnswer::Dismiss));
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
@@ -123,28 +124,25 @@ fn an_outcome_without_effects_keeps_the_launcher_open() {
     let (calls, answer, records) = execute_with(ActionOutcome::none());
 
     assert!(calls.is_empty());
-    assert_eq!(answer, ActionAnswer::KeepOpen);
+    assert_eq!(answer, Ok(ActionAnswer::KeepOpen));
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
 /// The answer that opens the view `name`.
-fn opens(name: &str) -> ActionAnswer {
-    ActionAnswer::OpenView(ViewRequest::named(name))
+fn opens(name: &str) -> Result<ActionAnswer, String> {
+    Ok(ActionAnswer::OpenView(ViewRequest::named(name)))
 }
 
 #[test]
 fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
     for (effects, expected) in [
         (vec![open_view("history")], opens("history")),
-        (
-            vec![Effect::ShowMessage("done".into())],
-            ActionAnswer::Failed("done".into()),
-        ),
+        (vec![Effect::ShowMessage("done".into())], Err("done".into())),
         // A refresh is no answer to the launcher, so the footer is left
         // for the message.
         (
             vec![Effect::ShowMessage("x".into()), Effect::RerunQuery],
-            ActionAnswer::Failed("x".into()),
+            Err("x".into()),
         ),
     ] {
         let (calls, answer, records) = execute_with(outcome_of(effects.clone()));
@@ -156,13 +154,36 @@ fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
 }
 
 #[test]
+fn a_blank_message_of_a_result_action_still_gives_its_failure_a_text() {
+    let (_, answer, _) = execute_with(outcome_of(vec![Effect::ShowMessage(" \n".into())]));
+
+    assert_eq!(answer, Err("The gadget did not say why".into()));
+}
+
+#[test]
+fn the_message_of_a_result_action_is_known_as_the_gadgets_own_words() {
+    let fixture = fixture();
+    let error = fixture
+        .host
+        .effects()
+        .answer_action(
+            &gid("gadget-a"),
+            outcome_of(vec![Effect::ShowMessage("no network".into())]),
+        )
+        .expect_err("a message is the failure");
+
+    let message = error.downcast_ref::<GadgetMessage>();
+    assert_eq!(message.map(|said| said.0.as_str()), Some("no network"));
+}
+
+#[test]
 fn many_messages_of_a_result_action_answer_with_the_first_and_one_record() {
     let mut effects = vec![Effect::ShowMessage("first".into())];
     effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 999));
 
     let (_, answer, records) = execute_with(outcome_of(effects));
 
-    assert_eq!(answer, ActionAnswer::Failed("first".into()));
+    assert_eq!(answer, Err("first".into()));
     assert_one_drop_warn(&records, "show-message", "result");
     assert!(records[0].message.contains("999"), "{}", records[0].message);
 }
@@ -171,11 +192,14 @@ fn many_messages_of_a_result_action_answer_with_the_first_and_one_record() {
 fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
     let message = || Effect::ShowMessage("lost".into());
     for (effects, expected) in [
-        (vec![message(), Effect::Dismiss], ActionAnswer::Dismiss),
-        (vec![Effect::Dismiss, message()], ActionAnswer::Dismiss),
+        (vec![message(), Effect::Dismiss], Ok(ActionAnswer::Dismiss)),
+        (vec![Effect::Dismiss, message()], Ok(ActionAnswer::Dismiss)),
         (vec![open_view("v"), message()], opens("v")),
         (vec![message(), open_view("v")], opens("v")),
-        (vec![message(), Effect::OpenSettings], ActionAnswer::Dismiss),
+        (
+            vec![message(), Effect::OpenSettings],
+            Ok(ActionAnswer::Dismiss),
+        ),
     ] {
         let (_, answer, records) = execute_with(outcome_of(effects.clone()));
 
@@ -199,7 +223,7 @@ fn a_result_action_drops_each_effect_it_cannot_honour_with_one_warn() {
         let (calls, answer, records) = execute_with(outcome_of(vec![effect]));
 
         assert!(calls.is_empty(), "{name}");
-        assert_eq!(answer, ActionAnswer::KeepOpen, "{name}");
+        assert_eq!(answer, Ok(ActionAnswer::KeepOpen), "{name}");
         assert_one_drop_warn(&records, name, "result");
     }
 }
@@ -248,7 +272,7 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
 
     let (_, answer, records) = execute_with(outcome_of(effects));
 
-    assert_eq!(answer, ActionAnswer::Failed("first".into()));
+    assert_eq!(answer, Err("first".into()));
     assert_eq!(records.len(), 2, "{records:#?}");
     assert!(
         records[0].message.contains("1000") && records[0].message.contains("extension"),

@@ -125,10 +125,10 @@ pub struct GadgetShortcut {
 // GadgetMessage — a failure in the gadget's own words
 // =========================================================
 
-/// The text Settings show for a gadget's failure, carried in an
-/// error chain: what a gadget's `enable()` returned, or the root
-/// cause of a guest trap. The chain around it keeps the host's
-/// context for the log.
+/// The text the user sees for a gadget's failure, carried in an
+/// error chain: what a gadget's `enable()` returned, the root
+/// cause of a guest trap, or the message of a failed action. The chain
+/// around it keeps the host's context for the log.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct GadgetMessage(pub String);

@@ -532,7 +532,8 @@ command in that action slot. When the store doesn't hold the row, nothing
 runs. That can happen when a refresh takes the row away just before the
 key press, so the gadget's console only gets a `debug` line. An action slot
 without an action runs nothing either, but it's logged as an error, since
-the launcher should only offer filled slots.
+the launcher should only offer filled slots. In both cases the launcher
+hears that nothing ran and why.
 
 The host records the use for frecency before the command runs, so a use
 counts even when the action fails. Opening a row's settings inspects the
@@ -542,9 +543,10 @@ The command then goes to the gadget's `execute`. The gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget answers with effects, such as `open-view`, and the host carries out
 its own share of them, such as opening Settings. The launcher gets one
-answer: keep open, dismiss, open a view, or show a message as the action's
-failure. The host's side of effects is in `effects.rs` of
-`torchsnap-gadget-host`.
+answer: keep open, dismiss or open a view. A `show-message` is the action's
+failure, and the launcher gets it as an error with the gadget's text, as it
+does when the call itself failed. The host's side of effects is in
+`effects.rs` of `torchsnap-gadget-host`.
 
 ### Opening, copying, app commands and system actions
 

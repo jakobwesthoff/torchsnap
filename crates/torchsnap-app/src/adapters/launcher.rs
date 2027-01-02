@@ -98,7 +98,7 @@ impl LauncherPort for CoreLauncher {
             .host
             .execute(entry, slot, Some(stamp))
             .map_err(SharedError::from)?;
-        post_action(answer)
+        Ok(post_action(answer))
     }
 
     fn execute_inline(
@@ -113,7 +113,7 @@ impl LauncherPort for CoreLauncher {
             .host
             .execute_inline(owner, key, serial, slot, Some(stamp))
             .map_err(SharedError::from)?;
-        post_action(answer)
+        Ok(post_action(answer))
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -228,19 +228,17 @@ fn gadget_asset_bytes(
 // Conversion from the core's types
 // =========================================================
 
-/// The launcher's form of what an action answered. A failure shows in the
-/// footer like any action error.
-fn post_action(answer: core_types::ActionAnswer) -> Result<PostAction, SharedError> {
+/// The launcher's form of what an action answered.
+fn post_action(answer: core_types::ActionAnswer) -> PostAction {
     use core_types::ActionAnswer;
     match answer {
-        ActionAnswer::KeepOpen => Ok(PostAction::KeepOpen),
-        ActionAnswer::Dismiss => Ok(PostAction::Dismiss),
-        ActionAnswer::OpenView(request) => Ok(PostAction::OpenView(ViewAsk {
+        ActionAnswer::KeepOpen | ActionAnswer::NothingRan(_) => PostAction::KeepOpen,
+        ActionAnswer::Dismiss => PostAction::Dismiss,
+        ActionAnswer::OpenView(request) => PostAction::OpenView(ViewAsk {
             view: request.view,
             argument: request.argument,
             query: request.query.unwrap_or_default(),
-        })),
-        ActionAnswer::Failed(text) => Err(SharedError::msg(text)),
+        }),
     }
 }
 

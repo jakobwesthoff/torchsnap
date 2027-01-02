@@ -43,7 +43,7 @@ fn show(current: &CurrentSearch, generation: SearchGeneration, serial: u64, comm
     });
 }
 
-fn run_inline(current: &CurrentSearch, serial: u64) -> Result<String, InlineUnresolved> {
+fn run_inline(current: &CurrentSearch, serial: u64) -> Result<String, NothingRan> {
     current.inline_command(&gid("calc"), "answer", serial, Slot::Primary)
 }
 
@@ -117,12 +117,12 @@ fn a_new_search_and_an_old_generation_drop_the_inline() {
     let older = current.begin(unheard_sink());
     show(&current, older, 7, "copy");
     let newer = current.begin(unheard_sink());
-    assert_eq!(run_inline(&current, 7), Err(InlineUnresolved::Stale));
+    assert_eq!(run_inline(&current, 7), Err(NothingRan::Gone));
 
     show(&current, older, 8, "late");
     assert_eq!(
         run_inline(&current, 8),
-        Err(InlineUnresolved::Stale),
+        Err(NothingRan::Gone),
         "the older search's inline arrived too late"
     );
 
@@ -137,7 +137,7 @@ fn a_newer_winner_replaces_the_one_on_screen() {
     show(&current, generation, 7, "old");
     show(&current, generation, 8, "new");
 
-    assert_eq!(run_inline(&current, 7), Err(InlineUnresolved::Stale));
+    assert_eq!(run_inline(&current, 7), Err(NothingRan::Gone));
     assert_eq!(run_inline(&current, 8), Ok("new".to_owned()));
 }
 
@@ -159,7 +159,7 @@ fn clearing_the_inline_forgets_it_only_for_its_own_search() {
     );
 
     clear(newer);
-    assert_eq!(run_inline(&current, 7), Err(InlineUnresolved::Stale));
+    assert_eq!(run_inline(&current, 7), Err(NothingRan::Gone));
 }
 
 #[test]

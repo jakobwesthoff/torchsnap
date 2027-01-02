@@ -15,13 +15,15 @@
 // `bundled_dev_ids`. No gadget is called while this lock is held.
 // =========================================================
 
-use crate::search::entry_store::{EntryStore, Unresolved};
-use crate::search::inline_view::{InlineChoice, InlineUnresolved};
+use crate::search::entry_store::EntryStore;
+use crate::search::inline_view::InlineChoice;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_services::host_api::commands::types::{Hits, ResultSource, SearchMessage};
+use torchsnap_gadget_services::host_api::commands::types::{
+    Hits, NothingRan, ResultSource, SearchMessage,
+};
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_ui_kit::Slot;
@@ -191,7 +193,7 @@ impl CurrentSearch {
     }
 
     /// The command of the action in `slot` of the row `address`.
-    pub(crate) fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, Unresolved> {
+    pub(crate) fn command(&self, address: &EntryRef, slot: Slot) -> Result<String, NothingRan> {
         self.lock().entries.command(address, slot)
     }
 
@@ -203,7 +205,7 @@ impl CurrentSearch {
         key: &str,
         serial: u64,
         slot: Slot,
-    ) -> Result<String, InlineUnresolved> {
+    ) -> Result<String, NothingRan> {
         self.lock().inline.command(owner, key, serial, slot)
     }
 
