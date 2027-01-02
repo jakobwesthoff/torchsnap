@@ -22,6 +22,7 @@ use crate::executor::{self, Owner};
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, catalog};
 
 #[cfg(test)]
+#[path = "runtime_tests.rs"]
 mod tests;
 
 // =========================================================

@@ -470,7 +470,7 @@ const SOURCES: [(&str, &str); 37] = [
     ("path_resolver.rs", include_str!("path_resolver.rs")),
     ("platform.rs", include_str!("platform.rs")),
     ("query.rs", include_str!("query.rs")),
-    ("runtime/mod.rs", include_str!("runtime/mod.rs")),
+    ("runtime.rs", include_str!("runtime.rs")),
     ("settings.rs", include_str!("settings.rs")),
     ("settings_page.rs", include_str!("settings_page.rs")),
     ("sql_storage.rs", include_str!("sql_storage.rs")),
@@ -700,7 +700,7 @@ fn a_test_only_item_that_ends_with_a_semicolon_after_its_block_is_skipped_whole(
 
 #[test]
 fn a_module_is_found_by_its_path_under_its_own_parent() {
-    let scanned = ["assets.rs", "runtime/mod.rs", "testing/session.rs"];
+    let scanned = ["assets.rs", "jobs/mod.rs", "testing/session.rs"];
     let excluded = [("lib.rs", "adapter")];
     // A module the crate declares and the list lacks.
     assert_eq!(
@@ -721,9 +721,9 @@ fn a_module_is_found_by_its_path_under_its_own_parent() {
         unaccounted_modules("testing/mod.rs", "mod adapter;\n", &scanned, &excluded),
         vec!["adapter".to_owned()]
     );
-    // A module of `runtime/mod.rs` lives under `runtime/`.
+    // A module of `jobs/mod.rs` lives under `jobs/`.
     assert_eq!(
-        unaccounted_modules("runtime/mod.rs", "mod extra;\n", &scanned, &excluded),
+        unaccounted_modules("jobs/mod.rs", "mod extra;\n", &scanned, &excluded),
         vec!["extra".to_owned()]
     );
 }
